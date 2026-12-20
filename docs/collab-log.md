@@ -1,3 +1,15 @@
+- 2026-12-20 发版 0.3.25 (build 20261220g)：字卡库导出 JSON、导入 TXT 与 JSON 来源提示，累计 0.3.24 保活通知与一起看补全；改 version/notice/三入口及当日改动；check-site 绿。
+- 2026-12-20 字卡库导入 JSON 补支持来源提示（mochi / 言字卡 / 序字卡 与本机导出、TXT 一行一张）；改 home/cards.js；check-site 绿。
+- 2026-12-20 字卡库「导入 TXT」：一行一张，【分组名】切分组；预览带文字说明与「【】作为分组名」开关（取消后按普通字卡导入），复用预览确认去重与异步落盘；改 home/cards.js、css/home/cards.css；check-site 绿，无头 Chrome 实测分组/开关/导入通过。
+- 2026-12-20 字卡库补「导出 JSON」：导出自行添加的聊天/顶部栏/查手机字卡（含分组、权重，图片语音还原 dataURL），原生格式可再导入；改 home/cards.js、shared/materials.js；node 往返解析通过，check-site 绿。
+- 2026-12-20 发版 0.3.24 (build 20261220f)：手机保活通知修复、早退原因诊断、检查清单与保活引导、设备放宽/强制尝试、回前台提示、一起看补全；改 version/notice/三入口及改动；check-site 绿。
+- 2026-12-20 手机保活改持续音频/自动走bg/桌面预激活audio；通知早退原因写诊断并在通知页显示；权限后引导开保活+首页常驻检查清单；放宽设备硬拦截/强制尝试；回前台补提示横幅；改 home/control、control.css、AGENTS；check-site 绿。
+- 2026-12-20 一起看/浏览器再补：点联系人名接着说、静默一轮限制、录音防连点/Esc取消/编码兼容、删除后刷新聊天 iframe、多选全选/转发/勾选样式、续看可移除、引用缩略图、朗读仅文本/emoji、渲染缓存与倒序扫描、横屏窄屏样式/抽屉高度；浏览器新增「B 站」快捷按钮站内刷 m.bilibili.com；改 home/browser.js、css/home/browser.css；check-site 绿，无头Chrome实测。
+- 2026-12-20 一起看剩余补全：长按朗读/存相册/多选批量收藏删除、语音录制与波形/预热重试、状态心情自动变化与外端解阻挡立即恢复、画质五档切换（默认最高）、横屏快捷条补表情/拍/语音/引用提示、历史最多300条、系统行禁长按；改 home/browser.js、css/home/browser.css；check-site 绿，无头 Chrome 实测录音/多选/波形/横屏发送全通过。
+- 2026-12-20 一起看横屏全屏补快捷聊天条：底部常驻「聊天 / 输入框 / 发送」，发送走同一消息与回复队列、正在输入同步提示占位，打开聊天抽屉时自动收起；修复全屏退 body 挂载时输入框引用失效；改 home/browser.js、css/home/browser.css；check-site 绿，无头 Chrome 实测横屏全屏发送与聊天抽屉通过。
+- 2026-12-20 一起看/B站播放器默认请求最高可用画质：URL 加 `quality=127&highQn=1`（未登录由 B 站接口自动回落到该视频最高可播档），视频预览与一起看同步；改 home/browser.js；check-site 绿，playurl 接口实测未登录现代视频回 720P、旧视频回 1080P。
+- 2026-12-20 一起看补全：撤回/原文、阻挡未送达与恢复、偷拿手机、外部聊天实时同步、回执/代发/跨天日期、新一场、长按菜单复制引用转发收藏撤回删除、AV兜底与信息缓存、链接新窗、表情位置指纹/缓存、全屏栏高变量、续看localStorage持久；改 home/browser.js、css/home/browser.css、AGENTS；check-site绿，无头Chrome实测。
+- 2026-12-20 一起看再补：消息时间轴精确到秒、回复节奏按聊天实际等待对齐；新增竖屏全屏/横屏全屏（全屏内可切横竖屏）与「消息弹」独立开关（联系人消息转弹幕）；改 home/browser.js、css/home/browser.css；check-site 绿，无头 Chrome 实测 320/390、全屏切换与弹幕开关通过。
 - 2026-12-20 发版 0.3.23 (build 20261220e)：动态截图升级（夜间/链接卡/字卡/拍一拍/放大与多图切换）、时间单位与默认节奏调整、一起看深度补全、装修图标拖动；改当日累计全部文件；check-site 绿。
 - 2026-12-20 桌面美化加布局拖动：装修模式按住图标排序/跨页/宫格↔底栏对调，存 decor.v1.layout，新增布局页与重置；改 home/{decor,pager,xueji,touch}.js、css/home/{decor,night}.css；check-site 绿，Chrome 实测。
 - 2026-12-20 截图动态补全：夜间快照、链接卡/字卡/拍一拍、SVG 字体与壁纸位置/图片比例、旧图清 mref、多图切换；改 home/{moments,social,settings}.js、css/home/moments.css；check-site 绿，无头 Chrome 实测。

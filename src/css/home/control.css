@@ -331,6 +331,25 @@ body.night .rp-note{
 .diag-row em{flex:1;min-width:0;font-style:normal;color:var(--ink-3);text-align:right}
 .st-kb{margin-top:10px}
 
+/* ---------------- 首页通知检查胶囊 + 清单弹窗 ---------------- */
+.home-notify-check{
+  appearance:none;-webkit-appearance:none;
+  flex:0 1 auto;min-width:0;max-width:min(34vw,132px);height:22px;
+  display:inline-flex;align-items:center;gap:4px;padding:0 8px;
+  border-radius:999px;border:1px solid rgba(184,134,59,.28);
+  background:rgba(255,246,224,.72);color:#7a5a22;
+  font:500 9.5px/1 var(--sans);letter-spacing:.01em;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;
+}
+.home-notify-check[hidden]{display:none}
+.home-notify-check .hnc-dot{flex:none;width:6px;height:6px;border-radius:50%;background:#d58b2a;box-shadow:0 0 0 2px rgba(213,139,42,.18)}
+.home-notify-check .hnc-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-notify-check:active{transform:scale(.96)}
+body.night .home-notify-check{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.14);color:#f0dfbf}
+.ctrl-ask-card .hk-list{margin:2px 0 12px;max-height:42vh;overflow:auto;text-align:left}
+.ctrl-ask-card .hk-list .diag-row{font-size:10px;gap:6px}
+.ctrl-ask-card .hk-list .diag-row b{min-width:74px}
+
 /* ---------------- 屏幕测试图（全屏铺满，点任意处退出） ---------------- */
 .screen-test{
   position:fixed;inset:0;z-index:100000;

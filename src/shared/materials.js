@@ -1377,9 +1377,35 @@
     });
   }
 
+  /* 字卡库「导出 JSON」的原生格式：app=yanio-cards，cards 里每项带 path 与原字段 */
+  function extractYanioCards(out, data) {
+    const allowed = {};
+    M.PATHS.forEach((p) => { allowed[p.path] = p; });
+    const list = Array.isArray(data.cards) ? data.cards : [];
+    list.forEach((c) => {
+      if (!c || typeof c !== 'object') return;
+      const path = String(c.path || '').trim();
+      const meta = allowed[path];
+      if (!meta) return;
+      const item = {};
+      Object.keys(c).forEach((k) => {
+        if (k === 'path' || k === 'id' || k === 'at' || k === 'system') return;
+        const v = c[k];
+        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') item[k] = v;
+      });
+      if (meta.kind !== 'photo' && !item.text && (item.name || item.title)) item.text = item.name || item.title;
+      if (!(item.text || item.name || item.note)) return;
+      out.push({ path, item });
+    });
+  }
+
   function extractKnownFormat(data) {
     const out = [];
     if (!data || typeof data !== 'object') return out;
+    if (data.app === 'yanio-cards' && Array.isArray(data.cards)) {
+      extractYanioCards(out, data);
+      return out;
+    }
     if (data.app === 'mochi-ccfull' && data.data && typeof data.data === 'object') {
       Object.keys(data.data).forEach((key) => {
         if (/^cc(Pub|Own)(Fun)?$/.test(key) || /^cc(Pub|Own)$/.test(key)) {

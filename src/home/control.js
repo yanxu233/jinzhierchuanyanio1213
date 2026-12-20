@@ -237,6 +237,7 @@
     out.notify.social = o.notify.social == null ? true : !!o.notify.social;
     out.notify.sound = o.notify.sound == null ? true : !!o.notify.sound;
     out.notify.dur = num(o.notify.dur, DEF.notify.dur, 2, 12);
+    out.notify.keepGuideOff = o.notify.keepGuideOff === true;
 
     out.voice.on = !!o.voice.on;
     out.voice.key = str(o.voice.key, '');
@@ -434,12 +435,14 @@
   function keepAudioText() {
     if (S.keep.custom) return '自定义音频（会占用手机音频通道）';
     if (S.keep.mode === 'bg') return '默认近无声音频（后台优先，会占用手机音频通道）';
-    if (S.keep.mode === 'auto') return '默认近无声音频（自动：平时混音，后台被挂起时临时切后台优先）';
+    if (S.keep.mode === 'auto') return '默认近无声音频（自动：手机端持续保持后台音频，桌面端平时混音、挂起时临时切后台优先）';
     return '默认近无声音频（混音优先，不抢别的 App 声音）';
   }
   function keepModeDesc() {
     if (S.keep.mode === 'bg') return '后台优先（playback，锁屏更稳，可能暂停其他 App 声音）';
-    if (S.keep.mode === 'auto') return '自动（平时混音优先；后台被挂起时临时切到后台优先，回前台降回混音优先）';
+    if (S.keep.mode === 'auto') return isPhoneUA()
+      ? '自动（手机端：始终保持后台音频通道，切后台无需重新起播；桌面端：平时混音优先，挂起时临时切后台优先）'
+      : '自动（平时混音优先；后台被挂起时临时切到后台优先，回前台降回混音优先）';
     return '混音优先（不抢其他 App 声音，iPhone 锁屏后可能被挂起）';
   }
   function fmtBytes(n) {
@@ -588,6 +591,49 @@
   /* 全屏提示弹窗：进入全屏后讲清浏览器限制。
      · 切后台会自动退出全屏、系统状态栏跟着回来 —— 浏览器限制；
      · 长期全屏要走「添加到主屏幕」。可选「不再提醒」持久记住。 */
+  /* 手机端权限允许后引导开启后台保活（只弹一次，可点以后再说） */
+  function showKeepGuide(force) {
+    if (!isPhoneUA() || S.keep.on || !S.notify.on) return;
+    if (document.querySelector('.ctrl-ask')) return;
+    if (!force && S.notify.keepGuideOff === true) return;
+    const box = document.createElement('div');
+    box.className = 'ctrl-ask';
+    box.innerHTML =
+      '<div class="ctrl-ask-scrim" data-kask="later"></div>' +
+      '<div class="ctrl-ask-card" role="dialog" aria-modal="true" aria-label="开启后台保活">' +
+        '<b>还差一步：开启后台保活</b>' +
+        '<p>通知权限已经允许了，但手机锁屏或切到后台后，系统通常很快会冻结网页。不开保活时页面不会再生成新消息，系统通知也就弹不出来。</p>' +
+        '<p>开启后会在后台循环播放一段近乎无声的音频，提高页面存活率；更耗一点电，但锁屏通知才能稳定弹。</p>' +
+        '<div class="ctrl-ask-acts">' +
+          '<button type="button" data-kask="off" class="ghost">以后再说</button>' +
+          '<button type="button" data-kask="ok">开启后台保活</button>' +
+        '</div>' +
+      '</div>';
+    HOME.appendChild(box);
+    setTimeout(function () { box.classList.add('on'); }, 20);
+    box.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-kask]');
+      if (!b) return;
+      const act = b.dataset.kask;
+      if (act === 'ok') {
+        keepToggle(true);
+        const pr = deviceProfile();
+        if (S.keep.mode !== pr.keepModeRecommended) {
+          S.keep.mode = pr.keepModeRecommended;
+          saveNow();
+          if (S.keep.on) kaSync();
+        }
+        paintGrid();
+        announceNotifyHealth();
+        toast('已开启后台保活，锁屏后也会尽量继续收消息');
+      } else if (act === 'off') {
+        S.notify.keepGuideOff = true;
+        saveNow();
+      }
+      box.classList.remove('on');
+      setTimeout(function () { box.remove(); }, 220);
+    });
+  }
   function showFullTip(force) {
     if ((!force && S.full.tipOff) || document.querySelector('.ctrl-ask')) return;
     const box = document.createElement('div');
@@ -831,7 +877,8 @@
         sessionStorage.setItem(DIAG_EVENTS_KEY, JSON.stringify({
           keep: keepEvents.slice(0, 5),
           notify: notifyEvents.slice(0, 5),
-          probe: lastNotifyProbe || null
+          probe: lastNotifyProbe || null,
+          suppress: lastNotifySuppress || null
         }));
       } catch (e) {}
     }, 150);
@@ -859,6 +906,13 @@
           status: String(data.probe.status || 'ok')
         };
       }
+      if (!lastNotifySuppress && data && data.suppress && typeof data.suppress === 'object') {
+        lastNotifySuppress = {
+          at: Number(data.suppress.at) || 0,
+          reason: String(data.suppress.reason || ''),
+          detail: String(data.suppress.detail || '')
+        };
+      }
     } catch (e) {}
   }
   function logKeepEvent(msg) {
@@ -874,8 +928,23 @@
     persistDiagEvents();
   }
   function kaKeepMode() {
-    if (S.keep.mode === 'auto') return (kaAutoBg && document.hidden) ? 'bg' : 'mix';
+    if (S.keep.mode === 'auto') {
+      /* 手机端 auto 直接用 <audio> 持续保活，切后台不需要重新 play()，避免无手势起播被拒 */
+      if (isPhoneUA()) return 'bg';
+      return (kaAutoBg && document.hidden) ? 'bg' : 'mix';
+    }
     return S.keep.mode === 'bg' ? 'bg' : 'mix';
+  }
+  /* 暂存正在播放的 <audio>：暂停但不销毁，保留已解锁的播放许可，供后台 auto 升级复用 */
+  function kaParkEl() {
+    if (!kaEl) return;
+    const el = kaEl;
+    if (!el.paused && !el.ended) {
+      kaAliveTick();
+      el.__yanioKeepFgPause = true;
+      try { el.pause(); } catch (e) {}
+    }
+    try { el.volume = 0; } catch (e) {}
   }
   /* 实际保活计时：直接读保活音频自己的时钟（WebAudio currentTime / <audio> currentTime），
      只有它真的在走的那一段才算进 kaMs；页面被系统挂起、音频停止、上下文挂起时
@@ -1187,9 +1256,18 @@
         if (p && p.catch) p.catch(function () {});
       } catch (e) {}
     }
+    /* 桌面 mix / auto：提前在用户手势里预激活静音 <audio>，
+       后台 auto 临时升级时才能直接 play()，不依赖后台无手势起播 */
+    const want = kaSilentUrl();
+    if (!(kaElFailSrc === want && Date.now() - kaElFailAt < KA_EL_COOLDOWN)) {
+      const el = kaEnsureEl(want);
+      if (el && !el.__yanioPrimed) kaPrimeEl(el);
+    }
   }
+  /* 仅桌面端使用的前台省电待命；手机端直接走 kaEnterForeground() 保持持续播放 */
   function kaEnterForegroundSilent() {
     if (!S.keep.on) return;
+    if (isPhoneUA()) { kaFgSilent = false; return; }
     if (kaFgSilent && !document.hidden) {
       kaPrimeForeground();
       return;
@@ -1211,7 +1289,7 @@
         }
       }
     } else {
-      kaDropEl();
+      kaParkEl();
       if (kaSrc) {
         try { kaSrc.stop(); } catch (e) {}
         try { kaSrc.disconnect(); } catch (e) {}
@@ -1224,8 +1302,26 @@
           if (p && p.catch) p.catch(function () {});
         } catch (e) {}
       }
+      const want = kaSilentUrl();
+      if (!(kaElFailSrc === want && Date.now() - kaElFailAt < KA_EL_COOLDOWN)) {
+        const el = kaEnsureEl(want);
+        if (el && !el.__yanioPrimed) kaPrimeEl(el);
+      }
     }
     kaBreakAlive();
+  }
+  /* 回到前台：手机保持持续播放（音量归 0），桌面进入省电待命 */
+  function kaEnterForeground() {
+    if (!S.keep.on) return;
+    kaAutoBg = false;
+    if (isPhoneUA()) {
+      kaFgSilent = false;
+      kaAliveTick();
+      kaApplyToneVolume();
+      if (kaNeedsPlay()) kaPlay();
+      return;
+    }
+    kaEnterForegroundSilent();
   }
   function kaStopTone() {
     if (kaSrc) {
@@ -1308,7 +1404,7 @@
   }
   function kaPlay() {
     if (!S.keep.on) return false;
-    if (!document.hidden) {
+    if (!document.hidden && !isPhoneUA()) {
       kaEnterForegroundSilent();
       return true;
     }
@@ -1326,7 +1422,7 @@
       return kaPlayEl(kaSilentUrl());
     }
     /* 混音优先（默认）：WebAudio 混音，不写 MediaSession / 不抢音频焦点 */
-    kaDropEl();
+    kaParkEl();
     kaMeta(false);
     try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) {}
     return kaFallbackPlay();
@@ -1421,6 +1517,7 @@
   function kaMaybeAutoEscalate() {
     if (!S.keep.on || !document.hidden) return;
     if (S.keep.mode !== 'auto' || kaAutoBg) return;
+    if (kaKeepMode() === 'bg') return;
     if (kaCtx && kaCtx.state !== 'running') {
       kaAutoBg = true;
       logKeepEvent('AudioContext 未运行 → 自动切后台优先');
@@ -1551,6 +1648,7 @@
     saveNow();
     kaSync();
     paintGrid();
+    announceNotifyHealth();
     try {
       document.querySelectorAll('[data-sys-switch="keep.on"]').forEach(function (b) {
         b.classList.toggle('on', !!S.keep.on);
@@ -1564,9 +1662,8 @@
   document.addEventListener('visibilitychange', function () {
     if (!S.keep.on) return;
     if (!document.hidden) {
-      /* 回到前台：先把后台音频时钟结算掉，再进省电待命（只保留解锁，不持续播） */
-      if (kaAutoBg) kaAutoBg = false;
-      kaEnterForegroundSilent();
+      /* 回到前台：手机保持持续播放，桌面进省电待命 */
+      kaEnterForeground();
       kaPersistMs(false);
       kaWatchStop();
       kaBindFrames();
@@ -1594,8 +1691,7 @@
   window.addEventListener('pageshow', function () {
     if (!S.keep.on) return;
     if (!document.hidden) {
-      if (kaAutoBg) kaAutoBg = false;
-      kaEnterForegroundSilent();
+      kaEnterForeground();
       kaWatchStop(); kaBindFrames();
       return;
     }
@@ -1620,8 +1716,7 @@
   document.addEventListener('resume', function () {
     if (!S.keep.on) return;
     if (!document.hidden) {
-      if (kaAutoBg) kaAutoBg = false;
-      kaEnterForegroundSilent();
+      kaEnterForeground();
       kaWatchStop(); kaBindFrames();
       return;
     }
@@ -1874,14 +1969,19 @@
     p = p || deviceProfile();
     switch (p.status) {
       case 'http': return '当前不是 HTTPS（本机 localhost 除外）：浏览器不会给网页通知权限，请用 HTTPS 线上地址打开。';
-      case 'inapp': return '当前在' + (p.inAppName || '应用内浏览器') + '里打开，内置浏览器通常不支持后台系统通知：请点右上角「在浏览器打开」，改用系统浏览器并允许通知（也可添加到主屏幕）。';
-      case 'webview': return '当前是 Android 系统 WebView 内置页面，无法稳定弹后台通知：请用系统浏览器（Chrome / Edge / 手机自带浏览器）打开本站。';
+      case 'inapp': return '当前在' + (p.inAppName || '应用内浏览器') + '里打开，内置浏览器通常不支持后台系统通知：建议点右上角「在浏览器打开」改用系统浏览器；也可以点「后台通知测试 / 强制尝试」试一次并查看实测结果。';
+      case 'webview': return '当前是 Android 系统 WebView / ArkWeb 内置页面，后台通知通常不稳定：建议用系统浏览器（Chrome / Edge / 手机自带浏览器）打开本站；也可以点「后台通知测试 / 强制尝试」试一次。';
       case 'install': return 'iPhone / iPad 的 Safari 标签页不能弹系统通知：请点浏览器「分享」→「添加到主屏幕」，再从主屏幕图标打开并在弹窗里允许通知（需要 iOS 16.4 及以上）。';
       case 'ios-old': return '当前 iOS 版本低于 16.4，不支持网页系统通知；升级系统后把本站添加到主屏幕，再从主屏幕图标打开。';
       case 'no-notification': return '当前浏览器不支持系统通知 API：请换 Chrome / Edge / Safari / Firefox 或手机系统自带浏览器打开。';
       case 'no-sw': return '当前浏览器不支持后台通知通道（Service Worker）：请换 Chrome / Edge / Safari / Firefox 打开。';
       default: return '';
     }
+  }
+  /* 真正无法尝试系统通知的环境才硬拦截；WebView / 应用内 / 无 SW 放宽为可强制尝试 */
+  function deviceHardBlock(p) {
+    p = p || deviceProfile();
+    return p.status === 'http' || p.status === 'install' || p.status === 'ios-old';
   }
   function deviceCapabilityText(p) {
     p = p || deviceProfile();
@@ -1964,7 +2064,7 @@
       if (done) return;
       try {
         const t = e && e.target;
-        if (t && t.closest && t.closest('.ctrl-layer,#panel,[data-sys-switch],[data-sys-act]')) return;
+        if (t && t.closest && t.closest('.ctrl-layer,#panel,.ctrl-ask,#home-notify-check,[data-sys-switch],[data-sys-act]')) return;
       } catch (err) {}
       done = true;
       try { document.removeEventListener('click', onTap, true); } catch (err) {}
@@ -1978,6 +2078,8 @@
       if (res === 'granted') {
         requestPersistStorage();
         ensureSW();
+        announceNotifyHealth();
+        showKeepGuide();
         toast('通知已允许，锁屏后也会弹消息');
         paintGrid();
         } else if (res === 'denied') {
@@ -1992,8 +2094,8 @@
     if (!S.notify.on) return '未开启';
     const p = deviceProfile();
     if (p.status === 'install') return '需添加到主屏幕';
-    if (p.status === 'inapp') return '应用内不支持';
-    if (p.status === 'webview') return 'WebView 不支持';
+    if (p.status === 'inapp') return '应用内（可试）';
+    if (p.status === 'webview') return 'WebView（可试）';
     if (p.status === 'ios-old') return 'iOS 版本过低';
     if (p.status !== 'ok') return '后台不支持';
     if (Notification.permission === 'denied') return '后台被拒';
@@ -2319,6 +2421,18 @@
   const NOTIFY_MERGE_MS = 10 * 60 * 1000;
   let notifySummaryTimer = null, notifySummarySuppressUntil = 0;
   let lastNotifyProbe = null;
+  let lastNotifySuppress = null;
+  function notifySuppress(reason, detail, quiet) {
+    const rec = {
+      at: Date.now(),
+      reason: String(reason || '未弹通知').slice(0, 60),
+      detail: String(detail || '').slice(0, 100)
+    };
+    /* 常规早退（前台由横幅提示 / 发送前已读取消）记日志，但不覆盖已有的真实拦截原因 */
+    if (!quiet || !lastNotifySuppress) lastNotifySuppress = rec;
+    logNotifyEvent((quiet ? '未弹（常规）：' : '未弹：') + rec.reason + (rec.detail ? ' · ' + rec.detail : ''));
+    persistDiagEvents();
+  }
   function logNotifyEvent(msg) {
     msg = String(msg || '').slice(0, 120);
     if (!msg) return;
@@ -2486,10 +2600,184 @@
     add('通知权限', has && perm === 'granted', has && perm === 'granted' ? 'ok' : 'warn', permText());
     add('后台通道', !!(swReg && swReg.active), (swReg && swReg.active) ? 'ok' : 'warn', swChannelText());
     add('最近发送', true, 'ok', notifyEvents.length ? ('最近 ' + notifyEvents.length + ' 条记录') : '暂无发送记录');
+    if (lastNotifySuppress) {
+      add('上次未弹原因', true, 'warn',
+        new Date(lastNotifySuppress.at).toLocaleTimeString('zh-CN') + ' · ' + lastNotifySuppress.reason +
+        (lastNotifySuppress.detail ? ' · ' + lastNotifySuppress.detail : ''));
+    }
     notifyEvents.slice(0, 5).forEach(function (ev) {
       add('发送记录', true, 'ok', new Date(ev.at).toLocaleTimeString('zh-CN') + ' · ' + ev.msg);
     });
     return rows;
+  }
+  /* ---------- 通知检查清单（通知页 / 首页常驻入口共用） ---------- */
+  function notifyHealthRows() {
+    const prof = deviceProfile();
+    const rows = [];
+    const has = ('Notification' in window);
+    const perm = has ? Notification.permission : '';
+    rows.push({ name: '后台通知开关', ok: !!S.notify.on, state: S.notify.on ? 'ok' : 'warn', detail: S.notify.on ? '已开启' : '已关闭' });
+    rows.push({
+      name: '系统通知权限',
+      ok: has && perm === 'granted',
+      state: has && perm === 'granted' ? 'ok' : (has && perm === 'denied' ? 'bad' : 'warn'),
+      detail: !has ? '浏览器不支持' : perm === 'granted' ? '已允许' : perm === 'denied' ? '被拒绝（浏览器网站设置里重新允许）' : '未允许（点下方申请权限）'
+    });
+    const hard = deviceHardBlock(prof);
+    rows.push({
+      name: '浏览器 / 设备环境',
+      ok: prof.status === 'ok',
+      state: prof.status === 'ok' ? 'ok' : (hard ? 'bad' : 'warn'),
+      detail: prof.label + ' · ' + deviceStatusShort(prof) + (prof.status === 'ok' ? '' : (hard ? '（无法后台通知）' : '（受限，可强制尝试）'))
+    });
+    const swOk = !!(swReg && swReg.active);
+    rows.push({ name: '后台通知通道', ok: swOk, state: swOk ? 'ok' : 'warn', detail: swOk ? 'Service Worker 已就绪' : swChannelText() });
+    if (isPhoneUA()) {
+      rows.push({
+        name: '后台保活',
+        ok: !!S.keep.on,
+        state: S.keep.on ? 'ok' : 'warn',
+        detail: S.keep.on ? ('已开启 · ' + keepModeName()) : '未开启（锁屏 / 切后台后容易被系统冻结）'
+      });
+    }
+    rows.push({
+      name: '最近通知实测',
+      ok: !lastNotifyProbe || !!lastNotifyProbe.ok,
+      state: !lastNotifyProbe ? 'warn' : (lastNotifyProbe.ok ? 'ok' : 'warn'),
+      detail: lastNotifyProbe
+        ? ((lastNotifyProbe.ok ? '成功' : '失败') + (lastNotifyProbe.via ? ' · ' + lastNotifyProbe.via : '') + ' · ' + new Date(lastNotifyProbe.at).toLocaleTimeString('zh-CN'))
+        : '尚未实测'
+    });
+    if (lastNotifySuppress) {
+      rows.push({
+        name: '上次未弹原因',
+        ok: true,
+        state: 'warn',
+        detail: lastNotifySuppress.reason + (lastNotifySuppress.detail ? ' · ' + lastNotifySuppress.detail : '') + ' · ' + new Date(lastNotifySuppress.at).toLocaleTimeString('zh-CN')
+      });
+    }
+    return rows;
+  }
+  function notifyHealthIssues() {
+    const prof = deviceProfile();
+    const issues = [];
+    if (!S.notify.on) issues.push('后台通知已关闭');
+    const has = ('Notification' in window);
+    const perm = has ? Notification.permission : '';
+    if (!has) issues.push('浏览器不支持通知');
+    else if (perm === 'denied') issues.push('通知权限被拒绝');
+    else if (perm !== 'granted') issues.push('通知权限未允许');
+    if (deviceHardBlock(prof)) issues.push(deviceStatusShort(prof));
+    else if (prof.status !== 'ok' && perm === 'granted') issues.push(deviceStatusShort(prof) + '（可试）');
+    if (isPhoneUA() && !S.keep.on) issues.push('后台保活未开');
+    if (lastNotifyProbe && !lastNotifyProbe.ok) issues.push('上次通知实测失败');
+    return issues;
+  }
+  function notifyChecklistHtml() {
+    return notifyHealthRows().map(function (r) {
+      const cls = r.state === 'bad' ? ' bad' : (r.state === 'warn' ? ' warn' : ' ok');
+      return '<div class="diag-row"><span class="diag-dot' + cls + '"></span><b>' + esc(r.name) + '</b><em>' + esc(r.detail) + '</em></div>';
+    }).join('');
+  }
+  function refreshHomeNotifyChip() {
+    const left = document.querySelector('.home-left');
+    if (!left) return;
+    const issues = notifyHealthIssues();
+    let chip = document.getElementById('home-notify-check');
+    if (!issues.length) {
+      if (chip) chip.hidden = true;
+      return;
+    }
+    if (!chip) {
+      chip = document.createElement('button');
+      chip.id = 'home-notify-check';
+      chip.type = 'button';
+      chip.className = 'home-notify-check';
+      chip.innerHTML = '<i class="hnc-dot" aria-hidden="true"></i><span class="hnc-text"></span>';
+      chip.addEventListener('click', function (e) {
+        e.preventDefault();
+        showNotifyChecklist();
+      });
+      left.appendChild(chip);
+    }
+    chip.hidden = false;
+    const txt = issues[0] + (issues.length > 1 ? ' +' + (issues.length - 1) : '');
+    const span = chip.querySelector('.hnc-text');
+    if (span && span.textContent !== txt) span.textContent = txt;
+    chip.title = '通知检查：' + issues.join('；');
+  }
+  function announceNotifyHealth() {
+    try { refreshHomeNotifyChip(); } catch (e) {}
+  }
+  function showNotifyChecklist() {
+    if (document.querySelector('.ctrl-ask')) return;
+    const issues = notifyHealthIssues();
+    const prof = deviceProfile();
+    const needPerm = ('Notification' in window) && Notification.permission !== 'granted' && !deviceHardBlock(prof);
+    const needKeep = isPhoneUA() && !S.keep.on;
+    const box = document.createElement('div');
+    box.className = 'ctrl-ask';
+    box.innerHTML =
+      '<div class="ctrl-ask-scrim" data-hk="close"></div>' +
+      '<div class="ctrl-ask-card" role="dialog" aria-modal="true" aria-label="通知检查清单">' +
+        '<b>通知检查清单</b>' +
+        '<p>' + (issues.length ? ('有 ' + issues.length + ' 项需要处理：' + esc(issues.join('；'))) : '通知已就绪，可以直接收后台通知。') + '</p>' +
+        '<div class="diag-checks hk-list">' + notifyChecklistHtml() + '</div>' +
+        '<div class="ctrl-ask-acts">' +
+          (needPerm ? '<button type="button" data-hk="perm">申请通知权限</button>' : '') +
+          (needKeep ? '<button type="button" data-hk="keep">开启后台保活</button>' : '') +
+          '<button type="button" class="ghost" data-hk="test">通知测试</button>' +
+          '<button type="button" class="ghost" data-hk="open">通知设置</button>' +
+          '<button type="button" class="ghost" data-hk="close">关闭</button>' +
+        '</div>' +
+      '</div>';
+    HOME.appendChild(box);
+    setTimeout(function () { box.classList.add('on'); }, 20);
+    const closeBox = function () {
+      box.classList.remove('on');
+      setTimeout(function () { box.remove(); }, 220);
+    };
+    box.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-hk]');
+      if (!b) return;
+      const act = b.dataset.hk;
+      if (act === 'close') { closeBox(); return; }
+      if (act === 'keep') {
+        keepToggle(true);
+        const pr = deviceProfile();
+        if (S.keep.mode !== pr.keepModeRecommended) {
+          S.keep.mode = pr.keepModeRecommended;
+          saveNow();
+          if (S.keep.on) kaSync();
+        }
+        paintGrid();
+        announceNotifyHealth();
+        closeBox();
+        toast('已开启后台保活，锁屏后也会尽量继续收消息');
+        return;
+      }
+      if (act === 'perm') {
+        requestPersistStorage();
+        requestNotify().then(function (res) {
+          ensureSW();
+          syncSys(document.querySelector('.yg-page') || document);
+          paintGrid();
+          announceNotifyHealth();
+          if (res === 'granted') {
+            showKeepGuide();
+            toast('通知权限已允许');
+          } else {
+            toast('系统通知权限：' + permText());
+          }
+        });
+        closeBox();
+        return;
+      }
+      if (act === 'test' || act === 'open') {
+        closeBox();
+        try { if (H.openApp) H.openApp('notify'); } catch (err) {}
+      }
+    });
   }
   let notifyReadSig = '';
   function notifyReadMarks() {
@@ -2630,20 +2918,47 @@
      若等待期间用户切回前台读完消息，通知仍会在前台补弹出来。 */
   function systemNotify(title, body, tag, opts) {
     opts = opts || {};
-    if (!S.notify.on) return Promise.resolve(false);
-    if (!('Notification' in window) || Notification.permission !== 'granted') return Promise.resolve(false);
+    if (!S.notify.on) { notifySuppress('后台通知开关已关闭', '', false); return Promise.resolve(false); }
+    if (!('Notification' in window)) { notifySuppress('当前浏览器不支持系统通知', '', false); return Promise.resolve(false); }
+    if (Notification.permission !== 'granted') {
+      notifySuppress(Notification.permission === 'denied' ? '通知权限被拒绝' : '通知权限尚未允许', '', false);
+      return Promise.resolve(false);
+    }
     const prof = deviceProfile();
-    if (prof.status !== 'ok') return Promise.resolve(false);
+    /* 只对确定不可能的环境硬拦截（非 HTTPS、iOS 非独立应用 / 旧版本）；
+       WebView / 应用内浏览器 / 缺 SW 放宽为可尝试（失败再落到页面 Notification 或记录原因） */
+    if (!opts.force && deviceHardBlock(prof)) {
+      notifySuppress('设备环境不支持', deviceStatusShort(prof) + ' · ' + prof.label, false);
+      return Promise.resolve(false);
+    }
     syncVis();
     const reqHidden = visHidden;
     const reqEpoch = visEpoch;
-    if (!reqHidden && !opts.force) return Promise.resolve(false);
+    if (!reqHidden && !opts.force) {
+      notifySuppress('页面在前台（交给横幅 / 页面提示）', '', true);
+      return Promise.resolve(false);
+    }
+    let cancelLogged = false;
     const checkValid = function () {
       if (opts.force) return true;
       syncVis();
-      if (!visHidden || visEpoch !== reqEpoch) return false;
+      if (!visHidden || visEpoch !== reqEpoch) {
+        if (!cancelLogged) {
+          cancelLogged = true;
+          notifySuppress('发送前已失效', visHidden ? '页面状态变化' : '页面已回到前台', true);
+        }
+        return false;
+      }
       if (typeof opts.valid === 'function') {
-        try { return !!opts.valid(); } catch (e) { return false; }
+        try {
+          if (!opts.valid()) {
+            if (!cancelLogged) { cancelLogged = true; notifySuppress('发送前已失效', '消息已读', true); }
+            return false;
+          }
+        } catch (e) {
+          if (!cancelLogged) { cancelLogged = true; notifySuppress('发送前校验出错', String(e && e.message || e), false); }
+          return false;
+        }
       }
       return true;
     };
@@ -2718,6 +3033,7 @@
           lastNotifyProbe = { at: Date.now(), ok: !!ok, via: via || '', status: prof.status };
           persistDiagEvents();
         }
+        if (!ok) notifySuppress('系统通知发送失败', '已尝试到：' + (via || '完整字段') + '，请检查系统通知权限 / 勿扰 / 电池优化', false);
         logNotifyEvent(ok
           ? ('已发送' + (conv ? ' · 共 ' + total + ' 条' : '') + (via ? ' · ' + via : '') + (payload.actions ? ' · 带动作' : ''))
           : '发送未成功（降级链全部失败或已失效）');
@@ -2827,8 +3143,9 @@
     } catch (e) {}
   }
   /* 进站后就把 SW 注册上；第一次点页面时让 armNotifyBoot 顺手请求通知权限（不再自动开保活） */
-  setTimeout(function () { ensureSW().then(function () { paintGrid(); sweepReadNotify(true); syncSummaryNotify(0); }); }, 1200);
+  setTimeout(function () { ensureSW().then(function () { paintGrid(); sweepReadNotify(true); syncSummaryNotify(0); announceNotifyHealth(); }); }, 1200);
   armNotifyBoot();
+  setTimeout(announceNotifyHealth, 0);
   /* 后台通知测试：点按钮后一进后台就发，不赌后台页面里的 3 秒定时器还活着 */
   let bgTestPending = false, bgTestTimer = null;
   function fireBgTestNow() {
@@ -3138,6 +3455,44 @@
     else bind();
   })();
 
+  /* 后台期间错过通知的统计：回到前台时补一条提示横幅，避免“有内容但完全不知道通知没弹” */
+  let bgMissed = null;
+  function noteBgIncoming(n) {
+    if (!document.hidden) return;
+    if (!bgMissed) bgMissed = { at: Date.now(), incoming: 0, notified: 0 };
+    bgMissed.incoming += Math.max(1, Math.floor(Number(n) || 1));
+  }
+  function noteBgNotified(n) {
+    if (!bgMissed) return;
+    bgMissed.notified += Math.max(1, Math.floor(Number(n) || 1));
+  }
+  function showBgMissedBanner() {
+    if (!bgMissed) return;
+    const p = bgMissed;
+    bgMissed = null;
+    if (!p.incoming) return;
+    const missed = Math.max(0, p.incoming - Math.min(p.incoming, p.notified));
+    if (missed <= 0) return;
+    const why = (lastNotifySuppress && lastNotifySuppress.at >= p.at)
+      ? ('系统通知未弹出：' + lastNotifySuppress.reason + (lastNotifySuppress.detail ? ' · ' + lastNotifySuppress.detail : ''))
+      : '系统通知没有弹出（可点开查看通知检查清单）';
+    const text = '后台收到 ' + missed + ' 条新消息，' + why;
+    const action = function () {
+      try { if (H.openApp) H.openApp('notify'); } catch (e) {}
+    };
+    setTimeout(function () {
+      if (S.notify.banner) showBanner('yanio · 通知提醒', text, action, 'msg', '', '');
+      else toast(text, 5200);
+    }, 500);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      bgMissed = { at: Date.now(), incoming: 0, notified: 0 };
+      return;
+    }
+    showBgMissedBanner();
+  });
+
   /* 聊天里的新消息 → 提示音 / 横幅 / 系统通知 */
   function peerName() {
     try {
@@ -3293,15 +3648,22 @@
       return;
     }
     if (stale) return;
+    if (hiddenNow) {
+      noteBgIncoming(freshTa.length);
+      if (S.notify.msg === false) notifySuppress('消息类后台通知已关闭', '', false);
+    }
     const name = peerName();
     const title = notifyTitle(name, 'msg', 'chat');
     if (S.notify.msg !== false && S.notify.banner) showBanner(title, msgText(last), null, 'msg', msgImageRef(last), peerAvatar('chat'));
-    if (S.notify.msg !== false) systemNotify(name, msgText(last), 'yanio-msg', {
-      route: 'chat', kind: 'msg', avatar: peerAvatar('chat'), at: msgAt,
-      count: freshTa.length,
-      pageSound: soundMode === 'page+silent',
-      valid: function () { return !alreadyRead('chat', '', msgAt); }
-    });
+    if (S.notify.msg !== false) {
+      const np = systemNotify(name, msgText(last), 'yanio-msg', {
+        route: 'chat', kind: 'msg', avatar: peerAvatar('chat'), at: msgAt,
+        count: freshTa.length,
+        pageSound: soundMode === 'page+silent',
+        valid: function () { return !alreadyRead('chat', '', msgAt); }
+      });
+      if (hiddenNow && np && np.then) np.then(function (ok) { if (ok) noteBgNotified(freshTa.length); });
+    }
   });
 
   /* 聊天 / 查手机的 iframe 盖在桌面上时，里面的面板虽还开着也不算「正在看」 */
@@ -3343,7 +3705,11 @@
       return;
     }
     if (stale) return;
-    if (S.notify.msg === false) return;
+    if (hiddenNow) noteBgIncoming(1);
+    if (S.notify.msg === false) {
+      if (hiddenNow) notifySuppress('消息类后台通知已关闭', '', false);
+      return;
+    }
     const name = String(d.name || '').trim() || peerName();
     const thumb = String(d.img || '').trim();
     const text = contactMsgText(d);
@@ -3360,11 +3726,12 @@
     const ava = isSms ? peerAvatar('sms') : peerAvatar('moments');
     const title = notifyTitle(name, kind, kind);
     if (S.notify.banner) showBanner(title, text, action, isSms ? 'sms' : 'social', thumb, ava);
-    systemNotify(name, text, 'yanio-msg', {
+    const np = systemNotify(name, text, 'yanio-msg', {
       route: isSms ? 'sms' : 'dm', dmId: isSms ? '' : id, kind: kind, avatar: ava, at: msgAt,
       pageSound: soundMode === 'page+silent',
       valid: function () { return !alreadyRead(kind, rid, msgAt); }
     });
+    if (hiddenNow && np && np.then) np.then(function (ok) { if (ok) noteBgNotified(1); });
   });
 
   /* ================= 信息诊断 ================= */
@@ -4450,6 +4817,7 @@
     if (S.keep.on) refreshKeepTile();
     if (S.dnd.on || S.dnd.nightOn || S.dnd.mode === 'auto') setTileStatus('dnd', dndLabel());
     sweepReadNotify();
+    refreshHomeNotifyChip();
   }, 1000);
   setInterval(dndTick, 30000);
   setTimeout(dndTick, 800);
@@ -4477,14 +4845,17 @@
     const stamp = Number(opts && opts.at) || Date.now();
     /* 页面已经回到前台，却才处理到后台积压的旧事件（比如动态排期 due 很久以前）：
        不补提示音 / 横幅 / 通知，免得一切回来就弹一串旧提醒 */
-    if (!hiddenNow && visSince > 0 && stamp < visSince) return false;
+    if (!hiddenNow && visSince > 0 && stamp < visSince) {
+      notifySuppress('页面在前台（收到后台积压旧事件，已忽略）', '', true);
+      return false;
+    }
     const route = (opts && opts.route) || (kind === 'social' ? 'moments' : kind === 'sms' ? 'sms' : kind === 'dm' ? 'dm' : 'chat');
     const soundMode = kind === 'social' ? bgSoundMode('social', route) : 'none';
     if (kind === 'social' && soundMode !== 'system') playEvent('socialMsg');
-    if (dndActive()) return false;
-    if ((!kind || kind === 'msg' || kind === 'sms' || kind === 'dm') && S.notify.msg === false) return false;
-    if (kind === 'social' && S.notify.social === false) return false;
-    if (kind === 'call' && S.notify.call === false) return false;
+    if (dndActive()) { notifySuppress('免打扰中', '', false); return false; }
+    if ((!kind || kind === 'msg' || kind === 'sms' || kind === 'dm') && S.notify.msg === false) { notifySuppress('消息类后台通知已关闭', '', false); return false; }
+    if (kind === 'social' && S.notify.social === false) { notifySuppress('动态通知已关闭', '', false); return false; }
+    if (kind === 'call' && S.notify.call === false) { notifySuppress('来电通知已关闭', '', false); return false; }
     const action = opts && typeof opts.action === 'function' ? opts.action : null;
     const icon = opts && opts.icon ? opts.icon : (kind === 'social' ? 'social' : kind === 'sms' ? 'sms' : 'msg');
     /* 手机 / 聊天两个全屏 iframe 在位时，点横幅先回到桌面，免得面板开在 iframe 后面 */
@@ -4611,6 +4982,11 @@
     root.querySelectorAll('[data-notify-hint]').forEach(function (el) {
       el.textContent = notifyHintText();
     });
+    root.querySelectorAll('[data-notify-why]').forEach(function (el) {
+      el.textContent = lastNotifySuppress
+        ? (lastNotifySuppress.reason + (lastNotifySuppress.detail ? ' · ' + lastNotifySuppress.detail : '') + ' · ' + new Date(lastNotifySuppress.at).toLocaleTimeString('zh-CN'))
+        : '暂无未弹记录（或最近一次已成功发送）';
+    });
     root.querySelectorAll('[data-keep-audio-text]').forEach(function (el) {
       el.textContent = keepAudioText();
     });
@@ -4634,7 +5010,7 @@
         }
         if (p === 'notify.on' && v) {
           const pr = deviceProfile();
-          if (pr.status !== 'ok') {
+          if (deviceHardBlock(pr)) {
             syncSys(root);
             paintGrid();
             toast(deviceStatusHint(pr), 4500);
@@ -4649,6 +5025,8 @@
               ensureSW();
               syncSys(root);
               paintGrid();
+              announceNotifyHealth();
+              showKeepGuide();
               toast('后台通知已开启');
             } else {
               syncSys(root);
@@ -4931,7 +5309,7 @@
           '<div class="rp-note">' +
             '<b>关于保活时间与设备限制</b>' +
             '<p>「实际保活」只累计检测到保活音频仍在运行的时间。手机或浏览器把页面挂起、冻结、杀掉，或者音频通道被系统收回时，那段时间不会计入；重新打开页面后会接着之前已确认的时间继续累计，关闭保活再打开则重新计时。</p>' +
-            '<p>页面在前台时采用「省电待命」：只保留音频解锁，不持续播放保活音频，因此「实际保活」在纯前台期间暂停计时；切到后台后会自动起播并继续累计。</p>' +
+            '<p>桌面端页面在前台时采用「省电待命」：只保留音频解锁，不持续播放保活音频，因此「实际保活」在纯前台期间暂停计时；切到后台后会自动起播并继续累计。手机端为避免切后台时无手势起播被系统拦截，前台也会持续保持保活音频（音量归零），切后台无需重新起播。</p>' +
             '<p>手机系统（iOS / Android）和浏览器为了省电，会在锁屏、切到后台、开启省电模式或内存不足时限制网页后台运行，甚至直接回收页面进程。这是设备和浏览器的限制，网页无法绕过。</p>' +
             '<p>即使开了后台保活，也<b>不保证一直不被中断</b>：保活只是尽量提高页面在后台存活的概率，开启省电模式、内存不足、长时间锁屏时仍可能被系统截断。被截断期间音频会停止，「实际保活」不再增长，TA 也不会在后台继续生成新消息，直到重新打开页面才恢复。</p>' +
           '</div>' +
@@ -5007,7 +5385,7 @@
     const adaptNote = '<div class="rp-note" data-device-steps><b>本机适配建议 · ' + esc(prof.label) + '</b>' +
       adaptSteps.map(function (s) { return '<p>' + esc(s) + '</p>'; }).join('') + '</div>';
     const recommendKeep = prof.keepModeRecommended === 'auto'
-      ? '自动（平时混音，后台被挂起时临时切后台优先）'
+      ? (isPhoneUA() ? '自动（手机端持续保持后台音频，切后台无需重新起播）' : '自动（平时混音，后台被挂起时临时切后台优先）')
       : '混音优先（桌面后台 AudioContext 持续运行）';
     const probeRow = line('通知实测',
       lastNotifyProbe
@@ -5021,6 +5399,26 @@
     const probeWarn = lastNotifyProbe && !lastNotifyProbe.ok
       ? '<div class="rp-note"><b>上次通知实测失败</b><p>请按上面的本机适配建议检查系统通知权限 / 浏览器网站设置 / 电池优化，或换系统浏览器 / 添加到主屏幕后再点「后台通知测试」。</p></div>'
       : '';
+    const suppressText = lastNotifySuppress
+      ? (lastNotifySuppress.reason +
+        (lastNotifySuppress.detail ? ' · ' + lastNotifySuppress.detail : '') +
+        ' · ' + new Date(lastNotifySuppress.at).toLocaleTimeString('zh-CN'))
+      : '暂无未弹记录（或最近一次已成功发送）';
+    const suppressRow = line('上次未弹原因',
+      '<span data-notify-why>' + esc(suppressText) + '</span>',
+      lastNotifySuppress && Date.now() - lastNotifySuppress.at < 10 * 60 * 1000
+        ? '<span class="rp-badge">最近拦截</span>'
+        : '<span class="rp-badge">正常</span>', true);
+    const checkGroup = group('g-notify-check', '00', '通知检查',
+      card('本机通知检查清单', { key: 'check', text: notifyHealthIssues().length ? (notifyHealthIssues().length + ' 项待处理') : '全部正常' }, null,
+        '<div class="diag-checks hk-list">' + notifyChecklistHtml() + '</div>' +
+        '<div class="id-acts">' +
+          ((('Notification' in window) && Notification.permission !== 'granted' && !deviceHardBlock(prof))
+            ? '<button class="id-btn" type="button" data-sys-act="perm">申请通知权限</button>' : '') +
+          ((isPhoneUA() && !S.keep.on) ? '<button class="id-btn" type="button" data-sys-act="notify-keep">开启后台保活</button>' : '') +
+          '<button class="id-btn ghost" type="button" data-sys-act="notify-test-bg">后台通知测试 / 强制尝试</button>' +
+        '</div>' +
+        '<p class="rp-hint">首页顶栏的「通知检查」胶囊和这里同步；处理完权限 / 保活 / 浏览器环境后自动变为全部正常。</p>'));
     const keepRow = isPhoneUA()
       ? line('后台保活',
           S.keep.on ? '已开启（尽量保持页面活跃；系统省电或内存不足时仍可能被截断，这是设备限制）' : '未开启（手机锁屏后通常需要它才能继续收消息）',
@@ -5029,6 +5427,7 @@
       : '';
     root.innerHTML = '<div class="rp-sec yg-sec">' +
       hero('NOTIFY', '通知弹窗', '前台在桌面顶部弹横幅；切到后台或锁屏后改走系统通知。两边可以分开开关，免打扰期间一律不弹。') +
+      checkGroup +
       group('g-notify-fg', '01', '前台弹窗',
         card('桌面前台弹窗', { key: 'fg', text: notifyFgText() }, 'notify.banner',
           line('提示音', '聊天 / 短信 / 动态私信 / 动态互动各有各的声音，在音效设置里分开调',
@@ -5046,6 +5445,7 @@
               ? '<span class="rp-badge">已使用</span>'
               : '<button class="id-btn ghost" type="button" data-sys-act="keep-adapt">使用推荐</button>'), true) +
           probeRow +
+          suppressRow +
           keepRow +
           line('安装为应用', '从主屏幕 / 独立窗口打开，后台存活、系统通知与应用角标更稳',
             '<span class="rp-badge">' + (prof.standalone ? '已安装' : '未安装') + '</span>', true) +
@@ -5067,14 +5467,14 @@
       group('g-notify-test', '04', '测试',
         card('通知测试', null, null,
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="notify-test">前台横幅测试</button>' +
-          '<button class="id-btn ghost" type="button" data-sys-act="notify-test-bg">后台通知测试</button></div>' +
-          '<p class="rp-hint">后台测试会先发一条系统通知，再在切到后台 / 锁屏时补发一条后台通知；不用抢时间，切出去就会弹。只看通知栏小图标不算，要看屏幕上方弹窗。</p>')) +
+          '<button class="id-btn ghost" type="button" data-sys-act="notify-test-bg">后台通知测试 / 强制尝试</button></div>' +
+          '<p class="rp-hint">后台测试会先发一条系统通知，再在切到后台 / 锁屏时补发一条后台通知；不用抢时间，切出去就会弹。应用内浏览器 / WebView 等受限环境也会强制尝试一次，结果写入「通知实测」和诊断。只看通知栏小图标不算，要看屏幕上方弹窗。</p>')) +
     '</div>';
     mount(root, function (act) {
       if (act === 'sound-open') { H.openApp('sound'); return; }
       if (act === 'perm') {
         const pr = deviceProfile();
-        if (pr.status !== 'ok') { toast(deviceStatusHint(pr), 4500); return; }
+        if (deviceHardBlock(pr)) { toast(deviceStatusHint(pr), 4500); return; }
         S.notify.asked = true;
         requestPersistStorage();
         saveNow();
@@ -5082,6 +5482,8 @@
           ensureSW();
           syncSys(root);
           paintGrid();
+          announceNotifyHealth();
+          if (res === 'granted') showKeepGuide();
           buildNotify(el);
           toast('系统通知权限：' + permText());
         });
@@ -5122,7 +5524,7 @@
       if (act === 'notify-test-bg') {
         if (!S.notify.on) { toast('先打开「后台系统通知」开关'); return; }
         const pr = deviceProfile();
-        if (pr.status !== 'ok') { toast(deviceStatusHint(pr), 4500); return; }
+        if (deviceHardBlock(pr)) { toast(deviceStatusHint(pr), 4500); return; }
         S.notify.asked = true;
         saveNow();
         requestNotify().then(function (res) {
@@ -5142,6 +5544,7 @@
             systemNotify('yanio · 通知测试', '系统通知通道是通的；切到后台或锁屏后会再弹一条后台通知。', 'yanio-test-now', { force: true, probe: true }).then(function (ok) {
               if (!ok) toast('系统通知没发出去，检查通知权限或系统通知开关');
               else { try { buildNotify(el); paintGrid(); } catch (e) {} }
+              announceNotifyHealth();
             });
             if (document.hidden) fireBgTestNow();
             else toast('先发了一条系统通知，切到后台或锁屏还会再弹一条');
@@ -5736,6 +6139,11 @@
     notifyEvents.slice(0, 3).forEach(function (ev) {
       L.push('  · ' + new Date(ev.at).toLocaleTimeString('zh-CN') + ' ' + ev.msg);
     });
+    if (lastNotifySuppress) {
+      add('上次未弹原因', lastNotifySuppress.reason +
+        (lastNotifySuppress.detail ? ' · ' + lastNotifySuppress.detail : '') +
+        ' · ' + new Date(lastNotifySuppress.at).toLocaleString('zh-CN'));
+    }
     add('错误记录', (S.diag.errors || []).length + ' 条');
     (S.diag.errors || []).slice(0, 5).forEach(function (e) {
       L.push('  · ' + new Date(e.at).toLocaleTimeString('zh-CN') + ' [' + e.kind + '] ' + e.msg);

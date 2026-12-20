@@ -264,6 +264,16 @@
   padding:2px 8px;border-radius:999px;background:#f2f2f1;
   font-size:9.5px;color:var(--ink-3);font-variant-numeric:tabular-nums;
 }
+.pv-txt-tip{
+  margin:0 0 12px;padding:10px 12px;border-radius:12px;
+  background:#f5f4f1;border:1px solid rgba(38,36,31,.06);
+  font-size:10px;line-height:1.75;color:var(--ink-3);
+}
+.pv-txt-tip b{display:block;margin-bottom:3px;font-size:10px;font-weight:600;letter-spacing:.08em;color:var(--ink)}
+.pv-txt-tip p{margin:0 0 6px}
+.pv-opt{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:10.5px;color:var(--ink);cursor:pointer}
+.pv-opt input{width:14px;height:14px;margin:0;accent-color:#2b2a25}
+.pv-txt-sub{display:block;margin-top:2px;font-size:9.5px;color:var(--ink-3);opacity:.85}
 .pv-card footer{
   flex:none;display:flex;align-items:center;gap:8px;justify-content:flex-end;
   padding:11px 18px calc(11px + var(--safe-b, env(safe-area-inset-bottom, 0px)));

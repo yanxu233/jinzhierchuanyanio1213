@@ -97,7 +97,7 @@ _legacy/                   旧版与拆分前快照（不参与运行，不要�
 | `yanio.materials.v1.<charId>` | 素材库（文字/图片/语音元数据；语音字卡 `import.语音` 项带 `audio`（IndexedDB `mref` 或 dataURL）、`dur`、`media:'语音'`；分类含聊天、顶部栏、查手机（草稿/浏览器/动态/相册/已读不回原因/查岗）；查岗文案 `check.查岗文案` 自建项可带 `group`（开场查岗 / 未回追问 / 收网反馈，缺省默认开场），系统预设与自建均受字卡开关控制；其余手机应用走真实数据；小库照旧写 localStorage，超过 1MB 或配额写不下时整份落 IndexedDB `yanio-materials`，原键只留 36 字节标记） |
 | `yanio.camera.v1` | 相机合照贴纸（图片引用 + 位置 + 大小；可选 `keepPlaced` 是否保留画面贴纸，默认清空） |
 | `yanio.decor.v1` | 桌面装修（壁纸 / 小组件背景 / 应用图标 / 玻璃与文字颜色；`icon.ops.<app>` 记上传图标图片各自的不透明度 0–100，缺省 100） |
-| `yanio.system.v1` | 控制中心设置（音效总开关/音量/按事件 `sound.ev.*`：聊天消息、短信、动态私信、动态互动（联系人发动态或回复动态）、我发出、点按、拨号按键、语音来电、视频来电，各含 `on/preset/custom`（拨号按键实际走 DTMF 双音）；后台保活 `keep.on/at/ms/custom/mode`（`ms` 为实际检测到保活音频运行而累计的毫秒数，系统挂起/杀掉期间不计入，页面上显示为「实际保活」；`mode`: `mix`=混音优先默认，静音 WebAudio、不抢音频焦点；`bg`=后台优先，`<audio>`+MediaSession+playback，锁屏更稳但会暂停其他 App 音频；`auto`=自动（平时混音优先，后台上下文被系统挂起时临时切到 `bg`，回前台降回混音优先）；自定义音频始终走 `<audio>`+playback；关掉即释放）；通知弹窗 `notify.on/banner/msg/call/social/sound/dur`（可选 `migrated` 旧档默认开启迁移、`keepAuto` 旧版自动保活兼容字段、`asked` 自动权限询问已做过）；MiniMax `voice.on/key/group/host/model/voice/speed/pitch/emotion/emo(auto|neutral|happy|sad|angry|fearful|surprised|calm)/q(hd|lite)/btn(消息旁常驻矢量播放键，默认开)/voices/models(拉取到的语音模型名)`；夜间模式 `night.on/level`；免打扰 `dnd.on/mode(ask/auto/off)/nightOn/by/askedDay`；我的锁屏 `lock`（壁纸/压暗 `dim`/模糊 `blur`/时钟字体与字号/文案/通知/左右快捷键 `quickL/quickR`/4 位密码 `pass`/旧默认字体迁移标记 `uiV2`）；诊断错误记录） |
+| `yanio.system.v1` | 控制中心设置（音效总开关/音量/按事件 `sound.ev.*`：聊天消息、短信、动态私信、动态互动（联系人发动态或回复动态）、我发出、点按、拨号按键、语音来电、视频来电，各含 `on/preset/custom`（拨号按键实际走 DTMF 双音）；后台保活 `keep.on/at/ms/custom/mode`（`ms` 为实际检测到保活音频运行而累计的毫秒数，系统挂起/杀掉期间不计入，页面上显示为「实际保活」；`mode`: `mix`=混音优先默认，静音 WebAudio、不抢音频焦点；`bg`=后台优先，`<audio>`+MediaSession+playback，锁屏更稳但会暂停其他 App 音频；`auto`=自动（桌面端平时混音优先，后台上下文被系统挂起时临时切到 `bg`，回前台降回混音优先；手机端始终走 `bg` 持续保持音频通道，切后台无需无手势起播）；自定义音频始终走 `<audio>`+playback；关掉即释放）；通知弹窗 `notify.on/banner/msg/call/social/sound/dur`（可选 `migrated` 旧档默认开启迁移、`keepAuto` 旧版自动保活兼容字段、`asked` 自动权限询问已做过、`keepGuideOff` 手机权限允许后「开启保活」引导不再自动弹）；MiniMax `voice.on/key/group/host/model/voice/speed/pitch/emotion/emo(auto|neutral|happy|sad|angry|fearful|surprised|calm)/q(hd|lite)/btn(消息旁常驻矢量播放键，默认开)/voices/models(拉取到的语音模型名)`；夜间模式 `night.on/level`；免打扰 `dnd.on/mode(ask/auto/off)/nightOn/by/askedDay`；我的锁屏 `lock`（壁纸/压暗 `dim`/模糊 `blur`/时钟字体与字号/文案/通知/左右快捷键 `quickL/quickR`/4 位密码 `pass`/旧默认字体迁移标记 `uiV2`）；诊断错误记录） |
 | `yanio.prefs.v1` | 壁纸/主题等偏好 |
 | `yanio.stk.v1` | 表情面板上次停留位置（`book` 字卡来源 / `cat` 分类 / `group` 分组 / `groupKeys` 分组卡片指纹 / `scroll` 网格滚动；`cats` 按「字卡来源:分类」分别记住各自的分组与滚动，切回分类时恢复原 tag 与位置；聊天、短信、动态私信共用） |
 | `yanio.backup.v1` | 最近一次成功导出/导入备份的时间戳（`at`；进站时据此提醒超过 7 天未备份；可选 `snoozeUntil` 点「3 天后再提醒」后 3 天内不再提醒） |
@@ -125,7 +125,7 @@ _legacy/                   旧版与拆分前快照（不参与运行，不要�
 | `yanio.diag.probe` | 写入后立刻删除，只检测 localStorage 是否可用 |
 | `yanio.diag.events` | sessionStorage：信息诊断页最近保活 / 通知事件与最近一次通知实测结果（各最多 5 条，刷新保留、关标签页丢弃） |
 | `yanio.media.<name>` | 图片 localStorage 兜底（正常走 IndexedDB `yanio-media`） |
-| `yanio.watch.ui` | sessionStorage：站内浏览器观看页本地偏好（回复设置复制、界面开关等，关标签页丢弃） |
+| `yanio.watch.ui` | localStorage（兼容旧 sessionStorage）：站内浏览器观看页本地偏好（上次视频/会话起点用于续看、本次或全部、消息弹/环境弹幕开关等；控制中心清空数据即丢弃） |
 
 ## 验证清单（每次改完至少走一遍）
 

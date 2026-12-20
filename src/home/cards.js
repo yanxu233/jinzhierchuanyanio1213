@@ -782,7 +782,7 @@
       if(src === 'added'){
         if(addOpen) html += addPhoneHtml(formCats);
         cats.forEach(function(c){ html += phoneSection(c, true); });
-        if(!html) html = '<div class="lib-empty">还没有导入的字卡。<br>点下面的「导入 JSON」试试。</div>';
+        if(!html) html = '<div class="lib-empty">还没有导入的字卡。<br>支持导入 mochi / 言字卡 / 序字卡 与本机导出的 JSON。<br>点下面的「导入 JSON」试试。</div>';
       } else {
         cats.forEach(function(c){ html += phoneSection(c, false); });
         if(!html) html = '<div class="lib-empty">这个应用下还没有字卡。</div>';
@@ -1061,10 +1061,12 @@
       if(src === 'added'){
         tools.innerHTML = '<button class="id-btn" type="button" data-add-toggle>' + (addOpen ? '收起添加' : '＋ 添加字卡') + '</button>' +
           '<button class="id-btn' + (batchOn ? ' dark' : '') + '" type="button" data-batch-toggle>' + (batchOn ? '退出批量' : '批量管理') + '</button>' +
-          '<button class="id-btn" type="button" data-import-json>导入 JSON</button>' +
+          '<button class="id-btn" type="button" data-import-json title="支持 mochi / 言字卡 / 序字卡 与本机导出的 JSON">导入 JSON</button>' +
+          '<button class="id-btn" type="button" data-import-txt>导入 TXT</button>' +
+          '<button class="id-btn" type="button" data-export-json' + (exporting ? ' disabled' : '') + '>' + (exporting ? '导出中…' : '导出 JSON') + '</button>' +
           '<button class="id-btn danger" type="button" data-clear-custom>清空全部</button>' +
           weightBtn +
-          '<span class="rp-hint lib-tiny">支持常见字卡 JSON，导入前可预览分组</span>';
+          '<span class="rp-hint lib-tiny">可导出自行添加的字卡；导入 JSON 支持 mochi / 言字卡 / 序字卡 以及本机导出的 JSON；TXT 一行一张，可【分类】；导入前可预览分组</span>';
       } else {
         tools.innerHTML = '<span class="rp-hint lib-tiny">' + (grp === 'top'
           ? '关闭的预设字卡不会出现在聊天顶部栏。'
@@ -1890,6 +1892,108 @@
       });
     }
 
+    /* ---------------- 导出 JSON ----------------
+       把本机自行添加的字卡导出成可再次导入的 JSON：
+       保留分类 path、分组、权重，并把 mref 图片 / 语音还原成 dataURL 一起带走。 */
+    let exporting = false;
+    async function exportJson(){
+      if(!MAT || exporting) return;
+      exporting = true;
+      wrap.querySelectorAll('[data-export-json]').forEach(function(b){ b.disabled = true; b.textContent = '导出中…'; });
+      try {
+        const store = window.Y && window.Y.store;
+        const media = store && store.media;
+        const d = MAT.load(mid);
+        const paths = [];
+        MAT.PATHS.forEach(function(p){
+          if(Array.isArray(d.text[p.path]) && d.text[p.path].length) paths.push(p.path);
+        });
+        Object.keys(d.text || {}).forEach(function(p){
+          if(paths.indexOf(p) < 0 && Array.isArray(d.text[p]) && d.text[p].length) paths.push(p);
+        });
+        const cards = [];
+        let missingMedia = 0;
+        for(const path of paths){
+          for(const rawIt of d.text[path]){
+            let obj;
+            if(rawIt && typeof rawIt === 'object'){
+              obj = {};
+              Object.keys(rawIt).forEach(function(k){
+                if(k === 'id' || k === 'at' || k === 'system') return;
+                obj[k] = rawIt[k];
+              });
+            } else {
+              obj = { text: String(rawIt == null ? '' : rawIt) };
+            }
+            for(const field of ['src', 'audio']){
+              const val = obj[field];
+              if(typeof val === 'string' && val.indexOf('mref:') === 0){
+                let raw = '';
+                try {
+                  if(media){
+                    const nm = media.nameFrom ? media.nameFrom(val) : val.slice(5);
+                    raw = await media.getRaw(nm) || '';
+                    if(!raw && media.raw) raw = media.raw(val) || '';
+                  }
+                } catch(e) { raw = ''; }
+                if(raw) obj[field] = raw;
+                else { delete obj[field]; missingMedia++; }
+              }
+            }
+            cards.push(Object.assign({ path: path }, obj));
+          }
+        }
+        statusRead(STATUS_CHAT_KEY).forEach(function(c){
+          const text = String(c.text || '').trim().slice(0, 12);
+          if(!text) return;
+          cards.push({
+            path: 'status.聊天状态',
+            text: text,
+            tone: c.tone || 'online',
+            weight: weightNum(c.weight, 5)
+          });
+        });
+        statusRead(STATUS_MOOD_KEY).forEach(function(c){
+          const text = String(c.text || '').trim().slice(0, 8);
+          if(!text) return;
+          cards.push({
+            path: 'status.心情',
+            text: text,
+            emoji: String(c.emoji || '💬').trim().slice(0, 4) || '💬',
+            group: String(c.group || '').trim().slice(0, 20),
+            weight: weightNum(c.weight, 1)
+          });
+        });
+        if(!cards.length){ H.toast('还没有可导出的字卡'); return; }
+        const U = window.Y && window.Y.util;
+        const day = (U && U.todayKey) ? U.todayKey() : new Date().toISOString().slice(0, 10);
+        const payload = {
+          app: 'yanio-cards',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          cards: cards
+        };
+        const text = JSON.stringify(payload, null, 2);
+        if(U && U.download) U.download('yanio-cards-' + day + '.json', text, 'application/json;charset=utf-8');
+        else {
+          const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'yanio-cards-' + day + '.json';
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1200);
+        }
+        H.toast('已导出 ' + cards.length + ' 张字卡' +
+          (missingMedia ? '（' + missingMedia + ' 个图片 / 语音未能读出，已只导出文字）' : ''), missingMedia ? 3600 : 1800);
+      } catch(e) {
+        H.toast('导出失败，再试一次');
+      } finally {
+        exporting = false;
+        wrap.querySelectorAll('[data-export-json]').forEach(function(b){ b.disabled = false; b.textContent = '导出 JSON'; });
+      }
+    }
+
     /* ---------------- 导入 JSON ---------------- */
     function addCustomStatus(kind, item){
       const text = String(item.text || '').slice(0, kind === 'chat' ? 12 : 8);
@@ -1924,8 +2028,136 @@
       inp.click();
     }
 
+    /* ---------------- 导入 TXT ----------------
+       一行一张字卡；单独一行【分组名】可切换分组，后面的字卡都进入该分组。
+       预览里可取消勾选「把【】当作分组名」，此时【】行按普通字卡导入。
+       没有分组时使用当前分类（添加面板开着时带上选中的分组），
+       解析后走与 JSON 同一套预览和确认导入。 */
+    function importTxt(){
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.txt,text/plain';
+      inp.multiple = true;
+      inp.style.display = 'none';
+      inp.onchange = function(){
+        const files = Array.from(inp.files || []);
+        inp.remove();
+        if(files.length) runTxtImport(files);
+      };
+      wrap.appendChild(inp);
+      inp.click();
+    }
+    function txtImportTarget(){
+      if(grp === 'top'){
+        return { path: catFilter === 'status.心情' ? 'status.心情' : 'status.聊天状态', group: '' };
+      }
+      if(grp === 'phone'){
+        if(addOpen && $('#add-phone-cat', wrap)){
+          const p = phonePick();
+          if(p && p.path) return p;
+        }
+        const cats = phoneCats();
+        const hit = cats.find(function(c){ return c.path === catFilter; });
+        return { path: hit ? hit.path : (cats[0] ? cats[0].path : ''), group: '' };
+      }
+      if(addOpen && $('#add-card-cat', wrap)){
+        const p = cardPick();
+        if(p && p.path) return p;
+      }
+      const cats = cardCats();
+      const hit = cats.find(function(c){ return c.path === catFilter; });
+      return { path: hit ? hit.path : 'import.主字卡', group: '' };
+    }
+    function txtItemFor(path, rawItem, group){
+      const meta = MAT.PATHS.find(function(p){ return p.path === path; }) || { path: path, kind: 'text' };
+      const raw = String(rawItem && (rawItem.text != null && rawItem.text !== '' ? rawItem.text : rawItem.title) || '').trim();
+      if(!raw) return null;
+      if(path === 'import.语音') return null;
+      let item;
+      if(path === 'import.触碰动作'){
+        const parts = raw.split(/\s*[|｜]\s*/);
+        const label = String(parts[0] || '').trim().slice(0, 180);
+        if(!label) return null;
+        item = { text: label };
+        if(parts[1]) item.touchToUser = parts[1].slice(0, 120);
+        if(parts[2]) item.touchToPeer = parts[2].slice(0, 120);
+        if(parts[3]) item.ask = parts[3].slice(0, 120);
+        if(parts[4]) item.askCore = parts[4].slice(0, 120);
+      } else if(meta.kind === 'status'){
+        const text = raw.replace(/\s+/g, ' ').trim().slice(0, 12);
+        if(!text) return null;
+        item = { text: text, tone: 'online', weight: 5 };
+      } else if(meta.kind === 'mood'){
+        const m = parseMoodLine(raw, '💬');
+        if(!m) return null;
+        item = { text: m.text, emoji: m.emoji, weight: 1 };
+      } else if(meta.kind === 'photo'){
+        const parts = raw.split(/\s*[|｜]\s*/);
+        const name = String(parts[0] || '').trim().slice(0, 60);
+        if(!name) return null;
+        item = { name: name, note: String(parts[1] || '').trim().slice(0, 120) };
+      } else {
+        item = { text: raw.slice(0, 180) };
+      }
+      if(path === 'status.心情') item.group = group || '导入';
+      else if(group && path !== 'status.聊天状态') item.group = group;
+      return item;
+    }
+    function parseTxtCards(raw, fileName, target, bracketAsGroup){
+      const path = target.path;
+      const items = [];
+      const seen = {};
+      let dups = 0;
+      let curGroup = '';
+      String(raw || '').replace(/\r\n?/g, '\n').split('\n').forEach(function(line){
+        const s = line.trim();
+        if(!s) return;
+        if(bracketAsGroup){
+          const m = s.match(/^【([^】]*)】$/);
+          if(m){
+            curGroup = m[1].trim().slice(0, 24);
+            return;
+          }
+        }
+        const item = txtItemFor(path, { text: s }, curGroup || target.group || '');
+        if(!item) return;
+        const key = path + '\u0000' + MAT.cardDedupeKey(path, item);
+        if(seen[key]){ dups++; return; }
+        seen[key] = 1;
+        items.push({ path: path, item: item });
+      });
+      if(!items.length) return null;
+      return { name: fileName || 'TXT 字卡', items: items, dups: dups, kind: 'txt' };
+    }
+    function parseTxtRawFiles(rawFiles){
+      const target = txtImportTarget();
+      if(!target.path) return [];
+      const parsed = [];
+      rawFiles.forEach(function(f){
+        const p = parseTxtCards(f.raw, f.name, target, txtBracketAsGroup);
+        if(p && p.items.length) parsed.push(p);
+      });
+      return parsed;
+    }
+    async function runTxtImport(files){
+      if(!MAT){ H.toast('导入模块没有加载'); return; }
+      const rawFiles = [];
+      for(const f of files){
+        try {
+          rawFiles.push({ name: f.name || 'TXT 字卡', raw: await readTextFile(f) });
+        } catch(e) {}
+      }
+      if(!rawFiles.length){ H.toast('这些 TXT 文件读不出来'); return; }
+      pendingTxtRaw = rawFiles;
+      const parsed = parseTxtRawFiles(rawFiles);
+      if(!parsed.length){ pendingTxtRaw = null; H.toast('这些 TXT 里没有可导入的字卡'); return; }
+      showPreview(parsed);
+    }
+
     /* 先解析、弹预览（每个文件按分类 / 分组列数量），确认后才写库 */
     let pendingParsed = null;
+    let pendingTxtRaw = null;
+    let txtBracketAsGroup = true;
     let committing = false;
     function hidePreview(){
       wrap.querySelectorAll('.lib-modal').forEach(function(ov){ ov.remove(); });
@@ -1959,12 +2191,25 @@
         const dupNote = p.dups ? ' · 自动去重 ' + p.dups + ' 张' : '';
         return '<div class="pv-file"><h5>' + esc(p.name || '外部字卡') + '<small>' + p.items.length + ' 张' + dupNote + '</small></h5>' + rows + '</div>';
       }).join('');
+      const txtMode = !!(pendingTxtRaw && pendingTxtRaw.length && parsedList.some(function(p){ return p.kind === 'txt'; }));
+      let txtTip = '';
+      if(txtMode){
+        const target = txtImportTarget();
+        const targetLabel = MAT ? String(MAT.pathLabel(target.path) || target.path) : target.path;
+        txtTip = '<div class="pv-txt-tip">' +
+          '<b>TXT 导入说明</b>' +
+          '<p>一行一张字卡；单独一行的【分组名】会切换分组，后面的字卡都会放进这个分组。默认导入分类：' +
+            esc(targetLabel) + (target.group ? ' · 分组「' + esc(target.group) + '」' : '') + '。</p>' +
+          '<label class="pv-opt"><input type="checkbox" id="pv-txt-bracket"' + (txtBracketAsGroup ? ' checked' : '') + '> 把【】当作分组名</label>' +
+          '<span class="pv-txt-sub">取消勾选后，带【】的行会当作普通字卡文字导入。</span>' +
+          '</div>';
+      }
       const ov = document.createElement('div');
       ov.className = 'lib-modal';
       ov.innerHTML = '<div class="pv-card">' +
         '<header><b>导入预览</b><span>' + parsedList.length + ' 个文件 · 共 ' + total + ' 张' +
           (dupTotal ? ' · 自动去重 ' + dupTotal + ' 张' : '') + '</span></header>' +
-        '<div class="pv-list">' + blocks + '</div>' +
+        '<div class="pv-list">' + txtTip + blocks + '</div>' +
         '<footer><span class="rp-hint">' +
           (dupTotal ? '文件内重复已自动跳过 ' + dupTotal + ' 张，与已有字卡重复的也会自动跳过' : '重复的字卡会自动跳过') +
         '</span>' +
@@ -1985,6 +2230,7 @@
         } catch(e) {}
       }
       if(!parsed.length){ H.toast('这些文件里没有可识别的字卡'); return; }
+      pendingTxtRaw = null;
       showPreview(parsed);
     }
 
@@ -2101,6 +2347,7 @@
 
     async function commitImport(parsed){
       const store = window.Y && window.Y.store;
+      const importName = parsed.some(function(p){ return p.kind === 'txt'; }) ? '字卡 TXT 导入' : '字卡 JSON 导入';
       const total = parsed.reduce(function(s, p){ return s + p.items.length; }, 0);
       const prog = showProgress(total);
       committing = true;
@@ -2169,6 +2416,7 @@
         for(const x of p.items){
           const item = x.item || {};
           const hadImg = !!(item.src && /^data:/i.test(item.src));
+          const hadAudio = !!(item.audio && /^data:/i.test(item.audio));
           done++;
           if(x.path === 'status.聊天状态' || x.path === 'status.心情'){
             const qs = queueStatus(x.path === 'status.心情' ? 'mood' : 'chat', item);
@@ -2190,18 +2438,30 @@
                  整次 save 失败 → 显示「已导入 N 张」但列表 0 张、刷新即空。
                  文件名按内容哈希（refFor）：同图复用同一 mref，下次导入也认得出重复。
                  IDB 不可用/写失败时不能把 dataURL 原样塞回去，直接中止并如实报错。 */
-              if(hadImg){
+              if(hadImg || hadAudio){
                 if(!(store && store.media && store.media.put && store.media.isRef)){ mediaFail = true; break; }
                 try {
-                  let name = '';
-                  if(store.media.refFor){
-                    const ref = store.media.refFor('card', item.src);
-                    if(ref && ref.indexOf('mref:') === 0) name = ref.slice(5);
+                  if(hadImg){
+                    let name = '';
+                    if(store.media.refFor){
+                      const ref = store.media.refFor('card', item.src);
+                      if(ref && ref.indexOf('mref:') === 0) name = ref.slice(5);
+                    }
+                    if(!name) name = 'card-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+                    item.src = await store.media.put(name, item.src, true);
+                    if(!store.media.isRef(item.src)){ mediaFail = true; break; }
                   }
-                  if(!name) name = 'card-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-                  item.src = await store.media.put(name, item.src, true);
+                  if(hadAudio){
+                    let name = '';
+                    if(store.media.refFor){
+                      const ref = store.media.refFor('card-audio', item.audio);
+                      if(ref && ref.indexOf('mref:') === 0) name = ref.slice(5);
+                    }
+                    if(!name) name = 'card-audio-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+                    item.audio = await store.media.put(name, item.audio, true);
+                    if(!store.media.isRef(item.audio)){ mediaFail = true; break; }
+                  }
                 } catch(e){ mediaFail = true; break; }
-                if(!store.media.isRef(item.src)){ mediaFail = true; break; }
               }
               addedKeys[key] = 1;
               batch.push({ path: x.path, item: item });
@@ -2211,8 +2471,8 @@
           /* 进度条不必逐条等帧：每 25 张或超过 50ms 才让出一次主线程。
              之前每张都 rAF + setTimeout，大 JSON 逐卡一帧是导入慢的主因。 */
           const now = performance.now();
-          if(hadImg || done - (lastYieldAt.done || 0) >= 25 || !lastYieldAt.ts || now - lastYieldAt.ts > 50){
-            prog.set(done, hadImg ? '转存图片中…' : '写入字卡中…');
+          if(hadImg || hadAudio || done - (lastYieldAt.done || 0) >= 25 || !lastYieldAt.ts || now - lastYieldAt.ts > 50){
+            prog.set(done, hadImg ? '转存图片中…' : (hadAudio ? '转存语音中…' : '写入字卡中…'));
             await nextFrame();
             lastYieldAt = { done: done, ts: performance.now() };
           }
@@ -2227,11 +2487,11 @@
       if(pendingStatus.mood.length) statusWrite(STATUS_MOOD_KEY, statusRead(STATUS_MOOD_KEY).concat(pendingStatus.mood));
       let saved = true;
       if(batch.length){
-        const wr = await MAT.addTextBatchAsync(mid, batch, { name: '字卡 JSON 导入', count: added });
+        const wr = await MAT.addTextBatchAsync(mid, batch, { name: importName, count: added });
         saved = !!(wr && wr.saved);
       } else if(added && MAT){
         const d = MAT.load(mid);
-        d.imports.push({ name: '字卡 JSON 导入', count: added, at: Date.now() });
+        d.imports.push({ name: importName, count: added, at: Date.now() });
         d.imports = d.imports.slice(-40);
         saved = await MAT.saveAsync(mid);
         if(!saved) MAT.invalidate();
@@ -2273,7 +2533,7 @@
       if(e.target.classList && e.target.classList.contains('lib-modal')){
         if(e.target.querySelector('.gm-card')) gmPath = '';
         if(e.target.querySelector('.act-edit-card')) hideActEdit();
-        if(!committing) hidePreview();
+        if(!committing){ pendingTxtRaw = null; hidePreview(); }
         return;
       }
       if(committing) return;
@@ -2352,11 +2612,12 @@
         return;
       }
 
-      if(e.target.closest('[data-pv-cancel]')){ hidePreview(); return; }
+      if(e.target.closest('[data-pv-cancel]')){ pendingTxtRaw = null; hidePreview(); return; }
       const pv = e.target.closest('[data-pv-ok]');
       if(pv){
         const list = pendingParsed;
         pendingParsed = null;
+        pendingTxtRaw = null;
         hidePreview();
         if(list) commitImport(list);
         return;
@@ -2608,6 +2869,8 @@
         return;
       }
       if(e.target.closest('[data-import-json]')) importJson();
+      if(e.target.closest('[data-import-txt]')) importTxt();
+      if(e.target.closest('[data-export-json]')) exportJson();
       if(e.target.closest('[data-clear-custom]')) clearCustomCards();
     });
 
@@ -2642,6 +2905,20 @@
       }
     });
     wrap.addEventListener('change', function(e){
+      if(e.target && e.target.id === 'pv-txt-bracket'){
+        const prev = txtBracketAsGroup;
+        txtBracketAsGroup = !!e.target.checked;
+        if(pendingTxtRaw && pendingTxtRaw.length){
+          const parsed = parseTxtRawFiles(pendingTxtRaw);
+          if(parsed.length) showPreview(parsed);
+          else {
+            txtBracketAsGroup = prev;
+            e.target.checked = prev;
+            H.toast('这个 TXT 里没有可导入的字卡');
+          }
+        }
+        return;
+      }
       if(e.target.classList && e.target.classList.contains('lib-check')){
         const k = e.target.dataset.bkey || '';
         if(k){
