@@ -62,6 +62,17 @@
   }
   let snap = threadSnap(S);
 
+  /* 手机里切换了要查看的联系人：清掉相册 / 通话缓存，重载当前联系人的手机数据 */
+  function onContactSwitch() {
+    albumState = null;
+    callsState = null;
+    try { if (Y.chat && Y.chat.reload) Y.chat.reload(); } catch (e) {}
+    try { if (Y.phoneData && Y.phoneData.reload) Y.phoneData.reload(PHS.chatProfile()); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('yanio:social', { detail: { at: Date.now() } })); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('yanio:contacts-changed', {})); } catch (e) {}
+  }
+  window.addEventListener('yanio:contact-switched', onContactSwitch);
+
   /* 桌面 / 聊天 iframe 改盘：同步 S，并通知动态 / 短信 / 拍一拍就地刷新 */
   window.addEventListener('storage', function (e) {
     if (e && e.key === HOME_KEY) albumState = null;
@@ -100,16 +111,23 @@
     return src;
   }
 
-  function contact(ctx) {
+  function contact(ctx, cid) {
     const p = PHS.chatProfile() || {};
     const v = (Y.store && Y.store.identity && Y.store.identity.get) ? Y.store.identity.get(ctx || 'sms') : null;
-    const name = String((v && v.peer) || p.name || '联系人').trim() || '联系人';
+    const C = Y.contacts;
+    let id = String((C && (cid || C.activeId())) || p.id || 'ta');
+    let entry = C && C.get ? C.get(id) : null;
+    if (!entry && C) { entry = C.active(); if (entry) id = entry.id; }
+    let name = '';
+    if (C && C.name) { try { name = C.name(id, ctx || 'sms'); } catch (e) {} }
+    if (!name) name = String((v && v.peer) || p.name || '联系人').trim() || '联系人';
     const me = String((v && v.me) || p.me || '用户').trim() || '用户';
-    return { id: String(p.id || 'ta'), name: name, me: me, digits: '520', number: '520' };
+    const num = entry && entry.number ? String(entry.number) : '520';
+    return { id: id, name: name, me: me, digits: num, number: num };
   }
 
-  function ensureDmThread() {
-    const c = contact('moments');
+  function ensureDmThread(wantId) {
+    const c = contact('moments', wantId);
     if (!c || !c.id) return null;
     const id = 'dm-' + c.id;
     let t = S.sms.filter(function (x) { return x && x.id === id; })[0];

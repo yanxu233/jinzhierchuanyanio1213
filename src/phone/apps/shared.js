@@ -136,9 +136,19 @@
     if (!t) t = d.sms.find((x) => x && x.id !== id && !(x.ch === 'dm' || String(x.id || '').indexOf('dm-') === 0) && String(x.name || '').trim() === taName());
     return t || null;
   }
-  /* 桌面的通话记录：用户拨给 TA 的那几通，在 TA 这边是呼入 */
+  /* 桌面的通话记录：用户拨给当前联系人 TA 的那几通，在 TA 这边是呼入；
+     多联系人时只取打给这位联系人的记录（旧记录没有 contactId 时保留兼容） */
   function homeCalls() {
-    return home().calls.slice().filter((c) => c && c.at).map((c) => ({
+    let cid = '';
+    try { const p = chatProfile(); cid = String((p && p.id) || ''); } catch (e) {}
+    let firstId = 'ta';
+    try { const C = Y.contacts; if (C && C.list) { const l = C.list(); if (l[0] && l[0].id) firstId = l[0].id; } } catch (e) {}
+    return home().calls.slice().filter((c) => {
+      if (!c || !c.at) return false;
+      if (c.contactId) return !cid || String(c.contactId) === cid;
+      /* 旧通话没有 contactId：只属于默认联系人，不能出现在每位联系人的手机里 */
+      return !cid || cid === firstId || cid === 'ta';
+    }).map((c) => ({
       id: c.id || ('hc-' + c.at),
       name: meName(),
       type: 'in',

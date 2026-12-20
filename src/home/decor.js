@@ -67,6 +67,7 @@
     };
     read('.p1-apps [data-app]', DEFAULT_LAYOUT.p1);
     read('.p2-apps [data-app]', DEFAULT_LAYOUT.p2);
+    read('.p3-apps [data-app]', []);
     read('#dock [data-app]', DEFAULT_LAYOUT.dock);
   })();
 

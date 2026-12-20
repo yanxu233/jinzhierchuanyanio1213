@@ -73,15 +73,36 @@
      聊天美化页写 yanio.chat.style.v1；这里只读布局 / 时间轴 / 时间格式，
      设置页改完派发 yanio-chat-style，本页立即重排，不需要刷新。 */
   const STYLE_KEY = 'yanio.chat.style.v1';
+  let styleCid = '';
+  function currentChatCid(){
+    /* 先看根聊天档案：切换联系人时 storage 事件可能先到聊天文档、后到联系人注册表 */
+    try {
+      var d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+      if(d && d.profile && d.profile.id) return String(d.profile.id);
+    } catch(e) {}
+    try {
+      if(window.Y && Y.contacts && Y.contacts.activeId) return String(Y.contacts.activeId() || 'ta');
+    } catch(e) {}
+    return 'ta';
+  }
   function readStyleCfg(){
     try {
       var raw = localStorage.getItem(STYLE_KEY);
-      var o = raw ? JSON.parse(raw) : null;
-      if(!o || typeof o !== 'object' || Array.isArray(o)) return { timeFmt: 'hms' };
+      var doc = raw ? JSON.parse(raw) : null;
+      if(!doc || typeof doc !== 'object' || Array.isArray(doc)) { styleCid = currentChatCid(); return { timeFmt: 'hms' }; }
+      var cid = currentChatCid();
+      styleCid = cid;
+      var o = doc;
+      if(cid !== 'ta'){
+        var b = doc.byContact && typeof doc.byContact === 'object' ? doc.byContact[cid] : null;
+        o = (b && typeof b === 'object') ? Object.assign({}, b) : {};
+        if(o.timeFmt !== 'hm' && o.timeFmt !== 'hms') o.timeFmt = 'hms';
+        return o;
+      }
       /* 新用户没有外观存档 → 精确到秒；旧存档没写 timeFmt → 沿用旧默认的时分 */
       if(o.timeFmt !== 'hm' && o.timeFmt !== 'hms') o.timeFmt = Object.keys(o).length ? 'hm' : 'hms';
       return o;
-    } catch(e) { return { timeFmt: 'hms' }; }
+    } catch(e) { styleCid = currentChatCid(); return { timeFmt: 'hms' }; }
   }
   let chatStyle = readStyleCfg();
   function cfgNum(v, def, min, max){
@@ -303,7 +324,7 @@
     media: { on: true, sticker: 10, image: 5, voice: 5, emoji: 8 },
     kao: { on: true, pct: 5 },
     quote: { on: true, pct: 30, selfPct: 15 },
-    recall: { on: true, pct: 25, refixPct: 35 },
+    recall: { on: true, pct: 25, refixPct: 35, afterPct: 8 },
     steal: { on: true, pct: 18, cool: 20, coolUnit: 'min', cards: true, mine: true, fwd: true, timerOn: false, timerMin: 30, timerMinUnit: 'min', timerPct: 8 }
   };
   function replyCfg(){
@@ -757,7 +778,7 @@
   function quoteName(quote){
     var from = typeof quote === 'string' ? quote : (quote && quote.from);
     /* 用手机发（viaPhone）的消息：引用署名写真实按键人，不是被用账号 */
-    if(quote && typeof quote === 'object' && quote.viaPhone) return viaSenderName(from === 'me' ? 'me' : 'ta');
+    if(quote && typeof quote === 'object' && quote.viaPhone) return viaSenderName(from === 'me' ? 'me' : 'ta', quote);
     if(from === 'me') return '你';
     var el = document.querySelector('.peer-name');
     var name = el ? String(el.textContent || '').replace(/\s+/g, ' ').trim() : '';
@@ -809,11 +830,19 @@
     }
     return from === 'me' ? (n.me + act.replace(/你(?!们)/g, n.peer)) : (n.peer + ' ' + act.replace(/你(?!们)/g, n.me));
   }
-  function viaSenderName(from){
+  function viaSenderName(from, item){
+    /* 多联系人：抢手机消息带 viaSenderId（联系人 id），按通讯录昵称动态显示 */
+    if(item && item.viaSenderId && window.Y && Y.contacts && Y.contacts.name){
+      try {
+        var cn = Y.contacts.name(item.viaSenderId, 'sms');
+        if(cn) return cn;
+      } catch(e) {}
+    }
+    if(item && item.viaSenderName) return item.viaSenderName;
     var n = chatNames();
     return from === 'me' ? n.peer : n.me;
   }
-  function makeViaMark(from){
+  function makeViaMark(from, item){
     var mark = document.createElement('i');
     mark.className = 'via-mark';
     var who = document.createElement('b');
@@ -822,30 +851,30 @@
     mark.appendChild(who);
     mark.appendChild(document.createTextNode(' 发送'));
     var name = mark.querySelector('.via-name');
-    if(name) name.textContent = viaSenderName(from === 'me' ? 'me' : 'ta');
+    if(name) name.textContent = viaSenderName(from === 'me' ? 'me' : 'ta', item);
     return mark;
   }
-  function addViaMark(el, from){
+  function addViaMark(el, from, item){
     if(!el) return;
     var meta = el.querySelector('.meta');
     if(!meta) return;
     var mark = el.querySelector('.via-mark');
     if(!mark){
-      mark = makeViaMark(from);
+      mark = makeViaMark(from, item);
       meta.insertBefore(mark, meta.firstChild);
       mark = meta.querySelector('.via-mark');
     }
     var name = mark && mark.querySelector('.via-name');
-    if(name) name.textContent = viaSenderName(from === 'me' ? 'me' : 'ta');
+    if(name) name.textContent = viaSenderName(from === 'me' ? 'me' : 'ta', item);
     /* 同段合并时靠这个类让带「由 xx 发送」的 meta 仍然显示，不依赖 :has() */
     meta.classList.add('has-mark');
   }
   /* 拍一拍这类居中系统话没有 .meta，小标直接挂在胶囊旁边 */
-  function addSysVia(el, from){
+  function addSysVia(el, from, item){
     if(!el) return;
     var old = el.querySelector('.via-mark');
     if(old) old.remove();
-    var mark = makeViaMark(from);
+    var mark = makeViaMark(from, item);
     mark.classList.add('sys-via');
     el.appendChild(mark);
   }
@@ -1082,7 +1111,7 @@
     if(item.kind === 'voice') fillWave(article.querySelector('.wave'));
     if(item.viaPhone){
       article.dataset.viaPhone = '1';
-      addViaMark(article, side);
+      addViaMark(article, side, item);
     }
     if(item.fwdVia){
       article.dataset.fwdVia = item.fwdVia;
@@ -1263,6 +1292,63 @@
     }, 1500 + Math.random() * 2000);
   }
 
+  /* 你回复之后，TA 再按概率把之前那条撤回：
+     目标是「你正在回的那条」——你这句之前 TA 最近发的一条（已撤回 / 被挡 / 无原文时跳过）。
+     撤回后不额外补发（TA 本来就要回你这句）；点系统话仍可查看原文。 */
+  function msgElByMid(mid){
+    if(!mid) return null;
+    const list = chat.querySelectorAll('article.msg[data-mid]');
+    for(let i = 0; i < list.length; i++){
+      if(list[i].dataset.mid === mid) return list[i];
+    }
+    return null;
+  }
+  function replyRecallTarget(userMid){
+    const doc = readChatDoc();
+    if(!doc || !Array.isArray(doc.messages)) return null;
+    const list = doc.messages.filter(function(m){ return m && m.id; }).sort(byAt);
+    let idx = -1;
+    for(let i = 0; i < list.length; i++){
+      if(list[i].id === userMid){ idx = i; break; }
+    }
+    if(idx < 0) return null;
+    for(let i = idx - 1; i >= 0; i--){
+      const m = list[i];
+      if(!m || m.from !== 'ta') continue;
+      if(m.kind === 'poke' || m.kind === 'quiet' || m.sys) continue;
+      if(m.recalled || m.blocked) return null;
+      if(!recallHasBody(m)) return null;
+      return m;
+    }
+    return null;
+  }
+  function maybeRecallAfterReply(cfg, userMid){
+    if(POV || PREVIEW) return;
+    if(!cfg || !cfg.recall || !cfg.recall.on) return;
+    if(!userMid) return;
+    if(!roll(cfg.recall.afterPct == null ? 8 : cfg.recall.afterPct)) return;
+    const target = replyRecallTarget(userMid);
+    if(!target) return;
+    const mid = target.id;
+    const epoch = chatEpoch;
+    const cid = renderedCid;
+    setTimeout(function(){
+      if(epoch !== chatEpoch) return;
+      const doc = readChatDoc();
+      if(!doc || String((doc.profile && doc.profile.id) || '') !== cid) return;
+      const cur = Array.isArray(doc.messages)
+        ? doc.messages.find(function(x){ return x && x.id === mid; }) : null;
+      if(!cur || cur.recalled) return;
+      const node = msgElByMid(mid);
+      if(!node){
+        /* 已经翻到未加载的旧页里：只落库，翻上去时按撤回渲染 */
+        markRecalled(mid, null);
+        return;
+      }
+      dropRecall(node, Object.assign({}, cur), turnSeq, false);
+    }, 900 + Math.random() * 1800);
+  }
+
   /* ============================================================
      联系人偷偷拿我的手机发消息
      · 落在右边（我的气泡），但标「由 联系人昵称 发送」
@@ -1288,7 +1374,14 @@
     const last = Number(doc.meta && doc.meta.lastStealAt) || 0;
     if(last && Date.now() - last < stealCool(s)) return;
     const at = Date.now();
-    const payload = Object.assign({}, item, { at: at, viaPhone: 1 });
+    const cid = String((doc.profile && doc.profile.id) || '');
+    let cname = String((doc.profile && doc.profile.name) || '联系人');
+    try {
+      if(window.Y && Y.contacts && cid){ var cn = Y.contacts.contactName(cid); if(cn) cname = cn; }
+    } catch(e) {}
+    const payload = Object.assign({}, item, {
+      at: at, viaPhone: 1, viaSender: 'contact', viaSenderId: cid, viaSenderName: cname
+    });
     const stick = nearBottom();
     const el = makeMsg('me', payload);
     el.__yanioItem = payload;
@@ -1317,9 +1410,10 @@
     try {
       parentHome = (window.parent && window.parent !== window) ? window.parent.Home : null;
     } catch(e) { parentHome = null; }
+    const cid = String((doc.profile && doc.profile.id) || '');
     const canMoment = !!(parentHome && (
-      (typeof parentHome.stealMomentReady === 'function' && parentHome.stealMomentReady()) ||
-      (s.like !== false && typeof parentHome.stealLikeReady === 'function' && parentHome.stealLikeReady())
+      (typeof parentHome.stealMomentReady === 'function' && parentHome.stealMomentReady(cid)) ||
+      (s.like !== false && typeof parentHome.stealLikeReady === 'function' && parentHome.stealLikeReady(cid))
     ));
     let picked = null;
     try {
@@ -1327,13 +1421,14 @@
         ? window.Y.reply.pickSteal(doc, cfg) : null;
     } catch(e) { picked = null; }
     const canMsg = !!(picked && picked.item);
-    if(canMoment && (!canMsg || Math.random() < 0.5)){
+    const momentPct = isFinite(Number(s.momentPct)) ? Number(s.momentPct) : 50;
+    if(canMoment && (!canMsg || Math.random() * 100 < momentPct)){
       setTimeout(function(){
         if(epoch !== chatEpoch) return;
         try {
           const ph = (window.parent && window.parent !== window) ? window.parent.Home : null;
-          if(ph && typeof ph.stealMomentFromPhone === 'function') ph.stealMomentFromPhone();
-          else if(ph && typeof ph.stealLikeFromPhone === 'function') ph.stealLikeFromPhone();
+          if(ph && typeof ph.stealMomentFromPhone === 'function') ph.stealMomentFromPhone({ contactId: cid });
+          else if(ph && typeof ph.stealLikeFromPhone === 'function') ph.stealLikeFromPhone({ contactId: cid });
         } catch(e) {}
       }, 1200 + Math.random() * 2400);
       return;
@@ -1614,8 +1709,9 @@
     if(!draining) drainQueue();
   }
   async function drainQueue(){
+    const token = ++drainToken;
     draining = true;
-    while(queue.length){
+    while(queue.length && token === drainToken){
       const job = queue.shift();
       try { await respond(job); }
       catch(e){
@@ -1624,7 +1720,7 @@
         setStatus('yanio · 在线', false);
       }
     }
-    draining = false;
+    if(token === drainToken) draining = false;
   }
 
   form.addEventListener('submit', function(e){
@@ -1645,6 +1741,7 @@
     if(POV) payload.viaPhone = 1;
     const rec = recordMessage(POV ? 'ta' : 'me', payload, mine, at);
     input.value = '';
+    saveDraftNow();
     scrollBottom(true);
 
     if(POV){
@@ -1656,6 +1753,7 @@
     lastMineQuote = text;
     turnSeq++;
     enqueue({ type: 'text', text: text, seq: turnSeq, mid: rec && rec.id });
+    maybeRecallAfterReply(replyCfg(), rec && rec.id);
   });
 
   input.addEventListener('keydown', function(e){
@@ -1664,6 +1762,15 @@
       e.preventDefault();
       form.requestSubmit();
     }
+  });
+  input.addEventListener('input', function(){
+    scheduleDraftSave();
+  });
+  input.addEventListener('blur', function(){
+    if(!POV && !PREVIEW) saveDraftNow();
+  });
+  window.addEventListener('pagehide', function(){
+    if(!POV && !PREVIEW) saveDraftNow();
   });
 
   /* ============================================================
@@ -1712,6 +1819,7 @@
     lastMineText = label;
     lastMineQuote = payload.kind === 'text' ? label : '';
     enqueue({ type: payload.kind, text: label, seq: turnSeq, mid: rec && rec.id });
+    maybeRecallAfterReply(replyCfg(), rec && rec.id);
   }
   function sendVoice(sec, audio){
     const payload = { kind: 'voice', dur: Math.max(1, Math.round(Number(sec) || 1)), text: '语音' };
@@ -2104,6 +2212,7 @@
       lastMineText = '图片';
       turnSeq++;
       enqueue({ type: 'image', text: '图片', seq: turnSeq, mid: rec && rec.id });
+      maybeRecallAfterReply(replyCfg(), rec && rec.id);
     } catch(e) {
       console.warn('[yanio] image error', e);
       try { if(window.Y && window.Y.util) window.Y.util.toast('这张图片打不开，换一张试试'); } catch(err) {}
@@ -2219,13 +2328,15 @@
     hideTyping();
     setStatus('', false);
     showChatEmpty();
+    if(draftTimer){ clearTimeout(draftTimer); draftTimer = 0; }
+    if(input) input.value = '';
     localStorage.setItem('yanio.chat.cleared.v1', '1');
-    /* 会话本身清空（含相机照片） */
+    /* 会话本身清空（含相机照片 / 这个联系人的输入草稿） */
     try {
       var d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
       if(d && Array.isArray(d.messages)){
         d.messages = [];
-        if(d.meta) delete d.meta.block;
+        if(d.meta){ delete d.meta.block; delete d.meta.draft; }
         localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
       }
     } catch(e) {}
@@ -2253,6 +2364,29 @@
       try { console.warn('[yanio] chat save failed'); } catch(_) {}
       return false;
     }
+  }
+  /* 输入草稿按联系人存进各自聊天文档的 meta.draft：切换联系人再回来还能接着打 */
+  let draftTimer = 0;
+  function saveDraftNow(){
+    if(draftTimer){ clearTimeout(draftTimer); draftTimer = 0; }
+    if(POV || PREVIEW || !input) return;
+    const doc = readChatDoc();
+    if(!doc) return;
+    if(!doc.meta || typeof doc.meta !== 'object') doc.meta = {};
+    const val = String(input.value || '');
+    if(val){
+      if(doc.meta.draft === val) return;
+      doc.meta.draft = val.slice(0, 4000);
+    } else {
+      if(!('draft' in doc.meta)) return;
+      delete doc.meta.draft;
+    }
+    writeChatDoc(doc);
+  }
+  function scheduleDraftSave(){
+    if(POV || PREVIEW) return;
+    if(draftTimer) clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraftNow, 220);
   }
   /* ---------- 信号阻挡（真正挡下消息的事件） ---------- */
   let barrierTimer = 0;
@@ -2492,7 +2626,7 @@
     const stick = nearBottom();
     dropEmpty();
     const line = sysEl(pokeSayText(from, item.text, f, item.pokeTpl || ''), 'poke');
-    if(viaPhone) addSysVia(line, from);
+    if(viaPhone) addSysVia(line, from, item);
     chat.insertBefore(line, typing);
     recordMessage(from, item, line, ts);
     if(stick) scrollBottom(true);
@@ -2580,7 +2714,7 @@
 
   function pokeLineEl(m){
     const sys = sysEl(pokeSayText(m.from, m.text || '', m.pokeFmt || 'std', m.pokeTpl || ''), 'poke');
-    if(m.viaPhone) addSysVia(sys, m.from);
+    if(m.viaPhone) addSysVia(sys, m.from, m);
     const ts = msgAt(m) || Date.now();
     sys.dataset.mid = m.id;
     sys.dataset.at = String(ts);
@@ -2679,7 +2813,7 @@
     el.dataset.mid = m.id;
     el.dataset.at = String(ts);
     el.dataset.yfReady = '1';
-    if(m.viaPhone){ el.dataset.viaPhone = '1'; addViaMark(el, m.from); }
+    if(m.viaPhone){ el.dataset.viaPhone = '1'; addViaMark(el, m.from, m); }
     if(m.fwdVia){ el.dataset.fwdVia = m.fwdVia; addFwdVia(el, m.fwdVia); }
     el.classList.remove('enter');
     return el;
@@ -2763,6 +2897,30 @@
   /* 首屏定位还没落定时（脚本比布局跑得快，scrollTop 暂时是 0），
      滚到顶的自动翻页会误判成一口气加载全部；等布局稳定再开。 */
   let olderReady = false;
+  let renderedCid = '';
+  let drainToken = 0;
+  /* 切换联系人时把上一位联系人的等待回复 / 队列 / 输入草稿 / 引用清干净，避免回错人 */
+  function resetForContactSwitch(){
+    chatEpoch++;
+    turnSeq++;
+    drainToken++;
+    draining = false;
+    queue.length = 0;
+    silentRun = 0;
+    silentCount = 0;
+    lastMineText = '';
+    lastTaText = '';
+    lastMineQuote = '';
+    lastTaQuote = '';
+    barrierHeld = false;
+    if(barrierTimer){ clearTimeout(barrierTimer); barrierTimer = 0; }
+    hideTyping();
+    try { closeChatMenu(); } catch(e) {}
+    try { if(window.YanioMsgActions && YanioMsgActions.clearQuote) YanioMsgActions.clearQuote(); } catch(e) {}
+    if(draftTimer){ clearTimeout(draftTimer); draftTimer = 0; }
+    if(input) input.value = '';
+    try { setStatus('', false); } catch(e) {}
+  }
 
   function firstListNode(){
     let n = chat.firstChild;
@@ -2849,6 +3007,16 @@
       }
     }
     const doc = pruneBarrierDoc(preDoc);
+    const nextCid = String((doc && doc.profile && doc.profile.id) || '');
+    const switchedContact = !!(renderedCid && nextCid && renderedCid !== nextCid);
+    const firstHydrate = !renderedCid;
+    if(switchedContact) resetForContactSwitch();
+    renderedCid = nextCid;
+    /* 恢复这个联系人自己的输入草稿（仅首屏 / 切换联系人时恢复，避免覆盖正在输入的内容） */
+    if(!POV && input && (switchedContact || firstHydrate)){
+      const draft = doc && doc.meta && typeof doc.meta.draft === 'string' ? doc.meta.draft : '';
+      if(input.value !== draft) input.value = draft;
+    }
     chatList = doc && Array.isArray(doc.messages)
       ? doc.messages.filter(function(m){ return m && m.id; }).sort(byAt)
       : [];
@@ -2858,15 +3026,14 @@
       const t = msgAt(m);
       if(t > lastTaAt) lastTaAt = t;
     });
+    [...chat.childNodes].forEach(function(ch){ if(ch !== typing) ch.remove(); });
+    dropMoreChip();
     if(!chatList.length){
       /* 首次访问也是空状态：不再有任何预置的示例消息 */
       showChatEmpty();
       markChatHydrated();
       return;
     }
-
-    [...chat.childNodes].forEach(function(ch){ if(ch !== typing) ch.remove(); });
-    dropMoreChip();
     loadFrom = Math.max(0, chatList.length - CHAT_PAGE);
     ensureMoreChip();
     const drawn = buildRange(loadFrom, chatList.length, typing, true);
@@ -2921,7 +3088,15 @@
   document.addEventListener('yanio-chat-style', applyChatStyle);
   window.addEventListener('storage', function(e){
     if(e && e.key === STYLE_KEY) applyChatStyle();
+    else if(e && e.key === CHAT_KEY){
+      try {
+        var d = JSON.parse(e.newValue || 'null');
+        var cid = d && d.profile && d.profile.id ? String(d.profile.id) : '';
+        if(cid && cid !== styleCid) applyChatStyle();
+      } catch(err) {}
+    }
   });
+  window.addEventListener('yanio:contact-switched', function(){ try { applyChatStyle(); } catch(e) {} });
   /* favorites.js 等后续脚本会给示例消息补 data-at，等这一轮脚本跑完再排一次 */
   setTimeout(applyChatStyle, 0);
 
@@ -2987,6 +3162,10 @@
   function syncNewMessages(){
     var doc = readChatDoc();
     if(!doc) return;
+    if(String((doc.profile && doc.profile.id) || '') !== renderedCid){
+      try { hydrateChat(); } catch(e) {}
+      return;
+    }
     if(!POV && barrierHeld && !(doc.meta && doc.meta.block && barrierUntil(doc.meta.block) > Date.now())) deliverHeldIfAny();
     var stick = nearBottom();
     var added = false;
@@ -3082,6 +3261,17 @@
   window.addEventListener('storage', function(e){
     if(e.key === CHAT_KEY) syncNewMessages();
   });
+  window.addEventListener('yanio:contact-switched', function(){
+    try { hydrateChat(); } catch(e) {}
+    var pn = document.querySelector('.peer-name');
+    if(pn){
+      try {
+        var d = readChatDoc();
+        var nm = (d && d.profile && d.profile.name) || (window.Y && Y.contacts && Y.contacts.contactName ? Y.contacts.contactName() : '');
+        if(nm) pn.textContent = nm;
+      } catch(e) {}
+    }
+  });
 
   /* ---------- 初始定位 ---------- */
   /* 从桌面重新掀开聊天时回到底部，新分享的网页卡不会停在输入框后面 */
@@ -3129,9 +3319,10 @@
       if(m.quote && m.quote.text) txt += ' 引用：' + String(m.quote.text);
       return (pre + txt).trim() || '[消息]';
     }
+    function isMineSearch(m){ return POV ? m.from === 'ta' : m.from === 'me'; }
     function fieldsOf(m){
       var t = msgAt(m);
-      var who = m.from === 'me' ? '我 我发的 发送' : 'TA 联系人 对方 对方发的 收到';
+      var who = isMineSearch(m) ? '我 我发的 发送' : 'TA 联系人 对方 对方发的 收到';
       var kind = String(m.kind || 'text');
       var kindWords = kind === 'poke' ? '拍一拍' : /^(image|pic|gif)$/.test(kind) ? '图片' : kind === 'sticker' ? '表情包 表情' : kind === 'voice' ? '语音' : kind === 'card' ? '字卡' : kind === 'link' ? '网页卡 链接' : '文字';
       var fav = (m.fav || m.taFav || m.taSelfFav) ? '收藏 星标' : '';
@@ -3139,15 +3330,15 @@
     }
     var state = RK.createState();
     var scope = 'all';
-    var built = false, sheet = null, backdrop = null;
+    var built = false, sheet = null;
     var SCOPES = [
       ['all', '全部'], ['mine', '我发的'], ['ta', 'TA 发的'], ['pic', '图片/表情'],
       ['fav', '收藏'], ['sys', '拍一拍/系统']
     ];
     function baseList(){
       var arr = (chatList || []).slice();
-      if(scope === 'mine') arr = arr.filter(function(m){ return m && m.from === 'me'; });
-      else if(scope === 'ta') arr = arr.filter(function(m){ return m && m.from !== 'me'; });
+      if(scope === 'mine') arr = arr.filter(function(m){ return m && isMineSearch(m); });
+      else if(scope === 'ta') arr = arr.filter(function(m){ return m && !isMineSearch(m); });
       else if(scope === 'pic') arr = arr.filter(function(m){ return m && /^(image|pic|gif|sticker|voice)$/.test(String(m.kind || '')); });
       else if(scope === 'fav') arr = arr.filter(function(m){ return m && (m.fav || m.taFav || m.taSelfFav); });
       else if(scope === 'sys') arr = arr.filter(function(m){
@@ -3175,12 +3366,13 @@
         dayItemsClass: 'chat-search-items',
         renderItem: function(m){
           var t = msgAt(m);
-          var who = m.from === 'me' ? '我' : 'TA';
+          var mine = isMineSearch(m);
+          var who = mine ? '我' : 'TA';
           var snip = msgPreviewText(m);
           if(snip.length > 200) snip = snip.slice(0, 200) + '…';
           var text = parsed ? RK.highlight(snip, parsed) : escS(snip);
           return '<button type="button" class="chat-search-item" data-chat-hit="' + escS(m.id) + '">' +
-            '<span class="chat-search-meta"><i>' + who + '</i><span>' + escS(dayLabel(t) + ' ' + timeText(t)) + '</span></span>' +
+            '<span class="chat-search-meta"><i class="' + (mine ? 'me' : 'ta') + '">' + who + '</i><span>' + escS(dayLabel(t) + ' ' + timeText(t)) + '</span></span>' +
             '<span class="chat-search-text">' + text + '</span>' +
           '</button>';
         }
@@ -3200,7 +3392,7 @@
       if(!sheet) return;
       var box = sheet.querySelector('#chatSearchList');
       if(box) box.innerHTML = listHtml();
-      var cnt = sheet.querySelector('.chat-search-body [data-rk-count]');
+      var cnt = sheet.querySelector('[data-rk-count]');
       if(cnt){
         var list = filteredList();
         cnt.textContent = RK.countText(list.length, (chatList || []).length, RK.stateHasFilter(state) || scope !== 'all');
@@ -3209,11 +3401,6 @@
     function ensureSheet(){
       if(built) return;
       built = true;
-      backdrop = document.createElement('div');
-      backdrop.className = 'chat-search-backdrop';
-      backdrop.hidden = true;
-      backdrop.addEventListener('click', closeSearch);
-      document.body.appendChild(backdrop);
       sheet = document.createElement('section');
       sheet.className = 'chat-search';
       sheet.id = 'chatSearchSheet';
@@ -3222,15 +3409,30 @@
       sheet.setAttribute('aria-modal', 'true');
       sheet.setAttribute('aria-label', '搜索聊天记录');
       sheet.innerHTML =
-        '<div class="chat-search-head"><b>搜索聊天记录</b><button type="button" class="chat-search-close" data-chat-search-close aria-label="关闭搜索">×</button></div>' +
+        '<header class="chat-search-head">' +
+          '<button type="button" class="chat-search-back" data-chat-search-close aria-label="关闭搜索">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>' +
+          '</button>' +
+          '<b>搜索聊天记录</b>' +
+        '</header>' +
         '<div class="chat-search-body">' +
-          RK.barHtml({
-            id: 'chat-search-q',
-            state: state,
-            total: 0,
-            shown: 0,
-            placeholder: '搜消息、发送人、类型或日期… 多词/“短语”/-排除'
-          }) +
+          '<label class="chat-search-field">' +
+            '<svg class="chat-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="m15.6 15.6 4.3 4.3"/></svg>' +
+            '<input class="chat-search-q" id="chat-search-q" data-rk-q type="search" autocomplete="off" spellcheck="false" placeholder="搜消息、发送人、类型或日期…" aria-label="搜索聊天记录" value="' + escS(state.query || '') + '">' +
+            '<button type="button" class="chat-search-clear" data-rk-clear aria-label="清除搜索"' + (String(state.query || '') ? '' : ' hidden') + '>×</button>' +
+          '</label>' +
+          '<div class="chat-search-tools">' +
+            '<span class="chat-search-count" data-rk-count></span>' +
+            '<span class="chat-search-fold">' +
+              '<button type="button" data-rk-openall>展开全部</button>' +
+              '<button type="button" data-rk-closeall>收起全部</button>' +
+            '</span>' +
+            '<span class="chat-search-dates">' +
+              '<label><i>从</i><input type="date" data-rk-from aria-label="开始日期" value="' + escS(state.from || '') + '"></label>' +
+              '<label><i>到</i><input type="date" data-rk-to aria-label="结束日期" value="' + escS(state.to || '') + '"></label>' +
+              '<button type="button" class="chat-search-reset" data-rk-reset>重置筛选</button>' +
+            '</span>' +
+          '</div>' +
           '<div class="chat-search-scopes" role="group" aria-label="搜索范围">' +
             SCOPES.map(function(s){ return '<button type="button" data-chat-scope="' + s[0] + '">' + s[1] + '</button>'; }).join('') +
           '</div>' +
@@ -3250,7 +3452,6 @@
       ensureSheet();
       updateScopes();
       refreshSearch();
-      backdrop.hidden = false;
       sheet.hidden = false;
       setTimeout(function(){
         var inp = sheet && sheet.querySelector('[data-rk-q]');
@@ -3259,7 +3460,6 @@
     }
     function closeSearch(){
       if(sheet) sheet.hidden = true;
-      if(backdrop) backdrop.hidden = true;
     }
     function findMid(mid){
       var nodes = chat.querySelectorAll('[data-mid]');
@@ -3335,5 +3535,21 @@
         closeSearch();
       }
     }, true);
+    window.addEventListener('yanio:contact-switched', function(){
+      closeSearch();
+      state.query = '';
+      state.from = '';
+      state.to = '';
+      state.open = {};
+      scope = 'all';
+      if(sheet){
+        var q = sheet.querySelector('[data-rk-q]');
+        if(q) q.value = '';
+        sheet.querySelectorAll('[data-rk-from],[data-rk-to]').forEach(function(inp){ inp.value = ''; });
+        var cl = sheet.querySelector('[data-rk-clear]');
+        if(cl) cl.hidden = true;
+        updateScopes();
+      }
+    });
   })();
 })();

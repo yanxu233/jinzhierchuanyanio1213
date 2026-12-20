@@ -110,44 +110,62 @@
     return norm(m.taFav) || norm(m.taSelfFav) || 0;
   }
 
-  /* 所有联系人里各取「最新一条收藏」，按时间倒序；当前只有一位联系人所以就是一条。
+  /* 所有联系人里各取「最新一条收藏」，按时间倒序。
      来源覆盖聊天 / 短信 / 私信 / 动态（taFav 收藏我发的、taSelfFav 收藏自己发的，旧数据 taFav 兼容）。 */
   function latestFavorites() {
-    const d = readJSON(CHAT_KEY) || {};
-    const p = d.profile || {};
-    const fallbackName = String(p.name || '联系人').trim() || '联系人';
+    const C = window.Y && window.Y.contacts;
+    const d0 = readJSON(CHAT_KEY) || {};
+    const p0 = d0.profile || {};
+    const fallbackName = String(p0.name || '联系人').trim() || '联系人';
     const groups = new Map();
-    function take(m, text, at) {
+    function nameOf(cid, fallback) {
+      if (C && cid) { try { const n = C.name(cid, 'sms'); if (n) return n; } catch (e) {} }
+      return fallback || fallbackName;
+    }
+    function take(cid, cname, text, at) {
       if (!at) return;
-      const cid = String((m && (m.contactId || m.contact)) || p.id || 'ta');
-      const cname = String((m && m.contactName) || '').trim() || fallbackName;
-      const prev = groups.get(cid);
+      const key = String(cid || 'ta');
+      const prev = groups.get(key);
       if (!prev || at > prev.at) {
-        groups.set(cid, { contact: cname, text: text, at: at });
+        groups.set(key, { contact: cname || fallbackName, text: text, at: at });
       }
     }
-    const msgs = Array.isArray(d.messages) ? d.messages : [];
-    msgs.forEach(function (m) {
-      if (!m) return;
-      const at = favAtOf(m);
-      if (!at) return;
-      take(m, preview(m), at);
+    const docs = [];
+    if (C && C.list && C.chatDoc) {
+      C.list().forEach(function (c) {
+        try { const dd = C.chatDoc(c.id); if (dd) docs.push({ cid: c.id, cname: nameOf(c.id, c.name), doc: dd }); } catch (e) {}
+      });
+    }
+    if (!docs.length) docs.push({ cid: String(p0.id || 'ta'), cname: fallbackName, doc: d0 });
+    docs.forEach(function (item) {
+      const msgs = Array.isArray(item.doc.messages) ? item.doc.messages : [];
+      msgs.forEach(function (m) {
+        if (!m) return;
+        const at = favAtOf(m);
+        if (!at) return;
+        take(item.cid, item.cname, preview(m), at);
+      });
     });
     const home = readJSON('yanio.glass.home.v1') || {};
     (Array.isArray(home.sms) ? home.sms : []).forEach(function (t) {
       if (!t || !Array.isArray(t.msgs)) return;
+      const tm = /^(?:sms|dm)-(.+)$/.exec(String(t.id || ''));
+      const cid = tm && tm[1] ? tm[1] : String(p0.id || 'ta');
+      const cname = nameOf(cid, t.name || fallbackName);
       t.msgs.forEach(function (m) {
         if (!m) return;
         const at = favAtOf(m);
         if (!at) return;
-        take(m, preview(m), at);
+        take(cid, cname, preview(m), at);
       });
     });
     (Array.isArray(home.moments) ? home.moments : []).forEach(function (m) {
       if (!m) return;
       const at = favAtOf(m);
       if (!at) return;
-      take(m, '[动态] ' + String(m.text || (m.shot ? '截图' : '动态')).slice(0, 80), at);
+      const cid = m.byId || (m.by ? '' : String(p0.id || 'ta'));
+      const cname = m.by ? nameOf(m.byId, m.by) : nameOf(cid, fallbackName);
+      take(cid || 'ta', cname, '[动态] ' + String(m.text || (m.shot ? '截图' : '动态')).slice(0, 80), at);
     });
     return Array.from(groups.values()).sort(function (a, b) { return b.at - a.at; });
   }

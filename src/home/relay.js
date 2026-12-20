@@ -20,7 +20,10 @@
        checks 是最近 20 条查岗生命周期记录（pending / replied + 联动结果）。 */
     check: {
       on: true, auto: true, every: 30, everyUnit: 'min', pct: 30, twoPct: 20, threePct: 5,
-      nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: true, lastRollAt: 0, lastAt: 0
+      nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: true, lastRollAt: 0, lastAt: 0,
+      /* 多联系人：查岗选谁（权重）/ 允许多个联系人同时等回复 / 发到各渠道权重 / 联动概率 */
+      contactWeights: {}, multiPending: true,
+      chatPct: 100, smsPct: 100, dmPct: 100, linkStealPct: 100, linkStatusPct: 100
     },
     last: 0
   };
@@ -39,6 +42,12 @@
     const c = (raw && typeof raw === 'object') ? raw : {};
     const everyUnit = U.timeUnitOf(c.everyUnit);
     const nudgeCoolUnit = U.timeUnitOf(c.nudgeCoolUnit);
+    const weights = {};
+    const rawW = (c.contactWeights && typeof c.contactWeights === 'object') ? c.contactWeights : {};
+    Object.keys(rawW).forEach(function (k) {
+      if (!k || k.length > 64) return;
+      weights[k] = num(rawW[k], 100, 0, 100);
+    });
     return {
       on: bool(c.on, d.on),
       auto: bool(c.auto, d.auto),
@@ -51,7 +60,14 @@
       nudgeCoolUnit: nudgeCoolUnit,
       syncReply: bool(c.syncReply, d.syncReply),
       lastRollAt: num(c.lastRollAt, d.lastRollAt, 0, 9e15),
-      lastAt: num(c.lastAt, d.lastAt, 0, 9e15)
+      lastAt: num(c.lastAt, d.lastAt, 0, 9e15),
+      contactWeights: weights,
+      multiPending: bool(c.multiPending, d.multiPending),
+      chatPct: num(c.chatPct, d.chatPct, 0, 100),
+      smsPct: num(c.smsPct, d.smsPct, 0, 100),
+      dmPct: num(c.dmPct, d.dmPct, 0, 100),
+      linkStealPct: num(c.linkStealPct, d.linkStealPct, 0, 100),
+      linkStatusPct: num(c.linkStatusPct, d.linkStatusPct, 0, 100)
     };
   }
   function normalizeChecks(raw) {
@@ -77,7 +93,9 @@
         nudgedAt: num(r.nudgedAt, 0, 0, 9e15),
         feedbackAt: num(r.feedbackAt, 0, 0, 9e15),
         steal: String(r.steal || '').slice(0, 24),
-        statusAction: String(r.statusAction || '').slice(0, 24)
+        statusAction: String(r.statusAction || '').slice(0, 24),
+        contactId: String(r.contactId || '').slice(0, 64),
+        contactName: String(r.contactName || '').slice(0, 16)
       });
     });
     out.sort(function (a, b) { return b.at - a.at; });
@@ -135,28 +153,93 @@
     out.last = num(o.last, 0, 0, 9e15);
     return out;
   }
-  function load() {
-    try { return normalize(JSON.parse(localStorage.getItem(KEY) || 'null')); }
-    catch (e) { return normalize(null); }
-  }
-  function save(next) {
-    const out = normalize(next);
+  function activeCid() {
     try {
-      if (window.Y && Y.store && Y.store.saveRaw) { if (!Y.store.saveRaw(KEY, out)) return out; }
-      else localStorage.setItem(KEY, JSON.stringify(out));
-    } catch (e) { if (window.Y && Y.util && Y.util.saveFail) Y.util.saveFail(); }
-    return out;
+      if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
+    } catch (e) {}
+    try {
+      if (window.Home && window.Home.contacts && window.Home.contacts.activeId) return String(window.Home.contacts.activeId() || 'ta');
+    } catch (e) {}
+    return 'ta';
   }
-  function reset() {
-    try { localStorage.removeItem(KEY); } catch (e) {}
-    return load();
+  function cidOf(cid) {
+    const id = cid == null || cid === '' ? activeCid() : String(cid);
+    return id || 'ta';
+  }
+  function readDoc() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      const o = raw ? JSON.parse(raw) : null;
+      return o && typeof o === 'object' ? o : null;
+    } catch (e) { return null; }
+  }
+  function writeDoc(raw) {
+    try {
+      if (window.Y && Y.store && Y.store.saveRaw) return !!Y.store.saveRaw(KEY, raw);
+      localStorage.setItem(KEY, JSON.stringify(raw));
+      return true;
+    } catch (e) { if (window.Y && window.Y.util && window.Y.util.saveFail) window.Y.util.saveFail(); return false; }
   }
 
-  function chatDoc() {
+  function load(cid) {
+    const id = cidOf(cid);
+    const raw = readDoc();
+    if (!raw) return normalize(null);
+    let base;
+    if (id === 'ta') base = raw;
+    else {
+      const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+      base = map && map[id] ? map[id] : null;
+    }
+    const out = normalize(base);
+    /* 查岗记录是跨联系人共用的历史，按 contactId 区分，不随联系人配置各存一份 */
+    out.checks = normalizeChecks(raw.checks);
+    return out;
+  }
+  function save(next, cid) {
+    const id = cidOf(cid);
+    const out = normalize(next);
+    const raw = readDoc() || {};
+    const checks = normalizeChecks(next && next.checks != null ? next.checks : raw.checks);
+    const body = clone(out);
+    delete body.checks;
+    if (id === 'ta') {
+      Object.keys(body).forEach(function (k) { raw[k] = body[k]; });
+    } else {
+      if (!raw.byContact || typeof raw.byContact !== 'object') raw.byContact = {};
+      raw.byContact[id] = body;
+    }
+    raw.checks = checks;
+    writeDoc(raw);
+    out.checks = checks;
+    return out;
+  }
+  function reset(cid) {
+    const id = cidOf(cid);
+    const raw = readDoc();
+    if (raw) {
+      if (id === 'ta') {
+        Object.keys(raw).forEach(function (k) {
+          if (k !== 'byContact' && k !== 'checks') delete raw[k];
+        });
+      } else if (raw.byContact && raw.byContact[id]) {
+        delete raw.byContact[id];
+      }
+      writeDoc(raw);
+    }
+    return load(id);
+  }
+
+  function chatDoc(cid) {
+    const C = window.Y && window.Y.contacts;
+    if (cid && C && C.chatDoc) {
+      const hit = C.chatDoc(cid);
+      if (hit && Array.isArray(hit.messages)) return hit;
+    }
     let d = null;
     try { d = window.Y && window.Y.store ? window.Y.store.chat() : null; } catch (e) {}
     if (d && Array.isArray(d.messages)) return d;
-    const c = H.contact ? H.contact('chat') : { id: 'ta', name: '联系人', me: '用户' };
+    const c = H.contact ? H.contact('chat', cid) : { id: cid || 'ta', name: '联系人', me: '用户' };
     return {
       v: 1,
       profile: { id: c.id, name: c.name, me: c.me, status: 'yanio · 在线' },
@@ -164,8 +247,10 @@
       meta: {}
     };
   }
-  function saveChat(d) {
+  function saveChat(d, cid) {
     try {
+      const C = window.Y && window.Y.contacts;
+      if (cid && C && C.saveChatDoc) { C.saveChatDoc(cid, d); return; }
       if (window.Y && window.Y.store) window.Y.store.saveChat(d);
       else localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
     } catch (e) {}
@@ -183,10 +268,12 @@
   /* 聊天页第一次落库时，里面的示例对话不是“新消息”，不能触发监视转发 */
   const seen = new Set();
   let chatBooted = false;
+  let chatCid = '';
   function seedSeenChat() {
     const d = realChat();
     if (!d) return;
     chatBooted = true;
+    chatCid = String((d.profile && d.profile.id) || '');
     d.messages.forEach(function (m) { if (m && m.id) seen.add(m.id); });
   }
   seedSeenChat();
@@ -201,9 +288,9 @@
   }
 
   /* 监视转发消耗冷却的自动写盘，不是用户改设置：静音，别触发「已保存」 */
-  function mark(s) {
+  function mark(s, cid) {
     s.last = Date.now();
-    const write = function () { save(s); };
+    const write = function () { save(s, cid); };
     if (window.Y && window.Y.util && window.Y.util.quiet) window.Y.util.quiet(write);
     else write();
   }
@@ -247,10 +334,10 @@
     return '【转发 · ' + (source || '消息') + '】 ' + text;
   }
 
-  function toChat(item, source, who) {
+  function toChat(item, source, who, cid) {
     const p = payload(item);
     if (!hasContent(p)) return false;
-    const d = chatDoc();
+    const d = chatDoc(cid);
     const id = H.uid('fwd-');
     const m = {
       id: id,
@@ -296,7 +383,7 @@
     }
     d.messages.push(m);
     if (!d.meta) d.meta = {};
-    saveChat(d);
+    saveChat(d, cid);
     seen.add(id);
     return true;
   }
@@ -364,16 +451,24 @@
   H.forwardToThread = function (item, source) { return toThread(item, source, 'me'); };
 
   /* 短信 / 私信里我发的消息 → 聊天，由 TA 转发过去 */
-  function autoFromThread(source, item) {
-    const s = load();
+  function autoFromThread(source, item, cid) {
+    const s = load(cid);
     if (!s.fwd.sms || !ready(s) || !won(s.fwd.pct)) return;
-    if (toChat(item, source, 'ta')) mark(s);
+    if (toChat(item, source, 'ta', cid)) mark(s, cid);
   }
 
   /* 聊天里我发的消息 → 短信 / 私信，由 TA 转发过去 */
   function scanChat() {
     const d = realChat();
     if (!d) return;
+    /* 切换联系人后根聊天档案换成另一位：先把新档案里的旧消息全部标成已见，不能当新消息转发 */
+    const cid = String((d.profile && d.profile.id) || '');
+    if (chatCid !== cid) {
+      chatCid = cid;
+      chatBooted = true;
+      d.messages.forEach(function (m) { if (m && m.id) seen.add(m.id); });
+      return;
+    }
     const fresh = [];
     d.messages.forEach(function (m) {
       if (!m || !m.id || seen.has(m.id)) return;

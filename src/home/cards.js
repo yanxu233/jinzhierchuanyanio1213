@@ -98,11 +98,11 @@
     }
     return 1;
   }
-  function statusChatCards(){
+  function statusChatCards(key){
     const out = STATUS_CHAT_PRESETS.slice();
     const seen = {};
     STATUS_CHAT_PRESETS.forEach(c => { seen[c.text] = 1; });
-    statusRead(STATUS_CHAT_KEY).forEach((c, i) => {
+    statusRead(key || STATUS_CHAT_KEY).forEach((c, i) => {
       const text = String(c.text).trim().slice(0, 12);
       if(!text || seen[text]) return;
       seen[text] = 1;
@@ -110,11 +110,11 @@
     });
     return out;
   }
-  function statusMoodCards(){
+  function statusMoodCards(key){
     const out = STATUS_MOOD_PRESETS.slice();
     const seen = {};
     STATUS_MOOD_PRESETS.forEach(c => { seen[c.emoji + '|' + c.text] = 1; });
-    statusRead(STATUS_MOOD_KEY).forEach((c, i) => {
+    statusRead(key || STATUS_MOOD_KEY).forEach((c, i) => {
       const text = String(c.text).trim().slice(0, 8);
       const emoji = String(c.emoji || '💬').trim().slice(0, 4) || '💬';
       if(!text || seen[emoji + '|' + text]) return;
@@ -167,7 +167,7 @@
 
   function buildCards(el){
     const MAT = window.Y && window.Y.materials;
-    const mid = materialId();
+    let contactMid = materialId();
     const wrap = document.createElement('div');
     el.appendChild(wrap);
 
@@ -178,6 +178,23 @@
     let app = init && init.app ? String(init.app) : 'all';
     let catFilter = init && init.catFilter ? String(init.catFilter) : 'all';
     let query = '';
+    /* 自行添加字卡分「公用字卡 / 专属字卡」：公用存 materials.public，专属存当前联系人自己的库 */
+    let scope = (init && init.scope === 'exclusive') ? 'exclusive' : 'public';
+    function curMatId(){
+      return (src === 'added' && scope === 'exclusive') ? contactMid : ((MAT && MAT.PUBLIC_ID) ? MAT.PUBLIC_ID : contactMid);
+    }
+    function scopeLabel(){
+      if(scope === 'exclusive'){
+        let nm = '当前联系人';
+        try { if(window.Y && Y.contacts) nm = Y.contacts.contactName(contactMid) || nm; } catch(e) {}
+        return '专属 · ' + nm;
+      }
+      return '公用';
+    }
+    function statusScopeKey(kind){
+      const base = kind === 'chat' ? STATUS_CHAT_KEY : STATUS_MOOD_KEY;
+      return (src === 'added' && scope === 'exclusive') ? base + '.' + contactMid : base;
+    }
     let addOpen = !!(init && init.addOpen);
     /* 单个字卡权重默认收起，列表保持干净；点底部「调整权重」才展开输入框 */
     let weightMode = false;
@@ -212,6 +229,14 @@
           '<button type="button" data-libsrc="preset">系统预设字卡</button>' +
           '<button type="button" data-libsrc="added">自行添加字卡</button>' +
         '</div>' +
+        '<div class="lib-scope" id="lib-scope-tabs" hidden>' +
+          '<div class="rp-seg lib-scope-seg" role="group" aria-label="公用字卡或专属字卡">' +
+            '<button type="button" data-libscope="public">公用字卡</button>' +
+            '<button type="button" data-libscope="exclusive">专属字卡</button>' +
+          '</div>' +
+          '<p class="rp-hint lib-tiny" id="lib-scope-hint"></p>' +
+          '<div class="lib-contact" id="lib-contact-tabs" hidden></div>' +
+        '</div>' +
         '<div class="rp-jump" id="lib-grp-tabs">' +
           '<button type="button" data-libgrp="cards">聊天</button>' +
           '<button type="button" data-libgrp="top">顶部栏</button>' +
@@ -235,6 +260,17 @@
       if(!M || !M.ready) return;
       M.ready.then(function(){ if(wrap.isConnected) draw(); }, function(){});
     })();
+    /* 切换联系人 / 改名后，专属字卡标签和内容跟着刷新 */
+    window.addEventListener('yanio:contacts-changed', function(){
+      if(!wrap.isConnected) return;
+      contactMid = materialId();
+      draw();
+    });
+    window.addEventListener('yanio:contact-switched', function(){
+      if(!wrap.isConnected) return;
+      contactMid = materialId();
+      draw();
+    });
     /* 素材库在 IndexedDB 兜底时，启动读取完再画一次 */
     window.addEventListener('yanio-material-ready', function(){
       if(!wrap.isConnected) return;
@@ -328,7 +364,7 @@
       };
       /* 已存在的链接 / 图片内容指纹：重复链接、重复粘贴的 data:image 都跳过 */
       const seen = {};
-      const existList = MAT.imported(mid, path);
+      const existList = MAT.importedRaw(curMatId(), path);
       for(let i = 0; i < existList.length; i++){
         const x = existList[i];
         if(!x) continue;
@@ -387,7 +423,7 @@
       const added = batch.length;
       let saved = true;
       if(added){
-        const wr = await MAT.addTextBatchAsync(mid, batch, { name: MAT.pathLabel(path) + ' · 链接图片', count: added });
+        const wr = await MAT.addTextBatchAsync(curMatId(), batch, { name: MAT.pathLabel(path) + ' · 链接图片', count: added });
         saved = !!(wr && wr.saved);
       }
       const dups = got.dups + (urls.length - added);
@@ -436,7 +472,7 @@
     /* 把登记过的空分组也排进分组条，新建的分组能直接看到 */
     function unionBuckets(path, buckets){
       let out = buckets;
-      MAT.groupList(mid, path).forEach(function(g){
+      MAT.groupList(curMatId(), path).forEach(function(g){
         if(!out.some(function(b){ return b.name === g; })) out = out.concat([{ name: g, count: 0 }]);
       });
       return out;
@@ -599,10 +635,10 @@
 
     function topHtml(){
       const chat = statusWanted('chat')
-        ? statusSection('chat', '聊天状态', src === 'added' ? statusRead(STATUS_CHAT_KEY) : STATUS_CHAT_PRESETS, src === 'added')
+        ? statusSection('chat', '聊天状态', src === 'added' ? statusRead(statusScopeKey('chat')) : STATUS_CHAT_PRESETS, src === 'added')
         : '';
       const mood = statusWanted('mood')
-        ? statusSection('mood', '心情', src === 'added' ? statusRead(STATUS_MOOD_KEY) : STATUS_MOOD_PRESETS, src === 'added')
+        ? statusSection('mood', '心情', src === 'added' ? statusRead(statusScopeKey('mood')) : STATUS_MOOD_PRESETS, src === 'added')
         : '';
       return (src === 'added' && addOpen ? addTopHtml() : '') + chat + mood;
     }
@@ -660,7 +696,7 @@
       return [path];
     }
     function cardOffAt(path, it, added){
-      return itemPaths(path, it, added).every(function(p){ return MAT.isCardDisabled(mid, p, it); });
+      return itemPaths(path, it, added).every(function(p){ return MAT.isCardDisabled(curMatId(), p, it); });
     }
 
     /* 已读不回原因字卡：显示用户侧文案 + 联系人手机侧文案 + 是否信号阻挡 */
@@ -709,7 +745,7 @@
 
     function phoneSection(cat, added, showEmpty){
       const mainPreset = !added && isPresetMain(cat.path);
-      const all = added ? MAT.imported(mid, cat.path)
+      const all = added ? MAT.importedRaw(curMatId(), cat.path)
         : (mainPreset ? presetMainItems() : (MAT.builtin(cat.path) || []));
       const buckets = added ? unionBuckets(cat.path, groupBuckets(all)) : [];
       let gf = added ? (groupFilter[cat.path] || 'all') : 'all';
@@ -725,7 +761,7 @@
       const key = cat.path;
       const mainGroupPaths = mainPreset ? presetMainGroupPaths() : [];
       const groupPaths = mainGroupPaths.length ? mainGroupPaths : [cat.path];
-      const gOff = groupPaths.every(function(p){ return MAT.isGroupDisabled(mid, p); });
+      const gOff = groupPaths.every(function(p){ return MAT.isGroupDisabled(curMatId(), p); });
       const on = all.filter(function(it){ return !cardOffAt(cat.path, it, added); }).length;
       let count;
       if(!all.length) count = '0 张';
@@ -813,7 +849,7 @@
         const g = it && typeof it === 'object' && it.group ? String(it.group).trim() : '';
         if(g && out.indexOf(g) < 0) out.push(g);
       });
-      MAT.groupList(mid, path).forEach(function(g){ if(g && out.indexOf(g) < 0) out.push(g); });
+      MAT.groupList(curMatId(), path).forEach(function(g){ if(g && out.indexOf(g) < 0) out.push(g); });
       return out;
     }
     function phoneCatItems(){
@@ -838,7 +874,7 @@
       const out = [];
       cardCats().forEach(function(c){
         out.push({ value: c.path, label: MAT.pathLabel(c.path) });
-        MAT.groupList(mid, c.path).forEach(function(g){
+        MAT.groupList(curMatId(), c.path).forEach(function(g){
           out.push({ value: c.path + '|' + g, label: '└ ' + g });
         });
         out.push({ value: c.path + '|__manage__', label: '分组管理…' });
@@ -953,13 +989,13 @@
       if(grp === 'top'){
         const kind = path === 'status.心情' ? 'mood' : 'chat';
         const list = src === 'added'
-          ? statusRead(kind === 'chat' ? STATUS_CHAT_KEY : STATUS_MOOD_KEY)
+          ? statusRead(statusScopeKey(kind))
           : (kind === 'chat' ? STATUS_CHAT_PRESETS : STATUS_MOOD_PRESETS);
         const on = list.filter(function(c){ return !statusOff(kind, c); }).length;
         return on === list.length ? String(list.length) : on + '/' + list.length;
       }
       if(!MAT) return '0';
-      const list = src === 'added' ? MAT.imported(mid, path)
+      const list = src === 'added' ? MAT.importedRaw(curMatId(), path)
         : (isPresetMain(path) ? presetMainItems() : (MAT.builtin(path) || []));
       const on = list.filter(function(it){ return !cardOffAt(path, it, src === 'added'); }).length;
       return on === list.length ? String(list.length) : on + '/' + list.length;
@@ -968,12 +1004,12 @@
       if(grp === 'top'){
         const kind = path === 'status.心情' ? 'mood' : 'chat';
         const list = src === 'added'
-          ? statusRead(kind === 'chat' ? STATUS_CHAT_KEY : STATUS_MOOD_KEY)
+          ? statusRead(statusScopeKey(kind))
           : (kind === 'chat' ? STATUS_CHAT_PRESETS : STATUS_MOOD_PRESETS);
         return list.filter(function(c){ return match(c.text); }).length;
       }
       if(!MAT) return 0;
-      const list = src === 'added' ? MAT.imported(mid, path)
+      const list = src === 'added' ? MAT.importedRaw(curMatId(), path)
         : (isPresetMain(path) ? presetMainItems() : (MAT.builtin(path) || []));
       return list.filter(function(it){ return match(cardText(it)); }).length;
     }
@@ -1021,7 +1057,7 @@
       const n = Object.keys(batchSel).length;
       const gs = [];
       (paths || []).forEach(function(p){
-        MAT.groupList(mid, p).forEach(function(g){ if(gs.indexOf(g) < 0) gs.push(g); });
+        MAT.groupList(curMatId(), p).forEach(function(g){ if(gs.indexOf(g) < 0) gs.push(g); });
       });
       return '<div class="batch-bar">' +
         '<b>已选 ' + n + ' 张</b>' +
@@ -1045,6 +1081,33 @@
     function draw(){
       wrap.querySelectorAll('[data-libsrc]').forEach(function(b){ b.classList.toggle('on', b.dataset.libsrc === src); });
       wrap.querySelectorAll('[data-libgrp]').forEach(function(b){ b.classList.toggle('on', b.dataset.libgrp === grp); });
+      const scopeBox = $('#lib-scope-tabs', wrap);
+      if(scopeBox){
+        scopeBox.hidden = src !== 'added';
+        scopeBox.querySelectorAll('[data-libscope]').forEach(function(b){ b.classList.toggle('on', b.dataset.libscope === scope); });
+        const hint = $('#lib-scope-hint', wrap);
+        if(hint){
+          let nm = '当前联系人';
+          try { if(window.Y && Y.contacts) nm = Y.contacts.contactName(contactMid) || nm; } catch(e) {}
+          hint.textContent = scope === 'public'
+            ? '公用字卡：所有联系人都能抽到；切到「专属字卡」可给当前联系人单独添加。'
+            : '专属字卡：只给「' + nm + '」使用，其他联系人看不到也抽不到。';
+        }
+        const contactBox = $('#lib-contact-tabs', wrap);
+        if(contactBox){
+          let list = [];
+          try { list = (window.Y && Y.contacts && Y.contacts.list) ? (Y.contacts.list() || []) : []; } catch(e) { list = []; }
+          const show = src === 'added' && scope === 'exclusive' && list.length > 1;
+          contactBox.hidden = !show;
+          if(show){
+            contactBox.innerHTML = '<span class="lib-tiny lib-contact-k">专属联系人</span>' + list.map(function(c){
+              let nm = c.name || c.id || '联系人';
+              try { if(window.Y && Y.contacts && Y.contacts.name) nm = Y.contacts.name(c.id, 'sms') || nm; } catch(e) {}
+              return '<button type="button" class="contact-switch-chip' + (c.id === contactMid ? ' on' : '') + '" data-libcid="' + esc(c.id) + '">' + esc(nm) + '</button>';
+            }).join('');
+          }
+        }
+      }
       drawAppBar();
       drawCatBar();
       renderTotal = 0;
@@ -1066,7 +1129,7 @@
           '<button class="id-btn" type="button" data-export-json' + (exporting ? ' disabled' : '') + '>' + (exporting ? '导出中…' : '导出 JSON') + '</button>' +
           '<button class="id-btn danger" type="button" data-clear-custom>清空全部</button>' +
           weightBtn +
-          '<span class="rp-hint lib-tiny">可导出自行添加的字卡；导入 JSON 支持 mochi / 言字卡 / 序字卡 以及本机导出的 JSON；TXT 一行一张，可【分类】；导入前可预览分组</span>';
+          '<span class="rp-hint lib-tiny">当前：' + (scope === 'exclusive' ? '专属字卡' : '公用字卡') + '。可导出当前分类的自行添加字卡；导入 JSON 支持 mochi / 言字卡 / 序字卡 以及本机导出的 JSON；TXT 一行一张，可【分类】；导入前可预览分组</span>';
       } else {
         tools.innerHTML = '<span class="rp-hint lib-tiny">' + (grp === 'top'
           ? '关闭的预设字卡不会出现在聊天顶部栏。'
@@ -1108,8 +1171,8 @@
       const weightInput = $('#add-chat-weight', wrap);
       const weight = weightNum(weightInput && weightInput.value, 5);
       const seen = {};
-      statusChatCards().forEach(function(c){ seen[c.text] = 1; });
-      const list = statusRead(STATUS_CHAT_KEY);
+      statusChatCards(statusScopeKey('chat')).forEach(function(c){ seen[c.text] = 1; });
+      const list = statusRead(statusScopeKey('chat'));
       const added = [];
       lines.forEach(function(text){
         if(seen[text]) return;
@@ -1124,7 +1187,7 @@
         else H.toast('已添加 0 个聊天状态：' + dups + ' 个重复已自动去重跳过', 3000);
         return;
       }
-      statusWrite(STATUS_CHAT_KEY, list);
+      statusWrite(statusScopeKey('chat'), list);
       notifyStatus();
       if(input && typeof input.blur === 'function') input.blur();
       draw();
@@ -1158,8 +1221,8 @@
       const weightInput = $('#add-mood-weight', wrap);
       const weight = weightNum(weightInput && weightInput.value, 1);
       const seen = {};
-      statusMoodCards().forEach(function(c){ seen[c.emoji + '|' + c.text] = 1; });
-      const list = statusRead(STATUS_MOOD_KEY);
+      statusMoodCards(statusScopeKey('mood')).forEach(function(c){ seen[c.emoji + '|' + c.text] = 1; });
+      const list = statusRead(statusScopeKey('mood'));
       const added = [];
       let valid = 0;
       lines.forEach(function(raw){
@@ -1180,7 +1243,7 @@
         else H.toast('已添加 0 个心情：' + dups + ' 个重复已自动去重跳过', 3000);
         return;
       }
-      statusWrite(STATUS_MOOD_KEY, list);
+      statusWrite(statusScopeKey('mood'), list);
       notifyStatus();
       if(input && typeof input.blur === 'function') input.blur();
       draw();
@@ -1223,7 +1286,7 @@
       const lines = addLines(ta.value).map(function(x){ return x.slice(0, 180); }).filter(Boolean);
       if(!lines.length){ H.toast('先写一点内容'); ta.focus(); return; }
       const seen = {};
-      MAT.imported(mid, cat.path).forEach(function(it){
+      MAT.importedRaw(curMatId(), cat.path).forEach(function(it){
         const t = String(cardText(it) || '').trim();
         if(t) seen[t] = 1;
         const raw = it && typeof it === 'object' && it.text ? String(it.text).trim() : '';
@@ -1247,7 +1310,7 @@
       }
       committing = true;
       try {
-        const wr = await MAT.addTextBatchAsync(mid, batch);
+        const wr = await MAT.addTextBatchAsync(curMatId(), batch);
         if(!wr || !wr.saved){
           H.toast('这次没有保存，请稍后再试', 4200);
           return;
@@ -1336,7 +1399,7 @@
         }
       }
       const seen = {};
-      MAT.imported(mid, pick.path).forEach(function(it){ seen[String(cardText(it) || '').trim()] = 1; });
+      MAT.importedRaw(curMatId(), pick.path).forEach(function(it){ seen[String(cardText(it) || '').trim()] = 1; });
       const batch = [];
       const isActPath = pick.path === 'import.触碰动作';
       lines.forEach(function(t){
@@ -1368,7 +1431,7 @@
       }
       committing = true;
       try {
-        const wr = await MAT.addTextBatchAsync(mid, batch);
+        const wr = await MAT.addTextBatchAsync(curMatId(), batch);
         if(!wr || !wr.saved){
           H.toast('这次没有保存，请稍后再试', 4200);
           return;
@@ -1446,7 +1509,7 @@
         }
       }
       const seen = {};
-      MAT.imported(mid, path).forEach(function(it){ seen[String(cardText(it) || '').trim()] = 1; });
+      MAT.importedRaw(curMatId(), path).forEach(function(it){ seen[String(cardText(it) || '').trim()] = 1; });
       const batch = [];
       parsedLines.forEach(function(x){
         if(seen[x.label]) return;
@@ -1463,7 +1526,7 @@
       }
       committing = true;
       try {
-        const wr = await MAT.addTextBatchAsync(mid, batch);
+        const wr = await MAT.addTextBatchAsync(curMatId(), batch);
         if(!wr || !wr.saved){
           H.toast('这次没有保存，请稍后再试', 4200);
           return;
@@ -1515,7 +1578,7 @@
         };
         /* 已有图片的内容指纹：mref 尽量换成原始 dataURL 再算，旧随机 mref 也能认出来 */
         const seen = {};
-        const existing = MAT.imported(mid, path);
+        const existing = MAT.importedRaw(curMatId(), path);
         for(let i = 0; i < existing.length; i++){
           const it = existing[i];
           let raw = String(it && it.src || '');
@@ -1584,7 +1647,7 @@
           else H.toast('图片没有添加成功');
           return;
         }
-        const wr = await MAT.addTextBatchAsync(mid, batch, { name: '上传图片', count: batch.length });
+        const wr = await MAT.addTextBatchAsync(curMatId(), batch, { name: '上传图片', count: batch.length });
         if(!wr || !wr.saved){
           /* 写盘失败：清掉这次刚存进 IndexedDB 的图，避免留孤儿 */
           dropRefs();
@@ -1660,7 +1723,7 @@
             media: '语音'
           };
           if(pick.group) item.group = pick.group;
-          MAT.addText(mid, path, item);
+          MAT.addText(curMatId(), path, item);
           added++;
         } catch(e) {}
       }
@@ -1671,7 +1734,7 @@
     }
 
     function removeStatus(kind, id){
-      const key = kind === 'chat' ? STATUS_CHAT_KEY : STATUS_MOOD_KEY;
+      const key = statusScopeKey(kind);
       statusWrite(key, statusRead(key).filter(function(c){ return c.id !== id; }));
       notifyStatus();
       draw();
@@ -1680,9 +1743,9 @@
 
     function removePhone(path, id, text){
       if(!MAT) return;
-      const entry = MAT.imported(mid, path).find(function(x){ return (id && x.id === id) || (!id && cardText(x) === text); });
+      const entry = MAT.importedRaw(curMatId(), path).find(function(x){ return (id && x.id === id) || (!id && cardText(x) === text); });
       if(!entry) return;
-      MAT.removeText(mid, path, entry.id || id, cardText(entry));
+      MAT.removeText(curMatId(), path, entry.id || id, cardText(entry));
       draw();
       H.toast('已删除这张字卡');
     }
@@ -1748,7 +1811,7 @@
     }
     function openActEdit(path, id, text){
       if(!MAT) return;
-      const list = MAT.imported(mid, path);
+      const list = MAT.importedRaw(curMatId(), path);
       const it = list.find(function(x){ return (id && x.id === id) || (!id && cardText(x) === text); });
       if(!it) return;
       prepareCardEditModal();
@@ -1777,7 +1840,7 @@
     function saveActEdit(){
       if(!MAT || !editingAct) return;
       const path = editingAct.path;
-      const list = MAT.imported(mid, path);
+      const list = MAT.importedRaw(curMatId(), path);
       const current = list.find(function(x){ return (editingAct.id && x.id === editingAct.id) || cardText(x) === editingAct.text; });
       if(!current){ H.toast('这张字卡已经不在了'); hideActEdit(); return; }
       const val = function(sel){
@@ -1797,7 +1860,7 @@
       };
       const isOverride = (MAT.builtin(path) || []).some(function(it){ return cardText(it) === text; });
       const doSave = function(){
-        const ok = MAT.updateText ? MAT.updateText(mid, path, current.id || editingAct.id, editingAct.text, patch) : false;
+        const ok = MAT.updateText ? MAT.updateText(curMatId(), path, current.id || editingAct.id, editingAct.text, patch) : false;
         if(!ok){ H.toast('保存失败，请稍后再试'); return; }
         removeActEditModal();
         draw();
@@ -1812,7 +1875,7 @@
     }
     function openMsgEdit(path, id, text){
       if(!MAT) return;
-      const list = MAT.imported(mid, path);
+      const list = MAT.importedRaw(curMatId(), path);
       const it = list.find(function(x){ return (id && x.id === id) || (!id && cardText(x) === text); });
       if(!it) return;
       const isCaption = path === 'moments.截图配文';
@@ -1840,7 +1903,7 @@
       if(!MAT || !editingMsg) return;
       const isCaption = editingMsg.path === 'moments.截图配文';
       const noun = isCaption ? '截图配文' : '留言字卡';
-      const list = MAT.imported(mid, editingMsg.path);
+      const list = MAT.importedRaw(curMatId(), editingMsg.path);
       const current = list.find(function(x){ return (editingMsg.id && x.id === editingMsg.id) || cardText(x) === editingMsg.text; });
       if(!current){ H.toast('这张字卡已经不在了'); hideMsgEdit(); return; }
       const el = $('#edit-msg-text', wrap);
@@ -1848,7 +1911,7 @@
       if(!text){ H.toast((isCaption ? '配文内容' : '留言内容') + '不能为空'); return; }
       const dup = list.some(function(x){ return x !== current && cardText(x) === text; });
       if(dup){ H.toast('「' + text + '」已经有一张一样的' + noun + '了'); return; }
-      const ok = MAT.updateText ? MAT.updateText(mid, editingMsg.path, current.id || editingMsg.id, editingMsg.text, { text: text }) : false;
+      const ok = MAT.updateText ? MAT.updateText(curMatId(), editingMsg.path, current.id || editingMsg.id, editingMsg.text, { text: text }) : false;
       if(!ok){ H.toast('保存失败，请稍后再试'); return; }
       removeActEditModal();
       draw();
@@ -1856,14 +1919,26 @@
     }
 
     /* ---------------- 清空自行添加 ---------------- */
+    function customContactIds(){
+      const ids = ['public', contactMid];
+      try {
+        if(window.Y && Y.contacts && Y.contacts.list) {
+          Y.contacts.list().forEach(function(c){ if(c && c.id && ids.indexOf(c.id) < 0) ids.push(c.id); });
+        }
+      } catch(e) {}
+      return ids;
+    }
     function countCustom(){
-      let chat = statusRead(STATUS_CHAT_KEY).length;
-      let mood = statusRead(STATUS_MOOD_KEY).length;
-      let mats = 0;
-      if(MAT){
-        const d = MAT.load(mid);
-        Object.keys(d.text).forEach(function(k){ mats += (d.text[k] || []).length; });
-      }
+      let chat = 0, mood = 0, mats = 0;
+      const ids = customContactIds();
+      ids.forEach(function(id){
+        chat += statusRead(id === 'public' ? STATUS_CHAT_KEY : STATUS_CHAT_KEY + '.' + id).length;
+        mood += statusRead(id === 'public' ? STATUS_MOOD_KEY : STATUS_MOOD_KEY + '.' + id).length;
+        if(MAT){
+          const d = MAT.load(id);
+          Object.keys(d.text || {}).forEach(function(k){ mats += (d.text[k] || []).length; });
+        }
+      });
       return { chat: chat, mood: mood, mats: mats, total: chat + mood + mats };
     }
 
@@ -1875,17 +1950,20 @@
       if(n.mats) parts.push('聊天字卡 ' + n.mats + ' 张');
       if(n.chat) parts.push('聊天状态 ' + n.chat + ' 个');
       if(n.mood) parts.push('心情 ' + n.mood + ' 个');
-      H.confirm('清空字卡', '清空所有自行添加的字卡？\n\n' + parts.join('、') + '。\n\n系统预设字卡不受影响，清空后不能恢复。', '清空').then(function(ok){
+      H.confirm('清空字卡', '清空所有自行添加的字卡（公用 + 各联系人专属）？\n\n' + parts.join('、') + '。\n\n系统预设字卡不受影响，清空后不能恢复。', '清空').then(function(ok){
         if(!ok) return;
-        statusWrite(STATUS_CHAT_KEY, []);
-        statusWrite(STATUS_MOOD_KEY, []);
-        if(MAT){
-          const d = MAT.load(mid);
-          d.text = {};
-          d.imports = [];
-          MAT.save(mid);
-          MAT.invalidate();
-        }
+        const ids = customContactIds();
+        ids.forEach(function(id){
+          statusWrite(id === 'public' ? STATUS_CHAT_KEY : STATUS_CHAT_KEY + '.' + id, []);
+          statusWrite(id === 'public' ? STATUS_MOOD_KEY : STATUS_MOOD_KEY + '.' + id, []);
+          if(MAT){
+            const d = MAT.load(id);
+            d.text = {};
+            d.imports = [];
+            MAT.save(id);
+          }
+        });
+        if(MAT) MAT.invalidate();
         notifyStatus();
         draw();
         H.toast('已清空自行添加的字卡');
@@ -1903,7 +1981,7 @@
       try {
         const store = window.Y && window.Y.store;
         const media = store && store.media;
-        const d = MAT.load(mid);
+        const d = MAT.load(curMatId());
         const paths = [];
         MAT.PATHS.forEach(function(p){
           if(Array.isArray(d.text[p.path]) && d.text[p.path].length) paths.push(p.path);
@@ -1943,7 +2021,7 @@
             cards.push(Object.assign({ path: path }, obj));
           }
         }
-        statusRead(STATUS_CHAT_KEY).forEach(function(c){
+        statusRead(statusScopeKey('chat')).forEach(function(c){
           const text = String(c.text || '').trim().slice(0, 12);
           if(!text) return;
           cards.push({
@@ -1953,7 +2031,7 @@
             weight: weightNum(c.weight, 5)
           });
         });
-        statusRead(STATUS_MOOD_KEY).forEach(function(c){
+        statusRead(statusScopeKey('mood')).forEach(function(c){
           const text = String(c.text || '').trim().slice(0, 8);
           if(!text) return;
           cards.push({
@@ -1970,6 +2048,7 @@
         const payload = {
           app: 'yanio-cards',
           version: 1,
+          scope: scope,
           exportedAt: new Date().toISOString(),
           cards: cards
         };
@@ -1998,14 +2077,14 @@
     function addCustomStatus(kind, item){
       const text = String(item.text || '').slice(0, kind === 'chat' ? 12 : 8);
       if(!text) return false;
-      const key = kind === 'chat' ? STATUS_CHAT_KEY : STATUS_MOOD_KEY;
+      const key = statusScopeKey(kind);
       const list = statusRead(key);
       if(kind === 'chat'){
-        if(statusChatCards().some(function(c){ return c.text === text; })) return false;
+        if(statusChatCards(key).some(function(c){ return c.text === text; })) return false;
         list.push({ id: statusUid(), text: text, tone: item.tone || 'online', weight: weightNum(item.weight, 5), system: false });
       } else {
         const emoji = String(item.emoji || '💬').slice(0, 4) || '💬';
-        if(statusMoodCards().some(function(c){ return c.text === text && c.emoji === emoji; })) return false;
+        if(statusMoodCards(key).some(function(c){ return c.text === text && c.emoji === emoji; })) return false;
         list.push({ id: statusUid(), text: text, emoji: emoji, group: String(item.group || '').trim().slice(0, 20) || '导入', weight: weightNum(item.weight, 1), system: false });
       }
       statusWrite(key, list);
@@ -2266,8 +2345,8 @@
     function renderGroupModal(){
       hideGroupModal();
       if(!gmPath || !MAT) return;
-      const cards = MAT.imported(mid, gmPath);
-      const groups = MAT.groupList(mid, gmPath);
+      const cards = MAT.importedRaw(curMatId(), gmPath);
+      const groups = MAT.groupList(curMatId(), gmPath);
       const ungrouped = cards.filter(function(it){ return !(it && typeof it === 'object' && it.group); }).length;
       const rows = groups.map(function(g){
         const n = cards.filter(function(it){ return it && typeof it === 'object' && it.group === g; }).length;
@@ -2307,7 +2386,7 @@
     function closeGroupPick(){ gpPath = ''; hideGroupPick(); }
     function groupPickRows(path, q){
       if(!MAT) return '';
-      const all = MAT.imported(mid, path);
+      const all = MAT.importedRaw(curMatId(), path);
       const buckets = unionBuckets(path, groupBuckets(all));
       const cur = groupFilter[path] || 'all';
       const norm = String(q || '').trim().toLowerCase();
@@ -2329,7 +2408,7 @@
       if(!MAT) return;
       gpPath = path;
       hideGroupPick();
-      const all = MAT.imported(mid, path);
+      const all = MAT.importedRaw(curMatId(), path);
       const buckets = unionBuckets(path, groupBuckets(all));
       const label = MAT.pathLabel(path) || path;
       const ov = document.createElement('div');
@@ -2367,7 +2446,7 @@
       async function existingKeysFor(path){
         if(existing[path]) return existing[path];
         const s = new Set();
-        const list = MAT.imported(mid, path);
+        const list = MAT.importedRaw(curMatId(), path);
         const mediaPath = path === 'import.表情包' || path === 'import.图片' || path === 'import.语音';
         for(const it of list){
           let keyItem = it;
@@ -2395,8 +2474,8 @@
       /* 状态字卡不逐条读写 localStorage：循环里先攒进缓冲，最后一次性落盘 */
       const pendingStatus = { chat: [], mood: [] };
       const statusSeen = {
-        chat: new Set(statusChatCards().map(function(c){ return c.text; })),
-        mood: new Set(statusMoodCards().map(function(c){ return c.emoji + '|' + c.text; }))
+        chat: new Set(statusChatCards(STATUS_CHAT_KEY).concat(statusChatCards(statusScopeKey('chat'))).map(function(c){ return c.text; })),
+        mood: new Set(statusMoodCards(STATUS_MOOD_KEY).concat(statusMoodCards(statusScopeKey('mood'))).map(function(c){ return c.emoji + '|' + c.text; }))
       };
       function queueStatus(kind, item){
         const text = String(item.text || '').slice(0, kind === 'chat' ? 12 : 8);
@@ -2483,17 +2562,17 @@
         MAT.invalidate();
         throw new Error('MEDIA_FAIL');
       }
-      if(pendingStatus.chat.length) statusWrite(STATUS_CHAT_KEY, statusRead(STATUS_CHAT_KEY).concat(pendingStatus.chat));
-      if(pendingStatus.mood.length) statusWrite(STATUS_MOOD_KEY, statusRead(STATUS_MOOD_KEY).concat(pendingStatus.mood));
+      if(pendingStatus.chat.length) statusWrite(statusScopeKey('chat'), statusRead(statusScopeKey('chat')).concat(pendingStatus.chat));
+      if(pendingStatus.mood.length) statusWrite(statusScopeKey('mood'), statusRead(statusScopeKey('mood')).concat(pendingStatus.mood));
       let saved = true;
       if(batch.length){
-        const wr = await MAT.addTextBatchAsync(mid, batch, { name: importName, count: added });
+        const wr = await MAT.addTextBatchAsync(curMatId(), batch, { name: importName, count: added });
         saved = !!(wr && wr.saved);
       } else if(added && MAT){
-        const d = MAT.load(mid);
+        const d = MAT.load(curMatId());
         d.imports.push({ name: importName, count: added, at: Date.now() });
         d.imports = d.imports.slice(-40);
-        saved = await MAT.saveAsync(mid);
+        saved = await MAT.saveAsync(curMatId());
         if(!saved) MAT.invalidate();
       }
       notifyStatus();
@@ -2599,7 +2678,7 @@
       if(e.target.id === 'batch-move'){
         const gs = [];
         selPaths().forEach(function(p){
-          MAT.groupList(mid, p).forEach(function(g){ if(gs.indexOf(g) < 0) gs.push(g); });
+          MAT.groupList(curMatId(), p).forEach(function(g){ if(gs.indexOf(g) < 0) gs.push(g); });
         });
         const items = [{ value: '__ungrouped__', label: '未分组' }].concat(
           gs.map(function(g){ return { value: g, label: g }; })
@@ -2647,7 +2726,7 @@
         const input = row ? row.querySelector('.gm-name') : null;
         const neu = input ? input.value.trim() : '';
         if(!neu){ H.toast('分组名不能为空'); return; }
-        if(MAT.renameGroup(mid, gmPath, gmr.dataset.gmRename, neu)){
+        if(MAT.renameGroup(curMatId(), gmPath, gmr.dataset.gmRename, neu)){
           if(addGrp === gmr.dataset.gmRename) addGrp = neu;
           if(groupFilter[gmPath] === gmr.dataset.gmRename) groupFilter[gmPath] = neu;
           renderGroupModal();
@@ -2660,7 +2739,7 @@
       }
       const gmd = e.target.closest('[data-gm-del]');
       if(gmd && MAT){
-        const moved = MAT.dropGroup(mid, gmPath, gmd.dataset.gmDel);
+        const moved = MAT.dropGroup(curMatId(), gmPath, gmd.dataset.gmDel);
         if(addGrp === gmd.dataset.gmDel) addGrp = '';
         if(groupFilter[gmPath] === gmd.dataset.gmDel) groupFilter[gmPath] = 'all';
         renderGroupModal();
@@ -2673,7 +2752,7 @@
         const input = $('#gm-new-name', wrap);
         const name = input ? input.value.trim() : '';
         if(!name){ H.toast('先写一个分组名'); return; }
-        if(MAT.addGroup(mid, gmPath, name)){
+        if(MAT.addGroup(curMatId(), gmPath, name)){
           if(input) input.value = '';
           renderGroupModal();
           draw();
@@ -2697,7 +2776,7 @@
       const ba = e.target.closest('[data-batch-all]');
       if(ba && MAT){
         currentPaths().forEach(function(p){
-          MAT.imported(mid, p).forEach(function(it){ batchSel[p + '::' + MAT.batchKey(it)] = 1; });
+          MAT.importedRaw(curMatId(), p).forEach(function(it){ batchSel[p + '::' + MAT.batchKey(it)] = 1; });
         });
         draw();
         return;
@@ -2710,7 +2789,7 @@
         if(!Object.keys(batchSel).length){ H.toast('先勾选要移动的字卡'); return; }
         const group = v === '__ungrouped__' ? '' : v;
         let n = 0;
-        selPaths().forEach(function(p){ n += MAT.moveCards(mid, p, batchSel, group); });
+        selPaths().forEach(function(p){ n += MAT.moveCards(curMatId(), p, batchSel, group); });
         batchSel = {};
         draw();
         H.toast(n ? (group ? '已移动 ' + n + ' 张到「' + group + '」' : '已把 ' + n + ' 张移出分组') : '没有可移动的字卡');
@@ -2723,7 +2802,7 @@
         H.confirm('删除字卡', '删除选中的 ' + n + ' 张字卡？删除后不能恢复。', '删除').then(function(ok){
           if(!ok) return;
           let done = 0;
-          selPaths().forEach(function(p){ done += MAT.removeCards(mid, p, batchSel); });
+          selPaths().forEach(function(p){ done += MAT.removeCards(curMatId(), p, batchSel); });
           batchSel = {};
           draw();
           H.toast(done ? '已删除 ' + done + ' 张字卡' : '没有可删除的字卡');
@@ -2733,6 +2812,19 @@
 
       const s = e.target.closest('[data-libsrc]');
       if(s){ src = s.dataset.libsrc; draw(); return; }
+      const scBtn = e.target.closest('[data-libscope]');
+      if(scBtn){ scope = scBtn.dataset.libscope === 'exclusive' ? 'exclusive' : 'public'; catFilter = 'all'; draw(); return; }
+      const cidBtn = e.target.closest('[data-libcid]');
+      if(cidBtn){
+        const id = cidBtn.dataset.libcid || '';
+        try {
+          if(id && window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== String(id)) Y.contacts.switchTo(id);
+        } catch(e) {}
+        contactMid = materialId();
+        catFilter = 'all';
+        draw();
+        return;
+      }
       if(e.target.closest('[data-libweight]')){ weightMode = !weightMode; draw(); return; }
       const g = e.target.closest('[data-libgrp]');
       if(g){ grp = g.dataset.libgrp; app = 'all'; catFilter = 'all'; draw(); return; }
@@ -2792,8 +2884,8 @@
       if(pg && MAT){
         const paths = String(pg.dataset.libpgPaths || pg.dataset.libpg || '').split('|').filter(Boolean);
         if(!paths.length) return;
-        const allOff = paths.every(function(p){ return MAT.isGroupDisabled(mid, p); });
-        paths.forEach(function(p){ MAT.setGroupDisabled(mid, p, !allOff); });
+        const allOff = paths.every(function(p){ return MAT.isGroupDisabled(curMatId(), p); });
+        paths.forEach(function(p){ MAT.setGroupDisabled(curMatId(), p, !allOff); });
         draw();
         return;
       }
@@ -2802,8 +2894,8 @@
         const paths = String(pc.dataset.paths || pc.dataset.path || '').split('|').filter(Boolean);
         const text = pc.dataset.text;
         if(!paths.length) return;
-        const allOff = paths.every(function(p){ return MAT.isCardDisabled(mid, p, { text: text }); });
-        paths.forEach(function(p){ MAT.setCardDisabled(mid, p, { text: text }, !allOff); });
+        const allOff = paths.every(function(p){ return MAT.isCardDisabled(curMatId(), p, { text: text }); });
+        paths.forEach(function(p){ MAT.setCardDisabled(curMatId(), p, { text: text }, !allOff); });
         draw();
         return;
       }
@@ -2941,7 +3033,7 @@
         }
         const w = weightNum(raw, def);
         if(isAdded){
-          const key = kind === 'chat' ? STATUS_CHAT_KEY : STATUS_MOOD_KEY;
+          const key = statusScopeKey(kind);
           const list = statusRead(key);
           const card = list.find(function(c){ return String(c.id) === String(id); });
           if(!card) return;

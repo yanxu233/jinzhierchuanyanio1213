@@ -1,3 +1,46 @@
+- 2026-12-20 发版 0.3.29 (20261220k)：多联系人全功能独立、切换小箭头、斗地主与体验修复；改 version/notice/三入口等；check-site 与 test-ddz 绿。
+- 2026-12-20 修复 file:// 直接打开时聊天/手机 iframe 跨源导致一直「正在打开」；改 index.html、phone/boot.js；check-site 绿，无头 Chrome file:// 实测。
+- 2026-12-20 聊天多联系人切换按钮改回联系人胶囊最右侧，去灰圆底保留小箭头；改 chat/contact-switch.js、css/chat/topbar.css；check-site 绿。
+- 2026-12-20 短信多联系人切换按钮改为 iMessage 名字右侧小箭头图标（去「切换」文字）；改 home/sms.js、css/home/sms.css；check-site 绿。
+- 2026-12-20 公告「灵感借鉴」新增字卡库公用字卡＋专享字卡模式致谢小红书 @默玉（8012400317）；改 home/notice.js；check-site 绿。
+- 2026-12-20 多联系人：我发动态/评论由所有联系人各自按配置掷概率（可多人同时回应）；触碰/雪迹自动触发与雪迹查岗改为全联系人后台并行；改 home/{social,touch,xueji}；check-site 绿，Chrome 5 项通过。
+- 2026-12-20 多联系人补全：聊天外观按联系人独立存 byContact；我的动态被联系人收藏按 taFavByContact 区分；删联系人回收孤儿 mref 媒体与斗地主座位；改 chat/{core,settings}、home/{moments,favorites,data}、shared/{fav,contacts}；check-site 绿，Chrome 6 项通过。
+- 2026-12-20 发版 0.3.28 (20261220j)：斗地主新增中文语音播报与真实感发牌/出牌/炸弹音效；拉入联系人改为点击后居中弹窗；改 home/doudizhu.js、doudizhu.css、version/notice/三入口、FILEMAP；check-site 绿，Chrome 实测。
+- 2026-12-20 发版 0.3.27 (20261220i)：桌面第三页斗地主亮色纸白牌桌、音效增益与试听、互动/回看/聊天/锁与单测；改 version/notice/三入口、doudizhu.js/css、FILEMAP；check-site 绿。
+- 2026-12-20 斗地主补修：锁定时序/切应用自动释放与只读轮询、背景音乐首击后启动、历史 moves 压缩存储并即时回看解包；改 home/doudizhu.js；check-site 与 test-ddz 绿，回看实测。
+- 2026-12-20 联系人电子音覆盖语音气泡回放：模拟气泡/旧记录用电子音节模拟，真实录音经电子滤镜变声；改 shared/util、home/calls、AGENTS/FILEMAP；check-site 绿。
+- 2026-12-20 多联系人补漏二：字卡库专属字卡可切联系人并修复切换后仍写旧人；收藏标星按联系人配置，桌面收藏汇总各联系人聊天并可跳转切换；统计汇总全部联系人聊天；聊天收藏随切换重载；删联系人清斗地主座位与动态已读；改 home/{cards,favorites,data}、shared/{fav,contacts}、chat/favorites；check-site 绿，Chrome 4 项通过。
+- 2026-12-20 通话加联系人电子音：仅底部导航栏通话右上角「音效」，按联系人开关并调 6 项参数/4 预设/试听，本地 Web Audio 不联网；改 shared/util、home/calls、calls 两 CSS、AGENTS/FILEMAP；check-site 绿。
+- 2026-12-20 触碰动作预设扩充：新增 40 张「亲密」情侣真实触碰动作（亲吻/拥抱/牵手/抚摸）与 16 张情侣留言，申请面板默认亲密分组；改 home/touch.js、shared/materials.js、FILEMAP；check-site 绿。
+- 2026-12-20 多联系人补漏：切联系人不再误转发/误截图旧聊天；非当前联系人私信可回复；心跳评论按联系人；通话详情话费/充值按选中联系人；手机动态 POV 状态独立；清空聊天清草稿；改 home 多文件、chat/core、shared/contacts；check-site 绿，Chrome 4 项通过。
+- 2026-12-20 短信/X 切换联系人下拉改页面皮肤（X 暗黑与短信夜间同步）；RecordKit 单日分组不再重复显示日标题；改 home/{core,sms,moments}、css/{sms,moments}、shared/recordkit.css；check-site 绿。
+- 2026-12-20 触碰「TA 正在碰我」改为独立实时现场：从已开启动作字卡实时抽动作循环演绎，不读写记录；主页面独立入口，记录/字卡/设置页同步入口，去掉记录卡内播放键与回放；改 home/touch.js、css/home/touch.css、FILEMAP；check-site 绿，无头 Chrome 实测。
+- 2026-12-20 斗地主收尾修复：取消双击误触、多标签互斥锁、背景音乐与赛后自动发聊天、互动好感、音量线性、聊天即时同步、CI 接入 test-ddz；改 home/doudizhu、样式、check.yml、AGENTS/FILEMAP；单测与 check-site 绿。
+- 2026-12-20 搜索筛选态下时间段可正常折叠展开（改筛选自动展开）；桌面夜间补齐短信/通话 iOS 深色；改 shared/recordkit.js、home/{sms,calls}.css；check-site 绿，Chrome 实测。
+- 2026-12-20 多联系人全功能独立：回复/动态/查岗/状态/话费/主动消息/草稿/触碰/雪迹/问心/心跳按联系人隔离，设置与应用内可切换；删联系人补齐残留清理；改 shared、home 多文件、chat/core；check-site 绿，Chrome 20 项通过。
+- 2026-12-20 斗地主开房改为多选拉入联系人：开房即展开联系人面板，支持全选/自由勾选后一次拉入（2 座按选择顺序），也可单人邀请；改 home/doudizhu.js、doudizhu.css；check-site 绿。
+- 2026-12-20 聊天搜索补 POV 视角并随切换联系人/私信会话清空搜索条件；动态搜索字段改按视角标「我/TA」；改 chat/core、home/moments.js；check-site 绿，Chrome 实测交互流。
+- 2026-12-20 斗地主缺陷修复二：点牌局部更新/滚动保留/双击误触、棋盘逐步回看、超级加倍与反抢、独立音量、发到聊天与回礼、窄屏横屏优化、纯规则拆分 ddz-rules 与单测；改 home/{doudizhu,ddz-rules,decor}、index、样式、AGENTS/FILEMAP；node 单测与 check-site 绿。
+- 2026-12-20 修聊天搜索在联系人手机视角下「我/TA」与筛选反向；搜索定位高亮短信/X 改各自强调色；320 窄屏筛选行不溢出；改 chat/core、home/{sms,moments}.css；check-site 绿，Chrome 实测。
+- 2026-12-20 修旧通话无 contactId 时出现在每位联系人手机里的问题（只归默认联系人）；改 phone/apps/shared.js；check-site 绿。
+- 2026-12-20 斗地主全面优化：发牌/上一手/炸弹动画、倒计时条、记牌器、AI速度难度托管、滑选与双击出牌、字卡回应+MiniMax语音、详细统计、逐步回看、复制战报、音效完善；改 home/doudizhu.js、doudizhu.css、AGENTS/FILEMAP；check-site绿，手机实测。
+- 2026-12-20 聊天搜索改纸感全屏页、动态搜索/私信列表/私信会话搜索改黑X皮肤、通话搜索改iOS灰框；改 chat/{core,messages.css}、home/{moments,calls}；check-site 绿，Chrome 实测浅/深。
+- 2026-12-20 多联系人自动更换降频：默认 24~72 小时一轮 / 8%，概率按联系人数均摊；切联系人清空聊天等待回复队列/草稿/引用；改 home/settings.js、chat/core.js、AGENTS；check-site 绿。
+- 2026-12-20 多联系人自动更换：TA 侧每位联系人各自独立计时并按概率从各自头像库/昵称库抽取，设置仍统一调概率与间隔；我的名片全局一份；改 home/settings.js、shared/contacts.js（删联系人清计时）、AGENTS/FILEMAP；check-site 绿，Chrome 实测。
+- 2026-12-20 形象/通讯录默认固定昵称头像：自动更换默认关闭，头像库/昵称库保留为可选（用户自行决定是否启用）；改 home/settings.js；check-site 绿。
+- 2026-12-20 短信搜索改为独立 iMessage 皮肤：铺满短信区、灰搜索框/取消、分段范围、圆头像结果列表与夜间适配；改 home/sms.js、css/home/sms.css；check-site 绿，Chrome 实测。
+- 2026-12-20 斗地主缺陷修复：音量0/系统静音状态、互动音效、抢地主/加倍/春天反春/豆子、AI记牌配合、对局回看、多标签同步、大厅关房确认、横屏适配、第三页图标进装修；改 home/{doudizhu,decor}、index、样式、AGENTS/FILEMAP；check-site绿，手机实测。
+- 2026-12-20 身份模型改为「我的名片全局 + 每位联系人独立名片」：通讯录/聊天/短信/私信/动态统一用联系人名片，不再按场景拆多套；形象页改为我的名片 + 切换联系人编辑其名片/昵称库/头像库；旧三场景与 contactIdentities 自动迁移；改 shared/{store,contacts}、home/{settings,moments}、AGENTS/FILEMAP；check-site 绿，Chrome 实测。
+- 2026-12-20 斗地主新增对局互动：可选对手送卡布奇诺/丢番茄/拖鞋/鸡蛋/送花/鼓掌，带飞行动画、回应气泡与音效；改 home/doudizhu.js、doudizhu.css、FILEMAP；check-site绿，手机实测。
+- 2026-12-20 多联系人补全：状态/心情/历史按联系人与我独立；形象页可切联系人且每位联系人/我独立头像昵称与库；动态资料按联系人独立且私信头像用各自通讯录头像；删除联系人清会话/动态/资料/状态；旧无 contactId 查岗不再跨联系人；改 shared/{store,contacts,status-state}、chat/status、home/{settings,moments,checkin,social,browser,xueji}、AGENTS/FILEMAP；check-site 绿，Chrome 实测。
+- 2026-12-20 斗地主可强行结束对局（确认、不计战绩回房间）与关闭房间（牌局中二次确认、回空大厅）；改 home/doudizhu.js、doudizhu.css；check-site绿，手机实测。
+- 2026-12-20 斗地主UI重做：绿色牌桌、我的/联系人通讯录头像、双行大牌与触控大按钮、音效与 AI 思考等待；改 home/doudizhu.js、doudizhu.css、FILEMAP；check-site绿，手机实测。
+- 2026-12-20 斗地主手机适配：手牌双行大牌、触控按钮加大、AI 思考等待与动态提示、WebAudio 音效与开关；改 home/doudizhu.js、doudizhu.css、AGENTS；check-site 绿。
+- 2026-12-20 斗地主路人补位统一叫 yanio（第二席 yanio 2）；改 home/doudizhu.js；check-site 绿。
+- 2026-12-20 通讯录新增联系人时默认创建聊天档案与动态私信会话，并弹窗提示联系人账号已创建；改 shared/contacts、home/{contacts,calls}；check-site 绿，无头 Chrome 实测。
+- 2026-12-20 桌面新增第三页斗地主：开房、邀联系人同意/拒、路人补位、叫地主/提示/AI/结算；改 index、pager、home/doudizhu+样式、AGENTS/FILEMAP；check-site绿，Chrome实测。
+- 2026-12-20 多联系人：通讯录增删改切、聊天/短信/私信顶栏切换、查手机先选联系人且各自独立；自行添加字卡分公用/专属；抢手机/查岗按联系人权重与概率并显示通讯录昵称；改 shared/contacts,materials,reply、home/chat/phone、AGENTS/FILEMAP；check-site 绿。
+- 2026-12-20 联系人撤回新增「回复后撤回」（默认 8%）：你回复后按概率撤回 TA 之前那条；设置→回复→余韵可调；改 shared/reply、chat/core、home/settings；node 语法通过，check-site 剩 2 个历史未登记键。
 - 2026-12-20 发版 0.3.26 (20261220h)：一起看、语音缓存、问心接龙、触碰回放、控件/控制中心/保活/存储修复；改 version/notice/三入口及累计改动；check-site 绿。
 - 2026-12-20 存储页补缺陷：补全存储键中文名与字卡库兜底文案；备份提醒覆盖雪迹/触碰/问心/相机/装修/手机；导入清理旧图与语音缓存；清空主页数据同步清动态 UI；清空所有数据清 sessionStorage 临时键；打开数据页不再静默 snooze；改 home/storage、shared/store；check-site 绿，无头 Chrome 实测。
 - 2026-12-20 修 B 站快捷入口手机版：检测手机 UA（含 userAgentData.mobile）；桌面版网站/电脑 UA 时不再把电脑版塞进手机框，弹提示引导关闭桌面版或新标签打开 m 站；B 站页内加桌面 UA 警告条与「新标签手机版」按钮；改 home/browser.js、css/home/browser.css；check-site 绿，无头移动 UA 实测 m 站手机布局正常。

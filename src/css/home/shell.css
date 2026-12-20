@@ -50,13 +50,14 @@
 
 .home-apps{--page-gap:clamp(12px,4vw,18px);flex:1 1 auto;min-height:0;overflow:hidden;touch-action:pan-y}
 .home-apps.is-dragging{user-select:none;-webkit-user-select:none}
-.apps-track{display:flex;align-items:stretch;gap:var(--page-gap);width:calc(200% + var(--page-gap));height:100%;transition:transform .32s cubic-bezier(.22,.82,.3,1)}
+.apps-track{display:flex;align-items:stretch;gap:var(--page-gap);width:calc(300% + var(--page-gap) * 2);height:100%;transition:transform .32s cubic-bezier(.22,.82,.3,1)}
 .apps-track.is-dragging{transition:none;will-change:transform}
-.apps-track[data-page="1"]{transform:translateX(calc(-50% - var(--page-gap) / 2))}
+.apps-track[data-page="1"]{transform:translateX(calc((-100% - var(--page-gap)) / 3))}
+.apps-track[data-page="2"]{transform:translateX(calc((-200% - var(--page-gap) * 2) / 3))}
 /* 两页各自是一整列：第一页＝留言卡 + 小组件 + 应用宫格，第二页＝主页卡 + 向日葵 + 收藏卡 + 2×2 应用。
    共用上下留白与卡间固定行距（不再用 space-between 把剩余高度摊进缝隙），两页按同一组间距对齐 */
 .apps-page{
-  flex:0 0 calc((100% - var(--page-gap)) / 2);min-width:0;height:100%;
+  flex:0 0 calc((100% - var(--page-gap) * 2) / 3);min-width:0;height:100%;
   display:flex;flex-direction:column;justify-content:flex-start;
   padding:clamp(18px,3.4vh,30px) 0 clamp(6px,1.8vh,14px);
   touch-action:pan-y;
@@ -134,3 +135,35 @@ input[type=search]::-webkit-search-results-button,
 input[type=search]::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
 /* 口令 / API Key 这类要遮挡的输入也走 search（躲开自动填充白条），用文字安全符保持圆点显示 */
 input[type=search][data-mask]{-webkit-text-security:disc;text-security:disc}
+
+/* 多联系人：应用内 / 设置内的联系人切换条 */
+.contact-switch-bar,.set-contact-bar{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  margin:0 0 10px;padding:7px 9px;box-sizing:border-box;
+  border:1px solid rgba(38,36,31,.1);border-radius:14px;
+  background:rgba(255,255,255,.62);
+}
+body.night .contact-switch-bar,body.night .set-contact-bar{
+  background:rgba(40,42,48,.72);border-color:rgba(255,255,255,.12);
+}
+.contact-switch-k,.set-contact-k{
+  flex:0 0 auto;font-size:11px;letter-spacing:.08em;
+  color:rgba(38,36,31,.52);
+}
+body.night .contact-switch-k,body.night .set-contact-k{color:rgba(236,233,225,.55)}
+.contact-switch-chip,.set-contact-chip{
+  border:1px solid rgba(38,36,31,.14);border-radius:999px;
+  background:rgba(255,255,255,.8);color:#333;
+  padding:5px 11px;font:600 12px/1.2 inherit;cursor:pointer;
+  max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.contact-switch-chip.on,.set-contact-chip.on{
+  background:#333;color:#fff;border-color:#333;
+}
+body.night .contact-switch-chip,body.night .set-contact-chip{
+  background:rgba(255,255,255,.08);color:#ece9e1;border-color:rgba(255,255,255,.16);
+}
+body.night .contact-switch-chip.on,body.night .set-contact-chip.on{
+  background:#ece9e1;color:#222;border-color:#ece9e1;
+}
+.xj-cv > .contact-switch-bar{margin:8px 12px 0}

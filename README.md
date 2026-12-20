@@ -53,7 +53,7 @@ views/phone/index.html  TA 的手机视图（内部页）
 src/shared/             跨视图共享：config util store art materials
 src/home/               桌面：core + 每个面板一个文件
 src/chat/               聊天：core status favorites settings
-src/phone/              手机外壳/数据 + apps/ 下 9 个应用
+src/phone/              手机外壳/数据 + apps/ 下 10 个应用
 src/css/home|chat|phone 样式按功能拆分
 assets/                 内置图片
 docs/collab-log.md      协作日志（只记变更）

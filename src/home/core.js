@@ -213,7 +213,7 @@
       const items = (opts && opts.items) || [];
       if(!a || !a.parentNode || !items.length){ resolve(null); return; }
       const el = document.createElement('div');
-      el.className = 'ddp';
+      el.className = 'ddp' + (opts && opts.className ? ' ' + String(opts.className) : '');
       const list = document.createElement('div');
       list.className = 'ddp-list';
       list.innerHTML = items.map(function(it){

@@ -45,22 +45,37 @@
   function chatDoc() {
     try { return JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null'); } catch (e) { return null; }
   }
+  function allChatDocs() {
+    const out = [];
+    try {
+      const C = window.Y && Y.contacts;
+      if (C && C.list && C.chatDoc) {
+        C.list().forEach(function (c) { try { const d = C.chatDoc(c.id); if (d) out.push(d); } catch (e) {} });
+        if (out.length) return out;
+      }
+    } catch (e) {}
+    const d = chatDoc();
+    if (d) out.push(d);
+    return out;
+  }
   function chatLastAt() {
-    const d = chatDoc(), list = (d && d.messages) || [];
     let max = 0;
-    list.forEach(function (m) {
-      if (!m || m.from !== 'ta' || m.viaPhone) return;
-      const at = Number(m.at) || 0;
-      if (at > max) max = at;
+    allChatDocs().forEach(function (d) {
+      ((d && d.messages) || []).forEach(function (m) {
+        if (!m || m.from !== 'ta' || m.viaPhone) return;
+        const at = Number(m.at) || 0;
+        if (at > max) max = at;
+      });
     });
     return max;
   }
   function chatUnread(since) {
-    const d = chatDoc(), list = (d && d.messages) || [];
     let n = 0;
-    list.forEach(function (m) {
-      if (!m || m.from !== 'ta' || m.viaPhone) return;
-      if ((Number(m.at) || 0) > since) n++;
+    allChatDocs().forEach(function (d) {
+      ((d && d.messages) || []).forEach(function (m) {
+        if (!m || m.from !== 'ta' || m.viaPhone) return;
+        if ((Number(m.at) || 0) > since) n++;
+      });
     });
     return n;
   }
@@ -197,7 +212,7 @@
   /* 事件即时刷新：storage 收 iframe 的聊天写入；同名事件收短信 / 私信 / 发圈 / 已读 */
   window.addEventListener('storage', function (e) {
     if (!e || !e.key) return;
-    if (e.key === 'yanio.chat.v1' || e.key === 'yanio.x.ui.v1' || e.key === 'yanio.glass.home.v1') refresh();
+    if (e.key === 'yanio.chat.v1' || e.key === 'yanio.x.ui.v1' || e.key === 'yanio.glass.home.v1' || e.key === 'yanio.contacts.v1') refresh();
   });
   ['yanio:contact-message', 'yanio:social', 'yanio:contacts-changed', 'yanio:identity', 'yanio:badges']
     .forEach(function (name) {

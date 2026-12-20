@@ -40,13 +40,20 @@
   margin:0;font-family:var(--sans);font-size:34px;font-weight:700;
   letter-spacing:-.01em;color:#000;line-height:1.2;
 }
-/* 最近通话右上角：编辑 / 完成（iOS 口径，只用来删记录） */
+/* 最近通话右上角：音效 / 编辑（iOS 口径） */
+.calls-head-acts{display:flex;align-items:center;gap:16px;flex:none;margin-bottom:5px}
+.calls-head-acts .calls-edit{margin-bottom:0}
 .calls-edit{
   flex:none;margin-bottom:5px;padding:4px 2px;
   font-family:var(--sans);font-size:16px;color:#007aff;
   background:none;border:0;
 }
 .calls-edit:active{opacity:.5}
+.calls-voice-open{position:relative}
+.calls-voice-open.on::after{
+  content:"";display:inline-block;width:6px;height:6px;margin-left:4px;
+  border-radius:50%;background:#34c759;vertical-align:middle;
+}
 .calls-group{
   margin:2px 16px 0;background:#fff;border-radius:12px;overflow:hidden;
 }
@@ -395,4 +402,225 @@
   .dial-num{font-size:31px}
   .dial-bottom{margin-top:12px}
   .calls-title{font-size:30px}
+}
+
+/* 多联系人：通讯录新增 / 当前标记 / 删除 */
+.contact-row.on{border-color:rgba(38,36,31,.16)}
+.contact-cur-tag{
+  display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;
+  font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;
+  background:rgba(38,36,31,.08);color:rgba(38,36,31,.62);vertical-align:middle;
+}
+html.night .contact-cur-tag{background:rgba(255,255,255,.12);color:rgba(255,255,255,.72)}
+.contact-add-btn{
+  width:100%;margin-top:8px;padding:11px 14px;border-radius:14px;cursor:pointer;
+  border:1px dashed rgba(38,36,31,.22);background:transparent;color:rgba(38,36,31,.72);
+  font:600 13px/1.2 inherit;
+}
+html.night .contact-add-btn{border-color:rgba(255,255,255,.22);color:rgba(255,255,255,.78)}
+.contact-add-form{
+  margin-top:8px;padding:10px;border-radius:14px;border:1px solid rgba(38,36,31,.1);
+  background:rgba(255,255,255,.55);display:flex;flex-direction:column;gap:8px;
+}
+html.night .contact-add-form{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}
+.contact-add-acts{display:flex;gap:8px;justify-content:flex-end}
+.contact-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+.contact-cur-note{font-size:11px;color:rgba(38,36,31,.55);letter-spacing:.04em}
+html.night .contact-cur-note{color:rgba(255,255,255,.6)}
+.contact-name-field small{display:block;margin-top:2px;font-size:10px;opacity:.6;line-height:1.4}
+
+
+/* ============================================================
+   最近通话搜索：iOS 电话皮肤
+   灰圆角搜索框 + 系统蓝链接 + 分组卡片，不再用纸卡 RecordKit 外观
+   ============================================================ */
+.calls-app .rk-bar{margin:6px 16px 10px;gap:8px}
+.calls-app .rk-search-row{gap:7px 10px}
+.calls-app .rk-search{flex:1 1 100%}
+.calls-app .rk-search-ico{left:11px;width:15px;height:15px;stroke:#8e8e93;stroke-width:2;opacity:1}
+.calls-app .rk-search input{
+  height:36px;border:0;border-radius:10px;padding:0 34px 0 32px;
+  background:rgba(118,118,128,.12);color:#000;font-size:15px;
+}
+.calls-app .rk-search input::placeholder{color:#8e8e93}
+.calls-app .rk-search input:focus{
+  border-color:transparent;background:rgba(255,255,255,.92);
+  box-shadow:0 0 0 3px rgba(0,122,255,.14);
+}
+.calls-app .rk-clear{
+  right:8px;width:20px;height:20px;margin-top:-10px;
+  background:rgba(60,60,67,.24);color:#fff;font-size:13px;
+}
+.calls-app .rk-count{order:2;font-size:12px;color:#8e8e93;letter-spacing:0}
+.calls-app .rk-foldtools{order:3;margin-left:auto;gap:10px}
+.calls-app .rk-mini{
+  padding:2px 1px;border-radius:0;background:none;color:#007aff;
+  font-size:12px;letter-spacing:0;
+}
+.calls-app .rk-mini:active{transform:none;opacity:.55}
+.calls-app .rk-filters{gap:6px}
+.calls-app .rk-date{font-size:11.5px;color:#8e8e93;letter-spacing:0}
+.calls-app .rk-date input{
+  height:28px;border:0;border-radius:8px;padding:0 7px;
+  background:rgba(118,118,128,.12);color:#000;font-size:11px;
+}
+.calls-app .rk-date input:focus{border-color:transparent;box-shadow:0 0 0 3px rgba(0,122,255,.14)}
+.calls-app .rk-reset{padding:2px 4px;background:none;color:#007aff;font-size:12px;letter-spacing:0}
+.calls-app .rk-tip{display:none}
+.calls-app .rk-period{margin:0;border:0;border-radius:0;background:transparent;overflow:visible}
+.calls-app .rk-period-head{
+  min-height:0;padding:10px 18px 5px;gap:6px;
+  color:rgba(60,60,67,.62);font-family:var(--sans);font-size:12px;font-weight:600;letter-spacing:.02em;
+}
+.calls-app .rk-period-head:active{background:transparent}
+.calls-app .rk-period-label{font-family:inherit;font-size:12px;font-weight:600;letter-spacing:.02em}
+.calls-app .rk-period-count{flex:1;font-size:11px;font-weight:400;color:rgba(60,60,67,.5)}
+.calls-app .rk-chevron{width:6px;height:6px;margin-right:2px;opacity:.55}
+.calls-app .rk-period-body{padding:0}
+.calls-app .rk-day{padding-top:0}
+.calls-app .rk-day-head{
+  margin:0;padding:5px 18px 4px;gap:6px;
+  color:rgba(60,60,67,.55);font-size:11px;font-weight:600;letter-spacing:.02em;
+}
+.calls-app .rk-day-head::after{display:none}
+.calls-app .rk-day:only-child .rk-day-head{display:none}
+.calls-app .rk-day-head em{font-weight:400;opacity:.8}
+.calls-app .calls-group{margin:2px 16px 10px}
+.calls-app .rk-mark{background:rgba(255,204,0,.42);color:inherit;border-radius:2px;padding:0 1px}
+
+html.night .calls-app .rk-search input{background:#1c1d1f;color:#f1f1ee}
+html.night .calls-app .rk-search input::placeholder{color:rgba(235,235,245,.35)}
+html.night .calls-app .rk-search input:focus{background:#252628;box-shadow:0 0 0 3px rgba(10,132,255,.2)}
+html.night .calls-app .rk-search-ico{stroke:rgba(235,235,245,.5)}
+html.night .calls-app .rk-clear{background:rgba(235,235,245,.3);color:#1c1c1e}
+html.night .calls-app .rk-count,
+html.night .calls-app .rk-date,
+html.night .calls-app .rk-period-head,
+html.night .calls-app .rk-period-label,
+html.night .calls-app .rk-day-head{color:rgba(235,235,245,.55)}
+html.night .calls-app .rk-period-count,
+html.night .calls-app .rk-day-head em{color:rgba(235,235,245,.45)}
+html.night .calls-app .rk-mini,
+html.night .calls-app .rk-reset{color:#0a84ff;background:none}
+html.night .calls-app .rk-date input{background:#1c1d1f;color:#f1f1ee;color-scheme:dark}
+html.night .calls-app .rk-period{background:transparent;border-color:transparent}
+html.night .calls-app .rk-mark{background:rgba(255,214,10,.34);color:#fff}
+
+/* 桌面夜间：最近通话 iOS 浅色 → 深色（与手机视图同款） */
+html.night .panel[data-app="calls"],
+html.night .panel[data-app="calls"] .panel-body,
+html.night .panel[data-app="calls"] .calls-app,
+html.night .calls-scroll,
+html.night .dial{background:#0b0c0e;color:var(--ink)}
+html.night .panel[data-app="calls"] .calls-app{color:var(--ink)}
+html.night .panel[data-app="calls"] .panel-bar{
+  background:rgba(16,17,21,.92);
+  border-bottom-color:rgba(255,255,255,.08);
+}
+html.night .panel[data-app="calls"] .panel-back{background:none;border:0;color:#0a84ff}
+html.night .panel[data-app="calls"] .panel-back:active{background:rgba(10,132,255,.14)}
+html.night .panel[data-app="calls"] .panel-status{background:rgba(16,17,21,.94);color:var(--ink)}
+html.night .panel[data-app="calls"] .panel-status svg{color:var(--ink)}
+html.night .phone-calls-bar .app-back{color:#0a84ff}
+html.night .phone-calls-bar .app-back:active{background:rgba(10,132,255,.14)}
+html.night .calls-title,
+html.night .rcell-main b,
+html.night .contact-name,
+html.night .contact-row-name,
+html.night .contact-me-input,
+html.night .contact-line span,
+html.night .credit-row-main b,
+html.night .credit-num,
+html.night .calls-empty b,
+html.night .dial-num,
+html.night .dial-del,
+html.night .dial-key b{color:var(--ink)}
+html.night .rcell.miss .rcell-main b,
+html.night .rcell.miss .rcell-main small{color:#ff453a}
+html.night .rcell-main small,
+html.night .rcell-time,
+html.night .calls-foot,
+html.night .calls-empty,
+html.night .contact-row-sub,
+html.night .contact-row-chev,
+html.night .contact-sec,
+html.night .dial-sub,
+html.night .contact-me-k,
+html.night .contact-me-hint,
+html.night .contact-line b,
+html.night .contact-line-input,
+html.night .credit-row-main small,
+html.night .contact-line .credit-num,
+html.night .dial-key span,
+html.night .calls-tab{color:var(--ink-3)}
+html.night .contact-line-input::placeholder,
+html.night .contact-me-input::placeholder{color:rgba(236,233,225,.3)}
+html.night .contact-line-input:focus,
+html.night .contact-me-input:focus{color:var(--ink)}
+html.night .calls-group,
+html.night .contact-list,
+html.night .contact-me,
+html.night .contact-group,
+html.night .credit-list,
+html.night .calls-edit-foot button{background:#1c1d1f}
+html.night .calls-edit-foot button:active{background:#2a1514}
+html.night .rcell-wrap,
+html.night .contact-line,
+html.night .credit-row,
+html.night .calls-group > * + *{border-bottom-color:rgba(255,255,255,.07)}
+html.night .rcell:active,
+html.night .contact-row:active{background:rgba(255,255,255,.06)}
+html.night .calls-edit,
+html.night .contact-back,
+html.night .rcell-log,
+html.night .credit-btn,
+html.night .dial-fill,
+html.night .qbtn span,
+html.night .calls-tab.on{color:#0a84ff}
+html.night .credit-btn{background:rgba(10,132,255,.14)}
+html.night .credit-btn:active{background:rgba(10,132,255,.24)}
+html.night .credit-num.low{color:#ff9f0a}
+html.night .credit-num.empty{color:#ff453a}
+html.night .contact-row-ava,
+html.night .contact-me-ava,
+html.night .contact-ava{
+  color:#c7c7cc;
+  background:linear-gradient(150deg,#3a3b3f,#2a2b2e);
+}
+html.night .qbtn svg{background:#2c2d30}
+html.night .qbtn:active svg{background:#38393d}
+html.night .dial-key{background:rgba(255,255,255,.13)}
+html.night .dial-key:active{background:rgba(255,255,255,.24)}
+html.night .dial-num.empty{color:var(--ink-3)}
+html.night .calls-empty-ic{background:#2c2d30;color:#8e8e93}
+html.night .calls-tabbar{
+  background:rgba(16,17,21,.94);
+  border-top-color:rgba(255,255,255,.08);
+}
+html.night .calls-edit-foot button{color:#ff453a}
+
+/* ---------------- 动态：联系人手机里跟随夜间模式（覆盖 X 自己的浅色变量） ---------------- */
+html.night .phone-native-moments{
+  --x-bg:#000000;
+  --x-text:#e7e9ea;
+  --x-dim:#71767b;
+  --x-line:#2f3336;
+  --x-hover:rgba(255,255,255,.03);
+  --x-press:rgba(255,255,255,.08);
+  --x-head:rgba(0,0,0,.8);
+  --x-chip:rgba(255,255,255,.07);
+  --x-btn:#eff3f4;
+  --x-btn-fg:#0f1419;
+  --x-btn-hover:#d7dbdc;
+  --x-ava:#16181c;
+  --x-bubble:#16181c;
+  --x-bubble-fg:#e7e9ea;
+  --x-menu:#000000;
+  --x-shadow:0 12px 28px rgba(0,0,0,.7);
+  --x-blue:#1d9bf0;
+  --x-like:#f91880;
+  --x-repost:#00ba7c;
+  color-scheme:dark;
+  background:#000;
+  color:var(--x-text);
 }

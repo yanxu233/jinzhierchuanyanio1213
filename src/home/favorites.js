@@ -20,8 +20,28 @@
   function chatStore(){
     try { return JSON.parse(localStorage.getItem(CHAT_KEY)); } catch(e){ return null; }
   }
-  function chatSave(d){
-    try { localStorage.setItem(CHAT_KEY, JSON.stringify(d)); return true; } catch(e){ return false; }
+  function chatSave(d, cid, isRoot){
+    try {
+      const C = window.Y && Y.contacts;
+      if (!isRoot && cid && C && C.saveChatDoc) return C.saveChatDoc(cid, d) !== false;
+      localStorage.setItem(CHAT_KEY, JSON.stringify(d));
+      return true;
+    } catch(e){ return false; }
+  }
+  function allChatDocs(){
+    const out = [];
+    const root = chatStore();
+    if (root && Array.isArray(root.messages)) out.push({ doc: root, cid: String((root.profile && root.profile.id) || ''), root: true });
+    if (!POV && window.Y && Y.contacts && Y.contacts.list) {
+      Y.contacts.list().forEach(function(c){
+        if (!c || !c.id) return;
+        if (root && root.profile && String(root.profile.id || '') === String(c.id)) return;
+        let d = null;
+        try { d = Y.contacts.chatDoc ? Y.contacts.chatDoc(c.id) : null; } catch(e) {}
+        if (d && Array.isArray(d.messages)) out.push({ doc: d, cid: c.id, root: false });
+      });
+    }
+    return out;
   }
   function readHome(){
     try {
@@ -67,19 +87,34 @@
     const taName = String(p.name || '').trim() || '联系人';
     const me = String(p.me || '').trim();
     const meName = (!me || me === '我' || me === '序') ? '用户' : me;
-    return { taName, meName };
+    return { taName, meName, cid: String(p.id || '') };
+  }
+  function contactNameOf(cid, fallback){
+    try { if(cid && window.Y && Y.contacts && Y.contacts.name){ const n = Y.contacts.name(cid, 'sms'); if(n) return n; } } catch(e){}
+    return fallback || '';
   }
 
-  /* 收集四个来源的收藏候选 */
-  function collect(chat, home){
+  /* 收集四个来源的收藏候选（联系人手机视角只看当前联系人的会话 / 动态） */
+  function collect(chat, home, skipHome){
     const items = [];
     const n = names(chat);
-    function pushMsg(m, store, source, thread, idx){
+    let activeCid = '';
+    try {
+      if (POV && window.Y && Y.contacts) activeCid = String(Y.contacts.activeId() || '');
+      else if (POV && chat && chat.profile) activeCid = String(chat.profile.id || '');
+    } catch (e) {}
+    function threadOwned(t) {
+      if (!POV || !activeCid) return true;
+      const m = /^(?:sms|dm)-(.+)$/.exec(String(t && t.id || ''));
+      return !m || m[1] === activeCid;
+    }
+    function pushMsg(m, store, source, thread, idx, cname, cid){
       if(!m) return;
       const senderUser = m.from === 'me';
       items.push({
         type: 'msg', store: store, source: source,
         ref: m, thread: thread, idx: idx,
+        contactName: cname || n.taName, cid: cid || '', 
         senderUser: senderUser, viaPhone: !!m.viaPhone,
         at: Number(m.at) || 0,
         text: msgText(m),
@@ -90,28 +125,44 @@
       });
     }
     (chat && Array.isArray(chat.messages) ? chat.messages : []).forEach(function(m){
-      if(m) pushMsg(m, 'chat', '聊天', null, -1);
+      if(m) pushMsg(m, 'chat', '聊天', null, -1, n.taName, n.cid);
     });
+    if (skipHome) return { items: items, names: n };
     (home.sms || []).forEach(function(t){
       if(!t || !Array.isArray(t.msgs)) return;
       if(!/^(sms|dm)-/.test(String(t.id || ''))) return;
+      if(!threadOwned(t)) return;
       const isDm = t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0;
+      const tm = /^(?:sms|dm)-(.+)$/.exec(String(t.id || ''));
+      const cname = contactNameOf(tm && tm[1], t.name || n.taName);
       t.msgs.forEach(function(m, idx){
-        if(m) pushMsg(m, isDm ? 'dm' : 'sms', isDm ? '私信' : '短信', t, idx);
+        if(m) pushMsg(m, isDm ? 'dm' : 'sms', isDm ? '私信' : '短信', t, idx, cname, tm && tm[1] || '');
       });
     });
     (home.moments || []).forEach(function(m){
       if(!m) return;
+      if(POV && activeCid && m.by){
+        const okOwn = String(m.byId || '') === activeCid || String(m.by || '') === n.taName;
+        if(!okOwn) return;
+      }
       const contactOwn = !!m.by;
+      let favMineVal = Number(m.taFav) || 0;
+      if (POV && activeCid && !contactOwn) {
+        const map = m.taFavByContact && typeof m.taFavByContact === 'object' ? m.taFavByContact : null;
+        if (map && map[activeCid]) favMineVal = Number(map[activeCid]) || 0;
+        else if (activeCid !== 'ta') favMineVal = 0;
+      }
       items.push({
         type: 'post', store: 'moment', source: '动态',
+        contactName: m.by ? contactNameOf(m.byId, m.by || n.taName) : (POV && activeCid ? contactNameOf(activeCid, n.taName) : n.taName),
+        cid: m.byId ? String(m.byId) : (POV && activeCid ? activeCid : ''),
         ref: m, at: Number(m.at) || 0,
         senderUser: !contactOwn,
         viaPhone: !!m.viaPhone,
         viaSender: m.viaSender || '',
         text: postText(m),
         favAtUser: Number(m.fav) || 0,
-        favAtTaMine: !contactOwn ? (Number(m.taFav) || 0) : 0,
+        favAtTaMine: !contactOwn ? favMineVal : 0,
         favAtTaSelf: contactOwn ? (Number(m.taSelfFav) || Number(m.taFav) || 0) : 0,
         byUser: m.taFavBy === 'me' || m.taSelfFavBy === 'me'
       });
@@ -120,14 +171,15 @@
   }
 
   function speakerName(it, nm){
+    const contactN = it.contactName || nm.taName;
     /* viaPhone：账号不是按键人，实际说话的是对方；动态内容按 viaSender 写真实操作人 */
     if(it.viaPhone && it.viaSender){
       if(it.viaSender === 'user') return nm.meName;
-      if(it.viaSender === 'contact') return nm.taName;
+      if(it.viaSender === 'contact') return contactNameOf(it.ref && it.ref.viaSenderId, it.ref && it.ref.viaSenderName || contactN);
     }
     const userAccount = it.senderUser;
     const actualUser = it.viaPhone ? !userAccount : userAccount;
-    return actualUser ? nm.meName : nm.taName;
+    return actualUser ? nm.meName : contactN;
   }
   function favAtOf(it, mode){
     if(mode === 'user') return it.favAtUser;
@@ -164,21 +216,29 @@
   function clearFav(it, mode){
     if(!it) return false;
     if(it.store === 'chat'){
-      const d = chatStore();
-      if(!d || !Array.isArray(d.messages)) return false;
-      const m = d.messages.filter(function(x){ return x && x.id === it.ref.id; })[0];
-      if(!m) return false;
+      const docs = allChatDocs();
+      let hitDoc = null, hitMsg = null;
+      for (let i = 0; i < docs.length; i++) {
+        const m = (docs[i].doc.messages || []).filter(function(x){ return x && x.id === it.ref.id; })[0];
+        if (m) { hitDoc = docs[i]; hitMsg = m; break; }
+      }
+      if(!hitDoc || !hitMsg) return false;
+      const m = hitMsg;
       if(mode === 'user') delete m.fav;
       else if(mode === 'mine') { delete m.taFav; delete m.taFavBy; }
       else { delete m.taSelfFav; delete m.taSelfFavBy; delete m.taFav; delete m.taFavBy; }
-      return chatSave(d);
+      return chatSave(hitDoc.doc, hitDoc.cid, hitDoc.root);
     }
     const home = readHome();
     if(it.store === 'moment'){
       const m = (home.moments || []).filter(function(x){ return x && x.id === it.ref.id; })[0];
       if(!m) return false;
       if(mode === 'user') delete m.fav;
-      else if(mode === 'mine') { delete m.taFav; delete m.taFavBy; }
+      else if(mode === 'mine') {
+        if (m.taFavByContact && typeof m.taFavByContact === 'object' && it.cid) delete m.taFavByContact[it.cid];
+        if (!it.cid || it.cid === 'ta') { delete m.taFav; delete m.taFavBy; }
+        if (!m.byId && !it.cid) { delete m.taFav; delete m.taFavBy; }
+      }
       else { delete m.taSelfFav; delete m.taSelfFavBy; delete m.taFav; delete m.taFavBy; }
       return saveHome();
     }
@@ -200,11 +260,18 @@
   }
 
   function favGroupsData(){
-    const chat = chatStore() || {};
     const home = readHome();
-    const collected = collect(chat, home);
-    const all = collected.items;
-    const nm = collected.names;
+    const docs = allChatDocs();
+    if (!docs.length) docs.push({ doc: {}, cid: '', root: true });
+    if (!POV && docs.length) docs[0].skipHome = false;
+    const all = [];
+    let nm = null;
+    docs.forEach(function(x, i){
+      const col = collect(x.doc, home, i === 0 ? false : true);
+      if (i === 0) nm = col.names;
+      col.items.forEach(function(it){ all.push(it); });
+    });
+    if (!nm) nm = names(chatStore() || {});
     const myItems = all.filter(function(it){ return it.favAtUser > 0; }).sort(byFav('user'));
     const taMineMsgs = all.filter(function(it){ return it.type === 'msg' && it.senderUser && it.favAtTaMine > 0; }).sort(byFav('mine'));
     const taSelfMsgs = all.filter(function(it){ return it.type === 'msg' && !it.senderUser && it.favAtTaSelf > 0; }).sort(byFav('self'));
@@ -333,9 +400,23 @@
         } catch(e) {}
       }
       if(it.store === 'chat'){
+        try {
+          if (it.cid && window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== String(it.cid)) {
+            Y.contacts.switchTo(it.cid);
+            try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (e) {}
+          }
+        } catch (e) {}
         if(window.YanioShell) window.YanioShell.open('chat');
         else location.href = 'index.html';
         return;
+      }
+      if((it.store === 'sms' || it.store === 'dm') && it.cid){
+        try {
+          if (window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== String(it.cid)) {
+            Y.contacts.switchTo(it.cid);
+            try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (e) {}
+          }
+        } catch (e) {}
       }
       if(H.closePanel) H.closePanel();
       if(it.store === 'sms'){
@@ -380,5 +461,13 @@
       const el = H.panelBody || (H.panel && H.panel.querySelector && H.panel);
       if (el && el.querySelector && el.querySelector('.pg-favs')) buildFavs(el);
     } catch(e) {}
+  });
+  window.addEventListener('yanio:contacts-changed', function(e){
+    if (!e || !e.detail || e.detail.reason !== 'switch') return;
+    try {
+      if (!H || H.current !== 'favorites') return;
+      const el = H.panelBody || (H.panel && H.panel.querySelector && H.panel);
+      if (el && el.querySelector && el.querySelector('.pg-favs')) buildFavs(el);
+    } catch(err) {}
   });
 })();

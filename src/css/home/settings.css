@@ -510,3 +510,18 @@ body.night .via-mark b,html.night .via-mark b{color:rgba(236,233,225,.76)}
 .check-rec-top em{font-style:normal;font-variant-numeric:tabular-nums}
 .check-rec-text{margin:4px 0 0;font-size:11px;line-height:1.5;color:var(--ink-2);word-break:break-word}
 .check-rec-meta{margin-top:3px;font-size:9px;line-height:1.5;color:var(--ink-3)}
+
+/* 形象：切换要编辑的联系人 */
+.id-contact-card{margin-bottom:10px}
+.id-contact-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.id-contact-chip{
+  border:1px solid rgba(38,36,31,.14);background:rgba(255,255,255,.6);color:rgba(38,36,31,.78);
+  border-radius:999px;padding:6px 12px;font:500 12px/1.2 inherit;cursor:pointer;
+}
+.id-contact-chip.on{background:#2b2a25;border-color:#2b2a25;color:#fbfaf6}
+html.night .id-contact-chip{border-color:rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:rgba(255,255,255,.8)}
+html.night .id-contact-chip.on{background:#ece9e1;border-color:#ece9e1;color:#17181d}
+
+/* 形象：我的名片 / 联系人名片 两个恢复按钮 */
+.id-reset-row{display:flex;flex-direction:column;gap:8px}
+.id-reset-row .rp-reset{margin-top:0}

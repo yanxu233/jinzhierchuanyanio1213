@@ -270,9 +270,10 @@
   /* 0 = 这条不会被收藏；否则是计划收藏的时间戳 */
   function favCfg(){
     try {
-      if(window.Y && Y.fav && Y.fav.cfg) return Y.fav.cfg();
+      var cid = data && data.profile && data.profile.id ? String(data.profile.id) : '';
+      if(window.Y && Y.fav && Y.fav.cfg) return Y.fav.cfg(cid || undefined);
       if(window.Y && Y.reply && Y.reply.load){
-        var f = (Y.reply.load() || {}).fav || {};
+        var f = (Y.reply.load(cid || undefined) || {}).fav || {};
         return {
           on: f.on !== false,
           msgMinePct: isFinite(Number(f.msgMinePct)) ? Number(f.msgMinePct) : 55,
@@ -433,6 +434,15 @@
     if(e.key !== KEY) return;
     var s = read();
     if(!s || !Array.isArray(s.messages)) return;
+    /* 切换联系人：根聊天档案换成另一位，整份收藏数据跟着换成新联系人的，旧定时器作废 */
+    if(String((s.profile && s.profile.id) || '') !== String((data && data.profile && data.profile.id) || '')){
+      Object.keys(favTimers).forEach(function(id){ clearTimeout(favTimers[id]); });
+      favTimers = {};
+      data = s;
+      paintAll();
+      scheduleFavs();
+      return;
+    }
     var map = {};
     s.messages.forEach(function(m){
       if(!m || !m.id) return;

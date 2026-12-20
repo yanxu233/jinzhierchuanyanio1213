@@ -1,5 +1,5 @@
-/* yanio · 桌面：两页横向分页
-   第一页是常用应用，第二页是「问心」「雪迹」「触碰」「心跳」。支持左右滑动与底部圆点切换；
+/* yanio · 桌面：多页横向分页
+   第一页常用应用，第二页「问心 / 雪迹 / 触碰 / 心跳」，第三页斗地主。支持左右滑动与底部圆点切换；
    拖动时轨道跟手实时位移（能翻到一半看到下一页），松手按距离 / 速度吸附回弹。
    分页容器 #apps 保留原 id（装修 / 角标 / 路由仍按 [data-app] 查询）。 */
 (function () {
@@ -36,7 +36,8 @@
     if (w > 0) return w;
     const tw = track.getBoundingClientRect().width;
     const g = gap();
-    return tw > g ? (tw - g) / 2 : 0;
+    const n = Math.max(1, track.querySelectorAll('.apps-page').length || 2);
+    return tw > g * (n - 1) ? (tw - g * (n - 1)) / n : 0;
   }
   function clampPage(n) {
     return Math.max(0, Math.min(MAX, Number(n) || 0));

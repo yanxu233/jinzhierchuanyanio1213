@@ -336,3 +336,14 @@
 .gp-row.on{font-weight:600}
 .gp-row .gp-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--serif);font-size:13px}
 .gp-row .gp-ct{flex:none;font-size:9.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+
+/* 自行添加字卡：公用字卡 / 专属字卡切换 */
+.lib-scope{margin:0 0 10px}
+.lib-scope-seg{width:100%}
+.lib-scope-seg button{flex:1}
+.lib-scope .lib-tiny{margin:6px 2px 0;line-height:1.55}
+
+/* 字卡库 · 专属字卡切换联系人 */
+.lib-contact{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 2px 0}
+.lib-contact-k{flex:0 0 auto;color:rgba(38,36,31,.48)}
+body.night .lib-contact-k{color:rgba(236,233,225,.55)}

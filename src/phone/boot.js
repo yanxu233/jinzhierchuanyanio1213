@@ -29,7 +29,9 @@
     try {
       Y.phoneUI.open();
       try {
-        if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'yanio:phone-ready' }, '*');
+        /* 等延迟脚本全部执行完再报到：若入口加载器还没跑完，由它在 finishAll 里补发 */
+        if (window.__yanioPhoneScriptsDone && window.parent && window.parent !== window)
+          window.parent.postMessage({ type: 'yanio:phone-ready' }, '*');
       } catch (e) {}
     } catch (e) {
       console.error('[yanio] 手机打开失败', e);

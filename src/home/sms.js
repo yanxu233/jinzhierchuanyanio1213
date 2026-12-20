@@ -25,6 +25,20 @@
     if (H.contact) return H.contact('sms');
     return { id: 'ta', name: '联系人', me: '用户', digits: '520', number: '520' };
   }
+  function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
+  function contactList() {
+    const C = contactsApi();
+    if (!C) return [];
+    try { return C.list() || []; } catch (e) { return []; }
+  }
+  function viaRealName(m, fallback) {
+    if (m && m.viaSenderId) {
+      const C = contactsApi();
+      if (C) { try { const n = C.name(m.viaSenderId, 'sms'); if (n) return n; } catch (e) {} }
+    }
+    if (m && m.viaSenderName) return m.viaSenderName;
+    return fallback;
+  }
 
   /* 短信消息的文字预览（引用 / 复制 / 收藏都用它） */
   function smsMsgText(m){
@@ -166,7 +180,13 @@
     if (!Array.isArray(H.S.sms)) H.S.sms = [];
     let t = H.S.sms.find(function (x) { return x && x.id === id && !isDmThread(x); });
     if (!t) {
-      t = H.S.sms.find(function (x) { return x && !isDmThread(x) && String(x.name || '').trim() === c.name; });
+      const C = contactsApi();
+      t = H.S.sms.find(function (x) {
+        if (!x || isDmThread(x) || String(x.name || '').trim() !== c.name) return false;
+        const m = /^sms-(.+)$/.exec(String(x.id || ''));
+        if (m && C && C.get && C.get(m[1])) return m[1] === c.id;
+        return true;
+      });
     }
     if (t) {
       if (!Array.isArray(t.msgs)) t.msgs = [];
@@ -196,10 +216,10 @@
   ];
   const FALLBACK_LINES = ['嗯，我在。', '然后呢？', '你说。', '我听着。', '今天怎么样？'];
 
-  function cardPool(paths) {
+  function cardPool(paths, cid) {
     const M = window.Y && window.Y.materials;
     if (!M) return [];
-    const c = contact();
+    const c = cid ? (H.contact ? H.contact('sms', cid) : contact()) : contact();
     const out = [];
     paths.forEach(function (path) {
       M.pool(c.id, path).forEach(function (x) {
@@ -239,10 +259,10 @@
   }
 
   /* TA 发 emoji 时按回复设置里的「大表情」概率决定带不带气泡；短信 / 私信各读各的渠道值 */
-  function emojiBigChance(channel) {
+  function emojiBigChance(channel, cid) {
     try {
       if (window.Y && window.Y.reply) {
-        const c = window.Y.reply.load();
+        const c = window.Y.reply.load(cid);
         const rc = window.Y.reply.cfgFor ? window.Y.reply.cfgFor(channel || 'sms', c) : c;
         if (rc && rc.media && rc.media.on === false) return 0;
         const v = rc && rc.media ? Number(rc.media.bigEmoji) : 30;
@@ -256,10 +276,10 @@
     const v = String(t || '').replace(/\s+/g, '');
     return !!v && v.length <= 24 && EMOJI_ONLY_RE.test(v) && /\p{Extended_Pictographic}/u.test(v);
   }
-  function cardFor(channel) {
-    let pool = cardPool(CARD_PATHS);
+  function cardFor(channel, cid) {
+    let pool = cardPool(CARD_PATHS, cid);
     if (!pool.length) {
-      pool = cardPool(builtinReplyPaths()).map(function (it) { return it.text; });
+      pool = cardPool(builtinReplyPaths(), cid).map(function (it) { return it.text; });
     }
     if (!pool.length) pool = FALLBACK_LINES.slice();
     const it = pool[Math.floor(Math.random() * pool.length)];
@@ -275,7 +295,7 @@
     const fromEmoji = it.fromPath === 'import.emoji' || (it.fromPath === 'import.表情包' && isEmojiText(it.text));
     if (fromEmoji) {
       const out = { kind: 'emoji', text: it.text };
-      if (Math.random() * 100 < emojiBigChance(channel)) out.big = 1;
+      if (Math.random() * 100 < emojiBigChance(channel, cid)) out.big = 1;
       return out;
     }
     return it.text;
@@ -284,7 +304,7 @@
     return typeof x === 'string' ? x : String((x && x.text) || '');
   }
   /* 动态私信也取同一套字卡（传渠道让大表情概率各自听对应回复设置） */
-  H.smsCardFor = function (channel) { return cardFor(channel || 'sms'); };
+  H.smsCardFor = function (channel, cid) { return cardFor(channel || 'sms', cid); };
   /* 拍一拍念法：按该分组绑定 / 当前渠道回复设置解析档位（与聊天 pokeCfgFor 同口径） */
   function pokeFormatFor(key, conf) {
     const p = (conf && conf.poke) || {};
@@ -297,12 +317,12 @@
   /* 拍一拍代替回话：从字卡库「拍一拍」抽动作，落成 kind:'poke' 居中系统话，
      不能混进普通文字卡池变成气泡（系统预设 + 自行添加都可抽，跟随停用开关）。
      与聊天同口径：存动作原文 + 发送时档位，并按该分组绑定 / 当前渠道回复设置现拼。 */
-  function pickPoke(conf) {
+  function pickPoke(conf, cid) {
     const M = window.Y && window.Y.materials;
     let out = [];
     try {
       if (M && M.invalidate) M.invalidate();
-      if (M && M.pool) out = M.pool(contact().id, 'import.拍一拍') || [];
+      if (M && M.pool) out = M.pool(cid || contact().id, 'import.拍一拍') || [];
     } catch (e) { out = []; }
     const x = out.length ? out[Math.floor(Math.random() * out.length)] : null;
     const text = String((x && (x.text || x.title || x.name)) || '').replace(/\s+/g, ' ').trim();
@@ -318,7 +338,7 @@
     if (pf.fmt === 'tpl' && pf.tpl) msg.pokeTpl = pf.tpl.slice(0, 120);
     return msg;
   }
-  H.smsPokeFor = function (channel, conf) { return pickPoke(conf); };
+  H.smsPokeFor = function (channel, conf, cid) { return pickPoke(conf, cid); };
   /* 旧版短信 / 私信把自定义拍一拍卡当成普通文字发出（没有 kind:'poke'）。
      历史消息不动存储，渲染时按卡片文案认回来，居中显示成拍一拍系统话。 */
   function legacyPokeMap() {
@@ -434,7 +454,7 @@
       let via = '';
       if(q.viaPhone || q.fwdVia){
         const real = q.viaPhone
-          ? (q.from === 'me' ? (a.c.name || '联系人') : (a.c.me || '用户'))
+          ? viaRealName(q, q.from === 'me' ? (a.c.name || '联系人') : (a.c.me || '用户'))
           : (q.fwdVia === 'contact' ? (a.c.name || '联系人') : (a.c.me || '用户'));
         via = '<i class="via-mark quote-via">由 <b>' + esc(real) + '</b> 发送</i>';
       }
@@ -475,7 +495,7 @@
       const viaMark = (m, center) => {
         if (!m.viaPhone && !m.fwdVia) return '';
         const realName = m.viaPhone
-          ? (m.from === 'me' ? (a.c.name || '联系人') : (a.c.me || '用户'))
+          ? viaRealName(m, m.from === 'me' ? (a.c.name || '联系人') : (a.c.me || '用户'))
           : (m.fwdVia === 'contact' ? (a.c.name || '联系人') : (a.c.me || '用户'));
         return '<div class="sms-via ' + ((POV ? m.from === 'them' : m.from === 'me') ? 'me' : 'them') +
           (center ? ' center' : '') + '" data-day="' + esc(smsDayKey(m && m.at || 0)) + '">由 ' + esc(realName) + ' 发送</div>';
@@ -782,15 +802,38 @@
     const titleEl = document.getElementById('panel-title');
     const psmsTop = document.querySelector('.psms-top');
     const searchBtnHTML = '<button class="rk-inline-search-btn sms-search-btn" id="sms-search-btn" type="button" aria-label="搜索短信" title="搜索短信"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="m15.6 15.6 4.3 4.3"/></svg></button>';
+    const canSwitch = !POV && contactList().length > 1;
+    const switchBtnHTML = canSwitch
+      ? '<button class="sms-contact-switch" type="button" data-sms-switch aria-label="切换联系人" title="切换联系人"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5 15.5 12 9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+      : '';
     if (titleEl) {
       titleEl.innerHTML =
         '<span class="sms-nav">' +
           '<span class="sms-nav-name">' + esc(c.name) + '</span>' +
+          switchBtnHTML +
         '</span>' + searchBtnHTML;
+      const swBtn = titleEl.querySelector('[data-sms-switch]');
+      if (swBtn) swBtn.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        openContactSwitch(swBtn);
+      });
     } else if (psmsTop) {
       const oldBtn = psmsTop.querySelector('.sms-search-btn');
       if (oldBtn) oldBtn.remove();
       psmsTop.insertAdjacentHTML('beforeend', searchBtnHTML);
+    }
+    function openContactSwitch(anchor) {
+      const C = contactsApi();
+      if (!C) return;
+      const items = contactList().map(function (x) { return { value: x.id, label: C.name(x.id, 'sms') || x.name || '联系人' }; });
+      if (items.length <= 1) return;
+      const pick = H.dropPick ? H.dropPick({ anchor: anchor, items: items, current: c.id, className: 'sms-ddp' }) : Promise.resolve(null);
+      pick.then(function (id) {
+        if (!id || id === c.id) return;
+        if (!C.switchTo(id)) return;
+        if (H.pov === 'ta') { if (H.openPanel) { const root = el.closest('.phone-native') || el; H.openPanel('sms', root); } }
+        else if (typeof H.openApp === 'function') H.openApp('sms');
+      });
     }
 
     el.innerHTML =
@@ -888,7 +931,7 @@
       let who;
       if(pendingQuote.viaPhone || pendingQuote.fwdVia){
         const real = pendingQuote.viaPhone
-          ? (pendingQuote.from === 'me' ? (c.name || '联系人') : (c.me || '用户'))
+          ? viaRealName(m, pendingQuote.from === 'me' ? (c.name || '联系人') : (c.me || '用户'))
           : (pendingQuote.fwdVia === 'contact' ? (c.name || '联系人') : (c.me || '用户'));
         who = real;
         if(quoteLabel){
@@ -1409,7 +1452,7 @@
         th.msgs.push(im);
         H.save();
         if (!POV && H.social && H.social.onUserMessage) {
-          try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs); } catch (e) {}
+          try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
         }
         if (active) active.forceBottom = true;
         paintActive();
@@ -1431,7 +1474,7 @@
       th.msgs.push(msg);
       H.save();
       if (!POV && H.social && H.social.onUserMessage) {
-        try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs); } catch (e) {}
+        try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
       }
       if (active) active.forceBottom = true;
       paintActive();
@@ -1592,8 +1635,9 @@
       if (!btn) return;
       var state = RK.createState();
       var scope = 'all';
-      var built = false, sheet = null, backdrop = null;
+      var built = false, sheet = null;
       var SCOPES = [['all', '全部'], ['mine', '我发的'], ['ta', 'TA 发的'], ['pic', '图片/表情'], ['fav', '收藏']];
+      var AVA_IC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5c-4.4 0-8 2.9-8 6.5 0 1.9 1 3.6 2.6 4.8-.2 1.1-.74 2.1-1.58 2.95 1.64-.14 3.12-.7 4.3-1.6.86.24 1.77.35 2.68.35 4.4 0 8-2.9 8-6.5s-3.6-6.5-8-6.5z"/></svg>';
       function isMine(m){ return POV ? m.from === 'them' : m.from === 'me'; }
       function previewOf(m){
         var k = String(m && m.kind || '');
@@ -1631,20 +1675,23 @@
         var groups = RK.groups(shown, { ts: function(m){ return Number(m.at) || 0; }, state: state, sort: false });
         var html = RK.groupsHtml(groups, {
           state: state,
-          dayItemsClass: 'rk-search-items',
+          dayItemsClass: 'sms-search-items',
           renderItem: function(m){
             var idx = allMsgs().indexOf(m);
             var t = Number(m.at) || 0;
             var who = isMine(m) ? '我' : 'TA';
             var snip = previewOf(m);
             if (snip.length > 180) snip = snip.slice(0, 180) + '…';
-            return '<button type="button" class="rk-search-item" data-sms-hit="' + idx + '">' +
-              '<span class="rk-search-meta"><i>' + who + '</i><span>' + esc(dayText(t) + ' ' + hm(t)) + '</span></span>' +
-              '<span class="rk-search-text">' + (parsed ? RK.highlight(snip, parsed) : esc(snip)) + '</span>' +
+            return '<button type="button" class="sms-search-hit" data-sms-hit="' + idx + '">' +
+              '<span class="sms-search-ava ' + (isMine(m) ? 'me' : 'them') + '" aria-hidden="true">' + AVA_IC + '</span>' +
+              '<span class="sms-search-main">' +
+                '<span class="sms-search-hit-top"><b>' + who + '</b><time>' + esc(dayText(t) + ' ' + hm(t)) + '</time></span>' +
+                '<span class="sms-search-text">' + (parsed ? RK.highlight(snip, parsed) : esc(snip)) + '</span>' +
+              '</span>' +
             '</button>';
           }
         });
-        if (list.length > 200) html += '<p class="rk-sheet-note">只显示前 200 条，共 ' + list.length + ' 条匹配。</p>';
+        if (list.length > 200) html += '<p class="sms-search-note">只显示前 200 条，共 ' + list.length + ' 条匹配。</p>';
         return html;
       }
       function updateScopes(){
@@ -1657,12 +1704,11 @@
         if (!sheet) return;
         var box = sheet.querySelector('#smsSearchList');
         if (box) box.innerHTML = listHtml();
-        var cnt = sheet.querySelector('.rk-sheet-body [data-rk-count]');
+        var cnt = sheet.querySelector('[data-rk-count]');
         if (cnt) cnt.textContent = RK.countText(filteredList().length, allMsgs().length, RK.stateHasFilter(state) || scope !== 'all');
       }
       function closeSearch(){
         if (sheet) sheet.hidden = true;
-        if (backdrop) backdrop.hidden = true;
       }
       function jumpToSms(idx){
         closeSearch();
@@ -1685,27 +1731,38 @@
       function ensureSheet(){
         if (built) return;
         built = true;
-        backdrop = document.createElement('div');
-        backdrop.className = 'rk-sheet-backdrop';
-        backdrop.hidden = true;
-        backdrop.addEventListener('click', closeSearch);
-        smsRoot.appendChild(backdrop);
         sheet = document.createElement('section');
-        sheet.className = 'rk-sheet';
+        sheet.className = 'sms-search';
         sheet.id = 'smsSearchSheet';
         sheet.hidden = true;
         sheet.setAttribute('role', 'dialog');
         sheet.setAttribute('aria-modal', 'true');
         sheet.setAttribute('aria-label', '搜索短信');
         sheet.innerHTML =
-          '<div class="rk-sheet-head"><b>搜索短信</b><button type="button" class="rk-sheet-close" data-sms-search-close aria-label="关闭搜索">×</button></div>' +
-          '<div class="rk-sheet-body">' +
-            RK.barHtml({ id: 'sms-q', state: state, total: 0, shown: 0, placeholder: '搜短信、发送人、类型或日期… 多词/“短语”/-排除' }) +
-            '<div class="rk-scopes" role="group" aria-label="搜索范围">' +
-              SCOPES.map(function(s){ return '<button type="button" data-sms-scope="' + s[0] + '">' + s[1] + '</button>'; }).join('') +
-            '</div>' +
-            '<div id="smsSearchList" class="rk-sheet-list"></div>' +
-          '</div>';
+          '<header class="sms-search-top">' +
+            '<label class="sms-search-field">' +
+              '<svg class="sms-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="m15.6 15.6 4.3 4.3"/></svg>' +
+              '<input class="sms-search-q" id="sms-q" data-rk-q type="search" autocomplete="off" spellcheck="false" placeholder="搜索短信" aria-label="搜索短信">' +
+              '<button type="button" class="sms-search-clear" data-rk-clear aria-label="清除搜索" hidden>×</button>' +
+            '</label>' +
+            '<button type="button" class="sms-search-cancel" data-sms-search-close>取消</button>' +
+          '</header>' +
+          '<div class="sms-search-scopes" role="group" aria-label="搜索范围">' +
+            SCOPES.map(function(s){ return '<button type="button" data-sms-scope="' + s[0] + '">' + s[1] + '</button>'; }).join('') +
+          '</div>' +
+          '<div class="sms-search-tools">' +
+            '<span class="sms-search-count" data-rk-count></span>' +
+            '<span class="sms-search-fold">' +
+              '<button type="button" data-rk-openall>展开全部</button>' +
+              '<button type="button" data-rk-closeall>收起全部</button>' +
+            '</span>' +
+            '<span class="sms-search-dates">' +
+              '<label><i>从</i><input type="date" data-rk-from aria-label="开始日期"></label>' +
+              '<label><i>到</i><input type="date" data-rk-to aria-label="结束日期"></label>' +
+              '<button type="button" class="sms-search-reset" data-rk-reset>重置筛选</button>' +
+            '</span>' +
+          '</div>' +
+          '<div id="smsSearchList" class="sms-search-list"></div>';
         smsRoot.appendChild(sheet);
         RK.bind(sheet, { state: state, onChange: refreshSearch });
         sheet.addEventListener('click', function(e){
@@ -1723,7 +1780,6 @@
         ensureSheet();
         updateScopes();
         refreshSearch();
-        backdrop.hidden = false;
         sheet.hidden = false;
         setTimeout(function(){ var i = sheet && sheet.querySelector('[data-rk-q]'); if (i) { try { i.focus(); } catch (e) {} } }, 30);
       });
@@ -1859,7 +1915,7 @@
       clearQuote();
       H.save();
       if (!POV && H.social && H.social.onUserMessage) {
-        try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs); } catch (e) {}
+        try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
       }
       if (active) active.forceBottom = true;
       paintActive();

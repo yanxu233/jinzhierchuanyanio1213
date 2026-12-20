@@ -282,7 +282,8 @@
     var emptyHtml = opts.emptyHtml || "";
     if (!list || !list.length) return emptyHtml || '<div class="rk-empty">没有符合条件的记录。</div>';
     return list.map(function (g) {
-      var open = forceOpen ? true : (opts.sort === false ? isOpen(state, g.key) : isOpen(state, g.key));
+      var explicitOpen = !!(state && state.open && Object.prototype.hasOwnProperty.call(state.open, g.key));
+      var open = forceOpen ? (explicitOpen ? !!state.open[g.key] : true) : isOpen(state, g.key);
       return '<section class="rk-period' + (open ? "" : " collapsed") + '" data-rk-period="' + esc(g.key) + '">' +
         '<button type="button" class="rk-period-head" data-rk-toggle="' + esc(g.key) + '" aria-expanded="' + (open ? "true" : "false") + '">' +
           '<span class="rk-period-label">' + esc(g.label) + '</span>' +
@@ -331,14 +332,15 @@
       if (!t || !t.closest) return;
       if (t.matches("[data-rk-q]")) {
         rec.state.query = t.value;
+        rec.state.open = {};
         var cl = root.querySelector("[data-rk-clear]");
         if (cl) cl.hidden = !String(t.value || "").length;
         clearTimeout(timer);
         timer = setTimeout(fire, 110);
         return;
       }
-      if (t.matches("[data-rk-from]")) { rec.state.from = t.value; fire(); return; }
-      if (t.matches("[data-rk-to]")) { rec.state.to = t.value; fire(); return; }
+      if (t.matches("[data-rk-from]")) { rec.state.from = t.value; rec.state.open = {}; fire(); return; }
+      if (t.matches("[data-rk-to]")) { rec.state.to = t.value; rec.state.open = {}; fire(); return; }
     }
     function onClick(e) {
       var t = e.target;
@@ -346,7 +348,8 @@
       var tg = t.closest("[data-rk-toggle]");
       if (tg) {
         var key = tg.getAttribute("data-rk-toggle");
-        setOpen(rec.state, key, !isOpen(rec.state, key));
+        var curOpen = tg.getAttribute("aria-expanded") === "true";
+        setOpen(rec.state, key, !curOpen);
         fire();
         return;
       }
@@ -362,6 +365,7 @@
       }
       if (t.closest("[data-rk-clear]")) {
         rec.state.query = "";
+        rec.state.open = {};
         var inp = root.querySelector("[data-rk-q]");
         if (inp) { inp.value = ""; try { inp.focus(); } catch (e) {} }
         var cl0 = root.querySelector("[data-rk-clear]");
@@ -373,6 +377,7 @@
         rec.state.query = "";
         rec.state.from = "";
         rec.state.to = "";
+        rec.state.open = {};
         var q0 = root.querySelector("[data-rk-q]");
         if (q0) q0.value = "";
         var f0 = root.querySelector("[data-rk-from]"); if (f0) f0.value = "";

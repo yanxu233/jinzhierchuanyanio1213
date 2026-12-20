@@ -101,13 +101,11 @@
     st = load();
     applyNames();
     applyAvatars();
-    if(e.key === KEY){
-      applyBg();
-      applyBubbles();
-      applyBars();
-      applyCustomCss();
-      syncBubbleUI();
-    }
+    applyBg();
+    applyBubbles();
+    applyBars();
+    applyCustomCss();
+    syncBubbleUI();
     applyReceipts();
     applyLayout();
   });
@@ -127,13 +125,32 @@
     if(!isFinite(n)) return def;
     return Math.max(min, Math.min(max, Math.round(n)));
   }
-  function load(){
-    var o = {}, raw = null;
+  function activeCid(){
+    try {
+      var d = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null');
+      if(d && d.profile && d.profile.id) return String(d.profile.id);
+    } catch(e) {}
+    try { if(window.Y && Y.contacts && Y.contacts.activeId) return String(Y.contacts.activeId() || 'ta'); } catch(e) {}
+    return 'ta';
+  }
+  function styleDoc(){
+    var raw = null, o = {};
     try {
       raw = localStorage.getItem(KEY);
       o = raw ? JSON.parse(raw) : {};
     } catch(e) { o = {}; raw = null; }
     if(!o || typeof o !== 'object' || Array.isArray(o)){ o = {}; raw = null; }
+    return { doc: o, raw: raw };
+  }
+  function load(){
+    var sd = styleDoc(), doc = sd.doc, raw = sd.raw;
+    var cid = activeCid();
+    var o = doc;
+    if(cid !== 'ta'){
+      var b = doc.byContact && typeof doc.byContact === 'object' ? doc.byContact[cid] : null;
+      o = (b && typeof b === 'object') ? b : {};
+      raw = (b && typeof b === 'object') ? '1' : null;
+    }
     var hasRecord = !!(raw && Object.keys(o).length);
     var out = {}, k;
     for(k in D) out[k] = D[k];
@@ -191,9 +208,20 @@
     }
     if(o.timeFmt !== out.timeFmt){
       try {
-        var fmtRaw = hasRecord ? o : {};
+        var doc0 = styleDoc().doc;
+        var cid0 = activeCid();
+        var fmtRaw;
+        if(cid0 === 'ta') fmtRaw = hasRecord ? doc0 : {};
+        else {
+          if(!doc0.byContact || typeof doc0.byContact !== 'object') doc0.byContact = {};
+          if(!doc0.byContact[cid0] || typeof doc0.byContact[cid0] !== 'object') doc0.byContact[cid0] = {};
+          fmtRaw = doc0.byContact[cid0];
+        }
         fmtRaw.timeFmt = out.timeFmt;
-        var writeFmt = function(){ localStorage.setItem(KEY, JSON.stringify(fmtRaw)); };
+        var writeFmt = function(){
+          if(cid0 === 'ta') localStorage.setItem(KEY, JSON.stringify(fmtRaw));
+          else localStorage.setItem(KEY, JSON.stringify(doc0));
+        };
         if(window.Y && window.Y.util && window.Y.util.quiet) window.Y.util.quiet(writeFmt);
         else writeFmt();
       } catch(e) {}
@@ -222,12 +250,24 @@
   }
   function save(){
     try {
-      /* 合并写：只覆盖本页管的外观字段，保留桌面「形象」写的头像库 / 昵称库 / 轮换配置 */
-      var cur = {};
-      try { cur = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e) { cur = {}; }
-      for(var k in st){
-        if((k === 'meAvatar' || k === 'peerAvatar') && !avaTouched[k]) continue;
-        cur[k] = st[k];
+      /* 合并写：只覆盖本页管的外观字段，保留桌面「形象」写的头像库 / 昵称库 / 轮换配置。
+         每位联系人的聊天外观独立存 byContact.<charId>，默认联系人沿用顶层字段。 */
+      var cur = styleDoc().doc;
+      var cid = activeCid();
+      if(cid === 'ta'){
+        for(var k in st){
+          if((k === 'meAvatar' || k === 'peerAvatar') && !avaTouched[k]) continue;
+          cur[k] = st[k];
+        }
+      } else {
+        if(!cur.byContact || typeof cur.byContact !== 'object') cur.byContact = {};
+        var bucket = (cur.byContact[cid] && typeof cur.byContact[cid] === 'object') ? cur.byContact[cid] : {};
+        for(var k2 in st){
+          if(k2 === 'peer' || k2 === 'me' || k2 === 'peerAvatar' || k2 === 'meAvatar') continue;
+          if(!Object.prototype.hasOwnProperty.call(D, k2)) continue;
+          bucket[k2] = st[k2];
+        }
+        cur.byContact[cid] = bucket;
       }
       if(window.Y && window.Y.store && window.Y.store.saveRaw){
         if(!window.Y.store.saveRaw(KEY, cur)) return false;
@@ -320,6 +360,10 @@
      CSS 变量交给 settings.css 铺到顶栏与每条消息头像上。 */
   function avaKey(which){ return which === 'peer' ? 'peerAvatar' : 'meAvatar'; }
   function avaData(which){
+    if(which === 'peer'){
+      var ID = identApi();
+      if(ID){ try { var iv = ID.get('chat'); if(iv && /^data:image\//i.test(iv.peerAvatar || '')) return iv.peerAvatar; } catch(e){} }
+    }
     var v = st[avaKey(which)];
     return /^data:image\//i.test(v || '') ? v : '';
   }

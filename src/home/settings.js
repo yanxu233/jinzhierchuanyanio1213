@@ -7,6 +7,7 @@
   const RK = Y.recordkit || {};
 
   let settingsTab = 'reply';
+  let settingsCid = '';
   let relayViewEl = null;
   /* 时间单位（秒 / 分钟 / 小时）统一走 shared/util 的换算；缺省按分钟兼容旧档 */
   const TU = (Y && Y.util) || {};
@@ -51,8 +52,30 @@
     return '<span class="rp-time rp-range">' + inpA + '<em>–</em>' + inpB + unitSel(attr, key, unit) + '</span>';
   }
   let checkRecState = RK.createState();
-  function R() { return Y.reply.load(); }
-  function M() { return Y.momentsConfig.load(); }
+  function settingsContactId() {
+    const list = contactListSafe();
+    if (!list.length) return 'ta';
+    if (settingsCid && list.some(function (c) { return c.id === settingsCid; })) return settingsCid;
+    try {
+      const cur = window.Y && Y.contacts && Y.contacts.activeId ? Y.contacts.activeId() : '';
+      if (cur && list.some(function (c) { return c.id === cur; })) return cur;
+    } catch (e) {}
+    return list[0].id || 'ta';
+  }
+  function settingsContactBar() {
+    const list = contactListSafe();
+    if (list.length < 2) return '';
+    const cur = settingsContactId();
+    const chips = list.map(function (c) {
+      const nm = (window.Y && Y.contacts && Y.contacts.name) ? (Y.contacts.name(c.id, 'sms') || c.name || c.id) : (c.name || c.id);
+      return '<button type="button" class="set-contact-chip' + (c.id === cur ? ' on' : '') + '" data-set-cid="' + esc(c.id) + '">' + esc(nm) + '</button>';
+    }).join('');
+    return '<div class="set-contact-bar"><span class="set-contact-k">正在设置联系人</span><div class="set-contact-chips">' + chips + '</div></div>';
+  }
+  function relayLoad() { return H.relay ? H.relay.load(settingsContactId()) : null; }
+  function relaySave(o) { return H.relay ? H.relay.save(o, settingsContactId()) : null; }
+  function R() { return Y.reply.load(settingsContactId()); }
+  function M() { return Y.momentsConfig.load(settingsContactId()); }
 
   /* 雪迹查岗配置（与雪迹应用共用 yanio.snow.v1 的 settings.ext） */
   const SNOW_KEY = 'yanio.snow.v1';
@@ -79,18 +102,34 @@
       stealMomentPct: snowClampNum(x.stealMomentPct, SNOW_EXT_DEFAULT.stealMomentPct, 0, 100)
     };
   }
-  function snowExt() {
+  function snowExt(cid) {
+    const id = cid || settingsContactId();
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(SNOW_KEY) || 'null'); } catch (e) { raw = null; }
-    return normSnowExt(raw && raw.settings && raw.settings.ext);
+    let doc = raw;
+    if (raw && typeof raw === 'object' && id !== 'ta') {
+      const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+      doc = map && map[id] ? map[id] : null;
+    }
+    return normSnowExt(doc && doc.settings && doc.settings.ext);
   }
-  function saveSnowExt(next) {
+  function saveSnowExt(next, cid) {
+    const id = cid || settingsContactId();
     const out = normSnowExt(next);
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(SNOW_KEY) || 'null'); } catch (e) { raw = null; }
     if (!raw || typeof raw !== 'object') raw = { v: 1, settings: {} };
-    if (!raw.settings || typeof raw.settings !== 'object') raw.settings = {};
-    raw.settings.ext = out;
+    if (id === 'ta') {
+      if (!raw.settings || typeof raw.settings !== 'object') raw.settings = {};
+      raw.settings.ext = out;
+    } else {
+      if (!raw.byContact || typeof raw.byContact !== 'object') raw.byContact = {};
+      let doc = raw.byContact[id];
+      if (!doc || typeof doc !== 'object') doc = { settings: {} };
+      if (!doc.settings || typeof doc.settings !== 'object') doc.settings = {};
+      doc.settings.ext = out;
+      raw.byContact[id] = doc;
+    }
     let text = '';
     try {
       text = JSON.stringify(raw);
@@ -151,7 +190,7 @@
     const Mat = Y && Y.materials;
     if (!Mat || typeof Mat.pool !== 'function') return null;
     let id = 'ta';
-    try { const c = typeof H.contact === 'function' ? H.contact('moments') : null; if (c && c.id) id = c.id; } catch (e) {}
+    try { const c = typeof H.contact === 'function' ? H.contact('moments', settingsContactId()) : null; if (c && c.id) id = c.id; else id = settingsContactId(); } catch (e) { id = settingsContactId(); }
     function countText(paths) {
       let n = 0;
       paths.forEach(function (p) {
@@ -287,7 +326,7 @@
       media: o.media.on ? ('表情包 ' + o.media.sticker + ' · 图 ' + o.media.image + ' · 语音 ' + o.media.voice + ' · emoji ' + o.media.emoji + ' · 大表情 ' + o.media.bigEmoji) : '关',
       kao: o.kao.on ? o.kao.pct + '%' : '关',
       quote: o.quote.on ? ('你的 ' + o.quote.pct + '% · 自己 ' + o.quote.selfPct + '%') : '关',
-      recall: o.recall.on ? (o.recall.pct + '% · 补发 ' + o.recall.refixPct + '%') : '关',
+      recall: o.recall.on ? (o.recall.pct + '% · 补发 ' + o.recall.refixPct + '% · 回复后 ' + (o.recall.afterPct == null ? 8 : o.recall.afterPct) + '%') : '关',
       steal: o.steal.on ? (o.steal.pct + '% · 冷却 ' + timeText(o.steal.cool, o.steal.coolUnit, 20, 'min')) : '关',
       fav: (o.fav && o.fav.on)
         ? ('我发 ' + o.fav.msgMinePct + '% · 自己 ' + o.fav.msgSelfPct + '% · 动态 ' + o.fav.postMinePct + '%')
@@ -322,6 +361,23 @@
     };
   }
 
+  /* 多联系人：给权重输入框列出通讯录里的联系人（空＝默认 100，0＝不会被抽到） */
+  function contactListSafe() {
+    try { return (window.Y && Y.contacts && Y.contacts.list) ? Y.contacts.list() : []; } catch (e) { return []; }
+  }
+  function contactWeightRows(prefix, weights, attr) {
+    const list = contactListSafe();
+    if (!list.length) return '';
+    const wmap = (weights && typeof weights === 'object') ? weights : {};
+    return list.map(function (c) {
+      const raw = Object.prototype.hasOwnProperty.call(wmap, c.id) ? wmap[c.id] : 100;
+      const v = isFinite(Number(raw)) ? Number(raw) : 100;
+      const nm = (window.Y && Y.contacts && Y.contacts.name) ? (Y.contacts.name(c.id, 'sms') || c.name || c.id) : (c.name || c.id);
+      return '<label class="rp-line"><span class="rp-k">' + esc(nm) + '<small>抢手机 / 查岗权重（0–100）</small></span>' +
+        '<div class="rp-num"><input class="rp-input" type="number" inputmode="numeric" min="0" max="100" value="' + v +
+        '" data-' + attr + '="' + esc(prefix + '.' + c.id) + '"></div></label>';
+    }).join('');
+  }
   /* ---------------- 独立查岗（设置 → 查岗 01） ---------------- */
   const CHECK_LABEL = { chat: '聊天', sms: '短信', dm: '私信' };
   function checkSum(ck) {
@@ -354,7 +410,7 @@
     if (r.steal) extra.push('偷拿：' + (CHECK_STEAL_NAME[r.steal] || r.steal));
     if (r.statusAction) extra.push('换状态：' + (CHECK_STATUS_NAME[r.statusAction] || r.statusAction));
     return [
-      chs, r.text || '', checkRecStateText(r), extra.join(' '),
+      r.contactName || '', chs, r.text || '', checkRecStateText(r), extra.join(' '),
       H.hm(Number(r.at) || Date.now()), RK.dayLabel ? RK.dayLabel(Number(r.at) || 0) : '',
       r.state === 'pending' ? '等回复 进行中' : '已回应 已结束'
     ];
@@ -380,7 +436,7 @@
         if (r.statusAction) extra.push('换状态：' + (CHECK_STATUS_NAME[r.statusAction] || r.statusAction));
         const hi = function (v) { return parsed ? RK.highlight(v || '', parsed) : esc(v || ''); };
         return '<div class="check-rec' + (r.state === 'pending' ? ' on' : '') + '">' +
-          '<div class="check-rec-top"><b>' + hi(chs) + '</b><em>' + esc(H.hm(Number(r.at) || Date.now())) + '</em></div>' +
+          '<div class="check-rec-top"><b>' + hi((r.contactName ? r.contactName + ' · ' : '') + chs) + '</b><em>' + esc(H.hm(Number(r.at) || Date.now())) + '</em></div>' +
           '<p class="check-rec-text">「' + hi(r.text || '') + '」</p>' +
           '<div class="check-rec-meta">' + hi(checkRecStateText(r)) + (extra.length ? ' · ' + hi(extra.join(' · ')) : '') + '</div>' +
         '</div>';
@@ -408,7 +464,7 @@
   }
   function refreshCheckRecs(wrap) {
     if (!wrap || !wrap.isConnected) return;
-    const list = (H.relay.load().checks || []);
+    const list = (relayLoad().checks || []);
     const box = wrap.querySelector('[data-check-list]');
     if (box) box.innerHTML = checkRecListHtml(list, RK.parseQuery(checkRecState.query));
     const filtered = RK.filter(list, { state: checkRecState, ts: function (r) { return r.at; }, fields: checkRecFields }).list;
@@ -420,13 +476,13 @@
   }
   function paintCheckRecs(wrap) {
     if (!wrap) return;
-    wrap.innerHTML = checkRecordsHtml(H.relay.load().checks);
+    wrap.innerHTML = checkRecordsHtml(relayLoad().checks);
     bindCheckRecs(wrap);
   }
 
   function relayHtml() {
     if (!H.relay) return '';
-    const o = H.relay.load();
+    const o = relayLoad();
     const f = o.fwd, s = relaySum(o);
     const ck = o.check || H.relay.DEFAULTS.check;
     const r = R();
@@ -452,8 +508,20 @@
           '<div class="rp-grid">' +
             tile('未回追问冷却', timeWrap(rnum('check.nudgeCool', ck.nudgeCool, 0.001, 172800, true), 'data-relay-unit', 'check.nudgeCoolUnit', ck.nudgeCoolUnit)) +
           '</div>' +
+          '<div class="rp-grid">' +
+            tile('发到聊天权重', rnum('check.chatPct', ck.chatPct == null ? 100 : ck.chatPct, 0, 100) + '<em>%</em>') +
+            tile('发到短信权重', rnum('check.smsPct', ck.smsPct == null ? 100 : ck.smsPct, 0, 100) + '<em>%</em>') +
+            tile('发到私信权重', rnum('check.dmPct', ck.dmPct == null ? 100 : ck.dmPct, 0, 100) + '<em>%</em>') +
+          '</div>' +
+          '<div class="rp-grid">' +
+            tile('查岗联动抢手机概率', rnum('check.linkStealPct', ck.linkStealPct == null ? 100 : ck.linkStealPct, 0, 100) + '<em>%</em>') +
+            tile('查岗联动换状态概率', rnum('check.linkStatusPct', ck.linkStatusPct == null ? 100 : ck.linkStatusPct, 0, 100) + '<em>%</em>') +
+          '</div>' +
           line('自动查岗', '按上面的间隔与概率自己发起，不用等雪迹', rsw('check.auto', ck.auto, true)) +
+          line('允许多个联系人同时查岗', '关掉＝同一时间只允许一条待回复查岗；打开＝每个联系人各自可同时等回复', rsw('check.multiPending', ck.multiPending !== false, true)) +
           line('查岗时同步我的回复', '首次回复后以「查岗」副本同步到其他查岗框', rsw('check.syncReply', ck.syncReply !== false, true)) +
+          '<div class="rp-line col"><span class="rp-k">查岗联系人权重<small>按权重随机选一位联系人查岗；0 不会被抽到，空着按 100</small></span>' +
+            contactWeightRows('check.contactWeights', ck.contactWeights, 'relay-num') + '</div>' +
           '<div class="add-row"><span class="rp-hint add-note">想马上看效果，就让 TA 现在查一次岗（按上面的 2 / 3 框概率，不等冷却）。</span>' +
           '<button class="id-btn" type="button" id="check-now">让 TA 查岗</button></div>' +
           '<div class="add-row"><span class="rp-hint add-note">查岗文案在字卡库「查手机 → 查岗 → 查岗文案」，系统预设和自行添加都能单张开关 / 添加 / 删除。</span>' +
@@ -495,15 +563,31 @@
           tile('定时间隔', timeWrap(num('steal.timerMin', r.steal.timerMin, 0.001, 172800, true), 'data-rp-unit', 'steal.timerMinUnit', r.steal.timerMinUnit)) +
           tile('定时概率', num('steal.timerPct', r.steal.timerPct, 0, 100) + '<em>%</em>') +
         '</div>' +
+        '<div class="rp-grid">' +
+          tile('发到聊天权重', num('steal.chatPct', r.steal.chatPct == null ? 34 : r.steal.chatPct, 0, 100) + '<em>%</em>') +
+          tile('发到短信权重', num('steal.smsPct', r.steal.smsPct == null ? 33 : r.steal.smsPct, 0, 100) + '<em>%</em>') +
+          tile('发到私信权重', num('steal.dmPct', r.steal.dmPct == null ? 33 : r.steal.dmPct, 0, 100) + '<em>%</em>') +
+        '</div>' +
+        '<div class="rp-grid">' +
+          tile('优先动动态', num('steal.momentPct', r.steal.momentPct == null ? 50 : r.steal.momentPct, 0, 100) + '<em>%</em>') +
+          tile('偷点赞概率', num('steal.likePct', r.steal.likePct == null ? 100 : r.steal.likePct, 0, 100) + '<em>%</em>') +
+          tile('偷评论概率', num('steal.commentPct', r.steal.commentPct == null ? 100 : r.steal.commentPct, 0, 100) + '<em>%</em>') +
+        '</div>' +
+        '<div class="rp-grid">' +
+          tile('偷转推概率', num('steal.repostPct', r.steal.repostPct == null ? 100 : r.steal.repostPct, 0, 100) + '<em>%</em>') +
+          tile('偷发动态概率', num('steal.postPct', r.steal.postPct == null ? 100 : r.steal.postPct, 0, 100) + '<em>%</em>') +
+        '</div>' +
+        '<div class="rp-line col"><span class="rp-k">抢手机联系人权重<small>按权重随机选一位联系人抢手机；0 不会被抽到，空着按 100；消息标「由通讯录昵称发送」</small></span>' +
+          contactWeightRows('steal.contactWeights', r.steal.contactWeights, 'rp-num') + '</div>' +
         line('定时偷拿', '按上面间隔单独掷概率', sw('steal.timerOn', r.steal.timerOn !== false, true)) +
-        line('用字卡发', '从字卡库「主字卡」抽一张', sw('steal.cards', r.steal.cards, true)) +
+        line('用字卡发', '从字卡库「主字卡」抽一张（公用 + 专属）', sw('steal.cards', r.steal.cards, true)) +
         line('用我说过的话', '随机截一句我以前发过的', sw('steal.mine', r.steal.mine, true)) +
         line('直接转发', '复制一条现成的消息', sw('steal.fwd', r.steal.fwd, true)) +
         line('偷点赞', '偷用我手机给 TA 的动态点赞', sw('steal.like', r.steal.like !== false, true)) +
         line('偷评论', '偷用我手机在动态评论', sw('steal.comment', r.steal.comment !== false, true)) +
         line('偷转推', '偷用我手机转推动态', sw('steal.repost', r.steal.repost !== false, true)) +
         line('偷发动态', '偷用我手机发一条新动态', sw('steal.post', r.steal.post !== false, true)) +
-        '<div class="add-row"><span class="rp-hint add-note">TA 偶尔会偷偷拿你的手机发一条（聊天 / 短信 / 私信）或点赞，落在右边并标「由 TA 发送」。</span>' +
+        '<div class="add-row"><span class="rp-hint add-note">TA 偶尔会偷偷拿你的手机发一条（聊天 / 短信 / 私信）或点赞，落在右边并标「由联系人昵称发送」（昵称取通讯录里的名字）。</span>' +
         '<button class="id-btn" type="button" id="steal-now">让 TA 偷发一条</button></div>' +
         '<div class="add-row"><span class="rp-hint add-note">指定测试：</span>' +
         '<button class="id-btn" type="button" id="steal-sms-now" aria-label="偷发短信">短信</button>' +
@@ -584,7 +668,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">CHECK</span>' +
         '<h3 class="rp-hero-t">TA 的查岗</h3>' +
-        '<p class="rp-hero-p">TA 会自己来查岗，也会在两边的对话里悄悄看、偷用你的手机、悄悄换你的状态。查岗节奏与文案、概率和冷却都在这里；主动消息在「主动」页。</p>' +
+        '<p class="rp-hero-p">TA 会自己来查岗，也会在两边的对话里悄悄看、偷用你的手机、悄悄换你的状态。多联系人时可在下面按联系人设置权重和渠道概率；主动消息在「主动」页。</p>' +
       '</div>' +
       relayHtml() +
     '</div>';
@@ -593,7 +677,7 @@
   /* ---------------- 主动：TA 先开口 ---------------- */
   function proactivePageHtml() {
     if (!H.relay) return '';
-    const o = H.relay.load();
+    const o = relayLoad();
     const p = o.proactive, s = relaySum(o);
     const umax = 172800;
     return '<div class="rp-sec pro-sec">' +
@@ -645,7 +729,7 @@
   function syncRelay(el) {
     syncSnow(el);
     if (!H.relay) return;
-    const o = H.relay.load();
+    const o = relayLoad();
     const s = relaySum(o);
     el.querySelectorAll('[data-check-sum]').forEach(function (node) {
       node.textContent = checkSum(o.check);
@@ -693,19 +777,19 @@
       const sw = e.target.closest('[data-relay-switch]');
       if (sw) {
         e.preventDefault();
-        const o = H.relay.load();
+        const o = relayLoad();
         const path = sw.dataset.relaySwitch;
         set(o, path, !get(o, path));
-        H.relay.save(o);
+        relaySave(o);
         syncRelay(el);
         return;
       }
       if (e.target.closest('#relay-reset')) {
         H.confirm('恢复默认', '把跨页转发恢复默认值？不会动主动消息和聊天记录。', '恢复').then(function (ok) {
           if (!ok) return;
-          const o = H.relay.load();
+          const o = relayLoad();
           o.fwd = JSON.parse(JSON.stringify(H.relay.DEFAULTS.fwd));
-          H.relay.save(o);
+          relaySave(o);
           syncRelay(el);
           H.toast('转发设置已恢复默认');
         });
@@ -716,7 +800,7 @@
           if (!ok) return;
           const r = R();
           r.steal = JSON.parse(JSON.stringify(Y.reply.DEFAULTS.steal));
-          Y.reply.save(r);
+          Y.reply.save(r, settingsContactId());
           paintSettings(el);
           H.toast('偷拿手机设置已恢复默认');
         });
@@ -725,9 +809,9 @@
       if (e.target.closest('#pro-reset')) {
         H.confirm('恢复默认', '把主动消息恢复默认值？不会动聊天记录。', '恢复').then(function (ok) {
           if (!ok) return;
-          const o = H.relay.load();
+          const o = relayLoad();
           o.proactive = JSON.parse(JSON.stringify(H.relay.DEFAULTS.proactive));
-          H.relay.save(o);
+          relaySave(o);
           const top = el.scrollTop;
           paintSettings(el);
           el.scrollTop = top;
@@ -736,18 +820,18 @@
         return;
       }
       if (e.target.closest('#pro-now')) {
-        const o = H.relay.load();
+        const o = relayLoad();
         if (!o.proactive.on) { H.toast('先打开「主动找我」'); return; }
         if (typeof H.contactPoke !== 'function') { H.toast('主动消息还没准备好'); return; }
-        H.contactPoke();
+        H.contactPoke(null, { cid: settingsContactId() });
         H.toast('TA 正在来找你');
         return;
       }
       if (e.target.closest('#check-now')) {
-        const o = H.relay.load();
+        const o = relayLoad();
         if (!o.check || !o.check.on) { H.toast('先打开「独立查岗」'); return; }
         if (!window.YanioCheck || typeof window.YanioCheck.start !== 'function') { H.toast('查岗还没准备好'); return; }
-        const res = window.YanioCheck.start({ manual: true });
+        const res = window.YanioCheck.start({ manual: true, contactId: settingsContactId() });
         if (res && res.ok) {
           const chs = (res.record.channels || []).map(function (ch) { return CHECK_LABEL[ch] || ch; }).join(' / ');
           H.toast('TA 开始查岗了 · 已发到 ' + chs);
@@ -768,9 +852,9 @@
       if (e.target.closest('#check-reset')) {
         H.confirm('恢复默认', '把独立查岗恢复默认值？不会动已有的查岗记录、聊天记录和雪迹查岗设置。', '恢复').then(function (ok) {
           if (!ok) return;
-          const o = H.relay.load();
+          const o = relayLoad();
           o.check = JSON.parse(JSON.stringify(H.relay.DEFAULTS.check));
-          H.relay.save(o);
+          relaySave(o);
           paintSettings(el);
           H.toast('独立查岗设置已恢复默认');
         });
@@ -799,17 +883,17 @@
     el.addEventListener('input', function (e) {
       const input = e.target.closest('[data-relay-num]');
       if (!input) return;
-      const o = H.relay.load();
+      const o = relayLoad();
       set(o, input.dataset.relayNum, input.value);
-      H.relay.save(o);
+      relaySave(o);
       syncRelay(el);
     });
     el.addEventListener('change', function (e) {
       const input = e.target.closest('[data-relay-num]');
       if (!input) return;
-      const o = H.relay.load();
+      const o = relayLoad();
       set(o, input.dataset.relayNum, input.value);
-      const out = H.relay.save(o);
+      const out = relaySave(o);
       syncRelay(el);
       const v = get(out, input.dataset.relayNum);
       input.value = v;
@@ -836,7 +920,7 @@
     el.addEventListener('change', function (e) {
       const sel = e.target.closest('[data-relay-unit]');
       if (sel) {
-        const o = H.relay.load();
+        const o = relayLoad();
         const unitPath = sel.dataset.relayUnit;
         const next = timeUnitOf(sel.value);
         let oldUnit, fields;
@@ -853,7 +937,7 @@
         });
         if (unitPath === 'proactive.unit') o.proactive.unit = next;
         else set(o, unitPath, next);
-        H.relay.save(o);
+        relaySave(o);
         syncRelay(el);
         return;
       }
@@ -891,7 +975,9 @@
   function isAvaSrc(v) { return typeof v === 'string' && (IMG_RE.test(v) || REF_RE.test(v)); }
   const ID_CTXS = ['chat', 'sms', 'moments'];
   const SWAP_DEFAULT = {
-    peer: { on: true, pct: 30, min: 240, max: 720, unit: 'min', avatar: true, nick: true, next: 0 },
+    /* 通讯录 / 联系人名片默认固定昵称和头像；只有用户手动打开自动更换才从库里随机换。
+       对方默认非常低频：24~72 小时一轮、8%；多联系人时按人数均摊概率，避免总频率随人数翻倍。 */
+    peer: { on: false, pct: 8, min: 1440, max: 4320, unit: 'min', avatar: true, nick: true, next: 0 },
     me: { on: false, pct: 30, min: 240, max: 720, unit: 'min', avatar: true, nick: true, next: 0 }
   };
   function intVal(v, def, min, max) {
@@ -1005,6 +1091,16 @@
     c.on = !c.on;
     c.next = c.on ? Date.now() + swapDelayMs(c) : 0;
     putSwap(st, owner, c);
+    if (owner === 'peer') {
+      /* 多位联系人各自独立计时：打开时给每位联系人各排一个到点时间 */
+      const map = {};
+      if (c.on) {
+        const list = identContacts();
+        const ids = list.length ? list.map(function (x) { return x.id; }) : ['ta'];
+        ids.forEach(function (id) { map[id] = Date.now() + swapDelayMs(c); });
+      }
+      st.swapPeerNext = map;
+    }
     return commitStyle(st, c.on
       ? '这个开关没打开，请稍后再试'
       : '这个开关没关掉，请稍后再试');
@@ -1055,13 +1151,74 @@
     const ID = identApi();
     return ID && ID.mode(styleDoc()) === 'shared' ? ['chat'] : ['chat', 'sms', 'moments'];
   }
-  /* 到点：先掷概率；中了再从每个启用场景各自的库里挑新头像 / 新昵称，然后重新计时 */
+  /* 到点：先掷概率；中了再从各自的库里挑新头像 / 新昵称，然后重新计时。
+     对方（peer）在多联系人时每位联系人各自独立计时、独立掷概率。 */
   function maybeSwap(owner) {
     const ID = identApi();
     if (!ID) return false;
     const st0 = styleDoc();
     const c = swapState(st0)[owner];
     const now = Date.now();
+    if (owner === 'peer') {
+      const list = identContacts();
+      const ids = list.length ? list.map(function (x) { return x.id; }) : ['ta'];
+      const map = Object.assign({}, (st0.swapPeerNext && typeof st0.swapPeerNext === 'object') ? st0.swapPeerNext : {});
+      if (!c.on) {
+        if (Object.keys(map).length) {
+          const s = styleDoc();
+          s.swapPeerNext = {};
+          writeJSON(STYLE_KEY, s);
+        }
+        return false;
+      }
+      let changed = false;
+      let dirtyMap = false;
+      /* 多联系人时按人数均摊概率：总触发频率不随联系人数翻倍 */
+      const share = Math.max(1, ids.length);
+      const effPct = Math.max(0, Math.min(100, (Number(c.pct) || 0) / share));
+      ids.forEach(function (cid) {
+        let next = Number(map[cid]) || 0;
+        if (!next) {
+          map[cid] = now + swapDelayMs(c);
+          dirtyMap = true;
+          return;
+        }
+        if (now < next) return;
+        if (Math.random() * 100 < effPct) {
+          if (c.avatar) {
+            const src = ID.pickAvatar('chat', 'peer', cid);
+            if (src) {
+              ID.setAvatar('chat', 'peer', src, { pool: true, silent: true, contactId: cid });
+              changed = true;
+            }
+          }
+          if (c.nick) {
+            let oldName = '';
+            try { oldName = ID.get('chat', cid).peer || ''; } catch (e) {}
+            const name = ID.pickNick('chat', 'peer', cid);
+            if (name) {
+              ID.setName('chat', 'peer', name, { remember: false, silent: true, contactId: cid });
+              changed = true;
+              try {
+                if (oldName && oldName !== name && typeof H.momentsRenamePeer === 'function') {
+                  H.momentsRenamePeer(oldName, name, cid);
+                }
+              } catch (e) {}
+            }
+          }
+        }
+        map[cid] = now + swapDelayMs(c);
+        dirtyMap = true;
+      });
+      if (dirtyMap) {
+        const s = styleDoc();
+        s.swapPeerNext = map;
+        writeJSON(STYLE_KEY, s);
+      }
+      if (changed) afterIdentity(false);
+      return changed;
+    }
+    /* 我的名片全局一份 */
     if (!c.on) {
       if (c.next) {
         const s = styleDoc();
@@ -1127,35 +1284,30 @@
     if (!alreadyEmitted) emitIdentity();
   }
 
-  function applyIdentName(ctx, who, value, remember, oldPeerOverride, oldValueOverride) {
+  function applyIdentName(ctx, who, value, remember, oldPeerOverride, oldValueOverride, cid) {
     const ID = identApi();
     if (!ID) return false;
+    cid = cid || activeCidNow();
     const wantRemember = remember !== false;
     let oldMomentsPeer = '';
     try {
-      oldMomentsPeer = (oldPeerOverride != null && oldPeerOverride !== '') ? oldPeerOverride : ID.get('moments').peer;
+      oldMomentsPeer = (oldPeerOverride != null && oldPeerOverride !== '') ? oldPeerOverride : ID.get('moments', cid).peer;
     } catch (e) {}
-    /* 输入防抖期间（remember:false）只更新当前显示，不写昵称库；
-       最终提交时若跨过了中间值，用这次编辑开始前的旧值补进昵称库，
-       避免半截昵称或中间值混进库。 */
     if (oldValueOverride != null && wantRemember) {
-      if (!ID.setName(ctx, who, value, { remember: false })) return false;
+      if (!ID.setName(ctx, who, value, { remember: false, contactId: cid })) return false;
       try {
-        if (oldValueOverride) ID.rememberNick(ctx, who, oldValueOverride);
-        ID.rememberNick(ctx, who, value);
+        if (oldValueOverride) ID.rememberNick(ctx, who, oldValueOverride, { contactId: cid });
+        ID.rememberNick(ctx, who, value, { contactId: cid });
       } catch (e) {}
     } else {
-      if (!ID.setName(ctx, who, value, { remember: wantRemember })) return false;
+      if (!ID.setName(ctx, who, value, { remember: wantRemember, contactId: cid })) return false;
     }
-    /* 共用池下改任意一处的联系人昵称、或独立库下改动态这一套，都会改变动态里的 TA：
-       旧动态 / 评论 / 点赞里的作者名也要同步，否则会变成另一个陌生人。
-       动态资料页自己改名时已经调过重命名，这里只在最终保存时补一次。 */
     if (wantRemember) {
       try {
-        const newMomentsPeer = ID.get('moments').peer;
+        const newMomentsPeer = ID.get('moments', cid).peer;
         if (oldMomentsPeer && newMomentsPeer && oldMomentsPeer !== newMomentsPeer &&
             typeof H.momentsRenamePeer === 'function') {
-          H.momentsRenamePeer(oldMomentsPeer, newMomentsPeer);
+          H.momentsRenamePeer(oldMomentsPeer, newMomentsPeer, cid);
         }
       } catch (e) {}
     }
@@ -1163,28 +1315,31 @@
     if (identityEl) syncIdentity(identityEl);
     return true;
   }
-  function applyIdentAvatar(ctx, who, data, opts) {
+  function applyIdentAvatar(ctx, who, data, opts, cid) {
     const ID = identApi();
     if (!ID) return false;
-    if (!ID.setAvatar(ctx, who, data, opts || {})) return false;
+    cid = cid || activeCidNow();
+    if (!ID.setAvatar(ctx, who, data, Object.assign({}, opts || {}, { contactId: cid }))) return false;
     afterIdentity(true);
     if (identityEl) syncIdentity(identityEl);
     return true;
   }
-  function applyNickLib(ctx, who, list) {
+  function applyNickLib(ctx, who, list, cid) {
     const ID = identApi();
     if (!ID) return false;
-    if (!ID.setNickLib(ctx, who, list)) {
+    cid = cid || activeCidNow();
+    if (!ID.setNickLib(ctx, who, list, { contactId: cid })) {
       H.toast('这个昵称没删掉，请稍后再试');
       return false;
     }
     afterIdentity(true);
     return true;
   }
-  function applyAvaLib(ctx, list) {
+  function applyAvaLib(ctx, list, who, cid) {
     const ID = identApi();
     if (!ID) return false;
-    if (!ID.setAvaLib(ctx, list)) {
+    cid = cid || activeCidNow();
+    if (!ID.setAvaLib(ctx, list, { contactId: cid, who: who === 'me' ? 'me' : 'peer' })) {
       H.toast('这张还没从库里删掉，请稍后再试');
       return false;
     }
@@ -1194,29 +1349,28 @@
 
   /* 给通讯录 / 其它面板共用：按场景读昵称和头像，改名走同一套逻辑（会收进对应库） */
   H.identity = {
-    get: function (ctx) {
-      const ID = identApi();
-      return ID ? ID.get(ctx) : { me: '用户', peer: '联系人', meAvatar: '', peerAvatar: '', nickLib: { me: [], peer: [] }, avaLib: [] };
+    get: function (ctx, cid) {
+      return identGet(ctx, cid || activeCidNow());
     },
-    name: function (which, ctx) {
-      const v = H.identity.get(ctx || 'chat');
+    name: function (which, ctx, cid) {
+      const v = H.identity.get(ctx || 'chat', cid);
       return v[which === 'me' ? 'me' : 'peer'] || (which === 'me' ? '用户' : '联系人');
     },
-    avatar: function (which, ctx) {
-      const v = H.identity.get(ctx || 'chat');
+    avatar: function (which, ctx, cid) {
+      const v = H.identity.get(ctx || 'chat', cid);
       return v[which === 'me' ? 'meAvatar' : 'peerAvatar'] || '';
     },
-    setName: function (ctx, which, value, remember) {
+    setName: function (ctx, which, value, remember, cid) {
       if (ID_CTXS.indexOf(ctx) < 0) { value = which; which = ctx; ctx = 'chat'; }
-      return applyIdentName(ctx, which, value, remember);
+      return applyIdentName(ctx, which, value, remember, null, null, cid || activeCidNow());
     },
-    setAvatar: function (ctx, which, data, opts) {
+    setAvatar: function (ctx, which, data, opts, cid) {
       if (ID_CTXS.indexOf(ctx) < 0) { data = which; which = ctx; ctx = 'chat'; }
-      return applyIdentAvatar(ctx, which, data, opts);
+      return applyIdentAvatar(ctx, which, data, opts, cid || activeCidNow());
     },
     /* 给通讯录 / 其他面板共用：压缩并保存选中的头像文件；done(ok) 用于就地重画 */
-    uploadFile: function (ctx, which, file, done) {
-      readAvatarFile(file, ctx, which, done);
+    uploadFile: function (ctx, which, file, done, cid) {
+      readAvatarFile(file, ctx, which, done, cid || activeCidNow());
     }
   };
 
@@ -1254,7 +1408,8 @@
     } catch (e) { url = ''; }
     return url;
   }
-  function readAvatarFile(file, ctx, who, done) {
+  function readAvatarFile(file, ctx, who, done, cid) {
+    cid = cid || activeCidNow();
     const finish = function (ok) {
       if (done) { try { done(ok); } catch (e) {} }
     };
@@ -1269,7 +1424,7 @@
         const sizes = [160, 128, 112, 96, 72];
         for (let i = 0; i < sizes.length; i++) {
           const data = encodeSquare(img, sizes[i], .84);
-          if (data && data.length <= AVA_CHARS && applyIdentAvatar(ctx, who, data)) {
+          if (data && data.length <= AVA_CHARS && applyIdentAvatar(ctx, who, data, {}, cid)) {
             H.toast(who === 'me' ? '我的头像已更新' : '联系人头像已更新');
             finish(true);
             return;
@@ -1285,6 +1440,33 @@
   }
 
   let identityEl = null;
+  let identityContactId = '';
+  function identContacts() {
+    try { return (window.Y && Y.contacts && Y.contacts.list) ? (Y.contacts.list() || []) : []; } catch (e) { return []; }
+  }
+  function activeCidNow() {
+    try { if (window.Y && Y.contacts && Y.contacts.activeId) return Y.contacts.activeId() || 'ta'; } catch (e) {}
+    return 'ta';
+  }
+  function identCid() {
+    const list = identContacts();
+    if (!list.length) return 'ta';
+    if (identityContactId && list.some(function (c) { return c && c.id === identityContactId; })) return identityContactId;
+    let active = activeCidNow();
+    identityContactId = (active && list.some(function (c) { return c && c.id === active; })) ? active : list[0].id;
+    return identityContactId;
+  }
+  function identContactName(cid) {
+    try {
+      if (window.Y && Y.contacts && Y.contacts.name) return Y.contacts.name(cid || identCid(), 'sms') || '联系人';
+    } catch (e) {}
+    return '联系人';
+  }
+  function identGet(ctx, cid) {
+    const ID = identApi();
+    if (!ID) return { me: '用户', peer: '联系人', meAvatar: '', peerAvatar: '', nickLib: { me: [], peer: [] }, avaLib: [] };
+    return ID.get(ctx, cid || identCid());
+  }
   let pendingAvatar = null;
   let nameTimer = null;
   let pendingName = null;
@@ -1318,12 +1500,37 @@
     const add = function (v) { if (typeof v === 'string' && v.length > SLIM_OVER) big.push(v); };
     ['meAvatar', 'peerAvatar'].forEach(function (k) { add(st0[k]); });
     libEntries(st0).forEach(function (e) { add(e.src); });
+    rawLib(st0.meAvaLib).forEach(function (e) { add(e.src); });
+    if (st0.contactCards && typeof st0.contactCards === 'object') {
+      Object.keys(st0.contactCards).forEach(function (cid) {
+        const card = st0.contactCards[cid];
+        if (!card || typeof card !== 'object') return;
+        add(card.avatar);
+        rawLib(card.avaLib).forEach(function (e) { add(e.src); });
+      });
+    }
     if (st0.idViews && typeof st0.idViews === 'object') {
       Object.keys(st0.idViews).forEach(function (c) {
         const v = st0.idViews[c];
         if (!v || typeof v !== 'object') return;
         ['meAvatar', 'peerAvatar'].forEach(function (k) { add(v[k]); });
         rawLib(v.avaLib).forEach(function (e) { add(e.src); });
+      });
+    }
+    if (st0.contactIdentities && typeof st0.contactIdentities === 'object') {
+      Object.keys(st0.contactIdentities).forEach(function (cid) {
+        const b = st0.contactIdentities[cid];
+        if (!b || typeof b !== 'object') return;
+        ['meAvatar', 'peerAvatar'].forEach(function (k) { add(b[k]); });
+        rawLib(b.avaLib).forEach(function (e) { add(e.src); });
+        if (b.idViews && typeof b.idViews === 'object') {
+          Object.keys(b.idViews).forEach(function (c) {
+            const v = b.idViews[c];
+            if (!v || typeof v !== 'object') return;
+            ['meAvatar', 'peerAvatar'].forEach(function (k) { add(v[k]); });
+            rawLib(v.avaLib).forEach(function (e) { add(e.src); });
+          });
+        }
       });
     }
     const uniq = [];
@@ -1363,6 +1570,15 @@
         if (typeof v === 'string' && map[v]) st[k] = map[v];
       });
       if (Array.isArray(st.avaLib)) st.avaLib = slimLib(st.avaLib, map);
+      if (Array.isArray(st.meAvaLib)) st.meAvaLib = slimLib(st.meAvaLib, map);
+      if (st.contactCards && typeof st.contactCards === 'object') {
+        Object.keys(st.contactCards).forEach(function (cid) {
+          const card = st.contactCards[cid];
+          if (!card || typeof card !== 'object') return;
+          if (typeof card.avatar === 'string' && map[card.avatar]) card.avatar = map[card.avatar];
+          if (Array.isArray(card.avaLib)) card.avaLib = slimLib(card.avaLib, map);
+        });
+      }
       if (st.idViews && typeof st.idViews === 'object') {
         Object.keys(st.idViews).forEach(function (c) {
           const v = st.idViews[c];
@@ -1371,6 +1587,26 @@
             if (typeof v[k] === 'string' && map[v[k]]) v[k] = map[v[k]];
           });
           if (Array.isArray(v.avaLib)) v.avaLib = slimLib(v.avaLib, map);
+        });
+      }
+      if (st.contactIdentities && typeof st.contactIdentities === 'object') {
+        Object.keys(st.contactIdentities).forEach(function (cid) {
+          const b = st.contactIdentities[cid];
+          if (!b || typeof b !== 'object') return;
+          ['meAvatar', 'peerAvatar'].forEach(function (k) {
+            if (typeof b[k] === 'string' && map[b[k]]) b[k] = map[b[k]];
+          });
+          if (Array.isArray(b.avaLib)) b.avaLib = slimLib(b.avaLib, map);
+          if (b.idViews && typeof b.idViews === 'object') {
+            Object.keys(b.idViews).forEach(function (c) {
+              const v = b.idViews[c];
+              if (!v || typeof v !== 'object') return;
+              ['meAvatar', 'peerAvatar'].forEach(function (k) {
+                if (typeof v[k] === 'string' && map[v[k]]) v[k] = map[v[k]];
+              });
+              if (Array.isArray(v.avaLib)) v.avaLib = slimLib(v.avaLib, map);
+            });
+          }
         });
       }
       /* 头像瘦身是启动后的后台整理，不是用户刚改了设置，别触发「已保存」 */
@@ -1405,10 +1641,10 @@
     list.forEach(function (fn) { try { fn(ok); } catch (e) {} });
   }
 
-  function nickChips(ctx, who) {
+  function nickChips(ctx, who, cid) {
     const ID = identApi();
     if (!ID) return '';
-    const v = ID.get(ctx);
+    const v = ID.get(ctx, cid || identCid());
     const list = v.nickLib[who] || [];
     const cur = who === 'me' ? v.me : v.peer;
     const all = list.slice();
@@ -1428,8 +1664,9 @@
     }).join('');
   }
 
-  function identCard(ctx, who, title, hint, placeholder) {
-    const v = identApi() ? identApi().get(ctx) : { me: '用户', peer: '联系人', meAvatar: '', peerAvatar: '' };
+  function identCard(ctx, who, title, hint, placeholder, cid) {
+    cid = cid || identCid();
+    const v = identGet(ctx, cid);
     const cur = who === 'me' ? v.me : v.peer;
     const ava = who === 'me' ? v.meAvatar : v.peerAvatar;
     const target = targetKey(ctx, who);
@@ -1440,7 +1677,7 @@
           '<label class="id-field"><span>' + title + '<small>' + hint + '</small></span>' +
             '<input class="id-input" type="search" maxlength="16" data-id-name="' + target + '" value="' + esc(cur) + '" placeholder="' + esc(placeholder) + '">' +
           '</label>' +
-          '<div class="id-chips" data-id-chips="' + target + '">' + nickChips(ctx, who) + '</div>' +
+          '<div class="id-chips" data-id-chips="' + target + '">' + nickChips(ctx, who, cid) + '</div>' +
           '<div class="id-acts">' +
             '<button class="id-btn" type="button" data-id-up="' + target + '">上传头像</button>' +
             '<button class="id-btn ghost" type="button" data-id-default="' + target + '"' + (ava ? '' : ' hidden') + '>恢复默认</button>' +
@@ -1450,33 +1687,33 @@
     '</div>';
   }
 
-  function libHtml(ctx, lib, shared) {
+  function libHtml(ctx, lib, libWho) {
     if (!lib.length) {
       return '<p class="id-empty" style="grid-column:1/-1">' +
-        (shared ? '还没有头像。上传一张后会收进这个三处共用的头像库。' : '还没有头像。上传一张后会收进「' + esc(sceneLabel(ctx)) + '」的头像库。') +
+        (libWho === 'me' ? '还没有我的头像。上传一张后会收进我的头像库。' : '还没有联系人头像。上传一张后会收进这位联系人的头像库。') +
         '</p>';
     }
     return lib.map(function (item, i) {
-      const who = item.who === 'me' ? '我' : item.who === 'peer' ? 'TA' : '共用';
       return '<div class="id-lib-item">' +
         '<span class="id-lib-pic" style="background-image:url(' + item.src + ')"></span>' +
-        '<span class="id-lib-tag">' + who + '</span>' +
         '<div class="id-lib-acts">' +
-          '<button type="button" data-id-lib-set="' + ctx + ':me" data-id-lib-idx="' + i + '">我</button>' +
-          '<button type="button" data-id-lib-set="' + ctx + ':peer" data-id-lib-idx="' + i + '">TA</button>' +
-          '<button type="button" class="del" data-id-lib-del="' + ctx + '" data-id-lib-idx="' + i + '" aria-label="从头像库删除">×</button>' +
+          '<button type="button" data-id-lib-set="' + ctx + ':' + libWho + '" data-id-lib-idx="' + i + '">使用</button>' +
+          '<button type="button" class="del" data-id-lib-del="' + ctx + ':' + libWho + '" data-id-lib-idx="' + i + '" aria-label="从头像库删除">×</button>' +
         '</div>' +
       '</div>';
     }).join('');
   }
-  function libCard(ctx, shared) {
-    const v = identApi() ? identApi().get(ctx) : { avaLib: [] };
-    return '<div class="rp-card id-lib-card" data-id-lib-card="' + ctx + '">' +
-      '<div class="rp-top"><span class="rp-name">头像库</span><span class="rp-badge" data-id-lib-count="' + ctx + '">' + v.avaLib.length + ' 张</span></div>' +
-      '<div class="id-lib" data-id-lib="' + ctx + '">' + libHtml(ctx, v.avaLib, shared) + '</div>' +
+  function libCard(ctx, libWho, cid) {
+    cid = cid || identCid();
+    const v = identGet(ctx, cid);
+    const lib = libWho === 'me' ? (v.myAvaLib || []) : (v.contactAvaLib || []);
+    const key = ctx + ':' + libWho;
+    return '<div class="rp-card id-lib-card" data-id-lib-card="' + key + '">' +
+      '<div class="rp-top"><span class="rp-name">' + (libWho === 'me' ? '我的头像库（可选）' : '联系人头像库（可选）') + '</span><span class="rp-badge" data-id-lib-count="' + key + '">' + lib.length + ' 张</span></div>' +
+      '<div class="id-lib" data-id-lib="' + key + '">' + libHtml(ctx, lib, libWho) + '</div>' +
       '<p class="id-hint">' +
-        (shared ? '三处共用这一个头像库；点小图底部「我 / TA」直接换到当前身份，× 只从库里删掉，不影响当前头像。'
-          : '点小图底部「我 / TA」直接换到「' + esc(sceneLabel(ctx)) + '」的当前头像；× 只从这一栏的库里删掉，不影响当前头像。') +
+        (libWho === 'me' ? '只属于「我」，所有联系人和场景共用；通讯录默认固定使用当前昵称和头像，不启用自动更换时不会从库里随机换。点「使用」可手动换上，× 只从库里删掉。'
+          : '只属于当前联系人；通讯录默认固定使用上面的昵称和头像，不启用自动更换时不会从库里随机换。点「使用」可手动换上，× 只从库里删掉。') +
       '</p>' +
     '</div>';
   }
@@ -1509,8 +1746,8 @@
           timeRange(swapNum(owner, 'min', c.min, 172800, true), swapNum(owner, 'max', c.max, 172800, true),
             'data-id-swap-unit', owner, c.unit) +
         '</div>' +
-        line('换头像', '从当前场景属于这个人的头像库里抽一张', swapFlag(owner, 'avatar', c.avatar)) +
-        line('换昵称', '从当前场景的昵称库里抽一个', swapFlag(owner, 'nick', c.nick)) +
+        line('换头像', owner === 'peer' ? '从当前联系人的头像库里抽一张' : '从我的头像库里抽一张', swapFlag(owner, 'avatar', c.avatar)) +
+        line('换昵称', owner === 'peer' ? '从当前联系人的昵称库里抽一个' : '从我的昵称库里抽一个', swapFlag(owner, 'nick', c.nick)) +
       '</div>' +
     '</div>';
   }
@@ -1534,58 +1771,50 @@
     '</div>';
   }
 
+  function identityContactBarHtml(cid) {
+    const list = identContacts();
+    if (!list.length) return '';
+    return '<div class="rp-card id-contact-card">' +
+      '<div class="rp-top"><span class="rp-name">编辑哪位联系人的形象</span><span class="rp-badge">' + esc(identContactName(cid)) + '</span></div>' +
+      '<div class="id-contact-list">' + list.map(function (c) {
+        const nm = identContactName(c.id);
+        return '<button type="button" class="id-contact-chip' + (c.id === cid ? ' on' : '') + '" data-id-contact="' + esc(c.id) + '">' + esc(nm) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="id-hint">「我」的名片全局一份，所有联系人共用；每位联系人各自一张名片（昵称 / 头像 / 昵称库 / 头像库），互不影响。</p>' +
+    '</div>';
+  }
   function identityHtml() {
     const ID = identApi();
     const st = styleDoc();
-    const mode = ID ? ID.mode(st) : 'shared';
     const sw = swapState(st);
-    const shared = mode === 'shared';
-    const jump = shared
-      ? '<button type="button" data-id-jump="id-g-me">我</button>' +
-        '<button type="button" data-id-jump="id-g-peer">联系人</button>' +
-        '<button type="button" data-id-jump="id-g-swap">自动更换</button>' +
-        '<button type="button" data-id-jump="id-g-lib">头像库</button>'
-      : '<button type="button" data-id-jump="id-g-chat">聊天</button>' +
-        '<button type="button" data-id-jump="id-g-sms">通讯录</button>' +
-        '<button type="button" data-id-jump="id-g-moments">动态及私信</button>' +
-        '<button type="button" data-id-jump="id-g-swap">自动更换</button>';
-    const body = shared
-      ? group('id-g-me', '01', '我',
-          identCard('chat', 'me', '我的昵称', '聊天、通讯录、动态及私信里共用', '用户')) +
-        group('id-g-peer', '02', '联系人',
-          identCard('chat', 'peer', '联系人昵称', '聊天、通讯录、动态及私信里共用', '联系人')) +
-        group('id-g-swap', '03', '自动更换',
-          swapCard('peer', 'TA 会自己换', sw.peer) +
-          swapCard('me', '我也会换', sw.me) +
-          '<p class="id-hint">共用池模式下，到点从共用池里各抽一张头像 / 一个昵称，三处一起换；库里只有一张 / 一个时不会换，刚开启时先等一个间隔。</p>') +
-        group('id-g-lib', '04', '头像库', libCard('chat', true))
-      : group('id-g-chat', '01', '聊天',
-          identCard('chat', 'me', '我的昵称', '聊天里我的名字', '用户') +
-          identCard('chat', 'peer', '联系人昵称', '聊天里 TA 的名字', '联系人') +
-          libCard('chat')) +
-        group('id-g-sms', '02', '通讯录（短信）',
-          identCard('sms', 'me', '我的昵称', '短信、通话和通讯录里我的名字', '用户') +
-          identCard('sms', 'peer', '联系人昵称', '短信、通话和通讯录里 TA 的名字', '联系人') +
-          libCard('sms') +
-          '<p class="id-hint">这一栏只影响通讯录（短信）；动态里的私信请用下面「动态及私信」那一套。</p>') +
-        group('id-g-moments', '03', '动态及私信',
-          identCard('moments', 'me', '我的昵称', '动态、评论和私信里我的名字', 'yanio') +
-          identCard('moments', 'peer', '联系人昵称', '动态、评论和私信里 TA 的名字', '联系人') +
-          libCard('moments')) +
-        group('id-g-swap', '04', '自动更换',
-          swapCard('peer', 'TA 会自己换', sw.peer) +
-          swapCard('me', '我也会换', sw.me) +
-          '<p class="id-hint">独立库模式下，到点三处各自从自己的库里抽并各自更新当前头像 / 昵称；某一处库里只有一张 / 一个时那一处不换，刚开启时先等一个间隔。</p>');
+    const cid = identCid();
+    const cname = identContactName(cid);
     return '<div class="rp-sec id-sec">' +
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">IDENTITY</span>' +
         '<h3 class="rp-hero-t">头像和昵称库</h3>' +
-        '<p class="rp-hero-p">默认使用共用池：聊天、通讯录（短信）、动态及私信共用同一份头像、昵称和库；也可以切到独立库让三处各自一套。昵称改完立即同步，头像会压成小图存在本机，并自动收进头像库。</p>' +
+        '<p class="rp-hero-p">「我」的昵称、头像、昵称库与头像库全局一份，所有联系人共用；每位联系人各自一张名片，聊天 / 短信 / 私信 / 动态 / 通讯录 / 抢手机都显示对应联系人的名片。</p>' +
       '</div>' +
-      '<div class="id-mode-wrap">' + modeCard(mode) + '</div>' +
-      '<div class="rp-jump">' + jump + '</div>' +
-      body +
-      '<button class="rp-reset" type="button" id="id-reset">恢复头像和昵称默认值</button>' +
+      identityContactBarHtml(cid) +
+      '<div class="rp-jump">' +
+        '<button type="button" data-id-jump="id-g-me">我的名片</button>' +
+        '<button type="button" data-id-jump="id-g-peer">联系人名片</button>' +
+        '<button type="button" data-id-jump="id-g-swap">自动更换</button>' +
+      '</div>' +
+      group('id-g-me', '01', '我的名片（全局）',
+        identCard('chat', 'me', '我的昵称', '所有联系人和场景共用；聊天 / 短信 / 私信 / 动态都显示这个名字', '用户', cid) +
+        libCard('chat', 'me', cid)) +
+      group('id-g-peer', '02', '联系人名片 · ' + esc(cname),
+        identCard('chat', 'peer', '联系人昵称', '该联系人在聊天 / 短信 / 私信 / 动态 / 通讯录里显示；抢手机发消息时也显示这个名字', '联系人', cid) +
+        libCard('chat', 'peer', cid)) +
+      group('id-g-swap', '03', '自动更换',
+        swapCard('peer', 'TA 会自己换（每位联系人独立触发）', sw.peer) +
+        swapCard('me', '我也会换', sw.me) +
+        '<p class="id-hint">默认关闭：通讯录和名片保持固定昵称 / 头像。打开后，多位联系人各自独立计时，概率按联系人数均摊（避免人越多越频繁），默认 24~72 小时一轮、总概率 8%；各自从自己的头像库 / 昵称库里抽，「我」的名片全局共用一份。库里只有一张 / 一个时不会换，刚开启时先等一个间隔。</p>') +
+      '<div class="id-reset-row">' +
+        '<button class="rp-reset" type="button" id="id-reset-me">恢复我的名片默认值</button>' +
+        '<button class="rp-reset" type="button" id="id-reset-contact">恢复当前联系人名片默认值</button>' +
+      '</div>' +
       '<input type="file" accept="image/*" data-id-file class="x-file-off" tabindex="-1" aria-hidden="true">' +
     '</div>';
   }
@@ -1605,26 +1834,29 @@
   function seedNickLibs() {
     const ID = identApi();
     if (!ID) return;
-    const mode = ID.mode(styleDoc());
-    const ctxs = mode === 'shared' ? ['chat'] : ['chat', 'sms', 'moments'];
-    /* 正在输入的那个昵称先别收进库：防抖提交是 remember:false 的中间值，
-       等 change / blur 真正保存时再由 setName 收进昵称库。 */
+    const cid = identCid();
+    const v = ID.get('chat', cid);
     const active = document.activeElement;
     let editing = null;
     if (active && active.dataset && active.dataset.idName) editing = parseTarget(active.dataset.idName);
-    ctxs.forEach(function (ctx) {
-      const v = ID.get(ctx);
-      ['me', 'peer'].forEach(function (who) {
-        if (editing && editing.ctx === ctx && editing.who === who) return;
-        const cur = who === 'me' ? v.me : v.peer;
-        const def = who === 'me' ? (ctx === 'moments' && mode !== 'shared' ? 'yanio' : '用户') : '联系人';
-        if (!cur || cur === def || cur === '我' || cur === '序') return;
-        if ((v.nickLib[who] || []).indexOf(cur) >= 0) return;
-        const list = (v.nickLib[who] || []).slice();
+    const isDefMe = function (n) { return !n || n === '用户' || n === '我' || n === '序'; };
+    const isDefPeer = function (n) { return !n || n === '联系人' || n === 'TA' || n === 'ta' || n === '梦角' || n === '言'; };
+    if (!(editing && editing.who === 'me')) {
+      const cur = v.me;
+      if (!isDefMe(cur) && (v.nickLib.me || []).indexOf(cur) < 0) {
+        const list = (v.nickLib.me || []).slice();
         list.push(cur);
-        ID.setNickLib(ctx, who, list, { silent: true });
-      });
-    });
+        ID.setNickLib('chat', 'me', list, { silent: true, contactId: cid });
+      }
+    }
+    if (!(editing && editing.who === 'peer')) {
+      const cur = v.peer;
+      if (!isDefPeer(cur) && (v.nickLib.peer || []).indexOf(cur) < 0) {
+        const list = (v.nickLib.peer || []).slice();
+        list.push(cur);
+        ID.setNickLib('chat', 'peer', list, { silent: true, contactId: cid });
+      }
+    }
   }
 
   function syncIdentity(el) {
@@ -1632,28 +1864,36 @@
     const ID = identApi();
     if (!ID) return;
     seedNickLibs();
+    const cid = identCid();
+    el.querySelectorAll('[data-id-contact]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.idContact === cid);
+    });
     el.querySelectorAll('[data-id-name]').forEach(function (input) {
       if (document.activeElement === input) return;
       const t = parseTarget(input.dataset.idName);
-      const v = ID.get(t.ctx);
+      const v = ID.get(t.ctx, cid);
       const cur = t.who === 'me' ? v.me : v.peer;
       if (input.value !== cur) input.value = cur;
     });
     el.querySelectorAll('[data-id-chips]').forEach(function (node) {
       const t = parseTarget(node.dataset.idChips);
-      node.innerHTML = nickChips(t.ctx, t.who);
+      node.innerHTML = nickChips(t.ctx, t.who, cid);
     });
     el.querySelectorAll('[data-id-ava]').forEach(function (node) {
       const t = parseTarget(node.dataset.idAva);
-      const v = ID.get(t.ctx);
+      const v = ID.get(t.ctx, cid);
       paintIdentityAvatar(t.ctx, t.who, t.who === 'me' ? v.meAvatar : v.peerAvatar);
     });
     el.querySelectorAll('[data-id-lib]').forEach(function (node) {
-      const ctx = node.dataset.idLib;
-      const shared = ID.mode(styleDoc()) === 'shared';
-      node.innerHTML = libHtml(ctx, ID.get(ctx).avaLib, shared);
-      const cnt = el.querySelector('[data-id-lib-count="' + ctx + '"]');
-      if (cnt) cnt.textContent = ID.get(ctx).avaLib.length + ' 张';
+      const key = node.dataset.idLib || '';
+      const parts = key.split(':');
+      const ctx = parts[0] || 'chat';
+      const libWho = parts[1] === 'me' ? 'me' : 'peer';
+      const v = ID.get(ctx, cid);
+      const lib = libWho === 'me' ? (v.myAvaLib || []) : (v.contactAvaLib || []);
+      node.innerHTML = libHtml(ctx, lib, libWho);
+      const cnt = el.querySelector('[data-id-lib-count="' + key + '"]');
+      if (cnt) cnt.textContent = lib.length + ' 张';
     });
     syncSwap(el, styleDoc());
   }
@@ -1702,24 +1942,26 @@
     const final = p.remember !== false;
     const session = nameEdit && nameEdit.target === p.target ? nameEdit : null;
     if (final) nameEdit = null;
+    const cid = p.cid || identCid();
     applyIdentName(t.ctx, t.who, p.value, p.remember,
       final && session ? session.oldMomentsPeer : '',
-      final && session ? session.oldValue : null);
+      final && session ? session.oldValue : null, cid);
     if (identityEl) syncIdentity(identityEl);
   }
   function scheduleName(target, value) {
-    if (!nameEdit || nameEdit.target !== target) {
+    const cid = identCid();
+    if (!nameEdit || nameEdit.target !== target || nameEdit.cid !== cid) {
       let oldValue = '', oldMomentsPeer = '';
       try {
         const ID = identApi();
         const t = parseTarget(target);
-        const v = ID ? ID.get(t.ctx) : null;
+        const v = ID ? ID.get(t.ctx, cid) : null;
         if (v) oldValue = t.who === 'me' ? v.me : v.peer;
-        if (ID) oldMomentsPeer = ID.get('moments').peer;
+        if (ID) oldMomentsPeer = ID.get('moments', cid).peer;
       } catch (e) {}
-      nameEdit = { target: target, oldValue: oldValue, oldMomentsPeer: oldMomentsPeer };
+      nameEdit = { target: target, oldValue: oldValue, oldMomentsPeer: oldMomentsPeer, cid: cid };
     }
-    pendingName = { target: target, value: value, remember: false };
+    pendingName = { target: target, value: value, remember: false, cid: cid };
     if (nameTimer) clearTimeout(nameTimer);
     nameTimer = setTimeout(commitPendingName, 300);
   }
@@ -1735,23 +1977,30 @@
         }
         return;
       }
+      const contactBtn = e.target.closest('[data-id-contact]');
+      if (contactBtn) {
+        commitPendingName();
+        identityContactId = contactBtn.dataset.idContact || identCid();
+        paintSettings(el);
+        return;
+      }
       const modeBtn = e.target.closest('[data-id-mode]');
       if (modeBtn) {
         const ID = identApi();
         if (!ID) return;
         commitPendingName();
         let oldMomentsPeer = '';
-        try { oldMomentsPeer = ID.get('moments').peer; } catch (e) {}
+        try { oldMomentsPeer = ID.get('moments', identCid()).peer; } catch (e) {}
         const mode = modeBtn.dataset.idMode === 'shared' ? 'shared' : 'split';
         if (!ID.setMode(mode)) {
           H.toast('模式没切换，请稍后再试');
           return;
         }
         try {
-          const newMomentsPeer = ID.get('moments').peer;
+          const newMomentsPeer = ID.get('moments', identCid()).peer;
           if (oldMomentsPeer && newMomentsPeer && oldMomentsPeer !== newMomentsPeer &&
               typeof H.momentsRenamePeer === 'function') {
-            H.momentsRenamePeer(oldMomentsPeer, newMomentsPeer);
+            H.momentsRenamePeer(oldMomentsPeer, newMomentsPeer, identCid());
           }
         } catch (e) {}
         afterIdentity(true);
@@ -1762,6 +2011,7 @@
       const up = e.target.closest('[data-id-up]');
       if (up) {
         pendingAvatar = parseTarget(up.dataset.idUp);
+        pendingAvatar.cid = identCid();
         const file = el.querySelector('[data-id-file]');
         if (file) { file.value = ''; file.click(); }
         else H.toast('没找到上传入口，刷新页面再试');
@@ -1770,7 +2020,7 @@
       const def = e.target.closest('[data-id-default]');
       if (def) {
         const t = parseTarget(def.dataset.idDefault);
-        if (applyIdentAvatar(t.ctx, t.who, '')) {
+        if (applyIdentAvatar(t.ctx, t.who, '', {}, identCid())) {
           H.toast('已恢复默认头像');
         } else {
           H.toast('头像这次没改上，请稍后再试');
@@ -1791,7 +2041,7 @@
       const chipSet = e.target.closest('[data-id-nick-set]');
       if (chipSet) {
         const t = parseTarget(chipSet.dataset.idNickSet);
-        applyIdentName(t.ctx, t.who, chipSet.dataset.idNickName, true);
+        applyIdentName(t.ctx, t.who, chipSet.dataset.idNickName, true, null, null, identCid());
         return;
       }
       const chipDel = e.target.closest('[data-id-nick-del]');
@@ -1800,9 +2050,10 @@
         const name = chipDel.dataset.idNickName;
         const ID = identApi();
         if (!ID) return;
-        const cur = ID.get(t.ctx).nickLib[t.who] || [];
+        const cidNow = identCid();
+        const cur = ID.get(t.ctx, cidNow).nickLib[t.who] || [];
         const list = cur.filter(function (n) { return n !== name; });
-        if (applyNickLib(t.ctx, t.who, list) && identityEl) syncIdentity(identityEl);
+        if (applyNickLib(t.ctx, t.who, list, cidNow) && identityEl) syncIdentity(identityEl);
         return;
       }
       const libSet = e.target.closest('[data-id-lib-set]');
@@ -1810,10 +2061,13 @@
         const t = parseTarget(libSet.dataset.idLibSet);
         const ID = identApi();
         if (!ID) return;
-        const lib = ID.get(t.ctx).avaLib;
-        const src = lib[Number(libSet.dataset.idLibIdx)] && lib[Number(libSet.dataset.idLibIdx)].src;
+        const cidNow = identCid();
+        const v = ID.get(t.ctx, cidNow);
+        const lib = t.who === 'me' ? (v.myAvaLib || []) : (v.contactAvaLib || []);
+        const item = lib[Number(libSet.dataset.idLibIdx)];
+        const src = item && item.src;
         if (!src) return;
-        if (applyIdentAvatar(t.ctx, t.who, src)) {
+        if (applyIdentAvatar(t.ctx, t.who, src, {}, cidNow)) {
           H.toast(t.who === 'me' ? '我的头像已更新' : '联系人头像已更新');
         } else {
           H.toast('本地空间放不下这张头像，换一张小一点的吧');
@@ -1822,29 +2076,43 @@
       }
       const libDel = e.target.closest('[data-id-lib-del]');
       if (libDel) {
-        const ctx = libDel.dataset.idLibDel;
+        const t = parseTarget(libDel.dataset.idLibDel);
         const ID = identApi();
         if (!ID) return;
-        const lib = ID.get(ctx).avaLib;
-        const src = lib[Number(libDel.dataset.idLibIdx)] && lib[Number(libDel.dataset.idLibIdx)].src;
+        const cidNow = identCid();
+        const v = ID.get(t.ctx, cidNow);
+        const lib = t.who === 'me' ? (v.myAvaLib || []) : (v.contactAvaLib || []);
+        const item = lib[Number(libDel.dataset.idLibIdx)];
+        const src = item && item.src;
         if (!src) return;
-        applyAvaLib(ctx, lib.filter(function (x) { return x.src !== src; }));
+        applyAvaLib(t.ctx, lib.filter(function (x) { return x.src !== src; }), t.who, cidNow);
         if (identityEl) syncIdentity(identityEl);
         H.toast('已从头像库移除');
         return;
       }
-      if (e.target.closest('#id-reset')) {
-        H.confirm('恢复默认', '把三处的头像和昵称恢复成默认值？各场景的头像库 / 昵称库会留着，聊天记录不动。', '恢复').then(function (ok) {
+      if (e.target.closest('#id-reset-me')) {
+        H.confirm('恢复我的名片默认', '把「我」的昵称和头像恢复成默认值？我的昵称库 / 头像库会留着，聊天记录不动。', '恢复').then(function (ok) {
           if (!ok) return;
           const ID = identApi();
-          if (!ID || !ID.resetAll()) {
-            H.toast('头像没恢复成默认值，请稍后再试');
-            return;
-          }
+          if (!ID || !ID.resetAll({ scope: 'me' })) { H.toast('头像没恢复成默认值，请稍后再试'); return; }
           afterIdentity(true);
           syncIdentity(el);
-          H.toast('头像和昵称已恢复默认');
+          H.toast('我的名片已恢复默认');
         });
+        return;
+      }
+      if (e.target.closest('#id-reset-contact')) {
+        const cidNow = identCid();
+        const whoName = identContactName(cidNow);
+        H.confirm('恢复联系人名片默认', '把「' + whoName + '」的昵称和头像恢复成默认值？TA 的昵称库 / 头像库会留着，聊天记录不动。', '恢复').then(function (ok) {
+          if (!ok) return;
+          const ID = identApi();
+          if (!ID || !ID.resetAll({ scope: 'contact', contactId: cidNow })) { H.toast('头像没恢复成默认值，请稍后再试'); return; }
+          afterIdentity(true);
+          syncIdentity(el);
+          H.toast('「' + whoName + '」的名片已恢复默认');
+        });
+        return;
       }
     });
 
@@ -1863,13 +2131,13 @@
       if (file) {
         const f = file.files && file.files[0];
         file.value = '';
-        if (pendingAvatar) readAvatarFile(f, pendingAvatar.ctx, pendingAvatar.who);
+        if (pendingAvatar) readAvatarFile(f, pendingAvatar.ctx, pendingAvatar.who, null, pendingAvatar.cid || identCid());
         pendingAvatar = null;
         return;
       }
       const input = e.target.closest('[data-id-name]');
       if (input) {
-        pendingName = { target: input.dataset.idName, value: input.value, remember: true };
+        pendingName = { target: input.dataset.idName, value: input.value, remember: true, cid: identCid() };
         commitPendingName();
         return;
       }
@@ -1896,7 +2164,7 @@
       const input = e.target.closest('[data-id-name]');
       if (!input) return;
       e.preventDefault();
-      pendingName = { target: input.dataset.idName, value: input.value, remember: true };
+      pendingName = { target: input.dataset.idName, value: input.value, remember: true, cid: identCid() };
       commitPendingName();
       input.blur();
     });
@@ -2191,7 +2459,7 @@
         const key = sw.dataset.mmSwitch;
         const o = M();
         o[key] = !o[key];
-        Y.momentsConfig.save(o);
+        Y.momentsConfig.save(o, settingsContactId());
         syncMoments(el);
         if (key === 'postEnabled' && o.postEnabled && H.social && H.social.kick) H.social.kick();
         return;
@@ -2199,7 +2467,7 @@
       if (e.target.closest('#mm-test-post') || e.target.closest('#mm-test-shot')) {
         const kind = e.target.closest('#mm-test-shot') ? 'shot' : 'post';
         if (!H.social || typeof H.social.testPost !== 'function') { H.toast('动态模块还没准备好'); return; }
-        const res = H.social.testPost(kind);
+        const res = H.social.testPost(kind, settingsContactId());
         if (res && res.msg) H.toast(res.msg, res.ok ? 2600 : 4500);
         return;
       }
@@ -2214,7 +2482,7 @@
       if (e.target.closest('#mm-reset')) {
         H.confirm('恢复默认', '把动态设置恢复成默认值？不会动已有动态和聊天记录。', '恢复').then(function (ok) {
           if (!ok) return;
-          Y.momentsConfig.reset();
+          Y.momentsConfig.reset(settingsContactId());
           syncMoments(el);
           if (H.social && H.social.kick) H.social.kick();
           H.toast('动态设置已恢复默认');
@@ -2226,7 +2494,7 @@
       if (!input) return;
       const o = M();
       o[input.dataset.mmNum] = input.value;
-      Y.momentsConfig.save(o);
+      Y.momentsConfig.save(o, settingsContactId());
       syncMoments(el);
     });
     el.addEventListener('change', function (e) {
@@ -2243,7 +2511,7 @@
           o[f] = timeConvert(o[f], oldUnit, next, !!info.zero);
         });
         o[uk] = next;
-        Y.momentsConfig.save(o);
+        Y.momentsConfig.save(o, settingsContactId());
         syncMoments(el);
         return;
       }
@@ -2251,7 +2519,7 @@
       if (!input) return;
       const o = M();
       o[input.dataset.mmNum] = input.value;
-      const out = Y.momentsConfig.save(o);
+      const out = Y.momentsConfig.save(o, settingsContactId());
       syncMoments(el);
       const v = out[input.dataset.mmNum];
       if (v != null) input.value = v;
@@ -2323,8 +2591,9 @@
           '<div class="rp-grid">' +
             tile('撤回', num(px + 'recall.pct', cfg.recall.pct, 0, 100) + '<em>%</em>') +
             tile('再补发', num(px + 'recall.refixPct', cfg.recall.refixPct, 0, 100) + '<em>%</em>') +
+            tile('回复后撤回', num(px + 'recall.afterPct', cfg.recall.afterPct == null ? 8 : cfg.recall.afterPct, 0, 100) + '<em>%</em>') +
           '</div>' +
-          '<p class="rp-hint">TA 撤回刚发的那条后按概率补发新的一句；点撤回提示可以查看原文。</p>')
+          '<p class="rp-hint">「撤回」＝TA 刚发完几秒内撤回；「再补发」＝撤回后补发新的一句；「回复后撤回」＝你回复 TA 之后，TA 按概率把之前那条（你正在回的那条）收回去。点撤回提示可以查看原文。</p>')
       );
   }
 
@@ -2414,7 +2683,7 @@
   }
 
   function saveAndSync(el, o) {
-    Y.reply.save(o);
+    Y.reply.save(o, settingsContactId());
     sync(el);
   }
 
@@ -2437,7 +2706,7 @@
         const path = swBtn.dataset.rpSwitch;
         const on = !get(o, path);
         set(o, path, on);
-        Y.reply.save(o);
+        Y.reply.save(o, settingsContactId());
         sync(el);
         return;
       }
@@ -2456,7 +2725,7 @@
           o.channels.seeded = true;
         }
         set(o, path, val);
-        Y.reply.save(o);
+        Y.reply.save(o, settingsContactId());
         /* 模式切换改变页面结构（统一一套 ↔ 三渠道各一套），整体重渲染 */
         if (path === 'channels.mode') paintSettings(el);
         else sync(el);
@@ -2490,6 +2759,10 @@
         const picked = Y.reply.pickSteal ? Y.reply.pickSteal(d, o) : null;
         if(!picked || !picked.item){ H.toast('字卡库和聊天里都没有可用的内容'); return; }
         const m = Y.reply.makeStealRecord(picked.item);
+        const cid = String((d.profile && d.profile.id) || '');
+        m.viaSender = 'contact';
+        m.viaSenderId = cid;
+        try { m.viaSenderName = (Y.contacts && cid && Y.contacts.contactName(cid)) || (d.profile && d.profile.name) || '联系人'; } catch (e) { m.viaSenderName = '联系人'; }
         d.messages.push(m);
         if(!d.meta) d.meta = {};
         d.meta.lastStealAt = m.at;
@@ -2504,7 +2777,7 @@
         const ch = e.target.closest('#steal-sms-now') ? 'sms' : 'dm';
         if(typeof H.stealMessageNow !== 'function'){ H.toast('还没准备好'); return; }
         const res = H.stealMessageNow(ch);
-        if(res && res.ok) H.toast(ch === 'sms' ? 'TA 偷偷用你的手机发了条短信' : 'TA 偷偷用你的手机发了条私信');
+        if(res && res.ok) H.toast((res.contactName ? '「' + res.contactName + '」' : 'TA') + ' 偷偷用你的手机发了条' + (ch === 'sms' ? '短信' : '私信'));
         else H.toast('字卡库和会话里都没有可用的内容');
         return;
       }
@@ -2539,7 +2812,7 @@
           if (!ok) return;
           const o = R();
           o.fav = JSON.parse(JSON.stringify(Y.reply.DEFAULTS.fav));
-          Y.reply.save(o);
+          Y.reply.save(o, settingsContactId());
           sync(el);
           H.toast('收藏设置已恢复默认');
         });
@@ -2551,11 +2824,11 @@
           const prev = R();
           const keep = prev.steal;
           const keepFav = prev.fav;
-          Y.reply.reset();
-          const next = Y.reply.load();
+          Y.reply.reset(settingsContactId());
+          const next = Y.reply.load(settingsContactId());
           next.steal = keep;
           if (keepFav) next.fav = keepFav;
-          Y.reply.save(next);
+          Y.reply.save(next, settingsContactId());
           paintSettings(el);
           H.toast('回复设置已恢复默认');
         });
@@ -2568,7 +2841,7 @@
       if (!input) return;
       const o = R();
       set(o, input.dataset.rpNum, input.value);
-      Y.reply.save(o);
+      Y.reply.save(o, settingsContactId());
       sync(el);
     });
 
@@ -2583,7 +2856,7 @@
         const field = unitPath.replace(/Unit$/, '');
         set(o, field, timeConvert(get(o, field), oldUnit, next));
         set(o, unitPath, next);
-        Y.reply.save(o);
+        Y.reply.save(o, settingsContactId());
         sync(el);
         return;
       }
@@ -2591,7 +2864,7 @@
       if (!input) return;
       const o = R();
       set(o, input.dataset.rpNum, input.value);
-      const out = Y.reply.save(o);
+      const out = Y.reply.save(o, settingsContactId());
       sync(el);
       const v = get(out, input.dataset.rpNum);
       input.value = v;
@@ -2599,7 +2872,7 @@
   }
 
   /* ---------------- 状态：梦角换我的状态 ---------------- */
-  function SC() { return Y.statusConfig ? Y.statusConfig.load() : { enabled: true, directProb: 15, requestProb: 25, cooldownMin: 30, cooldownMinUnit: 'min' }; }
+  function SC() { return Y.statusConfig ? Y.statusConfig.load(settingsContactId()) : { enabled: true, directProb: 15, requestProb: 25, cooldownMin: 30, cooldownMinUnit: 'min' }; }
   function ssw(key, on) {
     return '<button type="button" class="rp-switch' + (on ? ' on' : '') +
       '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-st-switch="' + key + '"><i></i></button>';
@@ -2638,12 +2911,12 @@
       if (sw) {
         const c = SC();
         c[sw.dataset.stSwitch] = !c[sw.dataset.stSwitch];
-        Y.statusConfig.save(c);
+        Y.statusConfig.save(c, settingsContactId());
         syncStatus(el);
         return;
       }
       if (e.target.closest('#status-reset')) {
-        Y.statusConfig.reset();
+        Y.statusConfig.reset(settingsContactId());
         syncStatus(el);
         H.toast('状态设置已恢复默认');
       }
@@ -2651,7 +2924,7 @@
     function saveNum(input) {
       const c = SC();
       c[input.dataset.stNum] = input.value;
-      const out = Y.statusConfig.save(c);
+      const out = Y.statusConfig.save(c, settingsContactId());
       c[input.dataset.stNum] = out[input.dataset.stNum];
       syncStatus(el);
     }
@@ -2669,7 +2942,7 @@
         const field = sel.dataset.stUnit.replace(/Unit$/, '');
         c[field] = timeConvert(c[field], oldUnit, next);
         c[sel.dataset.stUnit] = next;
-        Y.statusConfig.save(c);
+        Y.statusConfig.save(c, settingsContactId());
         syncStatus(el);
         return;
       }
@@ -2697,22 +2970,22 @@
       syncIdentity(el);
       relayViewEl = null;
     } else if (settingsTab === 'moments') {
-      view.innerHTML = momentsHtml(M());
+      view.innerHTML = settingsContactBar() + momentsHtml(M());
       syncMoments(el);
       relayViewEl = null;
     } else if (settingsTab === 'relay') {
-      view.innerHTML = relayPageHtml();
+      view.innerHTML = settingsContactBar() + relayPageHtml();
       relayViewEl = view;
       syncRelay(el);
       sync(el);
       syncStatus(el);
       bindCheckRecs(view.querySelector('[data-check-recs-wrap]'));
     } else if (settingsTab === 'proactive') {
-      view.innerHTML = proactivePageHtml();
+      view.innerHTML = settingsContactBar() + proactivePageHtml();
       relayViewEl = null;
       syncRelay(el);
     } else {
-      view.innerHTML = replyHtml(R());
+      view.innerHTML = settingsContactBar() + replyHtml(R());
       relayViewEl = null;
       sync(el);
     }
@@ -2723,6 +2996,15 @@
 
   function bindTabs(el) {
     el.addEventListener('click', function (e) {
+      const cbtn = e.target.closest('[data-set-cid]');
+      if (cbtn) {
+        commitPendingName();
+        settingsCid = cbtn.dataset.setCid || '';
+        const top = el.scrollTop;
+        paintSettings(el);
+        el.scrollTop = top;
+        return;
+      }
       const btn = e.target.closest('[data-set-tab]');
       if (!btn) return;
       commitPendingName();
@@ -2756,6 +3038,10 @@
   window.addEventListener('storage', function (e) {
     if (e && e.key === STYLE_KEY && identityEl && H.current === 'settings') syncIdentity(identityEl);
   });
+  window.addEventListener('yanio:contacts-changed', function () {
+    if (!identityEl || H.current !== 'settings') return;
+    try { paintSettings(identityEl); } catch (e) {}
+  });
   /* 旧头像 / 壁纸迁进 IndexedDB、媒体库加载完成后再按 mref 解析结果重画头像库 */
   function onMediaSync() {
     if (identityEl && H.current === 'settings') syncIdentity(identityEl);
@@ -2774,7 +3060,7 @@
   window.addEventListener('yanio:check-updated', function () {
     if (!relayViewEl || !relayViewEl.isConnected) return;
     try {
-      const o = H.relay.load();
+      const o = relayLoad();
       const wrap = relayViewEl.querySelector('[data-check-recs-wrap]');
       if (wrap) paintCheckRecs(wrap);
       const sum = relayViewEl.querySelector('[data-check-sum]');

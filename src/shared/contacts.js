@@ -1,0 +1,730 @@
+/* yanio · 多联系人共享层（注册表 / 每联系人聊天存档 / 身份覆盖）
+   设计目标：
+   - 旧数据零迁移成本：当前联系人（默认 id=ta）的聊天记录仍在 yanio.chat.v1；
+   - 新增联系人各自一份聊天记录，切到谁就把谁的那份放到 yanio.chat.v1，
+     其余联系人存 yanio.chat.v1.archive.<id>，所有直读 yanio.chat.v1 的旧模块自动跟随当前联系人；
+   - 通讯录列表、每个联系人的昵称 / 头像 / 号码存在 yanio.contacts.v1；
+   - 对外暴露 Y.contacts（Home.contacts 也可用）：list/get/add/remove/switch/rename/
+     setName/setAvatar/name/contactName/chatDoc/saveChatDoc/patchChatDoc/weightedPick。 */
+(function () {
+  const Y = window.Y;
+  if (!Y) return;
+  const KEY = 'yanio.contacts.v1';
+  const CHAT_KEY = 'yanio.chat.v1';
+  const ARCHIVE_PREFIX = 'yanio.chat.v1.archive.';
+  const STYLE_KEY = 'yanio.chat.style.v1';
+  const NAME_MAX = 16;
+  const CTXS = ['chat', 'sms', 'moments'];
+
+  function readJSON(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch (e) { return fallback; }
+  }
+  function writeJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+    catch (e) {
+      try { if (Y.util && Y.util.saveFail) Y.util.saveFail(); } catch (e2) {}
+      return false;
+    }
+  }
+  function clean(v, max) {
+    return String(v == null ? '' : v).trim().slice(0, max || NAME_MAX);
+  }
+  function defaultPeer(v) {
+    v = clean(v);
+    return !v || v === '联系人' || v === 'TA' || v === 'ta' || v === '梦角' || v === '言';
+  }
+  function uid() {
+    return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function emit(name, detail) {
+    try { window.dispatchEvent(new CustomEvent(name, { detail: detail || {} })); } catch (e) {}
+  }
+  function fireStorage(key, newValue) {
+    try {
+      let ev = null;
+      try {
+        ev = new StorageEvent('storage', {
+          key: key, newValue: newValue == null ? null : String(newValue),
+          oldValue: null, storageArea: localStorage, url: location.href
+        });
+      } catch (e) { ev = null; }
+      if (!ev) {
+        ev = document.createEvent('Event');
+        ev.initEvent('storage', false, false);
+        ev.key = key;
+        ev.newValue = newValue == null ? null : String(newValue);
+      }
+      window.dispatchEvent(ev);
+    } catch (e) {}
+  }
+
+  function collectMrefsFromString(str, out) {
+    if (!str || typeof str !== 'string' || str.indexOf('mref:') < 0) return;
+    const re = /mref:([A-Za-z0-9._-]+)/g;
+    let m;
+    while ((m = re.exec(str))) { if (m[1]) out[m[1]] = 1; }
+  }
+  function collectMrefs(node, out) {
+    if (!node) return;
+    if (typeof node === 'string') { collectMrefsFromString(node, out); return; }
+    if (Array.isArray(node)) { node.forEach(function (x) { collectMrefs(x, out); }); return; }
+    if (typeof node === 'object') {
+      Object.keys(node).forEach(function (k) { collectMrefs(node[k], out); });
+    }
+  }
+  function archiveKey(id) { return ARCHIVE_PREFIX + id; }
+  function rawChatDoc() {
+    const d = readJSON(CHAT_KEY, null);
+    return d && typeof d === 'object' ? d : null;
+  }
+  function styleRaw() {
+    const o = readJSON(STYLE_KEY, null);
+    return o && typeof o === 'object' ? o : {};
+  }
+  function currentMe() {
+    const d = rawChatDoc();
+    let me = String((d && d.profile && d.profile.me) || '').trim();
+    if (!me || me === '我' || me === '序') me = '用户';
+    return me;
+  }
+  function seedDoc(c) {
+    return {
+      v: 1,
+      profile: {
+        id: c.id,
+        name: nameOf(c, 'chat'),
+        me: currentMe(),
+        status: 'yanio · 在线',
+        avatarImg: '',
+        signature: ''
+      },
+      messages: [],
+      meta: { seededAt: Date.now(), cardSeeded: true, taFavSeeded: true, used: {}, lastReplyAt: 0, statusAt: Date.now() }
+    };
+  }
+  function normEntry(raw, idx) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = clean(raw.id, 64);
+    if (!id) return null;
+    const e = {
+      id: id,
+      name: clean(raw.name) || '联系人',
+      number: clean(raw.number, 8) || String(520 + idx),
+      createdAt: Number(raw.createdAt) || Date.now(),
+      names: raw.names && typeof raw.names === 'object' ? {
+        sms: clean(raw.names.sms) || '',
+        moments: clean(raw.names.moments) || ''
+      } : {}
+    };
+    if (typeof raw.avatar === 'string' && raw.avatar) e.avatar = raw.avatar;
+    return e;
+  }
+  function normReg(raw) {
+    const o = raw && typeof raw === 'object' ? raw : {};
+    const list = [];
+    const seen = {};
+    (Array.isArray(o.list) ? o.list : []).forEach(function (x, i) {
+      const e = normEntry(x, i);
+      if (!e || seen[e.id]) return;
+      seen[e.id] = 1;
+      list.push(e);
+    });
+    let activeId = clean(o.activeId, 64);
+    if (!list.length) return null;
+    if (!activeId || !seen[activeId]) activeId = list[0].id;
+    return {
+      v: 1,
+      activeId: activeId,
+      list: list,
+      nextNumber: Math.max(521, Number(o.nextNumber) || (520 + list.length + 1)),
+      stealTimerAt: Number(o.stealTimerAt) || 0
+    };
+  }
+
+  /* ---------------- 初始化 / 迁移 ---------------- */
+  let reg = null;
+  function ensure() {
+    if (reg) return reg;
+    reg = normReg(readJSON(KEY, null));
+    if (reg) return reg;
+    /* 第一次启用多联系人：把当前聊天档案收编成默认联系人 */
+    const doc = rawChatDoc();
+    const p = (doc && doc.profile) || {};
+    const st = styleRaw();
+    const id = clean(p.id, 64) || 'ta';
+    let name = clean(p.name);
+    if (defaultPeer(name)) {
+      const sms = clean(st.smsName);
+      const peer = clean(st.peer);
+      name = !defaultPeer(sms) ? sms : (!defaultPeer(peer) ? peer : (name || '联系人'));
+    }
+    const entry = {
+      id: id,
+      name: name || '联系人',
+      number: '520',
+      createdAt: Date.now(),
+      names: {}
+    };
+    if (typeof st.peerAvatar === 'string' && st.peerAvatar) entry.avatar = st.peerAvatar;
+    reg = { v: 1, activeId: id, list: [entry], nextNumber: 521, stealTimerAt: 0 };
+    writeJSON(KEY, reg);
+    /* 聊天档案补上 id / name；全新空白站也先建一份空档案，旧代码读 profile 不再拿到 null */
+    const base = doc || { v: 1, profile: {}, messages: [], meta: {} };
+    if (!base.profile) base.profile = {};
+    if (!base.profile.id) base.profile.id = id;
+    if (!base.profile.name) base.profile.name = entry.name;
+    if (!base.profile.me) base.profile.me = '用户';
+    if (!base.profile.status) base.profile.status = 'yanio · 在线';
+    if (!Array.isArray(base.messages)) base.messages = [];
+    if (!base.meta) base.meta = {};
+    if (!base.v) base.v = 1;
+    writeJSON(CHAT_KEY, base);
+    return reg;
+  }
+  function saveReg() {
+    if (!reg) return false;
+    return writeJSON(KEY, reg);
+  }
+  function mode() {
+    /* 多联系人统一名片：一位联系人只有一个昵称/头像，不再按场景拆 */
+    return 'shared';
+  }
+  function nameOf(c, ctx) {
+    if (!c) return '联系人';
+    return clean(c.name) || '联系人';
+  }
+  function getEntry(id) {
+    const r = ensure();
+    id = String(id || r.activeId);
+    for (let i = 0; i < r.list.length; i++) {
+      if (r.list[i].id === id) return r.list[i];
+    }
+    return null;
+  }
+
+  /* ---------------- 聊天存档 ---------------- */
+  function ensureDocShape(doc, c) {
+    if (!doc || typeof doc !== 'object') doc = seedDoc(c);
+    if (!doc.profile || typeof doc.profile !== 'object') doc.profile = {};
+    if (!doc.profile.id) doc.profile.id = c.id;
+    if (!doc.profile.name) doc.profile.name = nameOf(c, 'chat');
+    if (!doc.profile.me) doc.profile.me = currentMe();
+    if (!Array.isArray(doc.messages)) doc.messages = [];
+    if (!doc.meta || typeof doc.meta !== 'object') doc.meta = {};
+    if (!doc.v) doc.v = 1;
+    return doc;
+  }
+  function chatDoc(id) {
+    const r = ensure();
+    id = String(id || r.activeId);
+    const c = getEntry(id);
+    if (!c) return null;
+    let doc = null;
+    if (id === r.activeId) doc = rawChatDoc();
+    else doc = readJSON(archiveKey(id), null);
+    if (!doc || typeof doc !== 'object') doc = seedDoc(c);
+    return ensureDocShape(doc, c);
+  }
+  function saveChatDoc(id, doc) {
+    const r = ensure();
+    id = String(id || r.activeId);
+    const c = getEntry(id);
+    if (!c) return false;
+    doc = ensureDocShape(doc, c);
+    let ok = false;
+    if (id === r.activeId) {
+      ok = writeJSON(CHAT_KEY, doc);
+      if (ok) fireStorage(CHAT_KEY, JSON.stringify(doc));
+    } else {
+      ok = writeJSON(archiveKey(id), doc);
+      if (ok) fireStorage(archiveKey(id), JSON.stringify(doc));
+    }
+    emit('yanio:contacts-changed', { id: id, reason: 'chat' });
+    return ok;
+  }
+  function patchChatDoc(id, fn) {
+    const doc = chatDoc(id);
+    if (!doc) return null;
+    const out = fn(doc);
+    saveChatDoc(id, doc);
+    return out == null ? doc : out;
+  }
+
+  /* ---------------- 联系人增删改切 ---------------- */
+  function setName(id, name, ctx, fromIdentity) {
+    const r = ensure();
+    id = String(id || r.activeId);
+    const c = getEntry(id);
+    if (!c) return false;
+    ctx = CTXS.indexOf(ctx) >= 0 ? ctx : 'chat';
+    let v = clean(name);
+    if (!v) v = '联系人';
+    c.name = v;
+    c.names = {};
+    saveReg();
+    /* 通讯录 / 其他入口直接改名时，同步写回该联系人的身份桶（昵称） */
+    if (!fromIdentity && rawSetName && ID) {
+      try {
+        rawSetName.call(ID, ctx, 'peer', v, { remember: false, silent: true, contactId: id });
+      } catch (e) {}
+    }
+    /* 同步该联系人聊天档案里的显示名（聊天 / 共用池场景） */
+    if (ctx === 'chat' || mode() === 'shared') {
+      const doc = chatDoc(id);
+      if (doc && doc.profile) {
+        const next = nameOf(c, 'chat');
+        if (doc.profile.name !== next) {
+          doc.profile.name = next;
+          saveChatDoc(id, doc);
+        }
+      }
+    }
+    emit('yanio:contacts-changed', { id: id, reason: 'name' });
+    emit('yanio:identity', { ctx: ctx, who: 'peer', contactId: id });
+    return true;
+  }
+  function setAvatar(id, data, fromIdentity, ctx) {
+    const r = ensure();
+    id = String(id || r.activeId);
+    const c = getEntry(id);
+    if (!c) return false;
+    const v = typeof data === 'string' ? data : '';
+    if (v) c.avatar = v; else delete c.avatar;
+    saveReg();
+    /* 通讯录 / 联系人资料页直接换头像时，同步写回该联系人的身份桶（默认通讯录场景） */
+    if (!fromIdentity && rawSetAvatar && ID) {
+      try {
+        rawSetAvatar.call(ID, ctx || 'sms', 'peer', v, { silent: true, contactId: id });
+      } catch (e) {}
+    }
+    emit('yanio:contacts-changed', { id: id, reason: 'avatar' });
+    emit('yanio:identity', { ctx: ctx || 'chat', who: 'peer', contactId: id });
+    return true;
+  }
+  function add(opts) {
+    opts = opts || {};
+    const r = ensure();
+    let id = uid();
+    while (getEntry(id)) id = uid();
+    const name = clean(opts.name) || '联系人';
+    const number = clean(opts.number, 8) || String(r.nextNumber || 521);
+    r.nextNumber = Math.max(Number(r.nextNumber) || 521, Number(number) || 0) + 1;
+    const c = { id: id, name: name, number: number, createdAt: Date.now(), names: {} };
+    if (typeof opts.avatar === 'string' && opts.avatar) c.avatar = opts.avatar;
+    r.list.push(c);
+    saveReg();
+    /* 预建一份空白聊天档案 */
+    const doc = seedDoc(c);
+    writeJSON(archiveKey(id), doc);
+    emit('yanio:contacts-changed', { id: id, reason: 'add' });
+    return c;
+  }
+  function remove(id) {
+    const r = ensure();
+    id = String(id || '');
+    if (!id || r.list.length <= 1) return false;
+    const hit = getEntry(id);
+    if (!hit) return false;
+    if (r.activeId === id) {
+      const other = r.list.filter(function (x) { return x.id !== id; })[0];
+      if (other) switchTo(other.id);
+    }
+    /* 删除前收集这位联系人的图片引用，清完数据后若没有别处引用，再从媒体库删掉，避免孤儿图 */
+    const removedRefs = {};
+    try {
+      collectMrefs(readJSON(archiveKey(id), null), removedRefs);
+      collectMrefs(readJSON('yanio.phone.v1.' + id, null), removedRefs);
+      collectMrefs(readJSON('yanio.phone.shots.v1.' + id, null), removedRefs);
+      const st0 = window.Y && window.Y.store;
+      if (st0 && st0.materials) collectMrefs(st0.materials(id), removedRefs);
+      const sty0 = readJSON(STYLE_KEY, null);
+      if (sty0 && sty0.contactCards && sty0.contactCards[id]) collectMrefs(sty0.contactCards[id], removedRefs);
+      const home0 = readJSON('yanio.glass.home.v1', null);
+      if (home0 && Array.isArray(home0.sms)) {
+        home0.sms.forEach(function (t) {
+          if (t && (t.id === 'sms-' + id || t.id === 'dm-' + id)) collectMrefs(t, removedRefs);
+        });
+      }
+    } catch (e) {}
+    r.list = r.list.filter(function (x) { return x.id !== id; });
+    if (r.activeId === id) r.activeId = r.list[0].id;
+    saveReg();
+    try { localStorage.removeItem(archiveKey(id)); } catch (e) {}
+    /* 素材库可能整份在 IndexedDB（localStorage 只剩标记），统一走 store 的清理入口 */
+    try {
+      const st = window.Y && window.Y.store;
+      if (st && st.wipeMaterials) st.wipeMaterials(id);
+      if (st && st.wipePhone) st.wipePhone(id);
+    } catch (e) {}
+    ['yanio.phone.v1.' + id, 'yanio.phone.shots.v1.' + id, 'yanio.materials.v1.' + id].forEach(function (k) {
+      try { localStorage.removeItem(k); } catch (e) {}
+    });
+    try { localStorage.removeItem('yanio.status.chat.cards.v1.' + id); } catch (e) {}
+    try { localStorage.removeItem('yanio.status.mood.cards.v1.' + id); } catch (e) {}
+    /* 按联系人保存的配置 / 话费 / 社交队列 / 查岗记录一起清掉，避免删了人还留一份设置 */
+    ['yanio.reply.v1', 'yanio.x.social.cfg.v1', 'yanio.relay.v1', 'yanio.status.cfg.v1',
+      'yanio.call.credit.v1', 'yanio.call.prefs.v1', 'yanio.touch.v1', 'yanio.snow.v1', 'yanio.wenxin.v1'].forEach(function (k) {
+      const doc = readJSON(k, null);
+      if (!doc || typeof doc !== 'object') return;
+      let dirty = false;
+      if (doc.byContact && typeof doc.byContact === 'object' && Object.prototype.hasOwnProperty.call(doc.byContact, id)) {
+        delete doc.byContact[id];
+        dirty = true;
+      }
+      if (k === 'yanio.relay.v1' && Array.isArray(doc.checks)) {
+        const before = doc.checks.length;
+        doc.checks = doc.checks.filter(function (r) { return !(r && String(r.contactId || '') === id); });
+        if (doc.checks.length !== before) dirty = true;
+      }
+      if (dirty) {
+        writeJSON(k, doc);
+        fireStorage(k, JSON.stringify(doc));
+      }
+    });
+    try {
+      const ddz = readJSON('yanio.ddz.v1', null);
+      if (ddz && ddz.room && Array.isArray(ddz.room.seats)) {
+        let dirty = false;
+        ddz.room.seats = ddz.room.seats.map(function (s) {
+          if (s && s.kind === 'contact' && String(s.contactId || '') === id) { dirty = true; return null; }
+          return s;
+        });
+        if (dirty) {
+          if (Array.isArray(ddz.room.log)) ddz.room.log.push({ at: Date.now(), text: '联系人已删除，座位已空出。' });
+          writeJSON('yanio.ddz.v1', ddz);
+          fireStorage('yanio.ddz.v1', JSON.stringify(ddz));
+        }
+      }
+    } catch (e) {}
+    try {
+      const soc = readJSON('yanio.x.social.v1', null);
+      if (soc && typeof soc === 'object') {
+        let dirty = false;
+        if (Array.isArray(soc.pending)) {
+          const before = soc.pending.length;
+          soc.pending = soc.pending.filter(function (ev) { return !(ev && String(ev.byId || '') === id); });
+          if (soc.pending.length !== before) dirty = true;
+        }
+        if (soc.next && typeof soc.next === 'object' && Object.prototype.hasOwnProperty.call(soc.next, id)) {
+          delete soc.next[id]; dirty = true;
+        }
+        if (soc.lastShotAtBy && typeof soc.lastShotAtBy === 'object' && Object.prototype.hasOwnProperty.call(soc.lastShotAtBy, id)) {
+          delete soc.lastShotAtBy[id]; dirty = true;
+        }
+        if (dirty) {
+          writeJSON('yanio.x.social.v1', soc);
+          fireStorage('yanio.x.social.v1', JSON.stringify(soc));
+        }
+      }
+    } catch (e) {}
+    /* 清掉该联系人的短信 / 私信会话、发过的动态与互动、动态资料、状态分桶 */
+    try {
+      const names = [hit.name, hit.names && hit.names.sms, hit.names && hit.names.moments].filter(Boolean);
+      const isMine = function (x) {
+        if (!x || typeof x !== 'object') return false;
+        if (x.byId && String(x.byId) === id) return true;
+        if (x.viaSenderId && String(x.viaSenderId) === id) return true;
+        if (x.byId || x.me) return false;
+        return !!x.by && names.indexOf(String(x.by)) >= 0;
+      };
+      const home = readJSON('yanio.glass.home.v1', null);
+      if (home && typeof home === 'object') {
+        let changed = false;
+        if (Array.isArray(home.sms)) {
+          const before = home.sms.length;
+          home.sms = home.sms.filter(function (t) {
+            return !(t && (t.id === 'sms-' + id || t.id === 'dm-' + id));
+          });
+          if (home.sms.length !== before) changed = true;
+        }
+        if (Array.isArray(home.moments)) {
+          const before = home.moments.length;
+          home.moments = home.moments.filter(function (m) {
+            if (!m || typeof m !== 'object') return false;
+            if (m.by && isMine(m)) return false;
+            return true;
+          });
+          if (home.moments.length !== before) changed = true;
+          home.moments.forEach(function (m) {
+            if (!m || typeof m !== 'object') return;
+            ['likes', 'reposts', 'comments'].forEach(function (key) {
+              if (!Array.isArray(m[key])) return;
+              const b = m[key].length;
+              m[key] = m[key].filter(function (x) { return !isMine(x); });
+              if (m[key].length !== b) changed = true;
+            });
+          });
+        }
+        if (Array.isArray(home.calls)) {
+          const before = home.calls.length;
+          home.calls = home.calls.filter(function (c) {
+            return !(c && (String(c.contactId || '') === id || (!c.contactId && names.indexOf(String(c.name || '')) >= 0)));
+          });
+          if (home.calls.length !== before) changed = true;
+        }
+        if (changed) {
+          writeJSON('yanio.glass.home.v1', home);
+          /* 同窗口的 Home.S 是内存快照：同步替换并派发 storage，避免下一次保存把旧会话 / 动态写回来 */
+          try { if (window.Home && window.Home.S) window.Home.S = home; } catch (e) {}
+          fireStorage('yanio.glass.home.v1', JSON.stringify(home));
+        }
+      }
+      const ui = readJSON('yanio.x.ui.v1', null);
+      if (ui && typeof ui === 'object') {
+        let uiDirty = false;
+        if (ui.peerProfiles && typeof ui.peerProfiles === 'object' && Object.prototype.hasOwnProperty.call(ui.peerProfiles, id)) {
+          delete ui.peerProfiles[id]; uiDirty = true;
+        }
+        if (ui.povByContact && typeof ui.povByContact === 'object' && Object.prototype.hasOwnProperty.call(ui.povByContact, id)) {
+          delete ui.povByContact[id]; uiDirty = true;
+        }
+        if (ui.dmRead && typeof ui.dmRead === 'object' && Object.prototype.hasOwnProperty.call(ui.dmRead, 'dm-' + id)) {
+          delete ui.dmRead['dm-' + id]; uiDirty = true;
+        }
+        if (Array.isArray(ui.readThreads) && ui.readThreads.indexOf('dm-' + id) >= 0) {
+          ui.readThreads = ui.readThreads.filter(function (x) { return x !== 'dm-' + id; }); uiDirty = true;
+        }
+        if (ui.pov && typeof ui.pov === 'object') {
+          if (ui.pov.dmRead && typeof ui.pov.dmRead === 'object' && Object.prototype.hasOwnProperty.call(ui.pov.dmRead, 'dm-' + id)) {
+            delete ui.pov.dmRead['dm-' + id]; uiDirty = true;
+          }
+          if (Array.isArray(ui.pov.readThreads) && ui.pov.readThreads.indexOf('dm-' + id) >= 0) {
+            ui.pov.readThreads = ui.pov.readThreads.filter(function (x) { return x !== 'dm-' + id; }); uiDirty = true;
+          }
+        }
+        if (uiDirty) {
+          writeJSON('yanio.x.ui.v1', ui);
+          fireStorage('yanio.x.ui.v1', JSON.stringify(ui));
+        }
+      }
+      const sty = readJSON(STYLE_KEY, null);
+      if (sty && typeof sty === 'object') {
+        let sDirty = false;
+        if (sty.contactIdentities && typeof sty.contactIdentities === 'object' && Object.prototype.hasOwnProperty.call(sty.contactIdentities, id)) {
+          delete sty.contactIdentities[id];
+          sDirty = true;
+        }
+        if (sty.contactCards && typeof sty.contactCards === 'object' && Object.prototype.hasOwnProperty.call(sty.contactCards, id)) {
+          delete sty.contactCards[id];
+          sDirty = true;
+        }
+        if (sty.byContact && typeof sty.byContact === 'object' && Object.prototype.hasOwnProperty.call(sty.byContact, id)) {
+          delete sty.byContact[id];
+          sDirty = true;
+        }
+        if (sty.swapPeerNext && typeof sty.swapPeerNext === 'object' && Object.prototype.hasOwnProperty.call(sty.swapPeerNext, id)) {
+          delete sty.swapPeerNext[id];
+          sDirty = true;
+        }
+        if (sDirty) {
+          writeJSON(STYLE_KEY, sty);
+          fireStorage(STYLE_KEY, JSON.stringify(sty));
+        }
+      }
+      const stt = readJSON('yanio.status.state.v1', null);
+      if (stt && typeof stt === 'object') {
+        let sChanged = false;
+        ['contacts', 'histories', 'notes', 'autoAts'].forEach(function (k) {
+          if (stt[k] && typeof stt[k] === 'object' && Object.prototype.hasOwnProperty.call(stt[k], id)) {
+            delete stt[k][id];
+            sChanged = true;
+          }
+        });
+        if (sChanged) {
+          writeJSON('yanio.status.state.v1', stt);
+          fireStorage('yanio.status.state.v1', JSON.stringify(stt));
+        }
+      }
+    } catch (e) {}
+    /* 媒体库孤儿图片 GC：只删被删联系人用过、且剩余数据 / 素材库里没人再引用的 mref */
+    try {
+      const remainRefs = {};
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k || k.indexOf('yanio.') !== 0) continue;
+          const raw = localStorage.getItem(k);
+          if (raw) collectMrefsFromString(raw, remainRefs);
+        }
+      } catch (e) {}
+      const st = window.Y && window.Y.store;
+      if (st && st.materials) {
+        const ids = ['public'].concat(r.list.map(function (c) { return c && c.id; }).filter(Boolean));
+        ids.forEach(function (cid) {
+          try { const d = st.materials(cid); if (d) collectMrefs(d, remainRefs); } catch (e) {}
+        });
+      }
+      const media = st && st.media;
+      if (media && typeof media.remove === 'function') {
+        Object.keys(removedRefs).forEach(function (name) {
+          if (!remainRefs[name]) { try { media.remove(name); } catch (e) {} }
+        });
+      }
+    } catch (e) {}
+    emit('yanio:contacts-changed', { id: id, reason: 'remove' });
+    return true;
+  }
+  function switchTo(id) {
+    const r = ensure();
+    id = String(id || '');
+    if (!id || id === r.activeId) return false;
+    const target = getEntry(id);
+    if (!target) return false;
+    const from = r.activeId;
+    /* 1) 当前聊天档案归档 */
+    const cur = rawChatDoc();
+    if (cur) {
+      const fromEntry = getEntry(from);
+      if (fromEntry) ensureDocShape(cur, fromEntry);
+      writeJSON(archiveKey(from), cur);
+    }
+    /* 2) 目标档案放到 yanio.chat.v1 */
+    let next = readJSON(archiveKey(id), null);
+    if (!next || typeof next !== 'object') next = seedDoc(target);
+    next = ensureDocShape(next, target);
+    if (!next.profile.name || defaultPeer(next.profile.name)) next.profile.name = nameOf(target, 'chat');
+    writeJSON(CHAT_KEY, next);
+    /* 3) 切换当前联系人 */
+    r.activeId = id;
+    saveReg();
+    const raw = JSON.stringify(next);
+    fireStorage(CHAT_KEY, raw);
+    fireStorage(KEY, JSON.stringify(r));
+    fireStorage(STYLE_KEY, JSON.stringify(styleRaw()));
+    emit('yanio:contact-switched', { id: id, from: from });
+    emit('yanio:contacts-changed', { id: id, reason: 'switch', from: from });
+    return true;
+  }
+
+  /* ---------------- 线程 / 权重辅助 ---------------- */
+  function contactFromThreadId(tid) {
+    const m = /^(?:sms|dm)-(.+)$/.exec(String(tid || ''));
+    if (!m) return null;
+    return getEntry(m[1]) || null;
+  }
+  function weightOf(weights, id) {
+    if (!weights || typeof weights !== 'object') return 100;
+    if (!Object.prototype.hasOwnProperty.call(weights, id)) return 100;
+    const n = Number(weights[id]);
+    if (!isFinite(n)) return 100;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  }
+  function weightedPick(weights, fallbackId) {
+    const r = ensure();
+    const list = r.list;
+    const pool = [];
+    let total = 0;
+    list.forEach(function (c) {
+      const w = weightOf(weights, c.id);
+      if (w > 0) { pool.push({ id: c.id, w: w }); total += w; }
+    });
+    if (!pool.length) return getEntry(fallbackId) ? String(fallbackId) : r.activeId;
+    let roll = Math.random() * total;
+    for (let i = 0; i < pool.length; i++) {
+      roll -= pool[i].w;
+      if (roll < 0) return pool[i].id;
+    }
+    return pool[pool.length - 1].id;
+  }
+
+  /* ---------------- 对外 API ---------------- */
+  const C = {
+    KEY: KEY,
+    ARCHIVE_PREFIX: ARCHIVE_PREFIX,
+    ensure: ensure,
+    list: function () { return ensure().list.map(function (c) { return Object.assign({}, c, { names: Object.assign({}, c.names || {}) }); }); },
+    get: function (id) {
+      const c = getEntry(id);
+      return c ? Object.assign({}, c, { names: Object.assign({}, c.names || {}) }) : null;
+    },
+    activeId: function () { return ensure().activeId; },
+    active: function () { return C.get(ensure().activeId); },
+    name: function (id, ctx) { return nameOf(getEntry(id || ensure().activeId), ctx || 'chat'); },
+    contactName: function (id) { return nameOf(getEntry(id || ensure().activeId), 'sms'); },
+    add: add,
+    remove: remove,
+    switchTo: switchTo,
+    setName: setName,
+    setAvatar: setAvatar,
+    rename: function (id, name) { return setName(id, name, 'chat'); },
+    chatDoc: chatDoc,
+    saveChatDoc: saveChatDoc,
+    patchChatDoc: patchChatDoc,
+    contactFromThreadId: contactFromThreadId,
+    weightOf: weightOf,
+    weightedPick: weightedPick,
+    stealTimerAt: function () { return Number(ensure().stealTimerAt) || 0; },
+    markStealTimerAt: function (ts) {
+      ensure().stealTimerAt = Number(ts) || Date.now();
+      saveReg();
+    }
+  };
+
+  /* ---------------- 身份联动：每个联系人独立身份 / 头像 / 昵称库 ----------------
+     store.identity 已按联系人分桶保存；这里负责把 peer 昵称 / 头像同步到联系人注册表，
+     以及通讯录改名 / 换头像时回写该联系人的身份桶。 */
+  let rawSetName = null;
+  let rawSetAvatar = null;
+  const ID = Y.store && Y.store.identity;
+  if (ID) {
+    const origSetName = ID.setName;
+    const origSetAvatar = ID.setAvatar;
+    const origReset = ID.resetAll;
+    rawSetName = origSetName;
+    rawSetAvatar = origSetAvatar;
+    ID.setName = function (ctx, who, value, opts) {
+      opts = opts || {};
+      const cid = String(opts.contactId || ensure().activeId);
+      const out = origSetName.call(ID, ctx, who, value, opts);
+      if (out && who === 'peer') {
+        try { setName(cid, value, ctx || 'chat', true); } catch (e) {}
+      }
+      return out;
+    };
+    ID.setAvatar = function (ctx, who, data, opts) {
+      opts = opts || {};
+      const cid = String(opts.contactId || ensure().activeId);
+      const out = origSetAvatar.call(ID, ctx, who, data, opts);
+      if (out && who === 'peer') {
+        try { setAvatar(cid, data, true); } catch (e) {}
+      }
+      return out;
+    };
+    if (typeof origReset === 'function') {
+      ID.resetAll = function (opts) {
+        opts = opts || {};
+        const cid = String(opts.contactId || ensure().activeId);
+        const ok = origReset.call(ID, opts);
+        if (ok) {
+          try {
+            const c = getEntry(cid);
+            if (c) { c.name = '联系人'; c.names = {}; delete c.avatar; saveReg(); }
+          } catch (e) {}
+        }
+        return ok;
+      };
+    }
+  }
+
+  /* 启动时确保注册表存在 */
+  try { ensure(); } catch (e) {}
+  /* 别的窗口 / iframe 切换、改名、增删联系人：刷新本窗口缓存，并通知本地监听者 */
+  try {
+    window.addEventListener('storage', function (e) {
+      if (!e || e.key !== KEY) return;
+      const next = normReg(readJSON(KEY, null));
+      if (!next) return;
+      reg = next;
+      emit('yanio:contacts-changed', { reason: 'sync' });
+      emit('yanio:identity', { ctx: 'chat', who: 'peer' });
+    });
+  } catch (e) {}
+
+  Y.contacts = C;
+  if (window.Home) {
+    window.Home.contacts = C;
+  }
+})();

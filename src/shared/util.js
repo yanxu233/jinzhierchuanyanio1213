@@ -134,29 +134,47 @@
     } catch (e) { return false; }
   };
 
+  /* 在用户点击里先把共享 AudioContext 唤醒：通话里联系人的电子音稍后由定时器触发，
+     没有这一步，浏览器自动播放策略会让定时器里的合成声一直停在 suspended。 */
+  U.audioWake = function () {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return false;
+      if (toneCtx && toneCtx.state === 'closed') toneCtx = null;
+      if (!toneCtx) toneCtx = new Ctx();
+      if (toneCtx.state === 'suspended') toneCtx.resume();
+      return true;
+    } catch (e) { return false; }
+  };
+
   /* 通话里的「语音」气泡：模拟发送、旧记录或没有麦克风时的模拟声，
      回放时用一段低音量、带音节起伏的合成声代替，长度取当时录下的秒数；
-     总开关关掉就只走进度不出声。按住说话的真实录音走 Audio 直接播放。 */
-  U.voiceNote = function (dur) {
+     总开关关掉就只走进度不出声。按住说话的真实录音走 Audio 直接播放。
+     opts.mode === 'elec' 时改用本地「电子音」：方波 + 环形调制 + 比特失真 + 音节跳频，
+     供通话页的「联系人电子音」设置使用；默认（不传 opts）保持旧模拟声不变。 */
+  U.voiceNote = function (dur, opts) {
+    opts = opts && typeof opts === 'object' ? opts : {};
     const secs = Math.max(0.6, Math.min(15, Number(dur) || 1));
     let sys = {};
     try { sys = JSON.parse(localStorage.getItem('yanio.system.v1') || 'null') || {}; } catch (e) {}
     const snd = sys.sound || {};
     const vol = Math.max(0, Math.min(100, snd.vol == null ? 55 : Number(snd.vol) || 0)) / 100;
-    const silent = snd.on === false || vol <= 0;
+    const localVol = opts.vol == null ? 100 : Math.max(0, Math.min(100, Number(opts.vol) || 0));
+    const usableVol = vol * (localVol / 100);
+    const silent = snd.on === false || usableVol <= 0;
     let stopped = false;
-    let ctx = null, src = null, vib = null, master = null, amp = null;
+    let ctx = null, master = null;
+    const sources = [];
     function stop() {
       if (stopped) return;
       stopped = true;
-      if (!ctx) return;
+      if (!ctx || !master) return;
       try {
         const now = ctx.currentTime;
-        amp.gain.cancelScheduledValues(now);
-        amp.gain.setTargetAtTime(0.0001, now, 0.02);
-        try { src.stop(now + 0.08); } catch (e) {}
-        try { vib.stop(now + 0.08); } catch (e) {}
-        setTimeout(function () { try { master.disconnect(); } catch (e) {} }, 260);
+        master.gain.cancelScheduledValues(now);
+        master.gain.setTargetAtTime(0.0001, now, 0.02);
+        sources.forEach(function (o) { try { o.stop(now + 0.08); } catch (e) {} });
+        setTimeout(function () { try { master.disconnect(); } catch (e) {} }, 280);
       } catch (e) {}
     }
     if (silent) return { secs: secs, silent: true, stop: stop };
@@ -169,12 +187,102 @@
       ctx = toneCtx;
       const t0 = ctx.currentTime + 0.01;
       master = ctx.createGain();
-      master.gain.value = vol * 0.22;
       master.connect(ctx.destination);
-      src = ctx.createOscillator();
+
+      if (opts.mode === 'elec') {
+        const clamp = function (v, def, lo, hi) {
+          const n = Number(v);
+          return !isFinite(n) ? def : Math.max(lo, Math.min(hi, n));
+        };
+        const pitch = clamp(opts.pitch, 210, 80, 420);
+        const speed = clamp(opts.speed, 1.05, 0.5, 2);
+        const mod = clamp(opts.mod, 42, 0, 100) / 100;
+        const crush = clamp(opts.crush, 30, 0, 100) / 100;
+        const vib = clamp(opts.vib, 10, 0, 100) / 100;
+        master.gain.value = usableVol * 0.16;
+
+        const amp = ctx.createGain();
+        amp.gain.setValueAtTime(0.0001, t0);
+        amp.connect(master);
+
+        const carrier = ctx.createOscillator();
+        carrier.type = 'square';
+        carrier.frequency.setValueAtTime(pitch, t0);
+        const vibOsc = ctx.createOscillator();
+        vibOsc.type = 'sine';
+        vibOsc.frequency.value = 5.6;
+        const vibGain = ctx.createGain();
+        vibGain.gain.value = pitch * 0.07 * vib;
+        vibOsc.connect(vibGain);
+        vibGain.connect(carrier.frequency);
+
+        /* 环形调制：电子感 = 调制度，0 时退化成纯净方波 */
+        const ring = ctx.createGain();
+        ring.gain.value = 1 - mod * 0.5;
+        const ringOsc = ctx.createOscillator();
+        ringOsc.type = 'sine';
+        ringOsc.frequency.value = 44 + pitch * 0.1;
+        const ringDepth = ctx.createGain();
+        ringDepth.gain.value = mod * 0.5;
+        ringOsc.connect(ringDepth);
+        ringDepth.connect(ring.gain);
+
+        /* 波形整形：把波形压成台阶，失真越大台阶越粗（比特压缩感） */
+        const shaper = ctx.createWaveShaper();
+        const levels = Math.max(2, Math.round(2 + Math.pow(1 - crush, 2) * 128));
+        const drive = 1 + crush * 2.4;
+        const curve = new Float32Array(1024);
+        for (let k = 0; k < curve.length; k++) {
+          const x = (k / (curve.length - 1)) * 2 - 1;
+          curve[k] = Math.round(Math.tanh(x * drive) * levels) / levels;
+        }
+        shaper.curve = curve;
+        shaper.oversample = '2x';
+
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = Math.max(480, Math.min(2400, pitch * 4.1));
+        bp.Q.value = 1.15;
+
+        carrier.connect(ring);
+        ring.connect(shaper);
+        shaper.connect(bp);
+        bp.connect(amp);
+
+        /* 音节包络 + 跳频：像机器人在念听不清内容的短句 */
+        const step = [1, 1.07, 0.94, 1.13, 1.02, 0.9, 1.09, 0.98];
+        const sp = 1 / speed;
+        let t = 0, i = 0;
+        while (t < secs) {
+          const len = (0.11 + ((i * 7) % 5) * 0.022) * sp;
+          const gap = (0.028 + ((i * 3) % 4) * 0.012) * sp;
+          const f = Math.max(62, pitch * step[i % step.length] * (0.96 + ((i * 11) % 5) * 0.018));
+          carrier.frequency.setValueAtTime(f * 0.96, t0 + t);
+          carrier.frequency.exponentialRampToValueAtTime(f, t0 + t + Math.min(0.05, len * 0.45));
+          const peak = 0.7 + ((i * 5) % 4) * 0.07;
+          amp.gain.setValueAtTime(0.0001, t0 + t);
+          amp.gain.exponentialRampToValueAtTime(peak, t0 + t + Math.min(0.02, len * 0.28));
+          amp.gain.setValueAtTime(peak * 0.8, t0 + t + len * 0.72);
+          amp.gain.exponentialRampToValueAtTime(0.0001, t0 + t + len);
+          t += len + gap;
+          i++;
+        }
+        carrier.start(t0);
+        vibOsc.start(t0);
+        ringOsc.start(t0);
+        carrier.stop(t0 + secs + 0.1);
+        vibOsc.stop(t0 + secs + 0.1);
+        ringOsc.stop(t0 + secs + 0.1);
+        sources.push(carrier, vibOsc, ringOsc);
+        return { secs: secs, silent: false, stop: stop };
+      }
+
+      /* 旧模拟声：低音量锯齿波 + 颤音 + 音节起伏 */
+      master.gain.value = usableVol * 0.22;
+      const src = ctx.createOscillator();
       src.type = 'sawtooth';
       src.frequency.setValueAtTime(132, t0);
-      vib = ctx.createOscillator();
+      const vib = ctx.createOscillator();
       vib.type = 'sine';
       vib.frequency.value = 5.2;
       const vibGain = ctx.createGain();
@@ -182,7 +290,7 @@
       vib.connect(vibGain); vibGain.connect(src.frequency);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass'; lp.frequency.value = 720; lp.Q.value = 0.8;
-      amp = ctx.createGain();
+      const amp = ctx.createGain();
       amp.gain.setValueAtTime(0.0001, t0);
       src.connect(lp); lp.connect(amp); amp.connect(master);
       /* 音节包络：短促的起伏，听起来像一段听不清内容的语音 */
@@ -199,10 +307,92 @@
       }
       src.start(t0); vib.start(t0);
       src.stop(t0 + secs + 0.08); vib.stop(t0 + secs + 0.08);
+      sources.push(src, vib);
       return { secs: secs, silent: false, stop: stop };
     } catch (e) {
       return { secs: secs, silent: true, stop: stop };
     }
+  };
+
+  /* 把真实录音 Audio 接进与联系人电子音同一套滤镜（环形调制 + 比特失真 + 带通），
+     保留录音本身的说话内容、只把音色电子化；音量跟随总音效与 voice.vol。
+     返回 { stop }，不支持或接不进 Web Audio 时返回 null（调用方直接放原声）。 */
+  U.elecAudio = function (audio, opts) {
+    opts = opts && typeof opts === 'object' ? opts : {};
+    try {
+      if (!audio) return null;
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      const clamp = function (v, def, lo, hi) {
+        const n = Number(v);
+        return !isFinite(n) ? def : Math.max(lo, Math.min(hi, n));
+      };
+      const pitch = clamp(opts.pitch, 210, 80, 420);
+      const mod = clamp(opts.mod, 42, 0, 100) / 100;
+      const crush = clamp(opts.crush, 30, 0, 100) / 100;
+      let sys = {};
+      try { sys = JSON.parse(localStorage.getItem('yanio.system.v1') || 'null') || {}; } catch (e) {}
+      const snd = sys.sound || {};
+      const sysVol = Math.max(0, Math.min(100, snd.vol == null ? 55 : Number(snd.vol) || 0)) / 100;
+      const localVol = opts.vol == null ? 100 : Math.max(0, Math.min(100, Number(opts.vol) || 0)) / 100;
+      if (toneCtx && toneCtx.state === 'closed') toneCtx = null;
+      if (!toneCtx) toneCtx = new Ctx();
+      if (toneCtx.state === 'suspended') toneCtx.resume();
+      const ctx = toneCtx;
+      const master = ctx.createGain();
+      master.gain.value = snd.on === false ? 0 : sysVol * localVol;
+      const ring = ctx.createGain();
+      ring.gain.value = 1 - mod * 0.5;
+      const ringOsc = ctx.createOscillator();
+      ringOsc.type = 'sine';
+      ringOsc.frequency.value = 44 + pitch * 0.1;
+      const ringDepth = ctx.createGain();
+      ringDepth.gain.value = mod * 0.5;
+      ringOsc.connect(ringDepth);
+      ringDepth.connect(ring.gain);
+
+      const shaper = ctx.createWaveShaper();
+      const levels = Math.max(2, Math.round(2 + Math.pow(1 - crush, 2) * 128));
+      const drive = 1 + crush * 2.4;
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i / (curve.length - 1)) * 2 - 1;
+        curve[i] = Math.round(Math.tanh(x * drive) * levels) / levels;
+      }
+      shaper.curve = curve;
+      shaper.oversample = '2x';
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = Math.max(700, Math.min(2600, pitch * 5));
+      bp.Q.value = 0.95;
+
+      ring.connect(shaper);
+      shaper.connect(bp);
+      bp.connect(master);
+      master.connect(ctx.destination);
+      let src = null;
+      try {
+        src = ctx.createMediaElementSource(audio);
+      } catch (e) {
+        [ring, shaper, bp, master, ringDepth].forEach(function (n) { try { n.disconnect(); } catch (err) {} });
+        return null;
+      }
+      src.connect(ring);
+      try { ringOsc.start(); } catch (e) {}
+      let stopped = false;
+      function stop() {
+        if (stopped) return;
+        stopped = true;
+        try { ringOsc.stop(); } catch (e) {}
+        setTimeout(function () {
+          [src, ring, shaper, bp, master, ringDepth].forEach(function (n) {
+            try { if (n && n.disconnect) n.disconnect(); } catch (e) {}
+          });
+        }, 0);
+      }
+      return { stop: stop };
+    } catch (e) { return null; }
   };
 
   U.dateLabel = function (ts, full) {

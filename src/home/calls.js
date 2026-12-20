@@ -27,6 +27,27 @@
       number: raw.number || '520'
     };
   }
+  function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
+  function contactList() {
+    const C = contactsApi();
+    if (!C) return [];
+    try { return C.list() || []; } catch (e) { return []; }
+  }
+  function contactRowInfo(id) {
+    const C = contactsApi();
+    const c = contact();
+    if (POV) return { id: id || c.id, name: c.name, number: c.number || '520', avatar: '' };
+    if (!C) return { id: id || c.id, name: c.name, number: c.number || '520', avatar: '' };
+    const entry = C.get(id) || C.active() || {};
+    const rid = entry.id || id || c.id;
+    return {
+      id: rid,
+      name: C.name(rid, 'sms') || c.name || '联系人',
+      number: entry.number || '520',
+      avatar: entry.avatar || '',
+      active: rid === C.activeId()
+    };
+  }
   function callsList() {
     if (POV && H.povCalls) return H.povCalls();
     return H.S.calls || [];
@@ -61,6 +82,27 @@
     const v = smsIdent();
     if (v) return String(v.peer || '').trim();
     return String(contact().name || '').trim();
+  }
+  function resizeAvaFile(file, cb) {
+    if (!file) return cb('');
+    const reader = new FileReader();
+    reader.onerror = function () { cb(''); };
+    reader.onload = function () {
+      const img = new Image();
+      img.onerror = function () { cb(''); };
+      img.onload = function () {
+        try {
+          const iw = img.naturalWidth || img.width || 1, ih = img.naturalHeight || img.height || 1;
+          const side = Math.min(iw, ih), w = Math.max(1, Math.min(160, side));
+          const cv = document.createElement('canvas'); cv.width = cv.height = w;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(img, (iw - side) / 2, (ih - side) / 2, side, side, 0, 0, w, w);
+          cb(cv.toDataURL('image/jpeg', 0.84));
+        } catch (e) { cb(String(reader.result || '')); }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
   }
   function durText(sec) {
     sec = Math.max(0, Number(sec) || 0);
@@ -249,12 +291,87 @@
   const CREDIT_PACKS = [1000, 3000, 5000, 10000]; // 模拟充值：¥10 / 30 / 50 / 100
   let creditCache = null;
   let callPrefsCache = null;
+  let creditCacheCid = '';
+  let callPrefsCacheCid = '';
+  function creditCid() {
+    try { return String((contact() || {}).id || 'ta'); } catch (e) { return 'ta'; }
+  }
+  function readDoc(key) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(key) || 'null');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch (e) { return {}; }
+  }
+  function bucketOf(raw, cid) {
+    if (cid === 'ta') return raw;
+    const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+    return (map && map[cid] && typeof map[cid] === 'object') ? map[cid] : {};
+  }
+  function writeBucket(key, cid, body) {
+    const raw = readDoc(key);
+    if (cid === 'ta') {
+      Object.keys(raw).forEach(function (k) { if (k !== 'byContact') delete raw[k]; });
+      Object.keys(body).forEach(function (k) { raw[k] = body[k]; });
+    } else {
+      if (!raw.byContact || typeof raw.byContact !== 'object') raw.byContact = {};
+      raw.byContact[cid] = body;
+    }
+    try { localStorage.setItem(key, JSON.stringify(raw)); } catch (e) {}
+  }
 
-  function readCallPrefs() {
-    if (callPrefsCache) return callPrefsCache;
-    let raw = null;
-    try { raw = JSON.parse(localStorage.getItem(CALL_PREFS_KEY) || 'null'); } catch (e) {}
-    const out = { recentExpr: [], rechargeWho: '', rechargePack: 0 };
+  /* 联系人电子音（只在桌面底部导航栏的「通话」里生效，不用于联系人手机视角）：
+     回话时用本地 Web Audio 合成电子音，不联网、不用 MiniMax。
+     参数按联系人记在 yanio.call.prefs.v1 的 voice 字段里；默认关闭。 */
+  const VOICE_PRESETS = {
+    elec: { label: '电子音', pitch: 210, speed: 1.05, mod: 42, crush: 30, vib: 10 },
+    robot: { label: '机器人', pitch: 140, speed: 0.95, mod: 78, crush: 48, vib: 18 },
+    radio: { label: '对讲机', pitch: 260, speed: 1.15, mod: 16, crush: 72, vib: 4 },
+    chip: { label: '8-bit', pitch: 360, speed: 1.45, mod: 6, crush: 82, vib: 0 }
+  };
+  const VOICE_RANGES = {
+    pitch: [80, 420], speed: [0.5, 2], mod: [0, 100], crush: [0, 100], vib: [0, 100], vol: [0, 100]
+  };
+  const VOICE_FIELDS = [
+    { key: 'pitch', label: '音调', step: 5, fmt: function (v) { return Math.round(v) + ' Hz'; } },
+    { key: 'speed', label: '语速', step: 0.05, fmt: function (v) { return (Math.round(v * 100) / 100) + '×'; } },
+    { key: 'mod', label: '电子感', step: 1, fmt: function (v) { return String(Math.round(v)); } },
+    { key: 'crush', label: '失真', step: 1, fmt: function (v) { return String(Math.round(v)); } },
+    { key: 'vib', label: '颤音', step: 1, fmt: function (v) { return String(Math.round(v)); } },
+    { key: 'vol', label: '音量', step: 1, fmt: function (v) { return Math.round(v) + '%'; } }
+  ];
+  function voiceDefaults() {
+    const p = VOICE_PRESETS.elec;
+    return { on: false, preset: 'elec', pitch: p.pitch, speed: p.speed, mod: p.mod, crush: p.crush, vib: p.vib, vol: 100 };
+  }
+  function normVoice(raw) {
+    const out = voiceDefaults();
+    if (!raw || typeof raw !== 'object') return out;
+    out.on = !!raw.on;
+    ['pitch', 'speed', 'mod', 'crush', 'vib', 'vol'].forEach(function (k) {
+      const n = Number(raw[k]);
+      if (isFinite(n)) out[k] = Math.max(VOICE_RANGES[k][0], Math.min(VOICE_RANGES[k][1], n));
+    });
+    out.preset = typeof raw.preset === 'string' && (VOICE_PRESETS[raw.preset] || raw.preset === 'custom')
+      ? raw.preset : voicePresetMatch(out);
+    return out;
+  }
+  function voicePresetMatch(v) {
+    const keys = Object.keys(VOICE_PRESETS);
+    for (let i = 0; i < keys.length; i++) {
+      const p = VOICE_PRESETS[keys[i]];
+      const same = ['pitch', 'speed', 'mod', 'crush', 'vib'].every(function (k) {
+        return Math.abs(Number(v[k]) - p[k]) < 0.001;
+      });
+      if (same) return keys[i];
+    }
+    return 'custom';
+  }
+
+  function readCallPrefs(cidArg) {
+    const cid = cidArg ? String(cidArg) : creditCid();
+    if (callPrefsCache && callPrefsCacheCid === cid) return callPrefsCache;
+    const raw = bucketOf(readDoc(CALL_PREFS_KEY), cid);
+    const out = { recentExpr: [], rechargeWho: '', rechargePack: 0, voice: voiceDefaults() };
     if (raw && typeof raw === 'object') {
       if (Array.isArray(raw.recentExpr)) {
         out.recentExpr = raw.recentExpr.filter(function (id, i, arr) {
@@ -265,19 +382,21 @@
       if (isFinite(Number(raw.rechargePack)) && Number(raw.rechargePack) > 0) {
         out.rechargePack = Math.round(Number(raw.rechargePack));
       }
+      out.voice = normVoice(raw.voice);
     }
     callPrefsCache = out;
+    callPrefsCacheCid = cid;
     return out;
   }
-  function saveCallPrefs() {
-    const p = readCallPrefs();
-    try {
-      localStorage.setItem(CALL_PREFS_KEY, JSON.stringify({
-        recentExpr: p.recentExpr.slice(0, 8),
-        rechargeWho: p.rechargeWho || '',
-        rechargePack: Number(p.rechargePack) || 0
-      }));
-    } catch (e) {}
+  function saveCallPrefs(cidArg) {
+    const cid = cidArg ? String(cidArg) : creditCid();
+    const p = readCallPrefs(cid);
+    writeBucket(CALL_PREFS_KEY, cid, {
+      recentExpr: p.recentExpr.slice(0, 8),
+      rechargeWho: p.rechargeWho || '',
+      rechargePack: Number(p.rechargePack) || 0,
+      voice: normVoice(p.voice)
+    });
   }
   function noteRecentExpr(id) {
     if (!EXPR_MAP[id]) return;
@@ -287,17 +406,17 @@
     saveCallPrefs();
   }
 
-  function readCredit() {
-    if (creditCache) return creditCache;
-    let raw = null;
-    try { raw = JSON.parse(localStorage.getItem(CREDIT_KEY) || 'null'); } catch (e) {}
+  function readCredit(cidArg) {
+    const cid = cidArg ? String(cidArg) : creditCid();
+    if (creditCache && creditCacheCid === cid) return creditCache;
+    let doc = readDoc(CREDIT_KEY);
+    let raw = bucketOf(doc, cid);
     const out = { me: CREDIT_INIT, ta: CREDIT_INIT };
     if (raw && typeof raw === 'object') {
-      /* 旧版出厂初始各 ¥5（500 分）且没动过：一次性抬到新的 ¥20 */
-      const legacyInit = Number(raw.me) === 500 && Number(raw.ta) === 500;
-      if (legacyInit) {
+      /* 旧版出厂初始各 ¥5（500 分）且没动过：一次性抬到新的 ¥20（只迁默认联系人顶层） */
+      if (cid === 'ta' && Number(raw.me) === 500 && Number(raw.ta) === 500) {
         raw = { me: CREDIT_INIT, ta: CREDIT_INIT };
-        try { localStorage.setItem(CREDIT_KEY, JSON.stringify(raw)); } catch (e) {}
+        writeBucket(CREDIT_KEY, cid, raw);
       }
       ['me', 'ta'].forEach(function (k) {
         const n = Number(raw[k]);
@@ -307,55 +426,66 @@
     /* 联系人手机视角：机主（me）对应存储里的 ta（联系人），对面（ta）对应用户 raw me */
     const res = POV ? { me: out.ta, ta: out.me } : out;
     creditCache = res;
+    creditCacheCid = cid;
     return res;
   }
-  function saveCredit() {
-    const c = readCredit();
+  function saveCredit(cidArg) {
+    const cid = cidArg ? String(cidArg) : creditCid();
+    const c = readCredit(cid);
     c.me = Math.max(0, Math.round(Number(c.me) || 0));
     c.ta = Math.max(0, Math.round(Number(c.ta) || 0));
     const raw = POV ? { me: c.ta, ta: c.me } : { me: c.me, ta: c.ta };
-    try { localStorage.setItem(CREDIT_KEY, JSON.stringify(raw)); } catch (e) {}
+    writeBucket(CREDIT_KEY, cid, raw);
   }
   function yuan(cents) {
     return '¥' + (Math.max(0, Number(cents) || 0) / 100).toFixed(2);
   }
-  function whoLabel(who) {
-    if (who === 'ta') return String(smsNameRaw() || contact().name || '联系人');
+  function whoLabel(who, cidArg) {
+    if (who === 'ta') {
+      const cid = cidArg ? String(cidArg) : '';
+      if (cid && cid !== creditCid()) {
+        try { return contactRowInfo(cid).name || '联系人'; } catch (e) {}
+      }
+      return String(smsNameRaw() || contact().name || '联系人');
+    }
     return '我';
   }
-  function creditOf(who) {
-    const c = readCredit();
+  function creditOf(who, cidArg) {
+    const c = readCredit(cidArg);
     return who === 'ta' ? c.ta : c.me;
   }
   /* 当前应显示 / 扣到的余额：通话中按已接通时长实时折算 */
-  function creditNow() {
-    if (call && call.bill) {
+  function creditNow(cidArg) {
+    const cid = cidArg ? String(cidArg) : creditCid();
+    if (call && call.bill && cid === creditCid()) {
       const r = billRemaining();
       return { me: r.me, ta: r.ta };
     }
-    const c = readCredit();
+    const c = readCredit(cid);
     return { me: c.me, ta: c.ta };
   }
   function paintCredit() {
     const cur = creditNow();
     document.querySelectorAll('[data-credit-val]').forEach(function (el) {
       const k = el.dataset.creditVal === 'ta' ? 'ta' : 'me';
-      const n = cur[k];
+      const elCid = el.dataset.creditCid ? String(el.dataset.creditCid) : '';
+      const n = (elCid && elCid !== creditCid()) ? readCredit(elCid)[k] : cur[k];
       el.textContent = yuan(n);
       el.classList.toggle('low', n <= 100);
       el.classList.toggle('empty', n <= 0.4);
     });
     if (creditModal && !creditModal.hidden) refreshRechargeModal();
   }
-  function addCredit(who, cents) {
+  function addCredit(who, cents, cidArg) {
     const k = who === 'ta' ? 'ta' : 'me';
+    const targetCid = cidArg ? String(cidArg) : creditCid();
     const amount = Math.max(0, Math.round(Number(cents) || 0));
     if (!amount) return 0;
-    const c = readCredit();
+    const c = readCredit(targetCid);
     c[k] = Math.max(0, Math.round((Number(c[k]) || 0) + amount));
-    saveCredit();
+    saveCredit(targetCid);
     /* 通话中充值：同步抬高这一通的计费起点，实时余额立刻变多 */
-    if (call && call.bill) {
+    if (call && call.bill && targetCid === creditCid()) {
       call.bill.start[k] = Math.max(0, Number(call.bill.start[k]) || 0) + amount;
       const remNow = billRemaining();
       if (Math.min(remNow.me, remNow.ta) > 100) {
@@ -370,6 +500,7 @@
   /* ---------------- 模拟充话费弹层 ---------------- */
   let creditModal = null;
   let rechargeWho = 'me';
+  let rechargeCid = '';
   let rechargeReturnFocus = null;
   function ensureRechargeModal() {
     if (creditModal) return creditModal;
@@ -402,12 +533,12 @@
       '</div>';
     (document.getElementById('phone-screen') || H.overlayRoot || document.body).appendChild(el);
     function doRecharge(amount) {
-      addCredit(rechargeWho, amount);
-      H.toast('已为' + whoLabel(rechargeWho) + '模拟充值 ' + yuan(amount));
-      const p = readCallPrefs();
+      addCredit(rechargeWho, amount, rechargeCid);
+      H.toast('已为' + whoLabel(rechargeWho, rechargeCid) + '模拟充值 ' + yuan(amount));
+      const p = readCallPrefs(rechargeCid);
       p.rechargeWho = rechargeWho;
       p.rechargePack = amount;
-      saveCallPrefs();
+      saveCallPrefs(rechargeCid);
       refreshRechargeModal();
     }
     el.addEventListener('click', function (e) {
@@ -415,9 +546,9 @@
       const whoBtn = e.target.closest('[data-cr-who]');
       if (whoBtn) {
         rechargeWho = whoBtn.dataset.crWho === 'ta' ? 'ta' : 'me';
-        const p = readCallPrefs();
+        const p = readCallPrefs(rechargeCid);
         p.rechargeWho = rechargeWho;
-        saveCallPrefs();
+        saveCallPrefs(rechargeCid);
         refreshRechargeModal();
         return;
       }
@@ -464,15 +595,15 @@
   }
   function refreshRechargeModal() {
     if (!creditModal) return;
-    const cur = creditNow();
-    const prefs = readCallPrefs();
+    const cur = creditNow(rechargeCid || creditCid());
+    const prefs = readCallPrefs(rechargeCid || creditCid());
     creditModal.querySelectorAll('[data-cr-who]').forEach(function (b) {
       const k = b.dataset.crWho === 'ta' ? 'ta' : 'me';
       b.classList.toggle('on', k === rechargeWho);
-      if (k === 'ta') b.textContent = whoLabel('ta');
+      if (k === 'ta') b.textContent = whoLabel('ta', rechargeCid);
     });
     const title = creditModal.querySelector('#cr-title');
-    if (title) title.textContent = '为' + whoLabel(rechargeWho) + '充话费';
+    if (title) title.textContent = '为' + whoLabel(rechargeWho, rechargeCid) + '充话费';
     const sub = creditModal.querySelector('#cr-sub');
     if (sub) sub.textContent = '当前余额 ' + yuan(cur[rechargeWho]) + ' · 通话按秒扣费';
     creditModal.querySelectorAll('[data-cr-pack]').forEach(function (b) {
@@ -487,12 +618,13 @@
       input.placeholder = customLast ? '上次 ¥' + (prefs.rechargePack / 100).toFixed(2) : '输入金额';
     }
   }
-  function openRecharge(who, returnEl) {
-    const prefs = readCallPrefs();
+  function openRecharge(who, returnEl, cidArg) {
+    rechargeCid = cidArg ? String(cidArg) : creditCid();
+    const prefs = readCallPrefs(rechargeCid);
     if (who === 'ta' || who === 'me') rechargeWho = who;
     else rechargeWho = prefs.rechargeWho === 'ta' ? 'ta' : 'me';
     prefs.rechargeWho = rechargeWho;
-    saveCallPrefs();
+    saveCallPrefs(rechargeCid);
     const el = ensureRechargeModal();
     const wasHidden = el.hidden;
     if (wasHidden) {
@@ -513,6 +645,257 @@
     document.body.classList.remove('recharge-open');
     const rf = rechargeReturnFocus;
     rechargeReturnFocus = null;
+    if (rf && rf.focus && document.contains(rf)) {
+      try { rf.focus({ preventScroll: true }); } catch (e) {}
+    }
+  }
+
+  /* ---------------- 联系人电子音设置弹层 ----------------
+     只在桌面底部导航栏「通话」（非联系人手机视角）可用；
+     每个联系人各自一份参数，存 yanio.call.prefs.v1 的 voice 字段。 */
+  let voiceModal = null;
+  let voiceDraft = null;
+  let voiceCid = '';
+  let voiceTest = null;
+  let voiceTestTimer = null;
+  let voiceSaveTimer = null;
+  let voiceReturnFocus = null;
+
+  function voiceHost() {
+    return document.getElementById('phone-screen') || H.overlayRoot || document.body;
+  }
+  function stopVoiceTest() {
+    clearTimeout(voiceTestTimer); voiceTestTimer = null;
+    if (voiceTest) {
+      try { if (voiceTest.stop) voiceTest.stop(); } catch (e) {}
+      voiceTest = null;
+    }
+    if (voiceModal) {
+      const b = voiceModal.querySelector('[data-cv-test]');
+      if (b) {
+        b.classList.remove('playing');
+        b.textContent = '▶ 试听';
+        b.setAttribute('aria-label', '试听当前音色');
+      }
+    }
+  }
+  function playVoiceTest() {
+    if (voiceTest) { stopVoiceTest(); return; }
+    if (!voiceDraft) return;
+    const v = normVoice(voiceDraft);
+    const U = window.Y && window.Y.util;
+    if (!U || !U.voiceNote) { H.toast('这个浏览器不支持本地合成'); return; }
+    const res = U.voiceNote(1.6, {
+      mode: 'elec', pitch: v.pitch, speed: v.speed, mod: v.mod,
+      crush: v.crush, vib: v.vib, vol: v.vol
+    });
+    if (!res || res.silent) {
+      try { if (res && res.stop) res.stop(); } catch (e) {}
+      H.toast('控制中心音效已关闭或总音量为 0，先打开音效再试听');
+      return;
+    }
+    voiceTest = res;
+    const b = voiceModal && voiceModal.querySelector('[data-cv-test]');
+    if (b) {
+      b.classList.add('playing');
+      b.textContent = '■ 停止试听';
+      b.setAttribute('aria-label', '停止试听');
+    }
+    voiceTestTimer = setTimeout(function () {
+      if (voiceTest === res) stopVoiceTest();
+    }, Math.round((res.secs || 1.6) * 1000) + 140);
+  }
+  function paintVoiceMeta() {
+    if (!voiceModal || !voiceDraft) return;
+    const v = voiceDraft;
+    const sw = voiceModal.querySelector('[data-cv-toggle]');
+    if (sw) sw.setAttribute('aria-checked', v.on ? 'true' : 'false');
+    voiceModal.querySelectorAll('[data-cv-preset]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.cvPreset === v.preset);
+    });
+    VOICE_FIELDS.forEach(function (f) {
+      const out = voiceModal.querySelector('[data-cv-val="' + f.key + '"]');
+      if (out) out.textContent = f.fmt(v[f.key]);
+    });
+  }
+  function refreshVoiceModal() {
+    if (!voiceModal || !voiceDraft) return;
+    const who = voiceModal.querySelector('#cv-who');
+    if (who) {
+      let name = '当前联系人';
+      try { name = contactRowInfo(voiceCid).name || name; } catch (e) {}
+      who.textContent = name;
+    }
+    VOICE_FIELDS.forEach(function (f) {
+      const inp = voiceModal.querySelector('[data-cv-range="' + f.key + '"]');
+      if (inp) inp.value = String(voiceDraft[f.key]);
+    });
+    paintVoiceMeta();
+  }
+  function persistVoice(immediate) {
+    if (!voiceDraft || !voiceCid) return;
+    clearTimeout(voiceSaveTimer);
+    voiceSaveTimer = null;
+    const write = function () {
+      voiceSaveTimer = null;
+      if (!voiceDraft || !voiceCid) return;
+      try {
+        const p = readCallPrefs(voiceCid);
+        const nv = normVoice(voiceDraft);
+        p.voice = nv;
+        writeBucket(CALL_PREFS_KEY, voiceCid, {
+          recentExpr: p.recentExpr.slice(0, 8),
+          rechargeWho: p.rechargeWho || '',
+          rechargePack: Number(p.rechargePack) || 0,
+          voice: nv
+        });
+      } catch (e) {}
+    };
+    if (immediate) write();
+    else voiceSaveTimer = setTimeout(write, 140);
+  }
+  function paintVoiceHeaderBtn() {
+    const b = document.querySelector('[data-cvoice-open]');
+    if (!b) return;
+    let on = false;
+    try { on = !!readCallPrefs().voice.on; } catch (e) {}
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-label', '联系人音效设置（' + (on ? '已开启' : '已关闭') + '）');
+  }
+  function applyVoicePreset(key) {
+    const p = VOICE_PRESETS[key];
+    if (!p || !voiceDraft) return;
+    ['pitch', 'speed', 'mod', 'crush', 'vib'].forEach(function (k) { voiceDraft[k] = p[k]; });
+    voiceDraft.preset = key;
+    stopVoiceTest();
+    refreshVoiceModal();
+    persistVoice(true);
+    playVoiceTest();
+  }
+  function ensureVoiceModal() {
+    if (voiceModal) return voiceModal;
+    const el = document.createElement('div');
+    el.className = 'call-recharge-layer';
+    el.hidden = true;
+    el.innerHTML =
+      '<div class="call-recharge call-voice" role="dialog" aria-modal="true" aria-labelledby="cv-title">' +
+        '<button class="cr-close" type="button" data-cv-close aria-label="关闭">×</button>' +
+        '<span class="cr-kicker">联系人音效 · 仅底部导航栏通话</span>' +
+        '<h3 class="cr-title" id="cv-title">联系人电子音</h3>' +
+        '<p class="cr-sub" id="cv-sub">联系人回话时用本地合成的电子音模拟说话，不联网、不用 MiniMax。设置只对「<b id="cv-who"></b>」生效。</p>' +
+        '<div class="cv-switch">' +
+          '<span><b>联系人回话时出声</b><small>关闭则和原来一样只显示文字</small></span>' +
+          '<button class="cv-toggle" type="button" role="switch" aria-checked="false" aria-label="联系人回话时播放电子音" data-cv-toggle><i></i></button>' +
+        '</div>' +
+        '<div class="cv-label">音色预设</div>' +
+        '<div class="cv-presets" role="group" aria-label="音色预设">' +
+          Object.keys(VOICE_PRESETS).map(function (k) {
+            return '<button type="button" data-cv-preset="' + k + '">' + esc(VOICE_PRESETS[k].label) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="cv-sliders">' +
+          VOICE_FIELDS.map(function (f) {
+            const lim = VOICE_RANGES[f.key];
+            return '<label class="cv-row">' +
+              '<span class="cv-row-head"><b>' + f.label + '</b><em data-cv-val="' + f.key + '"></em></span>' +
+              '<input type="range" min="' + lim[0] + '" max="' + lim[1] + '" step="' + f.step +
+                '" data-cv-range="' + f.key + '" aria-label="' + f.label + '">' +
+            '</label>';
+          }).join('') +
+        '</div>' +
+        '<div class="cv-actions">' +
+          '<button type="button" class="primary" data-cv-test aria-label="试听当前音色">▶ 试听</button>' +
+          '<button type="button" data-cv-reset>恢复默认</button>' +
+        '</div>' +
+        '<p class="cr-tip">电子音由浏览器 Web Audio 本地合成，不发送网络请求。音量是相对值，仍受控制中心「音效」总开关与总音量控制；只在桌面底部导航栏打开的「通话」里生效。</p>' +
+      '</div>';
+    voiceHost().appendChild(el);
+
+    el.addEventListener('click', function (e) {
+      if (e.target.closest('[data-cv-close]') || e.target === el) { closeVoiceModal(); return; }
+      if (e.target.closest('[data-cv-toggle]')) {
+        if (!voiceDraft) return;
+        voiceDraft.on = !voiceDraft.on;
+        paintVoiceMeta();
+        persistVoice(true);
+        paintVoiceHeaderBtn();
+        if (voiceDraft.on) playVoiceTest(); else stopVoiceTest();
+        return;
+      }
+      const preset = e.target.closest('[data-cv-preset]');
+      if (preset) { applyVoicePreset(preset.dataset.cvPreset); return; }
+      if (e.target.closest('[data-cv-test]')) { playVoiceTest(); return; }
+      if (e.target.closest('[data-cv-reset]')) {
+        if (!voiceDraft) return;
+        const keepOn = voiceDraft.on;
+        voiceDraft = Object.assign(voiceDefaults(), { on: keepOn });
+        stopVoiceTest();
+        refreshVoiceModal();
+        persistVoice(true);
+        return;
+      }
+    });
+    el.addEventListener('input', function (e) {
+      const range = e.target && e.target.closest ? e.target.closest('[data-cv-range]') : null;
+      if (!range || !voiceDraft) return;
+      const key = range.dataset.cvRange;
+      const lim = VOICE_RANGES[key];
+      if (!lim) return;
+      let n = Number(range.value);
+      if (!isFinite(n)) return;
+      n = Math.max(lim[0], Math.min(lim[1], n));
+      voiceDraft[key] = key === 'speed' ? Math.round(n * 100) / 100 : Math.round(n);
+      voiceDraft.preset = voicePresetMatch(voiceDraft);
+      stopVoiceTest();
+      paintVoiceMeta();
+      persistVoice(false);
+      paintVoiceHeaderBtn();
+    });
+    el.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab') return;
+      const list = Array.prototype.slice.call(el.querySelectorAll('button, input')).filter(function (n) {
+        return !n.disabled && !n.hidden && n.offsetParent !== null;
+      });
+      if (!list.length) return;
+      const first = list[0], last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault(); first.focus();
+      }
+    });
+    voiceModal = el;
+    return el;
+  }
+  function openVoiceModal(returnEl) {
+    if (POV) return null;
+    callPrefsCache = null;
+    callPrefsCacheCid = '';
+    voiceCid = creditCid();
+    voiceDraft = normVoice(readCallPrefs(voiceCid).voice);
+    try { if (window.Y && Y.util && Y.util.audioWake) Y.util.audioWake(); } catch (e) {}
+    const el = ensureVoiceModal();
+    if (el.hidden) {
+      const active = document.activeElement;
+      voiceReturnFocus = (returnEl && returnEl.focus) ? returnEl
+        : (active && active !== document.body ? active : null);
+    }
+    refreshVoiceModal();
+    el.hidden = false;
+    const close = el.querySelector('[data-cv-close]');
+    if (close) { try { close.focus({ preventScroll: true }); } catch (e) {} }
+    return el;
+  }
+  function closeVoiceModal() {
+    if (!voiceModal) return;
+    persistVoice(true);
+    stopVoiceTest();
+    voiceModal.hidden = true;
+    voiceDraft = null;
+    voiceCid = '';
+    paintVoiceHeaderBtn();
+    const rf = voiceReturnFocus;
+    voiceReturnFocus = null;
     if (rf && rf.focus && document.contains(rf)) {
       try { rf.focus({ preventScroll: true }); } catch (e) {}
     }
@@ -539,6 +922,8 @@
   /* ---------------- 通话面板 ---------------- */
   let lastTab = 'recent';
   let contactView = 'list';
+  let selectedContactId = '';
+  let addingContact = false;
   let dialCache = '';
   /* 「最近通话」编辑态：只让记录可删，不影响回拨 / 看消息 */
   let editing = false;
@@ -548,6 +933,8 @@
     /* 每次进入页面重新读话费 / 偏好与通话合并列表，避免拿到别的页面改盘前的旧缓存 */
     creditCache = null;
     callPrefsCache = null;
+    creditCacheCid = '';
+    callPrefsCacheCid = '';
     if (H.povCallsRefresh) { try { H.povCallsRefresh(); } catch (e) {} }
     /* 改名后要重新取一次，所以用 let */
     let c = contact();
@@ -627,10 +1014,17 @@
         return (b.at || 0) - (a.at || 0);
       });
       if (!list.length) editing = false;
+      let voiceOn = false;
+      if (!POV) { try { voiceOn = !!readCallPrefs().voice.on; } catch (e) {} }
       let html = '<div class="calls-head"><h1 class="calls-title">最近通话</h1>' +
-        (list.length
-          ? '<button class="calls-edit" type="button" data-cedit>' + (editing ? '完成' : '编辑') + '</button>'
-          : '') +
+        '<div class="calls-head-acts">' +
+          (POV ? '' :
+            '<button class="calls-edit calls-voice-open' + (voiceOn ? ' on' : '') + '" type="button" data-cvoice-open' +
+              ' aria-label="联系人音效设置（' + (voiceOn ? '已开启' : '已关闭') + '）">音效</button>') +
+          (list.length
+            ? '<button class="calls-edit" type="button" data-cedit>' + (editing ? '完成' : '编辑') + '</button>'
+            : '') +
+        '</div>' +
         '</div>';
       if (!list.length) {
         html += '<div class="calls-empty">' +
@@ -647,7 +1041,7 @@
           state: callsState,
           total: list.length,
           shown: filtered.length,
-          placeholder: '搜联系人、类型、时间或通话消息… 多词/“短语”/-排除'
+          placeholder: '搜索通话记录'
         });
         html += '<div id="calls-recent-list">' + recentRowsHtml(list, filtered, parsed) + '</div>';
         html += editing
@@ -673,7 +1067,11 @@
 
     function drawContacts(keepScroll) {
       const av = myAvatar();
-      const pav = peerAvatar();
+      const C = contactsApi();
+      const active = contact();
+      const selId = selectedContactId && (!C || C.get(selectedContactId)) ? selectedContactId : active.id;
+      const sel = contactRowInfo(selId);
+      const pav = sel.avatar || (selId === active.id ? peerAvatar() : '');
       const prev = pane.querySelector('.calls-scroll');
       const keepTop = keepScroll && prev ? prev.scrollTop : 0;
       const restore = function () {
@@ -683,6 +1081,28 @@
       };
       /* 通讯录列表：我的名片 + 联系人；点联系人再进详情 */
       if (contactView !== 'detail') {
+        const list = POV ? [{ id: active.id }] : contactList();
+        const rows = list.length
+          ? list.map(function (x) {
+              const info = contactRowInfo(x.id);
+              return '<button class="contact-row' + (info.active ? ' on' : '') + '" type="button" data-open-contact="' + esc(info.id) + '">' +
+                '<span class="contact-row-ava"' + (info.avatar ? ' style="background-image:url(\'' + esc(info.avatar) + '\')"' : '') + '>' + (info.avatar ? '' : personIcon()) + '</span>' +
+                '<span class="contact-row-main">' +
+                  '<b class="contact-row-name">' + esc(info.name) + (info.active ? '<em class="contact-cur-tag">当前</em>' : '') + '</b>' +
+                  '<small class="contact-row-sub">手机 ' + esc(info.number) + '</small>' +
+                '</span>' +
+                '<span class="contact-row-chev" aria-hidden="true">›</span>' +
+              '</button>';
+            }).join('')
+          : (C ? '<div class="calls-empty"><b>还没有联系人</b></div>' : '');
+        const addHtml = C && !POV
+          ? (addingContact
+            ? '<div class="contact-add-form">' +
+                '<input class="contact-line-input" id="contact-new-name" type="search" maxlength="16" placeholder="联系人昵称" aria-label="新联系人昵称" enterkeyhint="done">' +
+                '<div class="contact-add-acts"><button class="id-btn" type="button" data-add-contact-save>添加</button><button class="id-btn ghost" type="button" data-add-contact-cancel>取消</button></div>' +
+              '</div>'
+            : '<button class="contact-add-btn" type="button" data-add-contact>＋ 新增联系人</button>')
+          : '';
         pane.innerHTML =
           '<div class="calls-scroll contact-scroll">' +
             '<div class="contact-sec">我的名片</div>' +
@@ -704,23 +1124,14 @@
                 '<button class="credit-btn" type="button" data-recharge="me">充值</button>' +
               '</div>' +
               '<div class="credit-row">' +
-                '<span class="credit-row-main"><b class="credit-name">' + esc(c.name) + '的话费</b><small>通话时双方同时扣费</small></span>' +
+                '<span class="credit-row-main"><b class="credit-name">' + esc(active.name) + '的话费</b><small>通话时双方同时扣费</small></span>' +
                 '<b class="credit-num" data-credit-val="ta">' + yuan(creditOf('ta')) + '</b>' +
                 '<button class="credit-btn" type="button" data-recharge="ta">充值</button>' +
               '</div>' +
             '</div>' +
-            '<div class="contact-sec">联系人</div>' +
-            '<div class="contact-list">' +
-              '<button class="contact-row" type="button" data-open-contact>' +
-                '<span class="contact-row-ava"' + (pav ? ' style="background-image:url(\'' + esc(pav) + '\')"' : '') + '>' + (pav ? '' : personIcon()) + '</span>' +
-                '<span class="contact-row-main">' +
-                  '<b class="contact-row-name">' + esc(c.name) + '</b>' +
-                  '<small class="contact-row-sub">手机 ' + esc(c.number) + '</small>' +
-                '</span>' +
-                '<span class="contact-row-chev" aria-hidden="true">›</span>' +
-              '</button>' +
-            '</div>' +
-            '<p class="calls-foot">点联系人查看名片、发短信或呼叫；进入后点头像可以换通讯录头像。</p>' +
+            '<div class="contact-sec">联系人' + (!POV && list.length > 1 ? ' · ' + list.length + ' 位' : '') + '</div>' +
+            '<div class="contact-list">' + rows + addHtml + '</div>' +
+            '<p class="calls-foot">点联系人查看名片、改通讯录昵称或设为当前；聊天 / 短信 / 私信 / 查手机都会跟着当前联系人切换。</p>' +
           '</div>' +
           '<input type="file" accept="image/*" id="contact-ava-file" class="x-file-off" tabindex="-1" aria-hidden="true">';
         restore();
@@ -731,7 +1142,7 @@
           '<button class="contact-back" type="button" data-contact-back>‹ 通讯录</button>' +
           '<div class="contact-card">' +
             '<span class="contact-ava"' + (pav ? ' style="background-image:url(\'' + esc(pav) + '\')"' : '') + ' data-contact-ava="peer" role="button" tabindex="0" title="点击更换头像" aria-label="更换联系人头像">' + (pav ? '' : personIcon()) + '</span>' +
-            '<h2 class="contact-name">' + esc(c.name) + '</h2>' +
+            '<h2 class="contact-name">' + esc(sel.name) + '</h2>' +
             '<div class="contact-quick">' +
               '<button class="qbtn sms" type="button" data-qact="sms">' + IC.sms + '<span>短信</span></button>' +
               '<button class="qbtn voice" type="button" data-qact="voice">' + IC.phone + '<span>呼叫</span></button>' +
@@ -740,18 +1151,25 @@
           '</div>' +
           '<div class="contact-group">' +
             '<label class="contact-line contact-name-field">' +
-              '<span>通讯录昵称</span>' +
-              '<input class="contact-line-input" id="contact-sms-name" type="search" maxlength="16" value="' + esc(smsNameRaw()) + '" placeholder="联系人" aria-label="通讯录昵称" enterkeyhint="done">' +
+              '<span>通讯录昵称<small>抢手机发消息时显示这个名字</small></span>' +
+              '<input class="contact-line-input" id="contact-sms-name" type="search" maxlength="16" value="' + esc(sel.name) + '" placeholder="联系人" aria-label="通讯录昵称" enterkeyhint="done">' +
             '</label>' +
-            '<div class="contact-line"><span>手机</span><b>' + esc(c.number) + '</b></div>' +
-            '<div class="contact-line"><span>话费</span><span class="contact-credit-end"><b class="credit-num" data-credit-val="ta">' + yuan(creditOf('ta')) + '</b><button class="credit-btn" type="button" data-recharge="ta">充值</button></span></div>' +
+            '<div class="contact-line"><span>手机</span><b>' + esc(sel.number) + '</b></div>' +
+            '<div class="contact-line"><span>话费</span><span class="contact-credit-end"><b class="credit-num" data-credit-val="ta" data-credit-cid="' + esc(sel.id) + '">' + yuan(creditOf('ta', sel.id)) + '</b><button class="credit-btn" type="button" data-recharge="ta" data-recharge-cid="' + esc(sel.id) + '">充值</button></span></div>' +
           '</div>' +
-          '<p class="calls-foot">点头像可以更换「通讯录（短信）」这一套的头像；通讯录昵称只改这一套里的称呼，留空恢复为「联系人」；动态私信请到设置「形象 → 动态及私信」里改。</p>' +
-          '<p class="calls-foot">通话里不能打字；按住说话或切到模拟发送，' + esc(c.name) + '会用主字卡回你。</p>' +
+          (C && !POV
+            ? '<div class="contact-acts">' +
+                (sel.id !== active.id ? '<button class="id-btn" type="button" data-contact-use="' + esc(sel.id) + '">设为当前联系人</button>' : '<span class="contact-cur-note">当前联系人</span>') +
+                (listSafeCount() > 1 ? '<button class="id-btn danger" type="button" data-contact-del="' + esc(sel.id) + '">删除联系人</button>' : '') +
+              '</div>'
+            : '') +
+          '<p class="calls-foot">点头像可以更换通讯录头像；通讯录昵称用于短信 / 通话，也是触发联系人抢手机时显示的名字（留空恢复为「联系人」）。动态私信昵称在设置「形象 → 动态及私信」里改。</p>' +
+          '<p class="calls-foot">通话里不能打字；按住说话或切到模拟发送，' + esc(sel.name) + '会用主字卡回你。</p>' +
           '<input type="file" accept="image/*" id="contact-ava-file" class="x-file-off" tabindex="-1" aria-hidden="true">' +
         '</div>';
       restore();
     }
+    function listSafeCount() { return contactList().length; }
 
     const KEYS = [
       ['1', ''], ['2', 'ABC'], ['3', 'DEF'],
@@ -822,8 +1240,24 @@
     }
 
     function tryCall(name, mode) {
+      const C = contactsApi();
+      if (C && !POV) {
+        const hit = contactList().filter(function (x) {
+          const info = contactRowInfo(x.id);
+          return sameName(name, info.name) || sameName(name, x.name || '');
+        })[0];
+        if (hit) {
+          if (hit.id !== C.activeId()) {
+            C.switchTo(hit.id);
+            c = contact();
+            try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (e) {}
+          }
+          startCall(mode);
+          return;
+        }
+      }
       if (!sameName(name, c.name)) {
-        H.toast('只能呼叫联系人「' + c.name + '」');
+        H.toast('通讯录里没有这个联系人');
         return;
       }
       startCall(mode);
@@ -839,9 +1273,15 @@
     });
 
     pane.addEventListener('click', function (e) {
+      const voiceBtn = e.target.closest('[data-cvoice-open]');
+      if (voiceBtn) {
+        if (POV) return;
+        openVoiceModal(voiceBtn);
+        return;
+      }
       const rc = e.target.closest('[data-recharge]');
       if (rc) {
-        openRecharge(rc.dataset.recharge === 'ta' ? 'ta' : 'me', rc);
+        openRecharge(rc.dataset.recharge === 'ta' ? 'ta' : 'me', rc, rc.dataset.rechargeCid || '');
         return;
       }
       if (e.target.closest('[data-cedit]')) {
@@ -860,8 +1300,78 @@
       }
       const openContact = e.target.closest('[data-open-contact]');
       if (openContact) {
+        selectedContactId = openContact.dataset.openContact || '';
         contactView = 'detail';
         drawContacts();
+        return;
+      }
+      if (e.target.closest('[data-add-contact]')) {
+        addingContact = true;
+        drawContacts(true);
+        const inp = pane.querySelector('#contact-new-name');
+        if (inp) { try { inp.focus(); } catch (err) {} }
+        return;
+      }
+      if (e.target.closest('[data-add-contact-cancel]')) {
+        addingContact = false;
+        drawContacts(true);
+        return;
+      }
+      if (e.target.closest('[data-add-contact-save]')) {
+        const inp = pane.querySelector('#contact-new-name');
+        const nm = String((inp && inp.value) || '').trim().slice(0, 16);
+        const C = contactsApi();
+        if (!C) return;
+        if (!nm) { H.toast('先写一个联系人昵称'); if (inp) inp.focus(); return; }
+        const created = C.add({ name: nm });
+        addingContact = false;
+        selectedContactId = created.id;
+        contactView = 'detail';
+        drawContacts();
+        /* 新增联系人时默认创建聊天档案 + 动态私信会话，并弹窗告知 */
+        try { if (window.Home && window.Home.ensureDmThread) window.Home.ensureDmThread(created.id); } catch (err) {}
+        const msg = '已添加联系人「' + nm + '」。' + String.fromCharCode(10, 10) +
+          '已默认创建 TA 的聊天账号和动态私信账号，可在聊天 / 动态私信顶栏切换联系人。';
+        if (H.confirm) {
+          H.confirm('联系人账号已创建', msg, '知道了').then(function () {
+            H.toast('已添加联系人「' + nm + '」');
+          });
+        } else {
+          H.toast('已添加联系人「' + nm + '」');
+        }
+        return;
+      }
+      const useBtn = e.target.closest('[data-contact-use]');
+      if (useBtn) {
+        const C = contactsApi();
+        if (!C) return;
+        const id = useBtn.dataset.contactUse;
+        if (C.switchTo(id)) {
+          c = contact();
+          try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (err) {}
+          drawContacts();
+          H.toast('已切换到「' + c.name + '」');
+        }
+        return;
+      }
+      const contactDelBtn = e.target.closest('[data-contact-del]');
+      if (contactDelBtn) {
+        const C = contactsApi();
+        if (!C) return;
+        const id = contactDelBtn.dataset.contactDel;
+        const info = contactRowInfo(id);
+        if (contactList().length <= 1) { H.toast('至少保留一位联系人'); return; }
+        H.confirm('删除联系人', '删除联系人「' + info.name + '」？\n\nTA 的聊天记录、手机数据与专属字卡会一起移除，不能恢复。', '删除').then(function (ok) {
+          if (!ok) return;
+          if (C.remove(id)) {
+            selectedContactId = '';
+            contactView = 'list';
+            c = contact();
+            try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (err) {}
+            drawContacts();
+            H.toast('已删除联系人');
+          }
+        });
         return;
       }
       const avaBtn = e.target.closest('[data-contact-ava]');
@@ -874,6 +1384,7 @@
       const contactBack = e.target.closest('[data-contact-back]');
       if (contactBack) {
         contactView = 'list';
+        addingContact = false;
         drawContacts();
         return;
       }
@@ -892,6 +1403,13 @@
       const q = e.target.closest('[data-qact]');
       if (q) {
         const act = q.dataset.qact;
+        const C = contactsApi();
+        const info = contactRowInfo(selectedContactId || c.id);
+        if (C && !POV && info.id && info.id !== C.activeId()) {
+          C.switchTo(info.id);
+          c = contact();
+          try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (err) {}
+        }
         if (act === 'sms') H.openApp('sms');
         else tryCall(c.name, act);
         return;
@@ -915,7 +1433,15 @@
       }
       if (e.target.closest('[data-dial-call]')) {
         if (!dial) { H.toast('先输入号码'); return; }
-        if (dial !== c.digits) { H.toast('这个号码不在通讯录里，只能拨给联系人。'); return; }
+        const C = contactsApi();
+        const hit = C && !POV ? contactList().filter(function (x) { return contactRowInfo(x.id).number === dial; })[0] : null;
+        if (hit) {
+          if (hit.id !== C.activeId()) {
+            C.switchTo(hit.id);
+            c = contact();
+            try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (err) {}
+          }
+        } else if (dial !== c.digits) { H.toast('这个号码不在通讯录里，只能拨给联系人。'); return; }
         dial = ''; dialCache = '';
         drawDial();
         startCall('voice');
@@ -940,21 +1466,34 @@
       input.value = v;
       H.toast('我的昵称已设为「' + v + '」');
     }
-    /* 联系人的通讯录昵称：写「通讯录（短信）」这一套；留空恢复默认「联系人」 */
+    /* 联系人的通讯录昵称：写当前选中联系人的通讯录称呼（也是抢手机发送者小标）；留空恢复「联系人」 */
     function saveContactName(input) {
       if (!input) return;
       const v = String(input.value || '').trim().slice(0, 16);
-      const ok = !!(H.identity && H.identity.setName && H.identity.setName('sms', 'peer', v));
+      const C = contactsApi();
+      const id = selectedContactId || (C ? C.activeId() : c.id);
+      let ok = false;
+      if (C) {
+        if (id === C.activeId() && H.identity && H.identity.setName) {
+          ok = !!H.identity.setName('sms', 'peer', v);
+        } else {
+          ok = !!C.setName(id, v, 'sms');
+        }
+      } else if (H.identity && H.identity.setName) {
+        ok = !!H.identity.setName('sms', 'peer', v);
+      }
       if (!ok) {
         H.toast('昵称这次没保存上，请稍后再试');
         drawContacts(true);
         return;
       }
       c = contact();
-      input.value = v;
+      const info = contactRowInfo(id);
+      input.value = info.name;
       const nameEl = pane.querySelector('.contact-name');
-      if (nameEl) nameEl.textContent = c.name;
-      H.toast(v ? '通讯录昵称已改为「' + v + '」' : '通讯录昵称已恢复为「联系人」');
+      if (nameEl) nameEl.textContent = info.name;
+      H.toast(v ? '通讯录昵称已改为「' + info.name + '」（抢手机时也显示这个名字）' : '通讯录昵称已恢复为「联系人」');
+      drawContacts(true);
     }
     pane.addEventListener('change', function (e) {
       const target = e.target && e.target.closest ? e.target : null;
@@ -967,17 +1506,34 @@
         const who = contactAvaWho;
         contactAvaWho = null;
         if (!f || !who) return;
-        if (H.identity && H.identity.uploadFile) {
-          H.identity.uploadFile('sms', who, f, function () {
-            c = contact();
-            if (lastTab === 'contacts') drawContacts(true);
-          });
+        const C = contactsApi();
+        const id = selectedContactId || (C ? C.activeId() : c.id);
+        if (who === 'me' || !C || id === C.activeId()) {
+          if (H.identity && H.identity.uploadFile) {
+            H.identity.uploadFile('sms', who, f, function () {
+              c = contact();
+              if (lastTab === 'contacts') drawContacts(true);
+            });
+          }
+          return;
         }
+        resizeAvaFile(f, function (data) {
+          if (data && C.setAvatar(id, data)) {
+            if (lastTab === 'contacts') drawContacts(true);
+            H.toast('联系人头像已更新');
+          }
+        });
         return;
       }
     });
     pane.addEventListener('keydown', function (e) {
       if (!e.target) return;
+      if (e.target.id === 'contact-new-name' && e.key === 'Enter') {
+        e.preventDefault();
+        const btn = pane.querySelector('[data-add-contact-save]');
+        if (btn) btn.click();
+        return;
+      }
       if ((e.target.id === 'contact-me-name' || e.target.id === 'contact-sms-name') && e.key === 'Enter') {
         e.preventDefault();
         e.target.blur();
@@ -1000,6 +1556,32 @@
   let exprPopTimer = null;
   let callTimer = null, speechTimer = null, speakOff = null;
   let recordTimer = null, recordTick = null, startTimer = null;
+  let contactVoice = null;
+
+  /* 联系人电子音：say() 回话时调用；只在桌面底部导航栏「通话」里生效 */
+  function stopContactVoice() {
+    if (!contactVoice) return;
+    try { if (contactVoice.stop) contactVoice.stop(); } catch (e) {}
+    contactVoice = null;
+  }
+  function playContactVoice(line) {
+    stopContactVoice();
+    if (POV) return;
+    let v = null;
+    try { v = readCallPrefs().voice; } catch (e) { return; }
+    if (!v || !v.on) return;
+    const U = window.Y && window.Y.util;
+    if (!U || !U.voiceNote) return;
+    const len = String(line == null ? '' : line).length;
+    const speed = Math.max(0.5, Math.min(2, Number(v.speed) || 1));
+    const dur = Math.max(0.55, Math.min(4.2, (0.55 + len * 0.05) / speed));
+    try {
+      contactVoice = U.voiceNote(dur, {
+        mode: 'elec', pitch: v.pitch, speed: v.speed, mod: v.mod,
+        crush: v.crush, vib: v.vib, vol: v.vol
+      });
+    } catch (e) { contactVoice = null; }
+  }
 
   /* ---------------- 按住说话：真实录音 ----------------
      和聊天里的语音输入同一套思路：按住时用 MediaRecorder 录麦克风，
@@ -1271,6 +1853,9 @@
       return false;
     }
     stopVoice();
+    stopContactVoice();
+    stopVoiceTest();
+    try { if (window.Y && window.Y.util && window.Y.util.audioWake) window.Y.util.audioWake(); } catch (e) {}
     releaseCallMic();
     callMic.denied = false;   // 新一通电话重新给麦克风一次机会（用户可能刚在系统里放行）
     const c = contact();
@@ -1448,9 +2033,11 @@
 
     clearTimeout(speakOff);
     const ms = Math.min(4200, 1400 + String(line).length * 70);
+    playContactVoice(line);
     speakOff = setTimeout(function () {
       const s = $('#call-screen');
       if (s) s.dataset.speaking = 'false';
+      stopContactVoice();
     }, ms);
   }
 
@@ -1611,9 +2198,17 @@
   }
 
   /* ---------------- 语音气泡回放 ----------------
-     真实录下来的按住说话带 audio（mref / dataURL），点一下播放原声；
-     模拟发送和旧记录没有音频，继续用同样长度的合成声回放。 */
+     真实录下来的按住说话带 audio（mref / dataURL），点一下播放原声（开启联系人电子音后
+     经同一套电子滤镜变声，保留说话内容）；模拟发送和旧记录没有音频，继续用同样长度的
+     合成声回放，开启后同样换成电子音（内容仍是模拟音节，不走 TTS / MiniMax）。 */
   let voicePlay = null;
+  function voiceElecCfg() {
+    if (POV) return null;
+    try {
+      const v = readCallPrefs().voice;
+      return v && v.on ? v : null;
+    } catch (e) { return null; }
+  }
   function stopVoice() {
     if (!voicePlay) return;
     clearInterval(voicePlay.timer);
@@ -1621,6 +2216,7 @@
       try { voicePlay.real.onended = null; voicePlay.real.onerror = null; voicePlay.real.pause(); } catch (e) {}
     }
     try { if (voicePlay.audio && voicePlay.audio.stop) voicePlay.audio.stop(); } catch (e) {}
+    try { if (voicePlay.fx && voicePlay.fx.stop) voicePlay.fx.stop(); } catch (e) {}
     const el = voicePlay.el;
     if (el) {
       el.classList.remove('is-playing');
@@ -1635,12 +2231,13 @@
     const secs = Math.max(0.6, Number(el.dataset.voice) || 1);
     if (voicePlay && voicePlay.el === el) { stopVoice(); return; }
     stopVoice();
+    try { if (window.Y && window.Y.util && window.Y.util.audioWake) window.Y.util.audioWake(); } catch (e) {}
     const ic = el.querySelector('.cl-vico');
     if (ic) ic.textContent = '❚❚';
     el.classList.add('is-playing');
     el.style.setProperty('--p', '0');
     const started = Date.now();
-    const play = { el: el, timer: null, audio: null, real: null };
+    const play = { el: el, timer: null, audio: null, real: null, fx: null };
     voicePlay = play;
     play.timer = setInterval(function () {
       if (voicePlay !== play) return;
@@ -1655,8 +2252,17 @@
     }, 80);
     function useSynth() {
       if (voicePlay !== play || play.audio) return;
-      play.audio = (window.Y && window.Y.util && window.Y.util.voiceNote)
-        ? window.Y.util.voiceNote(secs) : null;
+      const U = window.Y && window.Y.util;
+      if (!U || !U.voiceNote) { play.audio = null; return; }
+      const ev = voiceElecCfg();
+      play.audio = ev
+        ? U.voiceNote(secs, { mode: 'elec', pitch: ev.pitch, speed: ev.speed, mod: ev.mod, crush: ev.crush, vib: ev.vib, vol: ev.vol })
+        : U.voiceNote(secs);
+    }
+    function dropReal() {
+      if (play.fx) { try { play.fx.stop(); } catch (e) {} play.fx = null; }
+      play.real = null;
+      useSynth();
     }
     const ref = el.dataset.audio || '';
     if (!ref) { useSynth(); return; }
@@ -1670,19 +2276,26 @@
         audio.onerror = function () {
           if (voicePlay !== play) return;
           try { audio.onended = null; audio.onerror = null; audio.pause(); } catch (e) {}
-          play.real = null;
-          useSynth();
+          dropReal();
         };
+        const ev = voiceElecCfg();
+        if (ev && window.Y && window.Y.util && window.Y.util.elecAudio) {
+          try {
+            const fx = window.Y.util.elecAudio(audio, {
+              pitch: ev.pitch, speed: ev.speed, mod: ev.mod,
+              crush: ev.crush, vib: ev.vib, vol: ev.vol
+            });
+            if (fx) play.fx = fx;
+          } catch (e) { play.fx = null; }
+        }
         const pr = audio.play();
         if (pr && pr.catch) pr.catch(function () {
           if (voicePlay !== play) return;
           try { audio.onended = null; audio.onerror = null; audio.pause(); } catch (e) {}
-          play.real = null;
-          useSynth();
+          dropReal();
         });
       } catch (e) {
-        play.real = null;
-        useSynth();
+        dropReal();
       }
     });
   }
@@ -1781,6 +2394,7 @@
       commitBill();
     }
     const sec = call.start ? Math.max(0, Math.floor((Date.now() - call.start) / 1000)) : 0;
+    const callContact = call.c || {};
     const name = call.c.name;
     const mode = call.mode;
     const transcript = call.transcript.slice();
@@ -1797,6 +2411,7 @@
     abortTalk();
     releaseCallMic();
     stopVoice();
+    stopContactVoice();
     if (window.YanioSystem && window.YanioSystem.ringStop) {
       try { window.YanioSystem.ringStop(); } catch (e) {}
     }
@@ -1810,7 +2425,7 @@
     lastTab = 'recent';
     /* 还没接通就挂掉的（点错号码、取消呼叫）不算一通电话，
        不往最近通话里留「已拨 0:00」这种假记录 */
-    const rec = { id: uid('k'), name: name, type: 'out', at: at, sec: sec, mode: mode, transcript: transcript };
+    const rec = { id: uid('k'), name: name, contactId: callContact.id || '', contactName: name, type: 'out', at: at, sec: sec, mode: mode, transcript: transcript };
     if (connected || transcript.length) {
       rec.cost = costCents;
       callsList().unshift(rec);
@@ -1956,10 +2571,16 @@
     if (call && call.recording && call.talkMode === 'hold') stopTalk();
   });
 
-  /* 充值弹层自己接 Esc；捕获阶段拦下，免得桌面返回键把面板一起关了。
+  /* 充值 / 音效弹层自己接 Esc；捕获阶段拦下，免得桌面返回键把面板一起关了。
      通话中 Esc 也拦下并提示，手机 / 桌面都不能把通话丢下。 */
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
+    if (voiceModal && !voiceModal.hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeVoiceModal();
+      return;
+    }
     if (creditModal && !creditModal.hidden) {
       e.preventDefault();
       e.stopPropagation();
@@ -1977,9 +2598,24 @@
     if (!e) return;
     if (e.key === CREDIT_KEY) {
       creditCache = null;
+      creditCacheCid = '';
       try { paintCredit(); } catch (err) {}
     }
-    if (e.key === CALL_PREFS_KEY) callPrefsCache = null;
+    if (e.key === CALL_PREFS_KEY) { callPrefsCache = null; callPrefsCacheCid = ''; }
+  });
+  window.addEventListener('yanio:contact-switched', function () {
+    creditCache = null;
+    callPrefsCache = null;
+    creditCacheCid = '';
+    callPrefsCacheCid = '';
+    try { paintCredit(); } catch (e) {}
+  });
+  window.addEventListener('yanio:contacts-changed', function () {
+    creditCache = null;
+    callPrefsCache = null;
+    creditCacheCid = '';
+    callPrefsCacheCid = '';
+    try { paintCredit(); } catch (e) {}
   });
 
   /* 告诉父页（手机 iframe 场景）当前是否在通话中，父页据此拦住关手机 / 切视图 */

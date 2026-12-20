@@ -12,9 +12,16 @@
   }
 
   C.seed = function () {
+    let id = 'ta', name = '联系人';
+    try {
+      if (window.Y && Y.contacts && Y.contacts.active) {
+        const c = Y.contacts.active();
+        if (c && c.id) { id = c.id; name = Y.contacts.name(c.id, 'chat') || c.name || name; }
+      }
+    } catch (e) {}
     return {
       v: 1,
-      profile: { id: 'ta', name: '联系人', me: '用户', status: 'yanio · 在线', avatarImg: '', signature: '今天风有点大。' },
+      profile: { id: id, name: name, me: '用户', status: 'yanio · 在线', avatarImg: '', signature: '今天风有点大。' },
       messages: seedMessages(),
       meta: { seededAt: Date.now(), cardSeeded: true, taFavSeeded: true, used: {}, lastReplyAt: 0, statusAt: Date.now() }
     };
@@ -145,6 +152,8 @@
       if (e && e.key === 'yanio.chat.v1') data = null;
     });
     window.addEventListener('yanio-chat-hydrated', function () { data = null; });
+    window.addEventListener('yanio:contact-switched', function () { data = null; });
+    window.addEventListener('yanio:contacts-changed', function () { data = null; });
   } catch (e) {}
 
   Y.chat = C;

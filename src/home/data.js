@@ -91,10 +91,31 @@
     } catch (e) {}
     try { return JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null'); } catch (e) { return null; }
   }
+  function allChatDocs() {
+    const out = [];
+    const root = chatDoc();
+    if (root && Array.isArray(root.messages)) out.push(root);
+    try {
+      const C = window.Y && Y.contacts;
+      if (C && C.list) {
+        C.list().forEach(function (c) {
+          if (!c || !c.id) return;
+          if (root && root.profile && String(root.profile.id || '') === String(c.id)) return;
+          const d = C.chatDoc ? C.chatDoc(c.id) : null;
+          if (d && Array.isArray(d.messages)) out.push(d);
+        });
+      }
+    } catch (e) {}
+    return out;
+  }
   function allMsgs() {
-    const d = chatDoc();
-    const list = d && Array.isArray(d.messages) ? d.messages : [];
-    return list.filter(function (m) { return m && typeof m === 'object' && (+m.at || 0) > 0 && m.kind !== 'quiet'; });
+    const out = [];
+    allChatDocs().forEach(function (d) {
+      (d.messages || []).forEach(function (m) {
+        if (m && typeof m === 'object' && (+m.at || 0) > 0 && m.kind !== 'quiet') out.push(m);
+      });
+    });
+    return out;
   }
   function kindOf(m) {
     const k = String(m && m.kind != null ? m.kind : 'text').toLowerCase();
@@ -166,12 +187,14 @@
   }
 
   function compute() {
-    const doc = chatDoc() || {};
+    const docs = allChatDocs();
+    const doc = docs[0] || {};
     const list = allMsgs();
     const p = doc.profile || {};
     let meName = String(p.me == null ? '' : p.me).trim();
     if (!meName || meName === '我' || meName === '序') meName = '用户';
-    const peerName = String(p.name == null ? '' : p.name).trim() || '联系人';
+    let peerName = String(p.name == null ? '' : p.name).trim() || '联系人';
+    if (docs.length > 1) peerName = '全部联系人';
 
     const out = {
       meName: meName, peerName: peerName, total: list.length,
@@ -241,7 +264,7 @@
       }
 
       if (m.fav) out.favMine.push(m);
-      if (m.taFav || m.taSelfFav) out.favTa.push(m);
+      if (m.taFav || m.taSelfFav || (m.taFavByContact && Object.keys(m.taFavByContact).length)) out.favTa.push(m);
     });
 
     out.favMine.sort(function (a, b) { return favAt(b, 'mine') - favAt(a, 'mine'); });

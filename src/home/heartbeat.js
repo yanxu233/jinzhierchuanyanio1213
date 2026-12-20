@@ -117,6 +117,11 @@
     return null;
   }
   /* 和查手机共享层 moments() 同口径：用户自己的动态 + 联系人自己的动态 */
+  function commentByContact(c, p) {
+    if (!c || !p) return false;
+    if (c.byId) return String(c.byId) === String(p.id);
+    return String(c.by || '') === String(p.name || '');
+  }
   function taMoments(home, p) {
     const ta = p.name, tid = p.id;
     return (home.moments || []).filter(function (m) {
@@ -139,6 +144,15 @@
     return !!cname && String(t.name || '').trim() === cname;
   }
 
+  function defaultContactId() {
+    const list = contactList();
+    return list.length ? String(list[0].id) : 'ta';
+  }
+  function callBelongs(c, p) {
+    if (!c) return false;
+    if (c.contactId) return String(c.contactId) === String(p.id);
+    return String(p.id) === defaultContactId();
+  }
   /* ---------------- TA 的心跳模型（与查手机「健康」同源同种子） ---------------- */
   const EV = {
     chat:    { label: '你发来消息',          min: 92, max: 124, tau: 9,  tone: '#c06f6a', ico: 'chat' },
@@ -201,7 +215,7 @@
 
     /* 桌面通话记录：在 TA 这边都是你打过来的 */
     home.calls.forEach(function (c) {
-      if (!c || !inToday(c.at)) return;
+      if (!c || !inToday(c.at) || !callBelongs(c, p)) return;
       const missed = !Number(c.sec);
       const detail = (c.mode === 'video' ? '视频通话' : '语音通话') +
         (missed ? '' : ' · ' + durText(c.sec));
@@ -386,7 +400,7 @@
 
     /* 通话：桌面的拨打记录都是你打给 TA 的，只有明确是 TA 呼入的才带动你的心跳 */
     home.calls.forEach(function (c) {
-      if (!c || !inToday(c.at) || c.type !== 'in') return;
+      if (!c || !inToday(c.at) || c.type !== 'in' || !callBelongs(c, p)) return;
       const missed = !Number(c.sec);
       const detail = (c.mode === 'video' ? '视频通话' : '语音通话') +
         (missed ? '' : ' · ' + durText(c.sec));
@@ -401,7 +415,7 @@
         add('moment', m.at, short(m.text || '一条动态', 20), m.id || ('m' + mi));
       }
       (Array.isArray(m.comments) ? m.comments : []).forEach(function (c, ci) {
-        if (!c || !c.by || c.me || !inToday(c.at)) return;
+        if (!c || !c.by || c.me || !inToday(c.at) || !commentByContact(c, p)) return;
         add('comment', c.at, short(c.text || '', 20), (m.id || ('m' + mi)) + '-' + ci,
           c.to ? 'TA 回复了你的评论' : (m.by ? 'TA 评论了自己的动态' : 'TA 评论了你的动态'));
       });
@@ -773,8 +787,23 @@
     '</div>';
   }
 
+  function contactList() {
+    try { return (window.Y && window.Y.contacts && window.Y.contacts.list) ? (window.Y.contacts.list() || []) : []; } catch (e) { return []; }
+  }
+  function contactBarHtml() {
+    const list = contactList();
+    if (list.length < 2) return '';
+    let cur = 'ta';
+    try { if (window.Y && window.Y.contacts && window.Y.contacts.activeId) cur = String(window.Y.contacts.activeId() || 'ta'); } catch (e) {}
+    const chips = list.map(function (c) {
+      let nm = c.name || c.id || '联系人';
+      try { if (window.Y && window.Y.contacts && window.Y.contacts.name) nm = window.Y.contacts.name(c.id, 'sms') || nm; } catch (e) {}
+      return '<button type="button" class="contact-switch-chip' + (c.id === cur ? ' on' : '') + '" data-hb-cid="' + esc(c.id) + '">' + esc(nm) + '</button>';
+    }).join('');
+    return '<div class="contact-switch-bar" role="group" aria-label="切换联系人"><span class="contact-switch-k">联系人</span>' + chips + '</div>';
+  }
   function headerHtml() {
-    return '<header class="hb-head">' +
+    return contactBarHtml() + '<header class="hb-head">' +
       '<span class="hb-kicker">HEARTBEAT</span>' +
       '<h2>心跳</h2>' +
       '<p>把今天的心动摊开看：一边是 TA 真实的心跳，一边是 TA 隔着屏幕感知到的你。</p>' +
@@ -809,6 +838,19 @@
   }
   function bindRoot(root) {
     root.addEventListener('click', function (e) {
+      const cb = e.target.closest ? e.target.closest('[data-hb-cid]') : null;
+      if (cb) {
+        const id = cb.dataset.hbCid || '';
+        try {
+          if (id && window.Y && window.Y.contacts && window.Y.contacts.switchTo && String(window.Y.contacts.activeId() || '') !== String(id)) {
+            window.Y.contacts.switchTo(id);
+          }
+        } catch (err) {}
+        lastSig = '';
+        render();
+        if (H.panelBody) H.panelBody.scrollTop = 0;
+        return;
+      }
       const b = e.target.closest ? e.target.closest('[data-hb-tab]') : null;
       if (!b) return;
       const next = b.getAttribute('data-hb-tab');
@@ -862,7 +904,7 @@
     if (e.key === 'yanio.glass.home.v1' || e.key === 'yanio.chat.v1' ||
       e.key.indexOf('yanio.phone.v1.') === 0) debouncedRefresh();
   });
-  ['yanio:contact-message', 'yanio:social', 'yanio:contacts-changed', 'yanio:identity'].forEach(function (name) {
+  ['yanio:contact-message', 'yanio:social', 'yanio:contacts-changed', 'yanio:contact-switched', 'yanio:identity'].forEach(function (name) {
     window.addEventListener(name, debouncedRefresh);
   });
 })();

@@ -36,11 +36,15 @@ window.Y = window.Y || {};
     media: { on: true, sticker: 10, image: 5, voice: 5, emoji: 8, bigEmoji: 30 },
     kao: { on: true, pct: 5 },
     quote: { on: true, pct: 30, selfPct: 15 },
-    recall: { on: true, pct: 25, refixPct: 35 },
+    /* pct＝TA 刚发完几秒内撤回；refixPct＝撤回后补发一句；afterPct＝你回复后撤回 TA 之前那条 */
+    recall: { on: true, pct: 25, refixPct: 35, afterPct: 8 },
     /* TA 偷偷拿我的手机：发消息来源 / 动态四类动作 / 独立定时 */
     steal: {
       on: true, pct: 18, cool: 20, coolUnit: 'min', cards: true, mine: true, fwd: true,
       like: true, comment: true, repost: true, post: true,
+      /* 多联系人：谁抢手机 / 发到哪个渠道 / 各动作概率；空对象＝所有联系人等权 */
+      contactWeights: {}, chatPct: 34, smsPct: 33, dmPct: 33,
+      likePct: 100, commentPct: 100, repostPct: 100, postPct: 100, momentPct: 50,
       /* 定时偷拿默认关闭，需要时再打开；间隔默认 30 分钟 */
       timerOn: false, timerMin: 30, timerMinUnit: 'min', timerPct: 8
     },
@@ -142,10 +146,22 @@ window.Y = window.Y || {};
   }
   function normRecall(src, def) {
     const o = obj(src);
-    return { on: bool(o.on, def.on), pct: num(o.pct, def.pct, 0, 100), refixPct: num(o.refixPct, def.refixPct, 0, 100) };
+    const d = obj(def);
+    return {
+      on: bool(o.on, d.on),
+      pct: num(o.pct, d.pct, 0, 100),
+      refixPct: num(o.refixPct, d.refixPct, 0, 100),
+      afterPct: num(o.afterPct, d.afterPct == null ? 8 : d.afterPct, 0, 100)
+    };
   }
   function normSteal(src, def) {
     const o = obj(src);
+    const weights = {};
+    const rawW = obj(o.contactWeights);
+    Object.keys(rawW).forEach(function (k) {
+      if (!k || k.length > 64) return;
+      weights[k] = num(rawW[k], 100, 0, 100);
+    });
     const coolUnit = U.timeUnitOf ? U.timeUnitOf(o.coolUnit) : 'min';
     let timerUnit = U.timeUnitOf ? U.timeUnitOf(o.timerMinUnit) : 'min';
     let timerOn = bool(o.timerOn, def.timerOn);
@@ -170,6 +186,15 @@ window.Y = window.Y || {};
       comment: bool(o.comment, def.comment),
       repost: bool(o.repost, def.repost),
       post: bool(o.post, def.post),
+      contactWeights: weights,
+      chatPct: num(o.chatPct, def.chatPct == null ? 34 : def.chatPct, 0, 100),
+      smsPct: num(o.smsPct, def.smsPct == null ? 33 : def.smsPct, 0, 100),
+      dmPct: num(o.dmPct, def.dmPct == null ? 33 : def.dmPct, 0, 100),
+      likePct: num(o.likePct, def.likePct == null ? 100 : def.likePct, 0, 100),
+      commentPct: num(o.commentPct, def.commentPct == null ? 100 : def.commentPct, 0, 100),
+      repostPct: num(o.repostPct, def.repostPct == null ? 100 : def.repostPct, 0, 100),
+      postPct: num(o.postPct, def.postPct == null ? 100 : def.postPct, 0, 100),
+      momentPct: num(o.momentPct, def.momentPct == null ? 50 : def.momentPct, 0, 100),
       timerOn: timerOn,
       timerMin: timerMin,
       timerMinUnit: timerUnit,
@@ -228,27 +253,71 @@ window.Y = window.Y || {};
     return out;
   }
 
-  function readRaw() {
+  function activeCid() {
+    try {
+      if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
+    } catch (e) {}
+    try {
+      if (window.Home && window.Home.contacts && window.Home.contacts.activeId) return String(window.Home.contacts.activeId() || 'ta');
+    } catch (e) {}
+    return 'ta';
+  }
+  function cidOf(cid) {
+    const id = cid == null || cid === '' ? activeCid() : String(cid);
+    return id || 'ta';
+  }
+  function readDoc() {
     try {
       const raw = localStorage.getItem(KEY);
-      return raw ? JSON.parse(raw) : null;
+      const o = raw ? JSON.parse(raw) : null;
+      return o && typeof o === 'object' ? o : null;
     } catch (e) { return null; }
   }
-
-  function load() { return normalize(readRaw()); }
-
-  function save(next) {
-    const out = normalize(next);
+  function writeDoc(raw) {
     try {
-      if (window.Y && Y.store && Y.store.saveRaw) { if (!Y.store.saveRaw(KEY, out)) return out; }
-      else localStorage.setItem(KEY, JSON.stringify(out));
-    } catch (e) { if (window.Y && Y.util && Y.util.saveFail) Y.util.saveFail(); }
+      if (window.Y && Y.store && Y.store.saveRaw) return !!Y.store.saveRaw(KEY, raw);
+      localStorage.setItem(KEY, JSON.stringify(raw));
+      return true;
+    } catch (e) { if (window.Y && window.Y.util && window.Y.util.saveFail) window.Y.util.saveFail(); return false; }
+  }
+
+  function load(cid) {
+    const id = cidOf(cid);
+    const raw = readDoc();
+    if (!raw) return normalize(null);
+    if (id === 'ta') return normalize(raw);
+    const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+    return normalize(map && map[id] ? map[id] : null);
+  }
+
+  function save(next, cid) {
+    const id = cidOf(cid);
+    const out = normalize(next);
+    const raw = readDoc() || {};
+    if (id === 'ta') {
+      Object.keys(out).forEach(function (k) { raw[k] = out[k]; });
+    } else {
+      if (!raw.byContact || typeof raw.byContact !== 'object') raw.byContact = {};
+      raw.byContact[id] = out;
+    }
+    writeDoc(raw);
     return out;
   }
 
-  function reset() {
-    try { localStorage.removeItem(KEY); } catch (e) {}
-    return clone(DEFAULTS);
+  function reset(cid) {
+    const id = cidOf(cid);
+    const raw = readDoc();
+    if (raw) {
+      if (id === 'ta') {
+        Object.keys(raw).forEach(function (k) { if (k !== 'byContact') delete raw[k]; });
+        if (raw.byContact && Object.keys(raw.byContact).length) writeDoc(raw);
+        else { try { localStorage.removeItem(KEY); } catch (e) {} }
+      } else if (raw.byContact && raw.byContact[id]) {
+        delete raw.byContact[id];
+        writeDoc(raw);
+      }
+    }
+    return id === 'ta' ? clone(DEFAULTS) : normalize(null);
   }
 
   /* 拍一拍的设置要同时落到根上和聊天渠道（分开节奏时聊天页读 channels.chat） */

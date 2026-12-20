@@ -99,11 +99,13 @@
       });
     } catch (e) {}
 
-    /* 短信 / 动态私信里「你」发出去的消息 */
+    /* 短信 / 动态私信里「你」发出去的消息（只看当前联系人的会话） */
     try {
       const home = H.home();
       (home.sms || []).forEach((t) => {
         if (!t || !Array.isArray(t.msgs)) return;
+        const tm = /^(?:sms|dm)-(.+)$/.exec(String(t.id || ''));
+        if (tm && tm[1] && cid && tm[1] !== cid) return;
         const isDm = t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0;
         t.msgs.forEach((m, i) => {
           if (!m || m.from !== 'me' || !inToday(m.at)) return;

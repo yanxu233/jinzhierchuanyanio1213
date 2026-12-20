@@ -11,6 +11,7 @@
   var CHAT_KEY = 'yanio.status.chat.cards.v1';
   var MOOD_KEY = 'yanio.status.mood.cards.v1';
   var STATE_KEY = 'yanio.status.state.v1';
+  var SS = window.Y && window.Y.statusState;
   var STATUS_DISABLED_KEY = 'yanio.status.disabled.v1';
   var HISTORY_LIMIT = 60;
 
@@ -87,17 +88,51 @@
       return false;
     }
   }
+  /* 多联系人状态读写：默认联系人 ta 沿用旧顶层结构，其他联系人走 statusState 分桶 */
+  function stateCid(){ return SS ? SS.activeId() : CONTACT_ID; }
+  function stateOf(all, who, create){
+    if(SS) return SS.state(all, stateCid(), who, create);
+    if(create && (!all[who] || typeof all[who] !== 'object')) all[who] = {};
+    return all[who] && typeof all[who] === 'object' ? all[who] : {};
+  }
+  function histArr(all, who, type, create){
+    if(SS) return SS.history(all, stateCid(), who, type, create);
+    return historyList(all, who, type, create);
+  }
+  function noteOf(all){ return SS ? SS.getNote(all, stateCid()) : (all && all.statusNote); }
+  function setNoteOf(all, note){ if(SS) SS.setNote(all, stateCid(), note); else all.statusNote = note; }
+  function clearNoteOf(all){ if(SS) SS.clearNote(all, stateCid()); else delete all.statusNote; }
+  function autoAtOf(all){ return SS ? SS.getAutoAt(all, stateCid()) : (Number(all && all.autoAt) || 0); }
+  function setAutoAtOf(all, ts){ if(SS) SS.setAutoAt(all, stateCid(), ts); else all.autoAt = ts; }
   function weightNum(v, def){
     var n = Number(v);
     var fallback = def == null ? 1 : def;
     if(!isFinite(n)) return fallback;
     return Math.max(0, Math.min(100, Math.round(n)));
   }
+  function activeContactId(){
+    try { if(window.Y && Y.contacts && Y.contacts.activeId) return Y.contacts.activeId() || 'ta'; } catch(e) {}
+    return 'ta';
+  }
+  /* 自行添加的状态 / 心情字卡分公用与专属：公用存原键，专属存 <键>.<联系人id>。
+     抽卡时两边一起合并；按 id 或内容去重，专属在前（同名时专属优先）。 */
   function customList(key){
-    var list = readJSON(key, []);
-    return Array.isArray(list) ? list.filter(function(c){
-      return c && typeof c.text === 'string' && c.text.trim();
-    }) : [];
+    var out = [], seen = {};
+    function push(arr){
+      if(!Array.isArray(arr)) return;
+      arr.forEach(function(c){
+        if(!c || typeof c.text !== 'string' || !c.text.trim()) return;
+        var k = String(c.id || '') + '|' + c.emoji + '|' + c.text;
+        var k2 = String(c.emoji || '') + '|' + String(c.text).trim();
+        if(seen[k] || seen[k2]) return;
+        seen[k] = 1; seen[k2] = 1;
+        out.push(c);
+      });
+    }
+    var cid = activeContactId();
+    if(cid && cid !== 'public') push(readJSON(key + '.' + cid, []));
+    push(readJSON(key, []));
+    return out;
   }
 
   /* ---------- 合并系统预设与自定义字卡 ---------- */
@@ -259,14 +294,14 @@
   }
   function historySeed(all, who, type, entry){
     if(!entry) return false;
-    var arr = historyList(all, who, type, true);
+    var arr = histArr(all, who, type, true);
     if(arr.length) return false;
     arr.push(entry);
     return true;
   }
   function historyPush(all, who, type, entry){
     if(!entry) return false;
-    var arr = historyList(all, who, type, true);
+    var arr = histArr(all, who, type, true);
     arr.push(entry);
     if(arr.length > HISTORY_LIMIT) arr.splice(0, arr.length - HISTORY_LIMIT);
     return true;
@@ -275,7 +310,7 @@
   function meInfo(){
     var all = readJSON(STATE_KEY, {});
     if(!all || typeof all !== 'object') all = {};
-    var me = all[ME_ID] && typeof all[ME_ID] === 'object' ? all[ME_ID] : {};
+    var me = stateOf(all, ME_ID, true);
     var dirty = false;
     if(!me.chat || !me.chat.text){
       var c = pickChat(allChatCards());
@@ -289,12 +324,12 @@
     }
     if(historySeed(all, ME_ID, 'chat', chatEntry(me.chat, me.chat.at, me.chat.by))) dirty = true;
     if(historySeed(all, ME_ID, 'mood', moodEntry(me.mood, me.mood.at, me.mood.by))) dirty = true;
-    if(dirty){ all[ME_ID] = me; writeJSON(STATE_KEY, all); }
+    if(dirty){ writeJSON(STATE_KEY, all); }
     return { chat: me.chat, mood: me.mood, state: me };
   }
   function setMeChat(card){
     var all = readJSON(STATE_KEY, {}) || {};
-    var me = all[ME_ID] && typeof all[ME_ID] === 'object' ? all[ME_ID] : {};
+    var me = stateOf(all, ME_ID, true);
     var old = me.chat && typeof me.chat === 'object' ? me.chat : null;
     var next = {
       id: String(card.id || ''),
@@ -305,14 +340,13 @@
     if(old) historySeed(all, ME_ID, 'chat', chatEntry(old, old.at, old.by));
     if(!old || chatKey(old) !== chatKey(next)) historyPush(all, ME_ID, 'chat', chatEntry(next, next.at, next.by));
     me.chat = next;
-    all[ME_ID] = me;
     var ok = writeJSON(STATE_KEY, all);
     notifyMe();
     return ok;
   }
   function setMeMood(card){
     var all = readJSON(STATE_KEY, {}) || {};
-    var me = all[ME_ID] && typeof all[ME_ID] === 'object' ? all[ME_ID] : {};
+    var me = stateOf(all, ME_ID, true);
     var old = me.mood && typeof me.mood === 'object' ? me.mood : null;
     var next = {
       id: String(card.id || ''),
@@ -323,14 +357,13 @@
     if(old) historySeed(all, ME_ID, 'mood', moodEntry(old, old.at, old.by));
     if(!old || moodKey(old) !== moodKey(next)) historyPush(all, ME_ID, 'mood', moodEntry(next, next.at, next.by));
     me.mood = next;
-    all[ME_ID] = me;
     var ok = writeJSON(STATE_KEY, all);
     notifyMe();
     return ok;
   }
   function setMe(chat, mood){
     var all = readJSON(STATE_KEY, {}) || {};
-    var me = all[ME_ID] && typeof all[ME_ID] === 'object' ? all[ME_ID] : {};
+    var me = stateOf(all, ME_ID, true);
     if(chat){
       var oldChat = me.chat && typeof me.chat === 'object' ? me.chat : null;
       var nextChat = {
@@ -355,7 +388,6 @@
       if(!oldMood || moodKey(oldMood) !== moodKey(nextMood)) historyPush(all, ME_ID, 'mood', moodEntry(nextMood, nextMood.at, nextMood.by));
       me.mood = nextMood;
     }
-    all[ME_ID] = me;
     writeJSON(STATE_KEY, all);
     notifyMe();
   }
@@ -431,7 +463,7 @@
     if(!PREVIEW){
       try {
         var all = readJSON(STATE_KEY, {}) || {};
-        all.statusNote = { text: text, at: ts };
+        setNoteOf(all, { text: text, at: ts });
         writeJSON(STATE_KEY, all);
       } catch(e) {}
       noteShown = String(ts);
@@ -442,10 +474,10 @@
   function renderStatusNote(){
     if(POV || PREVIEW) return;
     var all = readJSON(STATE_KEY, {});
-    var note = all && all.statusNote;
+    var note = noteOf(all);
     if(!note || !note.text) return;
     if(Date.now() - (Number(note.at) || 0) > 24 * 3600e3){
-      delete all.statusNote;
+      clearNoteOf(all);
       writeJSON(STATE_KEY, all);
       return;
     }
@@ -482,8 +514,9 @@
     lastAutoId = last.id;
     var all = readJSON(STATE_KEY, {}) || {};
     var now = Date.now();
-    if(all.autoAt && now - all.autoAt < cfgCoolMs(cfg)) return;
-    all.autoAt = now;
+    var autoAt = autoAtOf(all);
+    if(autoAt && now - autoAt < cfgCoolMs(cfg)) return;
+    setAutoAtOf(all, now);
     writeJSON(STATE_KEY, all);
     var r = Math.random() * 100;
     if(r < cfg.directProb) directChange();
@@ -495,7 +528,7 @@
     var now = Date.now();
     var all = readJSON(STATE_KEY, {});
     if(!all || typeof all !== 'object') all = {};
-    var cur = all[CONTACT_ID] && typeof all[CONTACT_ID] === 'object' ? all[CONTACT_ID] : {};
+    var cur = stateOf(all, CONTACT_ID, true);
     var dirty = false;
     var hadOldChat = !!(cur.chat && (cur.chat.id || cur.chat.until));
     var hadOldMood = !!(cur.mood && (cur.mood.id || cur.mood.until));
@@ -534,7 +567,6 @@
     }
 
     if(dirty){
-      all[CONTACT_ID] = cur;
       writeJSON(STATE_KEY, all);
     }
     /* 联系人自己到期换状态：和「梦角把你的状态改成了」同一颗系统提示胶囊 */
@@ -776,7 +808,7 @@
     var types = type === 'all' ? ['chat', 'mood'] : [type];
     var out = [];
     types.forEach(function(t){
-      var arr = historyList(all, who, t, false);
+      var arr = histArr(all, who, t, false);
       arr.forEach(function(entry){
         if(entry && typeof entry === 'object') out.push({ type: t, entry: entry });
       });
@@ -1026,7 +1058,7 @@
   if(!PREVIEW) setInterval(function(){
     if(status && status.classList.contains('st-typing')) return;
     var all = readJSON(STATE_KEY, {});
-    var cur = all && all[CONTACT_ID];
+    var cur = all && stateOf(all, CONTACT_ID, false);
     var now = Date.now();
     if(!cur || !cur.chat || !cur.mood || cur.chat.until <= now || cur.mood.until <= now){
       render();
@@ -1054,10 +1086,18 @@
     request: showRequest,
     history: openHistory
   };
+  window.addEventListener('yanio:contact-switched', function(){ try { render(); renderStatusNote(); } catch(e) {} });
+  window.addEventListener('yanio:contacts-changed', function(){ try { render(); } catch(e) {} });
   window.addEventListener('storage', function(e){
-    if(e.key === CHAT_KEY || e.key === MOOD_KEY || e.key === STATUS_DISABLED_KEY){
+    var ek = e && e.key || '';
+    var cardKey = ek === CHAT_KEY || ek === MOOD_KEY ||
+      ek.indexOf(CHAT_KEY + '.') === 0 || ek.indexOf(MOOD_KEY + '.') === 0;
+    if(cardKey || ek === STATUS_DISABLED_KEY){
       var all = readJSON(STATE_KEY, {});
-      if(all && all[CONTACT_ID]){ delete all[CONTACT_ID].chat; delete all[CONTACT_ID].mood; writeJSON(STATE_KEY, all); }
+      if(all){
+        var stCur = stateOf(all, CONTACT_ID, true);
+        if(stCur && (stCur.chat || stCur.mood)){ delete stCur.chat; delete stCur.mood; writeJSON(STATE_KEY, all); }
+      }
       render();
     }
     if(e.key === STATE_KEY){

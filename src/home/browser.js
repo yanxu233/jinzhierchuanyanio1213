@@ -1800,13 +1800,14 @@
             ? window.Y.reply.pickSteal(doc, cfg) : null;
         } catch (e) { picked = null; }
         const canMsg = !!(picked && picked.item);
-        const canMoment = !!(H.stealMomentReady && H.stealMomentReady());
+        const cid = String((doc.profile && doc.profile.id) || '');
+        const canMoment = !!(H.stealMomentReady && H.stealMomentReady(cid));
         if (canMoment && (!canMsg || Math.random() < .5)) {
           watchLater(function () {
             if (!document.querySelector('#watch')) return;
             try {
-              if (H.stealMomentFromPhone) H.stealMomentFromPhone();
-              else if (H.stealLikeFromPhone) H.stealLikeFromPhone();
+              if (H.stealMomentFromPhone) H.stealMomentFromPhone({ contactId: cid });
+              else if (H.stealLikeFromPhone) H.stealLikeFromPhone({ contactId: cid });
             } catch (e) {}
           }, 1200 + Math.random() * 2400);
           return;
@@ -1827,6 +1828,9 @@
           if (!rec) return;
           rec.at = Date.now();
           rec.viaPhone = 1;
+          rec.viaSender = 'contact';
+          rec.viaSenderId = cid;
+          try { rec.viaSenderName = (window.Y && Y.contacts && cid && Y.contacts.contactName(cid)) || (doc && doc.profile && doc.profile.name) || '联系人'; } catch (e) { rec.viaSenderName = '联系人'; }
           pushMsg('me', rec);
           const d2 = readChat();
           if (!d2.meta) d2.meta = {};
@@ -1883,9 +1887,12 @@
         let all = {};
         try { all = JSON.parse(localStorage.getItem('yanio.status.state.v1') || '{}') || {}; } catch (e) {}
         const now = Date.now();
-        if (all.autoAt && now - Number(all.autoAt) < watchStatusCoolMs(cfg)) return;
+        const SS = window.Y && window.Y.statusState;
+        const cid = SS ? SS.activeId() : 'ta';
+        const autoAt = SS ? SS.getAutoAt(all, cid) : Number(all.autoAt) || 0;
+        if (autoAt && now - autoAt < watchStatusCoolMs(cfg)) return;
         watchLastStatusId = lastId;
-        all.autoAt = now;
+        if (SS) SS.setAutoAt(all, cid, now); else all.autoAt = now;
         try { localStorage.setItem('yanio.status.state.v1', JSON.stringify(all)); } catch (e) {}
         const direct = Math.max(0, Number(cfg.directProb) || 0);
         const request = Math.max(0, Number(cfg.requestProb) || 0);

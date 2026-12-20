@@ -26,10 +26,10 @@
     if (!isFinite(v)) v = def;
     return Math.max(lo, Math.min(hi, Math.round(v)));
   }
-  function cfg() {
+  function cfg(cid) {
     let raw = {};
     try {
-      const r = window.Y && window.Y.reply && window.Y.reply.load ? window.Y.reply.load() : null;
+      const r = window.Y && window.Y.reply && window.Y.reply.load ? window.Y.reply.load(cid) : null;
       raw = (r && r.fav && typeof r.fav === 'object') ? r.fav : {};
     } catch (e) { raw = {}; }
     return {
@@ -81,8 +81,6 @@
 
   /* 扫一遍 home 数据：只补还没标星的，到点才写；返回改了没有 */
   function scan() {
-    const c = cfg();
-    if (!c.on) return false;
     const ref = homeRef();
     const doc = ref ? ref.S : readHomeRaw();
     if (!doc || typeof doc !== 'object') return false;
@@ -94,7 +92,10 @@
       doc.sms.forEach(function (t) {
         if (!t || !Array.isArray(t.msgs)) return;
         /* 只看和联系人的会话（sms-<id> / dm-<id>），别把旧示例短信也算进来 */
-        if (!/^(sms|dm)-/.test(String(t.id || ''))) return;
+        const tm = /^(sms|dm)-(.+)$/.exec(String(t.id || ''));
+        if (!tm) return;
+        const c = cfg(tm[1] || undefined);
+        if (!c.on) return;
         t.msgs.forEach(function (m, idx) {
           if (!m || !textMsg(m)) return;
           const at = Number(m.at) || 0;
@@ -118,8 +119,14 @@
       });
     }
 
-    /* 动态：有 by 是联系人自己发的，没有 by 是用户发的 */
+    /* 动态：有 by 是联系人自己发的，没有 by 是用户发的。
+       联系人自己的动态只由本人收藏；我的动态由每位联系人各自按自己的配置独立掷概率，
+       存 taFavByContact.<charId>（默认联系人兼容旧 taFav）。 */
     if (Array.isArray(doc.moments)) {
+      const C = window.Y && window.Y.contacts;
+      let contactIds = [];
+      try { contactIds = (C && C.list) ? C.list().map(function (x) { return x && x.id; }).filter(Boolean) : []; } catch (e) { contactIds = []; }
+      if (!contactIds.length) contactIds = ['ta'];
       doc.moments.forEach(function (m) {
         if (!m) return;
         if (!String(m.text || '').trim() && !m.photo && !m.shot) return;
@@ -128,17 +135,34 @@
         /* 只给最近一周的动态补标星 */
         if (now - at > 7 * 86400e3) return;
         const contactOwn = !!m.by;
-        const field = contactOwn ? 'taSelfFav' : 'taFav';
-        if (m[field]) return;
-        if (contactOwn && m.taFav) return;
-        const pct = contactOwn ? c.postSelfPct : c.postMinePct;
-        const key = 'post|' + (m.id ? String(m.id) : (at + '|' + String(m.text || '')));
-        const seed = hash32(key + '|fav');
-        if (seed % 100 >= pct) return;
-        const due = at + delayOf(key, MIN_POST, MAX_POST);
-        if (due > now) return;
-        m[field] = due;
-        changed = true;
+        if (contactOwn) {
+          const cid = m.byId ? String(m.byId) : '';
+          const c = cfg(cid || undefined);
+          if (!c.on) return;
+          if (m.taSelfFav || m.taFav) return;
+          const key = 'post|' + (m.id ? String(m.id) : (at + '|' + String(m.text || ''))) + '|self';
+          if (hash32(key + '|fav') % 100 >= c.postSelfPct) return;
+          const due = at + delayOf(key, MIN_POST, MAX_POST);
+          if (due > now) return;
+          m.taSelfFav = due;
+          changed = true;
+          return;
+        }
+        contactIds.forEach(function (cid) {
+          const c = cfg(cid);
+          if (!c.on) return;
+          const map = m.taFavByContact && typeof m.taFavByContact === 'object' ? m.taFavByContact : null;
+          if (map && map[cid]) return;
+          if (cid === 'ta' && m.taFav) return;
+          const key = 'post|' + (m.id ? String(m.id) : (at + '|' + String(m.text || ''))) + '|' + cid;
+          if (hash32(key + '|fav') % 100 >= c.postMinePct) return;
+          const due = at + delayOf(key, MIN_POST, MAX_POST);
+          if (due > now) return;
+          if (!m.taFavByContact || typeof m.taFavByContact !== 'object') m.taFavByContact = {};
+          m.taFavByContact[cid] = due;
+          if (cid === 'ta') m.taFav = due;
+          changed = true;
+        });
       });
     }
 

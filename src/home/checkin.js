@@ -15,11 +15,22 @@
   const CHECK_PATH = 'check.查岗文案';
   const GROUPS = { open: '开场查岗', nudge: '未回追问', close: '收网反馈' };
 
-  function materialId() {
+  function contactsApi() {
+    try { return window.Y && window.Y.contacts ? window.Y.contacts : null; } catch (e) { return null; }
+  }
+  function activeCid() {
+    const C = contactsApi();
+    if (C) return C.activeId();
     try {
       const c = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
       return (c && c.profile && c.profile.id) || 'ta';
     } catch (e) { return 'ta'; }
+  }
+  function materialId(cid) { return cid || activeCid(); }
+  function contactNameOf(cid) {
+    const C = contactsApi();
+    if (C) return C.contactName(cid) || '联系人';
+    try { return (H.contact && H.contact('sms', cid).name) || '联系人'; } catch (e) { return '联系人'; }
   }
   function normGroup(g) {
     const s = String(g == null ? '' : g).trim();
@@ -29,11 +40,11 @@
     if (s === GROUPS.close || /收网|反馈|抓到|close/i.test(s)) return GROUPS.close;
     return '';
   }
-  function readPool(group, builtinOnly) {
+  function readPool(group, builtinOnly, cid) {
     try {
       const M = window.Y && window.Y.materials;
       if (!M || typeof M.pool !== 'function') return [];
-      const id = materialId();
+      const id = materialId(cid);
       const raw = builtinOnly ? (M.builtin(CHECK_PATH) || []) : (M.pool(id, CHECK_PATH) || []);
       const out = [];
       const seen = {};
@@ -50,11 +61,11 @@
       return out;
     } catch (e) { return []; }
   }
-  function pools() {
+  function pools(cid) {
     return {
-      open: readPool(GROUPS.open, false),
-      nudge: readPool(GROUPS.nudge, false),
-      close: readPool(GROUPS.close, false)
+      open: readPool(GROUPS.open, false, cid),
+      nudge: readPool(GROUPS.nudge, false, cid),
+      close: readPool(GROUPS.close, false, cid)
     };
   }
   function builtinPools() {
@@ -64,8 +75,8 @@
       close: readPool(GROUPS.close, true)
     };
   }
-  function pickGroup(group) {
-    const list = readPool(group, false);
+  function pickGroup(group, cid) {
+    const list = readPool(group, false, cid);
     return list.length ? pick(list) : '';
   }
 
@@ -85,15 +96,15 @@
     try { if (window.Y && window.Y.util && window.Y.util.timeMs) return window.Y.util.timeMs(v, unit, def, 'min'); } catch (e) {}
     return Math.max(1, Number(v) || def) * 60e3;
   }
-  function relayDoc() {
-    try { return H.relay && H.relay.load ? H.relay.load() : null; } catch (e) { return null; }
+  function relayDoc(cid) {
+    try { return H.relay && H.relay.load ? H.relay.load(cid) : null; } catch (e) { return null; }
   }
   /* 查岗扫描 / 自动掷点 / 联动回写都是后台流程，不是用户改设置：
      静音落盘，别让全局「已保存」提示在发消息后误弹出来 */
-  function saveRelay(o) {
+  function saveRelay(o, cid) {
     try {
       if (!(H.relay && H.relay.save)) return null;
-      const write = function () { return H.relay.save(o); };
+      const write = function () { return H.relay.save(o, cid); };
       if (window.Y && Y.util && Y.util.quiet) return window.Y.util.quiet(write);
       return write();
     } catch (e) { return null; }
@@ -101,8 +112,17 @@
   function emitUpdated() {
     try { window.dispatchEvent(new CustomEvent('yanio:check-updated')); } catch (e) {}
   }
-  function hasPending(o) {
-    return !!(o && Array.isArray(o.checks) && o.checks.some(function (r) { return r && r.state === 'pending'; }));
+  function hasPending(o, cid) {
+    const list = (o && Array.isArray(o.checks)) ? o.checks : [];
+    const multi = !o || !o.check || o.check.multiPending !== false;
+    if (!cid || !multi) {
+      return list.some(function (r) { return r && r.state === 'pending'; });
+    }
+    return list.some(function (r) {
+      if (!r || r.state !== 'pending') return false;
+      /* 旧记录没有 contactId 就不属于任何联系人，不再按当前联系人兜底 */
+      return !!r.contactId && String(r.contactId) === String(cid);
+    });
   }
   function findRec(o, id) {
     if (!o || !Array.isArray(o.checks)) return null;
@@ -118,67 +138,75 @@
     emitUpdated();
   }
 
-  /* ---------------- 聊天 / 短信 / 私信写入 ---------------- */
-  function chatForDeliver() {
+  /* ---------------- 聊天 / 短信 / 私信写入（按联系人） ---------------- */
+  function chatForDeliver(cid) {
+    const id = cid || activeCid();
+    const C = contactsApi();
     let d = null;
-    try { if (window.Y && window.Y.store && window.Y.store.chat) d = window.Y.store.chat(); } catch (e) {}
+    if (C && C.chatDoc) {
+      try { d = C.chatDoc(id); } catch (e) { d = null; }
+    }
+    if (!d || typeof d !== 'object') {
+      try { if (window.Y && window.Y.store && window.Y.store.chat) d = window.Y.store.chat(); } catch (e) {}
+    }
     if (!d || typeof d !== 'object') d = {};
     if (!Array.isArray(d.messages)) d.messages = [];
-    if (!d.profile) d.profile = { id: 'ta', name: '联系人', me: '用户', status: 'yanio · 在线' };
+    if (!d.profile) d.profile = { id: id, name: contactNameOf(id), me: '用户', status: 'yanio · 在线' };
+    if (!d.profile.id) d.profile.id = id;
     if (!d.meta) d.meta = {};
     if (!d.v) d.v = 1;
     return d;
   }
-  function saveChatForDeliver(d) {
+  function saveChatForDeliver(d, cid) {
     try {
+      const id = cid || activeCid();
+      const C = contactsApi();
+      if (C && C.saveChatDoc) return C.saveChatDoc(id, d) !== false;
       if (window.Y && window.Y.store && window.Y.store.saveChat) return window.Y.store.saveChat(d) !== false;
       localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
       return true;
     } catch (e) { return false; }
   }
-  function fireChatStorage(raw) {
+  function fireChatStorage(raw, cid) {
     try {
+      const C = contactsApi();
+      const id = cid || activeCid();
+      const key = (C && id !== C.activeId()) ? (C.ARCHIVE_PREFIX + id) : 'yanio.chat.v1';
       let ev = null;
       try {
-        ev = new StorageEvent('storage', { key: 'yanio.chat.v1', newValue: raw, oldValue: null, storageArea: localStorage, url: location.href });
+        ev = new StorageEvent('storage', { key: key, newValue: raw, oldValue: null, storageArea: localStorage, url: location.href });
       } catch (e) { ev = null; }
       if (!ev) {
         ev = document.createEvent('Event');
         ev.initEvent('storage', false, false);
-        ev.key = 'yanio.chat.v1';
+        ev.key = key;
         ev.newValue = raw;
       }
       window.dispatchEvent(ev);
     } catch (e) {}
   }
-  function ensureThread(ch) {
+  function ensureThread(ch, cid) {
     try {
-      if (ch === 'dm') return H.ensureDmThread ? H.ensureDmThread() : null;
-      return H.ensureContactThread ? H.ensureContactThread() : null;
+      if (ch === 'dm') return H.ensureDmThread ? H.ensureDmThread(cid) : null;
+      return H.ensureContactThread ? H.ensureContactThread(cid) : null;
     } catch (e) { return null; }
   }
-  function rawThread(ch) {
+  function rawThread(ch, cid) {
     if (!H.S || !Array.isArray(H.S.sms)) return null;
-    const c = typeof H.contact === 'function' ? H.contact(ch === 'dm' ? 'moments' : 'sms') : null;
-    const cid = c && c.id ? String(c.id) : 'ta';
-    const wantId = (ch === 'dm' ? 'dm-' : 'sms-') + cid;
-    let t = H.S.sms.filter(function (x) { return x && x.id === wantId; })[0];
-    if (t) return t;
-    return H.S.sms.filter(function (x) {
-      if (!x) return false;
-      const isDm = x.ch === 'dm' || String(x.id || '').indexOf('dm-') === 0;
-      if (ch === 'dm') return isDm;
-      return !isDm && (x.ch === 'sms' || String(x.id || '').indexOf('sms-') === 0);
-    })[0] || null;
+    const id = cid || activeCid();
+    const wantId = (ch === 'dm' ? 'dm-' : 'sms-') + id;
+    return H.S.sms.filter(function (x) { return x && x.id === wantId; })[0] || null;
   }
-  function channelMessages(ch) {
+  function channelMessages(ch, cid) {
     if (ch === 'chat') {
       try {
-        const d = window.Y && window.Y.store && window.Y.store.chat ? window.Y.store.chat() : null;
+        const C = contactsApi();
+        const d = (C && C.chatDoc) ? C.chatDoc(cid || activeCid())
+          : (window.Y && window.Y.store && window.Y.store.chat ? window.Y.store.chat() : null);
         return d && Array.isArray(d.messages) ? d.messages : [];
       } catch (e) { return []; }
     }
-    const t = rawThread(ch);
+    const t = rawThread(ch, cid);
     return t && Array.isArray(t.msgs) ? t.msgs : [];
   }
   function emitContactMessage(t, m, fwd) {
@@ -189,7 +217,8 @@
           kind: m.kind || '', sticker: m.sticker ? 1 : 0,
           img: String(m.img || m.src || '').trim(),
           text: m.text || (m.kind === 'image' ? '[图片]' : ''),
-          fwd: fwd || undefined
+          fwd: fwd || undefined,
+          contactId: (contactsApi() && contactsApi().contactFromThreadId && contactsApi().contactFromThreadId(t.id) || {}).id || ''
         }
       }));
     } catch (e) {}
@@ -206,18 +235,19 @@
     opts = opts || {};
     const at = Number(opts.at) || Date.now();
     const fromUser = opts.from === 'me';
+    const cid = opts.contactId || activeCid();
     if (ch === 'chat') {
-      const d = chatForDeliver();
+      const d = chatForDeliver(cid);
       const m = messageFlags({
         id: uid('chk-'), from: fromUser ? 'me' : 'ta', kind: 'text',
         text: String(text == null ? '' : text), at: at, fav: false, taFav: 0
       }, opts);
       d.messages.push(m);
-      const ok = saveChatForDeliver(d);
-      if (ok) fireChatStorage(JSON.stringify(d));
+      const ok = saveChatForDeliver(d, cid);
+      if (ok) fireChatStorage(JSON.stringify(d), cid);
       return ok;
     }
-    const t = ensureThread(ch);
+    const t = ensureThread(ch, cid);
     if (!t || !Array.isArray(t.msgs)) return false;
     const m = messageFlags({
       from: fromUser ? 'me' : 'them', kind: 'text',
@@ -250,15 +280,16 @@
   }
   function pushSynced(ch, item, rec, at) {
     const base = { fwd: '查岗', checkId: rec.id, checkReply: 1, at: at };
+    const cid = rec.contactId || activeCid();
     if (ch === 'chat') {
-      const d = chatForDeliver();
+      const d = chatForDeliver(cid);
       const m = messageFlags(Object.assign({ id: uid('chk-'), from: 'me', fav: false, taFav: 0 }, base, item), {});
       d.messages.push(m);
-      const ok = saveChatForDeliver(d);
-      if (ok) fireChatStorage(JSON.stringify(d));
+      const ok = saveChatForDeliver(d, cid);
+      if (ok) fireChatStorage(JSON.stringify(d), cid);
       return ok;
     }
-    const t = ensureThread(ch);
+    const t = ensureThread(ch, cid);
     if (!t || !Array.isArray(t.msgs)) return false;
     const m = messageFlags(Object.assign({ from: 'me' }, base, item), {});
     t.msgs.push(m);
@@ -275,9 +306,11 @@
     return at > (Number(rec.at) || 0);
   }
   function findReply(rec) {
+    if (!rec || !rec.contactId) return null;
     let best = null;
+    const cid = rec.contactId;
     (rec.channels || []).forEach(function (ch) {
-      channelMessages(ch).forEach(function (m) {
+      channelMessages(ch, cid).forEach(function (m) {
         if (!isReplyMsg(m, rec)) return;
         const at = Number(m.at) || 0;
         if (!best || at < best.at) best = { channel: ch, at: at, m: m };
@@ -296,22 +329,22 @@
         try { pushSynced(ch, item, rec, now); } catch (e) {}
       });
     }
-    const line = pickGroup(GROUPS.close);
+    const line = pickGroup(GROUPS.close, rec.contactId || activeCid());
     if (line) {
       targets.forEach(function (ch) {
         try {
-          pushText(ch, line, { from: 'contact', fwd: '查岗', checkId: rec.id, checkFeedback: 1 });
+          pushText(ch, line, { from: 'contact', contactId: rec.contactId || activeCid(), fwd: '查岗', checkId: rec.id, checkFeedback: 1 });
         } catch (e) {}
       });
       rec.feedbackAt = now;
     }
   }
   function processNudge(rec, now, text) {
-    if (rec.nudged || dndOn() || !text) return false;
+    if (!rec || !rec.contactId || rec.nudged || dndOn() || !text) return false;
     const pool = shuffle((rec.channels || []).slice());
     for (let i = 0; i < pool.length; i++) {
       try {
-        if (pushText(pool[i], text, { from: 'contact', checkId: rec.id, checkNudge: 1 })) {
+        if (pushText(pool[i], text, { from: 'contact', contactId: rec.contactId || activeCid(), checkId: rec.id, checkNudge: 1 })) {
           rec.nudged = true;
           rec.nudgedAt = now;
           return true;
@@ -325,10 +358,14 @@
     if (!o || !Array.isArray(o.checks) || !o.checks.length) return;
     const cfg = o.check || {};
     const now = Date.now();
-    const coolMs = timeMs(cfg.nudgeCool, cfg.nudgeCoolUnit, 15);
     let changed = false;
     o.checks.slice().forEach(function (rec) {
       if (!rec || rec.state !== 'pending') return;
+      const ro = rec.contactId ? relayDoc(rec.contactId) : null;
+      const cfg = (ro && ro.check) || (relayDoc() || {}).check || {};
+      const coolMs = timeMs(cfg.nudgeCool, cfg.nudgeCoolUnit, 15);
+      /* 没有 contactId 的旧待回复记录：没有绑定联系人就不去任何人的会话里找回复，直接收尾 */
+      if (!rec.contactId) { rec.state = 'closed'; changed = true; return; }
       const found = findReply(rec);
       if (found) {
         completeReply(rec, found, cfg, now);
@@ -346,7 +383,7 @@
       if (now - (Number(rec.at) || 0) < coolMs) return;
       /* 免打扰期间先不追问；字卡库没启用任何追问文案就直接收尾 */
       if (dndOn()) return;
-      const text = pickGroup(GROUPS.nudge);
+      const text = pickGroup(GROUPS.nudge, rec.contactId || activeCid());
       if (!text) {
         rec.state = 'closed';
         changed = true;
@@ -365,36 +402,46 @@
   }
 
   /* ---------------- 偷拿手机 / 换状态联动（查岗触发时各掷一次） ---------------- */
-  function replyCfg() {
-    try { return window.Y && window.Y.reply && window.Y.reply.load ? window.Y.reply.load() : null; }
+  function replyCfg(cid) {
+    try { return window.Y && window.Y.reply && window.Y.reply.load ? window.Y.reply.load(cid) : null; }
     catch (e) { return null; }
   }
-  function stealMomentPct() {
+  function stealMomentPct(cid) {
     try {
-      const s = JSON.parse(localStorage.getItem('yanio.snow.v1') || 'null');
+      const raw = JSON.parse(localStorage.getItem('yanio.snow.v1') || 'null');
+      const id = cid || activeCid();
+      let s = raw;
+      if (raw && typeof raw === 'object' && id !== 'ta') {
+        const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+        s = map && map[id] ? map[id] : null;
+      }
       const v = Number(s && s.settings && s.settings.ext && s.settings.ext.stealMomentPct);
       if (isFinite(v)) return Math.max(0, Math.min(100, v));
     } catch (e) {}
     return 45;
   }
-  function stealFromChatBox() {
+  function stealFromChatBox(cid) {
     try {
       const R = window.Y && window.Y.reply;
-      const cfg = replyCfg();
+      const cfg = replyCfg(cid);
       if (!R || !R.pickSteal || !R.makeStealRecord || !cfg) return '';
-      const doc = chatForDeliver();
+      const id = cid || activeCid();
+      const doc = chatForDeliver(id);
       const picked = R.pickSteal(doc, cfg);
       if (!picked || !picked.item) return '';
       const rec = R.makeStealRecord(picked.item) || null;
       if (!rec) return '';
       rec.from = 'me';
       rec.viaPhone = 1;
+      rec.viaSender = 'contact';
+      rec.viaSenderId = id;
+      rec.viaSenderName = contactNameOf(id);
       rec.at = Date.now();
       doc.messages.push(rec);
       if (!doc.meta) doc.meta = {};
       doc.meta.lastStealAt = rec.at;
-      const ok = saveChatForDeliver(doc);
-      if (ok) fireChatStorage(JSON.stringify(doc));
+      const ok = saveChatForDeliver(doc, id);
+      if (ok) fireChatStorage(JSON.stringify(doc), id);
       return ok ? 'chat' : '';
     } catch (e) { return ''; }
   }
@@ -402,35 +449,37 @@
     try {
       if (dndOn()) return;
       const R = window.Y && window.Y.reply;
-      const cfg = replyCfg();
+      const o0 = relayDoc();
+      const rec0 = findRec(o0, recId);
+      if (!rec0) return;
+      const cid = rec0.contactId || activeCid();
+      const cfg = replyCfg(cid);
       const s = (cfg && cfg.steal) || {};
       if (!s.on) return;
-      const cd = chatForDeliver();
+      const cd = chatForDeliver(cid);
       const last = Number(cd.meta && cd.meta.lastStealAt) || 0;
       const cool = timeMs(s.cool, s.coolUnit, 20);
       if (last && Date.now() - last < cool) return;
       if (!(Math.random() * 100 < (Number(s.pct) || 0))) return;
-      const o = relayDoc();
-      const rec = findRec(o, recId);
-      if (!rec) return;
-      const canMoment = typeof H.stealMomentReady === 'function' && H.stealMomentReady();
+      const canMoment = typeof H.stealMomentReady === 'function' && H.stealMomentReady(cid);
       let done = '';
-      if (canMoment && Math.random() * 100 < stealMomentPct()) {
-        done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone() : '';
+      const momentPct = (isFinite(Number(s.momentPct)) ? Number(s.momentPct) : stealMomentPct(cid));
+      if (canMoment && Math.random() * 100 < momentPct) {
+        done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone({ contactId: cid }) : '';
       }
       if (!done) {
         const pool = shuffle((rec.channels || []).slice());
         for (let i = 0; i < pool.length && !done; i++) {
           const ch = pool[i];
-          if (ch === 'chat') done = stealFromChatBox();
+          if (ch === 'chat') done = stealFromChatBox(cid);
           else if (typeof H.stealMessageNow === 'function') {
-            const res = H.stealMessageNow(ch);
+            const res = H.stealMessageNow(ch, { contactId: cid });
             if (res && res.ok) done = ch;
           }
         }
       }
       if (!done && canMoment && typeof H.stealMomentFromPhone === 'function') {
-        done = H.stealMomentFromPhone();
+        done = H.stealMomentFromPhone({ contactId: cid });
       }
       if (done) updateRec(recId, function (r) { r.steal = String(done); });
     } catch (e) {}
@@ -445,26 +494,32 @@
     try { localStorage.setItem('yanio.status.state.v1', JSON.stringify(all)); return true; }
     catch (e) { return false; }
   }
-  function fallbackStatusDirect() {
+  function fallbackStatusDirect(targetCid) {
     const all = statusStateRead();
+    const SS = window.Y && window.Y.statusState;
+    const cid = targetCid || (SS ? SS.activeId() : 'ta');
     const chatPool = [['在线', 'online'], ['刚刚在线', 'justnow'], ['忙碌', 'busy'], ['请勿打扰', 'dnd'], ['暂时离开', 'away'], ['休息中', 'rest'], ['隐身', 'invisible']];
     const moodPool = [['😊', '开心'], ['😌', '平静'], ['💭', '想念'], ['🌷', '安心'], ['😏', '调皮'], ['😴', '疲惫'], ['🤍', '宁静']];
     const cp = pick(chatPool), mp = pick(moodPool);
     const now = Date.now();
-    const me = all.me && typeof all.me === 'object' ? all.me : {};
+    const me = SS ? SS.state(all, cid, 'me', true) : (all.me && typeof all.me === 'object' ? all.me : {});
     const oldChat = me.chat && typeof me.chat === 'object' ? me.chat : null;
     const oldMood = me.mood && typeof me.mood === 'object' ? me.mood : null;
     const nextChat = { id: 'chk-chat-' + cp[1], text: cp[0], tone: cp[1], at: now, until: 0, by: 'ta' };
     const nextMood = { id: 'chk-mood-' + mp[1], text: mp[1], emoji: mp[0], at: now, until: 0, by: 'ta' };
-    const hist = all.history && typeof all.history === 'object' ? all.history : (all.history = {});
-    const hm = hist.me && typeof hist.me === 'object' ? hist.me : (hist.me = {});
     function snapChat(x) { return { id: String(x.id || ''), text: String(x.text || '在线').slice(0, 24), tone: x.tone || 'online', at: Number(x.at) || now, by: x.by || '' }; }
     function snapMood(x) { return { id: String(x.id || ''), text: String(x.text || '').slice(0, 24), emoji: Array.from(String(x.emoji || '💬')).slice(0, 8).join(''), at: Number(x.at) || now, by: x.by || '' }; }
     function push(type, oldE, newE) {
-      const arr = Array.isArray(hm[type]) ? hm[type] : (hm[type] = []);
+      let arr;
+      if (SS) arr = SS.history(all, cid, 'me', type, true);
+      else {
+        const hist = all.history && typeof all.history === 'object' ? all.history : (all.history = {});
+        const hm = hist.me && typeof hist.me === 'object' ? hist.me : (hist.me = {});
+        arr = Array.isArray(hm[type]) ? hm[type] : (hm[type] = []);
+      }
       if (oldE && !arr.length) arr.push(type === 'chat' ? snapChat(oldE) : snapMood(oldE));
       const key = function (x) {
-        return type === 'chat' ? [x.id, x.text, x.tone].join('\u0001') : [x.id, x.text, x.emoji].join('\u0001');
+        return type === 'chat' ? [x.id, x.text, x.tone].join('|') : [x.id, x.text, x.emoji].join('|');
       };
       if (!oldE || key(oldE) !== key(newE)) arr.push(newE);
       if (arr.length > 60) arr.splice(0, arr.length - 60);
@@ -473,8 +528,9 @@
     push('mood', oldMood, snapMood(nextMood));
     me.chat = nextChat;
     me.mood = nextMood;
-    all.me = me;
-    all.statusNote = { text: '梦角把你的状态改成了：' + cp[0] + ' · ' + mp[0] + mp[1], at: now };
+    if (!SS) all.me = me;
+    const note = { text: '梦角把你的状态改成了：' + cp[0] + ' · ' + mp[0] + mp[1], at: now };
+    if (SS) SS.setNote(all, cid, note); else all.statusNote = note;
     statusStateWrite(all);
     try {
       var sc = window.Y && window.Y.statusConfig;
@@ -483,18 +539,26 @@
       }
     } catch (e) {}
   }
-  function statusDirectNow() {
-    const cf = document.getElementById('chat-frame');
-    let st = null;
-    try { st = cf && cf.contentWindow && cf.contentWindow.YanioStatus; } catch (e) {}
-    if (st && typeof st.direct === 'function') {
-      try { st.direct(); return; } catch (e) {}
+  function statusDirectNow(cid) {
+    const C = contactsApi();
+    const active = C ? String(C.activeId() || '') : activeCid();
+    const target = cid ? String(cid) : active;
+    if (target === active) {
+      const cf = document.getElementById('chat-frame');
+      let st = null;
+      try { st = cf && cf.contentWindow && cf.contentWindow.YanioStatus; } catch (e) {}
+      if (st && typeof st.direct === 'function') {
+        try { st.direct(); return; } catch (e) {}
+      }
     }
-    fallbackStatusDirect();
+    fallbackStatusDirect(target);
   }
-  function statusRequestNow(recId) {
+  function statusRequestNow(recId, cid) {
+    const C = contactsApi();
+    const active = C ? String(C.activeId() || '') : activeCid();
+    const target = cid ? String(cid) : active;
     const chatView = document.getElementById('view-chat');
-    const visible = !!(chatView && !chatView.hidden && !document.hidden);
+    const visible = target === active && !!(chatView && !chatView.hidden && !document.hidden);
     if (visible) {
       const cf = document.getElementById('chat-frame');
       let st = null;
@@ -506,7 +570,7 @@
     if (H.confirm) {
       H.confirm('TA 想换你的状态', 'TA 想把你现在的在线状态 / 心情换掉，同意吗？', '同意').then(function (ok) {
         if (ok) {
-          statusDirectNow();
+          statusDirectNow(target);
           updateRec(recId, function (r) { r.statusAction = 'request-direct'; });
         } else {
           updateRec(recId, function (r) { r.statusAction = 'request-declined'; });
@@ -515,75 +579,110 @@
         updateRec(recId, function (r) { r.statusAction = 'request-declined'; });
       });
     } else {
-      statusDirectNow();
+      statusDirectNow(target);
       updateRec(recId, function (r) { r.statusAction = 'request-direct'; });
     }
   }
-  function rollStatus(recId) {
+  function rollStatus(recId, targetCid) {
     try {
       const S = window.Y && window.Y.statusConfig;
       if (!S) return;
-      const c = S.load();
+      const all0 = statusStateRead();
+      const rec0 = findRec(relayDoc(), recId);
+      const cid = targetCid || (rec0 && rec0.contactId) || activeCid();
+      const c = S.load(cid);
       if (!c || !c.enabled) return;
-      const all = statusStateRead();
+      const all = all0;
+      const SS = window.Y && window.Y.statusState;
       const now = Date.now();
       const cool = timeMs(c.cooldownMin, c.cooldownMinUnit, 30);
-      if (all.autoAt && now - Number(all.autoAt) < cool) return;
+      const autoAt = SS ? Number(SS.getAutoAt(all, cid)) || 0 : Number(all.autoAt) || 0;
+      if (autoAt && now - autoAt < cool) return;
       const direct = Number(c.directProb) || 0;
       const req = Number(c.requestProb) || 0;
       const r = Math.random() * 100;
       const action = r < direct ? 'direct' : (r < direct + req ? 'request' : '');
       if (!action) return;
-      all.autoAt = now;
+      if (SS) SS.setAutoAt(all, cid, now); else all.autoAt = now;
       statusStateWrite(all);
       if (action === 'direct') {
         updateRec(recId, function (x) { x.statusAction = 'direct'; });
-        statusDirectNow();
+        statusDirectNow(cid);
       } else {
         updateRec(recId, function (x) { x.statusAction = 'request'; });
-        statusRequestNow(recId);
+        statusRequestNow(recId, cid);
       }
     } catch (e) {}
   }
   function rollLinkage(recId) {
-    try { rollSteal(recId); } catch (e) {}
-    try { rollStatus(recId); } catch (e) {}
+    try {
+      const o = relayDoc();
+      const rec = findRec(o, recId);
+      const ro = (rec && rec.contactId) ? relayDoc(rec.contactId) : o;
+      const c = (ro && ro.check) || {};
+      const stealPct = isFinite(Number(c.linkStealPct)) ? Number(c.linkStealPct) : 100;
+      const statusPct = isFinite(Number(c.linkStatusPct)) ? Number(c.linkStatusPct) : 100;
+      if (stealPct > 0 && Math.random() * 100 < stealPct) rollSteal(recId);
+      if (statusPct > 0 && Math.random() * 100 < statusPct) rollStatus(recId, rec && rec.contactId);
+    } catch (e) {}
   }
 
   /* ---------------- 发起查岗 ---------------- */
-  function startCheck(opts) {
-    opts = opts || {};
-    const o = relayDoc();
-    if (!o || !o.check) return { ok: false, reason: 'store' };
-    const c = o.check;
-    if (!c.on) return { ok: false, reason: 'off' };
-    if (!opts.manual && !c.auto) return { ok: false, reason: 'auto-off' };
-    if (hasPending(o)) return { ok: false, reason: 'pending' };
-    if (!opts.manual && dndOn()) return { ok: false, reason: 'dnd' };
-    const text = pickGroup(GROUPS.open);
-    if (!text) return { ok: false, reason: 'empty' };
+  function pickCheckContact(c, opts) {
+    const C = contactsApi();
+    if (opts && opts.contactId) return String(opts.contactId);
+    if (!C) return activeCid();
+    return C.weightedPick(c && c.contactWeights, activeCid());
+  }
+  function pickChannels(c) {
+    const w = {
+      chat: isFinite(Number(c && c.chatPct)) ? Number(c.chatPct) : 100,
+      sms: isFinite(Number(c && c.smsPct)) ? Number(c.smsPct) : 100,
+      dm: isFinite(Number(c && c.dmPct)) ? Number(c.dmPct) : 100
+    };
+    const pool = CHANNELS.filter(function (ch) { return w[ch] > 0; });
+    if (!pool.length) return CHANNELS.slice();
     const roll = Math.random() * 100;
     let count = 1;
     if (roll < Number(c.threePct || 0)) count = 3;
     else if (roll < Number(c.threePct || 0) + Number(c.twoPct || 0)) count = 2;
-    const pool = shuffle(CHANNELS.slice());
-    /* 聊天框在查岗里始终主框（其余框标 fwd，不重复通知） */
-    if (count > 1 && pool.indexOf('chat') >= 0) {
-      pool.splice(pool.indexOf('chat'), 1);
-      pool.unshift('chat');
+    count = Math.max(1, Math.min(count, pool.length));
+    /* 按权重排序：权重高的先选，同权重随机 */
+    const ordered = pool.slice().sort(function (a, b) {
+      return (w[b] - w[a]) || (Math.random() - 0.5);
+    });
+    if (count > 1 && ordered.indexOf('chat') >= 0) {
+      ordered.splice(ordered.indexOf('chat'), 1);
+      ordered.unshift('chat');
     }
-    const plan = pool.slice(0, count);
+    return ordered.slice(0, count);
+  }
+  function startCheck(opts) {
+    opts = opts || {};
+    const target = opts.contactId ? String(opts.contactId) : '';
+    const o = relayDoc(target || undefined);
+    if (!o || !o.check) return { ok: false, reason: 'store' };
+    const c = o.check;
+    if (!c.on) return { ok: false, reason: 'off' };
+    if (!opts.manual && !c.auto) return { ok: false, reason: 'auto-off' };
+    const cid = target || pickCheckContact(c, opts);
+    if (hasPending(o, cid)) return { ok: false, reason: 'pending' };
+    if (!opts.manual && dndOn()) return { ok: false, reason: 'dnd' };
+    const text = pickGroup(GROUPS.open, cid);
+    if (!text) return { ok: false, reason: 'empty' };
+    const plan = pickChannels(c);
     const id = uid('chk-');
     const at = Date.now();
     const sent = [];
     plan.forEach(function (ch, i) {
       try {
-        if (pushText(ch, text, { from: 'contact', fwd: i > 0 ? '查岗' : '', checkId: id, at: at + i })) sent.push(ch);
+        if (pushText(ch, text, { from: 'contact', contactId: cid, fwd: i > 0 ? '查岗' : '', checkId: id, at: at + i })) sent.push(ch);
       } catch (e) {}
     });
     if (!sent.length) return { ok: false, reason: 'send' };
     const rec = {
       id: id, at: at, text: text, primary: sent[0], channels: sent,
+      contactId: cid, contactName: contactNameOf(cid),
       state: 'pending', repliedIn: '', repliedAt: 0,
       nudged: false, nudgedAt: 0, feedbackAt: 0, steal: '', statusAction: ''
     };
@@ -591,7 +690,7 @@
     if (o.checks.length > 20) o.checks = o.checks.slice(0, 20);
     o.check.lastAt = at;
     if (opts.manual) o.check.lastRollAt = at;
-    saveRelay(o);
+    saveRelay(o, target || undefined);
     rollLinkage(id);
     emitUpdated();
     return { ok: true, record: rec };
@@ -607,19 +706,25 @@
     }, 80);
   }
   function maybeAuto() {
-    const o = relayDoc();
-    if (!o || !o.check) return;
-    const c = o.check;
-    if (!c.on || !c.auto) return;
-    if (hasPending(o)) return;
     if (dndOn()) return;
+    const C = contactsApi();
+    const ids = C && C.list ? C.list().map(function (x) { return x.id; }) : [activeCid()];
     const now = Date.now();
-    const everyMs = timeMs(c.every, c.everyUnit, 30);
-    if (now - (Number(c.lastRollAt) || 0) < everyMs) return;
-    c.lastRollAt = now;
-    const hit = Math.random() * 100 < (Number(c.pct) || 0);
-    saveRelay(o);
-    if (hit) startCheck({ source: 'auto' });
+    ids.forEach(function (cid) {
+      try {
+        const o = relayDoc(cid);
+        if (!o || !o.check) return;
+        const c = o.check;
+        if (!c.on || !c.auto) return;
+        if (c.multiPending === false && hasPending(o, cid)) return;
+        const everyMs = timeMs(c.every, c.everyUnit, 30);
+        if (now - (Number(c.lastRollAt) || 0) < everyMs) return;
+        c.lastRollAt = now;
+        const hit = Math.random() * 100 < (Number(c.pct) || 0);
+        saveRelay(o, cid);
+        if (hit) startCheck({ source: 'auto', contactId: cid });
+      } catch (e) {}
+    });
   }
   function tick() {
     try { scanChecks(); } catch (e) {}
@@ -664,7 +769,7 @@
     config: function () { const o = relayDoc(); return (o && o.check) || null; },
     start: startCheck,
     scan: scanChecks,
-    pending: function () { return hasPending(relayDoc()); },
+    pending: function (cid) { return hasPending(relayDoc(), cid); },
     records: function () { const o = relayDoc(); return o && Array.isArray(o.checks) ? o.checks.slice() : []; }
   };
   boot();

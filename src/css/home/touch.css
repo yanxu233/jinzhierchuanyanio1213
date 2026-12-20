@@ -716,6 +716,18 @@ body.night .pg-touch .tc-chosen-chip{color:#dfb3a4;background:rgba(200,160,146,.
 body.night .pg-touch .tc-tag.bt, body.night .pg-touch .tc-tl-top i.bf{color:#cdbdd8;background:rgba(150,130,170,.18)}
 body.night .pg-touch .tc-stage-heart{color:#e2a39d;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))}
 body.night .pg-touch .tc-live{background:rgba(200,160,146,.1);border-color:rgba(200,160,146,.22)}
+body.night .pg-touch .tc-live-entry{
+  background:linear-gradient(135deg,rgba(200,160,146,.15),rgba(30,32,38,.9) 72%);
+  border-color:rgba(200,160,146,.26);
+  box-shadow:0 14px 30px -26px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.05);
+}
+body.night .pg-touch .tc-live-entry-art{
+  color:#d6b3a2;background:radial-gradient(circle at 35% 30%,#2a2420,#211c1a 72%);
+  border-color:rgba(200,160,146,.22);box-shadow:0 8px 16px -12px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.06);
+}
+body.night .pg-touch .tc-live-entry-k,
+body.night .pg-touch .tc-live-entry-go{color:#dfb3a4}
+body.night .pg-touch .tc-live-empty{border-color:rgba(200,160,146,.26)}
 body.night .pg-touch .tc-stage-back{background:rgba(200,160,146,.1);border-color:rgba(200,160,146,.24)}
 body.night .pg-touch .tc-stage-back button{color:#dfb3a4;background:rgba(200,160,146,.16)}
 body.night .pg-touch .tc-reply-form textarea{background:#20222a;border-color:rgba(255,255,255,.09);color:var(--ink-2)}
@@ -778,16 +790,29 @@ body.night .pg-touch .tc-prob-note{color:#dfb3a4}
 .tc-pend .tc-card-reply{margin:7px 0 0}
 .tc-rec-replybar{margin:7px 0 0 39px}
 
-/* ---------- 触碰：查看 TA 正在怎么碰我（实时回放） ---------- */
-.tc-live-play{
-  position:relative;display:inline-flex;align-items:center;gap:7px;margin-top:9px;padding:6px 12px 6px 9px;border-radius:999px;
-  font-size:10px;font-weight:600;letter-spacing:.03em;color:var(--tc-accent-2);
-  background:rgba(176,138,126,.12);border:1px solid rgba(176,138,126,.24);
+/* ---------- 触碰：TA 正在碰我（独立实时现场） ---------- */
+.tc-live-entry{
+  display:flex;align-items:center;gap:10px;width:100%;min-width:0;margin-top:12px;padding:11px 12px;
+  border-radius:20px;text-align:left;color:var(--ink);
+  background:linear-gradient(135deg,rgba(176,138,126,.16),var(--tc-card) 72%);
+  border:1px solid rgba(176,138,126,.28);
+  box-shadow:0 14px 30px -26px rgba(143,108,97,.55),inset 0 1px 0 rgba(255,255,255,.9);
 }
-.tc-live-play:active{transform:scale(.98)}
-.tc-live-play-dot{width:6px;height:6px;border-radius:50%;background:#c07063;box-shadow:0 0 0 3px rgba(192,112,99,.16);animation:tcLiveDot 1.6s ease-in-out infinite}
-.tc-live-play i{font-style:normal;font-size:8px;opacity:.75}
-@keyframes tcLiveDot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.82)}}
+.tc-live-entry:active{transform:scale(.985)}
+.tc-live-entry-art{
+  flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--tc-accent-2);
+  background:radial-gradient(circle at 35% 30%,#fff,#f3e7e2 72%);border:1px solid rgba(176,138,126,.24);
+  box-shadow:0 8px 16px -12px rgba(143,108,97,.5),inset 0 1px 0 #fff;
+}
+.tc-live-entry-art svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tc-live-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tc-live-entry-k{display:inline-flex;align-items:center;gap:5px;font-size:8px;font-weight:600;letter-spacing:.14em;color:var(--tc-accent-2)}
+.tc-live-entry-k i,.tc-live-kicker i{flex:none;display:inline-block;width:6px;height:6px;border-radius:50%;background:#c07063;box-shadow:0 0 0 3px rgba(192,112,99,.16)}
+.tc-live-pulse{animation:tcLiveDot 1.5s ease-in-out infinite}
+.tc-live-entry-main b{font-family:var(--serif);font-size:14px;font-weight:600;line-height:1.4;letter-spacing:.04em;color:var(--ink)}
+.tc-live-entry-main em{font-style:normal;font-size:9px;line-height:1.5;color:var(--ink-3)}
+.tc-live-entry-go{flex:none;font-size:9px;font-weight:600;color:var(--tc-accent-2);white-space:nowrap}
+@keyframes tcLiveDot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
 .tc-live-mask{position:absolute;inset:0;z-index:42;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(18,24,30,.44)}
 .tc-live-view{
   width:100%;max-width:360px;max-height:92%;overflow-y:auto;padding:15px 16px 14px;border-radius:26px;
@@ -796,7 +821,7 @@ body.night .pg-touch .tc-prob-note{color:#dfb3a4}
 }
 .tc-live-view::-webkit-scrollbar{display:none}
 .tc-live-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.tc-live-top > span{font-size:8.5px;font-weight:600;letter-spacing:.16em;color:var(--ink-3)}
+.tc-live-top > span{display:inline-flex;align-items:center;gap:5px;font-size:8.5px;font-weight:600;letter-spacing:.16em;color:var(--ink-3)}
 .tc-live-x{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:17px;line-height:1;color:var(--ink-2);background:rgba(38,36,31,.05)}
 .tc-live-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;font-size:8.5px;color:var(--ink-3);letter-spacing:.03em}
 .tc-live-meta em{font-style:normal;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -841,10 +866,16 @@ body.night .pg-touch .tc-prob-note{color:#dfb3a4}
 .tc-live-step i{font-style:normal;width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font-size:7.5px;background:rgba(38,36,31,.07);color:var(--ink-3)}
 .tc-live-step.on{color:var(--tc-accent-2);background:rgba(176,138,126,.14);border-color:rgba(176,138,126,.28);font-weight:600}
 .tc-live-step.on i{background:var(--tc-accent-2);color:#fff}
-.tc-live-quote{margin-top:10px;padding:8px 10px;border-radius:13px;background:rgba(176,138,126,.06);border:1px solid rgba(176,138,126,.12)}
-.tc-live-quote span{display:block;font-size:7.5px;letter-spacing:.14em;color:var(--ink-3);margin-bottom:3px}
-.tc-live-quote p{margin:0;font-family:var(--serif);font-size:12px;line-height:1.6;color:var(--ink)}
+.tc-live-note{margin:9px 0 0;font-size:8.5px;line-height:1.55;color:var(--ink-3);text-align:center;letter-spacing:.02em}
+.tc-live-empty{
+  display:flex;flex-direction:column;align-items:center;gap:7px;margin-top:10px;padding:26px 14px 20px;
+  text-align:center;border-radius:18px;border:1px dashed rgba(176,138,126,.28);
+}
+.tc-live-empty span{font-family:var(--serif);font-size:14px;font-weight:600;letter-spacing:.06em;color:var(--ink)}
+.tc-live-empty em{font-style:normal;max-width:220px;font-size:9.5px;line-height:1.6;color:var(--ink-3)}
+.tc-live-empty .tc-btn{height:34px;margin-top:2px;padding:0 16px;font-size:10px}
 .tc-live-btns{display:grid;grid-template-columns:1fr 1.3fr;gap:8px;margin-top:12px}
+.tc-live-btns.single{grid-template-columns:1fr}
 .tc-live-btns .tc-btn{height:38px;border-radius:14px;font-size:11px}
 @keyframes tcLiveRipple{0%{transform:scale(.55);opacity:.55}100%{transform:scale(1.7);opacity:0}}
 @keyframes tcLivePat{0%,100%{transform:translate(0,0) rotate(0)}45%{transform:translate(7px,-6px) rotate(8deg)}}
@@ -853,7 +884,7 @@ body.night .pg-touch .tc-prob-note{color:#dfb3a4}
 @keyframes tcLiveGive{0%,100%{transform:translateX(0)}45%{transform:translateX(12px) translateY(-3px)}}
 @keyframes tcLivePoke{0%,100%{transform:translateX(0)}45%{transform:translateX(11px) scale(1.03)}}
 @media (prefers-reduced-motion:reduce){
-  .tc-live-play-dot{animation:none}
+  .tc-live-pulse{animation:none}
   .tc-live-scene *{animation:none!important}
 }
 body.night .pg-touch .tc-live-view{background:#1b1d23;box-shadow:0 26px 64px -32px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.05)}
@@ -867,8 +898,6 @@ body.night .pg-touch .tc-live-step{background:rgba(255,255,255,.06);color:var(--
 body.night .pg-touch .tc-live-step i{background:rgba(255,255,255,.08);color:var(--ink-3)}
 body.night .pg-touch .tc-live-step.on{background:rgba(200,160,146,.16);border-color:rgba(200,160,146,.34);color:#dfb3a4}
 body.night .pg-touch .tc-live-step.on i{background:#dfb3a4;color:#1b1d23}
-body.night .pg-touch .tc-live-quote{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.06)}
-body.night .pg-touch .tc-live-play{background:rgba(200,160,146,.12);border-color:rgba(200,160,146,.26);color:#dfb3a4}
 body.night .pg-touch .tc-pend-tip{background:rgba(200,160,146,.1);border-color:rgba(200,160,146,.24)}
 body.night .pg-touch .tc-pend-tip b{color:#dfb3a4}
 body.night .pg-touch .tc-pend-dotbtn{background:rgba(255,255,255,.06);color:var(--ink-3)}

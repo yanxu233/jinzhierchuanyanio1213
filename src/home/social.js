@@ -50,9 +50,16 @@
     '就……留着吧。', '截图留个纪念。', '这条值得单独发一次。'
   ];
 
-  function conf() {
+  function activeCid() {
+    try { if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta'); } catch (e) {}
+    return 'ta';
+  }
+  function contactListSafe() {
+    try { return (window.Y && window.Y.contacts && window.Y.contacts.list) ? window.Y.contacts.list() : []; } catch (e) { return []; }
+  }
+  function conf(cid) {
     const C = window.Y && window.Y.momentsConfig;
-    return C ? C.load() : FALLBACK_CFG;
+    return C ? C.load(cid) : FALLBACK_CFG;
   }
   function timeMsOf(c, key, unitKey, def, defUnit, allowZero) {
     try { if (U.timeMs) return U.timeMs(c[key], c[unitKey], def, defUnit, allowZero); } catch (e) {}
@@ -108,14 +115,14 @@
   }
 
   /* ---------------- 联系人（动态及私信这一套身份） ---------------- */
-  function identView() {
+  function identView(cid) {
     try {
-      if (window.Y && window.Y.store && window.Y.store.identity) return window.Y.store.identity.get('moments');
+      if (window.Y && window.Y.store && window.Y.store.identity) return window.Y.store.identity.get('moments', cid);
     } catch (e) {}
     return null;
   }
-  function myName() {
-    const v = identView();
+  function myName(cid) {
+    const v = identView(cid);
     if (v && v.me) return String(v.me);
     try {
       const d = window.Y && window.Y.store && window.Y.store.chat();
@@ -124,14 +131,23 @@
     } catch (e) {}
     return 'yanio';
   }
-  function contact() {
+  function contact(cid) {
+    const id = cid ? String(cid) : activeCid();
+    try {
+      const C = window.Y && window.Y.contacts;
+      if (C && C.get && C.get(id)) {
+        const v = identView(id);
+        const nm = String((v && v.peer) || C.name(id, 'moments') || '').trim() || '联系人';
+        return { id: id, name: nm };
+      }
+    } catch (e) {}
     try {
       const d = window.Y && window.Y.store && window.Y.store.chat();
       const p = d && d.profile;
       if (!p || !(p.name || p.id)) return null;
-      const v = identView();
+      const v = identView(id);
       return {
-        id: String(p.id || 'ta'),
+        id: String(p.id || id || 'ta'),
         name: String((v && v.peer) || p.name || '').trim() || '联系人'
       };
     } catch (e) {}
@@ -177,10 +193,16 @@
             if (isFinite(Number(raw.next[k]))) next[k] = Number(raw.next[k]);
           });
         }
-        return { v: 2, pending: pending, next: next, lastShotAt: Number(raw.lastShotAt) || 0 };
+        const lastShotBy = {};
+        if (raw.lastShotAtBy && typeof raw.lastShotAtBy === 'object') {
+          Object.keys(raw.lastShotAtBy).forEach(function (k) {
+            if (isFinite(Number(raw.lastShotAtBy[k]))) lastShotBy[k] = Number(raw.lastShotAtBy[k]);
+          });
+        }
+        return { v: 2, pending: pending, next: next, lastShotAt: Number(raw.lastShotAt) || 0, lastShotAtBy: lastShotBy };
       }
     } catch (e) {}
-    return { v: 2, pending: [], next: {}, lastShotAt: 0 };
+    return { v: 2, pending: [], next: {}, lastShotAt: 0, lastShotAtBy: {} };
   }
   let state = load();
   function save() {
@@ -189,9 +211,23 @@
         v: 2,
         pending: state.pending.slice(-120),
         next: state.next,
-        lastShotAt: Number(state.lastShotAt) || 0
+        lastShotAt: Number(state.lastShotAt) || 0,
+        lastShotAtBy: state.lastShotAtBy || {}
       }));
     } catch (e) {}
+  }
+  function lastShotAtOf(cid) {
+    const id = cid || 'ta';
+    if (id === 'ta') return Number(state.lastShotAt) || 0;
+    return Number(state.lastShotAtBy && state.lastShotAtBy[id]) || 0;
+  }
+  function markShotAt(cid, ts) {
+    const id = cid || 'ta';
+    if (id === 'ta') state.lastShotAt = ts;
+    else {
+      if (!state.lastShotAtBy || typeof state.lastShotAtBy !== 'object') state.lastShotAtBy = {};
+      state.lastShotAtBy[id] = ts;
+    }
   }
 
   function emit() {
@@ -299,7 +335,7 @@
   /* 联系人用自己的账号给自己的动态追加一条评论（不是偷拿手机） */
   function queueSelfComment(post, ev) {
     if (!post || !post.by) return;
-    const c = conf();
+    const c = conf(ev.byId || post.byId);
     const pct = Number(c.selfCommentProbability);
     if (!(pct > 0)) return;
     if (!ev.test && !chance(pct)) return;
@@ -337,7 +373,7 @@
       /* 联系人自己发的动态：按设置概率在过一阵后从用户这边隐藏 / 删除；
          内容仍留在共享数据里（软隐藏），联系人手机里照样看得到 */
       if (ev.by && !ev.test) {
-        const c = conf();
+        const c = conf(ev.byId);
         if (chance(Number(c.hideProbability) || 0)) {
           const lo = timeMsOf(c, 'hideAfterMin', 'hideUnit', 10, 'min');
           const hi = Math.max(lo, timeMsOf(c, 'hideAfterMax', 'hideUnit', 240, 'min'));
@@ -404,7 +440,7 @@
       const text = String(ev.text || '').slice(0, 120);
       if (!text) return false;
       m.comments = Array.isArray(m.comments) ? m.comments : [];
-      if (m.comments.some(function (c) { return c && c.by === ev.by && c.at === ev.due; })) return false;
+      if (m.comments.some(function (c) { return c && c.by === ev.by && String(c.byId || '') === String(ev.byId || '') && c.at === ev.due; })) return false;
       const cmt = {
         id: H.uid ? H.uid('c') : ('c' + ev.due),
         by: ev.by, byId: ev.byId, text: text, at: ev.due
@@ -632,10 +668,11 @@
     return (H.S.moments || []).slice(-n).map(function (m) { return String(m.text || ''); });
   }
 
-  /* ---------------- 我发动态后：点赞 / 评论 ---------------- */
-  function onMyPost(post) {
-    const c = conf(), p = contact();
+  /* ---------------- 我发动态后：点赞 / 评论 ----------------
+     每位联系人各读各的动态设置、各自排期；互不共用冷却或概率。 */
+  function onMyPostFor(post, p) {
     if (!p || !post) return;
+    const c = conf(p.id);
     const base = Date.now();
     if (chance(c.likeProbability)) {
       queue({
@@ -652,14 +689,24 @@
         });
       }
     }
+  }
+  function onMyPost(post, cid) {
+    if (!post) return;
+    const list = cid ? [contact(cid)] : contactListSafe().map(function (x) { return contact(x.id); });
+    const seen = {};
+    list.forEach(function (p) {
+      if (!p || !p.id || seen[p.id]) return;
+      seen[p.id] = 1;
+      onMyPostFor(post, p);
+    });
     save();
     schedule();
   }
 
   /* ---------------- 我评论/回复后：联系人回我一句 ---------------- */
-  function onMyComment(post, cmt) {
-    const c = conf(), p = contact();
+  function onMyCommentFor(post, cmt, p) {
     if (!p || !post || !cmt) return;
+    const c = conf(p.id);
     if (!chance(c.taReplyToMyCommentProbability)) return;
     const text = commentText(p.id, c, recentCommentTexts(post));
     if (!text) return;
@@ -669,6 +716,19 @@
       text: text, to: myName(),
       toId: cmt.id || '', toText: toText,
       due: Date.now() + rnd(timeMsOf(c, 'replyMinSec', 'replyUnit', 20, 's'), Math.max(timeMsOf(c, 'replyMinSec', 'replyUnit', 20, 's'), timeMsOf(c, 'replyMaxSec', 'replyUnit', 240, 's')))
+    });
+  }
+  function onMyComment(post, cmt, cid) {
+    if (!post || !cmt) return;
+    let list;
+    if (cid) list = [contact(cid)];
+    else if (post.byId) list = [contact(post.byId)];
+    else list = contactListSafe().map(function (x) { return contact(x.id); });
+    const seen = {};
+    list.forEach(function (p) {
+      if (!p || !p.id || seen[p.id]) return;
+      seen[p.id] = 1;
+      onMyCommentFor(post, cmt, p);
     });
     save();
     schedule();
@@ -687,14 +747,15 @@
     if (source === 'dm') return Number(c.shotDmProb) || 0;
     return Number(c.shotChatProb) || 0;
   }
-  function shotCountToday() {
+  function shotCountToday(cid) {
     const key = dayKey(Date.now());
+    const who = cid || 'ta';
     const done = (H.S.moments || []).filter(function (m) {
-      return m && m.shot && Array.isArray(m.shot.msgs) && dayKey(m.at) === key && !/^test/i.test(String(m.id || ''));
+      return m && m.shot && Array.isArray(m.shot.msgs) && dayKey(m.at) === key && String(m.byId || 'ta') === who && !/^test/i.test(String(m.id || ''));
     }).length;
     /* 还在队列里没发出来的也算，免得概率/冷却调成 0 时一次塞太多 */
     const pending = (state.pending || []).filter(function (e) {
-      return e && e.kind === 'shot' && dayKey(e.createdAt || e.due) === key;
+      return e && e.kind === 'shot' && dayKey(e.createdAt || e.due) === key && String(e.byId || 'ta') === who;
     }).length;
     return done + pending;
   }
@@ -888,7 +949,8 @@
   function captureMeLook() {
     try {
       const all = JSON.parse(localStorage.getItem('yanio.status.state.v1') || '{}') || {};
-      const me = all && all.me && typeof all.me === 'object' ? all.me : {};
+      const SS = window.Y && window.Y.statusState;
+      const me = SS ? SS.state(all, SS.activeId(), 'me', false) : (all && all.me && typeof all.me === 'object' ? all.me : {});
       const chat = me.chat && String(me.chat.text || '').trim() ? me.chat : null;
       const mood = me.mood && String(me.mood.text || '').trim() ? me.mood : null;
       return {
@@ -1664,7 +1726,7 @@
   async function saveShotToAlbum(ev) {
     const rawShots = Array.isArray(ev && ev.shots) && ev.shots.length ? ev.shots : (ev && ev.shot ? [ev.shot] : []);
     if (!rawShots.length) return false;
-    const p = contact();
+    const p = contact(ev && ev.byId);
     if (!p) return false;
     /* 等媒体库读完再画 SVG：否则 mref 还没进内存，相册截图里的图片会缺 */
     const M = window.Y && window.Y.store && window.Y.store.media;
@@ -1743,22 +1805,22 @@
     return any;
   }
 
-  function onUserMessage(source, msg, threadMsgs) {
-    const c = conf();
+  function onUserMessage(source, msg, threadMsgs, cid) {
+    const p = contact(cid);
+    if (!p) return false;
+    const c = conf(p.id);
     if (!c.shotEnabled) return false;
     if (!isTextish(msg)) return false;
-    if (shotCountToday() >= (Number(c.shotDailyMax) || 0)) return false;
+    if (shotCountToday(p.id) >= (Number(c.shotDailyMax) || 0)) return false;
     const cool = timeMsOf(c, 'shotCooldownMin', 'shotCooldownUnit', 45, 'min', true);
-    if (cool && Date.now() - (Number(state.lastShotAt) || 0) < cool) return false;
+    if (cool && Date.now() - lastShotAtOf(p.id) < cool) return false;
     if (!chance(shotProb(c, source))) return false;
-    const p = contact();
-    if (!p) return false;
     const shots = buildShots(source, msg, threadMsgs, c);
     if (!shots.length) return false;
     const caption = decorate(pickShotCaption(p.id, c, recentTexts(30)), c, false, p.id);
     if (!caption) { remindEmptyCards('shot'); return false; }
     const photos = pickCardPhotos(p.id, c.shotImageProb, c.shotImageMax);
-    state.lastShotAt = Date.now();
+    markShotAt(p.id, Date.now());
     const lo = timeMsOf(c, 'shotMinSec', 'shotUnit', 5, 's');
     const hi = Math.max(lo, timeMsOf(c, 'shotMaxSec', 'shotUnit', 60, 's'));
     const ev = {
@@ -1778,27 +1840,35 @@
 
   /* 聊天页新消息：只在「我」刚发出文字时触发一次。
      示例对话的时间可能比当前时间晚，所以按消息条数判断新消息，不按 at。 */
-  let chatSeenCount = 0;
+  /* 每个联系人各自的已读条数：切换联系人后不会把新联系人的旧消息当新消息截图 */
+  const chatSeenCounts = {};
   function readChatDoc() {
     try { return JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null'); } catch (e) { return null; }
   }
+  function chatCidOf(doc) {
+    return (doc && doc.profile && doc.profile.id) ? String(doc.profile.id) : activeCid();
+  }
   function markChatSeen(doc) {
-    chatSeenCount = doc && Array.isArray(doc.messages) ? doc.messages.length : 0;
+    const cid = chatCidOf(doc);
+    chatSeenCounts[cid] = doc && Array.isArray(doc.messages) ? doc.messages.length : 0;
   }
   function scanChatDoc(doc) {
     if (!doc || !Array.isArray(doc.messages)) return;
+    const cid = chatCidOf(doc);
     const n = doc.messages.length;
-    if (n < chatSeenCount) { chatSeenCount = n; return; }
-    if (n === chatSeenCount) return;
-    const fresh = doc.messages.slice(chatSeenCount).filter(function (m) {
+    if (chatSeenCounts[cid] == null) { chatSeenCounts[cid] = n; return; }
+    const prev = chatSeenCounts[cid];
+    if (n < prev) { chatSeenCounts[cid] = n; return; }
+    if (n === prev) return;
+    const fresh = doc.messages.slice(prev).filter(function (m) {
       return m && m.from === 'me' && isTextish(m);
     });
-    chatSeenCount = n;
+    chatSeenCounts[cid] = n;
     if (!fresh.length) return;
     const last = fresh[fresh.length - 1];
     const idx = doc.messages.lastIndexOf(last);
     const upto = idx >= 0 ? doc.messages.slice(0, idx + 1) : doc.messages;
-    onUserMessage('chat', last, upto);
+    onUserMessage('chat', last, upto, cid);
   }
   try { markChatSeen(readChatDoc()); } catch (e) {}
   /* IndexedDB 兜底里的记录读回后同步已读条数，别把旧消息当新消息触发截图 */
@@ -1825,9 +1895,9 @@
     catch (e) { return false; }
   }
 
-  function ensureFeed() {
-    const c = conf(), p = contact();
+  function ensureFeedFor(p) {
     if (!p) return;
+    const c = conf(p.id);
     const now = Date.now();
     const next = Number(state.next[p.id]);
     const theirs = (H.S.moments || []).filter(function (m) {
@@ -1841,7 +1911,6 @@
         state.next[p.id] = nextSlot(now, c, false);
         save();
       }
-      schedule();
       return;
     }
 
@@ -1849,10 +1918,9 @@
     if (!isFinite(next)) {
       state.next[p.id] = now + rnd(120, 600) * 1000;
       save();
-      schedule();
       return;
     }
-    if (now < next) { schedule(); return; }
+    if (now < next) return;
 
     /* 离开太久（>24h）的账不再补，只重新排期 */
     const stale = now - next > 24 * 3600e3;
@@ -1874,14 +1942,27 @@
     const total = todayCount + (posted ? 1 : 0);
     state.next[p.id] = total >= c.dailyMaxMoments ? tomorrowAt(now) : nextSlot(now, c, posted);
     save();
+  }
+  function ensureFeed() {
+    const list = contactListSafe();
+    const seen = {};
+    list.forEach(function (x) {
+      if (!x || !x.id || seen[x.id]) return;
+      seen[x.id] = 1;
+      try { ensureFeedFor(contact(x.id)); } catch (e) {}
+    });
+    if (!list.length) {
+      const p = contact();
+      if (p) ensureFeedFor(p);
+    }
     schedule();
   }
 
   /* 设置里「立刻试发一条」：用当前设置立刻生成一条动态 / 截图动态，不等发圈节奏 */
-  function testPost(kind) {
-    const p = contact();
+  function testPost(kind, cid) {
+    const p = contact(cid);
     if (!p) return { ok: false, msg: '还没有联系人，先去聊天建立联系人' };
-    const c = conf();
+    const c = conf(p.id);
     const now = Date.now();
     if (kind === 'shot') {
       const text = decorate(pickShotCaption(p.id, c, []), c, false, p.id);
@@ -1924,10 +2005,11 @@
   }
 
   /* 设置里刚打开「自己发动态」时，不用等满一轮间隔 */
-  function kick() {
-    const p = contact();
-    if (!p) return;
-    state.next[p.id] = Date.now() + rnd(15, 45) * 1000;
+  function kick(cid) {
+    const list = cid ? [contact(cid)] : contactListSafe().map(function (x) { return contact(x.id); });
+    list.forEach(function (p) {
+      if (p && p.id) state.next[p.id] = Date.now() + rnd(15, 45) * 1000;
+    });
     save();
     ensureFeed();
   }
@@ -2055,7 +2137,7 @@
     testPost: testPost,
     kick: kick,
     reset: function () {
-      state = { v: 2, pending: [], next: {}, lastShotAt: 0 };
+      state = { v: 2, pending: [], next: {}, lastShotAt: 0, lastShotAtBy: {} };
       try { localStorage.removeItem(KEY); } catch (e) {}
     },
     pendingCount: function () { return state.pending.length; }

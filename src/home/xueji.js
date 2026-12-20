@@ -12,6 +12,35 @@
   const Y = window.Y || {};
   const RK = Y.recordkit || {};
   const KEY = 'yanio.snow.v1';
+  function activeCid() {
+    try {
+      if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
+    } catch (e) {}
+    return 'ta';
+  }
+  function contactList() {
+    try { return (window.Y && window.Y.contacts && window.Y.contacts.list) ? (window.Y.contacts.list() || []) : []; } catch (e) { return []; }
+  }
+  function contactBarHtml(attr) {
+    const list = contactList();
+    if (list.length < 2) return '';
+    const cur = activeCid();
+    const chips = list.map(function (c) {
+      let nm = c.name || c.id || '联系人';
+      try { if (window.Y && window.Y.contacts && window.Y.contacts.name) nm = window.Y.contacts.name(c.id, 'sms') || nm; } catch (e) {}
+      return '<button type="button" class="contact-switch-chip' + (c.id === cur ? ' on' : '') + '" data-' + attr + '="' + esc(c.id) + '">' + esc(nm) + '</button>';
+    }).join('');
+    return '<div class="contact-switch-bar" role="group" aria-label="切换联系人"><span class="contact-switch-k">联系人</span>' + chips + '</div>';
+  }
+  function switchContact(id) {
+    if (!id) return false;
+    try {
+      if (!(window.Y && window.Y.contacts && window.Y.contacts.switchTo)) return false;
+      if (String(window.Y.contacts.activeId() || '') === String(id)) return false;
+      return !!window.Y.contacts.switchTo(String(id));
+    } catch (e) { return false; }
+  }
+
   const W = 360, HGT = 520;
   /* 画板比例与画板大小：每块雪地独立保存；联系人新作品按内容自动裁出合适的小画布 */
   const BOARD_RATIOS = [
@@ -570,14 +599,53 @@
     }
     return out;
   }
-  function load() {
-    try { return normalize(JSON.parse(localStorage.getItem(KEY) || 'null')); }
-    catch (e) { return normalize(null); }
+  function loadFor(cid) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!raw || typeof raw !== 'object') return normalize(null);
+      if (cid === 'ta') return normalize(raw);
+      const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+      return normalize(map && map[cid] ? map[cid] : null);
+    } catch (e) { return normalize(null); }
   }
-  let DATA = load();
+  let dataCid = activeCid();
+  let DATA = loadFor(dataCid);
+  function allContactIds() {
+    try {
+      const C = window.Y && window.Y.contacts;
+      if (C && C.list) {
+        const ids = C.list().map(function (c) { return c && c.id; }).filter(Boolean);
+        if (ids.length) return ids;
+      }
+    } catch (e) {}
+    return [activeCid()];
+  }
+  function withContactData(cid, fn) {
+    const prevCid = dataCid, prevData = DATA;
+    if (cid !== dataCid) { dataCid = cid; DATA = loadFor(cid); }
+    try { return fn(); }
+    finally { dataCid = prevCid; DATA = prevData; }
+  }
 
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(DATA)); } catch (e) {}
+    try {
+      const cid = dataCid;
+      let doc = {};
+      try {
+        const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+        if (raw && typeof raw === 'object') doc = raw;
+      } catch (e) {}
+      const out = clone(DATA);
+      delete out.byContact;
+      if (cid === 'ta') {
+        Object.keys(doc).forEach(function (k) { if (k !== 'byContact') delete doc[k]; });
+        Object.keys(out).forEach(function (k) { doc[k] = out[k]; });
+      } else {
+        if (!doc.byContact || typeof doc.byContact !== 'object') doc.byContact = {};
+        doc.byContact[cid] = out;
+      }
+      localStorage.setItem(KEY, JSON.stringify(doc));
+    } catch (e) {}
     updateBadge();
   }
 
@@ -597,16 +665,14 @@
     return null;
   }
   function materialId() {
-    try {
-      const c = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
-      return (c && c.profile && c.profile.id) || 'ta';
-    } catch (e) { return 'ta'; }
+    return dataCid || activeCid() || 'ta';
   }
   function identity() {
+    const cid = dataCid || activeCid();
     let me = '用户', peer = '联系人', meAv = '', peerAv = '';
     try {
       const ID = Y.store && Y.store.identity;
-      const v = ID && ID.get ? ID.get('chat') : null;
+      const v = ID && ID.get ? ID.get('chat', cid) : null;
       if (v) {
         if (v.me) me = String(v.me);
         if (v.peer) peer = String(v.peer);
@@ -615,11 +681,9 @@
       }
     } catch (e) {}
     try {
-      const c = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
-      if (c && c.profile) {
-        if ((!peer || peer === '联系人') && c.profile.name) peer = String(c.profile.name);
-        const m = c.profile.me;
-        if (me === '用户' && m && m !== '我' && m !== '序') me = String(m);
+      if (window.Y && Y.contacts && Y.contacts.name) {
+        const nm = Y.contacts.name(cid, 'chat');
+        if (nm && (!peer || peer === '联系人')) peer = nm;
       }
     } catch (e) {}
     return { me: me, peer: peer, meAv: meAv, peerAv: peerAv };
@@ -1206,9 +1270,10 @@
     if (src) return '<span class="xj-ava xj-ava-img"><img src="' + esc(src) + '" alt=""></span>';
     return '<span class="xj-ava xj-ava-' + which + '">' + esc((String(name || '雪').trim().slice(0, 1)) || '雪') + '</span>';
   }
-  function unreadCount() {
+  function unreadCount(data) {
+    data = data || DATA;
     let n = 0;
-    DATA.messages.forEach(function (m) { if (m.from === 'contact' && !m.read) n++; });
+    data.messages.forEach(function (m) { if (m.from === 'contact' && !m.read) n++; });
     return n;
   }
   function updateBadge() {
@@ -1217,7 +1282,8 @@
     const host = appEl.querySelector('.app-ic') || appEl;
     let b = host.querySelector('.app-badge');
     if (!b) { b = document.createElement('b'); b.className = 'app-badge'; b.hidden = true; host.appendChild(b); }
-    const n = unreadCount();
+    const activeData = (dataCid === activeCid()) ? DATA : loadFor(activeCid());
+    const n = unreadCount(activeData);
     b.hidden = n === 0;
     b.textContent = n === 0 ? '' : (n > 99 ? '99+' : String(n));
   }
@@ -1587,8 +1653,11 @@
     DATA.works.push(work);
     ev.workId = work.id; ev.type = type; ev.status = 'creating';
     save();
-    setTimeout(function () { finalizeEvent(ev.id); }, 650);
+    const cid = dataCid;
+    setTimeout(function () { finalizeEventFor(cid, ev.id); }, 650);
   }
+  function runEventFor(cid, evId) { return withContactData(cid, function () { runEvent(evId); }); }
+  function finalizeEventFor(cid, evId) { return withContactData(cid, function () { finalizeEvent(evId); }); }
   function finalizeEvent(evId) {
     const ev = findEvent(evId);
     if (!ev || ev.status !== 'creating') return;
@@ -1612,15 +1681,18 @@
     ev.status = 'sent'; save();
     if (DATA.settings.animOn) animIds[work.id] = 1;
     if (external) {
+      const cid = dataCid;
       deliverWork(work, 'contact', function (res) {
         if ((!res || !res.channels.length) && !(res && res.moment)) {
           /* 外发全部失败：退回雪迹提醒，别让作品彻底悄无声息 */
-          work.read = false;
-          if (msg) msg.read = false;
-          DATA.messages.forEach(function (m) { if (m.workId === work.id && m.from === 'contact') m.read = false; });
-          save();
-          notifyContact(work, msg);
-          refreshIfVisible();
+          withContactData(cid, function () {
+            const w = findWork(work.id) || work;
+            w.read = false;
+            DATA.messages.forEach(function (m) { if (m.workId === w.id && m.from === 'contact') m.read = false; });
+            save();
+            notifyContact(w, null);
+            refreshIfVisible();
+          });
         }
       }, plan);
     } else if (remind) {
@@ -1638,7 +1710,8 @@
     const ev = { id: uid('e'), kind: 'active', status: 'pending', workId: '', baseWorkId: '', createdAt: now, due: 0, type: '' };
     DATA.events.push(ev);
     save();
-    setTimeout(function () { runEvent(ev.id); }, 500);
+    const cid = dataCid;
+    setTimeout(function () { runEventFor(cid, ev.id); }, 500);
   }
   function queueReply(baseWorkId) {
     if (!DATA.settings.replyOn) return;
@@ -1660,31 +1733,46 @@
     };
     DATA.events.push(ev);
     save();
-    setTimeout(function () { runEvent(ev.id); }, 1800);
+    const cid = dataCid;
+    setTimeout(function () { runEventFor(cid, ev.id); }, 1800);
   }
   function recoverEvents() {
-    const now = Date.now();
-    DATA.events.forEach(function (ev) {
-      if (ev.status === 'creating') {
-        setTimeout(function () { finalizeEvent(ev.id); }, 100);
-      } else if (ev.status === 'pending') {
-        if (ev.kind === 'reply') {
-          const wait = Math.max(0, (Number(ev.due) || 0) - now);
-          setTimeout(function () { runEvent(ev.id); }, Math.min(wait, 3000));
-        } else if (ev.kind === 'active') {
-          setTimeout(function () { runEvent(ev.id); }, 300);
-        }
-      }
+    allContactIds().forEach(function (cid) {
+      try {
+        withContactData(cid, function () {
+          const now = Date.now();
+          DATA.events.forEach(function (ev) {
+            if (ev.status === 'creating') {
+              setTimeout(function () { finalizeEventFor(cid, ev.id); }, 100);
+            } else if (ev.status === 'pending') {
+              if (ev.kind === 'reply') {
+                const wait = Math.max(0, (Number(ev.due) || 0) - now);
+                setTimeout(function () { runEventFor(cid, ev.id); }, Math.min(wait, 3000));
+              } else if (ev.kind === 'active') {
+                setTimeout(function () { runEventFor(cid, ev.id); }, 300);
+              }
+            }
+          });
+        });
+      } catch (e) {}
     });
   }
   function notifyContact(work, msg) {
     const id = identity();
+    const targetCid = dataCid || activeCid();
     const sys = Y.system;
     if (sys && typeof sys.notify === 'function') {
       try {
         sys.notify('msg', id.peer || '联系人', '留下了一份新的雪迹', {
           route: 'xueji', dmId: work.id,
-          action: function () { openFromNotice(work.id); }
+          action: function () {
+            try {
+              if (targetCid && window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== String(targetCid)) {
+                Y.contacts.switchTo(targetCid);
+              }
+            } catch (e) {}
+            openFromNotice(work.id);
+          }
         });
       } catch (e) {}
     } else if (H.toast) H.toast('收到一份新的雪迹');
@@ -1761,21 +1849,31 @@
       window.dispatchEvent(ev);
     } catch (e) {}
   }
-  function chatForDeliver() {
+  function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
+  function chatForDeliver(cidArg) {
+    const cid = cidArg || dataCid || activeCid();
+    const C = contactsApi();
     let d = null;
-    try {
-      if (window.Y && window.Y.store && window.Y.store.chat) d = window.Y.store.chat();
-    } catch (e) {}
+    if (C && C.chatDoc) { try { d = C.chatDoc(cid); } catch (e) { d = null; } }
+    if (!d || typeof d !== 'object') {
+      try {
+        if (window.Y && window.Y.store && window.Y.store.chat) d = window.Y.store.chat();
+      } catch (e) {}
+    }
     if (!d || typeof d !== 'object') d = {};
     if (!Array.isArray(d.messages)) d.messages = [];
     const id = identity();
-    if (!d.profile) d.profile = { id: 'ta', name: id.peer || '联系人', me: id.me || '用户', status: 'yanio · 在线' };
+    if (!d.profile) d.profile = { id: cid, name: id.peer || '联系人', me: id.me || '用户', status: 'yanio · 在线' };
+    if (!d.profile.id) d.profile.id = cid;
     if (!d.meta) d.meta = {};
     if (!d.v) d.v = 1;
     return d;
   }
-  function saveChatForDeliver(d) {
+  function saveChatForDeliver(d, cidArg) {
     try {
+      const cid = cidArg || dataCid || activeCid();
+      const C = contactsApi();
+      if (C && C.saveChatDoc) return C.saveChatDoc(cid, d) !== false;
       if (window.Y && window.Y.store && window.Y.store.saveChat) return window.Y.store.saveChat(d) !== false;
       localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
       return true;
@@ -1800,7 +1898,8 @@
     const fwd = opts.fwd || '';
     const at = Date.now();
     if (channel === 'chat') {
-      const d = chatForDeliver();
+      const cid = dataCid || activeCid();
+      const d = chatForDeliver(cid);
       const m = {
         id: uid('snow-'), from: contact ? 'ta' : 'me', kind: 'image',
         img: ref, text: caption, at: at, fav: false, taFav: 0, snow: 1
@@ -1808,14 +1907,15 @@
       /* 雪迹消息统一带 fwd：「雪迹」防查岗转发把已发的图再转发一遍；查岗副本写「查岗」 */
       m.fwd = fwd || '雪迹';
       d.messages.push(m);
-      const ok = saveChatForDeliver(d);
-      if (ok && contact && !fwd) fireChatStorage(JSON.stringify(d));
+      const ok = saveChatForDeliver(d, cid);
+      if (ok && contact && !fwd && cid === activeCid()) fireChatStorage(JSON.stringify(d));
       return ok;
     }
     if (channel === 'sms' || channel === 'dm') {
+      const cid = dataCid || activeCid();
       const t = channel === 'dm'
-        ? (typeof H.ensureDmThread === 'function' ? H.ensureDmThread() : null)
-        : (typeof H.ensureContactThread === 'function' ? H.ensureContactThread() : null);
+        ? (typeof H.ensureDmThread === 'function' ? H.ensureDmThread(cid) : null)
+        : (typeof H.ensureContactThread === 'function' ? H.ensureContactThread(cid) : null);
       if (!t || !Array.isArray(t.msgs)) return false;
       const m = {
         from: contact ? 'them' : 'me', kind: 'image', img: ref,
@@ -1842,13 +1942,14 @@
       return m;
     };
     if (channel === 'chat') {
-      const d = chatForDeliver();
+      const cid = dataCid || activeCid();
+      const d = chatForDeliver(cid);
       const m = tag({ id: uid('snow-'), from: contact ? 'ta' : 'me', kind: 'text', text: body, at: at, fav: false, taFav: 0, snow: 1 });
       /* 雪迹消息统一带 fwd：「雪迹」防查岗转发把已发的图再转发一遍；查岗副本写「查岗」 */
       m.fwd = fwd || '雪迹';
       d.messages.push(m);
-      const ok = saveChatForDeliver(d);
-      if (ok && contact && !fwd) fireChatStorage(JSON.stringify(d));
+      const ok = saveChatForDeliver(d, cid);
+      if (ok && contact && !fwd && cid === activeCid()) fireChatStorage(JSON.stringify(d));
       return ok;
     }
     if (channel === 'sms' || channel === 'dm') {
@@ -1882,8 +1983,8 @@
     if (contact) {
       post.by = idn.peer || '联系人';
       try {
-        const c = H.contact ? H.contact('moments') : null;
-        if (c && c.id) post.byId = String(c.id);
+        const cid = dataCid || activeCid();
+        post.byId = String(cid);
       } catch (e) {}
     }
     H.S.moments.unshift(post);
@@ -1973,7 +2074,11 @@
     work.to = plannedTo;
     work.check = !!plan.check;
     save();
+    const cid = dataCid;
     persistWorkImage(work, function (ref) {
+      withContactData(cid, function () {
+      const curWork = findWork(work.id);
+      if (curWork) work = curWork;
       const caption = workCaption(work);
       const sent = [];
       const sendStart = Date.now();
@@ -2009,6 +2114,7 @@
       }
       try { refreshIfVisible(); } catch (e) {}
       if (cb) cb({ channels: sent, moment: momentOk, check: work.check });
+      });
     });
   }
 
@@ -2022,13 +2128,9 @@
     try { return !!(window.Y && window.Y.system && window.Y.system.isDnd && window.Y.system.isDnd()); }
     catch (e) { return false; }
   }
-  function checkThread(ch) {
+  function checkThread(ch, cidArg) {
     if (!H.S || !Array.isArray(H.S.sms)) return null;
-    const idn = identity();
-    const cid = (function () {
-      try { const c = H.contact ? H.contact(ch === 'dm' ? 'moments' : 'sms') : null; return c && c.id ? String(c.id) : 'ta'; }
-      catch (e) { return 'ta'; }
-    })();
+    const cid = cidArg || dataCid || activeCid();
     const wantId = (ch === 'dm' ? 'dm-' : 'sms-') + cid;
     let t = H.S.sms.filter(function (x) { return x && x.id === wantId; })[0];
     if (t) return t;
@@ -2176,18 +2278,35 @@
       try { refreshIfVisible(); } catch (e) {}
     }
   }
+  function scanAllChecks() {
+    allContactIds().forEach(function (cid) {
+      try { withContactData(cid, scanChecks); } catch (e) {}
+    });
+  }
+  function tickAllContacts() {
+    allContactIds().forEach(function (cid) {
+      try {
+        withContactData(cid, function () {
+          try { activeTick(); } catch (e) {}
+          try { scanChecks(); } catch (e) {}
+        });
+      } catch (e) {}
+    });
+    updateBadge();
+    refreshIfVisible();
+  }
   function scanChecksSoon() {
     if (checkScanTimer) return;
     checkScanTimer = setTimeout(function () {
       checkScanTimer = 0;
-      try { scanChecks(); } catch (e) {}
+      try { scanAllChecks(); } catch (e) {}
     }, 60);
   }
   /* 偷拿手机：按设置→查岗的概率与冷却掷一次，落在查岗框或动态互动 */
   function stealFromChatBox() {
     try {
       const R = window.Y && window.Y.reply;
-      const cfg = R && R.load ? R.load() : null;
+      const cfg = R && R.load ? R.load(dataCid) : null;
       if (!R || !R.pickSteal || !R.makeStealRecord || !cfg) return '';
       const doc = chatForDeliver();
       const picked = R.pickSteal(doc, cfg);
@@ -2196,6 +2315,10 @@
       if (!rec) return '';
       rec.from = 'me';
       rec.viaPhone = 1;
+      const cid = String((doc.profile && doc.profile.id) || '');
+      rec.viaSender = 'contact';
+      rec.viaSenderId = cid;
+      try { rec.viaSenderName = (window.Y && Y.contacts && cid && Y.contacts.contactName(cid)) || (doc.profile && doc.profile.name) || '联系人'; } catch (e) { rec.viaSenderName = '联系人'; }
       rec.at = Date.now();
       doc.messages.push(rec);
       if (!doc.meta) doc.meta = {};
@@ -2208,7 +2331,7 @@
     try {
       if (dndOnSnow()) return;
       const R = window.Y && window.Y.reply;
-      const cfg = R && R.load ? R.load() : null;
+      const cfg = R && R.load ? R.load(dataCid) : null;
       const s = (cfg && cfg.steal) || {};
       if (!s.on) return;
       const doc = chatForDeliver();
@@ -2216,12 +2339,13 @@
       const cool = timeMsOf(s.cool, s.coolUnit, 20);
       if (last && Date.now() - last < cool) return;
       if (!(Math.random() * 100 < (Number(s.pct) || 0))) return;
-      const canMoment = typeof H.stealMomentReady === 'function' && H.stealMomentReady();
+      const cid = String((doc.profile && doc.profile.id) || '');
+      const canMoment = typeof H.stealMomentReady === 'function' && H.stealMomentReady(cid);
       let done = '';
       const ext = DATA.settings.ext || defaults().settings.ext;
       const momentPct = Math.max(0, Math.min(100, Number(ext.stealMomentPct)));
       if (canMoment && Math.random() * 100 < (isFinite(momentPct) ? momentPct : 45)) {
-        done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone() : '';
+        done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone({ contactId: cid }) : '';
       }
       if (!done) {
         const pool = (ci.channels || []).slice();
@@ -2233,13 +2357,13 @@
           const ch = pool[k];
           if (ch === 'chat') done = stealFromChatBox();
           else if (typeof H.stealMessageNow === 'function') {
-            const res = H.stealMessageNow(ch);
+            const res = H.stealMessageNow(ch, { contactId: cid });
             if (res && res.ok) done = ch;
           }
         }
       }
       if (!done && canMoment && typeof H.stealMomentFromPhone === 'function') {
-        done = H.stealMomentFromPhone();
+        done = H.stealMomentFromPhone({ contactId: cid });
       }
       if (done) {
         ci.steal = String(done);
@@ -2255,25 +2379,33 @@
     try { localStorage.setItem('yanio.status.state.v1', JSON.stringify(all)); return true; }
     catch (e) { return false; }
   }
-  function fallbackStatusDirect() {
+  function fallbackStatusDirect(targetCid) {
     const all = statusStateRead();
+    const SS = window.Y && window.Y.statusState;
+    const cid = targetCid || dataCid || (SS ? SS.activeId() : 'ta');
     const chatPool = [['在线', 'online'], ['刚刚在线', 'justnow'], ['忙碌', 'busy'], ['请勿打扰', 'dnd'], ['暂时离开', 'away'], ['休息中', 'rest'], ['隐身', 'invisible']];
     const moodPool = [['😊', '开心'], ['😌', '平静'], ['💭', '想念'], ['🌷', '安心'], ['😏', '调皮'], ['😴', '疲惫'], ['🤍', '宁静']];
     const cp = pick(chatPool), mp = pick(moodPool);
     const now = Date.now();
-    const me = all.me && typeof all.me === 'object' ? all.me : {};
+    const me = SS ? SS.state(all, cid, 'me', true) : (all.me && typeof all.me === 'object' ? all.me : {});
     const oldChat = me.chat && typeof me.chat === 'object' ? me.chat : null;
     const oldMood = me.mood && typeof me.mood === 'object' ? me.mood : null;
     const nextChat = { id: 'chk-chat-' + cp[1], text: cp[0], tone: cp[1], at: now, until: 0, by: 'ta' };
     const nextMood = { id: 'chk-mood-' + mp[1], text: mp[1], emoji: mp[0], at: now, until: 0, by: 'ta' };
-    const hist = all.history && typeof all.history === 'object' ? all.history : (all.history = {});
-    const hm = hist.me && typeof hist.me === 'object' ? hist.me : (hist.me = {});
     function snapChat(x) { return { id: String(x.id || ''), text: String(x.text || '在线').slice(0, 24), tone: x.tone || 'online', at: Number(x.at) || now, by: x.by || '' }; }
     function snapMood(x) { return { id: String(x.id || ''), text: String(x.text || '').slice(0, 24), emoji: Array.from(String(x.emoji || '💬')).slice(0, 8).join(''), at: Number(x.at) || now, by: x.by || '' }; }
     function push(type, oldE, newE) {
-      const arr = Array.isArray(hm[type]) ? hm[type] : (hm[type] = []);
+      let arr;
+      if (SS) arr = SS.history(all, cid, 'me', type, true);
+      else {
+        const hist = all.history && typeof all.history === 'object' ? all.history : (all.history = {});
+        const hm = hist.me && typeof hist.me === 'object' ? hist.me : (hist.me = {});
+        arr = Array.isArray(hm[type]) ? hm[type] : (hm[type] = []);
+      }
       if (oldE && !arr.length) arr.push(type === 'chat' ? snapChat(oldE) : snapMood(oldE));
-      const key = x => type === 'chat' ? [x.id, x.text, x.tone].join('\u0001') : [x.id, x.text, x.emoji].join('\u0001');
+      const key = function (x) {
+        return type === 'chat' ? [x.id, x.text, x.tone].join('|') : [x.id, x.text, x.emoji].join('|');
+      };
       if (!oldE || key(oldE) !== key(newE)) arr.push(newE);
       if (arr.length > 60) arr.splice(0, arr.length - 60);
     }
@@ -2281,8 +2413,9 @@
     push('mood', oldMood, snapMood(nextMood));
     me.chat = nextChat;
     me.mood = nextMood;
-    all.me = me;
-    all.statusNote = { text: '梦角把你的状态改成了：' + cp[0] + ' · ' + mp[0] + mp[1], at: now };
+    if (!SS) all.me = me;
+    const note = { text: '梦角把你的状态改成了：' + cp[0] + ' · ' + mp[0] + mp[1], at: now };
+    if (SS) SS.setNote(all, cid, note); else all.statusNote = note;
     statusStateWrite(all);
     try {
       var sc = window.Y && window.Y.statusConfig;
@@ -2291,18 +2424,22 @@
       }
     } catch (e) {}
   }
-  function statusDirectNow() {
-    const cf = document.getElementById('chat-frame');
-    let st = null;
-    try { st = cf && cf.contentWindow && cf.contentWindow.YanioStatus; } catch (e) {}
-    if (st && typeof st.direct === 'function') {
-      try { st.direct(); return; } catch (e) {}
+  function statusDirectNow(targetCid) {
+    const cid = targetCid || dataCid || activeCid();
+    if (cid === activeCid()) {
+      const cf = document.getElementById('chat-frame');
+      let st = null;
+      try { st = cf && cf.contentWindow && cf.contentWindow.YanioStatus; } catch (e) {}
+      if (st && typeof st.direct === 'function') {
+        try { st.direct(); return; } catch (e) {}
+      }
     }
-    fallbackStatusDirect();
+    fallbackStatusDirect(cid);
   }
-  function statusRequestNow(ci) {
+  function statusRequestNow(ci, targetCid) {
+    const cid = targetCid || dataCid || activeCid();
     const chatView = document.getElementById('view-chat');
-    const visible = !!(chatView && !chatView.hidden && !document.hidden);
+    const visible = cid === activeCid() && !!(chatView && !chatView.hidden && !document.hidden);
     if (visible) {
       const cf = document.getElementById('chat-frame');
       let st = null;
@@ -2314,7 +2451,7 @@
     if (H.confirm) {
       H.confirm('TA 想换你的状态', 'TA 想把你现在的在线状态 / 心情换掉，同意吗？', '同意').then(function (ok) {
         if (ok) {
-          statusDirectNow();
+          statusDirectNow(cid);
           ci.statusAction = 'request-direct';
         } else {
           ci.statusAction = 'request-declined';
@@ -2325,7 +2462,7 @@
         save();
       });
     } else {
-      statusDirectNow();
+      statusDirectNow(cid);
       ci.statusAction = 'request-direct';
       save();
     }
@@ -2334,25 +2471,28 @@
     try {
       const S = window.Y && window.Y.statusConfig;
       if (!S) return;
-      const c = S.load();
+      const cid = dataCid || activeCid();
+      const c = S.load(cid);
       if (!c || !c.enabled) return;
       const all = statusStateRead();
+      const SS = window.Y && window.Y.statusState;
       const now = Date.now();
       const cool = timeMsOf(c.cooldownMin, c.cooldownMinUnit, 30);
-      if (all.autoAt && now - Number(all.autoAt) < cool) return;
+      const autoAt = SS ? Number(SS.getAutoAt(all, cid)) || 0 : Number(all.autoAt) || 0;
+      if (autoAt && now - autoAt < cool) return;
       const direct = Number(c.directProb) || 0;
       const req = Number(c.requestProb) || 0;
       const r = Math.random() * 100;
       const action = r < direct ? 'direct' : (r < direct + req ? 'request' : '');
       if (!action) return;
-      all.autoAt = now;
+      if (SS) SS.setAutoAt(all, cid, now); else all.autoAt = now;
       statusStateWrite(all);
       if (action === 'direct') {
         ci.statusAction = 'direct';
-        statusDirectNow();
+        statusDirectNow(cid);
       } else {
         ci.statusAction = 'request';
-        statusRequestNow(ci);
+        statusRequestNow(ci, cid);
       }
       save();
     } catch (e) {}
@@ -2778,6 +2918,7 @@
       '</div>' +
     '</div>';
     appRoot.innerHTML = '<div class="xj-cv">' +
+      contactBarHtml('xj-cid') +
       '<div class="xj-cv-bar">' +
         '<button type="button" class="xj-back" data-cv-back>‹ ' + (ui.canvasReturn === 'records' ? '记录' : (ui.canvasReturn === 'canvases' ? '列表' : '雪地')) + '</button>' +
         '<span class="xj-cv-title">' + name + (works.length ? ' · ' + works.length + ' 份' : '') + '</span>' +
@@ -3543,6 +3684,7 @@
 
   /* ---------------- 事件委托 ---------------- */
   function refreshIfVisible() {
+    if (dataCid !== activeCid()) return;
     if (!appRoot || !appRoot.isConnected) return;
     if (ui.screen === 'canvas') {
       if (!ptr && !ui.sheetOpen && !ui.boardOpen) paintCanvas();
@@ -3573,6 +3715,15 @@
       const t = e.target;
       if (!t || !t.closest) return;
       let el;
+      if ((el = t.closest('[data-xj-cid]'))) {
+        if (switchContact(el.dataset.xjCid)) {
+          DATA = loadFor(activeCid());
+          ui = freshUI();
+          updateBadge();
+          renderApp();
+        }
+        return;
+      }
       if ((el = t.closest('[data-xjtab]'))) {
         ui.screen = el.dataset.xjtab;
         renderApp();
@@ -3920,7 +4071,7 @@
     const un = unreadCount();
     const oldMain = opts && opts.keepScroll ? appRoot.querySelector('.xj-main') : null;
     const keepTop = oldMain ? oldMain.scrollTop : 0;
-    appRoot.innerHTML = '<div class="xj-main">' + body + '</div>' +
+    appRoot.innerHTML = '<div class="xj-main">' + contactBarHtml('xj-cid') + body + '</div>' +
       '<nav class="xj-nav" aria-label="雪迹导航">' +
         '<button type="button" data-xjtab="home"' + (ui.screen === 'home' || ui.screen === 'canvases' ? ' class="on"' : '') + '><i></i>雪地' + (un ? '<b class="xj-nav-dot"></b>' : '') + '</button>' +
         '<button type="button" data-xjtab="records"' + (ui.screen === 'records' ? ' class="on"' : '') + '><i></i>记录</button>' +
@@ -4001,6 +4152,8 @@
 
   /* ---------------- 入口 ---------------- */
   function build(el) {
+    dataCid = activeCid();
+    DATA = loadFor(dataCid);
     el.innerHTML = globalDefsMarkup() + '<div class="pg-xueji xj-app" id="xj-root"></div>';
     appRoot = el.querySelector('#xj-root');
     ui = freshUI();
@@ -4008,7 +4161,7 @@
     bindRoot(appRoot);
     renderApp();
     updateBadge();
-    setTimeout(function () { try { activeTick(); } catch (e) {} }, 400);
+    setTimeout(function () { try { tickAllContacts(); } catch (e) {} }, 400);
   }
   H.register('xueji', { title: '雪迹', build: build });
 
@@ -4027,27 +4180,44 @@
     setTimeout(function () { try { patchNotifyRoute(); } catch (e) {} }, 300);
     try { installCheckWatchers(); } catch (e) {}
     updateBadge();
-    setTimeout(function () { try { activeTick(); } catch (e) {} }, 2400);
-    setInterval(function () { try { activeTick(); } catch (e) {} }, 60000);
+    setTimeout(function () { try { tickAllContacts(); } catch (e) {} }, 2400);
+    setInterval(function () { try { tickAllContacts(); } catch (e) {} }, 60000);
     setInterval(updateBadge, 5000);
     /* 查岗：启动补扫一次回复 / 追问；之后定时扫，避免错过跨 iframe 写入 */
-    setTimeout(function () { try { scanChecks(); } catch (e) {} }, 1600);
-    setInterval(function () { try { scanChecks(); } catch (e) {} }, 20000);
+    setTimeout(function () { try { scanAllChecks(); } catch (e) {} }, 1600);
+    setInterval(function () { try { scanAllChecks(); } catch (e) {} }, 20000);
     window.addEventListener('storage', function (e) {
       if (e.key === 'yanio.chat.v1') {
         try { scanChecksSoon(); } catch (err) {}
         return;
       }
+      if (e.key === 'yanio.contacts.v1') {
+        dataCid = activeCid();
+        DATA = loadFor(dataCid);
+        if (ui) ui = freshUI();
+        updateBadge();
+        if (appRoot && appRoot.isConnected) refreshIfVisible();
+        return;
+      }
       if (e.key !== KEY || !e.newValue) return;
       try {
-        DATA = normalize(JSON.parse(e.newValue));
+        dataCid = activeCid();
+        DATA = loadFor(dataCid);
         updateBadge();
         if (appRoot && appRoot.isConnected) refreshIfVisible();
       } catch (err) {}
     });
+    window.addEventListener('yanio:contact-switched', function () {
+      dataCid = activeCid();
+      DATA = loadFor(dataCid);
+      if (ui) ui = freshUI();
+      updateBadge();
+      if (appRoot && appRoot.isConnected) refreshIfVisible();
+    });
     window.addEventListener('focus', function () {
       updateBadge();
-      try { scanChecksSoon(); } catch (e) {}
+      try { scanAllChecks(); } catch (e) {}
+      try { tickAllContacts(); } catch (e) {}
     });
   }
   boot();

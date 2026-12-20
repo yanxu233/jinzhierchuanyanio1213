@@ -11,6 +11,35 @@
   const RK = Y.recordkit || {};
   const MAT = Y.materials || null;
   const KEY = 'yanio.wenxin.v1';
+  function activeCid() {
+    try {
+      if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
+    } catch (e) {}
+    return 'ta';
+  }
+  function contactList() {
+    try { return (window.Y && window.Y.contacts && window.Y.contacts.list) ? (window.Y.contacts.list() || []) : []; } catch (e) { return []; }
+  }
+  function contactBarHtml(attr) {
+    const list = contactList();
+    if (list.length < 2) return '';
+    const cur = activeCid();
+    const chips = list.map(function (c) {
+      let nm = c.name || c.id || '联系人';
+      try { if (window.Y && window.Y.contacts && window.Y.contacts.name) nm = window.Y.contacts.name(c.id, 'sms') || nm; } catch (e) {}
+      return '<button type="button" class="contact-switch-chip' + (c.id === cur ? ' on' : '') + '" data-' + attr + '="' + esc(c.id) + '">' + esc(nm) + '</button>';
+    }).join('');
+    return '<div class="contact-switch-bar" role="group" aria-label="切换联系人"><span class="contact-switch-k">联系人</span>' + chips + '</div>';
+  }
+  function switchContact(id) {
+    if (!id) return false;
+    try {
+      if (!(window.Y && window.Y.contacts && window.Y.contacts.switchTo)) return false;
+      if (String(window.Y.contacts.activeId() || '') === String(id)) return false;
+      return !!window.Y.contacts.switchTo(String(id));
+    } catch (e) { return false; }
+  }
+
   /* 问心字卡类题型只从字卡库抽：自行添加的主字卡 / 颜文字 / emoji，以及系统预设「接龙」分类；接龙题默认勾选「接龙」 */
   const FALLBACK_POOL = 'import.主字卡';
   const CHAIN_POOL = 'import.接龙';
@@ -444,9 +473,13 @@
       if (!q.createdAt) q.createdAt = inferQuestionTime(s, q);
     });
   }
-  function loadData() {
+  function loadDataFor(cid) {
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { raw = null; }
+    if (raw && typeof raw === 'object' && cid !== 'ta') {
+      const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+      raw = map && map[cid] ? map[cid] : null;
+    }
     const base = { v: 1, sessions: [], roomId: '', weights: normWeights(null), suppPct: DEFAULT_SUPP_PCT, reply: normReply(null), lastPools: {} };
     if (!raw || typeof raw !== 'object') return base;
     if (Array.isArray(raw.sessions)) {
@@ -465,10 +498,27 @@
     }
     return base;
   }
-  let DATA = loadData();
+  let DATA = loadDataFor(activeCid());
   function saveData() {
-    try { localStorage.setItem(KEY, JSON.stringify(DATA)); return true; }
-    catch (e) { H.toast('没有保存上，请稍后再试', 3000); return false; }
+    try {
+      const cid = activeCid();
+      let doc = {};
+      try {
+        const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+        if (raw && typeof raw === 'object') doc = raw;
+      } catch (e) {}
+      const out = JSON.parse(JSON.stringify(DATA));
+      delete out.byContact;
+      if (cid === 'ta') {
+        Object.keys(doc).forEach(function (k) { if (k !== 'byContact') delete doc[k]; });
+        Object.keys(out).forEach(function (k) { doc[k] = out[k]; });
+      } else {
+        if (!doc.byContact || typeof doc.byContact !== 'object') doc.byContact = {};
+        doc.byContact[cid] = out;
+      }
+      localStorage.setItem(KEY, JSON.stringify(doc));
+      return true;
+    } catch (e) { H.toast('没有保存上，请稍后再试', 3000); return false; }
   }
   function findSession(id) {
     return (DATA.sessions || []).filter(function (s) { return s && s.id === id; })[0] || null;
@@ -1381,30 +1431,40 @@
         '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg><span>设置</span></button>' +
     '</nav>';
   }
+  let lastWenxinEl = null;
   function swap(el, html, keepScroll, opts) {
     const oldScroll = el.querySelector('.wx-scroll');
     const top = keepScroll && oldScroll ? oldScroll.scrollTop : 0;
     const showNav = !(opts && opts.nav === false);
     const tab = (opts && opts.tab) || activeTab;
+    lastWenxinEl = el;
     el.innerHTML = '<div class="pg-wenxin wx-root wx-app">' +
-      '<div class="wx-scroll">' + html + '</div>' +
+      '<div class="wx-scroll">' + contactBarHtml('wx-cid') + html + '</div>' +
       (showNav ? navHtml(tab) : '') +
     '</div>';
     const root = el.firstElementChild;
     activeRoot = root;
     const sc = root.querySelector('.wx-scroll');
     if (sc) sc.scrollTop = top;
-    if (showNav) {
-      root.addEventListener('click', function (e) {
-        const b = e.target && e.target.closest ? e.target.closest('[data-wx-tab]') : null;
-        if (!b) return;
-        e.preventDefault();
-        const t = b.dataset.wxTab;
-        if (t === 'home') showHome(el);
-        else if (t === 'records') showRecords(el);
-        else if (t === 'settings') showSettings(el);
-      });
-    }
+    root.addEventListener('click', function (e) {
+      const cb = e.target && e.target.closest ? e.target.closest('[data-wx-cid]') : null;
+      if (cb) {
+        if (switchContact(cb.dataset.wxCid)) {
+          DATA = loadDataFor(activeCid());
+          ensureSessions();
+          showHome(el);
+        }
+        return;
+      }
+      if (!showNav) return;
+      const b = e.target && e.target.closest ? e.target.closest('[data-wx-tab]') : null;
+      if (!b) return;
+      e.preventDefault();
+      const t = b.dataset.wxTab;
+      if (t === 'home') showHome(el);
+      else if (t === 'records') showRecords(el);
+      else if (t === 'settings') showSettings(el);
+    });
     return root;
   }
   function sleepAlive(ms, token, root) {
@@ -3706,6 +3766,24 @@
     cancelRun();
     draft = null;
     composeMode = false;
+  });
+  let wenxinCid = activeCid();
+  function reloadWenxinForContact() {
+    const cid = activeCid();
+    if (cid === wenxinCid) return;
+    wenxinCid = cid;
+    DATA = loadDataFor(cid);
+    if (lastWenxinEl && lastWenxinEl.isConnected) {
+      cancelRun();
+      draft = null;
+      composeMode = false;
+      showHome(lastWenxinEl);
+    }
+  }
+  window.addEventListener('yanio:contact-switched', reloadWenxinForContact);
+  window.addEventListener('yanio:contacts-changed', function (e) {
+    if (e && e.detail && e.detail.reason === 'switch') reloadWenxinForContact();
+    else if (e && e.detail && e.detail.reason === 'sync') reloadWenxinForContact();
   });
 
   /* 供调试 / 测试查看数据结构（不暴露写入口） */

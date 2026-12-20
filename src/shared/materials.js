@@ -300,7 +300,48 @@
         { text: '分耳机', actionId: 'earphone', group: '照顾', system: true },
         { text: '递纸条', actionId: 'note', group: '照顾', system: true },
         { text: '递束花', actionId: 'flower', group: '照顾', system: true },
-        { text: '试额头', actionId: 'forehead', group: '照顾', system: true }
+        { text: '试额头', actionId: 'forehead', group: '照顾', system: true },
+        /* 情侣亲密动作 40 张：真实的肢体触碰（亲吻 / 拥抱 / 牵手 / 抚摸） */
+        { text: '亲额头', actionId: 'kissforehead', group: '亲密', system: true },
+        { text: '亲脸颊', actionId: 'kisscheek', group: '亲密', system: true },
+        { text: '亲嘴角', actionId: 'kisscorner', group: '亲密', system: true },
+        { text: '亲发顶', actionId: 'kisshair', group: '亲密', system: true },
+        { text: '吻手背', actionId: 'kisshand', group: '亲密', system: true },
+        { text: '吻指尖', actionId: 'kissfinger', group: '亲密', system: true },
+        { text: '吻手腕', actionId: 'kisswrist', group: '亲密', system: true },
+        { text: '吻掌心', actionId: 'kisspalm', group: '亲密', system: true },
+        { text: '亲肩膀', actionId: 'kissshoulder', group: '亲密', system: true },
+        { text: '十指相扣', actionId: 'interlock', group: '亲密', system: true },
+        { text: '抱紧', actionId: 'tighten', group: '亲密', system: true },
+        { text: '从背后抱', actionId: 'backhug', group: '亲密', system: true },
+        { text: '搂腰', actionId: 'waistside', group: '亲密', system: true },
+        { text: '搂肩', actionId: 'shoulderhold', group: '亲密', system: true },
+        { text: '靠怀里', actionId: 'bosom', group: '亲密', system: true },
+        { text: '拉进怀里', actionId: 'pullhug', group: '亲密', system: true },
+        { text: '不撒手', actionId: 'holdlong', group: '亲密', system: true },
+        { text: '抱着晃', actionId: 'hugsway', group: '亲密', system: true },
+        { text: '枕腿上', actionId: 'lap', group: '亲密', system: true },
+        { text: '抱起来', actionId: 'carry', group: '亲密', system: true },
+        { text: '背一下', actionId: 'piggyback', group: '亲密', system: true },
+        { text: '搂脖子', actionId: 'neckhug', group: '亲密', system: true },
+        { text: '抵额头', actionId: 'foreheadtouch', group: '亲密', system: true },
+        { text: '碰鼻尖', actionId: 'nosenose', group: '亲密', system: true },
+        { text: '蹭蹭脸', actionId: 'nuzzle', group: '亲密', system: true },
+        { text: '蹭脸颊', actionId: 'thumbcheek', group: '亲密', system: true },
+        { text: '捏脸', actionId: 'pinchcheek', group: '亲密', system: true },
+        { text: '拨刘海', actionId: 'brush', group: '亲密', system: true },
+        { text: '摸后颈', actionId: 'nape', group: '亲密', system: true },
+        { text: '蹭颈窝', actionId: 'necknuzzle', group: '亲密', system: true },
+        { text: '挠手心', actionId: 'palmplay', group: '亲密', system: true },
+        { text: '玩手指', actionId: 'fingerplay', group: '亲密', system: true },
+        { text: '绕发梢', actionId: 'hairplay', group: '亲密', system: true },
+        { text: '顺头发', actionId: 'soothehair', group: '亲密', system: true },
+        { text: '摸手背', actionId: 'handback', group: '亲密', system: true },
+        { text: '握手腕', actionId: 'wrist', group: '亲密', system: true },
+        { text: '按肩膀', actionId: 'shoulderpress', group: '亲密', system: true },
+        { text: '摸耳垂', actionId: 'earlobe', group: '亲密', system: true },
+        { text: '碰膝盖', actionId: 'kneetouch', group: '亲密', system: true },
+        { text: '揉腰', actionId: 'backrub', group: '亲密', system: true }
       ],
       /* 触碰留言字卡：桌面「触碰」申请 / 联系人触摸时的留言来源，独立分类 */
       '触碰留言': [
@@ -335,7 +376,23 @@
         { text: '想听你说说话。', group: '小互动', system: true },
         { text: '看到你就开心。', group: '小互动', system: true },
         { text: '慢慢来，不着急。', group: '小互动', system: true },
-        { text: '有我在。', group: '小互动', system: true }
+        { text: '有我在。', group: '小互动', system: true },
+        { text: '过来，让我抱一下。', group: '情侣', system: true },
+        { text: '今天也想被你抱抱。', group: '情侣', system: true },
+        { text: '想牵你的手。', group: '情侣', system: true },
+        { text: '手给我，牵一会儿。', group: '情侣', system: true },
+        { text: '可以亲你一下吗？', group: '情侣', system: true },
+        { text: '想靠在你肩上待一会儿。', group: '情侣', system: true },
+        { text: '别动，让我抱一会儿。', group: '情侣', system: true },
+        { text: '想你了，想见你。', group: '情侣', system: true },
+        { text: '你在身边就很好。', group: '情侣', system: true },
+        { text: '就喜欢粘着你。', group: '情侣', system: true },
+        { text: '可以靠你近一点吗？', group: '情侣', system: true },
+        { text: '想和你待在一起。', group: '情侣', system: true },
+        { text: '抱紧我，别松手。', group: '情侣', system: true },
+        { text: '过来，让我亲一下。', group: '情侣', system: true },
+        { text: '想摸摸你的脸。', group: '情侣', system: true },
+        { text: '想和你十指相扣。', group: '情侣', system: true }
       ],
       '图片': [],
       '语音': []
@@ -620,9 +677,69 @@
     });
   };
 
-  M.imported = function (id, path) {
+  /* 公用字卡 / 专属字卡：
+     公用池固定存在 materials 的 id='public'（yanio.materials.v1.public），
+     专属池仍是每个联系人自己的 yanio.materials.v1.<charId>。
+     随机池（M.pool）与旧的 M.imported 读取都会把两边合起来，互不覆盖；
+     字卡库要分开显示 / 编辑时走 M.importedRaw(id, path)。 */
+  M.PUBLIC_ID = 'public';
+  M.importedRaw = function (id, path) {
     const d = M.load(id);
     return Array.isArray(d.text[path]) ? d.text[path] : [];
+  };
+  function itemKey(it) {
+    if (!it) return '';
+    if (typeof it === 'string') return 't:' + it.trim();
+    if (it.id) return 'i:' + it.id;
+    return 't:' + String(it.text || it.title || it.name || '').trim();
+  }
+  M.imported = function (id, path) {
+    id = id || 'ta';
+    const out = [];
+    const seen = {};
+    const push = function (x) {
+      if (!x) return;
+      const k = itemKey(x);
+      if (k && seen[k]) return;
+      if (k) seen[k] = 1;
+      out.push(x);
+    };
+    if (id !== M.PUBLIC_ID) {
+      M.importedRaw(id, path).forEach(push);
+    }
+    M.importedRaw(M.PUBLIC_ID, path).forEach(push);
+    return out;
+  };
+
+  /* 旧版只有一个联系人（默认 id=ta），自行添加字卡都在它名下：
+     首次升级时把默认联系人的旧素材库迁到公用池，避免新建联系人后看不到旧字卡。
+     迁移只做一次：公用池已有内容就跳过。 */
+  let publicMigrated = false;
+  M.migrateLegacyPublic = function () {
+    if (publicMigrated) return false;
+    try {
+      const pub = S.materials ? S.materials(M.PUBLIC_ID) : null;
+      if (pub && typeof pub === 'object') {
+        const has = (pub.text && Object.keys(pub.text).some(function (k) { return Array.isArray(pub.text[k]) && pub.text[k].length; })) ||
+          (Array.isArray(pub.images) && pub.images.length) || (Array.isArray(pub.imports) && pub.imports.length);
+        if (has) { publicMigrated = true; return false; }
+      }
+      const defId = (window.Y && Y.contacts && Y.contacts.activeId) ? Y.contacts.activeId() : 'ta';
+      if (defId === M.PUBLIC_ID) { publicMigrated = true; return false; }
+      const old = S.materials ? S.materials(defId) : null;
+      if (!old || typeof old !== 'object') return false;
+      const hasOld = (old.text && Object.keys(old.text).some(function (k) { return Array.isArray(old.text[k]) && old.text[k].length; })) ||
+        (Array.isArray(old.images) && old.images.length) || (Array.isArray(old.imports) && old.imports.length);
+      if (!hasOld) { publicMigrated = true; return false; }
+      const copy = JSON.parse(JSON.stringify(old));
+      const ok = S.saveMaterials ? S.saveMaterials(M.PUBLIC_ID, copy) : false;
+      if (!ok) return false;
+      const empty = { v: 2, text: {}, images: [], imports: [], disabled: { cards: {}, groups: {}, on: {} }, groups: {} };
+      try { S.saveMaterials(defId, empty); } catch (e) {}
+      M.invalidate();
+      publicMigrated = true;
+      return true;
+    } catch (e) { return false; }
   };
 
   /* ---------- 字卡开关 ----------
@@ -663,32 +780,49 @@
 
   /* book 可选：'preset' 只取系统预设、'added' 只取自行添加；不传＝两本都要（旧行为）。
      表情 / 拍一拍这类"分两本书"的浏览面板按来源取，仍走同一套停用开关。 */
-  M.pool = function (id, path, book) {
-    const d = M.load(id);
+  function usableIn(d, path, x) {
+    if (!d || !d.disabled) return true;
     const groupOff = !!d.disabled.groups[path];
-    const usable = function (x) {
-      const key = M.cardKey(path, x);
-      return groupOff ? !!d.disabled.on[key] : !d.disabled.cards[key];
-    };
+    const key = M.cardKey(path, x);
+    return groupOff ? !!d.disabled.on[key] : !d.disabled.cards[key];
+  }
+  M.pool = function (id, path, book) {
+    id = id || 'ta';
+    const pub = M.load(M.PUBLIC_ID);
+    const own = id === M.PUBLIC_ID ? null : M.load(id);
     const out = [];
+    const seen = {};
+    const push = function (x, srcId) {
+      if (!x) return;
+      const k = itemKey(x);
+      if (k && seen[k]) return;
+      if (k) seen[k] = 1;
+      const obj = Object.assign({ id: x.id || path + '#i' + out.length, title: '', text: '', rare: 0, _scope: srcId === M.PUBLIC_ID ? 'public' : 'exclusive' }, x, {
+        text: x.text || x.title || x.name || ''
+      });
+      out.push(obj);
+    };
     (M.builtin(path) || []).forEach((x, i) => {
       if (book === 'added') return;
-      if (!usable(x)) return;
+      if (!usableIn(pub, path, x)) return;
       if (x && typeof x === 'object') {
-        out.push(Object.assign({ id: path + '#b' + i, title: '', text: '', rare: 0 }, x, {
-          text: x.text || x.title || x.name || ''
-        }));
+        push(Object.assign({ id: path + '#b' + i }, x), M.PUBLIC_ID);
       } else {
-        out.push({ id: path + '#b' + i, text: String(x), title: '', rare: 0 });
+        push({ id: path + '#b' + i, text: String(x) }, M.PUBLIC_ID);
       }
     });
-    M.imported(id, path).forEach((x, i) => {
-      if (book === 'preset') return;
-      if (!usable(x)) return;
-      out.push(Object.assign({ id: x.id || path + '#i' + i, title: '', text: '', rare: 0 }, x, {
-        text: x.text || x.title || x.name || ''
-      }));
-    });
+    if (book !== 'preset') {
+      M.importedRaw(M.PUBLIC_ID, path).forEach((x, i) => {
+        if (!usableIn(pub, path, x)) return;
+        push(Object.assign({ id: x && x.id ? x.id : path + '#p' + i }, x), M.PUBLIC_ID);
+      });
+      if (own) {
+        M.importedRaw(id, path).forEach((x, i) => {
+          if (!usableIn(own, path, x)) return;
+          push(Object.assign({ id: x && x.id ? x.id : path + '#i' + i }, x), id);
+        });
+      }
+    }
     return out.filter((x) => {
       if (!x || !(x.text || x.title || x.name)) return false;
       if (isLegacyDrop(x.text || x.title || x.name)) return false;
@@ -697,12 +831,23 @@
   };
 
   M.images = function (id) {
-    const d = M.load(id);
-    return d.images.slice().sort((a, b) => (b.at || 0) - (a.at || 0));
+    id = id || 'ta';
+    const out = [];
+    const seen = {};
+    const push = function (x) {
+      if (!x) return;
+      const k = x.id || (x.name || '') + '|' + (x.at || 0);
+      if (seen[k]) return;
+      seen[k] = 1;
+      out.push(x);
+    };
+    if (id !== M.PUBLIC_ID) M.load(id).images.forEach(push);
+    M.load(M.PUBLIC_ID).images.forEach(push);
+    return out.sort((a, b) => (b.at || 0) - (a.at || 0));
   };
 
   M.imageCount = function (id) {
-    return M.load(id).images.length;
+    return M.images(id).length;
   };
 
   M.counts = function (id) {
@@ -1599,6 +1744,15 @@
     M.save(id);
     M.invalidate();
   };
+
+  /* 素材库（含旧 IndexedDB 兜底）就绪后再试一次旧字卡迁移 */
+  try {
+    if (S.materialsReady && typeof S.materialsReady.then === 'function') {
+      S.materialsReady.then(function () { try { M.migrateLegacyPublic(); } catch (e) {} });
+    }
+    window.addEventListener('yanio-material-ready', function () { try { M.migrateLegacyPublic(); } catch (e) {} });
+    setTimeout(function () { try { M.migrateLegacyPublic(); } catch (e) {} }, 0);
+  } catch (e) {}
 
   M.addText = function (id, path, item) {
     const d = M.load(id);

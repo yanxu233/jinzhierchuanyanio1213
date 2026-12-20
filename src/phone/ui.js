@@ -14,8 +14,16 @@
     ctx: {},
     page: 0,
     hadUnread: false,
-    clockTimer: null
+    clockTimer: null,
+    choosing: false,
+    pendingApp: ''
   };
+  function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
+  function contactChoices() {
+    const C = contactsApi();
+    if (!C) return [];
+    try { return C.list() || []; } catch (e) { return []; }
+  }
 
   /* 桌面 10 个应用：聊天 / 短信 / 动态 / 通话 / 相册 / 相机 / 浏览器 / 天气 / 收藏 / 健康（TA 的心率） */
   const GRID = [
@@ -112,6 +120,58 @@
       '</div>').join('');
   }
 
+  function renderChoose() {
+    shellMode('lock');
+    const C = contactsApi();
+    const list = contactChoices();
+    const activeId = C ? C.activeId() : '';
+    const rows = list.map(function (c) {
+      const nm = C ? (C.name(c.id, 'sms') || c.name || '联系人') : (c.name || '联系人');
+      const ava = c.avatar || '';
+      return '<button class="phone-choose-row' + (c.id === activeId ? ' on' : '') + '" type="button" data-phone-pick="' + U.esc(c.id) + '">' +
+        '<span class="pcr-ava"' + (ava ? ' style="background-image:url(\'' + U.esc(ava) + '\')"' : '') + '>' + (ava ? '' : (U.personIcon ? U.personIcon() : '')) + '</span>' +
+        '<span class="pcr-main"><b>' + U.esc(nm) + '</b><small>' + (c.id === activeId ? '当前联系人' : '手机 ' + U.esc(c.number || '')) + '</small></span>' +
+        '<span class="pcr-chev" aria-hidden="true">›</span>' +
+      '</button>';
+    }).join('');
+    $('#phone-body').innerHTML =
+      '<div class="phone-choose">' +
+        '<div class="phone-choose-head">' +
+          '<span class="pc-brand">yanio</span>' +
+          '<b>查看谁的手机？</b>' +
+          '<small>每位联系人的手机互相独立：聊天、短信、私信、相册、收藏与健康都各看各的。</small>' +
+        '</div>' +
+        '<div class="phone-choose-list">' + (rows || '<div class="app-empty"><b>还没有联系人</b></div>') + '</div>' +
+      '</div>';
+    $('#phone-body').querySelectorAll('[data-phone-pick]').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        chooseContact(btn.dataset.phonePick);
+      });
+    });
+    statusBar('lock');
+  }
+
+  function chooseContact(id) {
+    const C = contactsApi();
+    if (!C || !id) return;
+    try { if (id !== C.activeId()) C.switchTo(id); } catch (e) {}
+    try { if (Y.chat && Y.chat.reload) Y.chat.reload(); } catch (e) {}
+    try { PD.reload(Y.chat.profile()); } catch (e) {}
+    UIX.choosing = false;
+    UIX.unlocked = false;
+    UIX.app = '';
+    UIX.ctx = {};
+    const pending = UIX.pendingApp;
+    UIX.pendingApp = '';
+    if (pending) {
+      unlock(true);
+      setTimeout(function () { go(pending); }, 60);
+    } else {
+      renderLock();
+    }
+  }
+
   function renderLock() {
     shellMode('lock');
     const p = profile();
@@ -138,6 +198,7 @@
       '</div>' +
       '<div class="lock-notifs">' + notifications(d) + '</div>' +
       '<div class="lock-bottom">' +
+        (contactChoices().length > 1 ? '<button class="lock-switch-contact" type="button" data-phone-choose>切换联系人 · ' + U.esc(contactChoices().length) + ' 位</button>' : '') +
         '<button class="lock-apply" type="button" data-apply>申请看手机</button>' +
         '<div class="lock-actions">' +
           '<button class="lock-round" type="button" data-lock-app="camera" aria-label="相机">' + A.icon('camera') + '</button>' +
@@ -213,6 +274,13 @@
       });
       swipe.addEventListener('pointercancel', () => { pid = null; });
     }
+    document.querySelectorAll('[data-phone-choose]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        UIX.choosing = true;
+        renderChoose();
+      });
+    });
     document.querySelectorAll('[data-apply]').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -412,6 +480,7 @@
   function openApp(app) {
     if (!app) return;
     if (!UIX.open) openPhone();
+    if (UIX.choosing) { UIX.pendingApp = app; return; }
     if (!UIX.unlocked) unlock(true);
     go(app);
   }
@@ -424,6 +493,8 @@
     UIX.app = '';
     UIX.ctx = {};
     UIX.page = 0;
+    UIX.pendingApp = '';
+    UIX.choosing = contactChoices().length > 1;
     const msgs = Y.chat.messages();
     const last = msgs[msgs.length - 1];
     UIX.hadUnread = !!(last && last.from === 'ta' && !last.viaPhone && last.at > (data().lastOpen || 0));
@@ -432,7 +503,8 @@
     document.body.style.overflow = 'hidden';
     theme();
     fit();
-    renderLock();
+    if (UIX.choosing) renderChoose();
+    else renderLock();
     startClock();
     setTimeout(() => {
       const c = $('#phone-close');
@@ -445,6 +517,8 @@
     stopApp();
     UIX.open = false;
     UIX.app = '';
+    UIX.choosing = false;
+    UIX.pendingApp = '';
     const layer = $('#phone-layer');
     if (layer) layer.hidden = true;
     document.body.style.overflow = '';
@@ -474,7 +548,8 @@
     const d = data();
     if (!d) return;
     theme();
-    if (!UIX.unlocked) renderLock();
+    if (UIX.choosing) renderChoose();
+    else if (!UIX.unlocked) renderLock();
     else if (UIX.app) renderApp();
     else renderHome();
   }
@@ -504,6 +579,11 @@
       }
     });
 
+    window.addEventListener('yanio:contacts-changed', function () {
+      if (!UIX.open) return;
+      if (UIX.choosing) renderChoose();
+      else if (!UIX.unlocked) renderLock();
+    });
     window.addEventListener('resize', U.debounce(fit, 120));
     /* 父页面重新掀开手机视图（隐藏期间可能已 closePhone）时重新打开锁屏 */
     window.addEventListener('message', (e) => {

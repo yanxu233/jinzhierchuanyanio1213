@@ -817,6 +817,13 @@
       return out;
     }
     if (Array.isArray(st.avaLib)) st.avaLib = await convLib(st.avaLib);
+    if (Array.isArray(st.meAvaLib)) st.meAvaLib = await convLib(st.meAvaLib);
+    if (st.contactCards && typeof st.contactCards === 'object') {
+      for (const cid of Object.keys(st.contactCards)) {
+        const card = st.contactCards[cid];
+        if (card && typeof card === 'object' && Array.isArray(card.avaLib)) card.avaLib = await convLib(card.avaLib);
+      }
+    }
     if (st.idViews && typeof st.idViews === 'object') {
       for (const c of Object.keys(st.idViews)) {
         const v = st.idViews[c];
@@ -844,6 +851,13 @@
       }
     };
     if (Array.isArray(cur.avaLib)) applyLib(cur.avaLib);
+    if (Array.isArray(cur.meAvaLib)) applyLib(cur.meAvaLib);
+    if (cur.contactCards && typeof cur.contactCards === 'object') {
+      Object.keys(cur.contactCards).forEach(function (cid) {
+        const card = cur.contactCards[cid];
+        if (card && typeof card === 'object' && Array.isArray(card.avaLib)) applyLib(card.avaLib);
+      });
+    }
     if (cur.idViews && typeof cur.idViews === 'object') {
       Object.keys(cur.idViews).forEach(function (c) {
         const v = cur.idViews[c];
@@ -1446,14 +1460,13 @@
     idbDelete(id);
   };
 
-  /* ---------- 身份：聊天 / 通讯录（短信）/ 动态及私信 ----------
-     同一个 yanio.chat.style.v1 里存三套身份与池：
-     · idPool = 'shared'（默认共用池）| 'split'：共用池时三处共用 root；独立库时各场景各用各的。
-     · root 字段（me/peer/meAvatar/peerAvatar/nickLib/avaLib）在独立库模式下就是「聊天」这一套，
-       所以聊天页、状态、收藏、手机等老代码不用改就能读到聊天身份；
-     · idViews.sms / idViews.moments 存另外两套的当前昵称 / 头像与昵称库 / 头像库；
-     · 旧数据没有 idViews 时由 root 现场推导（通讯录沿用 smsName，动态沿用 x.ui.name），
-       不会改坏老存档。 */
+  /* ---------- 身份：我的名片（全局）+ 每位联系人名片 ----------
+     设计（多联系人）：
+     · 「我」的昵称 / 头像 / 昵称库 / 头像库全局一份，所有联系人与场景共用；
+     · 每位联系人各自一张名片：name / avatar / nickLib / avaLib，彼此独立；
+     · 聊天 / 短信 / 私信 / 动态 / 通讯录 / 抢手机显示都用对应联系人的名片，不再按场景拆多套；
+     · 默认联系人 ta 同步一份旧字段（peer/peerAvatar/nickLib/avaLib）兼容旧读法；
+     · 旧数据（三场景 root/idViews、contactIdentities）首次访问自动收敛成新模型。 */
   (function () {
     const STYLE_KEY = 'yanio.chat.style.v1';
     const UI_KEY = 'yanio.x.ui.v1';
@@ -1464,6 +1477,7 @@
     const IMG_RE = /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml);base64,[a-z0-9+/=]+$/i;
     const REF_RE = /^mref:[a-z0-9._-]+$/i;
     const DEFAULT_PEER = '联系人';
+    const DEFAULT_ME = '用户';
 
     function styleRaw() {
       const o = S.load(STYLE_KEY, null);
@@ -1477,6 +1491,38 @@
       const o = S.load(UI_KEY, null);
       return o && typeof o === 'object' ? o : {};
     }
+    function contactsApi() { try { return (window.Y && Y.contacts) || null; } catch (e) { return null; } }
+    function activeCid() {
+      const C = contactsApi();
+      if (C && typeof C.activeId === 'function') { try { return C.activeId() || 'ta'; } catch (e) {} }
+      return 'ta';
+    }
+    function resolveCid(v) {
+      if (typeof v === 'string' && v) return v;
+      if (v && typeof v === 'object' && v.contactId) return String(v.contactId);
+      return activeCid();
+    }
+    function contactMeta(cid) {
+      const C = contactsApi();
+      let name = '', avatar = '';
+      if (C) {
+        try { name = C.name(cid, 'chat') || ''; } catch (e) {}
+        try { const e = C.get(cid); if (e) { if (!name) name = e.name || ''; if (e.avatar) avatar = e.avatar; } } catch (e) {}
+      }
+      return { name: name, avatar: avatar };
+    }
+    function chatDocFor(cid) {
+      const C = contactsApi();
+      if (C && typeof C.chatDoc === 'function') {
+        try { const d = C.chatDoc(cid); if (d && typeof d === 'object') return d; } catch (e) {}
+      }
+      return chatRaw();
+    }
+    function saveChatDocFor(cid, doc) {
+      const C = contactsApi();
+      if (C && typeof C.saveChatDoc === 'function') return C.saveChatDoc(cid, doc) !== false;
+      try { return S.saveRaw(K.chat, doc) !== false; } catch (e) { return false; }
+    }
     function clean(v, max) {
       return String(v == null ? '' : v).trim().slice(0, max || NAME_MAX);
     }
@@ -1484,7 +1530,6 @@
       return typeof v === 'string' && v.length <= (maxLen || 420000) && IMG_RE.test(v);
     }
     function isAvaRef(v) { return typeof v === 'string' && REF_RE.test(v); }
-    function validStoredAva(v) { return validImg(v) || isAvaRef(v); }
     function resolveAvaSrc(v) {
       if (typeof v !== 'string' || !v) return '';
       if (!isAvaRef(v)) return validImg(v, 1600000) ? v : '';
@@ -1526,17 +1571,9 @@
       if (isAvaRef(b) && resolveAvaSrc(b) === a) return true;
       return false;
     }
-    function resolveAvaLib(list) {
-      return (list || []).map(function (e) {
-        const raw = e && e.src;
-        const shown = isAvaRef(raw) ? (resolveAvaSrc(raw) || raw) : raw;
-        return { src: shown, who: e.who };
-      });
-    }
-    function isDefaultMe(ctx, v) {
+    function isDefaultMe(v) {
       v = String(v == null ? '' : v).trim();
-      if (!v || v === '用户' || v === '我' || v === '序') return true;
-      return ctx === 'moments' && v === 'yanio';
+      return !v || v === '用户' || v === '我' || v === '序';
     }
     function isDefaultPeer(v) {
       v = String(v == null ? '' : v).trim();
@@ -1551,171 +1588,224 @@
       });
       return out.slice(-NICK_MAX);
     }
-    function normNickLib(raw) {
-      const o = raw && typeof raw === 'object' ? raw : {};
-      return { me: normNickList(o.me), peer: normNickList(o.peer) };
+    function rememberNickList(raw, name, isMe) {
+      const list = normNickList(raw);
+      const s = clean(name, NICK_MAX);
+      if (!s) return list;
+      if (isMe ? isDefaultMe(s) : isDefaultPeer(s)) return list;
+      if (list.indexOf(s) >= 0) return list;
+      list.push(s);
+      while (list.length > NICK_MAX) list.shift();
+      return list;
     }
-    function normAvaLib(raw) {
+    function normAvaList(raw, who) {
       if (!Array.isArray(raw)) return [];
       const out = [];
       raw.forEach(function (x) {
-        let src = '', who = 'both';
+        let src = '', w = who || 'both';
         if (typeof x === 'string') src = x;
         else if (x && typeof x === 'object') {
           src = x.src;
-          who = x.who === 'me' || x.who === 'peer' ? x.who : 'both';
+          if (!who && (x.who === 'me' || x.who === 'peer' || x.who === 'both')) w = x.who;
         }
-        if (!validStoredAva(src)) return;
-        if (!out.some(function (e) { return e.src === src; })) out.push({ src: src, who: who });
+        if (!validImg(src) && !isAvaRef(src)) return;
+        if (!out.some(function (e) { return e.src === src; })) out.push({ src: src, who: w });
       });
       return out.slice(0, LIB_MAX);
     }
-    function cloneNick(lib) {
-      return { me: lib.me.slice(), peer: lib.peer.slice() };
+    function resolveAvaLib(list) {
+      return (list || []).map(function (e) {
+        const raw = e && e.src;
+        const shown = isAvaRef(raw) ? (resolveAvaSrc(raw) || raw) : raw;
+        return { src: shown, who: e.who };
+      });
     }
-    function cloneAva(list) {
-      return list.map(function (e) { return { src: e.src, who: e.who }; });
-    }
-    function rememberNick(lib, who, name, ctx) {
-      const s = clean(name, NICK_MAX);
-      if (!s) return;
-      if (who === 'me' ? isDefaultMe(ctx, s) : isDefaultPeer(s)) return;
-      const list = Array.isArray(lib[who]) ? lib[who].slice() : [];
-      if (list.indexOf(s) >= 0) { lib[who] = list; return; }
-      list.push(s);
-      while (list.length > NICK_MAX) list.shift();
-      lib[who] = list;
-    }
-    function mergeNickLib(target, extra) {
-      ['me', 'peer'].forEach(function (who) {
-        const merged = (target[who] || []).slice();
-        (extra[who] || []).forEach(function (n) {
-          if (merged.indexOf(n) < 0) merged.push(n);
+    function gatherPeerAva(st) {
+      const out = [];
+      function add(lib) {
+        (Array.isArray(lib) ? lib : []).forEach(function (e) {
+          const src = e && typeof e === 'object' ? e.src : e;
+          const who = e && typeof e === 'object' ? e.who : 'both';
+          if (!src || (who === 'me')) return;
+          if (!out.some(function (x) { return x.src === src; })) out.push({ src: src, who: 'peer' });
         });
-        while (merged.length > NICK_MAX) merged.shift();
-        target[who] = merged;
-      });
+      }
+      add(st.avaLib);
+      if (st.idViews && typeof st.idViews === 'object') {
+        Object.keys(st.idViews).forEach(function (c) { const v = st.idViews[c]; if (v) add(v.avaLib); });
+      }
+      return out.slice(0, LIB_MAX);
     }
-    function mergeAvaLib(target, extra) {
-      extra.forEach(function (e) {
-        const hit = target.filter(function (x) { return sameAva(x.src, e.src); })[0];
-        if (hit) {
-          /* 同图尽量保留 mref 引用，少占 localStorage */
-          if (!isAvaRef(hit.src) && isAvaRef(e.src)) hit.src = e.src;
-          if (hit.who !== e.who) hit.who = 'both';
-        } else if (target.length < LIB_MAX) {
-          target.push({ src: e.src, who: e.who });
+    function gatherMeAva(st) {
+      const out = [];
+      function add(lib) {
+        (Array.isArray(lib) ? lib : []).forEach(function (e) {
+          const src = e && typeof e === 'object' ? e.src : e;
+          const who = e && typeof e === 'object' ? e.who : 'both';
+          if (!src || who === 'peer') return;
+          if (!out.some(function (x) { return x.src === src; })) out.push({ src: src, who: 'me' });
+        });
+      }
+      add(st.avaLib);
+      if (st.idViews && typeof st.idViews === 'object') {
+        Object.keys(st.idViews).forEach(function (c) { const v = st.idViews[c]; if (v) add(v.avaLib); });
+      }
+      return out.slice(0, LIB_MAX);
+    }
+    function gatherPeerNick(st, bucket) {
+      const out = [];
+      function add(list) {
+        (Array.isArray(list) ? list : []).forEach(function (n) {
+          const s = clean(n, NICK_MAX);
+          if (s && out.indexOf(s) < 0) out.push(s);
+        });
+      }
+      add(st.nickLib && st.nickLib.peer);
+      if (st.idViews && typeof st.idViews === 'object') {
+        Object.keys(st.idViews).forEach(function (c) { const v = st.idViews[c]; if (v && v.nickLib) add(v.nickLib.peer); });
+      }
+      if (bucket) {
+        add(bucket.nickLib && bucket.nickLib.peer);
+        if (bucket.idViews && typeof bucket.idViews === 'object') {
+          Object.keys(bucket.idViews).forEach(function (c) { const v = bucket.idViews[c]; if (v && v.nickLib) add(v.nickLib.peer); });
         }
-      });
-    }
-    function rootView(st, chat) {
-      const p = (chat && chat.profile) || {};
-      const pm = clean(p.me, NAME_MAX), sm = clean(st.me, NAME_MAX);
-      const pn = clean(p.name, NAME_MAX), sn = clean(st.peer, NAME_MAX);
-      const me = !isDefaultMe('chat', pm) ? pm : (!isDefaultMe('chat', sm) ? sm : '用户');
-      const peer = !isDefaultPeer(pn) ? pn : (!isDefaultPeer(sn) ? sn : (pn || sn || DEFAULT_PEER));
-      return {
-        me: me,
-        peer: peer,
-        meAvatar: validImg(st.meAvatar, 1600000) ? st.meAvatar : '',
-        peerAvatar: validImg(st.peerAvatar, 1600000) ? st.peerAvatar : '',
-        nickLib: normNickLib(st.nickLib),
-        avaLib: normAvaLib(st.avaLib)
-      };
-    }
-    function fallbackView(st, ctx, root, ui) {
-      const lib = { nickLib: cloneNick(root.nickLib), avaLib: cloneAva(root.avaLib) };
-      if (ctx === 'sms') {
-        const smsName = clean(st.smsName, NAME_MAX);
-        const peer = smsName || root.peer;
-        rememberNick(lib.nickLib, 'me', root.me, 'sms');
-        rememberNick(lib.nickLib, 'peer', peer, 'sms');
-        return {
-          me: root.me, peer: peer,
-          meAvatar: root.meAvatar, peerAvatar: root.peerAvatar,
-          nickLib: lib.nickLib, avaLib: lib.avaLib
-        };
       }
-      const dyn = clean(ui && ui.name, NAME_MAX);
-      const me = dyn || 'yanio';
-      rememberNick(lib.nickLib, 'me', me, 'moments');
-      rememberNick(lib.nickLib, 'peer', root.peer, 'moments');
-      return {
-        me: me, peer: root.peer,
-        meAvatar: root.meAvatar, peerAvatar: root.peerAvatar,
-        nickLib: lib.nickLib, avaLib: lib.avaLib
-      };
+      return out.slice(-NICK_MAX);
     }
-    function splitView(st, ctx, root, ui) {
-      const base = fallbackView(st, ctx, root, ui);
-      const raw = st.idViews && st.idViews[ctx] && typeof st.idViews[ctx] === 'object' ? st.idViews[ctx] : null;
-      if (!raw) return base;
-      const rMe = clean(raw.me, NAME_MAX);
-      const rPeer = clean(raw.peer, NAME_MAX);
-      return {
-        me: typeof raw.me === 'string' && rMe ? rMe : base.me,
-        peer: typeof raw.peer === 'string' && rPeer ? rPeer : base.peer,
-        meAvatar: typeof raw.meAvatar === 'string' ? (validImg(raw.meAvatar, 1600000) ? raw.meAvatar : '') : base.meAvatar,
-        peerAvatar: typeof raw.peerAvatar === 'string' ? (validImg(raw.peerAvatar, 1600000) ? raw.peerAvatar : '') : base.peerAvatar,
-        nickLib: raw.nickLib ? normNickLib(raw.nickLib) : base.nickLib,
-        avaLib: raw.avaLib ? normAvaLib(raw.avaLib) : base.avaLib
-      };
-    }
-    function viewFrom(st, ctx, root, ui) {
-      const mode = ID.mode(st);
-      if (mode === 'shared' || ctx === 'chat') {
-        return {
-          me: root.me, peer: root.peer,
-          meAvatar: root.meAvatar, peerAvatar: root.peerAvatar,
-          nickLib: cloneNick(root.nickLib), avaLib: cloneAva(root.avaLib)
-        };
+    function gatherMeNick(st) {
+      const out = [];
+      function add(list) {
+        (Array.isArray(list) ? list : []).forEach(function (n) {
+          const s = clean(n, NICK_MAX);
+          if (s && out.indexOf(s) < 0) out.push(s);
+        });
       }
-      return splitView(st, ctx, root, ui);
+      add(st.nickLib && st.nickLib.me);
+      if (st.idViews && typeof st.idViews === 'object') {
+        Object.keys(st.idViews).forEach(function (c) { const v = st.idViews[c]; if (v && v.nickLib) add(v.nickLib.me); });
+      }
+      if (st.contactIdentities && typeof st.contactIdentities === 'object') {
+        Object.keys(st.contactIdentities).forEach(function (cid) {
+          const b = st.contactIdentities[cid];
+          if (!b) return;
+          add(b.nickLib && b.nickLib.me);
+          if (b.idViews && typeof b.idViews === 'object') {
+            Object.keys(b.idViews).forEach(function (c) { const v = b.idViews[c]; if (v && v.nickLib) add(v.nickLib.me); });
+          }
+        });
+      }
+      return out.slice(-NICK_MAX);
     }
-    function putView(st, ctx, view, mode) {
-      if (mode === 'shared' || ctx === 'chat') {
-        st.me = view.me;
-        st.peer = view.peer;
-        st.meAvatar = view.meAvatar || '';
-        st.peerAvatar = view.peerAvatar || '';
-        st.nickLib = { me: view.nickLib.me.slice(), peer: view.nickLib.peer.slice() };
-        st.avaLib = cloneAva(view.avaLib);
+    function ensureModel(st) {
+      let changed = false;
+      if (!st.contactCards || typeof st.contactCards !== 'object') { st.contactCards = {}; changed = true; }
+      if (!Array.isArray(st.meNickLib)) {
+        st.meNickLib = gatherMeNick(st);
+        changed = true;
       } else {
-        if (!st.idViews || typeof st.idViews !== 'object') st.idViews = {};
-        st.idViews[ctx] = {
-          me: view.me, peer: view.peer,
-          meAvatar: view.meAvatar || '', peerAvatar: view.peerAvatar || '',
-          nickLib: { me: view.nickLib.me.slice(), peer: view.nickLib.peer.slice() },
-          avaLib: cloneAva(view.avaLib)
-        };
+        const n = normNickList(st.meNickLib);
+        if (n.length !== st.meNickLib.length) { st.meNickLib = n; changed = true; }
       }
-    }
-    /* 独立库模式下各场景要互相隔离：在写聊天（root）之前，先把还没落盘的
-       通讯录 / 动态及私信按当前 root 固化一份，之后改聊天就不会跟着串过去。 */
-    function ensureSplitViews(st, root, ui) {
-      if (ID.mode(st) !== 'split') return;
-      if (!st.idViews || typeof st.idViews !== 'object') st.idViews = {};
-      ['sms', 'moments'].forEach(function (c) {
-        const raw = st.idViews[c] && typeof st.idViews[c] === 'object' ? st.idViews[c] : null;
-        const base = fallbackView(st, c, root, ui);
-        if (raw) {
-          const rMe = clean(raw.me, NAME_MAX), rPeer = clean(raw.peer, NAME_MAX);
-          st.idViews[c] = {
-            me: typeof raw.me === 'string' && rMe ? rMe : base.me,
-            peer: typeof raw.peer === 'string' && rPeer ? rPeer : base.peer,
-            meAvatar: typeof raw.meAvatar === 'string' ? (validImg(raw.meAvatar, 1600000) ? raw.meAvatar : '') : base.meAvatar,
-            peerAvatar: typeof raw.peerAvatar === 'string' ? (validImg(raw.peerAvatar, 1600000) ? raw.peerAvatar : '') : base.peerAvatar,
-            nickLib: raw.nickLib ? normNickLib(raw.nickLib) : cloneNick(base.nickLib),
-            avaLib: raw.avaLib ? normAvaLib(raw.avaLib) : cloneAva(base.avaLib)
-          };
-          return;
+      if (!Array.isArray(st.meAvaLib)) {
+        st.meAvaLib = gatherMeAva(st);
+        changed = true;
+      } else {
+        const n = normAvaList(st.meAvaLib, 'me');
+        if (n.length !== st.meAvaLib.length) { st.meAvaLib = n; changed = true; }
+      }
+      /* 全局「我」 */
+      if (typeof st.me !== 'string' || !st.me || isDefaultMe(st.me)) {
+        const uiName = clean(uiRaw().name);
+        const next = uiName && !isDefaultMe(uiName) ? uiName : DEFAULT_ME;
+        if (st.me !== next) { st.me = next; changed = true; }
+      }
+      if (typeof st.meAvatar !== 'string') { st.meAvatar = ''; changed = true; }
+      /* 联系人名片：先按通讯录列表补齐，再迁移旧字段 */
+      const C = contactsApi();
+      let ids = [];
+      if (C && typeof C.list === 'function') {
+        try { ids = (C.list() || []).map(function (x) { return x && x.id; }).filter(Boolean); } catch (e) { ids = []; }
+      }
+      if (!ids.length) ids = ['ta'];
+      ids.forEach(function (cid) {
+        let card = st.contactCards[cid];
+        if (!card || typeof card !== 'object') {
+          card = {};
+          const meta = contactMeta(cid);
+          if (cid === 'ta') {
+            const chat = chatRaw();
+            const p = (chat && chat.profile) || {};
+            card.name = !isDefaultPeer(st.peer) ? clean(st.peer) : (!isDefaultPeer(p.name) ? clean(p.name) : (meta.name || DEFAULT_PEER));
+            card.avatar = typeof st.peerAvatar === 'string' && st.peerAvatar ? st.peerAvatar : (meta.avatar || '');
+            card.nickLib = gatherPeerNick(st, null);
+            card.avaLib = gatherPeerAva(st);
+          } else {
+            const b = st.contactIdentities && st.contactIdentities[cid] && typeof st.contactIdentities[cid] === 'object' ? st.contactIdentities[cid] : null;
+            if (b) {
+              card.name = !isDefaultPeer(b.peer) ? clean(b.peer) : (meta.name || DEFAULT_PEER);
+              card.avatar = typeof b.peerAvatar === 'string' && b.peerAvatar ? b.peerAvatar : (meta.avatar || '');
+              card.nickLib = gatherPeerNick({}, b);
+              const av = [];
+              function addB(lib) {
+                (Array.isArray(lib) ? lib : []).forEach(function (e) {
+                  const src = e && typeof e === 'object' ? e.src : e;
+                  const who = e && typeof e === 'object' ? e.who : 'both';
+                  if (!src || who === 'me') return;
+                  if (!av.some(function (x) { return x.src === src; })) av.push({ src: src, who: 'peer' });
+                });
+              }
+              addB(b.avaLib);
+              if (b.idViews && typeof b.idViews === 'object') Object.keys(b.idViews).forEach(function (c) { if (b.idViews[c]) addB(b.idViews[c].avaLib); });
+              card.avaLib = av.slice(0, LIB_MAX);
+            } else {
+              card.name = meta.name || DEFAULT_PEER;
+              card.avatar = meta.avatar || '';
+              card.nickLib = [];
+              card.avaLib = [];
+            }
+          }
+          st.contactCards[cid] = card;
+          changed = true;
+        } else {
+          if (typeof card.name !== 'string' || !card.name) { card.name = contactMeta(cid).name || DEFAULT_PEER; changed = true; }
+          if (typeof card.avatar !== 'string') { card.avatar = ''; changed = true; }
+          if (!Array.isArray(card.nickLib)) { card.nickLib = []; changed = true; }
+          else { const n = normNickList(card.nickLib); if (n.length !== card.nickLib.length) { card.nickLib = n; changed = true; } }
+          if (!Array.isArray(card.avaLib)) { card.avaLib = []; changed = true; }
+          else { const n = normAvaList(card.avaLib, 'peer'); if (n.length !== card.avaLib.length) { card.avaLib = n; changed = true; } }
         }
-        st.idViews[c] = {
-          me: base.me, peer: base.peer,
-          meAvatar: base.meAvatar, peerAvatar: base.peerAvatar,
-          nickLib: cloneNick(base.nickLib), avaLib: cloneAva(base.avaLib)
-        };
       });
+      if (changed) syncLegacy(st);
+      return changed;
+    }
+    function syncLegacy(st) {
+      const card = st.contactCards && st.contactCards.ta;
+      if (!card) return;
+      st.peer = card.name || DEFAULT_PEER;
+      st.peerAvatar = card.avatar || '';
+      st.nickLib = {
+        me: (st.meNickLib || []).slice(),
+        peer: (card.nickLib || []).slice()
+      };
+      st.avaLib = (st.meAvaLib || []).map(function (e) { return { src: e.src, who: 'me' }; })
+        .concat((card.avaLib || []).map(function (e) { return { src: e.src, who: 'peer' }; }));
+    }
+    function cardFor(st, cid, create) {
+      cid = String(cid || activeCid());
+      const cards = st.contactCards || (st.contactCards = {});
+      let card = cards[cid];
+      if (!card || typeof card !== 'object') {
+        if (!create) {
+          const meta = contactMeta(cid);
+          return { name: meta.name || DEFAULT_PEER, avatar: meta.avatar || '', nickLib: [], avaLib: [] };
+        }
+        const meta = contactMeta(cid);
+        card = { name: meta.name || DEFAULT_PEER, avatar: meta.avatar || '', nickLib: [], avaLib: [] };
+        cards[cid] = card;
+      }
+      if (!Array.isArray(card.nickLib)) card.nickLib = [];
+      if (!Array.isArray(card.avaLib)) card.avaLib = [];
+      return card;
     }
     function saveUiName(name, ui, wantSave) {
       const v = clean(name, NAME_MAX);
@@ -1725,136 +1815,102 @@
       next.name = v;
       return wantSave ? S.saveRaw(UI_KEY, next) : true;
     }
-    function saveChatProfile(chat, me, peer, wantSave) {
-      if (!chat || !chat.profile) return false;
-      let dirty = false;
-      if (me != null && chat.profile.me !== me) { chat.profile.me = me; dirty = true; }
-      if (peer != null && chat.profile.name !== peer) { chat.profile.name = peer; dirty = true; }
-      return dirty && wantSave ? S.saveRaw(K.chat, chat) : dirty;
-    }
     function emit(ctx, who) {
       try {
         window.dispatchEvent(new CustomEvent('yanio:identity', { detail: { ctx: ctx, who: who } }));
       } catch (e) {}
     }
+    function updateChatProfile(cid, me, peer) {
+      const chat = chatDocFor(cid);
+      if (!chat || !chat.profile) return true;
+      let dirty = false;
+      if (me != null && chat.profile.me !== me) { chat.profile.me = me; dirty = true; }
+      if (peer != null && chat.profile.name !== peer) { chat.profile.name = peer; dirty = true; }
+      if (!dirty) return true;
+      return saveChatDocFor(cid, chat);
+    }
+    function updateAllChatMe(val) {
+      const C = contactsApi();
+      if (C && typeof C.list === 'function') {
+        try {
+          const list = C.list() || [];
+          list.forEach(function (c) { if (c && c.id) updateChatProfile(c.id, val, null); });
+          return;
+        } catch (e) {}
+      }
+      updateChatProfile(activeCid(), val, null);
+    }
 
     const ID = {};
     ID.contexts = CTXS;
     ID.labels = { chat: '聊天', sms: '通讯录（短信）', moments: '动态及私信' };
-    ID.mode = function (st) {
-      st = st || styleRaw();
-      return st.idPool === 'split' ? 'split' : 'shared';
-    };
-    ID.get = function (ctx) {
+    ID.mode = function () { return 'shared'; };
+    ID.get = function (ctx, cidArg) {
       ctx = CTXS.indexOf(ctx) >= 0 ? ctx : 'chat';
-      const st = styleRaw(), chat = chatRaw(), ui = uiRaw();
-      const root = rootView(st, chat);
-      const v = viewFrom(st, ctx, root, ui);
-      /* 库里的头像可能是 IndexedDB 的 mref 引用：读出去时换成 dataURL 给 UI / CSS。
-         媒体库还没加载完时保留原引用占位，等 yanio-media-ready 后重画即可。 */
-      v.avaLib = resolveAvaLib(v.avaLib);
-      v.mode = ID.mode(st);
-      v.ctx = ctx;
-      return v;
-    };
-    ID.setMode = function (mode) {
-      mode = mode === 'shared' ? 'shared' : 'split';
+      const cid = resolveCid(cidArg);
       const st = styleRaw();
-      const cur = ID.mode(st);
-      if (cur === mode) return true;
-      const chat = chatRaw(), ui = uiRaw();
-      const root = rootView(st, chat);
-      if (mode === 'shared') {
-        const lib = { nickLib: cloneNick(root.nickLib), avaLib: cloneAva(root.avaLib) };
-        ['sms', 'moments'].forEach(function (c) {
-          const v = splitView(st, c, root, ui);
-          mergeNickLib(lib.nickLib, v.nickLib);
-          mergeAvaLib(lib.avaLib, v.avaLib);
-        });
-        st.me = root.me;
-        st.peer = root.peer;
-        st.meAvatar = root.meAvatar;
-        st.peerAvatar = root.peerAvatar;
-        st.nickLib = lib.nickLib;
-        st.avaLib = lib.avaLib;
-        st.idPool = 'shared';
-        if (!S.saveRaw(STYLE_KEY, st)) return false;
-        try { saveChatProfile(chat, root.me, root.peer, true); } catch (e) {}
-        try { saveUiName(root.me, ui, true); } catch (e) {}
-      } else {
-        const oldViews = st.idViews && typeof st.idViews === 'object' ? st.idViews : {};
-        const views = Object.assign({}, oldViews);
-        ['sms', 'moments'].forEach(function (c) {
-          const seeded = fallbackView(st, c, root, ui);
-          const merged = { nickLib: cloneNick(seeded.nickLib), avaLib: cloneAva(seeded.avaLib) };
-          const old = oldViews[c] && typeof oldViews[c] === 'object' ? oldViews[c] : null;
-          if (old) {
-            mergeNickLib(merged.nickLib, normNickLib(old.nickLib));
-            mergeAvaLib(merged.avaLib, normAvaLib(old.avaLib));
-          }
-          views[c] = {
-            me: root.me, peer: root.peer,
-            meAvatar: root.meAvatar, peerAvatar: root.peerAvatar,
-            nickLib: merged.nickLib, avaLib: merged.avaLib
-          };
-        });
-        st.idViews = views;
-        st.idPool = 'split';
-        if (!S.saveRaw(STYLE_KEY, st)) return false;
-      }
-      emit('all', '');
-      return true;
+      if (ensureModel(st)) S.saveRaw(STYLE_KEY, st);
+      const card = cardFor(st, cid, true);
+      const me = clean(st.me) || DEFAULT_ME;
+      const meAvatar = validImg(st.meAvatar, 1600000) ? st.meAvatar : '';
+      const peer = clean(card.name) || (cid === 'ta' ? DEFAULT_PEER : (contactMeta(cid).name || DEFAULT_PEER));
+      const peerAvatar = validImg(card.avatar, 1600000) ? card.avatar : '';
+      const meNickLib = normNickList(st.meNickLib);
+      const peerNickLib = normNickList(card.nickLib);
+      const meAvaLib = normAvaList(st.meAvaLib, 'me');
+      const peerAvaLib = normAvaList(card.avaLib, 'peer');
+      return {
+        me: me,
+        peer: peer,
+        meAvatar: meAvatar,
+        peerAvatar: peerAvatar,
+        nickLib: { me: meNickLib, peer: peerNickLib },
+        avaLib: resolveAvaLib(meAvaLib.map(function (e) { return { src: e.src, who: 'me' }; }).concat(peerAvaLib.map(function (e) { return { src: e.src, who: 'peer' }; }))),
+        myAvaLib: resolveAvaLib(meAvaLib),
+        contactAvaLib: resolveAvaLib(peerAvaLib),
+        mode: 'shared',
+        ctx: ctx,
+        contactId: cid
+      };
     };
+    ID.setMode = function () { return true; };
     ID.setName = function (ctx, who, value, opts) {
       opts = opts || {};
       ctx = CTXS.indexOf(ctx) >= 0 ? ctx : 'chat';
       if (who !== 'me' && who !== 'peer') return false;
-      const st = styleRaw(), chat = chatRaw(), ui = uiRaw();
-      const prevStyleRaw = (function () { try { return localStorage.getItem(STYLE_KEY); } catch (e) { return null; } })();
-      const mode = ID.mode(st);
-      const root = rootView(st, chat);
-      const cur = viewFrom(st, ctx, root, ui);
+      const cid = resolveCid(opts);
+      const st = styleRaw();
+      ensureModel(st);
+      const card = cardFor(st, cid, true);
       const remember = opts.remember !== false;
       let val = clean(value, NAME_MAX);
-      if (!val || (who === 'me' && (val === '我' || val === '序'))) {
-        val = who === 'me' ? (ctx === 'moments' && mode !== 'shared' ? 'yanio' : '用户') : DEFAULT_PEER;
+      if (who === 'me') {
+        if (!val || val === '我' || val === '序') val = DEFAULT_ME;
+        if (remember) {
+          const lib = rememberNickList(st.meNickLib, st.me, true);
+          st.meNickLib = rememberNickList(lib, val, true);
+        }
+        st.me = val;
+      } else {
+        if (!val) val = DEFAULT_PEER;
+        if (remember) {
+          const lib = rememberNickList(card.nickLib, card.name, false);
+          card.nickLib = rememberNickList(lib, val, false);
+        }
+        card.name = val;
       }
-      const view = {
-        me: cur.me, peer: cur.peer,
-        meAvatar: cur.meAvatar, peerAvatar: cur.peerAvatar,
-        nickLib: cloneNick(cur.nickLib), avaLib: cloneAva(cur.avaLib)
-      };
-      if (remember) {
-        rememberNick(view.nickLib, who, cur[who], ctx);
-        rememberNick(view.nickLib, who, val, ctx);
-      }
-      view[who] = val;
-      if (mode === 'split' && ctx === 'chat') ensureSplitViews(st, root, ui);
-      putView(st, ctx, view, mode);
+      syncLegacy(st);
       if (!S.saveRaw(STYLE_KEY, st)) return false;
       let profileOk = true;
       try {
-        if (mode === 'shared' || ctx === 'chat') {
-          const p = chat && chat.profile;
-          const need = !!(p && ((who === 'me' && p.me !== val) || (who === 'peer' && p.name !== val)));
-          if (need) profileOk = !!saveChatProfile(chat, who === 'me' ? val : null, who === 'peer' ? val : null, true);
-        }
-        if (profileOk) {
-          if (mode === 'shared') {
-            if (who === 'me') saveUiName(val, ui, true);
-          } else if (ctx === 'moments' && who === 'me') {
-            saveUiName(val, ui, true);
-          }
+        if (who === 'me') {
+          updateAllChatMe(val);
+          saveUiName(val, uiRaw(), true);
+        } else {
+          profileOk = updateChatProfile(cid, null, val);
         }
       } catch (e) { profileOk = false; }
-      if (!profileOk) {
-        /* 聊天档案写不下时把外观键回滚，避免 root 与 profile 两套昵称不一致 */
-        try {
-          if (prevStyleRaw == null) localStorage.removeItem(STYLE_KEY);
-          else localStorage.setItem(STYLE_KEY, prevStyleRaw);
-        } catch (e) {}
-        return false;
-      }
+      if (!profileOk) return false;
       if (!opts.silent) emit(ctx, who);
       return true;
     };
@@ -1868,30 +1924,30 @@
         if (!val) return false;
       }
       if (val && !validImg(val, 1600000)) return false;
-      const st = styleRaw(), chat = chatRaw(), ui = uiRaw();
-      const mode = ID.mode(st);
-      const root = rootView(st, chat);
-      const cur = viewFrom(st, ctx, root, ui);
-      const view = {
-        me: cur.me, peer: cur.peer,
-        meAvatar: cur.meAvatar, peerAvatar: cur.peerAvatar,
-        nickLib: cloneNick(cur.nickLib), avaLib: cloneAva(cur.avaLib)
-      };
-      if (val && !opts.pool) {
-        /* 当前头像仍内联存小图，保证所有视图同步能画；头像库里的图走 IndexedDB mref */
-        const stored = storedAvaFor(val, view.avaLib);
-        const hit = stored ? view.avaLib.filter(function (e) { return e.src === stored || sameAva(e.src, val); })[0] : null;
-        if (hit) {
-          if (!isAvaRef(hit.src) && isAvaRef(stored)) hit.src = stored;
-          if (hit.who !== 'both' && hit.who !== who) hit.who = 'both';
-        } else if (stored) {
-          view.avaLib.unshift({ src: stored, who: who });
-          if (view.avaLib.length > LIB_MAX) view.avaLib.length = LIB_MAX;
+      const cid = resolveCid(opts);
+      const st = styleRaw();
+      ensureModel(st);
+      const card = cardFor(st, cid, true);
+      if (who === 'me') {
+        if (val && !opts.pool) {
+          const stored = storedAvaFor(val, st.meAvaLib);
+          if (stored && !st.meAvaLib.some(function (e) { return e.src === stored || sameAva(e.src, val); })) {
+            st.meAvaLib.unshift({ src: stored, who: 'me' });
+            if (st.meAvaLib.length > LIB_MAX) st.meAvaLib.length = LIB_MAX;
+          }
         }
+        st.meAvatar = val;
+      } else {
+        if (val && !opts.pool) {
+          const stored = storedAvaFor(val, card.avaLib);
+          if (stored && !card.avaLib.some(function (e) { return e.src === stored || sameAva(e.src, val); })) {
+            card.avaLib.unshift({ src: stored, who: 'peer' });
+            if (card.avaLib.length > LIB_MAX) card.avaLib.length = LIB_MAX;
+          }
+        }
+        card.avatar = val;
       }
-      if (who === 'me') view.meAvatar = val; else view.peerAvatar = val;
-      if (mode === 'split' && ctx === 'chat') ensureSplitViews(st, root, ui);
-      putView(st, ctx, view, mode);
+      syncLegacy(st);
       if (!S.saveRaw(STYLE_KEY, st)) return false;
       if (!opts.silent) emit(ctx, who);
       return true;
@@ -1900,18 +1956,13 @@
       opts = opts || {};
       ctx = CTXS.indexOf(ctx) >= 0 ? ctx : 'chat';
       if (who !== 'me' && who !== 'peer') return false;
-      const st = styleRaw(), chat = chatRaw(), ui = uiRaw();
-      const mode = ID.mode(st);
-      const root = rootView(st, chat);
-      const cur = viewFrom(st, ctx, root, ui);
-      const view = {
-        me: cur.me, peer: cur.peer,
-        meAvatar: cur.meAvatar, peerAvatar: cur.peerAvatar,
-        nickLib: cloneNick(cur.nickLib), avaLib: cloneAva(cur.avaLib)
-      };
-      view.nickLib[who] = normNickList(list);
-      if (mode === 'split' && ctx === 'chat') ensureSplitViews(st, root, ui);
-      putView(st, ctx, view, mode);
+      const cid = resolveCid(opts);
+      const st = styleRaw();
+      ensureModel(st);
+      const card = cardFor(st, cid, true);
+      if (who === 'me') st.meNickLib = normNickList(list);
+      else card.nickLib = normNickList(list);
+      syncLegacy(st);
       if (!S.saveRaw(STYLE_KEY, st)) return false;
       if (!opts.silent) emit(ctx, who);
       return true;
@@ -1919,88 +1970,85 @@
     ID.setAvaLib = function (ctx, list, opts) {
       opts = opts || {};
       ctx = CTXS.indexOf(ctx) >= 0 ? ctx : 'chat';
-      const st = styleRaw(), chat = chatRaw(), ui = uiRaw();
-      const mode = ID.mode(st);
-      const root = rootView(st, chat);
-      const cur = viewFrom(st, ctx, root, ui);
-      const curLib = Array.isArray(cur.avaLib) ? cur.avaLib : [];
+      const cid = resolveCid(opts);
+      const who = opts.who === 'me' ? 'me' : 'peer';
+      const st = styleRaw();
+      ensureModel(st);
+      const card = cardFor(st, cid, true);
+      const curLib = who === 'me' ? st.meAvaLib : card.avaLib;
       const seen = [];
       const nextLib = [];
-      normAvaLib(list).forEach(function (e) {
+      normAvaList(list, who).forEach(function (e) {
         const stored = storedAvaFor(e.src, curLib);
         if (!stored || seen.indexOf(stored) >= 0) return;
         seen.push(stored);
-        nextLib.push({ src: stored, who: e.who });
+        nextLib.push({ src: stored, who: who });
       });
-      const view = {
-        me: cur.me, peer: cur.peer,
-        meAvatar: cur.meAvatar, peerAvatar: cur.peerAvatar,
-        nickLib: cloneNick(cur.nickLib), avaLib: nextLib.slice(0, LIB_MAX)
-      };
-      if (mode === 'split' && ctx === 'chat') ensureSplitViews(st, root, ui);
-      putView(st, ctx, view, mode);
+      if (who === 'me') st.meAvaLib = nextLib.slice(0, LIB_MAX);
+      else card.avaLib = nextLib.slice(0, LIB_MAX);
+      syncLegacy(st);
       if (!S.saveRaw(STYLE_KEY, st)) return false;
       if (!opts.silent) emit(ctx, '');
       return true;
     };
-    ID.pickAvatar = function (ctx, who) {
-      const v = ID.get(ctx);
-      const cur = who === 'me' ? v.meAvatar : v.peerAvatar;
-      const pool = v.avaLib.filter(function (e) {
-        return (e.who === who || e.who === 'both') && e.src && !isAvaRef(e.src) &&
-          validImg(e.src, 1600000) && e.src !== cur;
-      });
-      if (!pool.length) return '';
-      return pool[Math.floor(Math.random() * pool.length)].src;
+    ID.pickAvatar = function (ctx, who, cid) {
+      const v = ID.get(ctx, cid);
+      if (who === 'me') {
+        const cur = v.meAvatar;
+        const pool = (v.myAvaLib || []).filter(function (e) { return e.src && !isAvaRef(e.src) && validImg(e.src, 1600000) && e.src !== cur; });
+        return pool.length ? pool[Math.floor(Math.random() * pool.length)].src : '';
+      }
+      const cur = v.peerAvatar;
+      const pool = (v.contactAvaLib || []).filter(function (e) { return e.src && !isAvaRef(e.src) && validImg(e.src, 1600000) && e.src !== cur; });
+      return pool.length ? pool[Math.floor(Math.random() * pool.length)].src : '';
     };
-    ID.pickNick = function (ctx, who) {
-      const v = ID.get(ctx);
-      const cur = who === 'me' ? v.me : v.peer;
-      const pool = v.nickLib[who].filter(function (n) { return n !== cur; });
-      if (!pool.length) return '';
-      return pool[Math.floor(Math.random() * pool.length)];
+    ID.pickNick = function (ctx, who, cid) {
+      const v = ID.get(ctx, cid);
+      if (who === 'me') {
+        const pool = v.nickLib.me.filter(function (n) { return n !== v.me; });
+        return pool.length ? pool[Math.floor(Math.random() * pool.length)] : '';
+      }
+      const pool = v.nickLib.peer.filter(function (n) { return n !== v.peer; });
+      return pool.length ? pool[Math.floor(Math.random() * pool.length)] : '';
     };
     ID.resetAll = function (opts) {
       opts = opts || {};
+      const cid = resolveCid(opts);
+      const scope = opts.scope === 'me' || opts.scope === 'contact' ? opts.scope : 'all';
       const st = styleRaw();
-      const mode = ID.mode(st);
-      st.me = '用户';
-      st.peer = DEFAULT_PEER;
-      st.smsName = '';
-      st.meAvatar = '';
-      st.peerAvatar = '';
-      if (st.idViews && typeof st.idViews === 'object') {
-        ['sms', 'moments'].forEach(function (c) {
-          const v = st.idViews[c];
-          if (!v || typeof v !== 'object') return;
-          v.me = c === 'moments' ? 'yanio' : '用户';
-          v.peer = DEFAULT_PEER;
-          v.meAvatar = '';
-          v.peerAvatar = '';
-        });
+      ensureModel(st);
+      const card = cardFor(st, cid, true);
+      if (scope === 'me' || scope === 'all') {
+        st.me = DEFAULT_ME;
+        st.meAvatar = '';
+        try { updateAllChatMe(DEFAULT_ME); saveUiName(DEFAULT_ME, uiRaw(), true); } catch (e) {}
       }
+      if (scope === 'contact' || scope === 'all') {
+        card.name = DEFAULT_PEER;
+        card.avatar = '';
+        try { updateChatProfile(cid, null, DEFAULT_PEER); } catch (e) {}
+      }
+      syncLegacy(st);
       if (!S.saveRaw(STYLE_KEY, st)) return false;
-      try {
-        const chat = chatRaw();
-        if (chat && chat.profile) {
-          chat.profile.name = DEFAULT_PEER;
-          chat.profile.me = '用户';
-          S.saveRaw(K.chat, chat);
-        }
-        const ui = uiRaw();
-        if (mode === 'shared') saveUiName('用户', ui, true);
-        else if (Object.prototype.hasOwnProperty.call(ui, 'name')) saveUiName('yanio', ui, true);
-      } catch (e) {}
       if (!opts.silent) emit('all', '');
       return true;
     };
-    ID.rememberNick = function (ctx, who, name) {
+    ID.rememberNick = function (ctx, who, name, opts) {
       ctx = CTXS.indexOf(ctx) >= 0 ? ctx : 'chat';
       if (who !== 'me' && who !== 'peer') return;
-      const cur = ID.get(ctx);
-      const lib = cloneNick(cur.nickLib);
-      rememberNick(lib, who, name, ctx);
-      ID.setNickLib(ctx, who, lib[who], { silent: true });
+      const cid = resolveCid(opts);
+      const st = styleRaw();
+      ensureModel(st);
+      const card = cardFor(st, cid, true);
+      if (who === 'me') {
+        st.meNickLib = rememberNickList(st.meNickLib, name, true);
+        syncLegacy(st);
+        S.saveRaw(STYLE_KEY, st);
+      } else {
+        card.nickLib = rememberNickList(card.nickLib, name, false);
+        syncLegacy(st);
+        S.saveRaw(STYLE_KEY, st);
+      }
     };
     S.identity = ID;
   })();

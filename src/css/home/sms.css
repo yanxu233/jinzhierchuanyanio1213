@@ -1,6 +1,7 @@
 /* 短信：参考 iOS 信息
    蓝色发出 / 灰色收到气泡，居中时间，蓝色圆形发送键 */
 .sms-app{
+  position:relative;
   display:flex;flex-direction:column;height:100%;min-height:0;
   flex:1 1 auto;width:100%;min-width:0;
   background:#fff;color:#000;
@@ -46,7 +47,7 @@
 .panel[data-app="sms"] .panel-body{
   padding:0;overflow:hidden;display:flex;background:#fff;
 }
-.sms-nav{display:flex;align-items:center;gap:8px}
+.sms-nav{display:flex;align-items:center;gap:2px}
 .sms-nav-name{
   max-width:170px;
   font-size:16px;font-weight:600;color:#000;
@@ -753,3 +754,370 @@ html.night .sms-voice-btn.playing{color:#7cc0ff}
 /* ---------- 短信日期折叠 ---------- */
 .sms-time[data-day-change]{cursor:pointer;user-select:none}
 .sms-log [hidden]{display:none!important}
+
+/* 多联系人：短信顶栏切换联系人（iMessage 名字右侧的小箭头） */
+.sms-contact-switch{
+  flex:none;width:24px;height:24px;margin-left:-3px;padding:0;border:0;border-radius:50%;
+  background:transparent;color:rgba(60,60,67,.5);
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+}
+.sms-contact-switch svg{width:14px;height:14px;display:block}
+.sms-contact-switch:active{background:rgba(60,60,67,.1)}
+@media (hover:hover) and (pointer:fine){
+  .sms-contact-switch:hover{background:rgba(60,60,67,.08);color:rgba(60,60,67,.72)}
+}
+html.night .sms-contact-switch{color:rgba(235,235,245,.5)}
+html.night .sms-contact-switch:active{background:rgba(235,235,245,.12)}
+@media (hover:hover) and (pointer:fine){
+  html.night .sms-contact-switch:hover{background:rgba(235,235,245,.1);color:rgba(235,235,245,.75)}
+}
+/* ============================================================
+   短信搜索：iOS 信息（iMessage）皮肤
+   和聊天纸卡浮层区分开：铺满短信区、系统蓝、分段控件、
+   圆头像 + 分组列表 + 灰搜索框，夜里跟短信页一起转深色。
+   ============================================================ */
+.sms-search{
+  position:absolute;inset:0;z-index:26;
+  display:flex;flex-direction:column;min-height:0;
+  background:#fff;color:#000;
+  animation:smsSearchIn .2s cubic-bezier(.2,.82,.3,1) both;
+}
+.sms-search[hidden]{display:none!important}
+@keyframes smsSearchIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.sms-search-top{
+  flex:none;display:flex;align-items:center;gap:10px;
+  padding:10px 12px 8px;
+  background:rgba(249,249,249,.94);
+  -webkit-backdrop-filter:blur(20px) saturate(1.4);
+  backdrop-filter:blur(20px) saturate(1.4);
+  border-bottom:1px solid rgba(60,60,67,.14);
+}
+.sms-search-field{
+  position:relative;flex:1;min-width:0;display:flex;align-items:center;
+  height:36px;padding:0 8px 0 30px;border-radius:10px;
+  background:rgba(118,118,128,.12);
+}
+.sms-search-ico{
+  position:absolute;left:9px;top:50%;width:15px;height:15px;margin-top:-7.5px;
+  fill:none;stroke:#8e8e93;stroke-width:2;stroke-linecap:round;pointer-events:none;
+}
+.sms-search-q{
+  flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;outline:none;
+  background:transparent;color:#000;font:inherit;font-size:15px;line-height:1;
+  -webkit-appearance:none;appearance:none;
+}
+.sms-search-q::-webkit-search-cancel-button,
+.sms-search-q::-webkit-search-decoration{-webkit-appearance:none;display:none}
+.sms-search-q::placeholder{color:#8e8e93}
+.sms-search-clear{
+  flex:none;width:20px;height:20px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;cursor:pointer;
+  background:rgba(60,60,67,.24);color:#fff;font-size:13px;line-height:1;
+}
+.sms-search-clear[hidden]{display:none}
+.sms-search-cancel{
+  flex:none;padding:4px 2px;border:0;background:none;cursor:pointer;
+  color:#007aff;font:inherit;font-size:15px;
+}
+.sms-search-cancel:active{opacity:.55}
+
+.sms-search-scopes{
+  flex:none;display:flex;margin:8px 14px 4px;padding:2px;
+  border-radius:9px;background:rgba(118,118,128,.12);
+}
+.sms-search-scopes button{
+  flex:1 1 0;min-width:0;height:29px;padding:0 4px;border:0;border-radius:7px;
+  background:transparent;color:#3c3c43;font:inherit;font-size:11.5px;line-height:1;
+  white-space:nowrap;cursor:pointer;
+  transition:background .15s ease,color .15s ease,box-shadow .15s ease;
+}
+.sms-search-scopes button.on{
+  background:#fff;color:#000;font-weight:600;
+  box-shadow:0 2px 5px -2px rgba(0,0,0,.28),0 0 0 .5px rgba(0,0,0,.04);
+}
+
+.sms-search-tools{
+  flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;
+  padding:2px 16px 8px;font-size:11px;color:#8e8e93;
+}
+.sms-search-count{flex:none;font-variant-numeric:tabular-nums}
+.sms-search-dates{
+  order:3;flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:5px;
+}
+.sms-search-dates label{display:inline-flex;align-items:center;gap:3px}
+.sms-search-dates i{font-style:normal;color:#8e8e93}
+.sms-search-dates input{
+  width:100px;height:25px;min-width:0;padding:0 6px;border:0;border-radius:7px;outline:none;
+  background:rgba(118,118,128,.12);color:#000;font:inherit;font-size:10.5px;
+}
+.sms-search-reset,.sms-search-fold button{
+  padding:2px 3px;border:0;background:transparent;cursor:pointer;
+  color:#007aff;font:inherit;font-size:11px;
+}
+.sms-search-fold{order:2;margin-left:auto;display:inline-flex;gap:8px}
+.sms-search-reset:active,.sms-search-fold button:active{opacity:.5}
+
+.sms-search-list{
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;scrollbar-width:none;
+  background:#fff;
+  padding-bottom:calc(18px + var(--safe-b, env(safe-area-inset-bottom, 0px)));
+}
+.sms-search-list::-webkit-scrollbar{display:none}
+.sms-search .rk-period{margin:0;border:0;border-radius:0;background:transparent;overflow:visible}
+.sms-search .rk-period-head{
+  min-height:0;padding:12px 16px 5px;gap:5px;
+  color:#8e8e93;font:inherit;font-size:12px;font-weight:600;letter-spacing:.02em;
+}
+.sms-search .rk-period-head:active{background:transparent}
+.sms-search .rk-period-label{font-family:inherit;font-size:12px;font-weight:600;letter-spacing:.02em}
+.sms-search .rk-period-count{flex:1;font-size:11px;font-weight:400;color:#8e8e93}
+.sms-search .rk-chevron{width:6px;height:6px;opacity:.55}
+.sms-search .rk-period-body{padding:0}
+.sms-search .rk-day{padding-top:0}
+.sms-search .rk-day-head{
+  margin:0;padding:5px 16px 4px;gap:6px;
+  color:#8e8e93;font-size:11px;font-weight:600;letter-spacing:.02em;
+}
+.sms-search .rk-day-head::after{display:none}
+.sms-search .rk-day-head em{font-weight:400;opacity:.8}
+.sms-search .rk-day:only-child .rk-day-head{display:none}
+.sms-search .rk-day:only-child .sms-search-items{padding-top:2px}
+.sms-search-items{display:flex;flex-direction:column;gap:0}
+
+.sms-search-hit{
+  position:relative;display:flex;align-items:flex-start;gap:10px;
+  width:100%;padding:10px 16px;border:0;border-radius:0;
+  background:transparent;text-align:left;font:inherit;color:inherit;cursor:pointer;
+}
+.sms-search-hit::after{
+  content:"";position:absolute;left:62px;right:0;bottom:0;height:1px;
+  background:rgba(60,60,67,.16);transform:scaleY(.5);transform-origin:bottom;
+}
+.sms-search-hit:last-child::after{display:none}
+.sms-search-hit:active{background:#f2f2f7}
+.sms-search-ava{
+  flex:none;width:36px;height:36px;border-radius:50%;
+  display:grid;place-items:center;
+  background:#e5e5ea;
+}
+.sms-search-ava svg{display:block;width:17px;height:17px;fill:#8e8e93}
+.sms-search-ava.me{background:#007aff}
+.sms-search-ava.me svg{fill:#fff}
+.sms-search-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.sms-search-hit-top{display:flex;align-items:baseline;gap:8px}
+.sms-search-hit-top b{flex:none;font-size:14px;font-weight:600;color:#000}
+.sms-search-hit-top time{margin-left:auto;flex:none;font-size:11.5px;color:#8e8e93}
+.sms-search-text{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:14px;line-height:1.4;color:rgba(60,60,67,.86);word-break:break-word;
+}
+.sms-search .rk-mark{background:rgba(255,204,0,.42);color:inherit;border-radius:2px;padding:0 1px}
+.sms-search .rk-empty{
+  padding:54px 24px;text-align:center;
+  font-size:14px;line-height:1.7;color:#8e8e93;
+}
+.sms-search-note{margin:10px 16px 0;text-align:center;font-size:11px;color:#8e8e93}
+
+/* 夜间模式：跟短信页同一套深色 */
+html.night .sms-search{background:#0b0c0e;color:#f1f1ee}
+html.night .sms-search-top{background:rgba(16,17,21,.94);border-bottom-color:rgba(255,255,255,.08)}
+html.night .sms-search-field{background:rgba(118,118,128,.24)}
+html.night .sms-search-ico{stroke:rgba(235,235,245,.5)}
+html.night .sms-search-q{color:#f1f1ee}
+html.night .sms-search-q::placeholder{color:rgba(235,235,245,.35)}
+html.night .sms-search-clear{background:rgba(235,235,245,.3);color:#1c1c1e}
+html.night .sms-search-cancel{color:#0a84ff}
+html.night .sms-search-scopes{background:rgba(118,118,128,.24)}
+html.night .sms-search-scopes button{color:#d1d1d6}
+html.night .sms-search-scopes button.on{background:#636366;color:#fff;box-shadow:none}
+html.night .sms-search-tools{color:rgba(235,235,245,.55)}
+html.night .sms-search-dates i{color:rgba(235,235,245,.55)}
+html.night .sms-search-dates input{background:#2c2c2e;color:#f1f1ee;color-scheme:dark}
+html.night .sms-search-reset,
+html.night .sms-search-fold button{color:#0a84ff}
+html.night .sms-search-list{background:#0b0c0e}
+html.night .sms-search .rk-period{background:transparent;border-color:transparent}
+html.night .sms-search .rk-period-head,
+html.night .sms-search .rk-period-label,
+html.night .sms-search .rk-day-head{color:rgba(235,235,245,.55);font-family:inherit}
+html.night .sms-search .rk-period-count{color:rgba(235,235,245,.45)}
+html.night .sms-search-hit::after{background:rgba(84,84,88,.65)}
+html.night .sms-search-hit:active{background:#1c1c1e}
+html.night .sms-search-ava{background:#3a3a3c}
+html.night .sms-search-ava svg{fill:#a8a8a3}
+html.night .sms-search-ava.me{background:#0a84ff}
+html.night .sms-search-ava.me svg{fill:#fff}
+html.night .sms-search-hit-top b{color:#f1f1ee}
+html.night .sms-search-hit-top time{color:rgba(235,235,245,.5)}
+html.night .sms-search-text{color:rgba(235,235,245,.72)}
+html.night .sms-search .rk-mark{background:rgba(255,214,10,.34);color:#fff}
+html.night .sms-search .rk-empty,
+html.night .sms-search-note{color:rgba(235,235,245,.45)}
+
+/* 搜索定位高亮：短信页用系统蓝 */
+.sms-app .rk-jump-hit{box-shadow:0 0 0 2px rgba(0,122,255,.55)!important}
+
+/* 桌面夜间：短信 iMessage 浅色 → 深色（与手机视图同款） */
+html.night .panel[data-app="sms"],
+html.night .panel[data-app="sms"] .sms-app{background:#0b0c0e;color:#f1f1ee}
+html.night .panel[data-app="sms"] .panel-body{background:#0b0c0e;color:#f1f1ee}
+html.night .panel[data-app="sms"] .panel-bar{background:rgba(16,17,21,.94);border-bottom-color:rgba(255,255,255,.08)}
+html.night .panel[data-app="sms"] .panel-back{background:none;border:0;color:#0a84ff}
+html.night .panel[data-app="sms"] .panel-back:active{background:rgba(10,132,255,.14)}
+html.night .panel[data-app="sms"] .panel-title{color:#f1f1ee}
+html.night .panel[data-app="sms"] .panel-status{background:rgba(16,17,21,.94);color:#f1f1ee}
+html.night .panel[data-app="sms"] .panel-status svg{color:#f1f1ee}
+html.night .panel[data-app="sms"] .sms-nav-name{color:#f1f1ee}
+html.night .psms-top{
+  background:rgba(16,17,21,.94);
+  border-bottom-color:rgba(255,255,255,.08);
+}
+html.night .psms-back{color:#0a84ff}
+html.night .psms-back:active{background:rgba(10,132,255,.14)}
+html.night .psms-top .sms-nav-name{color:var(--ink)}
+html.night .panel[data-app="sms"] .sms-log{background:#0b0c0e;color:#f1f1ee}
+html.night .panel[data-app="sms"] .sms-time,
+html.night .panel[data-app="sms"] .sms-receipt,
+html.night .panel[data-app="sms"] .sms-poke-line{color:rgba(235,235,245,.55)}
+html.night .panel[data-app="sms"] .sms-more{
+  background:#1c1d1f;border-color:rgba(255,255,255,.08);color:rgba(235,235,245,.6);
+}
+html.night .panel[data-app="sms"] .sms-bubble.them{background:#262728;color:#f1f1ee}
+html.night .panel[data-app="sms"] .sms-bubble.me{background:#0a84ff;color:#fff}
+html.night .panel[data-app="sms"] .sms-bubble.tail.them::before{border-left-color:#262728}
+html.night .panel[data-app="sms"] .sms-bubble.tail.them::after,
+html.night .panel[data-app="sms"] .sms-bubble.tail.me::after{background:#0b0c0e}
+html.night .panel[data-app="sms"] .sms-bubble.lcard-bubble.them,
+html.night .panel[data-app="sms"] .sms-bubble.lcard-bubble.me{background:none;color:inherit}
+html.night .panel[data-app="sms"] .sms-typing{background:#0b0c0e}
+html.night .panel[data-app="sms"] .sms-typing-bubble{background:#262728}
+html.night .panel[data-app="sms"] .sms-compose{
+  background:rgba(16,17,21,.94);
+  border-top-color:rgba(255,255,255,.08);
+}
+html.night .panel[data-app="sms"] .sms-input,
+html.night .panel[data-app="sms"] .sms-compose input,
+html.night .panel[data-app="sms"] .sms-compose textarea{
+  background:#1c1d1f;border-color:rgba(255,255,255,.1);color:#f1f1ee;
+}
+html.night .panel[data-app="sms"] .sms-input::placeholder{color:rgba(235,235,245,.3)}
+html.night .panel[data-app="sms"] .sms-plus,
+html.night .panel[data-app="sms"] .sms-poke{background:#2c2d30;color:#a8a8a3}
+html.night .panel[data-app="sms"] .sms-plus.open{background:#0a84ff;color:#fff}
+html.night .panel[data-app="sms"] .sms-emojis{
+  background:#1c1c1e;
+  border-top-color:rgba(84,84,88,.65);
+}
+html.night .panel[data-app="sms"] .sms-emojis::before{background:#48484a}
+html.night .panel[data-app="sms"] .se-head{
+  background:rgba(28,28,30,.92);
+  border-bottom-color:rgba(84,84,88,.55);
+}
+html.night .panel[data-app="sms"] .se-head b,
+html.night .panel[data-app="sms"] .se-title b,
+html.night .panel[data-app="sms"] .se-gpick-head b{color:#f1f1ee}
+html.night .panel[data-app="sms"] .se-mode{background:transparent;border-color:transparent;color:#0a84ff}
+html.night .panel[data-app="sms"] .se-mode.on{
+  background:rgba(10,132,255,.16);border-color:transparent;color:#0a84ff;
+}
+html.night .panel[data-app="sms"] .se-books{background:rgba(118,118,128,.24)}
+html.night .panel[data-app="sms"] .se-book{background:transparent;border-color:transparent;color:#d1d1d6}
+html.night .panel[data-app="sms"] .se-book.on{background:#48484a;border-color:transparent;color:#fff}
+html.night .panel[data-app="sms"] .se-pack{background:rgba(118,118,128,.24);color:#f1f1ee}
+html.night .panel[data-app="sms"] .se-pack.on{background:#0a84ff;color:#fff}
+html.night .panel[data-app="sms"] .se-pack span{color:rgba(235,235,245,.62)}
+html.night .panel[data-app="sms"] .se-pack.on span{color:rgba(255,255,255,.78)}
+html.night .panel[data-app="sms"] .se-style{
+  background:rgba(118,118,128,.24);border-color:transparent;color:#d1d1d6;
+}
+html.night .panel[data-app="sms"] .se-style.on{background:#0a84ff;border-color:#0a84ff;color:#fff}
+html.night .panel[data-app="sms"] .se-gchip{background:rgba(118,118,128,.24);border-color:transparent;color:#d1d1d6}
+html.night .panel[data-app="sms"] .se-gchip.on{background:#0a84ff;border-color:#0a84ff;color:#fff}
+html.night .panel[data-app="sms"] .se-gchip.se-gmore{
+  background:transparent;border-color:rgba(10,132,255,.5);color:#0a84ff;
+}
+html.night .panel[data-app="sms"] .se-item{
+  background:#2c2c2e;border-color:rgba(255,255,255,.06);color:#f1f1ee;
+}
+html.night .panel[data-app="sms"] .se-item:active{background:#3a3a3c}
+html.night .panel[data-app="sms"] .se-packs{
+  background:transparent;border-bottom-color:rgba(84,84,88,.55);
+}
+html.night .panel[data-app="sms"] .se-title-row span,
+html.night .panel[data-app="sms"] .se-grow-ct,
+html.night .panel[data-app="sms"] .se-gtitle b,
+html.night .panel[data-app="sms"] .se-gtitle span{color:rgba(235,235,245,.55)}
+html.night .panel[data-app="sms"] .se-gpick{background:#1c1c1e}
+html.night .panel[data-app="sms"] .se-gpick-head{border-bottom-color:rgba(84,84,88,.55)}
+html.night .panel[data-app="sms"] .se-grow{
+  border-bottom-color:rgba(84,84,88,.55);color:#f1f1ee;
+}
+html.night .panel[data-app="sms"] .se-grow.on{color:#0a84ff}
+html.night .panel[data-app="sms"] .stk-menu{background:rgba(28,29,32,.98);border-color:rgba(255,255,255,.1)}
+html.night .panel[data-app="sms"] .stk-menu::after{background:rgba(28,29,32,.98);border-color:rgba(255,255,255,.1)}
+html.night .panel[data-app="sms"] .stk-menu button{color:#f1f1ee}
+html.night .panel[data-app="sms"] .psms-drafts,
+html.night .panel[data-app="sms"] .psms-draft{
+  background:rgba(28,29,32,.82);border-color:rgba(255,255,255,.1);color:#f1f1ee;
+}
+html.night .panel[data-app="sms"] .psms-drafts-head b{color:#f1f1ee}
+html.night .panel[data-app="sms"] .psms-drafts-head em,
+html.night .panel[data-app="sms"] .psms-draft-meta,
+html.night .panel[data-app="sms"] .psms-draft-meta span{color:rgba(235,235,245,.55)}
+html.night .panel[data-app="sms"] .psms-draft p{color:#f1f1ee}
+
+/* 桌面夜间：短信剩余浅色边角 */
+html.night .panel[data-app="sms"] .lcard{
+  background:#262728;color:#f1f1ee;border-color:rgba(255,255,255,.08);
+}
+html.night .panel[data-app="sms"] .lcard-desc,
+html.night .panel[data-app="sms"] .lcard-site{color:rgba(235,235,245,.58)}
+html.night .panel[data-app="sms"] .sms-empty{color:rgba(235,235,245,.55)}
+html.night .panel[data-app="sms"] .sms-empty-ic{background:#2c2d30;color:#8e8e93}
+html.night .panel[data-app="sms"] .sms-empty b{color:#f1f1ee}
+html.night .panel[data-app="sms"] .sms-via{color:rgba(235,235,245,.45)}
+html.night .panel[data-app="sms"] .sms-via b{color:rgba(235,235,245,.65)}
+html.night .panel[data-app="sms"] .sms-media-ph{background:#262728;color:rgba(235,235,245,.55)}
+html.night .panel[data-app="sms"] .sms-bubble.tail.them::before{border-left-color:#262728}
+html.night .panel[data-app="sms"] .sms-bubble.tail.me::before{border-right-color:#0a84ff}
+html.night .panel[data-app="sms"] .se-empty,
+html.night .panel[data-app="sms"] .se-foot{color:rgba(235,235,245,.55)}
+html.night .panel[data-app="sms"] .se-foot{
+  background:#1c1c1e;border-top-color:rgba(84,84,88,.55);
+}
+html.night .panel[data-app="sms"] .se-empty b{color:#f1f1ee}
+html.night .panel[data-app="sms"] .se-x,
+html.night .panel[data-app="sms"] .se-gpick-x{background:#3a3a3c;color:#8e8e93}
+html.night .panel[data-app="sms"] .se-txt.kao{color:rgba(235,235,245,.65)}
+html.night .panel[data-app="sms"] .se-gpick-q{
+  background:#2c2c2e;border-color:rgba(255,255,255,.1);color:#f1f1ee;
+}
+html.night .panel[data-app="sms"] .se-gpick-q:focus{background:#2c2c2e;border-color:#0a84ff}
+html.night .panel[data-app="sms"] .sms-poke-line{color:rgba(235,235,245,.55)}
+
+
+/* 切换联系人下拉：iOS 菜单皮肤（浅色/夜间） */
+.ddp.sms-ddp .ddp-list{
+  background:rgba(250,250,250,.97);border:1px solid rgba(60,60,67,.14);
+  border-radius:14px;padding:6px;
+  box-shadow:0 16px 40px -16px rgba(0,0,0,.35);
+  -webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4);
+}
+.ddp.sms-ddp .ddp-item{color:#000;font-size:15px;padding:10px 12px;border-radius:10px}
+.ddp.sms-ddp .ddp-item:active{background:rgba(60,60,67,.08)}
+.ddp.sms-ddp .ddp-item.on{background:rgba(0,122,255,.1);color:#007aff;font-weight:600}
+.ddp.sms-ddp .ddp-item .ddp-tick{color:#007aff}
+@media (hover:hover){
+  .ddp.sms-ddp .ddp-item:hover{background:rgba(60,60,67,.05)}
+  .ddp.sms-ddp .ddp-item.on:hover{background:rgba(0,122,255,.12)}
+}
+html.night .ddp.sms-ddp .ddp-list{background:rgba(44,44,46,.98);border-color:rgba(255,255,255,.1)}
+html.night .ddp.sms-ddp .ddp-item{color:#f1f1ee}
+html.night .ddp.sms-ddp .ddp-item:active{background:rgba(255,255,255,.08)}
+html.night .ddp.sms-ddp .ddp-item.on{background:rgba(10,132,255,.16);color:#0a84ff}
+html.night .ddp.sms-ddp .ddp-item .ddp-tick{color:#0a84ff}
+@media (hover:hover){
+  html.night .ddp.sms-ddp .ddp-item:hover{background:rgba(255,255,255,.06)}
+  html.night .ddp.sms-ddp .ddp-item.on:hover{background:rgba(10,132,255,.2)}
+}

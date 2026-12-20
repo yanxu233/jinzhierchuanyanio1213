@@ -32,25 +32,70 @@
     };
   }
 
-  function load() {
+  function activeCid() {
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (raw && typeof raw === 'object') return normalize(raw);
+      if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
     } catch (e) {}
-    return normalize(DEFAULT);
+    try {
+      if (window.Home && window.Home.contacts && window.Home.contacts.activeId) return String(window.Home.contacts.activeId() || 'ta');
+    } catch (e) {}
+    return 'ta';
+  }
+  function cidOf(cid) {
+    const id = cid == null || cid === '' ? activeCid() : String(cid);
+    return id || 'ta';
+  }
+  function readDoc() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      const o = raw ? JSON.parse(raw) : null;
+      return o && typeof o === 'object' ? o : null;
+    } catch (e) { return null; }
+  }
+  function writeDoc(raw) {
+    try {
+      if (window.Y && Y.store && Y.store.saveRaw) return !!Y.store.saveRaw(KEY, raw);
+      localStorage.setItem(KEY, JSON.stringify(raw));
+      return true;
+    } catch (e) { if (window.Y && window.Y.util && window.Y.util.saveFail) window.Y.util.saveFail(); return false; }
   }
 
-  function save(cfg) {
+  function load(cid) {
+    const id = cidOf(cid);
+    const raw = readDoc();
+    if (!raw) return normalize(DEFAULT);
+    if (id === 'ta') return normalize(raw);
+    const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+    return normalize(map && map[id] ? map[id] : DEFAULT);
+  }
+
+  function save(cfg, cid) {
+    const id = cidOf(cid);
     const out = normalize(cfg);
-    try {
-      if (window.Y && Y.store && Y.store.saveRaw) { if (!Y.store.saveRaw(KEY, out)) return out; }
-      else localStorage.setItem(KEY, JSON.stringify(out));
-    } catch (e) { if (window.Y && Y.util && Y.util.saveFail) Y.util.saveFail(); }
+    const raw = readDoc() || {};
+    if (id === 'ta') {
+      Object.keys(out).forEach(function (k) { raw[k] = out[k]; });
+    } else {
+      if (!raw.byContact || typeof raw.byContact !== 'object') raw.byContact = {};
+      raw.byContact[id] = out;
+    }
+    writeDoc(raw);
     return out;
   }
 
-  function reset() {
-    try { localStorage.removeItem(KEY); } catch (e) {}
+  function reset(cid) {
+    const id = cidOf(cid);
+    const raw = readDoc();
+    if (raw) {
+      if (id === 'ta') {
+        Object.keys(raw).forEach(function (k) { if (k !== 'byContact') delete raw[k]; });
+        if (raw.byContact && Object.keys(raw.byContact).length) writeDoc(raw);
+        else { try { localStorage.removeItem(KEY); } catch (e) {} }
+      } else if (raw.byContact && raw.byContact[id]) {
+        delete raw.byContact[id];
+        writeDoc(raw);
+      }
+    }
     return normalize(DEFAULT);
   }
 
