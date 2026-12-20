@@ -13,6 +13,7 @@
 .ctrl-layer[hidden]{display:none!important}
 .ctrl-scrim{
   position:absolute;inset:0;
+  touch-action:none;
   /* 只压暗、不做毛玻璃：虚化会把桌面图标糊成一片灰，看着脏 */
   background:rgba(18,18,20,.16);
   opacity:0;transition:opacity .26s ease;
@@ -25,7 +26,11 @@
   margin:0 8px;
   padding:calc(13px + var(--safe-t)) 14px 14px;
   border-radius:0 0 30px 30px;
-  /* 控制中心靠上滑收起：这块没有可滚动内容，别让浏览器把纵向拖动抢成页面滚动 */
+  max-height:100%;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  /* 控制中心靠上滑收起：别让浏览器把纵向拖动抢成页面滚动；矮屏时改回 pan-y 允许盘内滚动 */
   touch-action:none;
   /* 不透明中性白，不做背景虚化：半透 + blur 会把底下的图标糊成灰块，显得脏 */
   color:var(--dc-ink,var(--ink));
@@ -257,6 +262,13 @@ body.night .rp-note{
   .ctrl-tile{min-height:76px}
   .ctrl-grid{margin-top:10px}
 }
+@media (max-height:430px){
+  .ctrl{touch-action:pan-y}
+  .ctrl-grid{margin-top:8px;gap:5px}
+  .ctrl-tile{min-height:66px;padding:7px 7px 6px}
+  .ctrl-foot{display:none}
+  .ctrl-grip{margin-bottom:6px}
+}
 
 @media (prefers-reduced-motion:reduce){
   .ctrl,.ctrl-banner,.ctrl-scrim{transition:none}
@@ -401,3 +413,14 @@ body.night .home-notify-check{background:rgba(255,255,255,.1);border-color:rgba(
   background:rgba(0,0,0,.6);
   font-size:10px;letter-spacing:.06em;color:rgba(255,255,255,.82);
 }
+/* MiniMax 语速 / 音量滑杆 */
+.mm-slider{display:flex;align-items:center;gap:10px}
+.mm-slider input[type=range]{
+  flex:1;min-width:0;height:24px;margin:0;padding:0;
+  accent-color:#8f5f45;background:transparent;cursor:pointer;
+}
+.mm-slider em{
+  flex:none;min-width:44px;text-align:right;font-style:normal;
+  font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums;
+}
+html.night .mm-slider input[type=range],body.night .mm-slider input[type=range]{accent-color:#e0b08c}

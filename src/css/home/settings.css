@@ -132,22 +132,58 @@
 .rp-scope[hidden]{display:none}
 .rp-scope .rp-seg{margin-bottom:8px}
 .pro-sec .rp-input{width:56px;min-width:56px}
-/* 时间单位（秒 / 分钟 / 小时）：统一用在所有可调时间字段右侧 */
-.rp-time{display:inline-flex;align-items:baseline;gap:3px;min-width:0}
-.rp-time .rp-input{width:50px;min-width:50px}
+/* 时间单位（秒 / 分钟 / 小时）：设置 / 雪迹 / 触碰共用的三段纸感胶囊。
+   窄格（手机 2 列 / 3 列）放不下时自动折到下一行并铺满，不用挤小字或露原生下拉。 */
+.rp-time{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;min-width:0}
+.rp-time .rp-input{flex:0 1 46px;width:46px;min-width:32px}
 .rp-range em{font-style:normal;font-size:11px;color:var(--ink-3)}
-.mm-sec .rp-time .rp-input{width:52px;min-width:52px}
-.rp-unit{
-  appearance:none;-webkit-appearance:none;border:0;border-bottom:1px dashed rgba(38,36,31,.2);
-  border-radius:0;background-color:transparent;padding:0 12px 1px 1px;height:22px;
-  font-family:var(--serif);font-size:11px;color:var(--ink-2);cursor:pointer;outline:none;
-  background-image:linear-gradient(45deg,transparent 50%,rgba(38,36,31,.45) 50%),
-    linear-gradient(135deg,rgba(38,36,31,.45) 50%,transparent 50%);
-  background-position:right 2px top 9px,right 6px top 9px;
-  background-size:4px 4px,4px 4px;background-repeat:no-repeat;
+.mm-sec .rp-time .rp-input{flex-basis:44px;width:44px;min-width:32px}
+.unit-seg{
+  position:relative;display:inline-flex;align-items:stretch;flex:1 1 82px;min-width:82px;max-width:100%;
+  height:26px;padding:2px;border-radius:10px;box-sizing:border-box;vertical-align:middle;
+  background:rgba(38,36,31,.055);
+  border:1px solid rgba(38,36,31,.055);
+  box-shadow:inset 0 1px 2px rgba(38,36,31,.06),inset 0 0 0 1px rgba(255,255,255,.35);
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
 }
-.rp-unit:focus{border-bottom-color:var(--rp-accent);color:var(--ink)}
-.night .rp-unit{border-bottom-color:rgba(255,255,255,.2)}
+.unit-seg-b{
+  position:relative;flex:1 1 0;display:flex;align-items:center;justify-content:center;
+  min-width:0;height:100%;padding:0 4px;border:0;border-radius:7px;
+  background:transparent;color:var(--ink-3);
+  font-family:var(--serif);font-size:10px;line-height:1;letter-spacing:.02em;white-space:nowrap;
+  cursor:pointer;outline:none;-webkit-appearance:none;appearance:none;
+  transition:background .16s ease,color .16s ease,box-shadow .16s ease,transform .12s ease;
+}
+.unit-seg-b + .unit-seg-b::before{
+  content:"";position:absolute;left:-1px;top:50%;width:1px;height:9px;margin-top:-4.5px;
+  background:rgba(38,36,31,.1);transition:opacity .16s ease;
+}
+.unit-seg-b.on{
+  background:linear-gradient(180deg,#fffefa 0%,#f6f2ea 100%);
+  color:var(--ink);font-weight:600;
+  box-shadow:0 1px 2px rgba(38,36,31,.14),0 0 0 1px rgba(38,36,31,.045),inset 0 1px 0 #fff;
+}
+.unit-seg-b.on + .unit-seg-b::before,
+.unit-seg-b.on::before{opacity:0}
+.unit-seg-b:active{transform:scale(.96)}
+.unit-seg-b:focus-visible{box-shadow:0 0 0 2px rgba(38,36,31,.18)}
+.unit-seg-sel{
+  position:absolute !important;width:1px;height:1px;margin:-1px;padding:0;border:0;
+  overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;opacity:0;pointer-events:none;
+}
+.night .unit-seg,body.night .unit-seg,html.night .unit-seg{
+  background:rgba(255,255,255,.07);
+  border-color:rgba(255,255,255,.07);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.26);
+}
+.night .unit-seg-b,body.night .unit-seg-b,html.night .unit-seg-b{color:rgba(236,233,225,.56)}
+.night .unit-seg-b + .unit-seg-b::before,body.night .unit-seg-b + .unit-seg-b::before,html.night .unit-seg-b + .unit-seg-b::before{background:rgba(255,255,255,.12)}
+.night .unit-seg-b.on,body.night .unit-seg-b.on,html.night .unit-seg-b.on{
+  background:linear-gradient(180deg,#3a3731 0%,#2d2b26 100%);
+  color:#f4f1ea;
+  box-shadow:0 1px 2px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.08),inset 0 1px 0 rgba(255,255,255,.08);
+}
+.night .unit-seg-b:focus-visible,body.night .unit-seg-b:focus-visible,html.night .unit-seg-b:focus-visible{box-shadow:0 0 0 2px rgba(255,255,255,.22)}
 .rp-chan{padding-top:9px;padding-bottom:10px}
 .rp-input{
   width:34px;min-width:34px;height:22px;padding:0;
@@ -297,6 +333,8 @@
   transition:border-color .18s ease,background .18s ease,box-shadow .18s ease;
 }
 .id-input::placeholder{color:rgba(38,36,31,.3);font-size:12.5px}
+.id-input[type=number]{-moz-appearance:textfield;-webkit-appearance:textfield;appearance:textfield}
+.id-input[type=number]::-webkit-outer-spin-button,.id-input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .id-input:focus{
   background:#fff;
   border-color:rgba(111,139,158,.55);

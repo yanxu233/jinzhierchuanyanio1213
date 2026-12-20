@@ -301,6 +301,72 @@ self.addEventListener('message', function (event) {
 });
 
 /* ---------- 通知点击 ---------- */
+/* 「标记已读」在站内没有窗口时由 SW 直接写 IndexedDB 的已读水位（yanio.x.ui.v1），
+   不再为了标已读把整页拉起来；站内有窗口时只发消息、不抢焦点。 */
+function swMarkRead(route, dmId, at) {
+  route = String(route || '');
+  dmId = String(dmId || '');
+  var ts = Math.max(0, Number(at) || Date.now());
+  if (route !== 'chat' && route !== 'sms' && route !== 'dm') return Promise.resolve(false);
+  return new Promise(function (resolve) {
+    try {
+      if (!self.indexedDB) { resolve(false); return; }
+      var req = indexedDB.open('yanio-state', 1);
+      req.onupgradeneeded = function () {
+        try {
+          var d = req.result;
+          if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+        } catch (e) {}
+      };
+      req.onerror = function () { resolve(false); };
+      req.onblocked = function () { resolve(false); };
+      req.onsuccess = function () {
+        var db = req.result;
+        try {
+          var tx = db.transaction('kv', 'readwrite');
+          var st = tx.objectStore('kv');
+          var g = st.get('yanio.x.ui.v1');
+          g.onsuccess = function () {
+            var ui = {};
+            try { ui = JSON.parse(String(g.result || '{}')) || {}; } catch (e) { ui = {}; }
+            if (typeof ui !== 'object' || Array.isArray(ui)) ui = {};
+            if (route === 'chat') ui.chatReadAt = Math.max(Number(ui.chatReadAt) || 0, ts);
+            else if (route === 'sms') ui.smsReadAt = Math.max(Number(ui.smsReadAt) || 0, ts);
+            else if (route === 'dm' && dmId) {
+              var dmRead = (ui.dmRead && typeof ui.dmRead === 'object' && !Array.isArray(ui.dmRead)) ? ui.dmRead : {};
+              dmRead[dmId] = Math.max(Number(dmRead[dmId]) || 0, ts);
+              ui.dmRead = dmRead;
+            }
+            try { st.put(JSON.stringify(ui), 'yanio.x.ui.v1'); } catch (e) {}
+          };
+          tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(true); };
+          tx.onerror = function () { try { db.close(); } catch (e) {} resolve(false); };
+          tx.onabort = function () { try { db.close(); } catch (e) {} resolve(false); };
+        } catch (e) { try { db.close(); } catch (er) {} resolve(false); }
+      };
+    } catch (e) { resolve(false); }
+  });
+}
+function swCloseConvNotifications(route, dmId, before) {
+  route = String(route || '');
+  dmId = String(dmId || '');
+  var cap = Math.max(0, Number(before) || 0);
+  return Promise.resolve().then(function () {
+    return self.registration.getNotifications();
+  }).then(function (list) {
+    return Promise.all((list || []).map(function (n) {
+      var nd = (n && n.data) || {};
+      if (route && String(nd.route || '') !== route) return null;
+      if (route === 'dm' && dmId && String(nd.dmId || '') !== dmId) return null;
+      if (cap > 0) {
+        var at = Number(nd.at) || 0;
+        if (at > cap) return null;
+      }
+      try { n.close(); } catch (e) {}
+      return null;
+    }));
+  }).catch(function () {});
+}
 self.addEventListener('notificationclick', function (event) {
   var note = event.notification;
   var tag = (note && note.tag) || '';
@@ -308,9 +374,30 @@ self.addEventListener('notificationclick', function (event) {
   var route = String(data.route || '');
   var dmId = String(data.dmId || '');
   var action = String(event.action || '');
+  var markOnly = action === 'read';
   try { note.close(); } catch (e) {}
 
   event.waitUntil((function () {
+    if (markOnly) {
+      /* 标记已读：有窗口就让它走本地存储同步；没窗口就直接写 IndexedDB 并收掉同会话通知 */
+      return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+        if (list && list.length) {
+          var client = null;
+          for (var k = 0; k < list.length; k++) {
+            if (list[k] && list[k].visibilityState === 'visible') { client = list[k]; break; }
+          }
+          if (!client) client = list[0];
+          try {
+            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, action: action });
+          } catch (e) {}
+          return null;
+        }
+        var now = Date.now();
+        return swMarkRead(route, dmId, now).then(function () {
+          return swCloseConvNotifications(route, dmId, now);
+        });
+      });
+    }
     return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
       if (list && list.length) {
         var client = null;
@@ -337,4 +424,26 @@ self.addEventListener('notificationclick', function (event) {
       return self.clients.openWindow('./' + hash);
     });
   })());
+});
+
+/* 用户手动划掉 / 关闭了通知：告诉页面清掉本地同会话计数并刷新汇总 */
+self.addEventListener('notificationclose', function (event) {
+  var note = event.notification;
+  var data = (note && note.data) || {};
+  var route = String(data.route || '');
+  if (!route) return;
+  var msg = {
+    type: 'yanio:notify-closed',
+    route: route,
+    dmId: String(data.dmId || ''),
+    at: Number(data.at) || 0,
+    tag: (note && note.tag) || ''
+  };
+  event.waitUntil(Promise.resolve().then(function () {
+    return self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  }).then(function (list) {
+    (list || []).forEach(function (c) {
+      try { c.postMessage(msg); } catch (e) {}
+    });
+  }).catch(function () {}));
 });

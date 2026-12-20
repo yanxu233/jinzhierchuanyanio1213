@@ -111,11 +111,13 @@
     /* 保活：on 是意图；at 是这次开启的时刻；custom 可换成自己的音频；
        ms 是实际检测到保活音频在运行、累计下来的保活毫秒数（挂起/被杀期间不计入）；
        mode: mix=混音优先（不抢其他 App 音频，iPhone 后台可能被挂起）/ bg=后台优先（playback，锁屏更稳但会暂停其他 App 音频） */
-    keep: { on: false, at: 0, ms: 0, custom: '', mode: 'mix' },
+    keep: { on: false, at: 0, ms: 0, custom: '', mode: 'mix', vol: 55 },
     /* 通知：banner=桌面前台横幅（默认开），on=后台系统通知（默认开）；
-       msg/call/social 是三类事件；migrated/keepAuto/asked 是旧档迁移与手机自动保活/询问标记 */
+       msg/call/social 是三类事件；unfocused=桌面窗口失焦（被别的窗口挡住 / 切到别的应用）时也走系统通知；
+       migrated/keepAuto/asked 是旧档迁移与手机自动保活/询问标记 */
     notify: {
       on: true, banner: true, msg: true, call: true, social: true, sound: true, dur: 6,
+      unfocused: true,
       migrated: false, keepAuto: false, asked: false
     },
     /* MiniMax：group 只有老控制台 Key 才要；host 留空=自动轮询；
@@ -126,7 +128,8 @@
          emo 是开着时的偏好（auto/neutral/happy/sad/angry/fearful/surprised/calm），
          q 是音质档（hd/lite）；btn＝TA 文字 / 表情消息旁常驻矢量播放键（默认开，关了仍可长按消息朗读）；
          models＝手动拉取到的语音模型名（可选，内置候选仍会铺底） */
-      voice: '', speed: 1, pitch: 0, emotion: false, emo: 'auto', q: 'hd', btn: true, voices: [], models: []
+      voice: '', speed: 1, pitch: 0, vol: 100, emotion: false, emo: 'auto', q: 'hd', btn: true,
+      prefetch: true, autoplay: false, readMine: false, readMap: '', voices: [], models: []
     },
     /* 夜间模式：level 是额外压暗的百分比（10~70） */
     night: { on: false, level: 34 },
@@ -220,6 +223,7 @@
     out.keep.ms = num(o.keep.ms, 0, 0, 9e15) || 0;
     out.keep.custom = str(o.keep.custom, '');
     out.keep.mode = (o.keep.mode === 'bg' || o.keep.mode === 'auto') ? o.keep.mode : 'mix';
+    out.keep.vol = num(o.keep.vol, DEF.keep.vol, 0, 100);
 
     /* 老档没有 migrated：旧版后台通知默认关且此前并不可用，升级后一次性改成默认开；
        之后用户自己关掉会记下 migrated=true，下次不再改回 */
@@ -237,6 +241,7 @@
     out.notify.social = o.notify.social == null ? true : !!o.notify.social;
     out.notify.sound = o.notify.sound == null ? true : !!o.notify.sound;
     out.notify.dur = num(o.notify.dur, DEF.notify.dur, 2, 12);
+    out.notify.unfocused = o.notify.unfocused == null ? DEF.notify.unfocused : !!o.notify.unfocused;
     out.notify.keepGuideOff = o.notify.keepGuideOff === true;
 
     out.voice.on = !!o.voice.on;
@@ -247,10 +252,15 @@
     out.voice.voice = str(o.voice.voice, DEF.voice.voice);
     out.voice.speed = dec(o.voice.speed, DEF.voice.speed, 0.5, 2);
     out.voice.pitch = num(o.voice.pitch, DEF.voice.pitch, -12, 12);
+    out.voice.vol = num(o.voice.vol, DEF.voice.vol, 0, 100);
     out.voice.emotion = o.voice.emotion == null ? DEF.voice.emotion : !!o.voice.emotion;
     out.voice.emo = MM_EMOS.some(function (x) { return x[0] === o.voice.emo; }) ? o.voice.emo : DEF.voice.emo;
     out.voice.q = o.voice.q === 'lite' ? 'lite' : 'hd';
     out.voice.btn = o.voice.btn == null ? true : !!o.voice.btn;
+    out.voice.prefetch = o.voice.prefetch == null ? DEF.voice.prefetch : !!o.voice.prefetch;
+    out.voice.autoplay = o.voice.autoplay == null ? DEF.voice.autoplay : !!o.voice.autoplay;
+    out.voice.readMine = o.voice.readMine == null ? DEF.voice.readMine : !!o.voice.readMine;
+    out.voice.readMap = str(o.voice.readMap, '');
     out.voice.voices = Array.isArray(o.voice.voices) ? o.voice.voices.slice(0, 30).filter(function (v) {
       return v && typeof v.id === 'string' && v.id.trim();
     }).map(function (v) { return { id: v.id.trim(), name: String(v.name || v.id).slice(0, 60) }; }) : [];
@@ -433,7 +443,7 @@
     return '混音优先';
   }
   function keepAudioText() {
-    if (S.keep.custom) return '自定义音频（会占用手机音频通道）';
+    if (S.keep.custom) return '自定义音频（音量 ' + (Number(S.keep.vol) || 0) + '% · 会占用手机音频通道）';
     if (S.keep.mode === 'bg') return '默认近无声音频（后台优先，会占用手机音频通道）';
     if (S.keep.mode === 'auto') return '默认近无声音频（自动：手机端持续保持后台音频，桌面端平时混音、挂起时临时切后台优先）';
     return '默认近无声音频（混音优先，不抢别的 App 声音）';
@@ -538,21 +548,27 @@
       return;
     }
     if (S.dnd.mode === 'ask' && nightAskWindow() && S.dnd.askedDay !== nightKey() && !document.hidden) {
-      S.dnd.askedDay = nightKey();
-      saveNow();
-      showDndAsk();
+      if (showDndAsk()) {
+        S.dnd.askedDay = nightKey();
+        saveNow();
+      }
     }
   }
+  /* 返回 true 表示弹窗确实建出来了；已有别的 .ctrl-ask 时返回 false，让调用方下次再问 */
   function showDndAsk() {
-    if (document.querySelector('.ctrl-ask')) return;
+    if (document.querySelector('.ctrl-ask')) return false;
+    const inNight = nightWindow();
     const box = document.createElement('div');
     box.className = 'ctrl-ask';
     box.innerHTML =
       '<div class="ctrl-ask-scrim" data-ask="later"></div>' +
       '<div class="ctrl-ask-card" role="dialog" aria-modal="true" aria-label="夜间免打扰">' +
         '<b>夜里免打扰</b>' +
-        '<p>现在夜里 ' + NIGHT_FROM + ' 点了。要不要开启夜间免打扰——到早上 ' + NIGHT_TO +
-          ' 点之前，TA 不会主动发消息、也不会主动打来；早上 ' + NIGHT_TO + ' 点自动解除。</p>' +
+        '<p>' + (inNight
+          ? ('现在夜里 ' + NIGHT_FROM + ' 点了。要不要开启夜间免打扰——到早上 ' + NIGHT_TO +
+            ' 点之前，TA 不会主动发消息、也不会主动打来；早上 ' + NIGHT_TO + ' 点自动解除。')
+          : ('要开启每晚 ' + NIGHT_FROM + ':00–' + pad(NIGHT_TO) + ':00 的夜间免打扰吗？这段时间 TA 不会主动发消息、也不会主动打来；早上 ' +
+            NIGHT_TO + ' 点自动解除。')) + '</p>' +
         '<div class="ctrl-ask-acts">' +
           '<button type="button" data-ask="on">开启</button>' +
           '<button type="button" data-ask="later" class="ghost">今晚不用</button>' +
@@ -561,16 +577,24 @@
       '</div>';
     HOME.appendChild(box);
     setTimeout(function () { box.classList.add('on'); }, 20);
+    try { const first = box.querySelector('button'); if (first) first.focus({ preventScroll: true }); } catch (e) {}
     box.addEventListener('click', function (e) {
       const b = e.target.closest('[data-ask]');
       if (!b) return;
       const act = b.dataset.ask;
       if (act === 'on') {
-        S.dnd.nightOn = true;
-        S.dnd.by = 'auto';
+        if (inNight) {
+          S.dnd.nightOn = true;
+          S.dnd.by = 'auto';
+          toast('夜间免打扰已开启 · 早上 ' + NIGHT_TO + ' 点自动解除');
+        } else {
+          S.dnd.mode = 'auto';
+          S.dnd.nightOn = false;
+          S.dnd.by = '';
+          toast('已设为每晚 ' + NIGHT_FROM + ':00 自动开启夜间免打扰');
+        }
         saveNow();
         paintGrid();
-        toast('夜间免打扰已开启 · 早上 ' + NIGHT_TO + ' 点自动解除');
         if (H.current === 'dnd') H.openApp('dnd');
       } else if (act === 'never') {
         S.dnd.mode = 'off';
@@ -586,6 +610,7 @@
       box.classList.remove('on');
       setTimeout(function () { box.remove(); }, 220);
     });
+    return true;
   }
 
   /* 全屏提示弹窗：进入全屏后讲清浏览器限制。
@@ -859,13 +884,17 @@
   const KA_RATE = 44100, KA_SECS = 1, KA_GAIN = 0.2;
   const KA_WATCH_STEPS = [5000, 15000, 60000];
   const KA_SAVE_MS = 15000;
+  const KA_SAVE_CLOCK_MS = 5000;
   const KA_STALL_MS = 25000;
+  const KA_EL_STALL_MS = 2000;
   const KA_EL_COOLDOWN = 20000;
   let kaCtx = null, kaSrc = null, kaBuf = null, kaEl = null, kaArmed = false, kaBound = false;
   let kaWatchTimer = null, kaWatchDue = 0, kaWatchStep = 0, kaUnlockAt = 0, kaLastOkAt = 0;
   let kaSilentSrc = '';
   /* auto 策略的后台临时升级标记 / <audio> 自动播放失败冷却 / 前台省电待命 */
   let kaAutoBg = false, kaElFailAt = 0, kaElFailSrc = '', kaFgSilent = false;
+  /* <audio> 进度与停滞：stalled / waiting 时先记下，超过 2 秒没进度再重建元素 */
+  let kaElProgressAt = 0, kaElStallTimer = null;
   const keepEvents = [];
   const DIAG_EVENTS_KEY = 'yanio.diag.events';
   let diagEventsTimer = null;
@@ -951,6 +980,7 @@
      时钟不会前进，自然不计入。S.keep.ms 定时落盘（15 秒一次 + 切后台/冻结/离页强制），
      整页刷新/重开后接着之前已确认的时间累加。 */
   let kaMs = Number(S.keep.ms) || 0;
+  let kaSavedMs = kaMs;
   let kaBeatAt = 0, kaSaveAt = 0, kaTickTimer = null;
   let kaClockEl = null, kaClockElPos = 0, kaClockCtx = null, kaClockCtxPos = 0;
   let kaProgressAt = 0, kaInTick = false;
@@ -1012,6 +1042,7 @@
   }
   function kaPersistMs(force) {
     const ms = Math.max(0, Math.round(kaMs));
+    kaSavedMs = ms;
     if (!force && S.keep.ms === ms) return;
     S.keep.ms = ms;
     /* 保活计时定时落盘，不是用户改设置：别让它触发「已保存」 */
@@ -1026,7 +1057,11 @@
       const src = kaClockSource();
       if (!src) { kaBreakAlive(); return; }
       const add = kaClockStep(src);
-      if (add > 0) kaMs += add;
+      if (add > 0) {
+        kaMs += add;
+        /* 按音频时钟累计每 +5 秒静默落盘一次：后台 setInterval 被节流时也不会丢太多 */
+        if (kaMs - kaSavedMs >= KA_SAVE_CLOCK_MS) kaPersistMs(false);
+      }
       const now = Date.now();
       kaBeatAt = now;
       /* 音频元素看似在播（没 paused / ended）但时钟超过 25 秒没前进：
@@ -1169,10 +1204,28 @@
     const el = kaEl;
     if (!el.paused && !el.ended) kaAliveTick();
     el.__yanioKeepDrop = true;
+    kaClearElStall();
     try { el.pause(); } catch (e) {}
     try { el.removeAttribute('src'); el.load(); } catch (e) {}
     kaEl = null;
     kaBreakAlive();
+  }
+  function kaClearElStall() {
+    if (kaElStallTimer) { clearTimeout(kaElStallTimer); kaElStallTimer = null; }
+  }
+  /* stalled / waiting 先观察 2 秒：timeupdate 恢复了就没事，一直没进度再重建元素 */
+  function kaCheckElStall(el) {
+    kaClearElStall();
+    if (!el || !S.keep.on || kaEl !== el) return;
+    const at = kaElProgressAt;
+    kaElStallTimer = setTimeout(function () {
+      kaElStallTimer = null;
+      if (!S.keep.on || kaEl !== el || el.paused || el.ended || el.__yanioKeepDrop) return;
+      if (kaElProgressAt > at) return;
+      logKeepEvent('音频元素停滞，强制重建');
+      kaDropEl();
+      kaRecoverSoon();
+    }, KA_EL_STALL_MS);
   }
   /* 音频元素事件：起播立即确认存活；被系统暂停 / 播放失败立即走恢复 */
   function kaBindEl(el) {
@@ -1182,15 +1235,32 @@
       if (!S.keep.on || kaEl !== el) return;
       el.__yanioPrimed = true;
       kaElFailAt = 0; kaElFailSrc = '';
+      kaElProgressAt = Date.now();
+      kaClearElStall();
       kaApplyToneVolume();
       kaMarkOk();
       kaAliveTick();
+    });
+    el.addEventListener('timeupdate', function () {
+      if (!S.keep.on || kaEl !== el) return;
+      kaElProgressAt = Date.now();
+      kaClearElStall();
+    });
+    ['stalled', 'waiting'].forEach(function (type) {
+      el.addEventListener(type, function () {
+        if (!S.keep.on || kaEl !== el || el.__yanioKeepDrop || el.paused) return;
+        /* 前台省电待命时元素只用来预激活，起播瞬间的 waiting / stalled 不代表后台停滞 */
+        if (!document.hidden && kaFgSilent) return;
+        logKeepEvent('音频元素 ' + type);
+        kaCheckElStall(el);
+      });
     });
     ['pause', 'ended', 'error'].forEach(function (type) {
       el.addEventListener(type, function () {
         if (!S.keep.on || kaEl !== el || el.__yanioKeepDrop) return;
         if (el.__yanioKeepFgPause) { el.__yanioKeepFgPause = false; return; }
         logKeepEvent('音频元素 ' + type);
+        kaClearElStall();
         kaBreakAlive();
         kaRecoverSoon();
       });
@@ -1216,8 +1286,10 @@
     if (!kaEl) return;
     try {
       if (!document.hidden && kaFgSilent) { kaEl.volume = 0; return; }
-      if (S.keep.custom) kaEl.volume = 0.55;
-      else kaEl.volume = document.hidden ? 0.2 : 0;
+      if (S.keep.custom) {
+        const v = Math.max(0, Math.min(100, Number(S.keep.vol) || 0)) / 100;
+        kaEl.volume = v;
+      } else kaEl.volume = document.hidden ? 0.2 : 0;
     } catch (e) {}
   }
   /* 前台省电待命：只保留音频上下文 / <audio> 的解锁许可，不持续播放；
@@ -1594,6 +1666,8 @@
         readyState: typeof kaEl.readyState === 'number' ? kaEl.readyState : 0
       } : null,
       wantEl: kaUseEl(),
+      vol: Math.max(0, Math.min(100, Number(S.keep.vol) || 0)),
+      elFail: !!(kaElFailAt && Date.now() - kaElFailAt < KA_EL_COOLDOWN),
       session: session,
       watch: kaWatchTimer ? Math.max(0, kaWatchDue - Date.now()) : 0,
       lastOk: kaLastOkAt || 0
@@ -1622,6 +1696,9 @@
       elNeed && (!st.el || !st.el.playing) ? 'warn' : 'ok',
       st.el ? (st.el.state + ' · 音量 ' + st.el.volume + ' · ready ' + st.el.readyState)
         : (st.wantEl ? (st.fgSilent ? '前台省电待命（按需创建）' : '未创建（点一下页面可重试）') : '未创建（当前策略不需要）'));
+    if (st.elFail) {
+      add('自动切换提示', false, 'warn', '后台优先 <audio> 起播被浏览器拦下，已退回混音兜底；点一下页面即可恢复');
+    }
     add('音频会话', true, 'ok', st.session ? st.session : '浏览器不支持 audioSession');
     add('最后一次起播', true, 'ok', st.lastOk ? new Date(st.lastOk).toLocaleTimeString('zh-CN') : '—');
     add('隐藏补播', true, 'ok', st.watch ? ('已排程 · 约 ' + Math.max(1, Math.round(st.watch / 1000)) + 's 后检查') : '前台不跑定时器 / 未开启');
@@ -1634,8 +1711,9 @@
     S.keep.on = !!on;
     S.keep.at = on ? Date.now() : 0;
     /* 每次手动打开都重新计时；关掉后清空，重新打开不会把上一次的时间带过来 */
-    kaMs = 0; kaBeatAt = 0; kaSaveAt = 0;
+    kaMs = 0; kaSavedMs = 0; kaBeatAt = 0; kaSaveAt = 0;
     kaBreakAlive();
+    kaClearElStall();
     kaAutoBg = false;
     kaFgSilent = false;
     kaElFailAt = 0; kaElFailSrc = '';
@@ -2070,18 +2148,21 @@
       try { document.removeEventListener('click', onTap, true); } catch (err) {}
       if (!S.notify.on || !('Notification' in window) || Notification.permission !== 'default') return;
       if (S.notify.asked === true) return;
-      S.notify.asked = true;
-      /* 首次点击触发的权限询问记账，不是用户改设置 */
-      const askWrite = function () { saveNow(); };
-      if (Y.util && Y.util.quiet) Y.util.quiet(askWrite); else askWrite();
       requestNotify().then(function (res) {
-      if (res === 'granted') {
-        requestPersistStorage();
-        ensureSW();
-        announceNotifyHealth();
-        showKeepGuide();
-        toast('通知已允许，锁屏后也会弹消息');
-        paintGrid();
+        /* 用户关掉弹窗 / 没选（default）：不记 asked，下次进站还能再问一次；
+           granted / denied 才落盘，避免没完没了地弹 */
+        if (res === 'default') { paintGrid(); return; }
+        S.notify.asked = true;
+        /* 首次点击触发的权限询问记账，不是用户改设置 */
+        const askWrite = function () { saveNow(); };
+        if (Y.util && Y.util.quiet) Y.util.quiet(askWrite); else askWrite();
+        if (res === 'granted') {
+          requestPersistStorage();
+          ensureSW();
+          announceNotifyHealth();
+          showKeepGuide();
+          toast('通知已允许，锁屏后也会弹消息');
+          paintGrid();
         } else if (res === 'denied') {
           toast('通知权限被拒绝，可在浏览器网站设置里重新允许');
           paintGrid();
@@ -2179,34 +2260,39 @@
     return resolveAvaSrc(src);
   }
   /* 系统通知头像缩略图：大 dataURL 在部分安卓上会让 showNotification 被拒，
-     统一缩到 96px 方形再塞进 icon；按源地址缓存，失败 / 跨域画布污染时退回原图。 */
+     统一缩到 96px 方形再塞进 icon；按源地址缓存。
+     http(s) 头像也拉进 canvas 转 dataURL（跨域失败 / 画布污染就退回应用图标），
+     避免远程图标在部分安卓上读不到或被拒。 */
   const notifyIconCache = Object.create(null);
   function shrinkNotifyIcon(src) {
     if (!src) return Promise.resolve(absAsset(NOTIFY_ICON));
-    if (!/^(data:|blob:)/i.test(src)) return Promise.resolve(src);
+    const remote = /^https?:\/\//i.test(src);
+    if (!/^(data:|blob:)/i.test(src) && !remote) return Promise.resolve(src);
     if (notifyIconCache[src]) return notifyIconCache[src];
+    const fallback = remote ? absAsset(NOTIFY_ICON) : src;
     const p = new Promise(function (resolve) {
       try {
         const img = new Image();
+        if (remote) { try { img.crossOrigin = 'anonymous'; } catch (e) {} }
         img.onload = function () {
           try {
             const w = img.naturalWidth || img.width || 0;
             const h = img.naturalHeight || img.height || 0;
-            if (!w || !h) { resolve(src); return; }
+            if (!w || !h) { resolve(fallback); return; }
             const size = 96;
             const c = document.createElement('canvas');
             c.width = size; c.height = size;
             const g = c.getContext('2d');
-            if (!g) { resolve(src); return; }
+            if (!g) { resolve(fallback); return; }
             const s = Math.min(w, h);
             g.drawImage(img, (w - s) / 2, (h - s) / 2, s, s, 0, 0, size, size);
             const out = c.toDataURL('image/png');
-            resolve(out && out.length < src.length ? out : src);
-          } catch (e) { resolve(src); }
+            resolve(out && (!remote || out.length < src.length || out.length < 40000) ? out : fallback);
+          } catch (e) { resolve(fallback); }
         };
-        img.onerror = function () { resolve(src); };
+        img.onerror = function () { resolve(fallback); };
         img.src = src;
-      } catch (e) { resolve(src); }
+      } catch (e) { resolve(fallback); }
     });
     const keys = Object.keys(notifyIconCache);
     if (keys.length >= 24) delete notifyIconCache[keys[0]];
@@ -2251,6 +2337,36 @@
     if (n.indexOf(hhmm) >= 0) return n;
     return n + ' · ' + hhmm;
   }
+  /* SW 从 installing → activated 时主动刷新通知页 / 首页检查胶囊 / 诊断里的通道状态 */
+  function watchSW(reg) {
+    if (!reg || reg.__yanioWatched) return;
+    reg.__yanioWatched = true;
+    const onActive = function () {
+      if (!reg.active) return;
+      swReg = reg;
+      swErr = '';
+      try { syncSys(document); } catch (e) {}
+      try { paintGrid(); } catch (e) {}
+      try { announceNotifyHealth(); } catch (e) {}
+    };
+    const track = function (w) {
+      if (!w) return;
+      if (w.state === 'activated') { onActive(); return; }
+      try {
+        w.addEventListener('statechange', function () {
+          if (w.state === 'activated') onActive();
+        });
+      } catch (e) {}
+    };
+    try {
+      reg.addEventListener('updatefound', function () {
+        try { track(reg.installing); } catch (e) {}
+      });
+    } catch (e) {}
+    track(reg.installing);
+    track(reg.waiting);
+    track(reg.active);
+  }
   function ensureSW() {
     if (!('serviceWorker' in navigator) || !window.isSecureContext) return Promise.resolve(null);
     /* 后台通知离不开 SW；本机调试也注册，但默认不带 local=1，
@@ -2280,6 +2396,7 @@
     }).then(function (reg) {
       swReg = reg || null;
       swErr = swReg ? '' : '取不到 active registration';
+      if (swReg) watchSW(swReg);
       return swReg;
     }).catch(function (e) {
       swErr = (e && (e.message || e.name)) || '注册失败';
@@ -2529,51 +2646,53 @@
     if (!S.notify.on || !('Notification' in window) || Notification.permission !== 'granted') return;
     ensureSW().then(function (reg) {
       if (!reg || typeof reg.showNotification !== 'function' || typeof reg.getNotifications !== 'function') return;
-      return Promise.resolve(reg.getNotifications()).then(function (list) {
-        const old = (list || []).filter(function (n) { return n && n.tag === 'yanio-msg-summary'; });
-        /* 以通知栏里实际残留的会话通知为准：手动划掉 / 刷新后不会把已消失的通知算进汇总 */
-        const activeMap = {};
-        (list || []).forEach(function (n) {
-          if (!n || n.tag === 'yanio-msg-summary') return;
-          const nd = (n.data && typeof n.data === 'object') ? n.data : {};
-          if (!nd.conv) return;
-          const route = String(nd.route || '');
-          if (route !== 'chat' && route !== 'sms' && route !== 'dm') return;
-          const at = Number(nd.at) || 0;
-          if (at && Date.now() - at > NOTIFY_MERGE_MS) return;
-          const dmId = String(nd.dmId || '');
-          const key = route + '|' + dmId;
-          if (!activeMap[key]) activeMap[key] = { route: route, dmId: dmId, at: at };
-          else activeMap[key].at = Math.max(activeMap[key].at, at);
+      return withNotifyLock(function () {
+        return Promise.resolve(reg.getNotifications()).then(function (list) {
+          const old = (list || []).filter(function (n) { return n && n.tag === 'yanio-msg-summary'; });
+          /* 以通知栏里实际残留的会话通知为准：手动划掉 / 刷新后不会把已消失的通知算进汇总 */
+          const activeMap = {};
+          (list || []).forEach(function (n) {
+            if (!n || n.tag === 'yanio-msg-summary') return;
+            const nd = (n.data && typeof n.data === 'object') ? n.data : {};
+            if (!nd.conv) return;
+            const route = String(nd.route || '');
+            if (route !== 'chat' && route !== 'sms' && route !== 'dm') return;
+            const at = Number(nd.at) || 0;
+            if (at && Date.now() - at > NOTIFY_MERGE_MS) return;
+            const dmId = String(nd.dmId || '');
+            const key = route + '|' + dmId;
+            if (!activeMap[key]) activeMap[key] = { route: route, dmId: dmId, at: at };
+            else activeMap[key].at = Math.max(activeMap[key].at, at);
+          });
+          const active = Object.keys(activeMap).map(function (k) { return activeMap[k]; });
+          const prof = deviceProfile();
+          /* 静音选项不被可靠支持的平台不发汇总通知，避免多响一声或被系统拒收 */
+          const canShow = prof.status === 'ok' && prof.supportsSilent && bgActive() && active.length >= 2 && Date.now() >= notifySummarySuppressUntil;
+          old.forEach(function (n) { try { n.close(); } catch (e) {} });
+          if (!canShow) return;
+          const latest = active.reduce(function (m, r) { return Math.max(m, Number(r.at) || 0); }, 0) || Date.now();
+          const names = [];
+          active.forEach(function (r) {
+            const label = r.route === 'chat' ? '聊天' : r.route === 'sms' ? '短信' : '私信';
+            if (names.indexOf(label) < 0) names.push(label);
+          });
+          const body = '还有 ' + active.length + ' 个会话有新消息：' + names.join('、');
+          try {
+            const opts = {
+              body: body.slice(0, prof.bodyMax),
+              tag: 'yanio-msg-summary',
+              icon: absAsset(NOTIFY_ICON),
+              silent: true,
+              timestamp: latest,
+              data: { url: './#notify=home', route: 'home', dmId: '', at: latest, count: active.length, summary: 1 }
+            };
+            if (prof.supportsBadge) opts.badge = absAsset(NOTIFY_BADGE);
+            const p = reg.showNotification('yanio · 多个会话有新消息', opts);
+            Promise.resolve(p).then(function () {
+              logNotifyEvent('汇总通知已发送 · ' + active.length + ' 个会话');
+            }, function () {});
+          } catch (e) {}
         });
-        const active = Object.keys(activeMap).map(function (k) { return activeMap[k]; });
-        const prof = deviceProfile();
-        /* 静音选项不被可靠支持的平台不发汇总通知，避免多响一声或被系统拒收 */
-        const canShow = prof.status === 'ok' && prof.supportsSilent && document.hidden && active.length >= 2 && Date.now() >= notifySummarySuppressUntil;
-        old.forEach(function (n) { try { n.close(); } catch (e) {} });
-        if (!canShow) return;
-        const latest = active.reduce(function (m, r) { return Math.max(m, Number(r.at) || 0); }, 0) || Date.now();
-        const names = [];
-        active.forEach(function (r) {
-          const label = r.route === 'chat' ? '聊天' : r.route === 'sms' ? '短信' : '私信';
-          if (names.indexOf(label) < 0) names.push(label);
-        });
-        const body = '还有 ' + active.length + ' 个会话有新消息：' + names.join('、');
-        try {
-          const opts = {
-            body: body.slice(0, prof.bodyMax),
-            tag: 'yanio-msg-summary',
-            icon: absAsset(NOTIFY_ICON),
-            silent: true,
-            timestamp: latest,
-            data: { url: './#notify=home', route: 'home', dmId: '', at: latest, count: active.length, summary: 1 }
-          };
-          if (prof.supportsBadge) opts.badge = absAsset(NOTIFY_BADGE);
-          const p = reg.showNotification('yanio · 多个会话有新消息', opts);
-          Promise.resolve(p).then(function () {
-            logNotifyEvent('汇总通知已发送 · ' + active.length + ' 个会话');
-          }, function () {});
-        } catch (e) {}
       });
     }).catch(function () {});
   }
@@ -2854,7 +2973,7 @@
     return !!(ac && ac.state === 'running');
   }
   function bgNotifyWillTakeOver(kind, route) {
-    if (!document.hidden) return false;
+    if (!bgActive()) return false;
     if (deviceProfile().status !== 'ok') return false;
     if (!S.notify.on) return false;
     if (!('Notification' in window) || Notification.permission !== 'granted') return false;
@@ -2865,7 +2984,7 @@
   /* 'system'=页面跳过音效交给系统通知；'page+silent'=页面播自定义音效、通知静音；
      'page-only'=没有系统通知，页面自己播；'fg'=前台照常 */
   function bgSoundMode(kind, route) {
-    if (!document.hidden) return 'fg';
+    if (!bgActive()) return 'fg';
     if (!bgNotifyWillTakeOver(kind, route)) return 'page-only';
     const prof = deviceProfile();
     /* 静音选项不被支持的平台不要让页面抢音效，否则可能系统通知也响 = 双响 */
@@ -2911,12 +3030,115 @@
   }
   document.addEventListener('visibilitychange', syncVis);
 
+  /* 桌面窗口失焦也算后台：document.hidden 只在标签隐藏 / 最小化时为真；
+     窗口只是被别的窗口挡住、或切到别的应用时，用 1s 一次的焦点轮询判断。
+     焦点在站内 iframe（聊天 / 手机）时 contentDocument.hasFocus() 为真，不算离开页面。 */
+  let lastFocusedAt = Date.now(), wasUnfocusedBg = false;
+  function pageHasFocus() {
+    try {
+      if (document.hasFocus && document.hasFocus()) return true;
+      const ae = document.activeElement;
+      if (ae && String(ae.tagName || '').toUpperCase() === 'IFRAME') {
+        try {
+          if (ae.contentDocument && ae.contentDocument.hasFocus && ae.contentDocument.hasFocus()) return true;
+        } catch (e) {}
+      }
+    } catch (e) {}
+    return false;
+  }
+  function unfocusedBg() {
+    if (!S.notify || S.notify.unfocused === false) return false;
+    if (isPhoneUA()) return false;
+    if (document.hidden) return false;
+    if (document.visibilityState && document.visibilityState !== 'visible') return false;
+    return Date.now() - lastFocusedAt > 1500;
+  }
+  function bgActive() { syncVis(); return visHidden || unfocusedBg(); }
+  function tickFocusBg() {
+    if (document.hidden) { wasUnfocusedBg = false; return; }
+    if (pageHasFocus()) lastFocusedAt = Date.now();
+    const ub = unfocusedBg();
+    if (ub && !wasUnfocusedBg) {
+      if (!bgMissed) bgMissed = { at: Date.now(), incoming: 0, notified: 0 };
+    } else if (!ub && wasUnfocusedBg) {
+      setTimeout(function () { showBgMissedBanner(); sweepReadNotify(true); syncSummaryNotify(0); }, 300);
+    }
+    wasUnfocusedBg = ub;
+  }
+  window.addEventListener('focus', function () {
+    if (pageHasFocus()) lastFocusedAt = Date.now();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && pageHasFocus()) lastFocusedAt = Date.now();
+  });
+
+  /* 多标签页 / iframe 同时收到同一条消息时，用 Web Locks 串行化「读通知栏 → 发通知」，
+     没有 Web Locks 的环境就直接执行；发送前再按 route + dmId + at 去重。 */
+  function withNotifyLock(task) {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+        return navigator.locks.request('yanio-notify-dispatch', function () {
+          return Promise.resolve().then(task);
+        });
+      }
+    } catch (e) {}
+    return Promise.resolve().then(task);
+  }
+  /* 同一会话短时间连发几条时先攒 450ms 再发一条「共 N 条」：
+     避免每条都 showNotification + renotify 导致连响 / 连震。 */
+  const NOTIFY_COALESCE_MS = 450;
+  const notifyCoalesceMap = Object.create(null);
+  function notifyCoalesceFlush(key) {
+    const slot = notifyCoalesceMap[key];
+    if (!slot) return;
+    delete notifyCoalesceMap[key];
+    if (slot.timer) { clearTimeout(slot.timer); slot.timer = null; }
+    const opts = Object.assign({}, slot.opts || {});
+    opts.count = slot.total;
+    if (slot.at) opts.at = slot.at;
+    const finish = function (ok) {
+      slot.waiters.forEach(function (fn) { try { fn(!!ok); } catch (e) {} });
+    };
+    Promise.resolve(systemNotifySend(slot.title, slot.body, slot.tag, opts)).then(finish, function () { finish(false); });
+  }
+  function notifyCoalescePush(key, title, body, tag, opts) {
+    let slot = notifyCoalesceMap[key];
+    if (!slot) {
+      slot = notifyCoalesceMap[key] = { total: 0, waiters: [], timer: null, title: '', body: '', tag: '', opts: null, at: 0 };
+    }
+    const add = Math.max(1, Math.floor(Number(opts && opts.count) || 1));
+    slot.total += add;
+    slot.title = title;
+    slot.body = body;
+    slot.tag = tag;
+    const next = Object.assign({}, opts || {});
+    delete next.count;
+    if (!next.valid && slot.opts && slot.opts.valid) next.valid = slot.opts.valid;
+    slot.opts = next;
+    const at = Number(next.at) || 0;
+    if (at && at > slot.at) slot.at = at;
+    const wait = new Promise(function (resolve) { slot.waiters.push(resolve); });
+    if (!slot.timer) {
+      slot.timer = setTimeout(function () { slot.timer = null; notifyCoalesceFlush(key); }, NOTIFY_COALESCE_MS);
+    }
+    return wait;
+  }
+  function systemNotify(title, body, tag, opts) {
+    opts = opts || {};
+    const route = String(opts.route || 'chat');
+    const dmId = String(opts.dmId || '');
+    const baseTag = tag || 'yanio-msg';
+    const conv = baseTag === 'yanio-msg' ? notifyConvInfo(route, dmId) : null;
+    if (!conv || opts.force || opts.immediate) return systemNotifySend(title, body, tag, opts);
+    return notifyCoalescePush(conv.key, title, body, tag, opts);
+  }
+
   /* 只在页面真在后台时发系统通知；前台交给横幅，避免同一条消息弹两次。
      opts.force 给设置里的「后台通知测试」用；opts.route / opts.dmId 交给 SW 点击路由。
      opts.valid 在真正调用 showNotification 前再复查一次（比如这条消息现在是否已经已读）。
      以前只在进函数时看了一次 document.hidden，之后 ensureSW() 是异步的：
      若等待期间用户切回前台读完消息，通知仍会在前台补弹出来。 */
-  function systemNotify(title, body, tag, opts) {
+  function systemNotifySend(title, body, tag, opts) {
     opts = opts || {};
     if (!S.notify.on) { notifySuppress('后台通知开关已关闭', '', false); return Promise.resolve(false); }
     if (!('Notification' in window)) { notifySuppress('当前浏览器不支持系统通知', '', false); return Promise.resolve(false); }
@@ -2932,7 +3154,7 @@
       return Promise.resolve(false);
     }
     syncVis();
-    const reqHidden = visHidden;
+    const reqHidden = visHidden || (opts.force ? false : unfocusedBg());
     const reqEpoch = visEpoch;
     if (!reqHidden && !opts.force) {
       notifySuppress('页面在前台（交给横幅 / 页面提示）', '', true);
@@ -2942,10 +3164,11 @@
     const checkValid = function () {
       if (opts.force) return true;
       syncVis();
-      if (!visHidden || visEpoch !== reqEpoch) {
+      const bgNow = visHidden || unfocusedBg();
+      if (!bgNow || visEpoch !== reqEpoch) {
         if (!cancelLogged) {
           cancelLogged = true;
-          notifySuppress('发送前已失效', visHidden ? '页面状态变化' : '页面已回到前台', true);
+          notifySuppress('发送前已失效', bgNow ? '页面状态变化' : '页面已回到前台', true);
         }
         return false;
       }
@@ -3091,39 +3314,61 @@
         if (u) iconUrl = u;
         return ensureSW().then(function (reg) {
           if (!checkValid()) return false;
-          if (!conv || !reg || typeof reg.getNotifications !== 'function') return deliver(reg, 0);
-          /* 刷新 / 重开后面内存计数会丢：先从通知栏里同 tag 的旧通知读回条数。
-             查询失败或卡住不能把通知拖没了，1.5 秒没回就按本地计数继续发。 */
-          let q = null;
-          try { q = reg.getNotifications(); } catch (e) { return deliver(reg, 0); }
-          const timeout = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 1500); });
-          return Promise.race([
-            Promise.resolve(q).catch(function () { return null; }),
-            timeout
-          ]).then(function (list) {
+          return withNotifyLock(function () {
             if (!checkValid()) return false;
-            if (!list) return deliver(reg, 0);
-            let swPrev = 0;
-            let found = false;
-            list.forEach(function (n) {
-              if (!n) return;
-              const nd = (n.data && typeof n.data === 'object') ? n.data : {};
-              if (String(nd.route || '') !== conv.route) return;
-              if (conv.route === 'dm' && String(nd.dmId || '') !== conv.dmId) return;
-              /* 不支持固定 tag 的平台：记下旧通知，等新通知成功弹出后再关掉，避免同会话堆叠 */
-              if (!prof.supportsFixedTag) staleNotes.push(n);
-              const at = Number(nd.at) || 0;
-              if (at && now - at > NOTIFY_MERGE_MS) return;
-              found = true;
-              const c = Number(nd.count) || 0;
-              if (c > swPrev) swPrev = c;
+            /* 另一个标签页 / iframe 已经为同一条消息发过通知：直接跳过，别重复弹、也别重复累加计数 */
+            const alreadyShown = function (list) {
+              if (!list || !list.length) return false;
+              for (let i = 0; i < list.length; i++) {
+                const n = list[i];
+                if (!n) continue;
+                const nd = (n.data && typeof n.data === 'object') ? n.data : {};
+                if (String(nd.route || '') !== route) continue;
+                if (route === 'dm' && String(nd.dmId || '') !== dmId) continue;
+                if (Number(nd.at) === stampedAt) return true;
+              }
+              return false;
+            };
+            if (!reg || typeof reg.getNotifications !== 'function') return deliver(reg, 0);
+            /* 刷新 / 重开后面内存计数会丢：先从通知栏里同 tag 的旧通知读回条数。
+               查询失败或卡住不能把通知拖没了，1.5 秒没回就按本地计数继续发。 */
+            let q = null;
+            try { q = reg.getNotifications(); } catch (e) { return deliver(reg, 0); }
+            const timeout = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 1500); });
+            return Promise.race([
+              Promise.resolve(q).catch(function () { return null; }),
+              timeout
+            ]).then(function (list) {
+              if (!checkValid()) return false;
+              if (!list) return deliver(reg, 0);
+              if (alreadyShown(list)) {
+                logNotifyEvent('多标签页去重 · 同一条通知已由其它窗口发送');
+                return false;
+              }
+              let swPrev = 0;
+              let found = false;
+              if (conv) {
+                list.forEach(function (n) {
+                  if (!n) return;
+                  const nd = (n.data && typeof n.data === 'object') ? n.data : {};
+                  if (String(nd.route || '') !== conv.route) return;
+                  if (conv.route === 'dm' && String(nd.dmId || '') !== conv.dmId) return;
+                  /* 不支持固定 tag 的平台：记下旧通知，等新通知成功弹出后再关掉，避免同会话堆叠 */
+                  if (!prof.supportsFixedTag) staleNotes.push(n);
+                  const at = Number(nd.at) || 0;
+                  if (at && now - at > NOTIFY_MERGE_MS) return;
+                  found = true;
+                  const c = Number(nd.count) || 0;
+                  if (c > swPrev) swPrev = c;
+                });
+                if (!found) {
+                  /* 通知栏里找不到该会话的旧通知：用户可能从系统通知栏手动划掉了，本地计数一起归零 */
+                  delete notifyConvs[conv.key];
+                  return deliver(reg, 0);
+                }
+              }
+              return deliver(reg, swPrev);
             });
-            if (!found) {
-              /* 通知栏里找不到该会话的旧通知：用户可能从系统通知栏手动划掉了，本地计数一起归零 */
-              delete notifyConvs[conv.key];
-              return deliver(reg, 0);
-            }
-            return deliver(reg, swPrev);
           });
         });
       });
@@ -3137,8 +3382,27 @@
     try {
       navigator.serviceWorker.addEventListener('message', function (e) {
         const d = e.data;
-        if (!d || d.type !== 'yanio:notify-click') return;
-        dispatchNotifyRoute(d.route, d.dmId, d.action);
+        if (!d) return;
+        if (d.type === 'yanio:notify-click') {
+          dispatchNotifyRoute(d.route, d.dmId, d.action);
+          return;
+        }
+        /* 用户手动划掉 / 关闭了系统通知：清掉本地同会话计数并刷新汇总，下一条重新从 1 开始数 */
+        if (d.type === 'yanio:notify-closed') {
+          const route = String(d.route || '');
+          const dmId = String(d.dmId || '');
+          const at = Number(d.at) || 0;
+          if (!route || route === 'home') return;
+          Object.keys(notifyConvs).forEach(function (key) {
+            const rec = notifyConvs[key];
+            if (!rec || rec.route !== route) return;
+            if (route === 'dm' && dmId && rec.dmId !== dmId) return;
+            if (at > 0 && Number(rec.at) > at) return;
+            delete notifyConvs[key];
+          });
+          syncSummaryNotify(0);
+          return;
+        }
       });
     } catch (e) {}
   }
@@ -3147,10 +3411,11 @@
   armNotifyBoot();
   setTimeout(announceNotifyHealth, 0);
   /* 后台通知测试：点按钮后一进后台就发，不赌后台页面里的 3 秒定时器还活着 */
-  let bgTestPending = false, bgTestTimer = null;
+  let bgTestPending = false, bgTestTimer = null, bgTestSince = 0;
   function fireBgTestNow() {
     if (!bgTestPending) return;
     bgTestPending = false;
+    bgTestSince = 0;
     if (bgTestTimer) { clearTimeout(bgTestTimer); bgTestTimer = null; }
     systemNotify('yanio · 后台通知测试', '看到这条就说明后台通知通了。', 'yanio-test-bg', { force: true, probe: true });
   }
@@ -3302,7 +3567,7 @@
     if (!bannerQueue.length) { bannerPaintQueue(); return; }
     setTimeout(function () {
       if (seq !== bannerAdvanceSeq) return;
-      if (document.hidden || bannerVisible()) return;
+      if (document.hidden || unfocusedBg() || bannerVisible()) return;
       const next = bannerQueue.shift();
       if (next) presentBanner(next);
     }, 380);
@@ -3387,7 +3652,7 @@
   function presentBanner(item) {
     item = item || {};
     const el = ensureBannerEl();
-    if (!el || document.hidden) return;
+    if (!el || document.hidden || unfocusedBg()) return;
     bannerAdvanceSeq++;
     bannerAction = typeof item.action === 'function' ? item.action : null;
     bannerSeq++;
@@ -3408,8 +3673,8 @@
     bannerRunTimer();
   }
   function showBanner(name, text, action, kind, thumbRef, avaSrc) {
-    /* 页面在后台时不画横幅：那一刻交给系统通知，回来也不会补一条旧横幅 */
-    if (document.hidden) return;
+    /* 页面在后台（含桌面窗口失焦）时不画横幅：那一刻交给系统通知，回来也不会补一条旧横幅 */
+    if (document.hidden || unfocusedBg()) return;
     const item = {
       name: name || 'TA',
       text: text || '发来一条消息',
@@ -3458,7 +3723,7 @@
   /* 后台期间错过通知的统计：回到前台时补一条提示横幅，避免“有内容但完全不知道通知没弹” */
   let bgMissed = null;
   function noteBgIncoming(n) {
-    if (!document.hidden) return;
+    if (!bgActive()) return;
     if (!bgMissed) bgMissed = { at: Date.now(), incoming: 0, notified: 0 };
     bgMissed.incoming += Math.max(1, Math.floor(Number(n) || 1));
   }
@@ -3619,7 +3884,7 @@
 
   window.addEventListener('storage', function (e) {
     if (e.key !== 'yanio.chat.v1' || !e.newValue) return;
-    const hiddenNow = syncVis();
+    const hiddenNow = bgActive();
     let d = null;
     try { d = JSON.parse(e.newValue); } catch (er) { return; }
     const list = (d && d.messages) || [];
@@ -3683,7 +3948,7 @@
     const isDm = id.indexOf('dm-') === 0;
     if (!isSms && !isDm) return;
     if (d.fwd) return;   /* 监视转发落过来的副本：不是 TA 新说的话，不弹 */
-    const hiddenNow = syncVis();
+    const hiddenNow = bgActive();
     const kind = isSms ? 'sms' : 'dm';
     const rid = isDm ? id : '';
     const msgAt = Number(d.at) || Date.now();
@@ -3766,8 +4031,21 @@
      停止时把在飞的请求也真的断掉，不让旧任务回包后接着念。 */
   let mmAudio = null, mmAudioBusy = false, mmPending = null, mmHintAt = 0;
   let mmHoldBound = false, mmHoldBindings = [];
-  let mmGen = 0, mmReq = null, mmRoute = null, mmEndCb = null;
-  let mmCache = new Map();
+  let mmGen = 0, mmReqs = new Set(), mmRoute = null, mmEndCb = null;
+  let mmCache = new Map();          /* cacheKey -> { url, model, played } */
+  let mmBlobUrls = new Map();       /* cacheKey -> blob URL，清缓存时回收 */
+  let mmInflight = new Map();       /* cacheKey -> Promise，同句并发只发一次请求 */
+  let mmCacheWrites = new Map();    /* cacheKey -> 正在落盘的 Promise，标记已播放要等它写完 */
+  let mmCacheEpoch = 0;             /* 清缓存时递增，拦住清空后才回包的旧写入 */
+  let mmPlayingUrl = '';
+  const MM_ROUTE_KEY = 'yanio.mm.route';
+  try {
+    const r = JSON.parse(sessionStorage.getItem(MM_ROUTE_KEY) || 'null');
+    if (r && r.host && r.model && (r.q === 'hd' || r.q === 'lite')) mmRoute = { host: r.host, model: r.model, q: r.q };
+  } catch (e) {}
+  function mmRouteSave() {
+    try { if (mmRoute) sessionStorage.setItem(MM_ROUTE_KEY, JSON.stringify(mmRoute)); } catch (e) {}
+  }
 
   /* 25ms 静音 wav：在用户手势里先起播一次，把隐藏 <audio> 解锁 */
   const MM_SILENT_ID = (function () {
@@ -3803,7 +4081,7 @@
       mmPending = null;
       mmHoldUnbind();
       if (!p || p.gen !== mmGen) return;
-      mmPlayURL(p.url, p.gen, p.onEnd).catch(function (e) {
+      mmPlay(p.text, { onEnd: p.onEnd, onProgress: p.onProgress }).catch(function (e) {
         if (e && e.cancelled) return;
         toast((e && e.message) || '朗读失败');
       });
@@ -3860,13 +4138,17 @@
   function mmStop() {
     mmGen++;
     const p = mmPending; mmPending = null;
-    if (p && p.onEnd) { try { p.onEnd(); } catch (e) {} }
+    if (p && p.onEnd) { try { p.onEnd({ natural: false }); } catch (e) {} }
     mmHoldUnbind();
-    if (mmReq) { try { mmReq.abort(); } catch (e) {} mmReq = null; }
+    mmReqs.forEach(function (ac) {
+      try { ac.__stopped = true; ac.abort(); } catch (e) {}
+    });
+    mmReqs.clear();
     if (mmAudio) { try { mmAudio.pause(); } catch (e) {} }
     mmAudioBusy = false;
+    mmPlayingUrl = '';
     const cb = mmEndCb; mmEndCb = null;
-    if (cb) { try { cb(); } catch (e) {} }
+    if (cb) { try { cb(false); } catch (e) {} }
   }
   function mmHosts() {
     const v = S.voice;
@@ -3923,7 +4205,7 @@
     const q = cand.legacy && group ? '?GroupId=' + encodeURIComponent(group) : '';
     const ac = typeof AbortController === 'function' ? new AbortController() : null;
     const ms2 = Math.max(1200, Number(ms) || 20000);
-    if (track) mmReq = ac;
+    if (track && ac) mmReqs.add(ac);
     const timeoutErr = function () {
       const e = new Error('等 MiniMax 回话超时了，换个网络或稍后再试');
       e.timeout = true;
@@ -3970,17 +4252,17 @@
       }
       return j;
     } catch (e) {
-      if (track && ac && mmReq !== ac) { const ce = new Error('已停止'); ce.cancelled = true; throw ce; }
+      if (track && ac && ac.__stopped) { const ce = new Error('已停止'); ce.cancelled = true; throw ce; }
       if (e && e.name === 'AbortError') throw timeoutErr();
       throw e;
     } finally {
       clearTimeout(timer);
-      if (track && mmReq === ac) mmReq = null;
+      if (track && ac) mmReqs.delete(ac);
     }
   }
-  /* 送进 MiniMax 前的一句清洗：去掉表情 / 颜文字 / 标记符号，只留能念出来的字；
+  /* 送进 MiniMax 前的清洗：去掉表情 / 颜文字 / 链接 / 标记符号，只留能念出来的字；
      emoji、括号颜文字、T_T / QAQ / OwO / orz / :D / =w= / 0_0 / 2333 都不念；
-     支持中文 / 英文数字 / 日文假名 / 韩文音节，上限 500 字（按字符数切，不切坏 emoji）。 */
+     支持中文 / 英文数字 / 日文假名 / 韩文音节；不再截断，长句交给 mmChunkText 按句分段。 */
   const MM_EMOJI_RE = (function () {
     try {
       return new RegExp('[\\p{Extended_Pictographic}\\u{FE00}-\\u{FE0F}\\u{200D}\\u{20E3}\\u{1F1E6}-\\u{1F1FF}\\u{1F3FB}-\\u{1F3FF}\\u{E0020}-\\u{E007F}]+', 'gu');
@@ -3994,20 +4276,36 @@
   /* ASCII 颜文字 / 表情符号（T_T、QAQ、OwO、orz、:D、=w= 等）不算可念文字 */
   const MM_ASCII_KAO = /(^|[^A-Za-z0-9])(?:([A-Za-z0-9])[._\-~^=]\2|[QqOoUu][uUwWvVaAoO][QqOoUuVv]|qwq|T[AaTtVv]T|TwT|orz|Orz|ORZ|OTZ|oTZ|[Xx]D|o\.O|O\.o|:D|:P|:p|;P|;p|:3|:O|:o|8\)|8-\)|D:|=\w=|o7|[><^][A-Za-z][><^]|[0-9][vVwWoO][0-9])(?![A-Za-z0-9])/g;
   const MM_KAO_HINT = /[~^_=<>•´`｀▽∀ω・°□ヽノ๑و✧♡♥●ツシД◡ᴥ]/;
+  function mmLooksKao(inner) {
+    const t = String(inner || '').trim();
+    if (!t) return true;
+    if (MM_KAO_HINT.test(t)) return true;
+    MM_ASCII_KAO.lastIndex = 0;
+    if (MM_ASCII_KAO.test(t)) return true;
+    const realWord = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(t);
+    if (realWord) return false;
+    const alnum = t.replace(/[^A-Za-z0-9]/g, '');
+    if (!alnum) return true;
+    /* (OK) / (hi) / (2026) 这类正常短词保留；只有纯符号 / 单字母 / 符号夹着的怪串才当颜文字 */
+    if (alnum.length <= 1) return true;
+    if (alnum.length <= 4 && !/[aeiouAEIOU]/.test(alnum) && /[^A-Za-z0-9]/.test(t)) return true;
+    return false;
+  }
   function mmSpeakable(text) {
     let s = String(text || '').replace(/\s+/g, ' ');
+    /* Markdown 图片整段去掉，链接保留可读的文字；裸网址不念 */
+    s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ');
+    s = s.replace(/\[([^\]\n]{1,60})\]\((?:https?:)?\/\/[^)\n]+\)/g, '$1');
+    s = s.replace(/(?:https?:\/\/|www\.)[^\s，。！？、；：）)】\]》]+/gi, ' ');
     s = s.replace(/<\/?[A-Za-z][^<>\n]{0,24}>/g, ' ');
     s = s.replace(/[\[【(（](?:图片|语音|表情包?|表情|视频|卡片)[\]】)）]/g, ' ');
     s = s.replace(MM_EMOJI_RE, '');
     s = s.replace(/([#*0-9])\uFE0F?\u20E3/g, '');
-    /* 括号里的颜文字整段丢掉（保留含中文 / 假名 / 韩文的正常括号内容） */
+    /* 括号里的颜文字整段丢掉；正常括号内容（中英日韩 / (OK)）保留 */
     s = s.replace(/[（(《【\[［][^（）()《》【】\[\]［］\n]{0,28}[）)》】\]］]/g, function (seg) {
       const inner = seg.slice(1, -1);
       if (!inner.trim()) return '';
-      if (MM_KAO_HINT.test(inner)) return '';
-      const realWord = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(inner);
-      if (!realWord && inner.replace(/[^A-Za-z0-9]/g, '').length <= 4) return '';
-      return (realWord || MM_HAS_WORD.test(inner)) ? seg : '';
+      return mmLooksKao(inner) ? '' : seg;
     });
     /* 颜文字常见的括号外装饰假名（ヽノヾ / ヾo），普通日文里的ノ不会被单字剥掉 */
     s = s.replace(/[ヾゞヽノ][A-Za-z](?![A-Za-z])|[ヾゞヽ]/g, ' ');
@@ -4015,51 +4313,153 @@
     s = s.replace(MM_ASCII_KAO, function (m, lead) { return lead; });
     /* 2333 / 666 这类笑声数字串不念 */
     s = s.replace(/(^|[^0-9])([2-9])(?:\2{2,}|3{2,})(?![0-9])/g, function (m, lead) { return lead; });
+    /* Markdown 粗体 / 删除线 / 行内代码标记不念 */
+    s = s.replace(/\*\*|__|`|~~/g, ' ');
     s = s.replace(MM_KEEP, '');
     s = s.replace(/\s+/g, ' ').trim();
     if (!MM_HAS_WORD.test(s)) return '';
-    const arr = Array.from(s);
-    return (arr.length > 500 ? arr.slice(0, 500).join('') : s).trim();
+    return s;
   }
-  function mmHexToUrl(hex) {
+  /* 自定义读法：每行「原文=读法」，只改写送进 TTS 的文字，不改消息本身 */
+  function mmReadMapText(text) {
+    const raw = String((S.voice && S.voice.readMap) || '').trim();
+    let out = String(text || '');
+    if (!raw) return out;
+    raw.split(/\r?\n/).forEach(function (line) {
+      const m = String(line || '').match(/^\s*(.+?)\s*(?:=>|=|→)\s*(.+?)\s*$/);
+      if (!m) return;
+      const from = m[1], to = m[2];
+      if (!from || from.length > 40 || to.length > 40) return;
+      out = out.split(from).join(to);
+    });
+    return out;
+  }
+  /* 长文本按句切成 ≤500 字的小段：首段先合成先播，后面的边播边合成（低延迟流水线） */
+  const MM_CHUNK_MAX = 500;
+  function mmChunkText(raw) {
+    const s = String(raw || '');
+    if (!s.trim()) return [];
+    const parts = s.match(/[^。！？!?；;\n]+[。！？!?；;\n]*|[。！？!?；;\n]+/g) || [s];
+    const out = [];
+    let buf = '';
+    const flush = function () {
+      if (!buf.trim()) { buf = ''; return; }
+      const cleaned = mmSpeakable(buf);
+      if (!cleaned) { buf = ''; return; }
+      const arr = Array.from(cleaned);
+      if (arr.length <= MM_CHUNK_MAX) {
+        out.push({ raw: buf, text: cleaned });
+      } else {
+        for (let i = 0; i < arr.length; i += MM_CHUNK_MAX) {
+          const piece = arr.slice(i, i + MM_CHUNK_MAX).join('').trim();
+          if (piece) out.push({ raw: piece, text: piece });
+        }
+      }
+      buf = '';
+    };
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!part) continue;
+      if (buf && Array.from(mmSpeakable(buf + part)).length > MM_CHUNK_MAX) {
+        flush();
+        buf = part;
+      } else {
+        buf += part;
+      }
+    }
+    flush();
+    return out;
+  }
+  function mmHexToBuf(hex) {
     const clean = String(hex || '').replace(/[^0-9a-fA-F]/g, '');
-    if (clean.length < 2) return '';
-    const bytes = new Uint8Array(Math.floor(clean.length / 2));
+    if (clean.length < 2) return null;
+    const n = clean.length - (clean.length % 2);
+    const bytes = new Uint8Array(n / 2);
     for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(clean.substr(i * 2, 2), 16);
+    return bytes.buffer;
+  }
+  function mmBufToUrl(buf, mime) {
+    const type = mime || 'audio/mpeg';
+    try {
+      if (window.URL && URL.createObjectURL && window.Blob) return URL.createObjectURL(new Blob([buf], { type: type }));
+    } catch (e) {}
+    const bytes = new Uint8Array(buf);
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) {
       bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     }
-    return 'data:audio/mpeg;base64,' + btoa(bin);
+    return 'data:' + type + ';base64,' + btoa(bin);
   }
+  /* 按文本主体文字判定 language_boost，避免中英日韩混排时 auto 误判 */
+  function mmLangBoost(text) {
+    const s = String(text || '');
+    const cjk = (s.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
+    const kana = (s.match(/[\u3040-\u30ff]/g) || []).length;
+    const hangul = (s.match(/[\uac00-\ud7af]/g) || []).length;
+    const latin = (s.match(/[A-Za-z]/g) || []).length;
+    if (kana >= 1 && (kana + cjk) > 0) return 'Japanese';
+    if (hangul >= 1) return 'Korean';
+    if (cjk > 0) return (latin > cjk * 3 && cjk <= 2) ? 'auto' : 'Chinese';
+    if (latin >= 2) return 'English';
+    return 'auto';
+  }
+  const MM_MOOD_WORDS = {
+    sad: ['难过', '伤心', '失落', '委屈', '孤单', '寂寞', '哭', '泪', '累', '疲惫', '抱歉', '对不起', '舍不得', '失望', '心酸', '沮丧', '郁闷', '难受', '低落', '遗憾', 'emo', '想你了', '抱抱', '心疼', '失眠', '崩溃'],
+    angry: ['生气', '愤怒', '恼火', '烦死', '气死', '讨厌', '可恶', '受不了', '烦人', '滚开', '别烦', '火大', '暴躁', '凶'],
+    fearful: ['害怕', '恐惧', '担心', '焦虑', '紧张', '不安', '慌张', '忐忑', '怕', '慌', '不敢', '吓'],
+    surprised: ['惊讶', '震惊', '没想到', '居然', '竟然', '天哪', '天啊', '真的假的', '不会吧', '哇塞', '吃惊', '惊了'],
+    happy: ['开心', '高兴', '好棒', '喜欢', '爱你', '太好了', '哈哈', '嘻嘻', '嘿嘿', '期待', '惊喜', '快乐', '幸福', '满足', '棒', '可爱', '贴贴', '亲亲', '甜', '好耶', '耶', '笑死', '早安', '晚安'],
+    calm: ['平静', '冷静', '淡定', '放松', '安心', '没事', '还好', '慢慢来', '别急', '没关系', '放心', '安静', '稳稳', '顺其自然']
+  };
+  const MM_MOOD_EMOJI = {
+    happy: ['😊', '😄', '😁', '😆', '😂', '🥰', '😍', '😘', '🥳', '😋', '🤗', '❤', '💕', '✨', '🌸'],
+    sad: ['😢', '😭', '🥺', '😞', '😔', '💔', '😿', '😥', '😪', '🥲'],
+    angry: ['😡', '😠', '💢', '😤', '👿'],
+    fearful: ['😨', '😰', '😱', '😖', '😣'],
+    surprised: ['😲', '😮', '😯', '😳', '🤯'],
+    calm: ['😌', '😴', '🌙', '🍃']
+  };
   function mmMoodHas(t, words) {
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       let at = t.indexOf(w);
       while (at >= 0) {
-        const pre = t.slice(Math.max(0, at - 2), at);
-        if (!/[不没未别无莫甭]/.test(pre)) return true;
+        const pre = t.slice(Math.max(0, at - 3), at);
+        if (!/[不没未别无莫甭休]/.test(pre)) return true;
         at = t.indexOf(w, at + w.length);
       }
     }
     return false;
   }
-  function mmEmotion(text) {
+  function mmEmotion(rawText) {
     if (!S.voice.emotion) return '';
-    /* 用户指定了就照办；自动档带简单否定识别，其余不传 emotion 交给官方自判 */
+    /* 用户指定了就照办；自动档按原句（含 emoji）逐句打分，再取整段主导情绪 */
     const fixed = S.voice.emo;
     if (fixed && fixed !== 'auto') return fixed;
-    const t = String(text || '');
-    if (mmMoodHas(t, ['难过', '伤心', '失落', '委屈', '孤单', '寂寞', '哭', '累', '疲惫', '抱歉', '对不起', '舍不得', '失望', '心酸', '沮丧', '郁闷', '难受', '低落', '遗憾'])) return 'sad';
-    if (mmMoodHas(t, ['生气', '愤怒', '恼火', '烦死', '气死', '讨厌', '可恶', '受不了'])) return 'angry';
-    if (mmMoodHas(t, ['害怕', '恐惧', '担心', '焦虑', '紧张', '不安', '慌张', '忐忑'])) return 'fearful';
-    if (mmMoodHas(t, ['惊讶', '震惊', '没想到', '居然', '竟然', '天哪'])) return 'surprised';
-    if (mmMoodHas(t, ['开心', '高兴', '好棒', '喜欢', '爱你', '太好了', '哈哈', '嘻嘻', '期待', '惊喜', '快乐', '幸福', '满足', '棒'])) return 'happy';
-    if (mmMoodHas(t, ['平静', '冷静', '淡定', '放松', '安心', '没事', '还好'])) return 'calm';
-    return '';
+    const raw = String(rawText || '');
+    if (!raw.trim()) return '';
+    const sentences = raw.match(/[^。！？!?；;\n]+[。！？!?；;\n]*/g) || [raw];
+    const total = { sad: 0, angry: 0, fearful: 0, surprised: 0, happy: 0, calm: 0 };
+    sentences.forEach(function (sen) {
+      Object.keys(MM_MOOD_WORDS).forEach(function (k) {
+        if (mmMoodHas(sen, MM_MOOD_WORDS[k])) total[k] += 1;
+        const cues = MM_MOOD_EMOJI[k] || [];
+        for (let i = 0; i < cues.length; i++) {
+          if (sen.indexOf(cues[i]) >= 0) { total[k] += 1; break; }
+        }
+      });
+    });
+    let best = '', bestScore = 0;
+    ['sad', 'angry', 'fearful', 'surprised', 'happy', 'calm'].forEach(function (k) {
+      if (total[k] > bestScore) { best = k; bestScore = total[k]; }
+    });
+    return bestScore > 0 ? best : '';
   }
+  function mmCancelled() { const e = new Error('已停止'); e.cancelled = true; return e; }
   /* ---------------- 持久语音缓存（IndexedDB yanio-voice） ----------------
-     同句同音色同参数第二次不再花钱，刷新 / 断网后也能重播；最多 80 条 / 18MB，超了先丢最旧。 */
+     同句同音色同参数第二次不再花钱，刷新 / 断网后也能重播；最多 80 条 / 18MB，超了先丢最旧。
+     新记录存二进制 ArrayBuffer（比 base64 dataURL 省 1/3），旧 dataURL 记录继续可读；
+     命中会更新 LRU 时间；同一句并发请求只发一次。 */
   const MM_CACHE_DB = 'yanio-voice', MM_CACHE_STORE = 'cache';
   let mmCacheDbP = null;
   function mmCacheId(key) {
@@ -4089,36 +4489,103 @@
     }
     return mmCacheDbP;
   }
+  function mmCacheTextOfKey(key) {
+    const s = String(key || '');
+    const i = s.indexOf('|');
+    return i >= 0 ? s.slice(0, i) : s;
+  }
+  function mmDataUrlToBuf(url) {
+    const s = String(url || '');
+    const i = s.indexOf(',');
+    if (i < 0) return null;
+    try {
+      const bin = atob(s.slice(i + 1));
+      const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      return bytes.buffer;
+    } catch (e) { return null; }
+  }
+  function mmCacheMemSet(key, url, model, played) {
+    if (mmCache.has(key)) mmCache.delete(key);
+    mmCache.set(key, { url: url, model: model || '', played: played !== false });
+    while (mmCache.size > 16) mmCache.delete(mmCache.keys().next().value);
+  }
+  function mmCacheMemTouch(key) {
+    if (!mmCache.has(key)) return;
+    const v = mmCache.get(key);
+    mmCache.delete(key);
+    mmCache.set(key, v);
+  }
   function mmCacheGet(key) {
     return mmCacheDb().then(function (db) {
-      if (!db) return '';
+      if (!db) return null;
       return new Promise(function (resolve) {
         try {
           const tx = db.transaction(MM_CACHE_STORE, 'readonly');
           const rq = tx.objectStore(MM_CACHE_STORE).get(mmCacheId(key));
           rq.onsuccess = function () {
             const v = rq.result;
-            resolve(v && v.k === key && typeof v.data === 'string' ? v.data : '');
+            if (!v || v.k !== key) { resolve(null); return; }
+            const played = v.played !== false;
+            const text = v.text || mmCacheTextOfKey(key);
+            if (typeof v.data === 'string' && v.data) {
+              resolve({ url: v.data, model: v.model || '', legacy: true, played: played, text: text });
+              return;
+            }
+            if (v.buf) {
+              let url = mmBlobUrls.get(key);
+              if (!url) {
+                url = mmBufToUrl(v.buf, v.mime || 'audio/mpeg');
+                if (url.indexOf('blob:') === 0) mmBlobUrls.set(key, url);
+              }
+              resolve({ url: url, model: v.model || '', legacy: false, played: played, text: text });
+              return;
+            }
+            resolve(null);
           };
-          rq.onerror = function () { resolve(''); };
-        } catch (e) { resolve(''); }
+          rq.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
       });
     });
   }
-  function mmCachePut(key, url) {
+  function mmCacheTouch(key) {
+    mmCacheDb().then(function (db) {
+      if (!db) return;
+      try {
+        const tx = db.transaction(MM_CACHE_STORE, 'readwrite');
+        const st = tx.objectStore(MM_CACHE_STORE);
+        const id = mmCacheId(key);
+        const rq = st.get('__index');
+        rq.onsuccess = function () {
+          const idx = Array.isArray(rq.result) ? rq.result : [];
+          let hit = false;
+          idx.forEach(function (x) { if (x && x.k === id) { x.t = Date.now(); hit = true; } });
+          if (hit) st.put(idx, '__index');
+        };
+      } catch (e) {}
+    }).catch(function () {});
+  }
+  function mmCachePut(key, buf, mime, model, text) {
+    const epoch = mmCacheEpoch;
     return mmCacheDb().then(function (db) {
-      if (!db || !url) return false;
+      if (!db || !buf || epoch !== mmCacheEpoch) return false;
       return new Promise(function (resolve) {
         try {
           const tx = db.transaction(MM_CACHE_STORE, 'readwrite');
           const st = tx.objectStore(MM_CACHE_STORE);
           const id = mmCacheId(key);
-          st.put({ k: key, data: url, at: Date.now() }, id);
+          const bytes = buf.byteLength || 0;
+          const now = Date.now();
+          const txText = text || mmCacheTextOfKey(key);
+          st.put({
+            k: key, buf: buf, mime: mime || 'audio/mpeg', model: model || '',
+            text: txText, played: false, playedAt: 0, at: now
+          }, id);
           const rq = st.get('__index');
           rq.onsuccess = function () {
             let idx = Array.isArray(rq.result) ? rq.result.filter(function (x) { return x && x.k; }) : [];
             idx = idx.filter(function (x) { return x.k !== id; });
-            idx.push({ k: id, n: url.length, t: Date.now() });
+            idx.push({ k: id, n: bytes, t: now, key: key, text: txText, played: false, at: now, model: model || '' });
             let total = idx.reduce(function (a, x) { return a + (Number(x.n) || 0); }, 0);
             while (idx.length > 80 || total > 18 * 1024 * 1024) {
               if (idx.length <= 1) break;
@@ -4126,6 +4593,13 @@
               const old = idx.shift();
               total -= Number(old.n) || 0;
               try { st.delete(old.k); } catch (e) {}
+              if (old.key) {
+                const oldUrl = mmBlobUrls.get(old.key);
+                mmBlobUrls.delete(old.key);
+                if (oldUrl && oldUrl !== mmPlayingUrl && oldUrl.indexOf('blob:') === 0 && window.URL && URL.revokeObjectURL) {
+                  try { URL.revokeObjectURL(oldUrl); } catch (e) {}
+                }
+              }
             }
             st.put(idx, '__index');
           };
@@ -4136,8 +4610,59 @@
       });
     });
   }
+  /* 播放真正开始时才把这条缓存标成「已播放」；预取但没点播的不算 */
+  function mmCacheMarkPlayed(key) {
+    if (!key) return Promise.resolve(false);
+    const mem = mmCache.get(key);
+    if (mem) mem.played = true;
+    const doIt = function () {
+      return mmCacheDb().then(function (db) {
+        if (!db) return false;
+        return new Promise(function (resolve) {
+          try {
+            const tx = db.transaction(MM_CACHE_STORE, 'readwrite');
+            const st = tx.objectStore(MM_CACHE_STORE);
+            const id = mmCacheId(key);
+            const rq = st.get(id);
+            rq.onsuccess = function () {
+              const v = rq.result;
+              const stamp = Date.now();
+              if (v && v.k === key && v.played !== true) {
+                v.played = true;
+                v.playedAt = stamp;
+                if (!v.text) v.text = mmCacheTextOfKey(key);
+                st.put(v, id);
+              }
+              const iq = st.get('__index');
+              iq.onsuccess = function () {
+                const idx = Array.isArray(iq.result) ? iq.result : [];
+                let hit = false;
+                idx.forEach(function (x) {
+                  if (x && x.k === id) { x.played = true; x.playedAt = stamp; hit = true; }
+                });
+                if (hit) st.put(idx, '__index');
+              };
+            };
+            tx.oncomplete = function () { resolve(true); };
+            tx.onerror = function () { resolve(false); };
+            tx.onabort = function () { resolve(false); };
+          } catch (e) { resolve(false); }
+        });
+      });
+    };
+    const w = mmCacheWrites.get(key);
+    return w ? w.then(doIt, doIt) : doIt();
+  }
   function mmCacheClearPersist() {
+    mmCacheEpoch++;
     mmCache.clear();
+    mmCacheWrites.clear();
+    mmBlobUrls.forEach(function (url) {
+      if (url && url !== mmPlayingUrl && url.indexOf('blob:') === 0 && window.URL && URL.revokeObjectURL) {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+      }
+    });
+    mmBlobUrls.clear();
     return mmCacheDb().then(function (db) {
       if (!db) return false;
       return new Promise(function (resolve) {
@@ -4153,7 +4678,7 @@
   }
   function mmCacheInfo() {
     return mmCacheDb().then(function (db) {
-      if (!db) return { n: 0, bytes: 0 };
+      if (!db) return { n: 0, bytes: 0, played: 0 };
       return new Promise(function (resolve) {
         try {
           const tx = db.transaction(MM_CACHE_STORE, 'readonly');
@@ -4161,119 +4686,347 @@
           rq.onsuccess = function () {
             const idx = Array.isArray(rq.result) ? rq.result : [];
             const bytes = idx.reduce(function (a, x) { return a + (Number(x && x.n) || 0); }, 0);
-            resolve({ n: idx.length, bytes: bytes });
+            const played = idx.filter(function (x) { return x && x.played !== false; }).length;
+            resolve({ n: idx.length, bytes: bytes, played: played });
           };
-          rq.onerror = function () { resolve({ n: 0, bytes: 0 }); };
-        } catch (e) { resolve({ n: 0, bytes: 0 }); }
+          rq.onerror = function () { resolve({ n: 0, bytes: 0, played: 0 }); };
+        } catch (e) { resolve({ n: 0, bytes: 0, played: 0 }); }
       });
     });
   }
-  async function mmSynth(rawText, gen) {
-    const text = mmSpeakable(rawText);
-    if (!text) throw new Error('这条消息里只有表情，没有可念的文字');
+  /* 读取缓存里的全部语音记录（旧 dataURL 记录也转成 ArrayBuffer） */
+  function mmCacheList(onlyPlayed) {
+    return mmCacheDb().then(function (db) {
+      if (!db) return [];
+      return new Promise(function (resolve) {
+        try {
+          const tx = db.transaction(MM_CACHE_STORE, 'readonly');
+          const rq = tx.objectStore(MM_CACHE_STORE).openCursor();
+          const out = [];
+          rq.onsuccess = function () {
+            const cur = rq.result;
+            if (!cur) { resolve(out); return; }
+            const v = cur.value;
+            if (cur.key !== '__index' && v && v.k) {
+              const played = v.played !== false;
+              if (!onlyPlayed || played) {
+                let buf = null;
+                if (v.buf) buf = v.buf;
+                else if (typeof v.data === 'string' && v.data) buf = mmDataUrlToBuf(v.data);
+                if (buf) {
+                  out.push({
+                    key: v.k,
+                    text: v.text || mmCacheTextOfKey(v.k),
+                    mime: v.mime || 'audio/mpeg',
+                    model: v.model || '',
+                    played: played,
+                    at: Number(v.at) || 0,
+                    playedAt: Number(v.playedAt) || 0,
+                    buf: buf
+                  });
+                }
+              }
+            }
+            cur.continue();
+          };
+          rq.onerror = function () { resolve(out); };
+        } catch (e) { resolve([]); }
+      });
+    });
+  }
+  /* ---------- 语音批量下载：文件名就是朗读内容，多条打成一个 ZIP ---------- */
+  function mmExtOfMime(mime) {
+    const m = String(mime || '').toLowerCase();
+    if (m.indexOf('wav') >= 0) return '.wav';
+    if (m.indexOf('ogg') >= 0) return '.ogg';
+    if (m.indexOf('m4a') >= 0 || m.indexOf('mp4') >= 0) return '.m4a';
+    if (m.indexOf('aac') >= 0) return '.aac';
+    return '.mp3';
+  }
+  function mmSafeStem(text) {
+    let s = String(text || '')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/[\\/:*?"<>|]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[. ]+|[. ]+$/g, '');
+    const arr = Array.from(s);
+    if (arr.length > 72) s = arr.slice(0, 72).join('').trim().replace(/^[. ]+|[. ]+$/g, '');
+    if (!s) s = '语音';
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(s)) s += '_';
+    return s;
+  }
+  function mmAssignFilenames(list) {
+    const used = Object.create(null);
+    list.forEach(function (it) {
+      const ext = mmExtOfMime(it.mime);
+      const stem = mmSafeStem(it.text);
+      let name = stem + ext;
+      let n = 1;
+      while (used[name]) { n++; name = stem + ' (' + n + ')' + ext; }
+      used[name] = true;
+      it.filename = name;
+    });
+  }
+  const MM_CRC_TABLE = (function () {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function mmCrc32(u8) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = MM_CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function mmZipBlob(files) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const time = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((Math.floor(now.getSeconds() / 2)) & 31);
+    const date = (((now.getFullYear() - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+    const parts = [], central = [];
+    let offset = 0;
+    files.forEach(function (f) {
+      const nameBytes = enc.encode(f.name);
+      const data = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data);
+      const crc = mmCrc32(data);
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, time, true);
+      lv.setUint16(12, date, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+      parts.push(lh, data);
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, time, true);
+      cv.setUint16(14, date, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      central.push(ch);
+      offset += lh.length + data.length;
+    });
+    let csize = 0;
+    central.forEach(function (c) { csize += c.length; });
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, csize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+    return new Blob(parts.concat(central, [eocd]), { type: 'application/zip' });
+  }
+  function mmSaveBlob(name, blob) {
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    try { a.click(); } catch (e) {}
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} a.remove(); }, 1600);
+  }
+  async function mmCacheDownload(onlyPlayed) {
+    const list = await mmCacheList(onlyPlayed);
+    if (!list.length) return { ok: false, n: 0, msg: onlyPlayed ? '还没有已播放的语音' : '还没有缓存的语音' };
+    list.sort(function (a, b) { return ((b.playedAt || b.at || 0) - (a.playedAt || a.at || 0)); });
+    mmAssignFilenames(list);
+    if (list.length === 1) {
+      const it = list[0];
+      mmSaveBlob(it.filename, new Blob([it.buf], { type: it.mime || 'audio/mpeg' }));
+      return { ok: true, n: 1, zip: false, name: it.filename };
+    }
+    const d = new Date();
+    const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    const zipName = 'yanio-语音-' + (onlyPlayed ? '已播放' : '全部') + '-' + stamp + '.zip';
+    mmSaveBlob(zipName, mmZipBlob(list.map(function (it) { return { name: it.filename, data: it.buf }; })));
+    return { ok: true, n: list.length, zip: true, name: zipName };
+  }
+  /* 合成一小段（≤500 字）：缓存 / 并发去重 / 语言检测 / 情绪 / 模型回退都在这里 */
+  async function mmSynthChunk(chunk, gen, opts) {
+    const text = chunk.text;
+    const raw = chunk.raw || text;
     const v = S.voice;
     if (!v.on) throw new Error('MiniMax 语音还没启用');
     if (!mmKey()) throw new Error('先填 MiniMax API Key');
-    /* 音色留空＝官方默认，不需要用户先挑一枚预设 */
-    const voiceId = v.voice.trim() || MM_DEF_VOICE;
+    const voiceId = (v.voice || '').trim() || MM_DEF_VOICE;
     const lite = v.q === 'lite';
-    const emo = mmEmotion(text);
+    const emo = mmEmotion(raw);
+    const lang = mmLangBoost(raw);
+    const modelPref = String(v.model || '').trim();
     const cacheKey = [text, voiceId, lite ? 'lite' : 'hd', v.speed,
-      v.pitch || 0, emo || '0', String(v.model || '').trim()].join('|');
-    if (mmCache.has(cacheKey)) return mmCache.get(cacheKey);
-    try {
-      const saved = await mmCacheGet(cacheKey);
-      if (saved) {
-        if (gen !== undefined && gen !== mmGen) { const ce = new Error('已停止'); ce.cancelled = true; throw ce; }
-        if (mmCache.size > 16) mmCache.delete(mmCache.keys().next().value);
-        mmCache.set(cacheKey, saved);
-        return saved;
-      }
-    } catch (e) {
-      if (e && e.cancelled) throw e;
+      v.pitch || 0, emo || '0', lang, modelPref].join('|');
+    const mem = mmCache.get(cacheKey);
+    if (mem && (!modelPref || !mem.model || mem.model === modelPref)) {
+      mmCacheMemTouch(cacheKey);
+      return { url: mem.url, model: mem.model || '', cached: true, played: !!mem.played, cacheKey: cacheKey };
     }
-    const hosts = mmHosts();
-    const base = lite ? MM_LITE : MM_TRY;
-    const models = [];
-    const pushModel = function (m) {
-      const x = String(m || '').trim();
-      if (x && models.indexOf(x) < 0) models.push(x);
-    };
-    /* 填了模型就先试填的那枚；上次成功的模型 / 地址排在最前，失败再按官方清单回退 */
-    if (String(v.model || '').trim()) pushModel(v.model);
-    if (mmRoute && mmRoute.q === (lite ? 'lite' : 'hd')) pushModel(mmRoute.model);
-    base.forEach(pushModel);
-    let lastErr = null;
-    const badModels = Object.create(null);
-    const deadline = Date.now() + 25000;
-    outer: for (let i = 0; i < hosts.length; i++) {
-      const host = hosts[i];
-      for (let j = 0; j < models.length; j++) {
-        if (badModels[models[j]]) continue;
-        if (gen !== undefined && gen !== mmGen) { const ce = new Error('已停止'); ce.cancelled = true; throw ce; }
-        const left = deadline - Date.now();
-        if (left < 1200) {
-          lastErr = lastErr || Object.assign(new Error('等 MiniMax 回话超时了，换个网络或稍后再试'), { timeout: true });
-          break outer;
-        }
+    let p = mmInflight.get(cacheKey);
+    if (!p) {
+      const track = !(opts && opts.prefetch);
+      p = (async function () {
         try {
-          const body = {
-            model: models[j],
-            text: text,
-            stream: false,
-            voice_setting: { voice_id: voiceId, speed: v.speed, vol: 1, pitch: v.pitch || 0 },
-            /* 高清 44.1kHz/256k 保细节；省流 32kHz/128k 换速度与额度 */
-            audio_setting: lite
-              ? { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 }
-              : { sample_rate: 44100, bitrate: 256000, format: 'mp3', channel: 1 },
-            language_boost: 'auto'
-          };
-          if (emo && /speech-2\.8/.test(models[j])) body.voice_setting.emotion = emo;
-          const jr = await mmFetchJSON(host, '/v1/t2a_v2', body, Math.min(8000, left), true);
-          if (gen !== undefined && gen !== mmGen) { const ce = new Error('已停止'); ce.cancelled = true; throw ce; }
-          const url = mmHexToUrl(jr && jr.data && jr.data.audio);
-          if (!url) throw Object.assign(new Error('MiniMax 连上了，但这次没传回来声音'), { noAudio: true });
-          mmRoute = { host: host.host, model: models[j], q: lite ? 'lite' : 'hd' };
-          if (mmCache.size > 16) mmCache.delete(mmCache.keys().next().value);
-          mmCache.set(cacheKey, url);
-          try { mmCachePut(cacheKey, url); } catch (e) {}
-          return url;
-        } catch (e) {
-          if (e && e.cancelled) throw e;
-          lastErr = e;
-          const msg = String((e && e.message) || '');
-          if (e && e.noAudio) break outer;
-          /* 地址不通 / 超时：换下一个地址，别在同一地址上把每个模型都撞一遍 */
-          if (mmNetErr(e)) break;
-          /* 鉴权失败：换地址试（同组 / 区域问题），同一地址上不再轮模型 */
-          if (mmAuthErr(e)) break;
-          /* 音色 / 参数错：换模型也没用，直接停 */
-          if (/voice|音色/i.test(msg) && !/model|模型/i.test(msg)) break outer;
-          if (/model|模型|not\s*found|unsupported|不存在|invalid/i.test(msg)) badModels[models[j]] = 1;
+          const saved = await mmCacheGet(cacheKey);
+          if (saved && saved.url && (!modelPref || !saved.model || saved.model === modelPref)) {
+            mmCacheMemSet(cacheKey, saved.url, saved.model || '', saved.played);
+            mmCacheTouch(cacheKey);
+            return { url: saved.url, model: saved.model || '', cached: true, played: !!saved.played, cacheKey: cacheKey };
+          }
+        } catch (e) {}
+        const hosts = mmHosts();
+        const base = lite ? MM_LITE : MM_TRY;
+        const models = [];
+        const pushModel = function (m) {
+          const x = String(m || '').trim();
+          if (x && models.indexOf(x) < 0) models.push(x);
+        };
+        /* 填了模型就先试填的那枚；上次成功的模型 / 地址排在最前，失败再按官方清单回退 */
+        if (modelPref) pushModel(modelPref);
+        if (mmRoute && mmRoute.q === (lite ? 'lite' : 'hd')) pushModel(mmRoute.model);
+        base.forEach(pushModel);
+        let lastErr = null;
+        const badModels = Object.create(null);
+        const deadline = Date.now() + 25000;
+        outer: for (let i = 0; i < hosts.length; i++) {
+          const host = hosts[i];
+          for (let j = 0; j < models.length; j++) {
+            if (badModels[models[j]]) continue;
+            const left = deadline - Date.now();
+            if (left < 1200) {
+              lastErr = lastErr || Object.assign(new Error('等 MiniMax 回话超时了，换个网络或稍后再试'), { timeout: true });
+              break outer;
+            }
+            try {
+              const body = {
+                model: models[j],
+                text: text,
+                stream: false,
+                voice_setting: { voice_id: voiceId, speed: v.speed, vol: 1, pitch: v.pitch || 0 },
+                /* 高清 44.1kHz/256k 保细节；省流 32kHz/128k 换速度与额度 */
+                audio_setting: lite
+                  ? { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 }
+                  : { sample_rate: 44100, bitrate: 256000, format: 'mp3', channel: 1 },
+                language_boost: lang
+              };
+              if (emo && /speech-2\.8/.test(models[j])) body.voice_setting.emotion = emo;
+              const jr = await mmFetchJSON(host, '/v1/t2a_v2', body, Math.min(8000, left), track);
+              const buf = mmHexToBuf(jr && jr.data && jr.data.audio);
+              if (!buf) throw Object.assign(new Error('MiniMax 连上了，但这次没传回来声音'), { noAudio: true });
+              const mime = 'audio/mpeg';
+              const url = mmBufToUrl(buf, mime);
+              if (url.indexOf('blob:') === 0) mmBlobUrls.set(cacheKey, url);
+              mmRoute = { host: host.host, model: models[j], q: lite ? 'lite' : 'hd' };
+              mmRouteSave();
+              mmCacheMemSet(cacheKey, url, models[j], false);
+              let putP;
+              try { putP = mmCachePut(cacheKey, buf, mime, models[j], text); } catch (e) { putP = Promise.resolve(false); }
+              if (putP && typeof putP.then === 'function') {
+                mmCacheWrites.set(cacheKey, putP);
+                putP.then(function () {
+                  if (mmCacheWrites.get(cacheKey) === putP) mmCacheWrites.delete(cacheKey);
+                }, function () {
+                  if (mmCacheWrites.get(cacheKey) === putP) mmCacheWrites.delete(cacheKey);
+                });
+              }
+              return { url: url, model: models[j], cached: false, played: false, cacheKey: cacheKey };
+            } catch (e) {
+              if (e && e.cancelled) throw e;
+              lastErr = e;
+              const msg = String((e && e.message) || '');
+              if (e && e.noAudio) break outer;
+              /* 地址不通 / 超时：换下一个地址，别在同一地址上把每个模型都撞一遍 */
+              if (mmNetErr(e)) break;
+              /* 鉴权失败：换地址试（同组 / 区域问题），同一地址上不再轮模型 */
+              if (mmAuthErr(e)) break;
+              /* 音色 / 参数错：换模型也没用，直接停 */
+              if (/voice|音色/i.test(msg) && !/model|模型/i.test(msg)) break outer;
+              if (/model|模型|not\s*found|unsupported|不存在|invalid/i.test(msg)) badModels[models[j]] = 1;
+            }
+          }
         }
-      }
+        throw new Error(mmWhy(lastErr));
+      })();
+      mmInflight.set(cacheKey, p);
+      p.then(function () {
+        if (mmInflight.get(cacheKey) === p) mmInflight.delete(cacheKey);
+      }, function () {
+        if (mmInflight.get(cacheKey) === p) mmInflight.delete(cacheKey);
+      });
     }
-    throw new Error(mmWhy(lastErr));
+    const res = await p;
+    if (gen !== undefined && gen !== mmGen) throw mmCancelled();
+    return res;
   }
-  function mmPlayURL(url, gen, onEnd) {
+  /* 预取：只合成最前面 1~2 段写进缓存，用户点播放时直接命中 */
+  async function mmPrefetch(rawText) {
+    try {
+      if (!S.voice.on || !mmKey()) return false;
+      const chunks = mmChunkText(mmReadMapText(rawText));
+      if (!chunks.length) return false;
+      const n = Math.min(chunks.length, 2);
+      for (let i = 0; i < n; i++) await mmSynthChunk(chunks[i], undefined, { prefetch: true });
+      return true;
+    } catch (e) { return false; }
+  }
+  function mmPlayURL(url, gen, onEnd, onProgress, onStart) {
     return new Promise(function (resolve, reject) {
-      if (gen !== undefined && gen !== mmGen) { const e = new Error('已停止'); e.cancelled = true; reject(e); return; }
+      if (gen !== undefined && gen !== mmGen) { reject(mmCancelled()); return; }
       const el = mmAudioEl();
       if (!el) { reject(new Error('这个浏览器不支持音频播放')); return; }
       let settled = false, ended = false;
-      const cleanup = function () { try { el.onended = null; el.onerror = null; } catch (e) {} };
-      const fireEnd = function () {
+      const cleanup = function () {
+        try { el.onended = null; el.onerror = null; el.ontimeupdate = null; el.onloadedmetadata = null; } catch (e) {}
+      };
+      const setVol = function () {
+        try {
+          const pct = S.voice.vol == null ? 100 : Number(S.voice.vol);
+          el.volume = Math.max(0, Math.min(1, (isFinite(pct) ? pct : 100) / 100));
+        } catch (e) {}
+      };
+      const fireEnd = function (natural) {
         if (ended) return; ended = true;
         cleanup();
         if (gen === mmGen) mmAudioBusy = false;
+        if (mmPlayingUrl === url) mmPlayingUrl = '';
         if (mmEndCb === fireEnd) mmEndCb = null;
-        if (onEnd) { try { onEnd(); } catch (e) {} }
+        if (onProgress) { try { onProgress(1); } catch (e) {} }
+        if (onEnd) { try { onEnd({ natural: !!natural }); } catch (e) {} }
+        resolve({ natural: !!natural });
       };
       const failStart = function (e) {
         if (settled) return; settled = true;
         cleanup();
         mmAudioBusy = false;
-        if (gen !== undefined && gen !== mmGen) { reject(Object.assign(new Error('已停止'), { cancelled: true })); return; }
+        if (mmPlayingUrl === url) mmPlayingUrl = '';
+        if (gen !== undefined && gen !== mmGen) { reject(mmCancelled()); return; }
         const blocked = !!(e && e.name === 'NotAllowedError');
         const err = new Error(blocked
           ? '这一声被系统拦住了（切出去 / 锁屏之后常见）：点一下屏幕就接着放'
@@ -4281,56 +5034,106 @@
         err.blocked = blocked; err.cause = e;
         reject(err);
       };
-      el.onended = fireEnd;
+      el.onended = function () { fireEnd(true); };
       el.onerror = function () {
         if (!settled) { failStart(new Error('decode')); return; }
-        fireEnd();
+        fireEnd(false);
       };
+      el.ontimeupdate = function () {
+        if (!onProgress) return;
+        const d = el.duration;
+        if (d && isFinite(d) && d > 0) {
+          try { onProgress(Math.max(0, Math.min(1, el.currentTime / d))); } catch (e) {}
+        }
+      };
+      el.onloadedmetadata = setVol;
+      setVol();
       try { el.pause(); el.src = url; } catch (e) { failStart(e); return; }
+      mmPlayingUrl = url;
       let p = null;
       try { p = el.play(); } catch (e) { failStart(e); return; }
-      if (p && p.then) {
-        p.then(function () {
-          if (settled) return;
-          if (gen !== undefined && gen !== mmGen) {
-            settled = true; cleanup();
-            try { el.pause(); } catch (e) {}
-            reject(Object.assign(new Error('已停止'), { cancelled: true }));
-            return;
-          }
-          settled = true;
-          mmAudioBusy = true;
-          mmEndCb = fireEnd;
-          resolve();
-        }, failStart);
-      } else {
+      const started = function () {
+        if (settled) return;
+        if (gen !== undefined && gen !== mmGen) {
+          settled = true; cleanup();
+          try { el.pause(); } catch (e) {}
+          if (mmPlayingUrl === url) mmPlayingUrl = '';
+          reject(mmCancelled());
+          return;
+        }
         settled = true;
         mmAudioBusy = true;
         mmEndCb = fireEnd;
-        resolve();
-      }
+        if (onProgress) { try { onProgress(0); } catch (e) {} }
+        if (onStart) { try { onStart(); } catch (e) {} }
+      };
+      if (p && p.then) p.then(started, failStart);
+      else started();
     });
   }
   async function mmPlay(text, opts) {
     mmStop();
     const gen = mmGen;
     const onEnd = opts && typeof opts.onEnd === 'function' ? opts.onEnd : null;
+    const onProgress = opts && typeof opts.onProgress === 'function' ? opts.onProgress : null;
     /* 仍在用户手势里：先预热一次隐藏 audio，随后网络回来才更容易被放行 */
     mmWarm();
-    const url = await mmSynth(text, gen);
-    if (gen !== mmGen) { const ce = new Error('已停止'); ce.cancelled = true; throw ce; }
-    try {
-      await mmPlayURL(url, gen, onEnd);
-    } catch (e) {
-      if (e && e.blocked && gen === mmGen) {
-        mmPending = { url: url, gen: gen, onEnd: onEnd };
-        mmEndCb = null;
-        mmHoldArm();
-        mmHint();
+    const mapped = mmReadMapText(text);
+    const chunks = mmChunkText(mapped);
+    if (!chunks.length) throw new Error('这条消息里只有表情，没有可念的文字');
+    const totalChars = chunks.reduce(function (a, c) { return a + Array.from(c.text).length; }, 0) || 1;
+    let started = false, resolveStart, rejectStart;
+    const startedP = new Promise(function (res, rej) { resolveStart = res; rejectStart = rej; });
+    const fail = function (e) {
+      if (!started) { started = true; rejectStart(e); return; }
+      if (e && e.cancelled) return;
+      try { toast((e && e.message) || '朗读失败'); } catch (err) {}
+      if (onEnd) { try { onEnd({ natural: false, error: true }); } catch (err) {} }
+    };
+    (async function () {
+      let doneChars = 0, nextP = null;
+      for (let i = 0; i < chunks.length; i++) {
+        if (gen !== mmGen) throw mmCancelled();
+        let cur;
+        if (i === 0) cur = await mmSynthChunk(chunks[i], gen, { prefetch: false });
+        else {
+          cur = await nextP;
+          if (cur && cur.error) throw cur.error;
+        }
+        if (gen !== mmGen) throw mmCancelled();
+        /* 下一段边播边合成，长消息首段先出声、后段不干等 */
+        if (i + 1 < chunks.length) {
+          nextP = mmSynthChunk(chunks[i + 1], gen, { prefetch: false }).catch(function (err) { return { error: err }; });
+        }
+        const chunkLen = Array.from(chunks[i].text).length;
+        const base = doneChars;
+        const isLast = i === chunks.length - 1;
+        const prog = onProgress ? function (frac) {
+          try { onProgress(Math.max(0, Math.min(1, (base + frac * chunkLen) / totalChars))); } catch (e) {}
+        } : null;
+        try {
+          const endInfo = await mmPlayURL(cur.url, gen, isLast ? onEnd : null, prog, function () {
+            if (cur.cacheKey) { try { mmCacheMarkPlayed(cur.cacheKey); } catch (e) {} }
+            if (!started) { started = true; resolveStart(true); }
+          });
+          if (!endInfo || !endInfo.natural) {
+            if (gen !== mmGen) throw mmCancelled();
+            throw new Error('这段语音播放中断了');
+          }
+        } catch (e) {
+          if (e && e.blocked && gen === mmGen) {
+            const restRaw = chunks.slice(i).map(function (c) { return c.raw || c.text; }).join('');
+            mmPending = { text: restRaw, gen: gen, onEnd: onEnd, onProgress: onProgress };
+            mmEndCb = null;
+            mmHoldArm();
+            mmHint();
+          }
+          throw e;
+        }
+        doneChars += chunkLen;
       }
-      throw e;
-    }
-    return url;
+    })().catch(fail);
+    return startedP;
   }
   async function mmSpeak(text, opts) {
     try {
@@ -4440,6 +5243,8 @@
 
   let openOn = false;
   let openedAt = 0;
+  let fullTileShown = false;
+  let swipeCloseAt = 0;
   const layer = document.createElement('div');
   layer.className = 'ctrl-layer';
   layer.hidden = true;
@@ -4461,8 +5266,11 @@
 
   function tileStatus(id) {
     switch (id) {
-      case 'sound': return S.sound.on ? ('音量 ' + S.sound.vol) : '已关闭';
-      case 'ring': return ringShort();
+      case 'sound': return S.sound.on ? ('音量 ' + S.sound.vol + '%') : '已关闭';
+      case 'ring': {
+        const a = evCfg('call'), b = evCfg('callVideo');
+        return (a.custom === b.custom && a.preset === b.preset) ? ringShort() : '语音·视频分开';
+      }
       case 'keep': {
         if (!S.keep.on) return '未开启';
         const st = keepState();
@@ -4489,18 +5297,34 @@
   }
   function paintGrid() {
     grid.innerHTML = TILES.map(function (t) {
-      return '<button class="ctrl-tile" type="button" data-ctrl="' + t.id + '" aria-label="' + esc(t.name) + '">' +
+      const st = tileStatus(t.id);
+      return '<button class="ctrl-tile" type="button" data-ctrl="' + t.id + '" aria-label="' + esc(t.name + '，' + st) + '">' +
         '<span class="ct-ic"><svg viewBox="0 0 24 24">' + t.icon + '</svg></span>' +
-        '<span class="ct-tx"><b>' + esc(t.name) + '</b><em>' + esc(tileStatus(t.id)) + '</em></span>' +
+        '<span class="ct-tx"><b>' + esc(t.name) + '</b><em>' + esc(st) + '</em></span>' +
       '</button>';
     }).join('');
   }
   function setTileStatus(id, text) {
     const em = grid.querySelector('[data-ctrl="' + id + '"] em');
-    if (em) em.textContent = text;
+    if (em && em.textContent !== text) em.textContent = text;
+    const tile = grid.querySelector('[data-ctrl="' + id + '"]');
+    if (tile) {
+      const name = (TILES.filter(function (x) { return x.id === id; })[0] || {}).name || '';
+      const label = name + '，' + text;
+      if (name && tile.getAttribute('aria-label') !== label) tile.setAttribute('aria-label', label);
+    }
   }
   function refreshKeepTile() {
     if (S.keep.on) setTileStatus('keep', tileStatus('keep'));
+  }
+  function refreshOpenTiles() {
+    TILES.forEach(function (t) {
+      const id = t.id;
+      if (id === 'keep') { if (S.keep.on) setTileStatus('keep', tileStatus('keep')); return; }
+      if (id === 'dnd') { if (S.dnd.on || S.dnd.nightOn || S.dnd.mode === 'auto') setTileStatus('dnd', tileStatus('dnd')); return; }
+      if (id === 'full') { if (isFull() !== fullTileShown) { fullTileShown = isFull(); setTileStatus('full', tileStatus('full')); } return; }
+      setTileStatus(id, tileStatus(id));
+    });
   }
 
   function dateLine() {
@@ -4509,25 +5333,62 @@
     return (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 · 周' + wd;
   }
 
+  let lastFocusEl = null, openDateText = '', ctrlPushed = false, ctrlPopIgnoreUntil = 0;
+  function setBgInert(on) {
+    const ui = HOME.querySelector('.home-ui');
+    if (!ui) return;
+    try { ui.inert = !!on; } catch (e) {}
+    if (on) ui.setAttribute('aria-hidden', 'true');
+    else ui.removeAttribute('aria-hidden');
+  }
   function open() {
     if (openOn) return;
     openOn = true;
     openedAt = Date.now();
+    lastFocusEl = document.activeElement && document.activeElement !== document.body ? document.activeElement : brandBtn;
     paintGrid();
-    if (sub) sub.textContent = dateLine() + ' · 点一格进入设置';
+    openDateText = dateLine();
+    fullTileShown = isFull();
+    if (sub) sub.textContent = openDateText + ' · 点一格进入设置';
     layer.hidden = false;
+    setBgInert(true);
     void layer.offsetWidth;
     layer.classList.add('on');
+    /* 安卓返回键：推一条历史，按返回时收起控制中心而不是离开站点（通话中不抢历史） */
+    const callEl = document.getElementById('call');
+    if (!callEl || callEl.hidden) {
+      try { history.pushState({ yanioCtrl: 1 }, '', location.href); ctrlPushed = true; } catch (e) { ctrlPushed = false; }
+    }
     const done = layer.querySelector('.ctrl-done');
     if (done) setTimeout(function () { try { done.focus({ preventScroll: true }); } catch (e) {} }, 30);
   }
-  function close() {
+  function close(fromPop) {
     if (!openOn) return;
     openOn = false;
     layer.classList.remove('on');
+    setBgInert(false);
+    const ae = document.activeElement;
+    if (ae && layer.contains(ae)) {
+      const backTo = (lastFocusEl && document.contains(lastFocusEl)) ? lastFocusEl : brandBtn;
+      try { if (backTo && backTo.focus) backTo.focus({ preventScroll: true }); } catch (e) {}
+    }
+    lastFocusEl = null;
+    if (ctrlPushed && !fromPop) {
+      ctrlPushed = false;
+      ctrlPopIgnoreUntil = Date.now() + 600;
+      try { history.back(); } catch (e) { ctrlPopIgnoreUntil = 0; }
+    } else if (fromPop) {
+      ctrlPushed = false;
+    }
     setTimeout(function () { if (!openOn) layer.hidden = true; }, 360);
   }
   function toggle() { openOn ? close() : open(); }
+  window.addEventListener('popstate', function () {
+    if (!openOn || !ctrlPushed) return;
+    if (Date.now() < ctrlPopIgnoreUntil) return;
+    ctrlPushed = false;
+    close(true);
+  });
 
   /* 兜底入口：点左上角「yanio」字标直接拉控制中心。
      顶部下滑在某些手机浏览器上会被页面滚动 / 手势冲突吃掉，点字标一定能开。 */
@@ -4654,6 +5515,12 @@
   });
 
   layer.addEventListener('click', function (e) {
+    /* 上滑收起后浏览器补发的 click 别误落到格子上 */
+    if (swipeCloseAt && Date.now() - swipeCloseAt < 450) {
+      swipeCloseAt = 0;
+      try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
+      return;
+    }
     if (e.target.closest('[data-ctrl-close]')) {
       /* 面板刚弹出的 450ms 内忽略关闭点击，挡住迟到的合成 click 落到遮罩/完成键 */
       if (Date.now() - openedAt < 450) return;
@@ -4689,18 +5556,59 @@
     setTimeout(function () { H.openApp(app); }, 170);
   });
 
-  /* 上滑收起 */
-  let upY = null;
+  /* 上滑收起：从格子 / 按钮上起手也算，拖过阈值就收起并吃掉随后那次 click */
+  let upId = null, upY = 0, upX = 0, upMoved = false;
   const ctrlEl = layer.querySelector('.ctrl');
   ctrlEl.addEventListener('pointerdown', function (e) {
-    if (e.target.closest('button')) return;
+    if (e.isPrimary === false) return;
+    upId = e.pointerId;
     upY = e.clientY;
+    upX = e.clientX;
+    upMoved = false;
   });
+  ctrlEl.addEventListener('pointermove', function (e) {
+    if (upId == null || e.pointerId !== upId) return;
+    if (Math.abs(e.clientY - upY) > 8 || Math.abs(e.clientX - upX) > 8) upMoved = true;
+  }, { passive: true });
   ctrlEl.addEventListener('pointerup', function (e) {
-    if (upY != null && upY - e.clientY > 40) close();
-    upY = null;
+    if (upId == null || (e.pointerId != null && e.pointerId !== upId)) { upId = null; return; }
+    const dy = upY - e.clientY;
+    const dx = Math.abs(e.clientX - upX);
+    if (upMoved && dy > 40 && dy > dx) {
+      swipeCloseAt = Date.now();
+      close();
+    }
+    upId = null;
   });
-  ctrlEl.addEventListener('pointercancel', function () { upY = null; });
+  ctrlEl.addEventListener('pointercancel', function () { upId = null; });
+
+  /* 打开时锁住底层桌面滚动（滚轮 / 遮罩上的触摸），矮屏下 .ctrl 自己可滚 */
+  layer.addEventListener('wheel', function (e) {
+    if (openOn && e.cancelable) { try { e.preventDefault(); } catch (err) {} }
+  }, { passive: false });
+  layer.addEventListener('touchmove', function (e) {
+    if (!openOn) return;
+    if (e.target && e.target.closest && e.target.closest('.ctrl')) return;
+    if (e.cancelable) { try { e.preventDefault(); } catch (err) {} }
+  }, { passive: false });
+
+  /* 键盘焦点圈在控制中心里，Tab 不跑到背后的桌面 */
+  layer.addEventListener('keydown', function (e) {
+    if (!openOn || e.key !== 'Tab') return;
+    const list = Array.prototype.slice.call(layer.querySelectorAll(
+      'button:not([disabled]),[href],input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])'
+    )).filter(function (el) { return el.offsetParent !== null; });
+    if (!list.length) return;
+    const first = list[0], last = list[list.length - 1];
+    const ae = document.activeElement;
+    if (!layer.contains(ae)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+      return;
+    }
+    if (e.shiftKey && ae === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && ae === last) { e.preventDefault(); first.focus(); }
+  });
 
   /* 桌面下滑：顶部 170px 内向下拖 56px 打开 */
   let pull = null, pulledAt = 0, swallowClick = false, touchPull = null;
@@ -4771,7 +5679,15 @@
   }, true);
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && openOn) close();
+    if (e.key !== 'Escape') return;
+    if (screenTestEl) { screenTestEl.click(); return; }
+    const ask = document.querySelector('.ctrl-ask');
+    if (ask) {
+      const dismiss = ask.querySelector('[data-ask="later"],[data-kask="later"],[data-fask="ok"]');
+      if (dismiss) { try { dismiss.click(); } catch (err) {} }
+      return;
+    }
+    if (openOn) close();
   });
 
   /* 界面点按音：全局委托。以前只挂在 #apps / #dock / 控制中心格子上，
@@ -4814,8 +5730,15 @@
   }, true);
 
   setInterval(function () {
-    if (S.keep.on) refreshKeepTile();
-    if (S.dnd.on || S.dnd.nightOn || S.dnd.mode === 'auto') setTileStatus('dnd', dndLabel());
+    tickFocusBg();
+    if (openOn) {
+      const dt = dateLine();
+      if (dt !== openDateText) {
+        openDateText = dt;
+        if (sub) sub.textContent = dt + ' · 点一格进入设置';
+      }
+      refreshOpenTiles();
+    }
     sweepReadNotify();
     refreshHomeNotifyChip();
   }, 1000);
@@ -4841,7 +5764,7 @@
   /* 动态 / 通话这类「不是聊天消息」的事件也走同一套通知开关。
      前台横幅自己会判断页面在不在后台；后台那一发由 systemNotify 交给系统通知。 */
   Y.system.notify = function (kind, title, body, opts) {
-    const hiddenNow = syncVis();
+    const hiddenNow = bgActive();
     const stamp = Number(opts && opts.at) || Date.now();
     /* 页面已经回到前台，却才处理到后台积压的旧事件（比如动态排期 due 很久以前）：
        不补提示音 / 横幅 / 通知，免得一切回来就弹一串旧提醒 */
@@ -4877,9 +5800,16 @@
   Y.system.speak = mmSpeak;
   Y.system.stopSpeak = mmStop;
   Y.system.speakable = mmSpeakable;
+  Y.system.prefetch = mmPrefetch;
+  Y.system.mmCacheInfo = mmCacheInfo;
+  Y.system.mmCacheDownload = mmCacheDownload;
+  Y.system.clearVoiceCache = mmCacheClearPersist;
+  Y.system.mmRoute = function () { return mmRoute ? { host: mmRoute.host, model: mmRoute.model, q: mmRoute.q } : null; };
   Y.system.mmTest = async function (text) {
-    try { await mmPlay(text || '我在。今天也想和你说一会儿话。'); return { ok: true }; }
-    catch (e) {
+    try {
+      await mmPlay(text || '我在。今天也想和你说一会儿话。');
+      return { ok: true, model: mmRoute ? mmRoute.model : '' };
+    } catch (e) {
       if (e && e.cancelled) return { ok: false, msg: '已停止' };
       return { ok: false, msg: mmWhy(e) };
     }
@@ -4939,6 +5869,17 @@
     el.appendChild(root);
     return root;
   }
+  /* 重建功能页时保留滚动位置：选预设 / 点音色芯片 / 清空后别弹回顶部 */
+  function rerender(el, fn) {
+    const sc = (H.panelBody && document.contains(H.panelBody)) ? H.panelBody : el;
+    const top = sc ? sc.scrollTop : 0;
+    fn(el);
+    if (!sc) return;
+    try { sc.scrollTop = top; } catch (e) {}
+    setTimeout(function () {
+      try { if (Math.abs(sc.scrollTop - top) > 1) sc.scrollTop = top; } catch (e) {}
+    }, 0);
+  }
   function badgeText(key) {
     if (key === 'ring') return ringShort();
     if (key === 'keep') return S.keep.on ? (keepState().audio ? ('保活中 ' + keepElapsed()) : ('待命 ' + keepElapsed())) : '未开启';
@@ -4993,6 +5934,9 @@
     root.querySelectorAll('[data-keep-mode-text]').forEach(function (el) {
       el.textContent = keepModeDesc();
     });
+    root.querySelectorAll('[data-sw-channel]').forEach(function (el) {
+      el.textContent = swChannelText();
+    });
   }
   function mount(root, act) {
     root.addEventListener('click', function (e) {
@@ -5011,16 +5955,18 @@
         if (p === 'notify.on' && v) {
           const pr = deviceProfile();
           if (deviceHardBlock(pr)) {
+            /* 硬件/环境根本不可能弹系统通知：开关不要停在「开」，免得看起来像已生效 */
+            setP(p, false);
             syncSys(root);
             paintGrid();
             toast(deviceStatusHint(pr), 4500);
             saveNow();
             return;
           }
-          S.notify.asked = true;
           requestPersistStorage();
           ensureSW();
           requestNotify().then(function (res) {
+            if (res === 'granted' || res === 'denied') { S.notify.asked = true; save(); }
             if (res === 'granted') {
               ensureSW();
               syncSys(root);
@@ -5036,6 +5982,10 @@
           });
         }
         if (p === 'notify.banner') toast(v ? '前台横幅已开启' : '前台横幅已关闭');
+        if (p === 'notify.unfocused') {
+          lastFocusedAt = pageHasFocus() ? Date.now() : 0;
+          toast(v ? '已开启：桌面窗口失焦时也走系统通知' : '已关闭：只在页面隐藏时走系统通知');
+        }
         if (p === 'notify.on' && !v) toast('后台通知已关闭，前台横幅不受影响');
         saveNow();
         syncSys(root);
@@ -5070,12 +6020,14 @@
       const i = e.target.closest('[data-sys-num]');
       if (!i) return;
       setP(i.dataset.sysNum, num(i.value, getP(i.dataset.sysNum), +i.min || 0, +i.max || 100));
+      if (i.dataset.sysNum === 'keep.vol') { try { kaApplyToneVolume(); } catch (err) {} }
       save();
     });
     root.addEventListener('change', function (e) {
       const i = e.target.closest('[data-sys-num]');
       if (!i) return;
       setP(i.dataset.sysNum, num(i.value, getP(i.dataset.sysNum), +i.min || 0, +i.max || 100));
+      if (i.dataset.sysNum === 'keep.vol') { try { kaApplyToneVolume(); } catch (err) {} }
       saveNow();
       syncSys(root);
       paintGrid();
@@ -5181,7 +6133,7 @@
         S.sound.ev[k].preset = p;
         saveNow();
         paintGrid();
-        buildSound(el);
+        rerender(el, buildSound);
         previewEvent(k);
         return;
       }
@@ -5194,7 +6146,7 @@
         dropEvCustom(act.slice(6));
         saveNow();
         paintGrid();
-        buildSound(el);
+        rerender(el, buildSound);
         toast('已用回内置音');
         return;
       }
@@ -5202,7 +6154,7 @@
         copyChatSoundEv();
         saveNow();
         paintGrid();
-        buildSound(el);
+        rerender(el, buildSound);
         toast('已把聊天音色复制给短信、动态私信、动态互动');
         return;
       }
@@ -5210,7 +6162,7 @@
         resetSoundEv();
         saveNow();
         paintGrid();
-        buildSound(el);
+        rerender(el, buildSound);
         toast('提示音已恢复默认');
       }
     });
@@ -5249,7 +6201,7 @@
         S.sound.ev[k].preset = p;
         saveNow();
         paintGrid();
-        buildRing(el);
+        rerender(el, buildRing);
         previewEvent(k);
         return;
       }
@@ -5262,7 +6214,7 @@
         dropEvCustom(act.slice(6));
         saveNow();
         paintGrid();
-        buildRing(el);
+        rerender(el, buildRing);
         toast('已用回内置铃声');
         return;
       }
@@ -5284,6 +6236,8 @@
         card('后台保活', { key: 'keep', text: S.keep.on ? (st.audio ? '保活中' : (st.fgSilent ? '省电待命' : '待命')) : '未开启' }, 'keep.on',
           line('保活音频', '<span data-keep-audio-text>' + keepAudioText() + '</span>',
             '<span class="rp-badge">' + (S.keep.custom ? '自定义' : '默认') + '</span>') +
+          line('自定义音量', '只作用于上传的保活音频；默认静音音频不会被调大',
+            sysNum('keep.vol', S.keep.vol, 0, 100) + '<em>%</em>', true) +
           line('当前策略', '<span data-keep-mode-text>' + keepModeDesc() + '</span>',
             '<span class="rp-badge" data-sys-badge="keepmode">' + keepModeName() + '</span>') +
           '<div class="rp-seg" data-sys-seg="keep.mode">' +
@@ -5305,6 +6259,7 @@
           '<button class="id-btn ghost" type="button" data-sys-act="keep-upload">上传保活音频</button>' +
           (S.keep.custom ? '<button class="id-btn ghost" type="button" data-sys-act="keep-clear">用回静音</button>' : '') +
           '</div>' +
+          '<p class="rp-hint" data-keep-fail-hint hidden>后台优先的 &lt;audio&gt; 起播被浏览器自动播放策略拦下，已退回混音兜底；点一下页面就能恢复后台优先。</p>' +
           '<p class="rp-hint">混音优先：默认，不抢其他 App 的音频焦点，可边保活边播视频；iPhone 锁屏后 WebAudio 可能被系统挂起。后台优先：使用 playback 音频会话和媒体卡，锁屏后更稳，但会暂停其他 App 的视频 / 音乐。自动：平时混音优先，后台被系统挂起时临时切到后台优先，回到前台再降回混音优先。自定义音频在三种模式下都会占用手机音频通道。</p>' +
           '<div class="rp-note">' +
             '<b>关于保活时间与设备限制</b>' +
@@ -5335,7 +6290,7 @@
           saveNow();
           if (S.keep.on) kaSync();
           paintGrid();
-          buildKeep(el);
+          rerender(el, buildKeep);
           toast('已换成自定义保活音频');
         }, function () { toast('这段音频存不下，换短一点的'); });
       };
@@ -5361,7 +6316,7 @@
         saveNow();
         if (old) { try { const M = media(); if (M && M.remove) M.remove(M.nameFrom ? M.nameFrom(old) : old); } catch (e) {} }
         if (S.keep.on) kaSync();
-        buildKeep(el);
+        rerender(el, buildKeep);
         paintGrid();
         toast('已用回默认静音音频');
       }
@@ -5374,6 +6329,8 @@
       if (badge) badge.textContent = S.keep.on ? (kst.audio ? '保活中' : (kst.fgSilent ? '省电待命' : '待命')) : '未开启';
       const el2 = root.querySelector('[data-keep-elapsed]');
       if (el2) el2.textContent = keepElapsed() || '—';
+      const fh = root.querySelector('[data-keep-fail-hint]');
+      if (fh) fh.hidden = !(S.keep.on && kst.elFail);
     }, 1000);
   }
 
@@ -5437,7 +6394,7 @@
       group('g-notify-bg', '02', '后台通知',
         card('后台系统通知', { key: 'bg', text: notifyBgText() }, 'notify.on',
           line('通知权限', permText(), '<button class="id-btn ghost" type="button" data-sys-act="perm">申请权限</button>', true) +
-          line('后台通道', swChannelText(), '<span class="rp-badge">Service Worker</span>', true) +
+          line('后台通道', '<span data-sw-channel>' + esc(swChannelText()) + '</span>', '<span class="rp-badge">Service Worker</span>', true) +
           line('设备 / 浏览器', prof.label, '<span class="rp-badge">' + esc(deviceStatusShort(prof)) + '</span>', true) +
           '<p class="rp-hint" data-device-caps>' + esc(deviceCapabilityText(prof)) + '</p>' +
           line('推荐保活策略', recommendKeep,
@@ -5446,6 +6403,7 @@
               : '<button class="id-btn ghost" type="button" data-sys-act="keep-adapt">使用推荐</button>'), true) +
           probeRow +
           suppressRow +
+          line('失焦也算后台', '桌面窗口只是被别的窗口挡住、或切到别的应用时，也改走系统通知', sysSw('notify.unfocused', S.notify.unfocused)) +
           keepRow +
           line('安装为应用', '从主屏幕 / 独立窗口打开，后台存活、系统通知与应用角标更稳',
             '<span class="rp-badge">' + (prof.standalone ? '已安装' : '未安装') + '</span>', true) +
@@ -5463,7 +6421,9 @@
       group('g-notify-ev', '03', '哪些事件',
         card('事件', null, null,
           line('聊天消息', 'TA 发来的新消息', sysSw('notify.msg', S.notify.msg)) +
-          line('动态', 'TA 发圈 / 点赞 / 评论', sysSw('notify.social', S.notify.social)))) +
+          line('动态', 'TA 发圈 / 点赞 / 评论', sysSw('notify.social', S.notify.social)) +
+          line('来电', 'TA 打来语音 / 视频通话', sysSw('notify.call', S.notify.call)) +
+          '<p class="rp-hint">触碰、雪迹、状态变化共用「聊天消息 / 动态」开关。</p>')) +
       group('g-notify-test', '04', '测试',
         card('通知测试', null, null,
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="notify-test">前台横幅测试</button>' +
@@ -5475,16 +6435,15 @@
       if (act === 'perm') {
         const pr = deviceProfile();
         if (deviceHardBlock(pr)) { toast(deviceStatusHint(pr), 4500); return; }
-        S.notify.asked = true;
         requestPersistStorage();
-        saveNow();
         requestNotify().then(function (res) {
+          if (res === 'granted' || res === 'denied') { S.notify.asked = true; saveNow(); }
           ensureSW();
           syncSys(root);
           paintGrid();
           announceNotifyHealth();
           if (res === 'granted') showKeepGuide();
-          buildNotify(el);
+          rerender(el, buildNotify);
           toast('系统通知权限：' + permText());
         });
       }
@@ -5493,19 +6452,19 @@
         saveNow();
         if (S.keep.on) kaSync();
         paintGrid();
-        buildNotify(el);
+        rerender(el, buildNotify);
         toast('已切到推荐策略：' + (prof.keepModeRecommended === 'auto' ? '自动' : '混音优先'));
       }
       if (act === 'device-refresh') {
         refreshDeviceProfile();
-        buildNotify(el);
+        rerender(el, buildNotify);
         paintGrid();
         toast('已重新检测本机设备与浏览器');
       }
       if (act === 'notify-keep') {
         if (!S.keep.on) keepToggle(true);
         paintGrid();
-        buildNotify(el);
+        rerender(el, buildNotify);
         toast('已开启后台保活，锁屏后也能收通知');
       }
       if (act === 'notify-test') {
@@ -5517,33 +6476,39 @@
           else toast('前台弹窗是关的，先打开「桌面前台弹窗」');
         };
         if (pr.status !== 'ok') { showFg(); return; }
-        S.notify.asked = true;
-        saveNow();
-        requestNotify().then(showFg);
+        requestNotify().then(function (res) {
+          if (res === 'granted' || res === 'denied') { S.notify.asked = true; saveNow(); }
+          showFg();
+        });
       }
       if (act === 'notify-test-bg') {
         if (!S.notify.on) { toast('先打开「后台系统通知」开关'); return; }
         const pr = deviceProfile();
         if (deviceHardBlock(pr)) { toast(deviceStatusHint(pr), 4500); return; }
-        S.notify.asked = true;
-        saveNow();
         requestNotify().then(function (res) {
+          if (res === 'granted' || res === 'denied') { S.notify.asked = true; saveNow(); }
           syncSys(root);
           paintGrid();
           if (res !== 'granted') { toast('系统通知权限没开，先在浏览器里允许通知'); return; }
           ensureSW().then(function (reg) {
             if (!reg) { toast('后台通知通道没就绪，刷新后再试'); return; }
             bgTestPending = true;
-            if (bgTestTimer) clearTimeout(bgTestTimer);
-            bgTestTimer = setTimeout(function () {
+            bgTestSince = Date.now();
+            /* 备用兜底：万一后台没触发 visibilitychange，12 秒后再检查；
+               人在前台就一直顺延，避免前台硬塞一条重复测试通知；超过 60 秒自动作废 */
+            const bgTestFallback = function () {
+              bgTestTimer = null;
               if (!bgTestPending) return;
-              bgTestPending = false; bgTestTimer = null;
-              systemNotify('yanio · 后台通知测试', '看到这条就说明后台通知通了。', 'yanio-test-bg', { force: true, probe: true });
-            }, 12000);
+              if (bgActive()) { fireBgTestNow(); return; }
+              if (Date.now() - bgTestSince > 60000) { bgTestPending = false; bgTestSince = 0; return; }
+              bgTestTimer = setTimeout(bgTestFallback, 12000);
+            };
+            if (bgTestTimer) clearTimeout(bgTestTimer);
+            bgTestTimer = setTimeout(bgTestFallback, 12000);
             /* 先立刻发一条验证权限与系统通道，再等切后台发第二条 */
             systemNotify('yanio · 通知测试', '系统通知通道是通的；切到后台或锁屏后会再弹一条后台通知。', 'yanio-test-now', { force: true, probe: true }).then(function (ok) {
               if (!ok) toast('系统通知没发出去，检查通知权限或系统通知开关');
-              else { try { buildNotify(el); paintGrid(); } catch (e) {} }
+              else { try { rerender(el, buildNotify); paintGrid(); } catch (e) {} }
               announceNotifyHealth();
             });
             if (document.hidden) fireBgTestNow();
@@ -5562,9 +6527,9 @@
   let mmVoiceNote = '', mmModelNote = '';
   function buildVoice(el) {
     const root = page(el);
-    const speeds = [['0.8', '慢'], ['1', '常速'], ['1.2', '稍快'], ['1.5', '快']].map(function (x) {
-      return '<button type="button" data-v="' + x[0] + '"' + (String(S.voice.speed) === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>';
-    }).join('');
+    const speedVal = Number(S.voice.speed) || 1;
+    const volVal = Number(S.voice.vol == null ? 100 : S.voice.vol);
+    const fmtSpeed = function (v) { return (Math.round(Number(v) * 100) / 100).toString() + '×'; };
     const owned = (S.voice.voices && S.voice.voices.length)
       ? '<div class="rp-syms" style="margin-top:8px">' + S.voice.voices.map(function (v) {
           return '<button type="button" data-sys-act="pickvoice:' + esc(v.id) + '">' + esc(v.name || v.id) + '</button>';
@@ -5602,6 +6567,12 @@
           '<p class="rp-hint">只填 Key 就能朗读，音色不用挑。</p>' +
           '<div class="id-field" style="margin-top:12px"><span>消息旁常驻播放键<small>TA 的文字消息气泡右下角常驻一枚矢量播放 / 停止键；关掉后仍可长按消息 → 朗读</small></span>' +
           '<div style="display:flex;justify-content:flex-end">' + sysSw('voice.btn', S.voice.btn !== false) + '</div></div>' +
+          '<div class="id-field" style="margin-top:12px"><span>自动预取最新一条<small>打开聊天 / TA 发来新消息时预先合成最新一条，点播放不用等；会多用一次额度</small></span>' +
+          '<div style="display:flex;justify-content:flex-end">' + sysSw('voice.prefetch', S.voice.prefetch !== false) + '</div></div>' +
+          '<div class="id-field" style="margin-top:12px"><span>播完自动接下一条<small>一条读完自动播下一条 TA 消息；点停止 / 切走即停</small></span>' +
+          '<div style="display:flex;justify-content:flex-end">' + sysSw('voice.autoplay', !!S.voice.autoplay) + '</div></div>' +
+          '<div class="id-field" style="margin-top:12px"><span>朗读我发的消息<small>默认只读 TA 的消息；打开后我发的文字气泡也有播放键</small></span>' +
+          '<div style="display:flex;justify-content:flex-end">' + sysSw('voice.readMine', !!S.voice.readMine) + '</div></div>' +
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="voice-play">念一句听听</button>' +
           '<button class="id-btn ghost" type="button" data-sys-act="voice-clear">清空 Key</button></div>')) +
       group('g-voice-model', '02', '音色与微调',
@@ -5613,7 +6584,12 @@
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="mm-voices">读取我的音色</button></div>' +
           '<div class="id-field" style="margin-top:12px"><span>音质<small>高清多留共鸣与齿音；省流更快、更省额度</small></span>' +
           '<div class="rp-seg" data-sys-seg="voice.q">' + qSeg + '</div></div>' +
-          '<div class="id-field" style="margin-top:12px"><span>语速</span><div class="rp-seg" data-sys-seg="voice.speed">' + speeds + '</div></div>' +
+          '<div class="id-field" style="margin-top:12px"><span>语速<small>0.5×–2.0×，默认 1.0×</small></span>' +
+          '<div class="mm-slider"><input type="range" min="0.5" max="2" step="0.05" value="' + esc(String(speedVal)) +
+          '" data-mm-range="voice.speed" aria-label="语速"><em data-mm-speed>' + fmtSpeed(speedVal) + '</em></div></div>' +
+          '<div class="id-field" style="margin-top:12px"><span>音量<small>只影响本机朗读播放，不重新合成、不扣额度</small></span>' +
+          '<div class="mm-slider"><input type="range" min="0" max="100" step="1" value="' + esc(String(volVal)) +
+          '" data-mm-range="voice.vol" aria-label="朗读音量"><em data-mm-vol>' + Math.round(volVal) + '%</em></div></div>' +
           '<div class="id-field" style="margin-top:12px"><span>音高<small>−12 ~ +12 半音；比原声沉就往上调，点中间数字归零</small></span>' +
           '<div class="rp-seg"><button type="button" data-sys-act="mmpitch:-1" aria-label="降半音">−</button>' +
           '<button type="button" data-sys-act="mmpitch:0" data-mm-pitch>' + pitchTxt + '</button>' +
@@ -5646,13 +6622,29 @@
           '<input class="id-input" type="search" autocomplete="off" data-sys-text="voice.host" value="' +
           esc(S.voice.host) + '" placeholder="https://api.minimaxi.com"></label>' +
           '<p class="rp-hint">这几项留空就是最省事的用法；填错反而会连不上。</p>') +
+        card('自定义读法', null, null,
+          '<label class="id-field"><span>原文=读法<small>每行一条，只影响朗读不改消息；例：银行=银航</small></span>' +
+          '<textarea class="id-input" rows="2" data-sys-text="voice.readMap" placeholder="银行=银航">' +
+          esc(S.voice.readMap || '') + '</textarea></label>' +
+          '<p class="rp-hint">清洗后的文字会按这里的替换送进 MiniMax；留空不启用。</p>') +
         card('语音缓存', null, null,
           '<p class="rp-hint" data-mm-cache>读取中…</p>' +
-          '<div class="id-acts"><button class="id-btn ghost" type="button" data-sys-act="mm-cache-clear">清空语音缓存</button></div>' +
-          '<p class="rp-hint">同句同音色同参数第二次直接播缓存、不扣额度；最多 80 条 / 约 18MB，超出先丢最旧。</p>')) +
+          '<div class="id-acts">' +
+            '<button class="id-btn" type="button" data-sys-act="mm-dl-played">下载已播放</button>' +
+            '<button class="id-btn" type="button" data-sys-act="mm-dl-all">下载全部</button>' +
+            '<button class="id-btn ghost" type="button" data-sys-act="mm-cache-clear">清空语音缓存</button>' +
+          '</div>' +
+          '<p class="rp-hint">下载为 ZIP（只有一条时直接下 MP3），音频文件名就是朗读的文字内容；「已播放」只算点播过的，预取但没听的不算。同句同音色同参数第二次直接播缓存、不扣额度；最多 80 条 / 约 18MB，超出先丢最旧。</p>')) +
     '</div>';
 
     root.querySelectorAll('[data-sys-text]').forEach(function (inp) {
+      /* 输入即写入内存并防抖落盘：粘完 Key 直接返回关面板也不丢；失焦时再清洗 / 去空白 */
+      inp.addEventListener('input', function () {
+        const path = inp.dataset.sysText;
+        if (path === 'voice.test') return;
+        setP(path, inp.value);
+        save();
+      });
       inp.addEventListener('change', function () {
         const path = inp.dataset.sysText;
         if (path === 'voice.test') return;
@@ -5662,6 +6654,25 @@
         paintGrid();
         syncSys(root);
       });
+    });
+    root.querySelectorAll('[data-mm-range]').forEach(function (inp) {
+      const path = inp.dataset.mmRange;
+      const apply = function (commit) {
+        const raw = dec(inp.value, getP(path), Number(inp.min), Number(inp.max));
+        const v = path === 'voice.speed' ? Math.round(raw * 100) / 100 : Math.round(raw);
+        setP(path, v);
+        if (path === 'voice.speed') {
+          const o = root.querySelector('[data-mm-speed]');
+          if (o) o.textContent = fmtSpeed(v);
+        } else {
+          const o = root.querySelector('[data-mm-vol]');
+          if (o) o.textContent = Math.round(v) + '%';
+          if (mmAudio) { try { mmAudio.volume = Math.max(0, Math.min(1, Number(v) / 100)); } catch (e) {} }
+        }
+        if (commit) { saveNow(); paintGrid(); syncSys(root); } else save();
+      };
+      inp.addEventListener('input', function () { apply(false); });
+      inp.addEventListener('change', function () { apply(true); });
     });
 
     function note(msg) {
@@ -5675,13 +6686,14 @@
       mmCacheInfo().then(function (info) {
         if (!elc.isConnected) return;
         elc.textContent = info.n
-          ? ('已缓存 ' + info.n + ' 句 · ' + (info.bytes > 1048576 ? (info.bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(info.bytes / 1024)) + ' KB'))
+          ? ('已缓存 ' + info.n + ' 条（已播放 ' + (info.played || 0) + ' 条）· ' + (info.bytes > 1048576 ? (info.bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(info.bytes / 1024)) + ' KB'))
           : '还没有缓存；朗读过的句子会自动存在这里。';
       });
     };
     paintCache();
 
-    mount(root, function (act) {
+    let mmDlBusy = false;
+    mount(root, async function (act) {
       if (act.indexOf('mmpitch:') === 0) {
         const d = act.slice(8);
         const cur = Number(S.voice.pitch) || 0;
@@ -5695,26 +6707,26 @@
       if (act.indexOf('pickvoice:') === 0) {
         S.voice.voice = act.slice(9);
         saveNow();
-        buildVoice(el);
+        rerender(el, buildVoice);
         return;
       }
       if (act.indexOf('pickmodel:') === 0) {
         S.voice.model = act.slice(10);
         saveNow();
         mmVoiceNote = S.voice.model ? ('已优先使用 ' + S.voice.model + '；换模型只影响之后新合成的句子。') : '';
-        buildVoice(el);
+        rerender(el, buildVoice);
         return;
       }
       if (act === 'voice-clear') {
         mmStop();
-        mmCacheClearPersist();
         mmRoute = null;
+        try { sessionStorage.removeItem(MM_ROUTE_KEY); } catch (e) {}
         mmVoiceNote = '';
         S.voice.key = '';
         saveNow();
         paintGrid();
-        buildVoice(el);
-        toast('Key 已清空');
+        rerender(el, buildVoice);
+        toast('Key 已清空（语音缓存不受影响）');
         return;
       }
       if (act === 'voice-stop') { mmStop(); toast('已停止'); return; }
@@ -5723,7 +6735,8 @@
         const text = ta && ta.value.trim() ? ta.value.trim() : '我在。今天也想和你说一会儿话。';
         note('正在合成…');
         YanioSystem.mmTest(text).then(function (r) {
-          note(r.ok ? '正在播放。' : ('合成失败：' + r.msg));
+          const m = r && r.model ? ('（' + r.model + '）') : '';
+          note(r.ok ? ('正在播放' + m + '。') : ('合成失败：' + r.msg));
         });
         return;
       }
@@ -5733,7 +6746,7 @@
           S.voice.voices = list.slice(0, 30);
           mmVoiceNote = '读到 ' + list.length + ' 个音色，点一枚就能填进 voice_id；不点就保持当前音色。';
           saveNow();
-          buildVoice(el);
+          rerender(el, buildVoice);
         }, function (e) {
           note('读取失败：' + (e && e.message ? e.message : e));
         });
@@ -5749,7 +6762,7 @@
           mmModelNote = res.pulled
             ? ('从官方名单拉到 ' + res.pulled + ' 个语音模型，内置候选仍保留。')
             : ('官方名单接口没有返回语音模型' + (res.why ? '（' + res.why + '）' : '') + '，已铺上内置官方候选。');
-          buildVoice(el);
+          rerender(el, buildVoice);
         }, function (e) {
           mmModelNote = '读取模型失败：' + (e && e.message ? e.message : e);
           const m = root.querySelector('[data-mm-model-note]');
@@ -5757,10 +6770,36 @@
         });
         return;
       }
+      if (act === 'mm-dl-played' || act === 'mm-dl-all') {
+        if (mmDlBusy) return;
+        mmDlBusy = true;
+        const only = act === 'mm-dl-played';
+        note('正在打包语音…');
+        try {
+          await new Promise(function (r) { setTimeout(r, 30); });
+          const res = await mmCacheDownload(only);
+          if (!res.ok) {
+            note(res.msg || '没有可下载的语音');
+            toast(res.msg || '没有可下载的语音');
+          } else {
+            const msg = res.zip
+              ? ('已打包下载 ' + res.n + ' 条语音（ZIP，文件名即朗读内容）')
+              : ('已下载语音：' + (res.name || (res.n + ' 条')));
+            note(msg);
+            toast(msg);
+          }
+        } catch (e) {
+          const msg = '下载失败：' + (e && e.message ? e.message : e);
+          note(msg);
+          toast('下载失败，再试一次');
+        }
+        mmDlBusy = false;
+        return;
+      }
       if (act === 'mm-cache-clear') {
         mmCacheClearPersist().then(function (ok) {
           mmVoiceNote = ok ? '语音缓存已清空。' : '语音缓存清空失败。';
-          buildVoice(el);
+          rerender(el, buildVoice);
           toast(ok ? '语音缓存已清空' : '语音缓存清空失败');
         });
       }
@@ -6223,14 +7262,20 @@
     }
     screenRefresh = refreshScreen;
 
+    function setDiagHtml(el, html) {
+      if (!el) return;
+      if (el.__yanioHtml === html) return;
+      el.__yanioHtml = html;
+      el.innerHTML = html;
+    }
     function refreshNotifyDiag() {
       if (!document.contains(root)) return false;
-      if (notifyDiagEl) notifyDiagEl.innerHTML = renderChecks(notifyDiagRows());
+      setDiagHtml(notifyDiagEl, renderChecks(notifyDiagRows()));
       return true;
     }
     function refreshKeepDiag() {
       if (!document.contains(root)) return false;
-      if (keepDiagEl) keepDiagEl.innerHTML = renderChecks(keepDiagRows());
+      setDiagHtml(keepDiagEl, renderChecks(keepDiagRows()));
       refreshNotifyDiag();
       return true;
     }
@@ -6342,7 +7387,8 @@
         card('夜间模式', { key: 'night', text: nightLabel() }, 'night.on',
           '<div class="rp-seg" data-sys-seg="night.level">' + levels + '</div>' +
           '<p class="rp-hint">深色是真正换色，不是盖一层黑：白卡、输入框、聊天气泡都会跟着变。切到控制中心或任意页面也一起变；关掉立刻恢复。</p>' +
-          '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="night-preview">预览深色</button></div>')) +
+          '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="night-preview">' +
+            (S.night.on ? '关闭夜间模式 · 恢复浅色' : '预览深色 · 立即生效') + '</button></div>')) +
     '</div>';
     mount(root, function (act) {
       if (act === 'night-preview') {
@@ -6351,7 +7397,8 @@
         applyNight();
         syncSys(root);
         paintGrid();
-        buildNight(el);
+        toast(S.night.on ? '夜间模式已开启' : '夜间模式已关闭');
+        rerender(el, buildNight);
       }
     });
   }

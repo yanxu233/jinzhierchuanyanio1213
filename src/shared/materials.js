@@ -232,6 +232,20 @@
         { text: '🌤️', group: '夜晚', system: true },
         { text: '📖', group: '夜晚', system: true }
       ],
+      /* 接龙字卡：首字接上一张尾字，词库保证每张卡都能继续接下去 */
+      '接龙': [
+        '爱心', '心情', '情书', '书包', '包子', '子女', '女儿', '儿童', '童话', '话语', '语言', '言语', '语文', '文明', '明天', '天空',
+        '空气', '气球', '球场', '场地', '地上', '上学', '学校', '校园', '园丁', '丁香', '香水', '水滴', '滴答', '答案', '案头', '头发',
+        '发现', '现在', '在意', '意思', '思念', '念头', '头等', '等车', '见面', '面包', '包车', '车轮', '轮船', '船长', '长大', '大海',
+        '海浪', '浪花', '花园', '园林', '林子', '子弹', '弹琴', '琴声', '声音', '音乐', '乐趣', '趣味', '味道', '道路', '路口', '口红',
+        '红尘', '尘土', '土星', '星星', '星光', '光阴', '阴阳', '阳光', '光明', '明月', '月亮', '亮光', '光年', '年轮', '轮流', '流水',
+        '水果', '果园', '园地', '地方', '方向', '向往', '往事', '事实', '实在', '安静', '静音', '安全', '全球', '温柔', '柔光', '白天',
+        '白云', '云海', '纸船', '雨水', '雨天', '雨夜', '夜晚', '晚上', '晚安', '安心', '心里', '里面', '心愿', '愿意', '意料', '料理',
+        '人生', '生活', '活动', '动物', '物理', '理想', '想象', '象牙', '牙齿', '齿轮', '日光', '光景', '景色', '色彩', '彩色', '画笔',
+        '笔记', '记下', '看见', '下雨', '下雪', '雪白', '白纸', '诗人', '画家', '回家', '家庭', '庭院', '院子', '子夜', '夜色', '色温',
+        '温暖', '暖气', '气候', '候鸟', '鸟语', '语速', '速度', '度过', '过去', '去年', '年轻', '轻松', '松树', '树林', '林木', '木头',
+        '头晕', '晕开', '开心', '心爱', '爱意', '意会', '会面'
+      ],
       /* 表情包只放用户自己上传的图；系统 emoji 预设留在 emoji 分类里 */
       '表情包': [],
       /* 卡是一句动作（不带主语），发出去时按谁拍的现拼主语与名字（对齐序字卡） */
@@ -422,6 +436,7 @@
     { path: 'import.主字卡', label: '聊天字卡 · 主字卡', kind: 'text' },
     { path: 'import.颜文字', label: '聊天字卡 · 颜文字', kind: 'text' },
     { path: 'import.emoji', label: '聊天字卡 · emoji', kind: 'text' },
+    { path: 'import.接龙', label: '聊天字卡 · 接龙', kind: 'text' },
     { path: 'import.表情包', label: '聊天字卡 · 表情包', kind: 'text' },
     { path: 'import.拍一拍', label: '聊天字卡 · 拍一拍', kind: 'text' },
     { path: 'import.触碰动作', label: '聊天字卡 · 触碰动作', kind: 'text' },
@@ -470,7 +485,7 @@
       'reply.通用', 'reply.导入'
     ],
     status: ['status.聊天状态', 'status.心情'],
-    cards: ['import.主字卡', 'import.颜文字', 'import.emoji', 'import.表情包', 'import.图片', 'import.拍一拍', 'import.触碰动作', 'import.触碰留言', 'import.语音'],
+    cards: ['import.主字卡', 'import.颜文字', 'import.emoji', 'import.表情包', 'import.图片', 'import.拍一拍', 'import.触碰动作', 'import.触碰留言', 'import.语音', 'import.接龙'],
     phone: M.PATHS.filter((p) => p.path.indexOf('reply.') !== 0 && p.path.indexOf('status.') !== 0 && p.path.indexOf('import.') !== 0).map((p) => p.path)
   };
 
@@ -1020,6 +1035,7 @@
     main: 'import.主字卡',
     kaomoji: 'import.颜文字',
     emoji: 'import.emoji',
+    chain: 'import.接龙',
     sticker: 'import.表情包',
     poke: 'import.拍一拍',
     image: 'import.图片',
@@ -1030,6 +1046,7 @@
     const s = String(raw == null ? '' : raw);
     if (/颜文字|kaomoji/i.test(s)) return IMPORT_PATHS.kaomoji;
     if (/^emoji$|表情符号|emoticon/i.test(s)) return IMPORT_PATHS.emoji;
+    if (/接龙|chain/i.test(s)) return IMPORT_PATHS.chain;
     if (/表情包|表情|贴图|sticker|meme/i.test(s)) return IMPORT_PATHS.sticker;
     if (/图片|image|photo/i.test(s)) return IMPORT_PATHS.image;
     if (/语音|voice|audio/i.test(s)) return IMPORT_PATHS.voice;

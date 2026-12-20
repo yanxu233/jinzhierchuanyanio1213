@@ -18,8 +18,23 @@
     'yanio.decor.v1': '桌面装修',
     'yanio.prefs.v1': '偏好',
     'yanio.system.v1': '控制中心设置',
+    'yanio.reply.v1': '回复设置',
+    'yanio.relay.v1': '主动消息 / 转发 / 查岗设置',
     'yanio.call.credit.v1': '通话话费',
     'yanio.call.prefs.v1': '通话偏好（表情最近 / 充值记住）',
+    'yanio.status.chat.cards.v1': '在线状态字卡',
+    'yanio.status.mood.cards.v1': '心情字卡',
+    'yanio.status.disabled.v1': '停用的状态 / 心情字卡',
+    'yanio.status.state.v1': '双方当前状态',
+    'yanio.status.cfg.v1': '状态监视设置',
+    'yanio.x.ui.v1': '动态页外观 / 资料 / 喜欢 / 书签 / 已读',
+    'yanio.x.social.v1': '动态社交队列',
+    'yanio.x.social.cfg.v1': '动态设置',
+    'yanio.stk.v1': '表情面板位置',
+    'yanio.beta.v1': '内测资格 / 公告已读',
+    'yanio.wenxin.v1': '问心互动室记录',
+    'yanio.snow.v1': '雪迹记录',
+    'yanio.touch.v1': '触碰记录',
     'yanio.backup.v1': '备份记录'
   };
 
@@ -34,7 +49,7 @@
 
   async function runExport() {
     const payload = await S.exportAll();
-    window.Y.util.download('yanio-backup-' + window.Y.util.todayKey() + '.json', JSON.stringify(payload, null, 2));
+    window.Y.util.download('yanio-backup-' + window.Y.util.todayKey() + '.json', JSON.stringify(payload));
     return stampBackup();
   }
 
@@ -96,6 +111,7 @@
     add(realPhotos, ' 张照片');
     add((s.favs || []).length, ' 条收藏');
     add((s.moments || []).length, ' 条动态');
+    add((s.calls || []).length, ' 条通话');
     add(realSms, ' 个会话');
     add(materialCount(chat.id), ' 项素材');
     return parts.join(' · ');
@@ -104,6 +120,7 @@
   function labelOf(k) {
     if (LABELS[k]) return LABELS[k];
     if (k.indexOf('yanio.phone.v1.') === 0) return 'TA 的手机';
+    if (k.indexOf('yanio.phone.shots.v1.') === 0) return 'TA 手机里的截图';
     if (k.indexOf('yanio.materials.v1.') === 0) return '素材库';
     if (k.indexOf('yanio.media.') === 0) return '图片兜底（localStorage）';
     if (k.indexOf('yanio.status.') === 0) return '字卡状态';
@@ -150,6 +167,77 @@
     } catch (e) { return 0; }
   }
 
+  /* MiniMax 语音缓存（IndexedDB yanio-voice）：优先走控制中心同一套 API，读不到时直接开库 */
+  function voiceCacheInfo() {
+    try {
+      if (window.YanioSystem && typeof window.YanioSystem.mmCacheInfo === 'function') {
+        return window.YanioSystem.mmCacheInfo().catch(function () { return { n: 0, bytes: 0, played: 0 }; });
+      }
+    } catch (e) {}
+    return new Promise(function (resolve) {
+      const empty = { n: 0, bytes: 0, played: 0 };
+      try {
+        const rq = indexedDB.open('yanio-voice', 1);
+        rq.onupgradeneeded = function () {
+          try {
+            const d = rq.result;
+            if (!d.objectStoreNames.contains('cache')) d.createObjectStore('cache');
+          } catch (e) {}
+        };
+        rq.onsuccess = function () {
+          try {
+            const db = rq.result;
+            if (!db.objectStoreNames.contains('cache')) { try { db.close(); } catch (e) {} resolve(empty); return; }
+            const tx = db.transaction('cache', 'readonly');
+            const rq2 = tx.objectStore('cache').get('__index');
+            rq2.onsuccess = function () {
+              const idx = Array.isArray(rq2.result) ? rq2.result : [];
+              const bytes = idx.reduce(function (a, x) { return a + (Number(x && x.n) || 0); }, 0);
+              const played = idx.filter(function (x) { return x && x.played !== false; }).length;
+              try { db.close(); } catch (e) {}
+              resolve({ n: idx.length, bytes: bytes, played: played });
+            };
+            rq2.onerror = function () { try { db.close(); } catch (e) {} resolve(empty); };
+          } catch (e) { resolve(empty); }
+        };
+        rq.onerror = function () { resolve(empty); };
+        rq.onblocked = function () { resolve(empty); };
+      } catch (e) { resolve(empty); }
+    });
+  }
+
+  function clearVoiceCache() {
+    try {
+      if (window.YanioSystem && typeof window.YanioSystem.clearVoiceCache === 'function') {
+        return window.YanioSystem.clearVoiceCache();
+      }
+    } catch (e) {}
+    return new Promise(function (resolve) {
+      try {
+        const rq = indexedDB.open('yanio-voice', 1);
+        rq.onupgradeneeded = function () {
+          try {
+            const d = rq.result;
+            if (!d.objectStoreNames.contains('cache')) d.createObjectStore('cache');
+          } catch (e) {}
+        };
+        rq.onsuccess = function () {
+          try {
+            const db = rq.result;
+            if (!db.objectStoreNames.contains('cache')) { try { db.close(); } catch (e) {} resolve(true); return; }
+            const tx = db.transaction('cache', 'readwrite');
+            tx.objectStore('cache').clear();
+            tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(true); };
+            tx.onerror = function () { try { db.close(); } catch (e) {} resolve(false); };
+            tx.onabort = function () { try { db.close(); } catch (e) {} resolve(false); };
+          } catch (e) { resolve(false); }
+        };
+        rq.onerror = function () { resolve(false); };
+        rq.onblocked = function () { resolve(false); };
+      } catch (e) { resolve(false); }
+    });
+  }
+
   function buildStorage(el) {
     const chat = chatInfo();
     const stat = function (n, label) {
@@ -174,8 +262,9 @@
           '<h4 class="rp-gt"><span>02</span>存储占用</h4>' +
           '<div class="rp-card store-card">' +
             '<div class="rp-line"><span class="rp-k">浏览器数据（文字）</span><b id="d-ls">…</b></div>' +
-            '<div class="rp-line"><span class="rp-k">字卡库（IndexedDB）</span><b id="d-matidb">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">字卡库兜底（IndexedDB）</span><b id="d-matidb">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">导入的图片（IndexedDB）</span><b id="d-idb">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">MiniMax 语音缓存（IndexedDB）</span><b id="d-voice">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">整站已用 / 配额</span><b id="d-quota">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">持久存储</span><b id="d-persist">…</b></div>' +
             '<div class="store-list" id="d-list"></div>' +
@@ -199,10 +288,11 @@
         '<div class="rp-group">' +
           '<h4 class="rp-gt"><span>04</span>清空</h4>' +
           '<div class="rp-card"><div class="rp-fields data-danger">' +
+            '<button class="id-btn" id="d-voice-clear" type="button">清除语音缓存</button>' +
             '<button class="id-btn" id="d-reset" type="button">清空主页数据</button>' +
             '<button class="id-btn danger" id="d-wipe" type="button">清空所有数据</button>' +
           '</div>' +
-          '<p class="rp-hint">「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
+          '<p class="rp-hint">「清除语音缓存」只删 MiniMax 已缓存的朗读语音，下次朗读重新合成，不影响字卡库里的语音字卡和聊天记录；「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
         '</div>' +
       '</div>';
 
@@ -211,6 +301,7 @@
       const lsEl = $('#d-ls', el);
       const list = $('#d-list', el);
       const idb = $('#d-idb', el);
+      const voice = $('#d-voice', el);
       const matidb = $('#d-matidb', el);
       const quota = $('#d-quota', el);
       const persist = $('#d-persist', el);
@@ -234,7 +325,7 @@
       if (matidb) {
         try {
           const r2 = await S.materialsStats();
-          matidb.textContent = !r2.ok ? '读不到' : (r2.count ? fmt(r2.bytes) + ' · ' + r2.count + ' 项' : '还没有字卡库');
+          matidb.textContent = !r2.ok ? '读不到' : (r2.count ? fmt(r2.bytes) + ' · ' + r2.count + ' 项' : '未使用（小库在文字数据里）');
         } catch (e) { matidb.textContent = '读不到'; }
       }
 
@@ -242,6 +333,15 @@
         const r = await S.media.stats();
         idb.textContent = !r.ok ? '读不到' : (r.count ? fmt(r.bytes) + ' · ' + r.count + ' 项' : '还没有图片');
       } catch (e) { idb.textContent = '读不到'; }
+
+      if (voice) {
+        try {
+          const v = await voiceCacheInfo();
+          voice.textContent = v.n
+            ? (fmt(v.bytes) + ' · ' + v.n + ' 条（已播放 ' + (v.played || 0) + ' 条）')
+            : '还没有语音缓存';
+        } catch (e) { voice.textContent = '读不到'; }
+      }
 
       if (navigator.storage && navigator.storage.estimate) {
         try {
@@ -320,6 +420,26 @@
       }
     });
 
+    /* ---------- 清除语音缓存 ---------- */
+    $('#d-voice-clear', el).addEventListener('click', async function () {
+      if (!(await H.confirm('清除语音缓存', '已缓存的所有 MiniMax 语音都会删掉，下次朗读需要重新合成。\n\n字卡库里的语音字卡、聊天记录和设置不受影响。继续？', '清除'))) return;
+      const btn = $('#d-voice-clear', el);
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '正在清除…';
+      try {
+        const ok = await clearVoiceCache();
+        if (!ok) throw new Error('clear failed');
+        H.toast('语音缓存已清除');
+        paintStorage();
+      } catch (e) {
+        H.toast('清除失败，再试一次');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    });
+
     /* ---------- 清空主页数据 ---------- */
     $('#d-reset', el).addEventListener('click', function () {
       H.confirm('清空主页数据', '字卡、动态、照片、短信、通话、桌面小组件与装修都会回到初始。\n\n聊天与 TA 的手机不受影响。', '清空').then(function (ok) {
@@ -327,6 +447,7 @@
         H.S = JSON.parse(JSON.stringify(H.SEED));
         if (H.social && H.social.reset) H.social.reset();
         if (window.Y && window.Y.momentsConfig) window.Y.momentsConfig.reset();
+        try { localStorage.removeItem('yanio.x.ui.v1'); } catch (e) {}
         H.save(); H.tick();
         if (H.decor && H.decor.reset) H.decor.reset(true);
         if (H.widgets) H.widgets.refresh();
@@ -337,12 +458,20 @@
 
     /* ---------- 清空所有数据 ---------- */
     $('#d-wipe', el).addEventListener('click', async function () {
-      if (!(await H.confirm('清空所有数据', '聊天记录、TA 的手机、素材、桌面数据和导入的图片都会删掉，刷新后回到初始状态。\n\n这个操作不能撤销，建议先导出完整备份。', '全部清空'))) return;
+      if (!(await H.confirm('清空所有数据', '聊天记录、TA 的手机、素材、桌面数据、导入的图片和语音缓存都会删掉，刷新后回到初始状态。\n\n这个操作不能撤销，建议先导出完整备份。', '全部清空'))) return;
       const btn = $('#d-wipe', el);
       btn.disabled = true;
       btn.textContent = '正在清空…';
       try {
         await S.wipeAll();
+        try {
+          const ss = [];
+          for (let i = 0; i < sessionStorage.length; i++) {
+            const k = sessionStorage.key(i);
+            if (k && k.indexOf('yanio.') === 0) ss.push(k);
+          }
+          ss.forEach(function (k) { try { sessionStorage.removeItem(k); } catch (e) {} });
+        } catch (e) {}
         location.reload();
       } catch (e) {
         H.toast('清空失败，再试一次');
@@ -363,6 +492,7 @@
     try {
       const s = H.S || {};
       if ((s.cards || []).length || (s.favs || []).length || (s.moments || []).length || (s.calls || []).length) return true;
+      if (s.profile && (String(s.profile.name || '').trim() || (String(s.profile.status || '').trim() && String(s.profile.status || '').trim() !== '像一条没有发出的消息。'))) return true;
       /* 默认种子（相册 p3/p4、短信 s1/s2）不算用户数据；在种子会话里继续聊过也算 */
       if ((s.photos || []).some(function (p) { return p && p.id !== 'p3' && p.id !== 'p4'; })) return true;
       if ((s.sms || []).some(function (t) {
@@ -370,6 +500,18 @@
         if (t.id !== 's1' && t.id !== 's2') return true;
         return Array.isArray(t.msgs) && t.msgs.length > 2;
       })) return true;
+    } catch (e) {}
+    /* 其它入口的用户内容：雪迹 / 触碰 / 问心 / 相机 / 装修 / TA 的手机与截图 */
+    try {
+      const extra = ['yanio.snow.v1', 'yanio.touch.v1', 'yanio.wenxin.v1', 'yanio.camera.v1', 'yanio.decor.v1'];
+      for (let i = 0; i < extra.length; i++) {
+        if (localStorage.getItem(extra[i])) return true;
+      }
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (k.indexOf('yanio.phone.v1.') === 0 || k.indexOf('yanio.phone.shots.v1.') === 0) return true;
+      }
     } catch (e) {}
     try {
       const c = window.Y.materials.counts(chatInfo().id);
@@ -405,10 +547,10 @@
     closeRemind();
   }
 
-  function closeRemind() {
+  function closeRemind(skipSnooze) {
     if (!remindLayer || remindLayer.hidden) return;
     remindLayer.hidden = true;
-    snoozeRemind();
+    if (!skipSnooze) snoozeRemind();
     document.removeEventListener('keydown', onRemindKey);
     document.removeEventListener('click', onRemindOutside, true);
     const back = remindReturnFocus;
@@ -477,7 +619,7 @@
         return;
       }
       if (e.target.closest('#br-open')) {
-        closeRemind();
+        closeRemind(true);
         if (H && typeof H.openApp === 'function') H.openApp('storage');
         return;
       }

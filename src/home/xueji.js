@@ -378,12 +378,17 @@
     try { if (window.Y && Y.util && Y.util.timeConvert) return window.Y.util.timeConvert(v, from, to); } catch (e) {}
     return Math.round(Number(v) * 1000) / 1000;
   }
-  function unitOptions(unit) {
+  function unitSeg(attr, key, unit) {
+    if (window.Y && Y.util && Y.util.unitSegHTML) return Y.util.unitSegHTML(attr, key, unit);
     const u = timeUnitOf(unit);
     const L = { s: '秒', min: '分钟', h: '小时' };
-    return ['s', 'min', 'h'].map(function (k) {
-      return '<option value="' + k + '"' + (u === k ? ' selected' : '') + '>' + L[k] + '</option>';
-    }).join('');
+    return '<select class="unit-seg-sel" ' + attr + '="' + key + '" aria-label="时间单位">' +
+      ['s', 'min', 'h'].map(function (k) {
+        return '<option value="' + k + '"' + (u === k ? ' selected' : '') + '>' + L[k] + '</option>';
+      }).join('') + '</select>';
+  }
+  function syncUnitSeg(sel) {
+    if (window.Y && Y.util && Y.util.syncUnitSeg) Y.util.syncUnitSeg(sel);
   }
   function clampNum(v, def, min, max) {
     const n = Number(v);
@@ -2580,10 +2585,10 @@
       ts: function (w) { return w.createdAt; },
       fields: function (w) { return recFields(w, id); }
     }).list;
-    const canvasOptions = DATA.canvases.map(function (c, i) {
-      const n = DATA.works.filter(function (w) { return w.canvasId === c.id; }).length;
-      return '<option value="' + esc(c.id) + '"' + (ui.recCanvas === c.id ? ' selected' : '') + '>雪地 ' + (i + 1) + '（' + n + ' 份）</option>';
-    }).join('');
+    const curCanIdx = DATA.canvases.findIndex(function (c) { return c.id === ui.recCanvas; });
+    const curCanLabel = curCanIdx >= 0
+      ? '雪地 ' + (curCanIdx + 1) + '（' + DATA.works.filter(function (w) { return w.canvasId === ui.recCanvas; }).length + ' 份）'
+      : '全部雪地';
     return '<div class="xj-records">' +
       '<div class="xj-head"><span class="xj-kicker">RECORDS</span><h2>雪迹记录</h2>' +
       '<p>每一份作品都保存为可还原的结构，点开可以重新回到那片雪地，也可以导出或存进相册。</p></div>' +
@@ -2599,7 +2604,8 @@
         placeholder: '搜索文字 / 类型 / 人 / 日期… 多词/“短语”/-排除'
       }) +
       '<div class="xj-rec-tools">' +
-        '<select id="xj-rec-canvas" class="id-input xj-rec-sel" aria-label="按雪地筛选"><option value="">全部雪地</option>' + canvasOptions + '</select>' +
+        '<button type="button" id="xj-rec-canvas" class="xj-rec-sel" data-v="' + esc(ui.recCanvas || '') + '" aria-label="按雪地筛选" aria-haspopup="listbox">' +
+          '<span>' + esc(curCanLabel) + '</span><i aria-hidden="true"></i></button>' +
       '</div>' +
       '<div id="xj-rec-list">' + recordsListHtml() + '</div>' +
     '</div>';
@@ -2653,8 +2659,8 @@
         '<div class="xj-set-row"><span><b>播放创作动画</b><em>逐字显现与图案描线动画</em></span>' + swHtml('animOn', st.animOn) + '</div>' +
         '<div class="xj-set-row"><span><b>显示雪花背景</b><em>雪面纹理、雪丘雪光与飘雪</em></span>' + swHtml('snowBg', st.snowBg) + '</div>' +
         '<div class="xj-set-grid">' +
-          '<label class="xj-field"><span>主动创作冷却</span><span class="xj-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-xjnum="activeCool" value="' + st.activeCool + '"><select class="xj-unit" data-xjnumunit="activeCoolUnit" aria-label="时间单位">' + unitOptions(st.activeCoolUnit) + '</select></span></label>' +
-          '<label class="xj-field"><span>回应冷却</span><span class="xj-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-xjnum="replyCool" value="' + st.replyCool + '"><select class="xj-unit" data-xjnumunit="replyCoolUnit" aria-label="时间单位">' + unitOptions(st.replyCoolUnit) + '</select></span></label>' +
+          '<label class="xj-field"><span>主动创作冷却</span><span class="xj-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-xjnum="activeCool" value="' + st.activeCool + '">' + unitSeg('data-xjnumunit', 'activeCoolUnit', st.activeCoolUnit) + '</span></label>' +
+          '<label class="xj-field"><span>回应冷却</span><span class="xj-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-xjnum="replyCool" value="' + st.replyCool + '">' + unitSeg('data-xjnumunit', 'replyCoolUnit', st.replyCoolUnit) + '</span></label>' +
           '<label class="xj-field"><span>主动创作触发概率（0–100%）</span><input class="id-input" type="search" inputmode="numeric" data-xjnum="activePct" value="' + st.activePct + '"></label>' +
           '<label class="xj-field"><span>回应作品触发概率（0–100%）</span><input class="id-input" type="search" inputmode="numeric" data-xjnum="replyPct" value="' + st.replyPct + '"></label>' +
           '<label class="xj-field"><span>字卡字数上限</span><input class="id-input" type="search" inputmode="numeric" data-xjnum="maxLen" value="' + st.maxLen + '"></label>' +
@@ -2686,7 +2692,7 @@
             '<label class="xj-field"><span>只在雪迹显示时提醒查看概率（0–100%）</span><input class="id-input" type="search" inputmode="numeric" data-xjext="remindPct" value="' + ext.remindPct + '"></label>' +
             '<label class="xj-field"><span>发送时一次发 2 个框概率（%）</span><input class="id-input" type="search" inputmode="numeric" data-xjext="twoPct" value="' + ext.twoPct + '"></label>' +
             '<label class="xj-field"><span>3 个框都发概率（%）</span><input class="id-input" type="search" inputmode="numeric" data-xjext="threePct" value="' + ext.threePct + '"></label>' +
-            '<label class="xj-field"><span>未回追问冷却</span><span class="xj-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-xjext="nudgeCool" value="' + ext.nudgeCool + '"><select class="xj-unit" data-xjextunit="nudgeCoolUnit" aria-label="时间单位">' + unitOptions(ext.nudgeCoolUnit) + '</select></span></label>' +
+            '<label class="xj-field"><span>未回追问冷却</span><span class="xj-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-xjext="nudgeCool" value="' + ext.nudgeCool + '">' + unitSeg('data-xjextunit', 'nudgeCoolUnit', ext.nudgeCoolUnit) + '</span></label>' +
             '<label class="xj-field"><span>偷拿手机时优先动动态概率（0–100%）</span><input class="id-input" type="search" inputmode="numeric" data-xjext="stealMomentPct" value="' + ext.stealMomentPct + '"></label>' +
           '</div>' +
           '<div class="xj-set-row"><span><b>查岗时同步我的回复</b><em>首次回复后把这条回复以「查岗」副本同步到其他查岗框</em></span>' + swHtml('ext.syncReply', ext.syncReply !== false) + '</div>' +
@@ -3663,6 +3669,26 @@
         renderApp();
         return;
       }
+      if ((el = t.closest('#xj-rec-canvas'))) {
+        if (!H.dropPick) return;
+        const items = [{ value: '', label: '全部雪地' }].concat(DATA.canvases.map(function (c, i) {
+          const n = DATA.works.filter(function (w) { return w.canvasId === c.id; }).length;
+          return { value: c.id, label: '雪地 ' + (i + 1) + '（' + n + ' 份）' };
+        }));
+        H.dropPick({ anchor: el, items: items, current: ui.recCanvas || '' }).then(function (v) {
+          if (v === null || (v || '') === (ui.recCanvas || '')) return;
+          ui.recCanvas = v || '';
+          const idx = DATA.canvases.findIndex(function (c) { return c.id === ui.recCanvas; });
+          const lab = idx >= 0
+            ? '雪地 ' + (idx + 1) + '（' + DATA.works.filter(function (w) { return w.canvasId === ui.recCanvas; }).length + ' 份）'
+            : '全部雪地';
+          el.dataset.v = ui.recCanvas;
+          const sp = el.querySelector('span');
+          if (sp) sp.textContent = lab;
+          refreshRecordsList();
+        });
+        return;
+      }
       if ((el = t.closest('[data-xjartcat]'))) {
         const key = el.dataset.xjartcat;
         const art = artCfg();
@@ -3796,11 +3822,6 @@
     root.addEventListener('input', function (e) {
     });
     root.addEventListener('change', function (e) {
-      if (e.target && e.target.id === 'xj-rec-canvas') {
-        ui.recCanvas = e.target.value || '';
-        refreshRecordsList();
-        return;
-      }
       const artEl = e.target && e.target.closest ? e.target.closest('[data-xjartnum]') : null;
       if (artEl) {
         const art = artCfg();
@@ -3941,10 +3962,12 @@
     appRoot.querySelectorAll('[data-xjextunit]').forEach(function (sel) {
       const u = timeUnitOf(ext[sel.dataset.xjextunit]);
       if (sel.value !== u) sel.value = u;
+      syncUnitSeg(sel);
     });
     appRoot.querySelectorAll('[data-xjnumunit]').forEach(function (sel) {
       const u = timeUnitOf(st[sel.dataset.xjnumunit]);
       if (sel.value !== u) sel.value = u;
+      syncUnitSeg(sel);
     });
     appRoot.querySelectorAll('[data-xjartnum]').forEach(function (i) {
       if (document.activeElement === i) return;

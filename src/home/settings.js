@@ -34,9 +34,10 @@
     return fmt(a) + '~' + fmt(b) + ' ' + lab;
   }
   function unitSel(attr, key, unit) {
+    if (TU.unitSegHTML) return TU.unitSegHTML(attr, key, unit);
     const u = timeUnitOf(unit);
     const L = (TU.TIME_LABELS) || { s: '秒', min: '分钟', h: '小时' };
-    return '<select class="rp-unit" ' + attr + '="' + key + '" aria-label="时间单位">' +
+    return '<select class="unit-seg-sel" ' + attr + '="' + key + '" aria-label="时间单位">' +
       ['s', 'min', 'h'].map(function (k) {
         return '<option value="' + k + '"' + (u === k ? ' selected' : '') + '>' + L[k] + '</option>';
       }).join('') +
@@ -45,6 +46,7 @@
   function timeWrap(inp, attr, key, unit) {
     return '<span class="rp-time">' + inp + unitSel(attr, key, unit) + '</span>';
   }
+  function syncUnitSel(sel) { if (TU.syncUnitSeg) TU.syncUnitSeg(sel); }
   function timeRange(inpA, inpB, attr, key, unit) {
     return '<span class="rp-time rp-range">' + inpA + '<em>–</em>' + inpB + unitSel(attr, key, unit) + '</span>';
   }
@@ -133,6 +135,7 @@
     el.querySelectorAll('[data-snow-unit]').forEach(function (sel) {
       const u = timeUnitOf(sx[sel.dataset.snowUnit]);
       if (sel.value !== u) sel.value = u;
+      syncUnitSel(sel);
     });
     el.querySelectorAll('[data-snow-switch]').forEach(function (btn) {
       const on = !!sx[btn.dataset.snowSwitch];
@@ -667,6 +670,7 @@
     el.querySelectorAll('[data-relay-unit]').forEach(function (sel) {
       const u = timeUnitOf(get(o, sel.dataset.relayUnit));
       if (sel.value !== u) sel.value = u;
+      syncUnitSel(sel);
     });
     el.querySelectorAll('[data-relay-card]').forEach(function (card) {
       const g = o[card.dataset.relayCard];
@@ -1682,6 +1686,7 @@
         if (sel.dataset.idSwapUnit !== w) return;
         const u = timeUnitOf(c.unit);
         if (sel.value !== u) sel.value = u;
+        syncUnitSel(sel);
       });
       const card = el.querySelector('[data-id-swap-card="' + w + '"]');
       if (card) card.classList.toggle('off', !c.on);
@@ -2158,6 +2163,7 @@
     el.querySelectorAll('[data-mm-unit]').forEach(function (sel) {
       const u = timeUnitOf(o[sel.dataset.mmUnit]);
       if (sel.value !== u) sel.value = u;
+      syncUnitSel(sel);
     });
     el.querySelectorAll('[data-mm-row]').forEach(function (row) {
       const k = row.dataset.mmRow;
@@ -2384,6 +2390,7 @@
     el.querySelectorAll('[data-rp-unit]').forEach(function (sel) {
       const u = timeUnitOf(get(o, sel.dataset.rpUnit));
       if (sel.value !== u) sel.value = u;
+      syncUnitSel(sel);
     });
     el.querySelectorAll('[data-rp-seg]').forEach(function (seg) {
       const v = get(o, seg.dataset.rpSeg);
@@ -2621,6 +2628,7 @@
     el.querySelectorAll('[data-st-unit]').forEach(function (sel) {
       const u = timeUnitOf(c[sel.dataset.stUnit]);
       if (sel.value !== u) sel.value = u;
+      syncUnitSel(sel);
     });
   }
   function bindStatus(el) {

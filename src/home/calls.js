@@ -1133,9 +1133,11 @@
           '</div>' +
         '</div>' +
         '<div class="call-self" id="call-self" data-cam="on">' +
+          '<button class="call-self-x" type="button" data-cact="selfoff" aria-label="关闭我的小窗" title="关闭我的小窗">×</button>' +
           '<span class="self-emoji" id="self-emoji">' + me.emoji + '</span>' +
           '<b>我</b>' +
         '</div>' +
+        '<button class="call-self-restore" id="call-self-restore" type="button" data-cact="selfon" hidden aria-label="打开我的小窗" title="打开我的小窗">我</button>' +
       '</div>' +
       '<div class="call-live" id="call-live">' +
         '<div class="call-live-list" id="call-live-list" role="log" aria-live="polite" aria-label="通话消息"></div>' +
@@ -1191,7 +1193,9 @@
     const se = $('#self-emoji');
     if (se) se.textContent = exprOf(call.myExpr).emoji;
     const self = $('#call-self');
-    if (self) self.dataset.cam = call.cam ? 'on' : 'off';
+    if (self) { self.dataset.cam = call.cam ? 'on' : 'off'; self.hidden = !!call.selfOff; }
+    const selfRestore = $('#call-self-restore');
+    if (selfRestore) selfRestore.hidden = !call.selfOff;
 
     setBtn('mute', call.muted, call.muted ? '已静音' : '静音');
     if (call.mode === 'video') {
@@ -1282,6 +1286,7 @@
       muted: false,
       speaker: false,
       cam: true,
+      selfOff: false,
       myExpr: 'calm',
       taExpr: randomExpr().id,
       exprTab: 'all',
@@ -1914,6 +1919,8 @@
         sync();
         return;
       }
+      if (act === 'selfoff') { call.selfOff = true; sync(); return; }
+      if (act === 'selfon') { call.selfOff = false; sync(); return; }
     }
     const ex = e.target.closest('[data-expr]');
     if (ex && call) {

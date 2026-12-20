@@ -88,8 +88,15 @@
   function relayDoc() {
     try { return H.relay && H.relay.load ? H.relay.load() : null; } catch (e) { return null; }
   }
+  /* 查岗扫描 / 自动掷点 / 联动回写都是后台流程，不是用户改设置：
+     静音落盘，别让全局「已保存」提示在发消息后误弹出来 */
   function saveRelay(o) {
-    try { return H.relay && H.relay.save ? H.relay.save(o) : null; } catch (e) { return null; }
+    try {
+      if (!(H.relay && H.relay.save)) return null;
+      const write = function () { return H.relay.save(o); };
+      if (window.Y && Y.util && Y.util.quiet) return window.Y.util.quiet(write);
+      return write();
+    } catch (e) { return null; }
   }
   function emitUpdated() {
     try { window.dispatchEvent(new CustomEvent('yanio:check-updated')); } catch (e) {}

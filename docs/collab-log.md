@@ -1,3 +1,25 @@
+- 2026-12-20 发版 0.3.26 (20261220h)：一起看、语音缓存、问心接龙、触碰回放、控件/控制中心/保活/存储修复；改 version/notice/三入口及累计改动；check-site 绿。
+- 2026-12-20 存储页补缺陷：补全存储键中文名与字卡库兜底文案；备份提醒覆盖雪迹/触碰/问心/相机/装修/手机；导入清理旧图与语音缓存；清空主页数据同步清动态 UI；清空所有数据清 sessionStorage 临时键；打开数据页不再静默 snooze；改 home/storage、shared/store；check-site 绿，无头 Chrome 实测。
+- 2026-12-20 修 B 站快捷入口手机版：检测手机 UA（含 userAgentData.mobile）；桌面版网站/电脑 UA 时不再把电脑版塞进手机框，弹提示引导关闭桌面版或新标签打开 m 站；B 站页内加桌面 UA 警告条与「新标签手机版」按钮；改 home/browser.js、css/home/browser.css；check-site 绿，无头移动 UA 实测 m 站手机布局正常。
+- 2026-12-20 通话我的小窗加「×」可关闭，关闭后右上角留小圆点「我」可重新打开；改 home/calls.js、css/home/calls-overlay.css；check-site 绿。
+- 2026-12-20 MiniMax 语音缓存补批量下载与清除：缓存记录加朗读内容/已播放标记；MiniMax 页可下载已播放/全部（单条 MP3，多条 ZIP，文件名=朗读内容）；存储页显示语音占用并可单独清除；改 control/storage/AGENTS；check-site 绿，无头 Chrome 实测 ZIP 与清除通过。
+- 2026-12-20 问心接龙改字词接龙：新增系统预设字卡接龙分类（聊天字卡 · 接龙，167 张可首尾相接词卡）；接龙题默认选接龙分类，抽卡按上一棒尾字筛首字，接不上提示断链并可换一张标断链；用户接龙同样校验首字；改 shared/materials.js、home/wenxin.js、css/home/wenxin.css、AGENTS；check-site 绿。
+- 2026-12-20 MiniMax 优化：分句流水线+预取+连播+读我发的+读法表、并发去重、二进制缓存 LRU、情绪按句/语言检测、滑杆/进度环/重试/Esc；改 control/voice/voice-ui/sms/moments/browser/actions 及样式、AGENTS；check-site 绿，无头 Chrome mock 全过。
+- 2026-12-20 补齐剩余原生控件：雪迹记录「按雪地筛选」改 H.dropPick 纸卡下拉并铺满整行；一起看设置滑块、字卡导入与问心「可反问」复选框改自绘（含夜间）；改 home/xueji、css/{xueji,browser,cards,wenxin}；check-site 绿，无头 Chrome 实测通过。
+- 2026-12-20 一起看/浏览器扩展：站内搜 B 站视频（BV/关键词）、分P/选集切换与下一P、最近 15 条观看历史（缩略图/删除/清空/续看）+ 每视频画质/弹幕/会话偏好；弹幕设置面板（速度/字号/透明度/密度/区域/环境与消息开关）、仅发弹幕模式、省流（流量自动 720P）、录语音试听/发送/重录/取消、横屏快捷条收起与展开把手、删除确认、B 站首页/排行/搜索 chips 与 B 站页内首页键；改 home/browser.js、css/home/browser.css、AGENTS；check-site 绿，无头 Chrome 实测。
+- 2026-12-20 控制中心缺陷修复：格子上滑误触、免打扰被吞、后台测试重复弹、硬拦截开关回滚/清 Key 不清缓存、重建保滚动、MiniMax 输入即时保存、矮屏可滚/遮罩锁滚、返回键/Esc/焦点与 inert、夜间和 DND 文案、tile 状态与诊断增量刷新；改 home/control.js、css/home/control.css、AGENTS；check-site 绿，无头 Chrome 实测通过。
+- 2026-12-20 问心反问改为从互动历史题卡随机抽取：记录可勾选「可反问」，题面人称替换，移除反问字卡分类配置；改 home/wenxin.js、css/home/wenxin.css；node 语法与无头 Chrome 实测通过。
+- 2026-12-20 时间单位切换改三段纸感胶囊（秒/分钟/小时），设置/雪迹/触碰统一、窄格自动折行并同步换算；改 shared/util.js、home/{settings,xueji,touch}、settings.css；390/320/夜间实测通过。
+- 2026-12-20 触碰：新增「查看 TA 正在怎么碰我」回放；待回应单卡分页+顶部提示+留言折叠，记录页留言折叠，我的申请折叠，回放关闭回原页；改 touch.js、touch.css；check-site 绿，实测。
+- 2026-12-20 问心补修：字卡分类记忆按互动室+题型分开、清空勾选即清记忆；接龙默认三类并记忆；填空/补充记住上次分类；作答前检查所选分类已无可用字卡时提示回字卡库启用；改 home/wenxin.js、AGENTS；check-site 绿。
+- 2026-12-20 修问心接龙无互动：接龙/反问默认主字卡+颜文字+emoji并记忆分类，填空默认有卡分类；接龙默认用户参与、每位2次；改 home/wenxin.js、AGENTS；check-site 绿，实测4棒接龙。
+- 2026-12-20 问心文字题默认勾选主字卡/颜文字/emoji并记住上次勾选；去掉系统预设与查手机字卡分组，只显示自行添加字卡；改 home/wenxin.js、AGENTS；check-site 绿。
+- 2026-12-20 修聊天/手机 iframe 提前就绪：加载器回报全部脚本执行完，父页等完成标记再掀开视图；改 index.html、views/chat/index.html、views/phone/index.html；check-site 绿，无头 Chrome 延时脚本实测通过。
+- 2026-12-20 保活/通知优化：多标签去重+会话合并 450ms 节流；SW 标记已读直写已读水位+notificationclose；失焦当后台/来电开关/SW 激活刷新/远程头像缩略/权限询问不记默认；保活 audio 停滞检测、音频时钟 5s 落盘、自定义音量、回退提示；改 home/control.js、sw.js、AGENTS；check-site 绿。
+- 2026-12-20 补修：短信表情/图片发送补接截图扫描与监视转发；聊天时间格式自动迁移写盘静音免误弹已保存；改 home/sms.js、chat/settings.js；check-site 绿。
+- 2026-12-20 修开屏层提前放人：等全部延迟脚本执行完才淡出，进度条不提前关、进桌面即可用；改 index.html；check-site 绿，无头 Chrome 延时实测通过。
+- 2026-12-20 修短信发消息误弹黑色「已保存」：查岗扫描/自动掷点回写 relay.v1 未静音，saveRelay 包 U.quiet；改 home/checkin.js；check-site 绿，浏览器复现并验证修复。
+- 2026-12-20 更新公告去掉其它字卡站名：0.3.25 与 0.3.19 条目改写为中性描述；改 home/notice.js、version.json；check-site 绿。
 - 2026-12-20 发版 0.3.25 (build 20261220g)：字卡库导出 JSON、导入 TXT 与 JSON 来源提示，累计 0.3.24 保活通知与一起看补全；改 version/notice/三入口及当日改动；check-site 绿。
 - 2026-12-20 字卡库导入 JSON 补支持来源提示（mochi / 言字卡 / 序字卡 与本机导出、TXT 一行一张）；改 home/cards.js；check-site 绿。
 - 2026-12-20 字卡库「导入 TXT」：一行一张，【分组名】切分组；预览带文字说明与「【】作为分组名」开关（取消后按普通字卡导入），复用预览确认去重与异步落盘；改 home/cards.js、css/home/cards.css；check-site 绿，无头 Chrome 实测分组/开关/导入通过。

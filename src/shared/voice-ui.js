@@ -40,6 +40,14 @@
       return !!v && v.btn !== false;
     } catch (e) { return false; }
   }
+  /* 朗读我发的消息（voice.readMine，默认关） */
+  function allowMine() {
+    try {
+      var s = JSON.parse(localStorage.getItem(SYS_KEY) || 'null');
+      var v = s && s.voice;
+      return !!(v && v.readMine);
+    } catch (e) { return false; }
+  }
   function speakable(text) {
     var sys = findSys();
     if (sys && typeof sys.speakable === 'function') {
@@ -47,7 +55,8 @@
     }
     return /[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(String(text || ''));
   }
-  function btnHTML(text) {
+  function btnHTML(text, mine) {
+    if (mine && !allowMine()) return '';
     if (!enabled() || !btnOn() || !speakable(text)) return '';
     var t = String(text || '');
     return '<span class="sms-voice-guard" aria-hidden="true"></span>' +
@@ -56,9 +65,11 @@
   }
   function resetBtn(btn) {
     if (!btn) return;
-    btn.classList.remove('playing', 'busy');
+    btn.classList.remove('playing', 'busy', 'failed');
+    btn.style.removeProperty('--vp');
     btn.innerHTML = ICON_PLAY;
     btn.setAttribute('aria-label', '朗读这条消息');
+    btn.title = '点一下朗读 · 再点停止';
   }
   function resetAll(except) {
     document.querySelectorAll('.sms-voice-btn.playing, .sms-voice-btn.busy').forEach(function (b) {
@@ -76,11 +87,17 @@
     if (!sys || !speakable(t)) return;
     stopAll();
     if (btn) {
+      btn.classList.remove('failed');
       btn.classList.add('busy');
       btn.setAttribute('aria-label', '正在合成语音');
     }
     var onEnd = function () { if (btn) resetBtn(btn); };
-    sys.speak(t, { onEnd: onEnd }).then(function (r) {
+    var onProgress = function (p) {
+      if (!btn || !btn.classList.contains('playing')) return;
+      var v = Math.max(0, Math.min(1, Number(p) || 0));
+      btn.style.setProperty('--vp', String(v));
+    };
+    sys.speak(t, { onEnd: onEnd, onProgress: onProgress }).then(function (r) {
       if (!btn) return;
       btn.classList.remove('busy');
       if (r && r.ok) {
@@ -88,8 +105,13 @@
         btn.classList.add('playing');
         btn.innerHTML = ICON_STOP;
         btn.setAttribute('aria-label', '停止朗读');
+        btn.title = '正在朗读 · 再点停止';
+        btn.style.setProperty('--vp', '0');
       } else if (!(r && r.cancelled)) {
         resetBtn(btn);
+        btn.classList.add('failed');
+        btn.title = (r && r.msg) || '朗读失败，点一下重试';
+        btn.setAttribute('aria-label', btn.title);
       }
     }, function () { if (btn) resetBtn(btn); });
   }
@@ -124,6 +146,9 @@
 
   window.addEventListener('yanio:panel-close', stopAll);
   window.addEventListener('pagehide', stopAll);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && document.querySelector('.sms-voice-btn.playing, .sms-voice-btn.busy')) stopAll();
+  });
   try {
     window.addEventListener('message', function (e) {
       if (e && e.data && e.data.type === 'yanio:stop-voice') stopAll();
@@ -133,6 +158,7 @@
   window.YanioVoiceUI = {
     enabled: enabled,
     btnOn: btnOn,
+    allowMine: allowMine,
     speakable: speakable,
     btnHTML: btnHTML,
     speak: speak,

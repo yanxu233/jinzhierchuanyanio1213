@@ -548,8 +548,9 @@
       const url = L ? L.first(r.m.text || '') : '';
       const onlyLink = !!(url && !L.split(r.m.text || '').rest);
       if (!onlyLink) {
-        const speak = (!r.mine && window.YanioVoiceUI && typeof YanioVoiceUI.btnHTML === 'function')
-          ? YanioVoiceUI.btnHTML(r.m.text || '') : '';
+        const V = window.YanioVoiceUI;
+        const speak = (V && typeof V.btnHTML === 'function' && (!r.mine || (V.allowMine && V.allowMine())))
+          ? V.btnHTML(r.m.text || '', r.mine) : '';
         html += '<div class="sms-row ' + (r.mine ? 'me' : 'them') +
           (r.firstInGroup ? ' first' : '') + isNew + '" data-i="' + ai + '">' +
           '<div class="sms-bubble ' + (r.mine ? 'me' : 'them') +
@@ -1407,9 +1408,17 @@
         if (POV) im.viaPhone = 1;
         th.msgs.push(im);
         H.save();
+        if (!POV && H.social && H.social.onUserMessage) {
+          try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs); } catch (e) {}
+        }
         if (active) active.forceBottom = true;
         paintActive();
-        if (!POV) replyTo('表情', th);
+        if (!POV) {
+          if (H.relay && H.relay.autoSms) {
+            try { H.relay.autoSms('短信', { kind: 'image', img: item.src, text: im.text }); } catch (e) {}
+          }
+          replyTo('表情', th);
+        }
         return;
       }
       const text = String(item.text || '').trim();
@@ -1426,7 +1435,12 @@
       }
       if (active) active.forceBottom = true;
       paintActive();
-      if (!POV) replyTo(text, th);
+      if (!POV) {
+        if (H.relay && H.relay.autoSms) {
+          try { H.relay.autoSms('短信', { kind: msg.kind === 'emoji' ? 'emoji' : 'text', text: msg.text, big: msg.big }); } catch (e) {}
+        }
+        replyTo(text, th);
+      }
     }
 
     let stkMenu = null;
@@ -1470,11 +1484,10 @@
         return btn;
       };
       const bodyText = smsMsgText(m);
-      if (!row || !row.classList.contains('me')) {
-        if (window.YanioVoiceUI && YanioVoiceUI.enabled() && YanioVoiceUI.speakable(m.text || '') &&
-            !(YanioVoiceUI.btnOn && YanioVoiceUI.btnOn())) {
-          addBtn('朗读', function () { YanioVoiceUI.speak(m.text || ''); });
-        }
+      if ((!row || !row.classList.contains('me') || (window.YanioVoiceUI && YanioVoiceUI.allowMine && YanioVoiceUI.allowMine())) &&
+          window.YanioVoiceUI && YanioVoiceUI.enabled() && YanioVoiceUI.speakable(m.text || '') &&
+          !(YanioVoiceUI.btnOn && YanioVoiceUI.btnOn())) {
+        addBtn('朗读', function () { YanioVoiceUI.speak(m.text || ''); });
       }
       addBtn('引用', function () { setQuote(m); });
       addBtn('复制', function () { copyText(bodyText); });

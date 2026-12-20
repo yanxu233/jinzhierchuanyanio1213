@@ -117,12 +117,21 @@
 .xj-art-cat.on{background:#eef4f8;border-color:rgba(111,143,165,.42);color:#3f5a6d;font-weight:600}
 
 /* 记录搜索与筛选 */
-.xj-rec-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(96px,128px);gap:6px;margin:0 0 10px}
+.xj-rec-tools{display:flex;align-items:center;gap:6px;margin:0 0 10px}
 .xj-rec-search,.xj-rec-sel{
-  width:100%;height:34px;font-size:10px;padding:0 10px;border-radius:12px;
+  width:100%;height:34px;font-size:10px;padding:0 12px;border-radius:12px;box-sizing:border-box;
   background:rgba(255,255,255,.86);border:1px solid rgba(38,36,31,.08);color:var(--ink);
 }
-.xj-rec-sel{padding-right:4px}
+.xj-rec-sel{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-family:inherit;text-align:left;cursor:pointer;outline:none;
+}
+.xj-rec-sel:active{background:#fff}
+.xj-rec-sel:focus-visible{border-color:rgba(111,143,165,.55);box-shadow:0 0 0 3px rgba(111,143,165,.12)}
+.xj-rec-sel i{
+  flex:none;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;
+  transform:rotate(45deg) translateY(-2px);opacity:.45;
+}
 
 /* 分组 */
 .xj-group{margin-top:16px}
@@ -272,19 +281,10 @@
 .xj-field{display:flex;flex-direction:column;gap:5px;font-size:9.5px;color:var(--ink-3)}
 .xj-field:last-child{grid-column:1 / -1}
 .xj-field .id-input{height:32px;font-size:12.5px}
-.xj-time{display:flex;align-items:center;gap:6px;min-width:0}
-.xj-time .id-input{flex:1;min-width:0}
-.xj-unit{
-  flex:none;appearance:none;-webkit-appearance:none;height:32px;padding:0 16px 0 8px;
-  border:1px solid rgba(38,36,31,.12);border-radius:9px;background-color:transparent;
-  font-family:inherit;font-size:11px;color:var(--ink-2);cursor:pointer;outline:none;
-  background-image:linear-gradient(45deg,transparent 50%,rgba(38,36,31,.45) 50%),
-    linear-gradient(135deg,rgba(38,36,31,.45) 50%,transparent 50%);
-  background-position:right 6px top 13px,right 10px top 13px;
-  background-size:4px 4px,4px 4px;background-repeat:no-repeat;
-}
-.xj-unit:focus{border-color:rgba(38,36,31,.3)}
-.night .xj-unit{border-color:rgba(255,255,255,.16)}
+.xj-time{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
+.xj-time .id-input{flex:1 1 68px;min-width:0}
+.xj-time .unit-seg{flex:1 1 88px;min-width:88px;height:32px;padding:3px;border-radius:10px}
+.xj-time .unit-seg-b{font-size:10.5px}
 .xj-set > .xj-field{margin-top:11px}
 .xj-src-title{
   margin:13px 0 1px;padding-top:11px;border-top:1px solid rgba(38,36,31,.06);
@@ -580,7 +580,6 @@ body.night .pg-xueji .xj-empty-snow em{color:rgba(226,234,240,.42)}
   .xj-current-preview{width:84px}
   .xj-opbar button{flex-basis:calc(33.333% - 6px)}
   .xj-art-cats{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .xj-rec-tools{grid-template-columns:minmax(0,1fr) 110px}
   .xj-new-pair .xj-home-new{font-size:10.5px}
 }
 @media (prefers-reduced-motion:reduce){

@@ -17,6 +17,25 @@
   const BILI_PLAYER = 'https://player.bilibili.com/player.html?bvid=';
   const BILI_PLAYER_AID = 'https://player.bilibili.com/player.html?aid=';
   const IS_MOBILE = /Mobile|Android|iPhone|iPad|HarmonyOS/i.test(navigator.userAgent || '');
+  /* B 站 m 站按 UA 强跳 www：浏览器若开了「桌面版网站」，手机框里会变成电脑版用不了 */
+  function isMobileBrowser() {
+    try {
+      if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+    } catch (e) {}
+    return /Mobile|Android|iPhone|iPad|iPod|HarmonyOS|Windows Phone/i.test(navigator.userAgent || '');
+  }
+  function biliMobileUaHelp(targetUrl) {
+    const url = String(targetUrl || 'https://m.bilibili.com/');
+    const openTab = function () {
+      try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (e) {}
+    };
+    const msg = '检测到当前浏览器正在用「桌面版网站 / 电脑 UA」访问，B 站会把 m.bilibili.com 强制跳成电脑版，在手机框里几乎无法使用。请点浏览器菜单（右上角 ⋮）取消勾选「桌面版网站」后回来重试；也可以直接用新标签打开手机版 B 站。';
+    if (window.Home && window.Home.confirm) {
+      window.Home.confirm('B 站需要手机版 UA', msg, '新标签打开手机版').then(function (ok) {
+        if (ok) openTab();
+      });
+    } else openTab();
+  }
 
   const ICON = {
     back: '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
@@ -68,10 +87,12 @@
   /* ---------------- B 站（官方链接 / 官方播放器） ---------------- */
   function biliId(v) {
     const s = String(v || '');
+    const pm = s.match(/[?&]p=(\d+)/i) || s.match(/(?:^|\s)p(\d+)\s*$/i);
+    const page = pm ? Math.max(1, parseInt(pm[1], 10) || 1) : 1;
     const bv = s.match(/BV[0-9A-Za-z]{10}/);
-    if (bv) return { bvid: bv[0] };
+    if (bv) return { bvid: bv[0], page: page };
     const av = s.match(/\bav(\d+)\b/i);
-    if (av) return { aid: av[1] };
+    if (av) return { aid: av[1], page: page };
     return null;
   }
   function fmtNum(n) {
@@ -696,19 +717,50 @@
         fields: function (s) { return [s, '搜索记录']; }
       }).list;
       const wui = POV ? null : readWatchUi();
-      const resumeHtml = (wui && (wui.bvid || wui.aid) &&
-        Date.now() - Number(wui.at || wui.startAt || 0) < 8 * 86400000)
-        ? '<div class="watch-resume-wrap" id="b-watch-resume-wrap">' +
-            '<button class="rp-card watch-resume" type="button" id="b-watch-resume">' +
-              '<span class="wr-k">继续上次一起看</span>' +
-              '<b class="wr-title">' + esc(String(wui.title || 'B 站视频')) + '</b>' +
-              '<span class="wr-go">打开 →</span>' +
-            '</button>' +
-            '<button class="watch-resume-x" id="b-watch-resume-x" type="button" aria-label="移除续看记录" title="移除续看记录">×</button>' +
+      let watchHist = (wui && Array.isArray(wui.history)) ? wui.history.slice() : [];
+      if (!watchHist.length && wui && (wui.bvid || wui.aid)) {
+        watchHist = [{
+          key: wui.key || (wui.bvid || ('av' + wui.aid)),
+          bvid: wui.bvid || '',
+          aid: wui.aid || '',
+          title: wui.title || 'B 站视频',
+          pic: wui.pic || '',
+          page: wui.page || 1,
+          at: wui.at || wui.startAt || Date.now()
+        }];
+      }
+      watchHist = watchHist.filter(function (x) { return x && (x.bvid || x.aid); }).slice(0, 8);
+      const histRows = watchHist.map(function (e) {
+        const key = e.key || e.bvid || ('av' + e.aid);
+        const when = (e.at ? (watchDayText(e.at) + ' ' + watchHms(e.at).slice(0, 5)) : '');
+        const pg = Number(e.page) > 1 ? (' · P' + Number(e.page)) : '';
+        const pic = String(e.pic || '').replace(/^http:/i, 'https:');
+        return '<div class="watch-hist-row">' +
+          '<button class="watch-hist-main" type="button" data-wh-open="' + esc(key) + '">' +
+            '<span class="wh-thumb">' + (pic ? '<img src="' + esc(pic) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : icon('play')) + '</span>' +
+            '<span class="wh-info"><b>' + esc(String(e.title || 'B 站视频')) + '</b>' +
+              '<em>' + esc([when, pg.replace(/^ · /, '')].filter(Boolean).join(' · ')) + '</em></span>' +
+            '<span class="wh-go">继续 →</span>' +
+          '</button>' +
+          '<button class="watch-hist-x" type="button" data-wh-del="' + esc(key) + '" aria-label="移除这条观看记录" title="移除">×</button>' +
+        '</div>';
+      }).join('');
+      const watchHistHtml = watchHist.length
+        ? '<div class="watch-hist" id="b-watch-hist">' +
+            '<div class="watch-hist-head"><b>最近一起看</b><span>' + watchHist.length + ' 个</span>' +
+              '<button type="button" class="watch-hist-clear" id="b-watch-hist-clear">清空</button></div>' +
+            '<div class="watch-hist-list">' + histRows + '</div>' +
           '</div>'
         : '';
+      const biliChipsHtml = POV ? '' :
+        '<div class="bili-chips" aria-label="哔哩哔哩快捷入口">' +
+          '<button type="button" class="bili-chip" data-bili-url="https://m.bilibili.com/">B 站首页</button>' +
+          '<button type="button" class="bili-chip" data-bili-url="https://m.bilibili.com/ranking">B 站排行</button>' +
+          '<button type="button" class="bili-chip" data-bili-search="1">搜 B 站</button>' +
+        '</div>';
       out.innerHTML =
-        resumeHtml +
+        biliChipsHtml +
+        watchHistHtml +
         '<div class="rp-group">' +
           '<h4 class="rp-gt"><span>01</span>搜索记录' + (list.length ? ' · ' + list.length : '') + '</h4>' +
           RK.barHtml({
@@ -722,21 +774,71 @@
           '<div id="b-hist-list">' + userHistRows(filtered, RK.parseQuery(browserState.query)) + '</div>' +
         '</div>' +
         '<p class="rp-hint lib-tiny">搜索会真的联网，结果直接开在站内 · 记录只保存在这台设备上。</p>';
-      const rb = $('#b-watch-resume', out);
-      if (rb) rb.addEventListener('click', function () {
-        const u = readWatchUi();
-        if (!u) return;
-        if (u.bvid) watch(null, { bvid: u.bvid });
-        else if (u.aid) watch(null, { aid: u.aid });
+      const whOpen = function (key) {
+        const cur = readWatchUi();
+        const arr = Array.isArray(cur.history) ? cur.history : [];
+        let hit = null;
+        for (let i = 0; i < arr.length; i++) {
+          const e = arr[i];
+          if (e && (e.key || e.bvid || ('av' + e.aid)) === key) { hit = e; break; }
+        }
+        if (!hit && cur && (cur.bvid || cur.aid) &&
+            (cur.key || cur.bvid || ('av' + cur.aid)) === key) {
+          hit = { bvid: cur.bvid, aid: cur.aid, page: cur.page };
+        }
+        if (!hit) return;
+        if (hit.bvid) watch(null, { bvid: hit.bvid, page: Number(hit.page) || 1 });
+        else if (hit.aid) watch(null, { aid: hit.aid, page: Number(hit.page) || 1 });
+      };
+      const whDel = function (key) {
+        const cur = readWatchUi();
+        const arr = (Array.isArray(cur.history) ? cur.history : []).filter(function (e) {
+          return e && (e.key || e.bvid || ('av' + e.aid)) !== key;
+        });
+        const topHit = (cur.key || cur.bvid || ('av' + cur.aid)) === key;
+        const patch = { history: arr };
+        if (topHit) {
+          patch.key = ''; patch.bvid = ''; patch.aid = ''; patch.title = ''; patch.pic = ''; patch.at = 0; patch.startAt = 0;
+        }
+        saveWatchUi(patch);
+        history();
+      };
+      out.querySelectorAll('[data-wh-open]').forEach(function (b) {
+        b.addEventListener('click', function () { whOpen(b.dataset.whOpen || ''); });
       });
-      const rbx = $('#b-watch-resume-x', out);
-      if (rbx) rbx.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        saveWatchUi({ bvid: '', aid: '', key: '', title: '', at: 0, startAt: 0 });
-        const wrap = $('#b-watch-resume-wrap', out);
-        if (wrap) wrap.remove();
-        if (H.toast) H.toast('已移除续看记录');
+      out.querySelectorAll('[data-wh-del]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          whDel(b.dataset.whDel || '');
+          if (H.toast) H.toast('已移除这条观看记录');
+        });
+      });
+      const whClear = $('#b-watch-hist-clear', out);
+      if (whClear) whClear.addEventListener('click', function () {
+        const run = function () {
+          saveWatchUi({ history: [], key: '', bvid: '', aid: '', title: '', pic: '', at: 0, startAt: 0 });
+          history();
+          if (H.toast) H.toast('已清空观看记录');
+        };
+        if (H.confirm) H.confirm('清空观看记录', '只清空「最近一起看」列表和续看入口，不影响聊天记录与搜索记录。继续？', '清空').then(function (ok) { if (ok) run(); });
+        else run();
+      });
+      out.querySelectorAll('[data-bili-url]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (POV) return;
+          const u = b.dataset.biliUrl || '';
+          if (!u) return;
+          if (!isMobileBrowser()) { biliMobileUaHelp(u); return; }
+          page({ q: '哔哩哔哩', url: u, search: false, note: 'B 站手机网页版直接在站内打开；登录 / 播放权限由 B 站页面决定' });
+        });
+      });
+      const biliSearchChip = out.querySelector('[data-bili-search]');
+      if (biliSearchChip) biliSearchChip.addEventListener('click', function () {
+        if (POV) return;
+        const kw = q.value.replace(/\s+/g, ' ').trim();
+        if (!kw) { q.focus(); if (H.toast) H.toast('输入关键词后点「搜 B 站」'); return; }
+        biliSearch(kw);
       });
       bindUserHistRows();
       if (RK.bind) RK.bind(out, { state: browserState, onChange: renderUserHist });
@@ -862,11 +964,13 @@
 
     function biliSearch(keyword) {
       if (!keyword) { q.focus(); return; }
+      const u = BILI_SEARCH + encodeURIComponent(keyword);
+      if (!isMobileBrowser()) { biliMobileUaHelp(u); return; }
       page({
         q: keyword,
-        url: BILI_SEARCH + encodeURIComponent(keyword),
+        url: u,
         search: true,
-        note: IS_MOBILE ? '' : '当前是桌面浏览器，B 站会按 UA 跳 PC 版；用手机打开就是手机版'
+        note: 'B 站手机网页版直接在站内打开；登录 / 播放权限由 B 站页面决定'
       });
     }
 
@@ -943,41 +1047,128 @@
       const aid = !bvid ? (idObj.aid || '') : '';
       const videoKey = bvid || ('av' + aid);
       const savedUi = readWatchUi();
-      const savedSame = !!(savedUi && savedUi.key === videoKey && savedUi.startAt &&
-        Date.now() - Number(savedUi.startAt) < 6 * 3600 * 1000);
-      let sessionStart = savedSame ? Number(savedUi.startAt) : Date.now();
-      let title = (info && info.title) || (savedSame && savedUi.title) || 'B 站视频';
+      const histList = Array.isArray(savedUi.history) ? savedUi.history : [];
+      let histEntry = null;
+      for (let hi = 0; hi < histList.length; hi++) {
+        if (histList[hi] && histList[hi].key === videoKey) { histEntry = histList[hi]; break; }
+      }
+      let cachedInfo = null;
+      if (!info) {
+        const ck = biliKeyOf(idObj);
+        const cc = ck ? biliInfoCache[ck] : null;
+        if (cc && Date.now() - cc.at < 6 * 3600 * 1000) cachedInfo = cc.data;
+      }
+      let watchInfo = info || cachedInfo || null;
+      const histStartAt = Number((histEntry && histEntry.startAt) || ((savedUi.key === videoKey ? savedUi.startAt : 0))) || 0;
+      const savedSame = !!(histStartAt && Date.now() - histStartAt < 6 * 3600 * 1000);
+      let sessionStart = savedSame ? histStartAt : Date.now();
+      let watchPage = Math.max(1, Number(idObj && idObj.page) || Number(histEntry && histEntry.page) || 1);
+      let title = (watchInfo && watchInfo.title) || (histEntry && histEntry.title) ||
+        ((savedUi.key === videoKey && savedUi.title) || '') || 'B 站视频';
       const url = bvid ? (BILI_VIDEO + bvid) : (BILI_VIDEO + 'av' + aid);
       const openUrl = bvid ? (BILI_OPEN + bvid) : (BILI_OPEN + 'av' + aid);
       const who = contactName();
-      const duration = (info && Number(info.duration)) || (savedSame && Number(savedUi.dur)) || 0;
-      let scope = (savedUi && savedUi.scope === 'all') ? 'all' : 'session';
-      let dmOn = !savedUi || savedUi.dm !== false;
-      let msgDmOn = !savedUi || savedUi.msgDm !== false;
+      let coverPic = String((watchInfo && watchInfo.pic) || (histEntry && histEntry.pic) ||
+        (savedUi.key === videoKey ? savedUi.pic : '') || '').replace(/^http:/i, 'https:');
+      let duration = (watchInfo && Number(watchInfo.duration)) || (histEntry && Number(histEntry.dur)) || 0;
+      let watchPages = (watchInfo && Array.isArray(watchInfo.pages) && watchInfo.pages.length)
+        ? watchInfo.pages.slice()
+        : (histEntry && Array.isArray(histEntry.pages) ? histEntry.pages.slice() : []);
       const WATCH_QUALITY = [127, 80, 64, 32, 16];
       const WATCH_QUALITY_LABEL = { 127: '最高', 80: '1080P', 64: '720P', 32: '480P', 16: '360P' };
-      let watchQn = WATCH_QUALITY.indexOf(Number(savedUi && savedUi.qn)) >= 0 ? Number(savedUi.qn) : 127;
+      const DM_DEFAULT = { speed: 1, fs: 11, opacity: 0.9, density: 6, area: 70 };
+      function clampNum(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+      function normDmCfg(v) {
+        v = v && typeof v === 'object' ? v : {};
+        return {
+          speed: clampNum(Number(v.speed) || 1, 0.4, 2.5),
+          fs: clampNum(Number(v.fs) || 11, 9, 20),
+          opacity: clampNum(v.opacity == null ? 0.9 : Number(v.opacity), 0.25, 1),
+          density: clampNum(Number(v.density) || 6, 1, 12),
+          area: clampNum(Number(v.area) || 70, 20, 100)
+        };
+      }
+      let watchQn = WATCH_QUALITY.indexOf(Number(histEntry && histEntry.qn)) >= 0
+        ? Number(histEntry.qn)
+        : (WATCH_QUALITY.indexOf(Number(savedUi && savedUi.qn)) >= 0 ? Number(savedUi.qn) : 127);
+      let scope = (histEntry && histEntry.scope) ? (histEntry.scope === 'all' ? 'all' : 'session')
+        : ((savedUi && savedUi.scope === 'all') ? 'all' : 'session');
+      let dmOn = (histEntry && histEntry.dm != null) ? histEntry.dm !== false : (!savedUi || savedUi.dm !== false);
+      let msgDmOn = (histEntry && histEntry.msgDm != null) ? histEntry.msgDm !== false : (!savedUi || savedUi.msgDm !== false);
+      let dmCfg = normDmCfg(savedUi && savedUi.dmCfg);
+      let dataSaver = !!(savedUi && savedUi.dataSaver);
+      let dmOnly = !!(savedUi && savedUi.dmOnly);
+      let landBarOpen = !(savedUi && savedUi.landBar === false);
       let watchEpoch = 0;
       current = { q: title, title: title, url: url, search: false };
+      function effectiveWatchQn() {
+        let qn = watchQn;
+        if (dataSaver && qn > 64) {
+          let cellular = false;
+          try {
+            const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            if (c) {
+              const t = String(c.type || '');
+              if (/cellular/i.test(t)) cellular = true;
+              else if (/wifi|ethernet/i.test(t)) cellular = false;
+              else if (c.saveData || /^(slow-2g|2g|3g)$/.test(String(c.effectiveType || ''))) cellular = true;
+            }
+          } catch (e) {}
+          if (cellular) qn = 64;
+        }
+        return qn;
+      }
       function saveUi() {
+        const cur = readWatchUi();
+        const hist = Array.isArray(cur.history) ? cur.history.slice() : [];
+        const entry = {
+          key: videoKey,
+          bvid: bvid,
+          aid: bvid ? '' : String(aid || ''),
+          title: title,
+          dur: duration || 0,
+          pic: coverPic || '',
+          page: watchPage,
+          pages: watchPages.length ? watchPages.slice(0, 80).map(function (p) {
+            return { page: Number(p.page) || 1, part: String(p.part || '') };
+          }) : [],
+          at: Date.now(),
+          startAt: sessionStart,
+          scope: scope,
+          dm: dmOn,
+          msgDm: msgDmOn,
+          qn: watchQn
+        };
+        const idx = hist.findIndex(function (x) { return x && x.key === videoKey; });
+        if (idx >= 0) hist.splice(idx, 1);
+        hist.unshift(entry);
         saveWatchUi({
           key: videoKey,
           bvid: bvid,
           aid: bvid ? '' : String(aid || ''),
           title: title,
+          pic: coverPic || '',
+          page: watchPage,
           startAt: sessionStart,
           scope: scope,
           dm: dmOn,
           msgDm: msgDmOn,
           qn: watchQn,
           dur: duration || 0,
+          dmCfg: dmCfg,
+          dataSaver: dataSaver,
+          dmOnly: dmOnly,
+          landBar: landBarOpen,
+          history: hist.slice(0, 15),
           at: Date.now()
         });
       }
       saveUi();
       function buildWatchSrc() {
+        const qn = effectiveWatchQn();
         return (bvid ? (BILI_PLAYER + encodeURIComponent(bvid)) : (BILI_PLAYER_AID + encodeURIComponent(aid))) +
-          '&page=1&high_quality=1&quality=' + encodeURIComponent(watchQn) + '&highQn=1&danmaku=0&autoplay=1&as_wide=1' +
+          '&page=' + encodeURIComponent(watchPage) + '&p=' + encodeURIComponent(watchPage) +
+          '&high_quality=1&quality=' + encodeURIComponent(qn) + '&highQn=1&danmaku=0&autoplay=1&as_wide=1' +
           '&hideCoverInfo=1&hideDanmakuButton=1&noFullScreenButton=1' +
           '&noShareButton=1&noRecommendButton=1&noRelated=1&noEndPage=1&noLogo=1';
       }
@@ -988,6 +1179,7 @@
           '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>视频</span></button>' +
           '<span class="web-host" title="' + esc(url) + '">' + esc(title) + '</span>' +
           '<div class="web-tools">' +
+            '<button class="web-icon" id="b-watch-search" type="button" aria-label="搜索 B 站视频" title="搜 B 站视频">' + icon('search') + '</button>' +
             '<button class="web-icon" id="b-share" type="button" aria-label="把这条发给 TA">' + icon('share') + '</button>' +
           '</div>' +
         '</div>' +
@@ -1003,7 +1195,10 @@
             '<button class="dm-toggle on" id="dm-toggle" type="button">弹幕</button>' +
             '<button class="dm-toggle watch-chat-btn" id="watch-chat-btn" type="button">聊天</button>' +
             '<button class="dm-toggle watch-orient-btn" id="watch-orient" type="button">横屏</button>' +
+            '<button class="dm-toggle" id="watch-pages" type="button" hidden>选集</button>' +
+            '<button class="dm-toggle" id="watch-nextp" type="button" hidden>下一P</button>' +
             '<button class="dm-toggle" id="watch-qn" type="button">最高</button>' +
+            '<button class="dm-toggle" id="watch-settings" type="button">设置</button>' +
             '<button class="dm-toggle" id="watch-reload" type="button">重播</button>' +
             '<button class="dm-toggle watch-fs-enter" id="watch-fs-port" type="button">竖屏全屏</button>' +
             '<button class="dm-toggle watch-fs-enter" id="watch-fs-land" type="button">横屏全屏</button>' +
@@ -1016,6 +1211,7 @@
           '</div>' +
           '<div class="watch-chat">' +
             '<div class="wc-head"><b class="wc-peer" id="wc-peer">' + esc(who) + '</b><span>边看边聊 · 发的话也会进聊天记录</span>' +
+              '<button class="wc-new wc-dmonly" id="wc-dmonly" type="button" title="只发飘屏弹幕，不进聊天记录也不触发回复">仅弹幕</button>' +
               '<button class="wc-new" id="wc-new" type="button" title="开始新的一场一起看" aria-label="开始新的一场一起看">新一场</button>' +
               '<button class="wc-scope" id="wc-scope" type="button">本次</button></div>' +
             '<div class="wc-list" id="wc-list"></div>' +
@@ -1045,6 +1241,15 @@
             '<button class="wl-btn wl-quote" id="wl-quote" type="button" hidden aria-label="取消引用"></button>' +
             '<input class="wl-input" id="wl-text" type="search" maxlength="60" placeholder="和 ' + esc(who) + ' 说句话…" autocomplete="off" enterkeyhint="send">' +
             '<button class="wl-send" id="wl-send" type="button">发送</button>' +
+            '<button class="wl-btn wl-collapse" id="wl-collapse" type="button" aria-label="收起快捷条" title="收起快捷条">▾</button>' +
+          '</div>' +
+          '<button class="watch-land-handle" id="watch-land-handle" type="button" aria-label="展开快捷聊天条">聊天</button>' +
+          '<div class="wc-rec-preview" id="wc-rec-preview" hidden>' +
+            '<span class="wc-rec-info" id="wc-rec-info">录音</span>' +
+            '<button type="button" data-wrec="play">试听</button>' +
+            '<button type="button" data-wrec="send">发送</button>' +
+            '<button type="button" data-wrec="again">重录</button>' +
+            '<button type="button" data-wrec="cancel">取消</button>' +
           '</div>' +
         '</div>';
 
@@ -1061,6 +1266,13 @@
       const wlVoiceBtn = $('#wl-voice', out);
       const peerNameEl = $('#wc-peer', out);
       const quoteImgEl = $('#wc-quote-img', out);
+      const pagesBtn = $('#watch-pages', out);
+      const nextPageBtn = $('#watch-nextp', out);
+      const settingsBtn = $('#watch-settings', out);
+      const dmOnlyBtn = $('#wc-dmonly', out);
+      const collapseBtn = $('#wl-collapse', out);
+      const landHandleBtn = $('#watch-land-handle', out);
+      const recPreview = $('#wc-rec-preview', out);
       const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       let wcLimit = 30;
       let lastMineText = '';
@@ -1069,7 +1281,10 @@
       let replyDraining = false;
       let watchAudio = null;
       let watchAudioBtn = null;
-      let dmLaneAt = [0, 0, 0, 0, 0];
+      let dmLaneAt = [0, 0, 0, 0, 0, 0, 0, 0];
+      let pendingRec = null;
+      let recPreviewAudio = null;
+      let dmSettingsLayer = null;
       let openRecall = {};
       let pendingQuote = null;
       let watchBarrierHeld = false;
@@ -1158,7 +1373,7 @@
       }
 
       function showTyping(on) {
-        if (wlInput) wlInput.placeholder = on ? (who + ' 正在输入…') : ('和 ' + who + ' 说句话…');
+        if (wlInput) wlInput.placeholder = on ? (who + ' 正在输入…') : (dmOnly ? '发弹幕，不进聊天…' : ('和 ' + who + ' 说句话…'));
         if (!typingEl) return;
         typingEl.hidden = !on;
         if (on) {
@@ -1259,6 +1474,56 @@
           paintRecBtn();
         }
       }
+      function stopPreviewAudio() {
+        if (recPreviewAudio) {
+          try { recPreviewAudio.pause(); } catch (e) {}
+          recPreviewAudio = null;
+        }
+        if (recPreview && recPreview.querySelector('[data-wrec="play"]')) {
+          recPreview.querySelector('[data-wrec="play"]').textContent = '试听';
+        }
+      }
+      function paintPendingRec() {
+        if (!recPreview) return;
+        if (!pendingRec) {
+          recPreview.hidden = true;
+          stopPreviewAudio();
+          return;
+        }
+        recPreview.hidden = false;
+        const info = $('#wc-rec-info', out);
+        if (info) info.textContent = '录音 0:' + String(Math.min(59, pendingRec.dur)).padStart(2, '0');
+        paintRecBtn();
+      }
+      function cancelPendingRec() {
+        pendingRec = null;
+        paintPendingRec();
+      }
+      function playPendingRec() {
+        if (!pendingRec) return;
+        stopPreviewAudio();
+        try {
+          const a = new Audio(pendingRec.dataUrl);
+          recPreviewAudio = a;
+          const btn = recPreview && recPreview.querySelector('[data-wrec="play"]');
+          if (btn) btn.textContent = '停止';
+          a.onended = function () { if (recPreviewAudio === a) stopPreviewAudio(); };
+          const pr = a.play();
+          if (pr && pr.catch) pr.catch(function () { if (recPreviewAudio === a) stopPreviewAudio(); });
+        } catch (e) { stopPreviewAudio(); }
+      }
+      function sendPendingRec() {
+        if (!pendingRec) return;
+        const p = pendingRec;
+        pendingRec = null;
+        paintPendingRec();
+        storeWatchVoice(p.dataUrl, p.dur, p.epoch);
+      }
+      function againPendingRec() {
+        pendingRec = null;
+        paintPendingRec();
+        startWatchRec();
+      }
       function storeWatchVoice(dataUrl, dur, epoch) {
         const media = window.Y && window.Y.store && window.Y.store.media;
         const finish = function (ref) {
@@ -1335,7 +1600,9 @@
             const fr = new FileReader();
             fr.onload = function () {
               if (st.epoch !== watchEpoch || !document.querySelector('#watch')) return;
-              storeWatchVoice(String(fr.result || ''), dur, st.epoch);
+              pendingRec = { dataUrl: String(fr.result || ''), dur: dur, epoch: st.epoch };
+              paintPendingRec();
+              watchToast('录音完成，可试听 / 发送 / 重录');
             };
             fr.onerror = function () { watchToast('语音保存失败'); };
             fr.readAsDataURL(blob);
@@ -1857,7 +2124,8 @@
         let canSpeak = false;
         try {
           const V = window.YanioVoiceUI;
-          if ((k === 'text' || k === 'emoji') && V && V.enabled && V.enabled() &&
+          if ((k === 'text' || k === 'emoji') && (m.from !== 'me' || (V && V.allowMine && V.allowMine())) &&
+              V && V.enabled && V.enabled() &&
               summary && V.speakable && V.speakable(summary)) canSpeak = true;
         } catch (e) {}
         const isImage = k === 'image' || k === 'pic' || k === 'gif';
@@ -1910,12 +2178,17 @@
             } else if (act === 'recall') {
               if (watchRecallMsg(id, true)) watchToast('已撤回');
             } else if (act === 'del') {
-              const d = readChat();
-              d.messages = d.messages.filter(function (x) { return !x || x.id !== id; });
-              try { window.Y.store.saveChat(d); } catch (err) {}
-              refreshChatFrameSoon();
-              renderMsgs(true);
-              watchToast('已删除');
+              const doDel = function () {
+                const d = readChat();
+                d.messages = d.messages.filter(function (x) { return !x || x.id !== id; });
+                try { window.Y.store.saveChat(d); } catch (err) {}
+                refreshChatFrameSoon();
+                renderMsgs(true);
+                watchToast('已删除');
+              };
+              if (window.Y.util && Y.util.confirm) {
+                Y.util.confirm('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) doDel(); });
+              } else doDel();
             }
             return;
           }
@@ -2176,26 +2449,31 @@
         }
       }
 
-      function spawnDm(text) {
+      function spawnDm(text, mine) {
         if (REDUCED || document.hidden) return;
         const layer = document.querySelector('#dm-layer');
         if (!layer || !text) return;
-        if (layer.children.length >= 6) return;
+        const maxActive = Math.max(1, Math.min(12, Math.round(dmCfg.density || 6)));
+        if (layer.children.length >= maxActive) return;
         let s = String(text).replace(/\s+/g, ' ').trim();
         if (!s) return;
         if (s.length > 36) s = s.slice(0, 35) + '…';
+        const area = clampNum(Number(dmCfg.area) || 70, 20, 100);
+        const lanes = Math.max(2, Math.min(8, Math.round(area / 14)));
         const now = Date.now();
         let lane = 0;
-        for (let i = 1; i < dmLaneAt.length; i++) {
+        for (let i = 1; i < lanes; i++) {
           if (dmLaneAt[i] < dmLaneAt[lane]) lane = i;
         }
-        if (now - (dmLaneAt[lane] || 0) < 900) return;
+        const gap = Math.max(220, 900 * (6 / Math.max(1, Number(dmCfg.density) || 6)));
+        if (now - (dmLaneAt[lane] || 0) < gap) return;
         dmLaneAt[lane] = now;
         const dm = document.createElement('span');
-        dm.className = 'dm';
+        dm.className = 'dm' + (mine ? ' me' : '');
         dm.textContent = s;
-        dm.style.top = (8 + lane * 13) + '%';
-        dm.style.animationDuration = (7 + Math.random() * 4).toFixed(1) + 's';
+        dm.style.top = (8 + lane * ((area - 8) / Math.max(1, lanes - 1))).toFixed(1) + '%';
+        const speed = Math.max(0.4, Number(dmCfg.speed) || 1);
+        dm.style.animationDuration = ((7 + Math.random() * 4) / speed).toFixed(1) + 's';
         layer.appendChild(dm);
         dm.addEventListener('animationend', function () { dm.remove(); });
       }
@@ -2345,6 +2623,11 @@
       function submitMyText(raw) {
         const text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
         if (!text) return false;
+        if (dmOnly) {
+          spawnDm(text, true);
+          watchToast('已发弹幕');
+          return true;
+        }
         lastMineText = text;
         const payload = { kind: 'text', text: text };
         if (pendingQuote) {
@@ -2364,7 +2647,7 @@
         const inp = wlInput;
         if (!inp || !submitMyText(inp.value)) { if (inp) inp.focus(); return; }
         inp.value = '';
-        watchToast('已发送');
+        if (!dmOnly) watchToast('已发送');
       }
 
       /* ---- 表情包：和聊天 / 短信共用字卡库的颜文字 / emoji / 表情包 / 图片 ---- */
@@ -2968,7 +3251,13 @@
         const act = b.dataset.wmultiact || '';
         if (act === 'cancel') exitMulti();
         else if (act === 'all') toggleMultiAll();
-        else applyMulti(act);
+        else if (act === 'del') {
+          const n = Object.keys(multiSel).filter(function (k) { return multiSel[k]; }).length;
+          if (!n) return;
+          if (window.Y.util && Y.util.confirm) {
+            Y.util.confirm('删除消息', '删除选中的 ' + n + ' 条消息？', '删除').then(function (ok) { if (ok) applyMulti('del'); });
+          } else applyMulti('del');
+        } else applyMulti(act);
       });
       const onWatchStorage = function (e) {
         if (e && e.key === 'yanio.reply.v1') { paintNameState(); return; }
@@ -3039,9 +3328,28 @@
       paintScopeBtn();
       paintQuoteBar();
       paintMultiBar();
+      applyDmCfg();
+      paintDmOnlyBtn();
+      paintPagesButtons();
+      paintLandBar();
       renderMsgs();
       $('#b-back', out).addEventListener('click', function () { watchStop(); paintBili(info, idObj); });
       $('#b-share', out).addEventListener('click', function () { shareSheet(current); });
+      const wSearchBtn = $('#b-watch-search', out);
+      if (wSearchBtn) wSearchBtn.addEventListener('click', function () {
+        if (!H.ask) return;
+        H.ask('搜 B 站视频', {
+          placeholder: '关键词 / BV / av 号 / B 站链接',
+          maxLen: 80,
+          okLabel: '去搜索'
+        }).then(function (v) {
+          const kw = String(v || '').trim();
+          if (!kw) return;
+          const b = biliId(kw);
+          if (b) openBili(b);
+          else biliSearch(kw);
+        });
+      });
       function openWatchPoke() {
         closeStk();
         if (!H.openPoke) { if (H.toast) H.toast('拍一拍还没准备好'); return; }
@@ -3065,10 +3373,74 @@
       if (wlStkBtn) wlStkBtn.addEventListener('click', function (e) { e.preventDefault(); openStk(); });
       const wlPokeBtn = $('#wl-poke', out);
       if (wlPokeBtn) wlPokeBtn.addEventListener('click', function (e) { e.preventDefault(); openWatchPoke(); });
+      if (pagesBtn) pagesBtn.addEventListener('click', function () {
+        const n = watchPages.length;
+        if (n <= 1) return;
+        const items = watchPages.map(function (pg, i) {
+          const num = Number(pg && pg.page) || (i + 1);
+          return { value: String(num), label: 'P' + num + ' · ' + String((pg && pg.part) || '') };
+        });
+        if (H.dropPick) {
+          H.dropPick({ anchor: pagesBtn, items: items, current: String(watchPage) }).then(function (v) {
+            if (v && Number(v) !== watchPage) switchWatchPage(Number(v));
+          });
+        } else {
+          let next = 0;
+          for (let i = 0; i < watchPages.length; i++) {
+            const num = Number(watchPages[i] && watchPages[i].page) || (i + 1);
+            if (num > watchPage) { next = num; break; }
+          }
+          switchWatchPage(next || (watchPages[0] && watchPages[0].page) || 1);
+        }
+      });
+      if (nextPageBtn) nextPageBtn.addEventListener('click', function () {
+        const nxt = Number(nextPageBtn.dataset.nextPage) || 0;
+        if (nxt) switchWatchPage(nxt);
+      });
+      if (settingsBtn) settingsBtn.addEventListener('click', function () {
+        closeStk();
+        closeWatchMenu();
+        openWatchSettings();
+      });
+      if (dmOnlyBtn) dmOnlyBtn.addEventListener('click', function () {
+        dmOnly = !dmOnly;
+        saveUi();
+        paintDmOnlyBtn();
+        syncWatchSettingsUI();
+        watchToast(dmOnly ? '现在只发弹幕，不进聊天也不触发回复' : '恢复正常聊天发送');
+      });
+      if (collapseBtn) collapseBtn.addEventListener('click', function () {
+        if (recState || pendingRec) { watchToast('先处理录音再收起'); return; }
+        landBarOpen = false;
+        saveUi();
+        paintLandBar();
+      });
+      if (landHandleBtn) landHandleBtn.addEventListener('click', function () {
+        landBarOpen = true;
+        saveUi();
+        paintLandBar();
+      });
       if (wlQuoteBtn) wlQuoteBtn.addEventListener('click', clearPendingQuote);
       if (voiceRecBtn) voiceRecBtn.addEventListener('click', startWatchRec);
       if (wlVoiceBtn) wlVoiceBtn.addEventListener('click', startWatchRec);
+      if (recPreview) recPreview.addEventListener('click', function (e) {
+        const b = e.target.closest('[data-wrec]');
+        if (!b) return;
+        const act = b.dataset.wrec;
+        if (act === 'play') {
+          if (recPreviewAudio) stopPreviewAudio();
+          else playPendingRec();
+        } else if (act === 'send') sendPendingRec();
+        else if (act === 'again') againPendingRec();
+        else if (act === 'cancel') { cancelPendingRec(); watchToast('已取消本次录音'); }
+      });
       const onWatchKey = function (e) {
+        if (e.key === 'Escape' && pendingRec) {
+          e.preventDefault();
+          cancelPendingRec();
+          watchToast('已取消本次录音');
+          return;
+        }
         if (e.key === 'Escape' && recState) {
           e.preventDefault();
           stopWatchRec(true);
@@ -3095,6 +3467,8 @@
         clearLp();
         closeWatchMenu();
         stopWatchRec(true);
+        cancelPendingRec();
+        closeWatchSettings();
         try { if (window.YanioVoiceUI && YanioVoiceUI.stop) YanioVoiceUI.stop(); } catch (e) {}
         stopWatchAudio();
         showTyping(false);
@@ -3198,14 +3572,207 @@
         lockOrient(land ? 'landscape' : 'portrait');
         setTimeout(syncFsBarVar, 0);
       });
+      function paintDmOnlyBtn() {
+        if (dmOnlyBtn) {
+          dmOnlyBtn.classList.toggle('on', dmOnly);
+          dmOnlyBtn.textContent = dmOnly ? '仅弹幕开' : '仅弹幕';
+          dmOnlyBtn.setAttribute('aria-pressed', dmOnly ? 'true' : 'false');
+          dmOnlyBtn.title = dmOnly ? '当前发送只飘屏，不进聊天、不触发回复' : '点一下切换为只发弹幕';
+        }
+        if (wcInput) wcInput.placeholder = dmOnly ? '发一条弹幕（不进聊天）…' : '说点什么…';
+        if (wlInput && typingEl && typingEl.hidden) {
+          wlInput.placeholder = dmOnly ? '发弹幕，不进聊天…' : ('和 ' + who + ' 说句话…');
+        }
+      }
+      function paintLandBar() {
+        const w = document.querySelector('#watch');
+        if (!w) return;
+        w.classList.toggle('land-bar-off', !landBarOpen);
+        if (collapseBtn) collapseBtn.disabled = !!recState;
+        syncFsBarVar();
+      }
+      function paintPagesButtons() {
+        const n = watchPages.length;
+        if (pagesBtn) {
+          pagesBtn.hidden = n <= 1;
+          pagesBtn.textContent = n > 1 ? ('P' + watchPage + '/' + n) : '选集';
+          pagesBtn.title = n > 1 ? '切换分P / 选集' : '';
+        }
+        let nextP = 0;
+        if (n > 1) {
+          for (let i = 0; i < n; i++) {
+            const pg = Number(watchPages[i] && watchPages[i].page) || (i + 1);
+            if (pg > watchPage && (!nextP || pg < nextP)) nextP = pg;
+          }
+        }
+        if (nextPageBtn) {
+          nextPageBtn.hidden = !nextP;
+          nextPageBtn.dataset.nextPage = nextP ? String(nextP) : '';
+          nextPageBtn.textContent = nextP ? '下一P' : '';
+        }
+      }
+      function switchWatchPage(p) {
+        p = Math.max(1, Number(p) || 1);
+        if (p === watchPage) return;
+        if (pendingRec || recState) { watchToast('先处理录音再换集'); return; }
+        watch(watchInfo, { bvid: bvid, aid: aid, page: p });
+      }
+      function applyDmCfg() {
+        const w = document.querySelector('#watch');
+        if (!w) return;
+        w.style.setProperty('--dm-fs', dmCfg.fs + 'px');
+        w.style.setProperty('--dm-op', String(dmCfg.opacity));
+      }
+      function watchCfgReloadIfNeeded(oldEff) {
+        const nowEff = effectiveWatchQn();
+        if (oldEff === nowEff) return;
+        src = buildWatchSrc();
+        const f = document.querySelector('#watch-frame');
+        if (f) f.src = src + '&autoplay=1&_=' + Date.now();
+        watchToast('已按省流策略切到 ' + (WATCH_QUALITY_LABEL[nowEff] || '最高') + '（重播）');
+      }
+      function closeWatchSettings() {
+        if (!dmSettingsLayer) return;
+        dmSettingsLayer.remove();
+        dmSettingsLayer = null;
+        document.removeEventListener('keydown', onSettingsKey, true);
+      }
+      function onSettingsKey(e) {
+        if (e.key === 'Escape' && dmSettingsLayer) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          closeWatchSettings();
+        }
+      }
+      function syncWatchSettingsUI() {
+        if (!dmSettingsLayer) return;
+        Array.prototype.forEach.call(dmSettingsLayer.querySelectorAll('[data-wset-toggle]'), function (b) {
+          const k = b.dataset.wsetToggle;
+          const on = k === 'dm' ? dmOn : k === 'msg' ? msgDmOn : k === 'saver' ? dataSaver : dmOnly;
+          b.textContent = on ? '开' : '关';
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        Array.prototype.forEach.call(dmSettingsLayer.querySelectorAll('[data-wset-key]'), function (inp) {
+          const k = inp.dataset.wsetKey;
+          if (document.activeElement === inp) return;
+          inp.value = String(dmCfg[k]);
+        });
+        Array.prototype.forEach.call(dmSettingsLayer.querySelectorAll('[data-wset-val]'), function (o) {
+          const k = o.dataset.wsetVal;
+          o.textContent = k === 'speed' ? (Number(dmCfg.speed).toFixed(1) + '×')
+            : k === 'fs' ? (dmCfg.fs + 'px')
+              : k === 'opacity' ? (Math.round(dmCfg.opacity * 100) + '%')
+                : k === 'density' ? (dmCfg.density + ' 条')
+                  : (dmCfg.area + '%');
+        });
+        const ql = dmSettingsLayer.querySelector('.wcset-qn');
+        if (ql) {
+          const eff = effectiveWatchQn();
+          ql.textContent = '当前请求：' + (WATCH_QUALITY_LABEL[eff] || '最高') +
+            (dataSaver && eff < watchQn ? ('（省流；原设 ' + (WATCH_QUALITY_LABEL[watchQn] || '最高') + '）') : '');
+        }
+      }
+      function openWatchSettings() {
+        closeWatchSettings();
+        const w = document.querySelector('#watch');
+        if (!w) return;
+        const row = function (label, inner) {
+          return '<div class="wcset-row"><span>' + label + '</span>' + inner + '</div>';
+        };
+        const range = function (key, label, min, max, step) {
+          return '<div class="wcset-row wcset-range"><span>' + label + '</span>' +
+            '<output data-wset-val="' + key + '"></output>' +
+            '<input type="range" data-wset-key="' + key + '" min="' + min + '" max="' + max + '" step="' + step + '"></div>';
+        };
+        const layer = document.createElement('div');
+        layer.className = 'wcset-layer';
+        layer.innerHTML =
+          '<div class="wcset-back" data-wset-close></div>' +
+          '<section class="wcset-sheet" role="dialog" aria-modal="true" aria-label="一起看设置">' +
+            '<header class="wcset-head"><b>一起看设置</b><button type="button" class="wcset-x" data-wset-close aria-label="关闭设置">×</button></header>' +
+            '<div class="wcset-scroll">' +
+              '<h4>弹幕</h4>' +
+              row('环境弹幕', '<button type="button" class="wcset-tog" data-wset-toggle="dm">开</button>') +
+              row('联系人消息转弹幕', '<button type="button" class="wcset-tog" data-wset-toggle="msg">开</button>') +
+              range('speed', '速度', '0.4', '2.5', '0.1') +
+              range('fs', '字号', '9', '20', '1') +
+              range('opacity', '不透明度', '0.25', '1', '0.05') +
+              range('density', '同屏密度', '1', '12', '1') +
+              range('area', '显示区域', '20', '100', '5') +
+              '<h4>播放与发送</h4>' +
+              row('省流模式（流量自动 720P）', '<button type="button" class="wcset-tog" data-wset-toggle="saver">关</button>') +
+              row('仅发弹幕（不进聊天 / 不触发回复）', '<button type="button" class="wcset-tog" data-wset-toggle="dmonly">关</button>') +
+              '<p class="wcset-qn"></p>' +
+              '<h4>本地记录</h4>' +
+              '<button type="button" class="wcset-btn danger" data-wset-clear>清除一起看本地记录</button>' +
+              '<p class="wcset-note">只清除观看历史、画质/弹幕偏好和会话起点，不影响聊天记录；完整备份仍会带上这些偏好。</p>' +
+            '</div>' +
+            '<footer class="wcset-foot">' +
+              '<button type="button" class="wcset-btn" data-wset-reset>恢复默认弹幕</button>' +
+              '<button type="button" class="wcset-btn primary" data-wset-close>完成</button>' +
+            '</footer>' +
+          '</section>';
+        w.appendChild(layer);
+        dmSettingsLayer = layer;
+        document.addEventListener('keydown', onSettingsKey, true);
+        syncWatchSettingsUI();
+        layer.addEventListener('click', function (e) {
+          if (e.target.closest('[data-wset-close]')) { closeWatchSettings(); return; }
+          const tg = e.target.closest('[data-wset-toggle]');
+          if (tg) {
+            const k = tg.dataset.wsetToggle;
+            const oldEff = effectiveWatchQn();
+            if (k === 'dm') { dmOn = !dmOn; paintDmToggle(); }
+            else if (k === 'msg') { msgDmOn = !msgDmOn; paintDmToggle(); }
+            else if (k === 'saver') { dataSaver = !dataSaver; paintQnBtn(); }
+            else if (k === 'dmonly') { dmOnly = !dmOnly; paintDmOnlyBtn(); }
+            saveUi();
+            syncWatchSettingsUI();
+            if (k === 'saver') watchCfgReloadIfNeeded(oldEff);
+            return;
+          }
+          if (e.target.closest('[data-wset-reset]')) {
+            dmCfg = normDmCfg(DM_DEFAULT);
+            saveWatchUi({ dmCfg: dmCfg });
+            applyDmCfg();
+            syncWatchSettingsUI();
+            watchToast('弹幕设置已恢复默认');
+            return;
+          }
+          if (e.target.closest('[data-wset-clear]')) {
+            const doClear = function () {
+              try { localStorage.removeItem('yanio.watch.ui'); } catch (err) {}
+              watchToast('已清除一起看本地记录（不影响聊天）');
+              closeWatchSettings();
+            };
+            if (H.confirm) {
+              H.confirm('清除一起看本地记录', '会清掉观看历史、画质与弹幕偏好、本次会话起点，不会删除聊天记录。继续？', '清除').then(function (ok) { if (ok) doClear(); });
+            } else doClear();
+          }
+        });
+        layer.addEventListener('input', function (e) {
+          const inp = e.target.closest('[data-wset-key]');
+          if (!inp) return;
+          const k = inp.dataset.wsetKey;
+          dmCfg[k] = clampNum(Number(inp.value), 0, 9999);
+          dmCfg = normDmCfg(dmCfg);
+          saveWatchUi({ dmCfg: dmCfg });
+          applyDmCfg();
+          syncWatchSettingsUI();
+        });
+      }
       function paintQnBtn() {
         const b = document.querySelector('#watch-qn');
         if (!b) return;
         const label = WATCH_QUALITY_LABEL[watchQn] || '最高';
-        b.textContent = '画质·' + label;
-        b.title = watchQn === 127
-          ? '当前请求最高可用画质（未登录由 B 站自动回落）；点击切换手动档'
-          : '当前请求 ' + label + '；点击切换下一档';
+        const eff = effectiveWatchQn();
+        b.textContent = '画质·' + label + (dataSaver ? '·省' : '');
+        b.title = (watchQn === 127
+          ? '当前请求最高可用画质（未登录由 B 站自动回落）'
+          : '当前请求 ' + label) +
+          (dataSaver ? '；省流：移动网络会降到 ' + (WATCH_QUALITY_LABEL[eff] || '720P') : '') +
+          '；点击切换下一档';
       }
       paintQnBtn();
       document.querySelector('#watch-qn').addEventListener('click', function () {
@@ -3242,10 +3809,15 @@
       if (!info) {
         biliFetchCached(idObj, function (got) {
           if (!got || !document.querySelector('.watch-head')) return;
+          watchInfo = got;
           const t = got.title || title;
           current.title = t;
           current.q = t;
           title = t;
+          if (got.pic) coverPic = String(got.pic).replace(/^http:/i, 'https:');
+          if (Number(got.duration)) duration = Number(got.duration);
+          if (Array.isArray(got.pages) && got.pages.length) watchPages = got.pages.slice();
+          paintPagesButtons();
           saveUi();
           const h = document.querySelector('.web-host');
           if (h) h.textContent = t;
@@ -3264,16 +3836,23 @@
     function page(st) {
       watchStop();
       showHero(false);
+      const biliHost = /(^|\.)bilibili\.com$/i.test(hostOf(st.url)) || /(^|\.)b23\.tv$/i.test(hostOf(st.url));
+      const biliDesktopWarn = biliHost && !isMobileBrowser() && !st.forceMobile;
       out.innerHTML =
         '<div class="web-top">' +
           '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>搜索记录</span></button>' +
           '<span class="web-host" title="' + esc(st.url) + '">' + esc(hostOf(st.url)) + '</span>' +
           '<div class="web-tools">' +
+            (biliHost ? '<button class="web-share bili-home-btn" id="b-bili-home" type="button" aria-label="回到 B 站首页">B 站首页</button>' : '') +
             '<button class="web-icon" id="b-reload" type="button" aria-label="重新载入" title="重新载入">' + icon('reload') + '</button>' +
             '<a class="web-icon" href="' + esc(st.url) + '" target="_blank" rel="noopener noreferrer" aria-label="在新标签打开" title="新标签">' + icon('open') + '</a>' +
             '<button class="web-share" id="b-share" type="button" aria-label="把这条发给 TA">' + icon('share') + '<span>发给 TA</span></button>' +
           '</div>' +
         '</div>' +
+        (biliDesktopWarn
+          ? '<div class="bili-ua-warn"><span>检测到桌面版 UA，B 站页面会显示电脑版，手机框里可能不好用。</span>' +
+            '<button type="button" id="b-bili-uatab">新标签手机版</button></div>'
+          : '') +
         '<div class="web-stage">' +
           '<div class="web-screen">' +
             '<div class="web-load" id="b-load"><i class="web-spin"></i><b>正在打开网页…</b></div>' +
@@ -3291,6 +3870,15 @@
       setTimeout(loaded, 9000);
 
       $('#b-back', out).addEventListener('click', history);
+      const biliHomeBtn = $('#b-bili-home', out);
+      if (biliHomeBtn) biliHomeBtn.addEventListener('click', function () {
+        if (!isMobileBrowser()) { biliMobileUaHelp('https://m.bilibili.com/'); return; }
+        page({ q: '哔哩哔哩', url: 'https://m.bilibili.com/', search: false, note: 'B 站手机网页版直接在站内打开；登录 / 播放权限由 B 站页面决定' });
+      });
+      const biliUaTab = $('#b-bili-uatab', out);
+      if (biliUaTab) biliUaTab.addEventListener('click', function () {
+        try { window.open(biliHost ? 'https://m.bilibili.com/' : 'https://m.bilibili.com/', '_blank', 'noopener,noreferrer'); } catch (e) {}
+      });
       $('#b-reload', out).addEventListener('click', () => {
         hidden = false;
         load.classList.remove('gone');
@@ -3305,6 +3893,7 @@
     const biliGo = $('#b-bili', el);
     if (biliGo) biliGo.addEventListener('click', function () {
       if (POV) { if (H.toast) H.toast('联系人手机浏览器里只看本机搜索记录'); return; }
+      if (!isMobileBrowser()) { biliMobileUaHelp('https://m.bilibili.com/'); return; }
       page({
         q: '哔哩哔哩',
         url: 'https://m.bilibili.com/',

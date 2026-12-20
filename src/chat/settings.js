@@ -193,7 +193,9 @@
       try {
         var fmtRaw = hasRecord ? o : {};
         fmtRaw.timeFmt = out.timeFmt;
-        localStorage.setItem(KEY, JSON.stringify(fmtRaw));
+        var writeFmt = function(){ localStorage.setItem(KEY, JSON.stringify(fmtRaw)); };
+        if(window.Y && window.Y.util && window.Y.util.quiet) window.Y.util.quiet(writeFmt);
+        else writeFmt();
       } catch(e) {}
     }
     out.msgGap = num(out.msgGap, 19, 8, 34);

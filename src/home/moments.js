@@ -2273,8 +2273,9 @@
       const url = L ? L.first(m.text || '') : '';
       const onlyLink = !!(url && !L.split(m.text || '').rest);
       if (!onlyLink) {
-        const speak = (side === 'them' && window.YanioVoiceUI && typeof YanioVoiceUI.btnHTML === 'function')
-          ? YanioVoiceUI.btnHTML(m.text || '') : '';
+        const V = window.YanioVoiceUI;
+        const speak = (V && typeof V.btnHTML === 'function' && (side === 'them' || (V.allowMine && V.allowMine())))
+          ? V.btnHTML(m.text || '', side !== 'them') : '';
         html += '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">' +
           '<div class="x-dm-bubble ' + side + '">' + dmQuoteHtml(m, t) + esc(m.text || '') + speak + '</div>' + dmFavMark(m) + '</div>';
       }
@@ -2452,7 +2453,8 @@
       return btn;
     };
     const bodyText = m ? dmMsgText(m) : text;
-    if (bub.classList.contains('them') && window.YanioVoiceUI && YanioVoiceUI.enabled() &&
+    if ((bub.classList.contains('them') || (window.YanioVoiceUI && YanioVoiceUI.allowMine && YanioVoiceUI.allowMine())) &&
+        window.YanioVoiceUI && YanioVoiceUI.enabled() &&
         YanioVoiceUI.speakable((m && m.text) || '') &&
         !(YanioVoiceUI.btnOn && YanioVoiceUI.btnOn())) {
       addBtn('朗读', function () { YanioVoiceUI.speak((m && m.text) || ''); });

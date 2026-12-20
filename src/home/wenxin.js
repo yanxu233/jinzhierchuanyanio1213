@@ -11,9 +11,12 @@
   const RK = Y.recordkit || {};
   const MAT = Y.materials || null;
   const KEY = 'yanio.wenxin.v1';
-  /* 问心的字卡类题型默认从「自行添加字卡 → 主字卡」抽；系统预设分类仍可在题卡里手动勾选 */
+  /* 问心字卡类题型只从字卡库抽：自行添加的主字卡 / 颜文字 / emoji，以及系统预设「接龙」分类；接龙题默认勾选「接龙」 */
   const FALLBACK_POOL = 'import.主字卡';
-  const QUESTION_CARD_PATHS = { 'import.主字卡': 1, 'import.颜文字': 1, 'import.emoji': 1 };
+  const CHAIN_POOL = 'import.接龙';
+  const QUESTION_CARD_PATHS = { 'import.主字卡': 1, 'import.颜文字': 1, 'import.emoji': 1, 'import.接龙': 1 };
+  const DEFAULT_CARD_POOLS = ['import.主字卡', 'import.颜文字', 'import.emoji'];
+  const DEFAULT_RELAY_POOLS = ['import.接龙'];
   const INVITE_ACCEPT_PCT = 60;
   let lastInvite = null;
 
@@ -26,7 +29,7 @@
   const TYPE_LIST = ['single', 'multi', 'text', 'match', 'order', 'rquestion', 'blank', 'judge', 'vote', 'relay'];
   const TYPE_GROUPS = [
     { key: 'pick', name: '选择与投票', sub: '联系人从你写下的选项里选', types: ['single', 'multi', 'judge', 'vote'] },
-    { key: 'word', name: '文字与接话', sub: '答案从字卡库里抽出来', types: ['text', 'blank', 'rquestion'] },
+    { key: 'word', name: '文字与接话', sub: '答案从字卡库或历史记录里抽出来', types: ['text', 'blank', 'rquestion'] },
     { key: 'pair', name: '配对与顺序', sub: '连线、排序，可以预设标准答案', types: ['match', 'order'] },
     { key: 'relay', name: '接龙', sub: '一句接一句，轮流接下去', types: ['relay'] }
   ];
@@ -36,11 +39,11 @@
     text: { name: '文字题', short: '文字', desc: '从字卡库抽取文字回答' },
     match: { name: '连线题', short: '连线', desc: '把左右两组内容配对（可预设或不设标准）' },
     order: { name: '排序题', short: '排序', desc: '把项目重新排列（可预设标准顺序或纯随机）' },
-    rquestion: { name: '反问', short: '反问', desc: '从反问字卡里抽问题，由我在结果页写回答' },
+    rquestion: { name: '反问', short: '反问', desc: '从问心历史记录里抽题反问，由我在结果页写回答' },
     blank: { name: '填空题', short: '填空', desc: '为句子里的每个空格抽取字卡填入' },
     judge: { name: '判断题', short: '判断', desc: '从判断选项里选择，可再设标准答案' },
     vote: { name: '投票题', short: '投票', desc: '多位联系人各自独立投票，再统计票数与占比' },
-    relay: { name: '接龙题', short: '接龙', desc: '按顺序轮流抽取一条接龙内容' }
+    relay: { name: '接龙题', short: '接龙', desc: '下一张词卡首字接上一棒尾字，轮流接下去' }
   };
   const TYPE_ICON = {
     single: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/>',
@@ -106,18 +109,97 @@
     return true;
   }
   function clone(o) { try { return JSON.parse(JSON.stringify(o)); } catch (e) { return o; } }
+  function normTextPools(v) {
+    const out = [];
+    (Array.isArray(v) ? v : []).forEach(function (p) {
+      p = String(p || '');
+      if (QUESTION_CARD_PATHS[p] && out.indexOf(p) < 0) out.push(p);
+    });
+    return out;
+  }
+  /* 字卡分类记忆：按互动室 + 题型分开存，勾选变化即写盘；
+     多选类（文字 / 接龙）默认三项全选，取消全部勾选会把该题型记忆清空，下次默认不勾；
+     单选类（填空 / 补充）记住上次选的分类 */
+  function sanitizePoolMemo(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.keys(raw).forEach(function (rid) {
+      const src = raw[rid];
+      if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+      const m = {};
+      ['text', 'relay'].forEach(function (t) {
+        if (Array.isArray(src[t])) m[t] = normTextPools(src[t]);
+      });
+      ['blank', 'supp'].forEach(function (t) {
+        if (QUESTION_CARD_PATHS[src[t]]) m[t] = src[t];
+      });
+      out[String(rid)] = m;
+    });
+    return out;
+  }
+  function poolMemoKey(roomId) {
+    const id = String(roomId == null ? '' : roomId);
+    if (id) return id;
+    return (DATA && DATA.roomId) ? String(DATA.roomId) : 'main';
+  }
+  function poolMemoFor(roomId) {
+    if (!DATA.lastPools || typeof DATA.lastPools !== 'object' || Array.isArray(DATA.lastPools)) DATA.lastPools = {};
+    const k = poolMemoKey(roomId);
+    let m = DATA.lastPools[k];
+    if (!m || typeof m !== 'object' || Array.isArray(m)) m = DATA.lastPools[k] = {};
+    return m;
+  }
+  function defaultMultiPoolsFor(type) {
+    return type === 'relay' ? DEFAULT_RELAY_POOLS.slice() : DEFAULT_CARD_POOLS.slice();
+  }
+  function savedMultiPools(type, roomId) {
+    const m = poolMemoFor(roomId);
+    return Array.isArray(m[type]) ? normTextPools(m[type]) : defaultMultiPoolsFor(type);
+  }
+  function savedSinglePool(type, roomId) {
+    const m = poolMemoFor(roomId);
+    if (QUESTION_CARD_PATHS[m[type]]) return m[type];
+    for (let i = 0; i < DEFAULT_CARD_POOLS.length; i++) {
+      if (poolAvailable(DEFAULT_CARD_POOLS[i]).length) return DEFAULT_CARD_POOLS[i];
+    }
+    return DEFAULT_CARD_POOLS[0] || FALLBACK_POOL;
+  }
+  function rememberMultiPools(type, roomId, pools) {
+    const m = poolMemoFor(roomId);
+    m[type] = normTextPools(pools);
+    return m[type];
+  }
+  function rememberSinglePool(type, roomId, pool) {
+    if (!QUESTION_CARD_PATHS[pool]) return;
+    const m = poolMemoFor(roomId);
+    m[type] = pool;
+  }
+  function applySavedPools(type, cfg, roomId) {
+    if (!cfg || typeof cfg !== 'object') return cfg;
+    if (type === 'text' || type === 'relay') {
+      cfg.pools = savedMultiPools(type, roomId);
+    } else if (type === 'blank') {
+      const bp = savedSinglePool('blank', roomId);
+      if (!Array.isArray(cfg.blanks) || !cfg.blanks.length) cfg.blanks = [{ pool: bp, count: 1 }];
+      else cfg.blanks.forEach(function (b) { if (b && typeof b === 'object') b.pool = bp; });
+      if ('suppPool' in cfg) cfg.suppPool = savedSinglePool('supp', roomId);
+    } else if ('suppPool' in cfg) {
+      cfg.suppPool = savedSinglePool('supp', roomId);
+    }
+    return cfg;
+  }
   function defaultConfig(type) {
     switch (type) {
-      case 'single': return { options: ['', ''], allowOther: false, otherText: '其他', suppOn: false, suppPool: FALLBACK_POOL };
-      case 'multi': return { options: ['', '', ''], min: 1, max: 2, allowAll: false, suppOn: false, suppPool: FALLBACK_POOL };
-      case 'text': return { pools: [FALLBACK_POOL], count: 1, suppOn: false };
+      case 'single': return { options: ['', ''], allowOther: false, otherText: '其他', suppOn: false, suppPool: defaultSinglePool() };
+      case 'multi': return { options: ['', '', ''], min: 1, max: 2, allowAll: false, suppOn: false, suppPool: defaultSinglePool() };
+      case 'text': return { pools: DEFAULT_CARD_POOLS.slice(), count: 1, suppOn: false };
       case 'match': return { left: ['', ''], right: ['', ''], hasKey: false, key: [0, 1], allowWrong: true };
       case 'order': return { items: ['', ''], hasKey: false, keyOrder: [0, 1], ruleText: '' };
-      case 'rquestion': return { pools: [FALLBACK_POOL], count: 1 };
-      case 'blank': return { template: '今天我最想和你一起____。', blanks: [{ pool: FALLBACK_POOL, count: 1 }], suppOn: false, suppPool: FALLBACK_POOL };
-      case 'judge': return { options: ['是', '不是', '不好说'], keyOn: false, keyIdx: 0, fixedKey: false, suppOn: false, suppPool: FALLBACK_POOL };
+      case 'rquestion': return { count: 1 };
+      case 'blank': return { template: '今天我最想和你一起____。', blanks: [{ pool: defaultSinglePool(), count: 1 }], suppOn: false, suppPool: defaultSinglePool() };
+      case 'judge': return { options: ['是', '不是', '不好说'], keyOn: false, keyIdx: 0, fixedKey: false, suppOn: false, suppPool: defaultSinglePool() };
       case 'vote': return { options: ['', '', ''], votesPerPerson: 1, allowRepeat: false, userJoins: false, showPct: true, revealStep: true };
-      case 'relay': return { pools: [FALLBACK_POOL], roundsPerPerson: 1, allowRepeat: false, fixedOrder: true, userJoins: false };
+      case 'relay': return { pools: DEFAULT_RELAY_POOLS.slice(), roundsPerPerson: 2, allowRepeat: false, fixedOrder: true, userJoins: true };
       default: return {};
     }
   }
@@ -138,7 +220,7 @@
       d.allowOther = !!c.allowOther;
       d.otherText = String(c.otherText == null ? '其他' : c.otherText).slice(0, 20) || '其他';
       d.suppOn = !!c.suppOn;
-      d.suppPool = String(c.suppPool || FALLBACK_POOL);
+      d.suppPool = String(c.suppPool || defaultSinglePool());
     } else if (type === 'multi') {
       d.options = strArr(c.options, d.options);
       if (d.options.length < 2) d.options = ['', '', ''];
@@ -147,7 +229,7 @@
       d.max = clampInt(c.max, d.min, Math.max(d.min, n), Math.min(n, Math.max(d.min, 2)));
       d.allowAll = !!c.allowAll;
       d.suppOn = !!c.suppOn;
-      d.suppPool = String(c.suppPool || FALLBACK_POOL);
+      d.suppPool = String(c.suppPool || defaultSinglePool());
     } else if (type === 'text') {
       d.pools = (Array.isArray(c.pools) && c.pools.length) ? c.pools.map(String) : d.pools;
       d.count = clampInt(c.count, 1, 3, 1);
@@ -190,7 +272,8 @@
       if (!isPerm(ko, n)) ko = d.items.map(function (_, i) { return i; });
       d.keyOrder = ko;
     } else if (type === 'rquestion') {
-      d.pools = (Array.isArray(c.pools) && c.pools.length) ? c.pools.map(String) : d.pools;
+      /* 反问现在从问心历史记录抽；旧题卡保留的 pools 只作历史兜底，不再在界面里选 */
+      if (Array.isArray(c.pools) && c.pools.length) d.pools = c.pools.map(String);
       d.count = clampInt(c.count, 1, 3, 1);
     } else if (type === 'blank') {
       d.template = typeof c.template === 'string' ? c.template : d.template;
@@ -199,10 +282,10 @@
       d.blanks = [];
       for (let i = 0; i < Math.max(1, n); i++) {
         const b = bl[i] && typeof bl[i] === 'object' ? bl[i] : {};
-        d.blanks.push({ pool: String(b.pool || FALLBACK_POOL), count: clampInt(b.count, 1, 3, 1) });
+        d.blanks.push({ pool: String(b.pool || defaultSinglePool()), count: clampInt(b.count, 1, 3, 1) });
       }
       d.suppOn = !!c.suppOn;
-      d.suppPool = String(c.suppPool || FALLBACK_POOL);
+      d.suppPool = String(c.suppPool || defaultSinglePool());
     } else if (type === 'judge') {
       d.options = strArr(c.options, d.options);
       if (d.options.length < 2) d.options = d.options.concat(['是', '不是']).slice(0, 2);
@@ -210,7 +293,7 @@
       d.keyIdx = clampInt(c.keyIdx, 0, Math.max(0, d.options.length - 1), 0);
       d.fixedKey = !!c.fixedKey && d.keyOn;
       d.suppOn = !!c.suppOn;
-      d.suppPool = String(c.suppPool || FALLBACK_POOL);
+      d.suppPool = String(c.suppPool || defaultSinglePool());
     } else if (type === 'vote') {
       d.options = strArr(c.options, d.options);
       if (d.options.length < 2) d.options = ['', '', ''];
@@ -221,10 +304,10 @@
       d.revealStep = c.revealStep !== false;
     } else if (type === 'relay') {
       d.pools = (Array.isArray(c.pools) && c.pools.length) ? c.pools.map(String) : d.pools;
-      d.roundsPerPerson = clampInt(c.roundsPerPerson, 1, 5, 1);
+      d.roundsPerPerson = clampInt(c.roundsPerPerson, 1, 5, d.roundsPerPerson);
       d.allowRepeat = !!c.allowRepeat;
       d.fixedOrder = c.fixedOrder !== false;
-      d.userJoins = !!c.userJoins;
+      d.userJoins = c.userJoins === undefined ? d.userJoins : !!c.userJoins;
     }
     return d;
   }
@@ -364,7 +447,7 @@
   function loadData() {
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { raw = null; }
-    const base = { v: 1, sessions: [], roomId: '', weights: normWeights(null), suppPct: DEFAULT_SUPP_PCT, reply: normReply(null) };
+    const base = { v: 1, sessions: [], roomId: '', weights: normWeights(null), suppPct: DEFAULT_SUPP_PCT, reply: normReply(null), lastPools: {} };
     if (!raw || typeof raw !== 'object') return base;
     if (Array.isArray(raw.sessions)) {
       raw.sessions.forEach(function (s) { if (s && typeof s === 'object' && s.id) { ensureSession(s); base.sessions.push(s); } });
@@ -374,6 +457,12 @@
     const sp = Number(raw.suppPct);
     base.suppPct = isFinite(sp) && sp >= 0 && sp <= 100 ? sp : DEFAULT_SUPP_PCT;
     base.reply = normReply(raw.reply);
+    base.lastPools = sanitizePoolMemo(raw.lastPools);
+    if (Array.isArray(raw.lastTextPools)) {
+      const rk = base.roomId || 'main';
+      if (!base.lastPools[rk]) base.lastPools[rk] = {};
+      if (!Array.isArray(base.lastPools[rk].text)) base.lastPools[rk].text = normTextPools(raw.lastTextPools);
+    }
     return base;
   }
   let DATA = loadData();
@@ -454,27 +543,21 @@
       seen[p.path] = 1;
       out.push({ path: p.path, label: short, full: label, group: group });
     }
-    /* 自行添加的聊天字卡排在最前，主字卡默认选中；表情包 / 图片 / 语音 / 拍一拍 / 触碰类不是文字回答，不列进来 */
+    /* 只列问心可用的聊天文字卡：自行添加的主字卡 / 颜文字 / emoji 归「自行添加字卡」，
+       系统预设接龙词库（import.接龙）归「系统预设字卡」；表情包 / 图片 / 语音 / 拍一拍 / 触碰类不是文字回答，不列进来 */
     try {
       (MAT.categories('cards') || []).forEach(function (p) {
         if (!QUESTION_CARD_PATHS[p.path]) return;
-        add(p, '自行添加字卡');
-      });
-    } catch (e) {}
-    try { (MAT.categories('chat') || []).forEach(function (p) { add(p, '系统预设字卡'); }); } catch (e) {}
-    try {
-      (MAT.categories('phone') || []).forEach(function (p) {
-        if (String(p.path).indexOf('photos') === 0 || p.kind === 'photo') return;
-        const app = String(p.path).split('.')[0];
-        const g = app === 'unsent' ? '查手机 · 草稿' : app === 'search' ? '查手机 · 浏览器' : app === 'moments' ? '查手机 · 动态' : '';
-        if (g) add(p, g);
+        add(p, p.path === CHAIN_POOL ? '系统预设字卡' : '自行添加字卡');
       });
     } catch (e) {}
     return out;
   }
   function poolLabel(path) {
     const p = textPools().filter(function (x) { return x.path === path; })[0];
-    return p ? p.group + ' · ' + p.label : String(path || '');
+    if (p) return p.group + ' · ' + p.label;
+    if (MAT && MAT.pathLabel) return MAT.pathLabel(path);
+    return String(path || '');
   }
   function poolAvailable(path) {
     if (!path || !MAT || !MAT.pool) return [];
@@ -498,6 +581,70 @@
       poolAvailable(FALLBACK_POOL).forEach(function (t) { if (!seen[t]) { seen[t] = 1; out.push(t); } });
     }
     return out;
+  }
+
+  /* ---------------- 反问：从问心历史记录里抽题 ----------------
+     和序字卡「提问」的反问同一口径：历史记录里你写过的题卡默认都可以被联系人抽来反问，
+     每道题可取消勾选「可反问」（q.backOn=false）。抽中时把题面里配置过的联系人名换成
+     「你」、我的名字换成「我」（和序字卡 backSay 相同思路，只换 2 字以上的真名）。 */
+  function swapBackNames(text) {
+    let s = String(text == null ? '' : text);
+    const v = identGet();
+    if (!v) return s;
+    const peer = String(v.peer || '').trim();
+    const me = String(v.me || '').trim();
+    const pairs = [];
+    if (peer.length >= 2 && peer !== '你' && peer !== '我' && peer !== '联系人') pairs.push({ from: peer, to: '你' });
+    if (me.length >= 2 && me !== '你' && me !== '我' && me !== '用户' && me !== peer) pairs.push({ from: me, to: '我' });
+    pairs.sort(function (a, b) { return b.from.length - a.from.length; });
+    pairs.forEach(function (p) { s = s.split(p.from).join(p.to); });
+    return s;
+  }
+  function canBeBacked(q) {
+    if (!q || q.type === 'rquestion') return false;
+    return !!String(q.text == null ? '' : q.text).trim();
+  }
+  function historyQuestionPool(excludeQid) {
+    const out = [], seen = {};
+    (DATA.sessions || []).forEach(function (s) {
+      if (!s || !Array.isArray(s.questions)) return;
+      s.questions.forEach(function (q) {
+        if (!q || q.id === excludeQid || !canBeBacked(q)) return;
+        if (q.backOn === false) return;
+        const t = swapBackNames(String(q.text).replace(/\s+/g, ' ').trim());
+        if (!t || seen[t]) return;
+        seen[t] = 1;
+        out.push(t);
+      });
+    });
+    return out;
+  }
+  function hasRquestionCard() {
+    return (DATA.sessions || []).some(function (s) {
+      return s && Array.isArray(s.questions) && s.questions.some(function (q) { return q && q.type === 'rquestion'; });
+    });
+  }
+  function findQuestionAnywhere(qid) {
+    let hit = null;
+    (DATA.sessions || []).forEach(function (s) {
+      if (hit || !s || !Array.isArray(s.questions)) return;
+      s.questions.forEach(function (q) { if (!hit && q && q.id === qid) hit = q; });
+    });
+    return hit;
+  }
+  function backPickHtml(q) {
+    if (!canBeBacked(q)) return '';
+    const on = q.backOn !== false;
+    return '<label class="wx-backpick' + (on ? ' on' : '') + '" title="允许联系人在反问时抽到这道题">' +
+      '<input type="checkbox" data-wx-backon="' + esc(q.id) + '"' + (on ? ' checked' : '') + '>' +
+      '<span>可反问</span></label>';
+  }
+  /* 单个字卡分类的默认值（填空 / 补充回答）：挑第一本有卡的，新用户也能直接抽；按互动室的记忆在 applySavedPools 里覆盖 */
+  function defaultSinglePool() {
+    for (let i = 0; i < DEFAULT_CARD_POOLS.length; i++) {
+      if (poolAvailable(DEFAULT_CARD_POOLS[i]).length) return DEFAULT_CARD_POOLS[i];
+    }
+    return DEFAULT_CARD_POOLS[0] || FALLBACK_POOL;
   }
 
   /* ---------------- 随机小工具 ---------------- */
@@ -699,7 +846,18 @@
       ans.picks = picks.slice().sort(function (a, b) { return a - b; });
     } else if (type === 'text' || type === 'rquestion') {
       const pools = (Array.isArray(cfg.pools) && cfg.pools.length) ? cfg.pools : [FALLBACK_POOL];
-      const cards = collectCards(pools, true);
+      let cards;
+      if (type === 'rquestion') {
+        cards = historyQuestionPool(q.id);
+        /* 旧版反问题卡曾用 pools 存「反问字卡」：历史为空时仍可兜底，老数据不至于抽空 */
+        if (!cards.length && Array.isArray(cfg.pools) && cfg.pools.length) cards = collectCards(cfg.pools, true);
+      } else {
+        cards = collectCards(pools, true);
+      }
+      if (!cards.length) {
+        ans.cards = [type === 'rquestion' ? '（问心历史记录里还没有可反问的题卡）' : '（所选字卡分类里没有可用字卡）'];
+        return ans;
+      }
       const maxCount = Math.max(1, Math.min(3, parseInt(cfg.count, 10) || 1));
       let count = maxCount;
       if (behavior === 'random' && maxCount > 1) count = randInt(1, maxCount);
@@ -711,12 +869,12 @@
           const idx = weightedPickIndex(avail.map(funWeight));
           picked.push(avail.splice(idx, 1)[0]);
         }
-        if (!picked.length) picked = [pickOne(cards)];
+        if (!picked.length && cards.length) picked = [pickOne(cards)];
       } else {
         picked = sampleDistinct(cards, count);
-        if (!picked.length) picked = [cards[0]];
+        if (!picked.length && cards.length) picked = [cards[0]];
       }
-      ans.cards = picked;
+      ans.cards = picked || [];
     } else if (type === 'match') {
       const pc = pairConfig(q);
       const n = Math.max(1, pc.left.length);
@@ -785,12 +943,12 @@
             const idx = weightedPickIndex(avail.map(funWeight));
             picked.push(avail.splice(idx, 1)[0]);
           }
-          if (!picked.length) picked = [cards[0]];
+          if (!picked.length && cards.length) picked = [cards[0]];
         } else {
           picked = sampleDistinct(cards, count);
-          if (!picked.length) picked = [cards[0]];
+          if (!picked.length && cards.length) picked = [cards[0]];
         }
-        blanks.push(picked);
+        blanks.push(picked || []);
       }
       ans.blanks = blanks;
     } else if (type === 'judge') {
@@ -871,18 +1029,52 @@
     const slots = (s.participants || []).length + (q.config.userJoins ? 1 : 0);
     return slots * Math.max(1, parseInt(q.config.roundsPerPerson, 10) || 1);
   }
-  function drawRelayCard(s, q, behavior) {
+  /* 字词接龙：只比较首尾字（忽略标点、空格与大小写），不需要理解语义 */
+  function chainCore(raw) {
+    return String(raw == null ? '' : raw).replace(/[^0-9A-Za-z\u4e00-\u9fff]/g, '').toLowerCase();
+  }
+  function chainFirst(raw) {
+    const t = chainCore(raw);
+    return t ? t.charAt(0) : '';
+  }
+  function chainLast(raw) {
+    const t = chainCore(raw);
+    return t ? t.charAt(t.length - 1) : '';
+  }
+  function relayLastText(s, q) {
+    const st = relayState(s, q);
+    return st.entries.length ? String(st.entries[st.entries.length - 1].text || '') : String(q.text || '');
+  }
+  function relayNeedChar(s, q) {
+    return chainLast(relayLastText(s, q));
+  }
+  function drawRelayCard(s, q, behavior, forceAny) {
     const st = relayState(s, q);
     const pools = (Array.isArray(q.config.pools) && q.config.pools.length) ? q.config.pools : [FALLBACK_POOL];
     const cards = collectCards(pools, true);
+    if (!cards.length) return { ok: false, empty: true, need: '' };
+    const need = relayNeedChar(s, q);
     const used = {};
     if (!q.config.allowRepeat) {
-      st.entries.forEach(function (e) { if (e && !e.isUser) used[e.text] = 1; });
+      st.entries.forEach(function (e) { if (e && !e.isUser && e.text) used[e.text] = 1; });
     }
     let avail = cards.filter(function (c) { return !used[c]; });
     if (!avail.length) { avail = cards.slice(); st.wrapped = true; }
-    if (behavior === 'naughty') return avail[weightedPickIndex(avail.map(funWeight))];
-    return pickOne(avail);
+    function pickFrom(list) {
+      if (!list.length) return '';
+      if (behavior === 'naughty') return list[weightedPickIndex(list.map(funWeight))];
+      return pickOne(list);
+    }
+    if (forceAny || !need) {
+      return { ok: true, text: pickFrom(avail), need: need, broken: false };
+    }
+    let matched = avail.filter(function (c) { return chainFirst(c) === need; });
+    if (!matched.length && !q.config.allowRepeat) {
+      const reuse = cards.filter(function (c) { return chainFirst(c) === need; });
+      if (reuse.length) { matched = reuse; st.wrapped = true; }
+    }
+    if (!matched.length) return { ok: false, need: need };
+    return { ok: true, text: pickFrom(matched), need: need, broken: false };
   }
 
   /* ---------------- 流程推导 ---------------- */
@@ -1008,7 +1200,8 @@
     }
     if (type === 'text' || type === 'rquestion') {
       const cards = Array.isArray(ans.cards) ? ans.cards : [];
-      return '<div class="wx-cue">' + cards.map(function (t) { return '<div class="wx-cardline">' + esc(t) + '</div>'; }).join('') + supplementHtml(ans) + '</div>';
+      return '<div class="wx-cue">' + cards.map(function (t) { return '<div class="wx-cardline">' + esc(t) + '</div>'; }).join('') + supplementHtml(ans) +
+        (type === 'rquestion' ? '<p class="wx-cue-note">从问心历史记录里抽出的问题</p>' : '') + '</div>';
     }
     if (type === 'blank') {
       return '<div class="wx-cue"><div class="wx-filled">' + fillTemplateHtml(cfg.template || '', Array.isArray(ans.blanks) ? ans.blanks : []) + '</div>' + supplementHtml(ans) + '</div>';
@@ -1426,7 +1619,7 @@
           '<button type="button" data-wx-tab="records"><b>历史记录</b><em>' + totalRecords + ' 条</em></button>' +
         '</div>' +
       '</div>' +
-      '<p class="wx-footnote">所有互动室与记录只保存在这台设备的浏览器里，不会发送到普通聊天。回答来自题目选项、预设规则或字卡库，不接 AI。</p>' +
+      '<p class="wx-footnote">所有互动室与记录只保存在这台设备的浏览器里，不会发送到普通聊天。回答来自题目选项、预设规则、字卡库或问心历史记录，不接 AI。</p>' +
     '</div>';
     const root = swap(el, html, false);
     root.addEventListener('click', async function (e) {
@@ -1670,6 +1863,7 @@
         '<button type="button" class="wx-rec-src" data-wx-rec-room="' + esc(s.id) + '">' + RK.highlight(roomLabel(s), parsed) + '</button>' +
         tag +
         '<span class="wx-rec-time">' + esc(fmtWhen(e.t)) + '</span>' +
+        (hasRquestionCard() ? backPickHtml(e.q) : '') +
       '</div>' +
       renderResultQuestion(s, e.q, e.i, parsed) +
     '</article>';
@@ -1684,6 +1878,19 @@
       state: recordState,
       dayItemsClass: 'wx-reclist',
       renderItem: function (e) { return wxRecordItemHtml(e, parsed); }
+    });
+  }
+  function bindBackPick(root) {
+    root.addEventListener('change', function (e) {
+      const cb = e.target && e.target.closest ? e.target.closest('[data-wx-backon]') : null;
+      if (!cb) return;
+      const q = findQuestionAnywhere(cb.dataset.wxBackon);
+      if (!q) return;
+      if (cb.checked) delete q.backOn; else q.backOn = false;
+      saveData();
+      const lab = cb.closest('.wx-backpick');
+      if (lab) lab.classList.toggle('on', cb.checked);
+      H.toast(cb.checked ? '允许联系人在反问时抽到这道题' : '已取消这道题的可反问');
     });
   }
   function refreshWenxinRecords(el) {
@@ -1736,6 +1943,7 @@
       '<p class="wx-footnote">记录只保存在这台设备的浏览器里；删除互动室不会删除这里的互动记录。</p>' +
     '</div>';
     const root = swap(el, html, !!keepScroll, { tab: 'records' });
+    bindBackPick(root);
     if (RK.bind) {
       RK.bind(root, {
         state: recordState,
@@ -1767,6 +1975,7 @@
       '<div class="wx-feed-foot">' +
         '<span class="wx-feed-when">' + esc(when) + '</span>' +
         '<span class="wx-feed-acts">' +
+          (hasRquestionCard() ? backPickHtml(q) : '') +
           '<button type="button" class="wx-textlink" data-wx-redo="' + esc(q.id) + '">再抽一次</button>' +
           '<button type="button" class="wx-del" data-wx-delq="' + esc(q.id) + '">删除</button>' +
         '</span>' +
@@ -1820,7 +2029,7 @@
           '</span></div>' +
         feed +
       '</section>' +
-      '<p class="wx-footnote">所有记录只保存在这台设备的浏览器里，不会发送到普通聊天。回答来自题目选项、预设规则或字卡库，不接 AI。</p>' +
+      '<p class="wx-footnote">所有记录只保存在这台设备的浏览器里，不会发送到普通聊天。回答来自题目选项、预设规则、字卡库或问心历史记录，不接 AI。</p>' +
     '</div>';
     const root = swap(el, html, !!keepScroll);
     root.addEventListener('click', async function (e) {
@@ -1884,6 +2093,7 @@
       room.userAnswers[qid] = Object.assign({}, prev, { text: ta.value.slice(0, 400), done: true, at: Date.now() });
       saveData();
     });
+    bindBackPick(root);
     animateTally(root);
   }
 
@@ -2040,13 +2250,16 @@
 
   /* ---------------- 写题卡 ---------------- */
   function makeComposerDraft(room, type) {
+    const t = TYPE_INFO[type] ? type : 'single';
+    const roomId = (room && room.id) || DATA.roomId || '';
     return {
+      roomId: roomId,
       title: roomLabel(room), desc: room.desc || '',
       contacts: (room.participants || []).map(function (p) { return { id: p.id, name: p.name, builtin: p.id === 'peer', on: true }; }),
       mode: room.mode === 'together' ? 'together' : 'oneByOne',
       allowUserFirst: false,
       allowRetry: true,
-      questions: [{ id: uid('q'), text: '', type: TYPE_INFO[type] ? type : 'single', config: defaultConfig(TYPE_INFO[type] ? type : 'single') }]
+      questions: [{ id: uid('q'), text: '', type: t, config: applySavedPools(t, defaultConfig(t), roomId) }]
     };
   }
   function startCompose(el, room, type) {
@@ -2081,7 +2294,7 @@
         '<button type="button" class="wx-btn-main" data-wx-start>把这张卡放到桌上</button>' +
         '<button type="button" class="wx-ghost-btn" data-wx-compose-cancel>取消</button>' +
       '</div>' +
-      '<p class="wx-footnote">题卡内容只来自你写下的选项与字卡库，不会调用 AI 生成，也不会自动发送到普通聊天。</p>' +
+      '<p class="wx-footnote">题卡内容只来自你写下的选项、字卡库与问心历史记录，不会调用 AI 生成，也不会自动发送到普通聊天。</p>' +
     '</div>';
     const root = swap(el, html, !!keepScroll, { nav: false });
     bindCreate(root, el);
@@ -2107,7 +2320,7 @@
       if (cfg.max < cfg.min) return { error: '（多选）最多选择不能小于最少选择' };
     } else if (type === 'text') {
       if (!cfg.pools.length) return { error: '（文字题）至少选择一个字卡分类' };
-      if (!collectCards(cfg.pools, false).length) return { error: '（文字题）所选字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 → 主字卡」添加或改选分类' };
+      if (!collectCards(cfg.pools, false).length) return { error: '（文字题）所选字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 / 系统预设字卡 → 接龙」添加或改选分类' };
       cfg.count = Math.max(1, Math.min(3, parseInt(cfg.count, 10) || 1));
     } else if (type === 'match') {
       cfg.left = cleanArr(cfg.left);
@@ -2122,8 +2335,7 @@
       if (cfg.items.some(function (x) { return !x; })) return { error: '（排序）每个项目都要填写内容' };
       if (cfg.hasKey && !isPerm(cfg.keyOrder, cfg.items.length)) return { error: '（排序）标准顺序不完整' };
     } else if (type === 'rquestion') {
-      if (!cfg.pools.length) return { error: '（反问）至少选择一个字卡分类' };
-      if (!collectCards(cfg.pools, false).length) return { error: '（反问）所选字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 → 主字卡」添加或改选分类' };
+      if (!historyQuestionPool(dq.id).length) return { error: '（反问）历史记录里还没有可反问的题卡，先写一张别的题卡吧' };
       cfg.count = Math.max(1, Math.min(3, parseInt(cfg.count, 10) || 1));
     } else if (type === 'blank') {
       cfg.template = String(cfg.template || '');
@@ -2137,7 +2349,7 @@
         b.pool = b.pool || FALLBACK_POOL;
         b.count = Math.max(1, Math.min(3, parseInt(b.count, 10) || 1));
         cfg.blanks[bi] = b;
-        if (!collectCards([b.pool], false).length) return { error: '（填空）空格 ' + (bi + 1) + ' 的字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 → 主字卡」添加或改选分类' };
+        if (!collectCards([b.pool], false).length) return { error: '（填空）空格 ' + (bi + 1) + ' 的字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 / 系统预设字卡 → 接龙」添加或改选分类' };
       }
     } else if (type === 'judge') {
       cfg.options = cleanArr(cfg.options).filter(Boolean);
@@ -2151,7 +2363,7 @@
       if (!cfg.allowRepeat) cfg.votesPerPerson = Math.min(cfg.votesPerPerson, cfg.options.length);
     } else if (type === 'relay') {
       if (!cfg.pools.length) return { error: '（接龙）至少选择一个字卡分类' };
-      if (!collectCards(cfg.pools, false).length) return { error: '（接龙）所选字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 → 主字卡」添加或改选分类' };
+      if (!collectCards(cfg.pools, false).length) return { error: '（接龙）所选字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 / 系统预设字卡 → 接龙」添加或改选分类' };
       cfg.roundsPerPerson = Math.max(1, Math.min(5, parseInt(cfg.roundsPerPerson, 10) || 1));
     }
     return { question: { id: uid('q'), text: text.slice(0, 120), type: type, config: cfg } };
@@ -2165,6 +2377,7 @@
     const q = res.question;
     q.createdAt = Date.now();
     q.userFirst = (q.type === 'vote' || q.type === 'relay') ? false : !!draft.allowUserFirst;
+    if (q.type === 'text' || q.type === 'relay') rememberMultiPools(q.type, draft.roomId, q.config.pools);
     room.questions.push(q);
     room.status = 'active';
     room.completedAt = 0;
@@ -2178,8 +2391,9 @@
   function syncBlanks(q) {
     const cfg = q.config;
     const n = Math.max(1, blankCount(cfg.template || ''));
+    const fb = savedSinglePool('blank', draft && draft.roomId);
     if (!Array.isArray(cfg.blanks)) cfg.blanks = [];
-    while (cfg.blanks.length < n) cfg.blanks.push({ pool: FALLBACK_POOL, count: 1 });
+    while (cfg.blanks.length < n) cfg.blanks.push({ pool: fb, count: 1 });
     if (cfg.blanks.length > n) cfg.blanks = cfg.blanks.slice(0, n);
   }
   function swLine(label, sub, act, qi, on) {
@@ -2285,7 +2499,7 @@
         suppBlock(q, qi, false) + '</div>';
     }
     if (q.type === 'text') {
-      return '<div class="wx-cfgblock"><span class="wx-sublabel">联系人可使用的字卡分类（可多选，默认「自行添加字卡 · 主字卡」）</span>' +
+      return '<div class="wx-cfgblock"><span class="wx-sublabel">联系人可使用的字卡分类（可多选，默认「主字卡 / 颜文字 / emoji」）</span>' +
         poolChipsHtml(qi, c.pools, 'pools') +
         '<div class="wx-field"><span class="wx-label">抽取张数<small>1–3 张，按抽取顺序展示</small></span>' +
           '<input type="search" inputmode="numeric" class="id-input wx-in wx-num" data-wx-q="' + qi + '" data-wx-qf="count" maxlength="1" value="' + esc(String(c.count || 1)) + '"></div>' +
@@ -2335,11 +2549,14 @@
       '</div>';
     }
     if (q.type === 'rquestion') {
-      return '<div class="wx-cfgblock"><span class="wx-sublabel">反问字卡分类（可多选，默认「自行添加字卡 · 主字卡」）</span>' +
-        poolChipsHtml(qi, c.pools, 'pools') +
+      const histN = historyQuestionPool(q.id).length;
+      return '<div class="wx-cfgblock"><span class="wx-sublabel">反问来源 · 问心历史记录</span>' +
         '<div class="wx-field"><span class="wx-label">连续提出几个问题</span>' +
           '<input type="search" inputmode="numeric" class="id-input wx-in wx-num" data-wx-q="' + qi + '" data-wx-qf="count" maxlength="1" value="' + esc(String(c.count || 1)) + '"></div>' +
-        '<p class="wx-hint">只从已有反问字卡里抽，不根据当前聊天内容临时生成问题；结果页你可以写下自己的回答。</p></div>';
+        '<p class="wx-hint">' + (histN
+          ? '联系人会从「互动记录」里你写过的题卡中随机抽取问题来反问（当前有 ' + histN + ' 道可反问）；可在互动记录或「记录」页取消某道题的「可反问」。'
+          : '历史记录里还没有可反问的题卡，先写一张别的题卡再来出反问题。') + '</p>' +
+        '<p class="wx-hint">只从问心历史题卡里抽，不根据当前聊天内容临时生成问题；结果页你可以写下自己的回答。</p></div>';
     }
     if (q.type === 'blank') {
       return '<div class="wx-cfgblock"><span class="wx-sublabel">句子模板（用 ____ 表示空格，至少一个）</span>' +
@@ -2372,21 +2589,21 @@
         '<p class="wx-hint">每位联系人独立抽取，不共用同一个结果；完成后统一统计，平票会显示并列。</p></div>';
     }
     if (q.type === 'relay') {
-      return '<div class="wx-cfgblock"><span class="wx-sublabel">可抽取的字卡分类（可多选，默认「自行添加字卡 · 主字卡」）</span>' +
+      return '<div class="wx-cfgblock"><span class="wx-sublabel">可用字卡分类（可多选，默认「系统预设字卡 · 接龙」）</span>' +
         poolChipsHtml(qi, c.pools, 'pools') +
         '<div class="wx-field"><span class="wx-label">每位联系人接龙次数<small>1–5 次</small></span>' +
           '<input type="search" inputmode="numeric" class="id-input wx-in wx-num" data-wx-q="' + qi + '" data-wx-qf="roundsPerPerson" maxlength="1" value="' + esc(String(c.roundsPerPerson || 1)) + '"></div>' +
         swLine('允许重复抽取', '关闭时同一张字卡不重复；字卡不够时会自动允许重复并提示', 'relay-repeat', qi, c.allowRepeat) +
         swLine('固定接龙顺序', '按上面参与联系人的顺序轮流；关闭则随机打乱顺序', 'relay-order', qi, c.fixedOrder) +
         swLine('用户也参与接龙', '每轮你先写一句，再由联系人依次抽取接龙', 'relay-user', qi, c.userJoins) +
-        '<p class="wx-hint">每次从字卡库抽一条，不自动理解上一条内容，也不判断语义是否连贯；结果按顺序标明每条由谁提供。</p></div>';
+        '<p class="wx-hint">规则：下一张字卡的首字必须接上一棒的尾字（忽略标点和空格）；接不上会提示断链，可以换一张并标记断链。默认已勾选「系统预设字卡 → 接龙」，也可以混选自己添加的字卡。</p></div>';
     }
     return '';
   }
   function questionEditorHtml(q, qi) {
     const info = TYPE_INFO[q.type] || TYPE_INFO.single;
-    const titleLabel = q.type === 'judge' ? '判断句' : q.type === 'relay' ? '接龙主题 / 起始内容' : '题卡上写什么';
-    const ph = q.type === 'judge' ? '写一句可以判断对错或态度的话' : q.type === 'relay' ? '写下接龙的开头或主题' : '写一句想放到桌上的问题…';
+    const titleLabel = q.type === 'judge' ? '判断句' : q.type === 'relay' ? '接龙起始词 / 开头' : '题卡上写什么';
+    const ph = q.type === 'judge' ? '写一句可以判断对错或态度的话' : q.type === 'relay' ? '例如：月亮（下一张字卡首字要接「亮」）' : '写一句想放到桌上的问题…';
     return '<article class="rp-card wx-qcard" data-wx-qcard="' + qi + '">' +
       '<span class="wx-qcard-tape" aria-hidden="true"></span>' +
       '<div class="wx-qcard-head">' +
@@ -2509,7 +2726,7 @@
       if (t.closest('[data-wx-home]')) { cancelRun(); showRoom(el); return; }
       if (t.closest('[data-wx-start]')) { commitComposer(el); return; }
       if (t.closest('[data-wx-addq]')) {
-        draft.questions.push({ id: uid('q'), text: '', type: 'single', config: defaultConfig('single') });
+        draft.questions.push({ id: uid('q'), text: '', type: 'single', config: applySavedPools('single', defaultConfig('single'), draft.roomId) });
         rerenderDraftView(el);
         return;
       }
@@ -2579,6 +2796,15 @@
               if (keep[k]) return;
               if (saved[k] !== undefined) cfg[k] = clone(saved[k]);
             });
+            cfg = normalizeConfig(nt, cfg);
+          }
+          if (!saved && cfg && typeof cfg === 'object') {
+            const oldHadPools = Array.isArray(oldCfg.pools) && oldCfg.pools.length > 0;
+            if (nt === 'text' || nt === 'relay') {
+              if (!oldHadPools) applySavedPools(nt, cfg, draft.roomId);
+            } else if (nt === 'blank' || !(oldCfg.suppOn && oldCfg.suppPool)) {
+              applySavedPools(nt, cfg, draft.roomId);
+            }
             cfg = normalizeConfig(nt, cfg);
           }
           q.type = nt;
@@ -2784,6 +3010,10 @@
         const at = arr.indexOf(path);
         let on;
         if (at >= 0) { arr.splice(at, 1); on = false; } else { arr.push(path); on = true; }
+        if (field === 'pools' && (q.type === 'text' || q.type === 'relay')) {
+          rememberMultiPools(q.type, draft.roomId, arr);
+          saveData();
+        }
         poolChip.classList.toggle('on', on);
         poolChip.setAttribute('aria-pressed', on ? 'true' : 'false');
         return;
@@ -2802,16 +3032,21 @@
         const items = textPools().map(function (p) { return { value: p.path, label: p.group + ' · ' + p.label }; });
         const v = await H.dropPick({ anchor: pickPool, items: items, current: cur });
         if (!v || !root.isConnected) return;
-        if (target === 'supp') q.config.suppPool = v;
-        else {
+        if (target === 'supp') {
+          q.config.suppPool = v;
+          rememberSinglePool('supp', draft.roomId, v);
+        } else {
           const m = /^blank:(\d+)$/.exec(target);
           if (m) {
             const bi = parseInt(m[1], 10);
             if (!Array.isArray(q.config.blanks)) q.config.blanks = [];
-            while (q.config.blanks.length <= bi) q.config.blanks.push({ pool: FALLBACK_POOL, count: 1 });
+            const bp = savedSinglePool('blank', draft.roomId);
+            while (q.config.blanks.length <= bi) q.config.blanks.push({ pool: bp, count: 1 });
             q.config.blanks[bi].pool = v;
+            rememberSinglePool('blank', draft.roomId, v);
           }
         }
+        saveData();
         rerenderDraftView(el);
         return;
       }
@@ -2868,11 +3103,53 @@
     const token = runToken; // cancelRun() 已经 ++
     runAnswer(el, s, token);
   }
+  function questionMissingCards(q) {
+    if (!q) return false;
+    const cfg = q.config || {};
+    if (q.type === 'rquestion') {
+      if (historyQuestionPool(q.id).length) return false;
+      if (Array.isArray(cfg.pools) && cfg.pools.length && collectCards(cfg.pools, true).length) return false;
+      return true;
+    }
+    if (q.type === 'text' || q.type === 'relay') {
+      const pools = (Array.isArray(cfg.pools) && cfg.pools.length) ? cfg.pools : [FALLBACK_POOL];
+      return !collectCards(pools, true).length;
+    }
+    if (q.type === 'blank') {
+      const n = Math.max(1, blankCount(cfg.template || ''));
+      const arr = Array.isArray(cfg.blanks) ? cfg.blanks : [];
+      for (let i = 0; i < n; i++) {
+        const b = arr[i] || {};
+        if (!collectCards([b.pool || FALLBACK_POOL], true).length) return true;
+      }
+    }
+    return false;
+  }
+  function showPoolBlocked(el, s, q) {
+    cancelRun();
+    const isRq = q && q.type === 'rquestion';
+    const html = '<div class="rp-sec rp-page wx-screen wx-answer">' +
+      '<button type="button" class="wx-back" data-wx-poolback>‹ 回互动室</button>' +
+      '<div class="wx-question-card"><span class="wx-qtape" aria-hidden="true"></span><p class="wx-question">' + esc(q.text || '') + '</p></div>' +
+      '<div class="wx-empty"><b>' + (isRq ? '历史记录里没有可反问的题卡' : '所选字卡分类里没有可用字卡') + '</b><span>' +
+        (isRq
+          ? '联系人反问只从问心历史记录里的题卡中抽取；之前的题卡可能已被删除或取消了「可反问」。到互动记录里勾选「可反问」，或先写一张别的题卡后再回来点「继续回答」。'
+          : '这张题卡用到的字卡可能已被停用或删除。请到桌面「字卡库 → 自行添加字卡 → 主字卡 / 颜文字 / emoji / 接龙」启用或添加字卡后，再回来点「继续回答」。') +
+      '</span></div>' +
+      '<div class="wx-startbar"><button type="button" class="wx-btn-main" data-wx-poolback>回互动室</button></div>' +
+    '</div>';
+    const root = swap(el, html, false, { nav: false });
+    root.querySelectorAll('[data-wx-poolback]').forEach(function (b) {
+      b.addEventListener('click', function () { cancelRun(); showRoom(el); });
+    });
+  }
   async function runAnswer(el, s, token) {
     for (;;) {
       if (token !== runToken || !el.isConnected) return;
       const step = nextStep(s);
       if (!step) { saveData(); showRoom(el); return; }
+      const curQ = s.questions && s.questions[step.qi];
+      if (curQ && questionMissingCards(curQ)) { showPoolBlocked(el, s, curQ); return; }
       if (step.kind === 'user') { drawUserStep(el, s, step, token); return; }
       if (step.kind === 'relayUser') { drawRelayUserStep(el, s, step, token); return; }
       const root = drawAnswerFrame(el, s, step);
@@ -2908,7 +3185,7 @@
         return '<div class="wx-done-card"><div class="wx-dhead">' + avaHtml(dp, 'sm') + '<b>' + esc(dp.name) + '</b>' + behaviorTag(q, a) + '</div>' + cueHtml(q, a) + '</div>';
       }).join('') + '</div>' : '') +
       '<div class="wx-stage rp-card" id="wx-stage">' +
-        stageHeadHtml(p, '正在抽卡作答…') +
+        stageHeadHtml(p, q.type === 'rquestion' ? '正在翻历史记录…' : '正在抽卡作答…') +
         '<div class="wx-stage-body" data-wx-stagebody></div>' +
       '</div>';
   }
@@ -2931,17 +3208,25 @@
         '<span class="wx-chain-no">' + (i + 1) + '</span>' +
         '<span class="wx-chain-who">' + esc(en.name) + (en.isUser ? '（我）' : '') + '</span>' +
         '<span class="wx-chain-text">' + esc(en.text) + '</span>' +
+        (en.broken ? '<em class="wx-btag">断链</em>' : '') +
       '</li>';
     }).join('') + '</ol>';
+  }
+  function relayNeedHintHtml(s, q) {
+    const need = relayNeedChar(s, q);
+    if (!need) return '<p class="wx-relay-need">下一棒可以抽任意一张字卡。</p>';
+    return '<p class="wx-relay-need">下一棒首字要接上一棒尾字：<b>' + esc(need) + '</b></p>';
   }
   function relayBodyHtml(s, q, st, step) {
     const total = relayTotal(s, q);
     const p = step.kind === 'relayContact' ? findParticipant(s, step.pid) : null;
+    const need = relayNeedChar(s, q);
     return '<div class="wx-relay-theme"><span>起始</span>' + esc(q.text || '') + '</div>' +
       '<div class="wx-progress-slim"><span>第 ' + Math.min(total, st.entries.length + 1) + ' / ' + total + ' 棒</span>' +
         (q.config.userJoins ? '<em>你也参与</em>' : '') + '</div>' +
+      relayNeedHintHtml(s, q) +
       relayChainHtml(st, q) +
-      (p ? '<div class="wx-stage rp-card" id="wx-stage">' + stageHeadHtml(p, '正在抽一张接龙卡…') +
+      (p ? '<div class="wx-stage rp-card" id="wx-stage">' + stageHeadHtml(p, need ? '正在抽以「' + need + '」开头的字卡…' : '正在抽一张接龙卡…') +
         '<div class="wx-stage-body" data-wx-stagebody></div></div>' : '') +
       (st.wrapped ? '<p class="wx-hint wx-wrapped">字卡已经用完一轮，后续会自动允许重复抽取。</p>' : '');
   }
@@ -2974,7 +3259,7 @@
         (q.type === 'order' && q.config.ruleText ? '<p class="wx-qmeta">排序依据：' + esc(q.config.ruleText) + '</p>' : '') +
         (q.type === 'multi' ? '<p class="wx-qmeta">最少选 ' + esc(String(q.config.min)) + ' 项 · 最多选 ' + esc(String(q.config.max)) + ' 项' + (q.config.allowAll ? ' · 可全选' : '') + '</p>' : '') +
         (q.type === 'vote' ? '<p class="wx-qmeta">每人 ' + esc(String(q.config.votesPerPerson || 1)) + ' 票' + (q.config.allowRepeat ? ' · 可重复选同一项' : '') + '</p>' : '') +
-        (q.type === 'relay' ? '<p class="wx-qmeta">共 ' + relayTotal(s, q) + ' 棒' + (q.config.userJoins ? ' · 你也参与' : '') + '</p>' : '') +
+        (q.type === 'relay' ? '<p class="wx-qmeta">共 ' + relayTotal(s, q) + ' 棒 · 首字接尾字' + (q.config.userJoins ? ' · 你也参与' : '') + '</p>' : '') +
       '</div>' + body +
     '</div>';
     const root = swap(el, html, false, { nav: false });
@@ -2997,7 +3282,8 @@
     if (q.type === 'match') return '正在配对…';
     if (q.type === 'order') return '正在排列…';
     if (q.type === 'blank') return '正在填字卡…';
-    if (q.type === 'text' || q.type === 'rquestion') return '正在抽字卡…';
+    if (q.type === 'rquestion') return '正在翻历史记录…';
+    if (q.type === 'text') return '正在抽字卡…';
     return '思考中…';
   }
   async function animateReveal(container, q, ans, behavior, token, root) {
@@ -3086,21 +3372,50 @@
     if (!alive(token, root)) return;
     await sleepAlive(reduceMotion() ? 80 : 560, token, root);
   }
+  function pushRelayEntry(s, q, pid, name, text, behavior, broken) {
+    const st = relayState(s, q);
+    st.entries.push({ pid: pid, name: name, text: text, behavior: behavior, at: Date.now(), isUser: false, broken: !!broken });
+    saveData();
+  }
   async function playRelayContact(root, el, s, step, token) {
     const q = s.questions[step.qi];
     const pid = step.pid;
     const behavior = chooseBehavior(s, q, pid);
-    const text = drawRelayCard(s, q, behavior);
+    const res = drawRelayCard(s, q, behavior, false);
     const body = root.querySelector('[data-wx-stagebody]');
     if (!body) return;
+    if (!res || !res.ok) {
+      const need = res && res.need ? res.need : '';
+      body.innerHTML = '<div class="wx-relay-broken">' +
+        '<b>断链了</b>' +
+        '<p>' + (need ? '上一棒尾字是「' + esc(need) + '」，当前所选字卡里没有以「' + esc(need) + '」开头的卡。' : '当前所选字卡里没有可用的卡。') + '</p>' +
+        '<div class="wx-useracts"><button type="button" class="wx-btn-main wx-btn-sm" data-wx-relay-break>换一张（标记断链）</button>' +
+        '<button type="button" class="wx-ghost-btn wx-ghost-sm" data-wx-relay-back>回互动室</button></div>' +
+        '<p class="wx-hint">换一张会从剩余字卡里随机抽一张接上，并在记录里标「断链」；可去桌面「字卡库 → 系统预设字卡 → 接龙」启用或添加能接上的字卡。</p>' +
+      '</div>';
+      const breakBtn = body.querySelector('[data-wx-relay-break]');
+      if (breakBtn) breakBtn.addEventListener('click', async function () {
+        if (token !== runToken || !alive(token, root)) return;
+        breakBtn.disabled = true;
+        const forced = drawRelayCard(s, q, behavior, true);
+        if (!forced || !forced.ok) { H.toast('没有可用的字卡'); breakBtn.disabled = false; return; }
+        body.innerHTML = '<div class="wx-reveal"><span class="wx-btag">断链</span><div class="wx-cardline">' + esc(forced.text) + '</div></div>';
+        const p = findParticipant(s, pid);
+        pushRelayEntry(s, q, pid, p.name, forced.text, behavior, true);
+        const ok2 = await sleepAlive(reduceMotion() ? 80 : 520, token, root);
+        if (!ok2) return;
+        startAnswer(el, s);
+      });
+      const backBtn = body.querySelector('[data-wx-relay-back]');
+      if (backBtn) backBtn.addEventListener('click', function () { cancelRun(); showRoom(el); });
+      return;
+    }
     body.innerHTML = '<div class="wx-thinking wx-th-relay"><div class="wx-deck" aria-hidden="true"><i></i><i></i><i class="wx-deck-top"></i></div><em>' + esc(thinkingLabel(q, behavior)) + '</em></div>';
     const ok = await sleepAlive(thinkDuration(behavior), token, root);
     if (!ok) return;
-    body.innerHTML = '<div class="wx-reveal"><div class="wx-cardline">' + esc(text) + '</div></div>';
-    const st = relayState(s, q);
+    body.innerHTML = '<div class="wx-reveal"><div class="wx-cardline">' + esc(res.text) + '</div></div>';
     const p = findParticipant(s, pid);
-    st.entries.push({ pid: pid, name: p.name, text: text, behavior: behavior, at: Date.now(), isUser: false });
-    saveData();
+    pushRelayEntry(s, q, pid, p.name, res.text, behavior, false);
     await sleepAlive(reduceMotion() ? 80 : 520, token, root);
   }
 
@@ -3275,12 +3590,13 @@
       '<div class="wx-question-card"><span class="wx-qtape" aria-hidden="true"></span><span class="wx-qquote" aria-hidden="true">“</span><p class="wx-question">' + esc(q.text || '') + '</p>' +
         '<p class="wx-qmeta">第 ' + Math.min(relayTotal(s, q), st.entries.length + 1) + ' / ' + relayTotal(s, q) + ' 棒 · 轮到你</p></div>' +
       '<div class="wx-relay-theme"><span>起始</span>' + esc(q.text || '') + '</div>' +
+      relayNeedHintHtml(s, q) +
       relayChainHtml(st, q) +
       '<div class="rp-card wx-userstep">' +
         '<span class="wx-userstep-tape" aria-hidden="true"></span>' +
         '<div class="wx-dhead">' + meAvaHtml() + '<b>轮到你接龙</b></div>' +
-        '<p class="wx-userhint">写一句接在后面的内容；写好后会存进本次接龙，并轮到联系人抽字卡。</p>' +
-        '<textarea class="id-input wx-ta" data-wx-utext maxlength="120" placeholder="写下你这一棒…"></textarea>' +
+        '<p class="wx-userhint">' + (chainLast(relayLastText(s, q)) ? '下一句首字要接上一棒尾字「' + esc(chainLast(relayLastText(s, q))) + '」；写一个以这个字开头的词或短句（只写一个字也可以），结尾尽量用常见字方便下一棒接上。' : '写一句接在后面的内容；写好后会存进本次接龙，并轮到联系人抽字卡。') + '</p>' +
+        '<textarea class="id-input wx-ta" data-wx-utext maxlength="120" placeholder="' + (chainLast(relayLastText(s, q)) ? '以「' + esc(chainLast(relayLastText(s, q))) + '」开头写一句…' : '写下你这一棒…') + '"></textarea>' +
         '<div class="wx-useracts"><button type="button" class="wx-btn-main wx-btn-sm" data-wx-uconfirm disabled>接上</button></div>' +
       '</div>' +
     '</div>';
@@ -3292,6 +3608,11 @@
       if (e.target.closest('[data-wx-uconfirm]')) {
         const text = ta ? ta.value.trim() : '';
         if (!text) { H.toast('先写一句再接上'); return; }
+        const needNow = relayNeedChar(s, q);
+        if (needNow && chainFirst(text) !== needNow) {
+          H.toast('要接在尾字「' + needNow + '」后面，首字请用「' + needNow + '」', 2800);
+          return;
+        }
         st.entries.push({ pid: 'me', name: meName(), text: text.slice(0, 200), isUser: true, at: Date.now() });
         saveData();
         startAnswer(el, s);
@@ -3341,6 +3662,7 @@
             '<span class="wx-chain-no">' + (i + 1) + '</span>' +
             '<span class="wx-chain-who">' + esc(en.name) + (en.isUser ? '（我）' : '') + '</span>' +
             '<span class="wx-chain-text">' + esc(en.text) + '</span>' +
+            (en.broken ? '<em class="wx-btag">断链</em>' : '') +
             (en.behavior && bmap[en.behavior] ? '<em class="wx-btag">' + esc(bmap[en.behavior]) + '</em>' : '') + '</li>';
         }).join('') + '</ol>' : '<div class="wx-empty">还没有接龙内容。</div>') +
         (st.wrapped ? '<p class="wx-cue-note">字卡不足时已自动允许重复抽取。</p>' : '');

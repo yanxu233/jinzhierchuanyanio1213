@@ -681,5 +681,54 @@
     return (Math.round(n * 1000) / 1000) + ' ' + U.TIME_LABELS[unit];
   };
 
+  /* ---------- 时间单位分段控件（秒 / 分钟 / 小时） ----------
+     视觉是三段纸感胶囊；底下保留原生 select（沿用各页原来的 data-*-unit 属性），
+     这样现有 change 处理器和「改完值后再回写单位」的同步逻辑都不用改。 */
+  U.unitSegHTML = function (attr, key, unit) {
+    const u = U.timeUnitOf(unit);
+    const L = U.TIME_LABELS || { s: '秒', min: '分钟', h: '小时' };
+    const opts = ['s', 'min', 'h'].map(function (k) {
+      return '<option value="' + k + '"' + (u === k ? ' selected' : '') + '>' + L[k] + '</option>';
+    }).join('');
+    const btns = ['s', 'min', 'h'].map(function (k) {
+      const on = u === k;
+      return '<button type="button" class="unit-seg-b' + (on ? ' on' : '') + '" data-unit-opt="' + k +
+        '" role="radio" aria-checked="' + (on ? 'true' : 'false') + '">' + L[k] + '</button>';
+    }).join('');
+    return '<span class="unit-seg" role="radiogroup" aria-label="时间单位">' + btns +
+      '<select class="unit-seg-sel" ' + attr + '="' + key + '" tabindex="-1" aria-hidden="true">' + opts + '</select></span>';
+  };
+  U.syncUnitSeg = function (sel) {
+    const wrap = sel && sel.parentNode;
+    if (!wrap || !wrap.classList || !wrap.classList.contains('unit-seg')) return;
+    const u = U.timeUnitOf(sel.value);
+    const bs = wrap.querySelectorAll('.unit-seg-b');
+    for (let i = 0; i < bs.length; i++) {
+      const on = bs[i].getAttribute('data-unit-opt') === u;
+      bs[i].classList.toggle('on', on);
+      bs[i].setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+  };
+  (function () {
+    if (U.__unitSegBound) return;
+    U.__unitSegBound = true;
+    document.addEventListener('click', function (e) {
+      const b = e.target && e.target.closest ? e.target.closest('.unit-seg-b') : null;
+      if (!b) return;
+      const wrap = b.closest('.unit-seg');
+      const sel = wrap && wrap.querySelector('select.unit-seg-sel');
+      if (!sel) return;
+      const v = b.getAttribute('data-unit-opt');
+      if (!v) return;
+      if (sel.value === v) { U.syncUnitSeg(sel); return; }
+      sel.value = v;
+      U.syncUnitSeg(sel);
+      let ev;
+      try { ev = new Event('change', { bubbles: true }); }
+      catch (err) { ev = document.createEvent('Event'); ev.initEvent('change', true, true); }
+      sel.dispatchEvent(ev);
+    });
+  })();
+
   Y.util = U;
 })();

@@ -1171,6 +1171,37 @@
           tx.onabort = resolve;
         });
       } catch (e) {}
+    },
+
+    /* 导入覆盖后清掉备份里没有的旧图，避免 IndexedDB / 兜底键里越积越多 */
+    async prune(keepNames) {
+      const keep = new Set(Array.isArray(keepNames) ? keepNames.map(String) : []);
+      try {
+        const dead = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.indexOf('yanio.media.') === 0 && !keep.has(k.slice('yanio.media.'.length))) dead.push(k);
+        }
+        dead.forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
+      } catch (e) {}
+      Array.from(memRaw.keys()).forEach((k) => { if (!keep.has(String(k))) memRaw.delete(k); });
+      Array.from(memUrl.keys()).forEach((k) => { if (!keep.has(String(k))) memUrl.delete(k); });
+      const db = await openDB();
+      if (!db) return;
+      try {
+        await new Promise((resolve) => {
+          const tx = db.transaction(DB_STORE, 'readwrite');
+          const st = tx.objectStore(DB_STORE);
+          const rq = st.getAllKeys();
+          rq.onsuccess = () => {
+            const keys = rq.result || [];
+            keys.forEach((k) => { if (!keep.has(String(k))) st.delete(k); });
+          };
+          tx.oncomplete = resolve;
+          tx.onerror = resolve;
+          tx.onabort = resolve;
+        });
+      } catch (e) {}
     }
   };
 
@@ -1246,6 +1277,36 @@
     return payload;
   };
 
+  /* MiniMax 语音持久缓存（IndexedDB yanio-voice）：清空全部数据 / 导入覆盖时一起抹掉 */
+  async function clearVoiceCacheDb() {
+    try {
+      await new Promise((resolve) => {
+        try {
+          const rq = indexedDB.open('yanio-voice', 1);
+          rq.onupgradeneeded = () => {
+            try {
+              const d = rq.result;
+              if (!d.objectStoreNames.contains('cache')) d.createObjectStore('cache');
+            } catch (e) {}
+          };
+          rq.onsuccess = () => {
+            try {
+              const db = rq.result;
+              if (!db.objectStoreNames.contains('cache')) { db.close(); resolve(); return; }
+              const tx = db.transaction('cache', 'readwrite');
+              tx.objectStore('cache').clear();
+              tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(); };
+              tx.onerror = () => { try { db.close(); } catch (e) {} resolve(); };
+              tx.onabort = () => { try { db.close(); } catch (e) {} resolve(); };
+            } catch (e) { resolve(); }
+          };
+          rq.onerror = () => resolve();
+          rq.onblocked = () => resolve();
+        } catch (e) { resolve(); }
+      });
+    } catch (e) {}
+  }
+
   S.importAll = async function (payload) {
     if (!payload || payload.app !== 'yanio') throw new Error('不是 yanio 的备份文件');
     try { if (S.materialsReady) await S.materialsReady; } catch (e) {}
@@ -1304,6 +1365,9 @@
         matMem.delete(id);
         try { await idbDelete(id); } catch (e) {}
       }
+      /* 图片库里备份没有的旧图也清掉；语音缓存跟着清空，别把上一份数据的朗读留下来 */
+      try { await S.media.prune(Object.keys(payload.media || {})); } catch (e) {}
+      try { await clearVoiceCacheDb(); } catch (e) {}
       await flushStateStorage();
       matPing('');
       return null;
@@ -1364,32 +1428,7 @@
     memUrl.clear();
     memRaw.clear();
     /* MiniMax 语音持久缓存（IndexedDB yanio-voice）：清空全部数据时一起抹掉 */
-    try {
-      await new Promise((resolve) => {
-        try {
-          const rq = indexedDB.open('yanio-voice', 1);
-          rq.onupgradeneeded = () => {
-            try {
-              const d = rq.result;
-              if (!d.objectStoreNames.contains('cache')) d.createObjectStore('cache');
-            } catch (e) {}
-          };
-          rq.onsuccess = () => {
-            try {
-              const db = rq.result;
-              if (!db.objectStoreNames.contains('cache')) { db.close(); resolve(); return; }
-              const tx = db.transaction('cache', 'readwrite');
-              tx.objectStore('cache').clear();
-              tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(); };
-              tx.onerror = () => { try { db.close(); } catch (e) {} resolve(); };
-              tx.onabort = () => { try { db.close(); } catch (e) {} resolve(); };
-            } catch (e) { resolve(); }
-          };
-          rq.onerror = () => resolve();
-          rq.onblocked = () => resolve();
-        } catch (e) { resolve(); }
-      });
-    } catch (e) {}
+    await clearVoiceCacheDb();
     /* 旧版聊天兜底库（yanio-chat）连着一起清，避免残留记录下次迁移复活 */
     try { await chatIdbDel(); } catch (e) {}
     await flushStateStorage();

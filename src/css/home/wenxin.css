@@ -945,6 +945,12 @@
 .wx-chain-text{flex:1;min-width:120px;font-family:var(--serif);font-size:12.5px;line-height:1.65;color:var(--wx-ink);overflow-wrap:anywhere;text-align:left}
 .wx-chain-item .wx-btag{margin-left:0}
 .wx-chain-empty{margin-top:10px;padding:13px 12px;border-radius:13px;border:1px dashed var(--wx-line);background:var(--wx-glass-3);text-align:center;font-size:10px;line-height:1.7;color:var(--wx-ink-3)}
+.wx-relay-need{margin:8px 2px 0;font-size:10px;line-height:1.7;color:var(--wx-ink-2);letter-spacing:.01em}
+.wx-relay-need b{color:var(--wx-rose-deep);font-weight:700}
+.wx-relay-broken{margin-top:12px;padding:14px 12px;border-radius:14px;border:1px dashed var(--wx-line);background:var(--wx-glass-3);text-align:center;font-size:10.5px;line-height:1.75;color:var(--wx-ink-2)}
+.wx-relay-broken b{display:block;margin-bottom:4px;font-family:var(--serif);font-size:14px;color:var(--wx-ink)}
+.wx-relay-broken .wx-useracts{justify-content:center;margin-top:10px}
+.wx-relay-broken .wx-hint{text-align:center;margin-top:8px}
 .wx-wrapped{margin-top:8px}
 
 /* 用户先作答 / 投票 / 接龙 */
@@ -1333,6 +1339,20 @@
 .wx-feed-acts{display:inline-flex;align-items:center;gap:8px}
 .wx-feed-acts .wx-textlink{font-size:9.5px}
 .wx-feed-acts .wx-del{padding:4px 7px;font-size:9px}
+.wx-backpick{
+  display:inline-flex;align-items:center;gap:4px;flex:none;
+  font-size:9px;letter-spacing:.02em;color:var(--wx-ink-3);
+  cursor:pointer;user-select:none;white-space:nowrap;
+}
+.wx-backpick input{
+  -webkit-appearance:none;appearance:none;flex:none;width:14px;height:14px;margin:0;padding:0;
+  border:1px solid var(--wx-line);border-radius:4px;background:var(--wx-chip-bg);cursor:pointer;
+  display:inline-grid;place-items:center;transition:background .15s ease,border-color .15s ease;
+}
+.wx-backpick input:checked{background:var(--wx-rose-deep);border-color:var(--wx-rose-deep)}
+.wx-backpick input:checked::after{content:"✓";font-size:9.5px;line-height:1;font-weight:700;color:var(--wx-paper)}
+.wx-backpick input:focus-visible{outline:2px solid var(--wx-rose);outline-offset:2px}
+.wx-backpick.on{color:var(--wx-rose-deep)}
 .wx-feed-empty{margin-top:4px}
 
 .wx-set-card{

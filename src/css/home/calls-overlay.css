@@ -565,6 +565,27 @@ body:not(.night) .call-self{
 }
 body:not(.night) .call-self b{color:rgba(0,0,0,.55)}
 body:not(.night) .call-self[data-cam="off"]{background:rgba(0,0,0,.08)}
+.call-self-x{
+  position:absolute;top:-7px;right:-7px;z-index:2;
+  width:22px;height:22px;border-radius:50%;
+  display:grid;place-items:center;
+  font-size:13px;line-height:1;color:#fff;
+  background:rgba(20,22,28,.72);border:1px solid rgba(255,255,255,.22);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+.call-self-x:active{transform:scale(.92)}
+body:not(.night) .call-self-x{color:var(--ink);background:rgba(255,255,255,.88);border-color:rgba(0,0,0,.1)}
+.call-self[hidden],.call-self-restore[hidden]{display:none}
+.call-self-restore{
+  position:absolute;right:16px;top:calc(18px + var(--safe-t));z-index:3;
+  width:38px;height:38px;border-radius:50%;
+  display:grid;place-items:center;
+  font-size:11px;font-weight:600;letter-spacing:.06em;
+  color:rgba(255,255,255,.82);
+  background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.18);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+}
+body:not(.night) .call-self-restore{color:rgba(0,0,0,.6);background:rgba(255,255,255,.62);border-color:rgba(0,0,0,.1)}
 body:not(.night) .call-live-list .cl-row .cl-bubble,
 body:not(.night) .call-live-list .cl-row.ta .cl-bubble,
 body:not(.night) .call-live-list .cl-row.me .cl-bubble{

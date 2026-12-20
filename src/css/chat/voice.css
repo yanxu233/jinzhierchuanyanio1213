@@ -19,7 +19,15 @@ body[data-bubble="on"] .msg .bubble.has-voice:not(.card):not(.list):not(.voice):
 .msg-voice-btn:active{transform:translateY(-50%) scale(.88)}
 .msg-voice-btn svg{width:16px;height:16px;display:block}
 .msg-voice-btn.playing{opacity:1;color:#8f5f45}
+.msg-voice-btn.playing::after{
+  inset:-2px;
+  background:conic-gradient(currentColor calc(var(--vp,0) * 1turn), transparent 0);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));
+}
 .msg-voice-btn.busy{opacity:.28;pointer-events:none}
+.msg-voice-btn.failed{opacity:.9;color:#c0563f}
+.msg-voice-btn.failed::after{inset:-1px;background:rgba(192,86,63,.14)}
 .msg-voice-guard{display:none}
 @media (hover:hover) and (pointer:fine){
   .msg-voice-btn:hover{opacity:.86}
