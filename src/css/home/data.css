@@ -352,7 +352,8 @@ body.night .pg-stats .st-tl-item::before{background:#ece9e1;box-shadow:0 0 0 3px
 }
 .store-item span{min-width:0}
 .store-item i{flex:none;font-style:normal;color:var(--ink-2);font-variant-numeric:tabular-nums}
-.store-foot{display:flex;justify-content:flex-end;margin-top:10px}
+.store-sub{margin-top:10px;font-size:11px;line-height:1.5;color:var(--ink-3)}
+.store-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:10px}
 
 .pg-storage .data-actions,
 .pg-storage .data-danger{flex-direction:row;flex-wrap:wrap}

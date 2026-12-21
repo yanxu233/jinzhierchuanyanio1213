@@ -81,7 +81,7 @@
   const SNOW_KEY = 'yanio.snow.v1';
   const SNOW_EXT_DEFAULT = {
     sendPct: 30, twoPct: 20, threePct: 5, momentPct: 20,
-    remindPct: 60, syncReply: true, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45
+    remindPct: 60, syncReply: false, migratedSyncReplyV2: true, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45
   };
   function snowClampNum(v, def, min, max) {
     const n = Number(v);
@@ -90,13 +90,16 @@
   }
   function normSnowExt(raw) {
     const x = raw && typeof raw === 'object' ? raw : {};
+    const legacy = x.migratedSyncReplyV2 !== true;
     return {
       sendPct: snowClampNum(x.sendPct, SNOW_EXT_DEFAULT.sendPct, 0, 100),
       twoPct: snowClampNum(x.twoPct, SNOW_EXT_DEFAULT.twoPct, 0, 100),
       threePct: snowClampNum(x.threePct, SNOW_EXT_DEFAULT.threePct, 0, 100),
       momentPct: snowClampNum(x.momentPct, SNOW_EXT_DEFAULT.momentPct, 0, 100),
       remindPct: snowClampNum(x.remindPct, SNOW_EXT_DEFAULT.remindPct, 0, 100),
-      syncReply: x.syncReply !== false,
+      /* 旧默认会把我的首次回复复制到其他查岗框；迁移后默认关闭，可在设置里重新打开 */
+      syncReply: legacy ? false : x.syncReply !== false,
+      migratedSyncReplyV2: true,
       nudgeCool: timeNorm(x.nudgeCool, x.nudgeCoolUnit, SNOW_EXT_DEFAULT.nudgeCool, SNOW_EXT_DEFAULT.nudgeCoolUnit),
       nudgeCoolUnit: timeUnitOf(x.nudgeCoolUnit),
       stealMomentPct: snowClampNum(x.stealMomentPct, SNOW_EXT_DEFAULT.stealMomentPct, 0, 100)
@@ -1820,7 +1823,7 @@
   }
 
   function paintIdentityAvatar(ctx, who, data) {
-    if (!identityEl) return;
+    if (!identityEl || !identityEl.isConnected || H.current !== 'settings') return;
     const target = targetKey(ctx, who);
     const node = identityEl.querySelector('[data-id-ava="' + target + '"]');
     if (!node) return;
@@ -1860,6 +1863,7 @@
   }
 
   function syncIdentity(el) {
+    if (!el || !el.isConnected || H.current !== 'settings') return;
     identityEl = el;
     const ID = identApi();
     if (!ID) return;
@@ -2181,7 +2185,7 @@
     numPending = null;
     if (numTimer) { clearTimeout(numTimer); numTimer = null; }
     const c = setSwapNum(p.path, p.raw);
-    if (c && identityEl) {
+    if (c && identityEl && identityEl.isConnected && H.current === 'settings') {
       const owner = p.path.split('.')[0];
       const sum = identityEl.querySelector('[data-id-swap-sum="' + owner + '"]');
       if (sum) sum.textContent = swapSum(c);
@@ -2604,7 +2608,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">REPLY</span>' +
         '<h3 class="rp-hero-t">TA 怎么回你</h3>' +
-        '<p class="rp-hero-p">回复设置。改完立即生效；主动消息在「主动」页，跨页转发在「查岗」页。</p>' +
+        '<p class="rp-hero-p">回复设置。改完立即生效；主动消息在「主动」页，跨页转发在桌面第三页「查岗」。</p>' +
       '</div>' +
       (split ? '' :
         '<div class="rp-jump">' +
@@ -2819,7 +2823,7 @@
         return;
       }
       if (e.target.closest('#rp-reset')) {
-        H.confirm('恢复默认', '把回复设置恢复成默认值？偷拿手机在「查岗」页，不受影响；也不会动个人资料和聊天记录。', '恢复').then(function (ok) {
+        H.confirm('恢复默认', '把回复设置恢复成默认值？偷拿手机在桌面第三页「查岗」，不受影响；也不会动个人资料和聊天记录。', '恢复').then(function (ok) {
           if (!ok) return;
           const prev = R();
           const keep = prev.steal;
@@ -2958,11 +2962,11 @@
       '<button type="button" data-set-tab="reply"' + (settingsTab === 'reply' ? ' class="on"' : '') + '>回复</button>' +
       '<button type="button" data-set-tab="proactive"' + (settingsTab === 'proactive' ? ' class="on"' : '') + '>主动</button>' +
       '<button type="button" data-set-tab="moments"' + (settingsTab === 'moments' ? ' class="on"' : '') + '>动态</button>' +
-      '<button type="button" data-set-tab="relay"' + (settingsTab === 'relay' ? ' class="on"' : '') + '>查岗</button>' +
     '</div>';
   }
 
   function paintSettings(el) {
+    if (!el || !el.isConnected || H.current !== 'settings') return;
     const view = el.querySelector('#set-view');
     if (!view) return;
     if (settingsTab === 'identity') {
@@ -2973,13 +2977,6 @@
       view.innerHTML = settingsContactBar() + momentsHtml(M());
       syncMoments(el);
       relayViewEl = null;
-    } else if (settingsTab === 'relay') {
-      view.innerHTML = settingsContactBar() + relayPageHtml();
-      relayViewEl = view;
-      syncRelay(el);
-      sync(el);
-      syncStatus(el);
-      bindCheckRecs(view.querySelector('[data-check-recs-wrap]'));
     } else if (settingsTab === 'proactive') {
       view.innerHTML = settingsContactBar() + proactivePageHtml();
       relayViewEl = null;
@@ -3009,7 +3006,7 @@
       if (!btn) return;
       commitPendingName();
       const tab = btn.dataset.setTab;
-      settingsTab = (tab === 'moments' || tab === 'relay' || tab === 'identity' || tab === 'proactive') ? tab : 'reply';
+      settingsTab = (tab === 'moments' || tab === 'identity' || tab === 'proactive') ? tab : 'reply';
       el.scrollTop = 0;
       paintSettings(el);
     });

@@ -993,6 +993,11 @@
     let emojiBook = 'preset';
     let emojiAutoClose = true;
     let emojiBig = false;
+    /* 大表情库分块挂载 + 图片进视口才取（上千张时不再一次读爆 IndexedDB） */
+    const EMOJI_CHUNK = 72;
+    let emojiEntries = [];
+    let emojiRenderPos = 0;
+    let emojiGridIO = null;
 
     function readEmojiAutoClose() {
       try {
@@ -1142,10 +1147,93 @@
       clearTimeout(emojiPosTimer);
       emojiPosTimer = setTimeout(function () { emojiPosTimer = 0; saveEmojiPos(); }, 140);
     }
+    function emojiImgLoad(img) {
+      if (!img || img.dataset.loading === '1') return;
+      img.dataset.loading = '1';
+      const ref = img.dataset.ref;
+      if (!ref) return;
+      const fast = emojiSrc(ref);
+      if (fast) { img.src = fast; img.removeAttribute('data-ref'); return; }
+      const m = window.Y && window.Y.store && window.Y.store.media;
+      if (!m || !m.getRaw) return;
+      let name = ref;
+      try { name = m.nameFrom ? m.nameFrom(ref) : String(ref).replace(/^mref:/, ''); } catch (e) {}
+      m.getRaw(name).then(function (v) {
+        if (v && img.isConnected) { img.src = v; img.removeAttribute('data-ref'); }
+      }, function () {});
+    }
+    function watchEmojiImgs(imgs) {
+      if (!imgs || !imgs.length) return;
+      if (typeof IntersectionObserver === 'undefined') {
+        Array.prototype.forEach.call(imgs, emojiImgLoad);
+        return;
+      }
+      if (!emojiGridIO) {
+        emojiGridIO = new IntersectionObserver(function (list) {
+          list.forEach(function (en) {
+            if (!en.isIntersecting) return;
+            emojiGridIO.unobserve(en.target);
+            emojiImgLoad(en.target);
+          });
+        }, { root: gridEl, rootMargin: '240px 0px' });
+      }
+      Array.prototype.forEach.call(imgs, function (img) {
+        if (img && img.getAttribute('data-ref')) emojiGridIO.observe(img);
+      });
+    }
+    function resetEmojiGridIO() {
+      if (emojiGridIO) { try { emojiGridIO.disconnect(); } catch (e) {} emojiGridIO = null; }
+    }
+    function appendEmojiChunk() {
+      if (!gridEl || emojiRenderPos >= emojiEntries.length) return;
+      const end = Math.min(emojiEntries.length, emojiRenderPos + EMOJI_CHUNK);
+      let html = '';
+      for (let k = emojiRenderPos; k < end; k++) {
+        const e = emojiEntries[k];
+        if (e.title) {
+          html += '<div class="se-gtitle"><b>' + esc(e.name) + '</b><span>' + e.count + '</span></div>';
+          continue;
+        }
+        const it = e.it, i = e.i;
+        let inner = '';
+        if (it.src) {
+          const ref = String(it.src);
+          inner = /^mref:/.test(ref)
+            ? '<img data-ref="' + esc(ref) + '" alt="" loading="lazy">'
+            : '<img src="' + esc(ref) + '" alt="" loading="lazy">';
+        } else {
+          const txt = String(it.text || '');
+          const cls = it.kind === 'text' ? ' kao' : (txt.length > 2 && !/^\p{Extended_Pictographic}/u.test(txt) ? ' small' : '');
+          inner = '<span class="se-txt' + cls + '">' + esc(txt) + '</span>';
+        }
+        html += '<button type="button" class="se-item" data-i="' + i + '" aria-label="发送表情">' + inner + '</button>';
+      }
+      emojiRenderPos = end;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      const imgs = tmp.querySelectorAll('img[data-ref]');
+      while (tmp.firstChild) gridEl.appendChild(tmp.firstChild);
+      watchEmojiImgs(imgs);
+      if (gridEl.clientHeight > 0 && gridEl.scrollHeight <= gridEl.clientHeight + 40 && emojiRenderPos < emojiEntries.length) appendEmojiChunk();
+    }
+    function maybeEmojiMore() {
+      if (!gridEl || !gridEl.clientHeight || emojiRenderPos >= emojiEntries.length) return;
+      if (gridEl.scrollHeight - gridEl.scrollTop - gridEl.clientHeight < 520) appendEmojiChunk();
+    }
+    function ensureEmojiRenderedTo(y) {
+      if (!gridEl || !gridEl.clientHeight) return;
+      let guard = 0;
+      while (gridEl.scrollHeight < y + gridEl.clientHeight && emojiRenderPos < emojiEntries.length && guard++ < 80) appendEmojiChunk();
+    }
     function restoreEmojiScroll(v) {
       if (!gridEl || !(v > 0)) return;
+      ensureEmojiRenderedTo(v);
       gridEl.scrollTop = v;
-      requestAnimationFrame(function () { if (gridEl) gridEl.scrollTop = v; });
+      requestAnimationFrame(function () {
+        if (!gridEl) return;
+        ensureEmojiRenderedTo(v);
+        gridEl.scrollTop = v;
+      });
     }
     /* 切到某分类后，按该分类上次记住的 tag 恢复分组；没有记录就回「全部」 */
     function restoreEmojiCatPos(cat) {
@@ -1177,6 +1265,7 @@
       const byKey = {};
       cats.forEach(function (c) { byKey[c.key] = c; });
 
+      const seenGroups = {};
       function add(cat, group, item) {
         if (!cat || !item || (!item.text && !item.src)) return;
         const name = String(group || '').trim() || '未分组';
@@ -1186,7 +1275,10 @@
         }
         if (!bag) { bag = { name: name, items: [] }; cat.groups.push(bag); }
         const key = (item.src || '') + '|' + (item.text || '');
-        if (bag.items.some(function (x) { return (x.src || '') + '|' + (x.text || '') === key; })) return;
+        const sk = cat.key + '\n' + name;
+        const seen = seenGroups[sk] || (seenGroups[sk] = new Set());
+        if (seen.has(key)) return;
+        seen.add(key);
         bag.items.push(item);
         cat.count++;
       }
@@ -1320,6 +1412,9 @@
       }).join('');
 
       emojiFlat = [];
+      emojiEntries = [];
+      emojiRenderPos = 0;
+      resetEmojiGridIO();
       if (seStyle) seStyle.hidden = true;
       if (!cat) {
         seTitle.textContent = '表情';
@@ -1350,28 +1445,16 @@
 
       const shown = emojiGroup === 'all' ? groups : groups.filter(function (g) { return g.name === emojiGroup; });
       const showGroup = emojiGroup === 'all' && groups.length > 1;
-      let html = '';
       shown.forEach(function (g) {
-        if (showGroup) {
-          html += '<div class="se-gtitle"><b>' + esc(g.name) + '</b><span>' + g.items.length + '</span></div>';
-        }
+        if (showGroup) emojiEntries.push({ title: true, name: g.name, count: g.items.length });
         g.items.forEach(function (it) {
           const i = emojiFlat.length;
           emojiFlat.push(it);
-          let inner = '';
-          if (it.src) {
-            const src = emojiSrc(it.src);
-            inner = '<img' + (src ? ' src="' + esc(src) + '"' : ' data-ref="' + esc(it.src) + '"') + ' alt="" loading="lazy">';
-          } else {
-            const txt = String(it.text || '');
-            const cls = it.kind === 'text' ? ' kao' : (txt.length > 2 && !/^\p{Extended_Pictographic}/u.test(txt) ? ' small' : '');
-            inner = '<span class="se-txt' + cls + '">' + esc(txt) + '</span>';
-          }
-          html += '<button type="button" class="se-item" data-i="' + i + '" aria-label="发送表情">' + inner + '</button>';
+          emojiEntries.push({ it: it, i: i });
         });
       });
-      gridEl.innerHTML = html;
-      resolveEmojiImages(gridEl);
+      gridEl.innerHTML = '';
+      appendEmojiChunk();
       gridEl.scrollTop = 0;
     }
 
@@ -1381,19 +1464,6 @@
       const m = window.Y && window.Y.store && window.Y.store.media;
       try { if (m && m.src) return m.src(ref) || ''; } catch (e) {}
       return '';
-    }
-
-    function resolveEmojiImages(root) {
-      const m = window.Y && window.Y.store && window.Y.store.media;
-      if (!m) return;
-      Array.prototype.forEach.call(root.querySelectorAll('img[data-ref]'), function (img) {
-        const ref = img.dataset.ref;
-        let name = ref;
-        try { name = m.nameFrom ? m.nameFrom(ref) : String(ref).replace(/^mref:/, ''); } catch (e) {}
-        if (m.getRaw) {
-          m.getRaw(name).then(function (v) { if (v && img.isConnected) img.src = v; }, function () {});
-        }
-      });
     }
 
     function hideEmoji() {
@@ -1883,7 +1953,10 @@
     if (seGpickQ) seGpickQ.addEventListener('input', function () {
       paintEmojiGpick(seGpickQ.value);
     });
-    gridEl.addEventListener('scroll', scheduleSaveEmojiPos, { passive: true });
+    gridEl.addEventListener('scroll', function () {
+      scheduleSaveEmojiPos();
+      maybeEmojiMore();
+    }, { passive: true });
     /* 点到表情面板外面（消息区、输入框、空白）就收起；不抢输入焦点 */
     smsRoot.addEventListener('pointerdown', function (e) {
       if (sheet.hidden) return;

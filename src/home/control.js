@@ -2507,12 +2507,17 @@
       return;
     }
     if (route === 'moments') {
-      if (H.current !== 'moments' && typeof H.openApp === 'function') H.openApp('moments');
+      if (typeof H.openMomentsNotifs === 'function') H.openMomentsNotifs();
+      else if (H.current !== 'moments' && typeof H.openApp === 'function') H.openApp('moments');
       return;
     }
     if (route === 'dm') {
       if (dmId && typeof H.openMomentsDm === 'function') H.openMomentsDm(dmId);
       else if (H.current !== 'moments' && typeof H.openApp === 'function') H.openApp('moments');
+      /* 私信会话已被删 / id 对不上时也别把用户留在原地：退回私信列表 */
+      if (H.current !== 'moments') {
+        try { if (typeof H.openApp === 'function') H.openApp('moments'); } catch (e) {}
+      }
       return;
     }
     if (route === 'cards') {
@@ -6290,6 +6295,7 @@
           saveNow();
           if (S.keep.on) kaSync();
           paintGrid();
+          if (!root.isConnected) return;
           rerender(el, buildKeep);
           toast('已换成自定义保活音频');
         }, function () { toast('这段音频存不下，换短一点的'); });
@@ -6443,6 +6449,7 @@
           paintGrid();
           announceNotifyHealth();
           if (res === 'granted') showKeepGuide();
+          if (!root.isConnected) return;
           rerender(el, buildNotify);
           toast('系统通知权限：' + permText());
         });
@@ -6507,6 +6514,7 @@
             bgTestTimer = setTimeout(bgTestFallback, 12000);
             /* 先立刻发一条验证权限与系统通道，再等切后台发第二条 */
             systemNotify('yanio · 通知测试', '系统通知通道是通的；切到后台或锁屏后会再弹一条后台通知。', 'yanio-test-now', { force: true, probe: true }).then(function (ok) {
+              if (!root.isConnected) { announceNotifyHealth(); return; }
               if (!ok) toast('系统通知没发出去，检查通知权限或系统通知开关');
               else { try { rerender(el, buildNotify); paintGrid(); } catch (e) {} }
               announceNotifyHealth();
@@ -6746,6 +6754,7 @@
           S.voice.voices = list.slice(0, 30);
           mmVoiceNote = '读到 ' + list.length + ' 个音色，点一枚就能填进 voice_id；不点就保持当前音色。';
           saveNow();
+          if (!root.isConnected) return;
           rerender(el, buildVoice);
         }, function (e) {
           note('读取失败：' + (e && e.message ? e.message : e));
@@ -6762,6 +6771,7 @@
           mmModelNote = res.pulled
             ? ('从官方名单拉到 ' + res.pulled + ' 个语音模型，内置候选仍保留。')
             : ('官方名单接口没有返回语音模型' + (res.why ? '（' + res.why + '）' : '') + '，已铺上内置官方候选。');
+          if (!root.isConnected) return;
           rerender(el, buildVoice);
         }, function (e) {
           mmModelNote = '读取模型失败：' + (e && e.message ? e.message : e);
@@ -6799,6 +6809,7 @@
       if (act === 'mm-cache-clear') {
         mmCacheClearPersist().then(function (ok) {
           mmVoiceNote = ok ? '语音缓存已清空。' : '语音缓存清空失败。';
+          if (!root.isConnected) return;
           rerender(el, buildVoice);
           toast(ok ? '语音缓存已清空' : '语音缓存清空失败');
         });

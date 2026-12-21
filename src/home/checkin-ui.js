@@ -1,0 +1,1300 @@
+/* yanio · 桌面：查岗独立应用（桌面第三页）
+   - 查岗 / 偷拿手机 / 换我的状态 / 跨页转发 / 收藏 分页签，不再挤在设置里
+   - 查岗本身只保留两种模式：普通文字查岗（text）与雪迹查岗（snow）
+   - 开关（直接开关功能）与概率（只调触发频率）分区块展示
+   - 查岗记录把文字查岗与雪迹查岗分开两个页签，各自独立搜索 / 折叠
+   数据仍存 yanio.relay.v1 / yanio.snow.v1 / yanio.reply.v1 / yanio.status.cfg.v1，不新增存储键。 */
+(function () {
+  "use strict";
+  const H = window.Home;
+  if (!H) return;
+  const esc = H.esc;
+  const Y = window.Y;
+  const U = (Y && Y.util) || {};
+  const RK = (Y && Y.recordkit) || {};
+  const PAGE = 'p3-checkin';
+  const SNOW_KEY = 'yanio.snow.v1';
+  const SNOW_DEFAULT = {
+    sendPct: 30, twoPct: 20, threePct: 5, momentPct: 20,
+    remindPct: 60, syncReply: false, migratedSyncReplyV2: true, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45
+  };
+  const CHECK_DEFAULT = {
+    mode: 'text', on: true, auto: true, every: 30, everyUnit: 'min', pct: 30,
+    twoPct: 20, threePct: 5, nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: false,
+    contactWeights: {}, multiPending: true, chatPct: 100, smsPct: 100, dmPct: 100,
+    linkStealPct: 100, linkStatusPct: 100
+  };
+  function checkDefaults() {
+    try {
+      if (H.relay && H.relay.DEFAULTS && H.relay.DEFAULTS.check) return clone(H.relay.DEFAULTS.check);
+    } catch (e) {}
+    return clone(CHECK_DEFAULT);
+  }
+  const CH_LABEL = { chat: '聊天', sms: '短信', dm: '私信' };
+  const STEAL_NAME = { chat: '聊天偷发', sms: '短信偷发', dm: '私信偷发', like: '偷赞', comment: '偷评', repost: '偷转', post: '偷发动态' };
+  const STATUS_NAME = { 'direct': '直接更换', 'request': '提出申请', 'request-direct': '申请已同意', 'request-declined': '申请被拒' };
+  const TABS = [
+    { id: 'check', name: '查岗' },
+    { id: 'steal', name: '偷拿手机' },
+    { id: 'status', name: '换状态' },
+    { id: 'fwd', name: '转发' },
+    { id: 'fav', name: '收藏' }
+  ];
+
+  const state = {
+    tab: 'check',
+    cid: '',
+    recTab: 'text',
+    recText: RK.createState ? RK.createState() : { query: '', from: '', to: '', open: {} },
+    recSnow: RK.createState ? RK.createState() : { query: '', from: '', to: '', open: {} }
+  };
+  let rootEl = null;
+
+  /* ---------------- 基础工具 ---------------- */
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+  function readJSON(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+  }
+  function get(o, path) {
+    return String(path || '').split('.').reduce(function (a, k) { return a == null ? a : a[k]; }, o);
+  }
+  function set(o, path, v) {
+    const keys = String(path || '').split('.');
+    let cur = o;
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (!cur[keys[i]] || typeof cur[keys[i]] !== 'object') cur[keys[i]] = {};
+      cur = cur[keys[i]];
+    }
+    cur[keys[keys.length - 1]] = v;
+  }
+  function timeUnitOf(u) { return U.timeUnitOf ? U.timeUnitOf(u) : ((u === 's' || u === 'h') ? u : 'min'); }
+  function timeNorm(v, u, def, defUnit, zero) {
+    if (U.timeNorm) return U.timeNorm(v, u, def, defUnit, zero);
+    const n = Number(v);
+    return isFinite(n) ? Math.max(zero ? 0 : 1, Math.min(172800, Math.round(n * 1e6) / 1e6)) : def;
+  }
+  function timeConvert(v, from, to) {
+    if (U.timeConvert) return U.timeConvert(v, from, to);
+    const f = { s: 1, min: 60, h: 3600 };
+    return Math.round((Number(v) || 0) * (f[from] || 60) / (f[to] || 60) * 1e6) / 1e6;
+  }
+  function timeText(v, u, def, defUnit, zero) {
+    try {
+      if (U.timeText) return U.timeText(v, u, def, defUnit, zero);
+    } catch (e) {}
+    return timeNorm(v, u, def, defUnit, zero) + ' ' + ({ s: '秒', min: '分钟', h: '小时' }[timeUnitOf(u)] || '分钟');
+  }
+  function contactList() {
+    try { return (Y && Y.contacts && Y.contacts.list) ? (Y.contacts.list() || []) : []; } catch (e) { return []; }
+  }
+  function activeCid() {
+    try { if (Y && Y.contacts && Y.contacts.activeId) return String(Y.contacts.activeId() || 'ta'); } catch (e) {}
+    return 'ta';
+  }
+  function curCid() {
+    const list = contactList();
+    if (state.cid && list.some(function (c) { return c && c.id === state.cid; })) return state.cid;
+    return activeCid();
+  }
+  function contactName(cid) {
+    try { if (Y && Y.contacts && Y.contacts.contactName) return Y.contacts.contactName(cid) || '联系人'; } catch (e) {}
+    try { if (Y && Y.contacts && Y.contacts.name) return Y.contacts.name(cid, 'sms') || '联系人'; } catch (e) {}
+    return '联系人';
+  }
+  function relayLoad(cid) { try { return H.relay.load(cid || curCid()); } catch (e) { return {}; } }
+  function relaySave(o, cid) { try { return H.relay.save(o, cid || curCid()); } catch (e) { return o; } }
+  function replyLoad(cid) { try { return Y.reply.load(cid || curCid()); } catch (e) { return {}; } }
+  function replySave(o, cid) { try { return Y.reply.save(o, cid || curCid()); } catch (e) { return o; } }
+  function statusLoad(cid) { try { return Y.statusConfig.load(cid || curCid()); } catch (e) { return {}; } }
+  function statusSave(o, cid) { try { return Y.statusConfig.save(o, cid || curCid()); } catch (e) { return o; } }
+
+  function normSnowExt(raw) {
+    const x = raw && typeof raw === 'object' ? raw : {};
+    function pct(v, def) { const n = Number(v); return isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : def; }
+    const u = timeUnitOf(x.nudgeCoolUnit);
+    const legacyReply = x.migratedSyncReplyV2 !== true;
+    return {
+      sendPct: pct(x.sendPct, SNOW_DEFAULT.sendPct),
+      twoPct: pct(x.twoPct, SNOW_DEFAULT.twoPct),
+      threePct: pct(x.threePct, SNOW_DEFAULT.threePct),
+      momentPct: pct(x.momentPct, SNOW_DEFAULT.momentPct),
+      remindPct: pct(x.remindPct, SNOW_DEFAULT.remindPct),
+      /* 旧默认会复制我的回复到其他查岗框；迁移后默认关闭，用户可手动打开 */
+      syncReply: legacyReply ? false : x.syncReply !== false,
+      migratedSyncReplyV2: true,
+      nudgeCool: timeNorm(x.nudgeCool, u, SNOW_DEFAULT.nudgeCool, SNOW_DEFAULT.nudgeCoolUnit),
+      nudgeCoolUnit: u,
+      stealMomentPct: pct(x.stealMomentPct, SNOW_DEFAULT.stealMomentPct)
+    };
+  }
+  function snowExt(cid) {
+    const id = cid || curCid();
+    const raw = readJSON(SNOW_KEY);
+    let doc = raw;
+    if (raw && id !== 'ta') {
+      const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+      doc = map && map[id] ? map[id] : null;
+    }
+    return normSnowExt(doc && doc.settings && doc.settings.ext);
+  }
+  function saveSnowExt(next, cid) {
+    const id = cid || curCid();
+    const out = normSnowExt(next);
+    const raw0 = readJSON(SNOW_KEY);
+    const raw = (raw0 && typeof raw0 === 'object') ? raw0 : { v: 1, settings: {} };
+    if (id === 'ta') {
+      if (!raw.settings || typeof raw.settings !== 'object') raw.settings = {};
+      raw.settings.ext = out;
+    } else {
+      if (!raw.byContact || typeof raw.byContact !== 'object') raw.byContact = {};
+      let doc = raw.byContact[id];
+      if (!doc || typeof doc !== 'object') doc = { settings: {} };
+      if (!doc.settings || typeof doc.settings !== 'object') doc.settings = {};
+      doc.settings.ext = out;
+      raw.byContact[id] = doc;
+    }
+    let text = '';
+    try {
+      text = JSON.stringify(raw);
+      localStorage.setItem(SNOW_KEY, text);
+    } catch (e) {
+      if (H.toast) H.toast('保存失败，请稍后再试');
+      return out;
+    }
+    try {
+      let ev = null;
+      try {
+        ev = new StorageEvent('storage', { key: SNOW_KEY, newValue: text, oldValue: null, storageArea: localStorage, url: location.href });
+      } catch (e2) { ev = null; }
+      if (!ev) {
+        ev = document.createEvent('Event');
+        ev.initEvent('storage', false, false);
+        ev.key = SNOW_KEY;
+        ev.newValue = text;
+      }
+      window.dispatchEvent(ev);
+    } catch (e) {}
+    return out;
+  }
+
+  function modeOf(cid) {
+    const c = (relayLoad(cid) || {}).check || {};
+    return c.mode === 'snow' ? 'snow' : 'text';
+  }
+  function commonVal(cid, key) {
+    const mode = modeOf(cid);
+    if (mode === 'snow') return snowExt(cid)[key];
+    const c = (relayLoad(cid) || {}).check || {};
+    const v = c[key];
+    return v == null ? (checkDefaults()[key] != null ? checkDefaults()[key] : SNOW_DEFAULT[key]) : v;
+  }
+  function commonUnit(cid, key) {
+    const mode = modeOf(cid);
+    if (mode === 'snow') return timeUnitOf(snowExt(cid)[key]);
+    return timeUnitOf(((relayLoad(cid) || {}).check || {})[key]);
+  }
+  function setCommon(cid, key, val) {
+    const o = relayLoad(cid);
+    o.check = o.check || checkDefaults();
+    const ck = o.check;
+    const sx = snowExt(cid);
+    if (key === 'twoPct' || key === 'threePct') {
+      let n = Number(val);
+      if (!isFinite(n)) n = checkDefaults()[key];
+      n = Math.round(clamp(n, 0, 100));
+      ck[key] = n; sx[key] = n;
+      relaySave(o, cid); saveSnowExt(sx, cid);
+      return n;
+    }
+    if (key === 'nudgeCool') {
+      const unit = commonUnit(cid, 'nudgeCoolUnit');
+      const n = timeNorm(val, unit, 15, 'min');
+      ck.nudgeCool = n; ck.nudgeCoolUnit = unit;
+      sx.nudgeCool = n; sx.nudgeCoolUnit = unit;
+      relaySave(o, cid); saveSnowExt(sx, cid);
+      return n;
+    }
+    if (key === 'nudgeCoolUnit') {
+      const oldUnit = commonUnit(cid, 'nudgeCoolUnit');
+      const next = timeUnitOf(val);
+      if (next === oldUnit) return next;
+      const oldVal = commonVal(cid, 'nudgeCool');
+      const conv = timeConvert(oldVal, oldUnit, next);
+      ck.nudgeCool = conv; ck.nudgeCoolUnit = next;
+      sx.nudgeCool = conv; sx.nudgeCoolUnit = next;
+      relaySave(o, cid); saveSnowExt(sx, cid);
+      return next;
+    }
+    if (key === 'syncReply') {
+      const b = !!val;
+      ck.syncReply = b; sx.syncReply = b;
+      relaySave(o, cid); saveSnowExt(sx, cid);
+      return b;
+    }
+    return null;
+  }
+
+  /* ---------------- HTML 基础件 ---------------- */
+  function swBtn(attr, key, on, small) {
+    return '<button type="button" class="rp-switch' + (on ? ' on' : '') + (small ? ' small' : '') +
+      '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" ' + attr + '="' + esc(key) + '"><i></i></button>';
+  }
+  function onBadge(on) {
+    return '<span class="ck-onoff ' + (on ? 'on' : 'off') + '">' + (on ? '已开启' : '已关闭') + '</span>';
+  }
+  function swRow(title, desc, attr, key, on) {
+    return '<div class="ck-swrow' + (on ? '' : ' is-off') + '">' +
+      '<div class="ck-swrow-t"><b>' + title + '</b>' + onBadge(on) + '<em>' + desc + '</em></div>' +
+      swBtn(attr, key, on) +
+    '</div>';
+  }
+  function pctCtrl(attr, key, val) {
+    return '<span class="ck-pct">' + numInput(attr, key, val, 0, 100) + '<em>%</em></span>';
+  }
+  function numInput(attr, key, val, min, max, any) {
+    return '<input class="rp-input ck-num" type="number" inputmode="' + (any ? 'decimal' : 'numeric') + '"' +
+      (any ? ' step="any"' : '') + ' min="' + min + '" max="' + max + '" value="' + esc(val) + '" ' +
+      attr + '="' + esc(key) + '">';
+  }
+  function timeCtrl(attrNum, key, val, attrUnit, keyUnit, unit) {
+    return '<span class="rp-time ck-time">' +
+      numInput(attrNum, key, val, 0, 172800, true) +
+      (U.unitSegHTML ? U.unitSegHTML(attrUnit, keyUnit, timeUnitOf(unit)) : '') +
+    '</span>';
+  }
+  function probRow(label, hint, ctrl) {
+    return '<div class="ck-field"><span class="ck-field-k">' + label +
+      (hint ? '<small>' + hint + '</small>' : '') + '</span><span class="ck-field-v">' + ctrl + '</span></div>';
+  }
+  function section(no, title, desc, inner) {
+    return '<section class="ck-sec">' +
+      '<div class="ck-sec-head"><span class="ck-sec-no">' + no + '</span><div><h4>' + title + '</h4>' +
+      (desc ? '<p>' + desc + '</p>' : '') + '</div></div>' + inner + '</section>';
+  }
+  function cardHead(title, sub, right) {
+    return '<div class="ck-card-head"><div><b>' + title + '</b>' + (sub ? '<em>' + sub + '</em>' : '') + '</div>' + (right || '') + '</div>';
+  }
+  function contactBarHtml() {
+    const list = contactList();
+    if (list.length < 2) return '';
+    const cur = curCid();
+    return '<div class="ck-contacts" role="group" aria-label="选择正在设置的联系人">' +
+      '<span class="ck-contacts-k">正在设置</span>' +
+      list.map(function (c) {
+        const nm = contactName(c.id);
+        return '<button type="button" class="ck-contact-chip' + (c.id === cur ? ' on' : '') +
+          '" data-ck-cid="' + esc(c.id) + '" aria-pressed="' + (c.id === cur ? 'true' : 'false') + '">' + esc(nm) + '</button>';
+      }).join('') +
+    '</div>';
+  }
+  function tabsHtml() {
+    return '<div class="ck-tabs" role="tablist" aria-label="查岗功能">' +
+      TABS.map(function (t) {
+        return '<button type="button" role="tab" aria-selected="' + (state.tab === t.id ? 'true' : 'false') +
+          '" class="' + (state.tab === t.id ? 'on' : '') + '" data-ck-tab="' + t.id + '">' + t.name + '</button>';
+      }).join('') +
+    '</div>';
+  }
+  function legendHtml() {
+    return '<div class="ck-legend">' +
+      '<span><i class="ck-lg-sw"></i>开关：直接打开 / 关闭功能</span>' +
+      '<span><i class="ck-lg-pct">%</i>概率：只调触发频率，0% 就不会触发</span>' +
+    '</div>';
+  }
+  function weightListHtml(kind, weights) {
+    const list = contactList();
+    if (list.length < 2) return '';
+    const map = (weights && typeof weights === 'object') ? weights : {};
+    return list.map(function (c) {
+      const has = Object.prototype.hasOwnProperty.call(map, c.id);
+      const v = has && isFinite(Number(map[c.id])) ? Math.round(Number(map[c.id])) : 100;
+      return '<label class="ck-weight-row"><span>' + esc(contactName(c.id)) + '<small>权重 0–100；0 不会被抽到，空着按 100</small></span>' +
+        '<input class="rp-input ck-num" type="number" inputmode="numeric" min="0" max="100" value="' + v +
+        '" data-ck-weight="' + kind + '" data-ck-wcid="' + esc(c.id) + '"></label>';
+    }).join('');
+  }
+
+  /* ---------------- 预设文案 ---------------- */
+  function presetsHtml() {
+    if (!window.YanioCheck || typeof window.YanioCheck.builtinPools !== 'function') return '';
+    const P = window.YanioCheck.builtinPools();
+    function lis(arr) { return (arr || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join(''); }
+    return '<details class="ck-presets"><summary>查看字卡库里的查岗预设文案</summary>' +
+      '<div class="ck-preset-col"><b>开场查岗</b><ul>' + lis(P.open) + '</ul></div>' +
+      '<div class="ck-preset-col"><b>未回追问</b><ul>' + lis(P.nudge) + '</ul></div>' +
+      '<div class="ck-preset-col"><b>收网反馈</b><ul>' + lis(P.close) + '</ul></div>' +
+    '</details>';
+  }
+
+  /* ---------------- 查岗记录 ---------------- */
+  function recState(mode) { return mode === 'snow' ? state.recSnow : state.recText; }
+  function recList(mode) {
+    try {
+      if (mode === 'snow') return (window.YanioSnow && typeof window.YanioSnow.checkRecords === 'function') ? window.YanioSnow.checkRecords() : [];
+      return (window.YanioCheck && typeof window.YanioCheck.records === 'function') ? window.YanioCheck.records() : [];
+    } catch (e) { return []; }
+  }
+  function chsText(r, withRole) {
+    const chs = Array.isArray(r.channels) ? r.channels : [];
+    return chs.map(function (ch) {
+      const lab = CH_LABEL[ch] || ch;
+      if (!withRole) return lab;
+      return (ch === r.primary ? '主框 ' : '查岗 ') + lab;
+    }).join(' / ');
+  }
+  function recStateText(r) {
+    if (r.state === 'replied') {
+      return '已在' + (CH_LABEL[r.repliedIn] || '消息') + '回复' + (r.feedbackAt ? ' · 已收网' : '');
+    }
+    if (r.state === 'closed') return '没有回复 · 已结束';
+    return r.nudged ? '已追问 · 等回复' : '等回复';
+  }
+  function recFields(r) {
+    const extra = [];
+    if (r.steal) extra.push('偷拿：' + (STEAL_NAME[r.steal] || r.steal));
+    if (r.statusAction) extra.push('换状态：' + (STATUS_NAME[r.statusAction] || r.statusAction));
+    return [
+      r.contactName || '', chsText(r, true), r.text || '', recStateText(r),
+      extra.join(' '), H.hm(Number(r.at) || Date.now()),
+      RK.dayLabel ? RK.dayLabel(Number(r.at) || 0) : '', r.state === 'pending' ? '等回复 进行中' : '已回应 已结束'
+    ];
+  }
+  function recCardHtml(r, mode, parsed) {
+    const hi = function (v) { return parsed && RK.highlight ? RK.highlight(v || '', parsed) : esc(v || ''); };
+    const extra = [];
+    if (r.steal) extra.push('偷拿：' + (STEAL_NAME[r.steal] || r.steal));
+    if (r.statusAction) extra.push('换状态：' + (STATUS_NAME[r.statusAction] || r.statusAction));
+    const stateCls = r.state === 'pending' ? 'wait' : (r.state === 'replied' ? 'ok' : 'end');
+    return '<div class="ck-rec' + (r.state === 'pending' ? ' is-pending' : '') + '">' +
+      '<div class="ck-rec-top">' +
+        '<span class="ck-rec-kind ' + mode + '">' + (mode === 'snow' ? '雪迹查岗' : '文字查岗') + '</span>' +
+        '<b>' + hi((r.contactName ? r.contactName + ' · ' : '') + chsText(r, true)) + '</b>' +
+        '<em>' + esc(H.hm(Number(r.at) || Date.now())) + '</em>' +
+      '</div>' +
+      '<p class="ck-rec-text">「' + hi(r.text || '') + '」</p>' +
+      '<div class="ck-rec-meta"><span class="ck-pill ' + stateCls + '">' + hi(recStateText(r)) + '</span>' +
+        (extra.length ? '<span class="ck-rec-extra">' + hi(extra.join(' · ')) + '</span>' : '') +
+      '</div>' +
+    '</div>';
+  }
+  function recListInner(mode) {
+    const list = recList(mode);
+    const st = recState(mode);
+    const parsed = RK.parseQuery ? RK.parseQuery(st.query) : null;
+    const filtered = RK.filter ? RK.filter(list, {
+      state: st, ts: function (r) { return r.at; }, fields: recFields
+    }).list : list;
+    if (!filtered.length) {
+      return '<p class="ck-empty">' + ((RK.stateHasFilter && RK.stateHasFilter(st))
+        ? '没有匹配的查岗记录。'
+        : (mode === 'snow' ? '还没有雪迹查岗记录。切到「雪迹查岗」模式或点上面的按钮发起。' : '还没有文字查岗记录。点上面的按钮或等自动查岗发起。')) + '</p>';
+    }
+    if (!RK.groups || !RK.groupsHtml) return filtered.map(function (r) { return recCardHtml(r, mode, parsed); }).join('');
+    const groups = RK.groups(filtered, { ts: function (r) { return r.at; }, state: st });
+    return RK.groupsHtml(groups, {
+      state: st,
+      dayItemsClass: 'ck-recs-list',
+      renderItem: function (r) { return recCardHtml(r, mode, parsed); }
+    });
+  }
+  function recWrapHtml(mode) {
+    const list = recList(mode);
+    const st = recState(mode);
+    if (!list.length) return recListInner(mode);
+    const filtered = RK.filter ? RK.filter(list, {
+      state: st, ts: function (r) { return r.at; }, fields: recFields
+    }).list : list;
+    const bar = RK.barHtml ? RK.barHtml({
+      id: 'ck-q-' + mode,
+      state: st,
+      total: list.length,
+      shown: filtered.length,
+      placeholder: mode === 'snow' ? '搜联系人、文案、框、状态或日期… 多词/“短语”/-排除' : '搜查岗文案、框、状态或日期… 多词/“短语”/-排除'
+    }) : '';
+    return bar + '<div data-ck-rec-list>' + recListInner(mode) + '</div>';
+  }
+  function refreshRecs() {
+    if (!rootEl) return;
+    const wrap = rootEl.querySelector('[data-ck-recs-wrap]');
+    if (!wrap) return;
+    const mode = state.recTab;
+    const list = recList(mode);
+    const st = recState(mode);
+    const box = wrap.querySelector('[data-ck-rec-list]');
+    if (box) box.innerHTML = recListInner(mode);
+    const filtered = RK.filter ? RK.filter(list, {
+      state: st, ts: function (r) { return r.at; }, fields: recFields
+    }).list : list;
+    const cnt = wrap.querySelector('[data-rk-count]');
+    if (cnt && RK.countText) cnt.textContent = RK.countText(filtered.length, list.length, RK.stateHasFilter && RK.stateHasFilter(st));
+  }
+  function bindRecs() {
+    if (!rootEl) return;
+    const wrap = rootEl.querySelector('[data-ck-recs-wrap]');
+    if (!wrap || !wrap.querySelector('[data-rk-bar]')) return;
+    if (RK.bind) RK.bind(wrap, { state: recState(state.recTab), onChange: function () { refreshRecs(); } });
+  }
+  function recordsCardHtml() {
+    const textList = recList('text');
+    const snowList = recList('snow');
+    const mode = state.recTab === 'snow' ? 'snow' : 'text';
+    return '<div class="ck-card ck-recs">' +
+      '<div class="ck-rec-tabs" role="tablist" aria-label="查岗记录分类">' +
+        '<button type="button" role="tab" aria-selected="' + (mode === 'text' ? 'true' : 'false') + '" class="' + (mode === 'text' ? 'on' : '') + '" data-ck-rec-mode="text">' +
+          '<span>文字查岗</span><em>' + textList.length + '</em></button>' +
+        '<button type="button" role="tab" aria-selected="' + (mode === 'snow' ? 'true' : 'false') + '" class="' + (mode === 'snow' ? 'on' : '') + '" data-ck-rec-mode="snow">' +
+          '<span>雪迹查岗</span><em>' + snowList.length + '</em></button>' +
+      '</div>' +
+      '<p class="ck-hint">' + (mode === 'snow'
+        ? '雪迹查岗单独记录：主框 / 查岗框、首次回复、追问与联动结果，不会和文字查岗混在一起。'
+        : '文字查岗单独记录：开场文案、发到的框、首次回复与追问 / 联动结果。') + '</p>' +
+      '<div data-ck-recs-wrap>' + recWrapHtml(mode) + '</div>' +
+    '</div>';
+  }
+
+  /* ---------------- 查岗页 ---------------- */
+  function modeTile(mode, active, title, tag, desc) {
+    return '<button type="button" class="ck-mode' + (active ? ' on' : '') + '" role="radio" aria-checked="' + (active ? 'true' : 'false') +
+      '" data-ck-mode="' + mode + '">' +
+      '<span class="ck-mode-top"><b>' + title + '</b><em>' + tag + '</em>' + (active ? '<i class="ck-mode-tick">✓</i>' : '') + '</span>' +
+      '<span class="ck-mode-desc">' + desc + '</span>' +
+    '</button>';
+  }
+  function checkHtml() {
+    const cid = curCid();
+    const o = relayLoad(cid);
+    const ck = (o && o.check) || checkDefaults();
+    const r = replyLoad(cid);
+    const sc = statusLoad(cid);
+    const sx = snowExt(cid);
+    const mode = ck.mode === 'snow' ? 'snow' : 'text';
+    const on = !!ck.on;
+    const auto = !!ck.auto;
+    const multi = contactList().length > 1;
+    const twoPct = commonVal(cid, 'twoPct');
+    const threePct = commonVal(cid, 'threePct');
+    const nudgeCool = commonVal(cid, 'nudgeCool');
+    const nudgeUnit = commonUnit(cid, 'nudgeCoolUnit');
+    const syncReply = !!commonVal(cid, 'syncReply');
+    const linkStealPct = ck.linkStealPct == null ? 100 : Number(ck.linkStealPct) || 0;
+    const linkStatusPct = ck.linkStatusPct == null ? 100 : Number(ck.linkStatusPct) || 0;
+    const linkStealOn = linkStealPct > 0;
+    const linkStatusOn = linkStatusPct > 0;
+    const stealDep = !!(r && r.steal && r.steal.on);
+    const statusDep = !!(sc && sc.enabled);
+    const modeLabel = mode === 'snow' ? '雪迹查岗' : '普通查岗';
+
+    let no = 0;
+    function nextNo() { no += 1; return String(no).padStart(2, '0'); }
+
+    const master = '<div class="ck-master' + (on ? '' : ' is-off') + '">' +
+      '<div class="ck-master-top">' +
+        '<div class="ck-master-main">' +
+          '<span class="ck-kicker">CHECK · 查岗</span>' +
+          '<h3 class="ck-title">查岗</h3>' +
+          '<p class="ck-sub">' + (on
+            ? ('当前是「' + modeLabel + '」模式。' + (mode === 'snow' ? 'TA 会留一份雪迹作品，一次发到 2~3 个聊天框等你回复。' : 'TA 会从字卡库挑一句查岗文案，发到聊天 / 短信 / 私信等你回复。'))
+            : '查岗总开关已关闭：自动查岗、雪迹查岗和查岗联动都不会触发；已有待回复查岗也会暂停追问 / 收网。') + '</p>' +
+        '</div>' +
+        '<div class="ck-master-ctrl"><span class="ck-master-k">总开关</span>' + onBadge(on) +
+          swBtn('data-ck-relay-sw', 'check.on', on) + '</div>' +
+      '</div>' +
+      '<div class="ck-mode-head"><b>查岗模式</b><em>二选一：决定自动 / 手动查岗时 TA 怎么出现</em></div>' +
+      '<div class="ck-modes" role="radiogroup" aria-label="查岗模式">' +
+        modeTile('text', mode === 'text', '普通查岗', '文字', '从字卡库「查岗文案」挑一句发到聊天 / 短信 / 私信，看你在哪个框回复。') +
+        modeTile('snow', mode === 'snow', '雪迹查岗', '作品', '联系人留一份雪迹作品一次发到 2~3 个聊天框；作品同时留在雪迹记录里。') +
+      '</div>' +
+      legendHtml() +
+      '<div class="ck-master-act">' +
+        '<button type="button" class="ck-primary" data-ck-act="check-now"' + (on ? '' : ' disabled') + '>' +
+          (mode === 'snow' ? '让 TA 留雪迹查岗' : '让 TA 查一次岗') + '</button>' +
+        '<span class="ck-act-hint">' + (on
+          ? '手动发起立即生效，不等自动间隔 / 概率；发送到几个框仍按下面的概率与权重决定。'
+          : '先打开右上角「查岗总开关」才能手动发起。') + '</span>' +
+      '</div>' +
+    '</div>';
+
+    const triggerSec = section(nextNo(), '什么时候查岗', '先决定要不要自动查，再调间隔与概率；关掉自动后仍然可以手动发起。',
+      '<div class="ck-card">' +
+        swRow('自动查岗', '开着：每隔一段时间按概率自己发起自动查岗；关着：只能点上面的按钮手动查一次。', 'data-ck-relay-sw', 'check.auto', auto) +
+        (multi ? swRow('允许多个联系人同时等回复', '开着：每位联系人都能各自有一条待回复查岗；关着：同一时间只允许一条待回复查岗。', 'data-ck-relay-sw', 'check.multiPending', ck.multiPending !== false) : '') +
+        '<div class="ck-prob' + (auto ? '' : ' is-off') + '">' +
+          '<div class="ck-prob-head"><b>自动触发</b><em>' + (auto ? '只有「自动查岗」打开时才生效' : '「自动查岗」已关闭，下面数值暂不生效') + '</em></div>' +
+          '<div class="ck-grid">' +
+            probRow('每隔多久试一次', '到点后才掷一次概率', timeCtrl('data-ck-relay-num', 'check.every', ck.every, 'data-ck-relay-unit', 'check.everyUnit', ck.everyUnit)) +
+            probRow('到点触发概率', '0–100%，越高越容易自动查岗；没掷中会再等一轮', pctCtrl('data-ck-relay-num', 'check.pct', ck.pct)) +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+
+    const sendInner = '<div class="ck-card">' +
+      '<div class="ck-grid">' +
+        probRow('一次发 2 个框概率', '先掷「3 个框」，没中再掷这个；都没中只发 1 个框', pctCtrl('data-ck-common-num', 'twoPct', twoPct)) +
+        probRow('3 个框都发概率', '0–100%，命中后三个框都发', pctCtrl('data-ck-common-num', 'threePct', threePct)) +
+      '</div>' +
+      '<div class="ck-subhead">发到哪些框（权重）</div>' +
+      '<div class="ck-grid ck-grid-3">' +
+        probRow('聊天', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.chatPct', ck.chatPct == null ? 100 : ck.chatPct)) +
+        probRow('短信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.smsPct', ck.smsPct == null ? 100 : ck.smsPct)) +
+        probRow('私信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.dmPct', ck.dmPct == null ? 100 : ck.dmPct)) +
+      '</div>' +
+      '<p class="ck-hint">权重越高越容易被先选中；全部填 0 时按三个框等概率兜底。' +
+        (mode === 'snow' ? '雪迹查岗（手动 / 自动 / 联系人主动留下的雪迹多框外发）都会把作品图片发到选中的框，第一个框是主框，其余标为查岗转发。' : '文字查岗会把开场文案发到选中的框，第一个框是主框，其余标为查岗转发；雪迹多框外发目前只在「雪迹查岗」模式下进入查岗流程。') + '</p>' +
+      (mode === 'text'
+        ? '<div class="ck-note-box"><b>查岗文案</b><p>开场查岗 / 未回追问 / 收网反馈都读字卡库「查手机 → 查岗 → 查岗文案」里启用的文案，系统预设和自行添加都能单张开关。</p>' +
+          '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="manage-cards">管理查岗文案</button></div>' +
+          presetsHtml() + '</div>'
+        : '') +
+      '<div class="ck-note-box"><b>雪迹作品外发与提醒</b>' +
+        '<p>' + (mode === 'snow'
+          ? '这是雪迹功能自己的外发 / 提醒概率，始终可调；「雪迹查岗」模式多框外发时同样按这里的概率发到聊天框 / 动态 / 只留雪迹提醒。'
+          : '这是雪迹功能自己的外发 / 提醒概率，和当前「普通查岗」模式无关；切到「雪迹查岗」模式后，雪迹多框外发才会进入查岗流程。') + '</p>' +
+        '<div class="ck-grid">' +
+          probRow('联系人作品发到聊天框', '按概率把雪迹作品发到聊天 / 短信 / 私信', pctCtrl('data-ck-snow-num', 'sendPct', sx.sendPct)) +
+          probRow('作品发动态', '按概率同时发成一条动态', pctCtrl('data-ck-snow-num', 'momentPct', sx.momentPct)) +
+          probRow('只留在雪迹时提醒查看', '没外发时按概率亮未读并提醒', pctCtrl('data-ck-snow-num', 'remindPct', sx.remindPct)) +
+        '</div>' +
+        '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="open-snow">打开雪迹</button></div>' +
+      '</div>' +
+    '</div>';
+    const sendSec = section(nextNo(), mode === 'snow' ? '雪迹查岗怎么发' : '查岗发到哪', '这里只调发送方式与概率；发送框归属写在「谁可以查」里。雪迹作品外发概率始终可调，不随查岗模式隐藏。', sendInner);
+
+    const replySec = section(nextNo(), '回复与追问', '你回复后怎么收网；一直没回时怎么追问。',
+      '<div class="ck-card">' +
+        swRow('查岗时同步我的回复', '开着：你在任一框回复后，TA 把这条回复以「查岗」副本同步到其他查岗框；关着：只留在你回复的那个框。', 'data-ck-common-sw', 'syncReply', syncReply) +
+        '<div class="ck-prob">' +
+          '<div class="ck-prob-head"><b>未回追问</b><em>超过冷却还没回，TA 只追问一次；追问后再等同样久没回就结束，免打扰时段不追问。</em></div>' +
+          '<div class="ck-grid">' +
+            probRow('追问冷却', '只有还没收到回复时才计时', timeCtrl('data-ck-common-num', 'nudgeCool', nudgeCool, 'data-ck-common-unit', 'nudgeCoolUnit', nudgeUnit)) +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+
+    const linkSec = section(nextNo(), '查岗后顺手做什么', '先在这里开关「要不要尝试」，再调尝试概率；真正执行时的概率在对应页签里。',
+      '<div class="ck-card">' +
+        '<div class="ck-link-block' + (linkStealOn ? '' : ' is-off') + '">' +
+          '<div class="ck-link-head"><div><b>偷拿手机</b>' + onBadge(linkStealOn) +
+            '<em>查岗触发时，按概率决定要不要尝试偷拿手机</em></div>' +
+            swBtn('data-ck-link', 'linkStealPct', linkStealOn) + '</div>' +
+          '<div class="ck-prob' + (linkStealOn ? '' : ' is-off') + '">' +
+            '<div class="ck-grid">' + probRow('查岗联动概率', '先掷这个概率；中了才按「偷拿手机」页里的概率与冷却执行', pctCtrl('data-ck-relay-num', 'check.linkStealPct', linkStealPct)) + '</div>' +
+          '</div>' +
+          '<p class="ck-hint">依赖：' + (stealDep
+            ? '「偷拿手机」总开关已开启。'
+            : '「偷拿手机」总开关目前是关闭的，这里打开也不会触发。<button type="button" class="ck-inline-btn" data-ck-act="jump-steal">去打开偷拿手机</button>') + '</p>' +
+        '</div>' +
+        '<div class="ck-link-block' + (linkStatusOn ? '' : ' is-off') + '">' +
+          '<div class="ck-link-head"><div><b>换我的状态</b>' + onBadge(linkStatusOn) +
+            '<em>查岗触发时，按概率决定要不要尝试换你的在线状态 / 心情</em></div>' +
+            swBtn('data-ck-link', 'linkStatusPct', linkStatusOn) + '</div>' +
+          '<div class="ck-prob' + (linkStatusOn ? '' : ' is-off') + '">' +
+            '<div class="ck-grid">' + probRow('查岗联动概率', '先掷这个概率；中了才按「换状态」页里的直接 / 申请概率与冷却执行', pctCtrl('data-ck-relay-num', 'check.linkStatusPct', linkStatusPct)) + '</div>' +
+          '</div>' +
+          '<p class="ck-hint">依赖：' + (statusDep
+            ? '「换我的状态」总开关已开启。'
+            : '「换我的状态」总开关目前是关闭的，这里打开也不会触发。<button type="button" class="ck-btn ck-inline-btn" data-ck-act="jump-status">去打开换状态</button>') + '</p>' +
+        '</div>' +
+      '</div>'
+    );
+
+    const weightsSec = multi ? section(nextNo(), '谁可以查岗', '按权重随机选一位联系人发起自动查岗；手动按钮只查上面选中的联系人。',
+      '<div class="ck-card">' + weightListHtml('relay', ck.contactWeights) +
+        '<p class="ck-hint">权重 0–100：0 不会被自动抽到；空着按 100。每位联系人的模式、开关与概率都各自独立保存。</p>' +
+      '</div>') : '';
+
+    const recSec = section(nextNo(), '查岗记录', '文字查岗与雪迹查岗分开记录、分开搜索；每次查岗完成后自动写回。', recordsCardHtml());
+
+    return '<div class="ck-page' + (on ? '' : ' master-off') + '">' + master +
+      '<div class="ck-body' + (on ? '' : ' is-muted') + '">' +
+        triggerSec + sendSec + replySec + linkSec + weightsSec + recSec +
+        '<button type="button" class="rp-reset" data-ck-act="check-reset">恢复查岗默认值</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ---------------- 偷拿手机页 ---------------- */
+  function stealActionRow(title, desc, swPath, on, numPath, val) {
+    return '<div class="ck-action-row">' +
+      '<div class="ck-action-main"><b>' + title + '</b><em>' + desc + '</em></div>' +
+      '<div class="ck-action-ctrl">' +
+        (numPath ? pctCtrl('data-ck-reply-num', numPath, val) : '') +
+        swBtn('data-ck-reply-sw', swPath, on, true) +
+      '</div>' +
+    '</div>';
+  }
+  function stealHtml() {
+    const r = replyLoad(curCid());
+    const s = (r && r.steal) || {};
+    const on = !!s.on;
+    const timerOn = !!(s && s.timerOn);
+    const coolUnit = s.coolUnit || 'min';
+    const timerUnit = s.timerMinUnit || 'min';
+    const multi = contactList().length > 1;
+    return '<div class="ck-page">' +
+      '<div class="ck-hero"><span class="ck-kicker">STEAL</span><h3>偷拿手机</h3>' +
+        '<p>TA 会偷偷用你的手机发一条消息或动你的动态。第一行是总开关，下面才是概率；概率再高，总开关关着也不会发生。</p></div>' +
+      '<div class="ck-card">' +
+        swRow('TA 偷用我的手机', '总开关：关掉后偷发消息、偷点赞 / 评论 / 转推 / 发动态全部停止。', 'data-ck-reply-sw', 'steal.on', on) +
+        '<div class="ck-prob' + (on ? '' : ' is-off') + '">' +
+          '<div class="ck-prob-head"><b>什么时候偷一次</b><em>' + (on ? '按概率与冷却触发；冷却中不会连续偷拿。' : '总开关已关闭，下面数值暂不生效。') + '</em></div>' +
+          '<div class="ck-grid">' +
+            probRow('触发概率', '每次机会出现时偷拿的概率', pctCtrl('data-ck-reply-num', 'steal.pct', s.pct == null ? 18 : s.pct)) +
+            probRow('冷却', '偷过一次后至少等这么久', timeCtrl('data-ck-reply-num', 'steal.cool', s.cool == null ? 20 : s.cool, 'data-ck-reply-unit', 'steal.coolUnit', coolUnit)) +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">01</span><div><h4>偷发消息与互动</h4><p>决定从哪些内容里偷、发到哪些框、动动态时各动作的概率。</p></div></div>' +
+        '<div class="ck-card">' +
+          '<div class="ck-subhead">发到哪些聊天框（权重）</div>' +
+          '<div class="ck-grid ck-grid-3">' +
+            probRow('聊天', '0 = 不往这里偷发', pctCtrl('data-ck-reply-num', 'steal.chatPct', s.chatPct == null ? 34 : s.chatPct)) +
+            probRow('短信', '0 = 不往这里偷发', pctCtrl('data-ck-reply-num', 'steal.smsPct', s.smsPct == null ? 33 : s.smsPct)) +
+            probRow('私信', '0 = 不往这里偷发', pctCtrl('data-ck-reply-num', 'steal.dmPct', s.dmPct == null ? 33 : s.dmPct)) +
+          '</div>' +
+          '<div class="ck-grid">' +
+            probRow('优先去动动态', '偷拿时（含查岗联动）先掷这个概率决定去动态互动', pctCtrl('data-ck-reply-num', 'steal.momentPct', s.momentPct == null ? 50 : s.momentPct)) +
+            probRow('偷点赞概率', '去动态时选择点赞的概率', pctCtrl('data-ck-reply-num', 'steal.likePct', s.likePct == null ? 100 : s.likePct)) +
+            probRow('偷评论概率', '去动态时选择评论的概率', pctCtrl('data-ck-reply-num', 'steal.commentPct', s.commentPct == null ? 100 : s.commentPct)) +
+            probRow('偷转推概率', '去动态时选择转推的概率', pctCtrl('data-ck-reply-num', 'steal.repostPct', s.repostPct == null ? 100 : s.repostPct)) +
+            probRow('偷发动态概率', '去动态时选择发新动态的概率', pctCtrl('data-ck-reply-num', 'steal.postPct', s.postPct == null ? 100 : s.postPct)) +
+          '</div>' +
+          '<div class="ck-subhead">内容来源</div>' +
+          swRow('用字卡发', '从字卡库「主字卡」抽一张', 'data-ck-reply-sw', 'steal.cards', s.cards !== false) +
+          swRow('用我说过的话', '随机截一句你以前发过的', 'data-ck-reply-sw', 'steal.mine', s.mine !== false) +
+          swRow('直接转发', '复制一条现成的消息', 'data-ck-reply-sw', 'steal.fwd', s.fwd !== false) +
+          '<div class="ck-subhead">动态动作开关</div>' +
+          swRow('偷点赞', '偷用你的手机给 TA 的动态点赞', 'data-ck-reply-sw', 'steal.like', s.like !== false) +
+          swRow('偷评论', '偷用你的手机在动态评论', 'data-ck-reply-sw', 'steal.comment', s.comment !== false) +
+          swRow('偷转推', '偷用你的手机转推动态', 'data-ck-reply-sw', 'steal.repost', s.repost !== false) +
+          swRow('偷发动态', '偷用你的手机发一条新动态', 'data-ck-reply-sw', 'steal.post', s.post !== false) +
+          (multi ? '<div class="ck-subhead">抢手机联系人权重</div>' + weightListHtml('steal', s.contactWeights) : '') +
+        '</div>' +
+      '</section>' +
+      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">02</span><div><h4>定时偷拿</h4><p>除了按概率随机偷拿，还可以每隔一段时间单独掷一次。</p></div></div>' +
+        '<div class="ck-card">' +
+          swRow('定时偷拿', '开着：按下面间隔独立掷概率；关着：只按上面的概率与冷却触发。', 'data-ck-reply-sw', 'steal.timerOn', timerOn) +
+          '<div class="ck-prob' + (timerOn ? '' : ' is-off') + '">' +
+            '<div class="ck-grid">' +
+              probRow('定时间隔', '每隔这么久试一次', timeCtrl('data-ck-reply-num', 'steal.timerMin', s.timerMin == null ? 30 : s.timerMin, 'data-ck-reply-unit', 'steal.timerMinUnit', timerUnit)) +
+              probRow('定时概率', '到点后掷一次，0–100%', pctCtrl('data-ck-reply-num', 'steal.timerPct', s.timerPct == null ? 8 : s.timerPct)) +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">03</span><div><h4>立刻试一次</h4><p>测试按钮不受概率 / 冷却影响，只检查总开关与对应动作开关。</p></div></div>' +
+        '<div class="ck-card">' +
+          '<div class="ck-test-row"><button type="button" class="ck-btn primary" data-ck-act="steal-now">让 TA 偷发一条</button>' +
+            '<button type="button" class="ck-btn" data-ck-act="steal-sms-now">偷发短信</button>' +
+            '<button type="button" class="ck-btn" data-ck-act="steal-dm-now">偷发私信</button></div>' +
+          '<div class="ck-test-row"><button type="button" class="ck-btn" data-ck-act="steal-like-now">偷点赞</button>' +
+            '<button type="button" class="ck-btn" data-ck-act="steal-comment-now">偷评论</button>' +
+            '<button type="button" class="ck-btn" data-ck-act="steal-repost-now">偷转推</button>' +
+            '<button type="button" class="ck-btn" data-ck-act="steal-post-now">偷发动态</button></div>' +
+          '<p class="ck-hint">偷发消息会标「由联系人昵称发送」；聊天 / 短信 / 私信会按对应渠道写入，动态动作会落到当前动态记录里。</p>' +
+        '</div>' +
+      '</section>' +
+      '<button type="button" class="rp-reset" data-ck-act="steal-reset">恢复偷拿手机默认值</button>' +
+    '</div>';
+  }
+
+  /* ---------------- 换我的状态页 ---------------- */
+  function statusHtml() {
+    const c = statusLoad(curCid());
+    const on = c.enabled !== false;
+    return '<div class="ck-page">' +
+      '<div class="ck-hero"><span class="ck-kicker">STATUS</span><h3>换我的状态</h3>' +
+        '<p>梦角在回复消息或查岗时，会按概率直接把你的在线状态 / 心情换掉，或者弹窗向你申请。总开关关掉后两种都不会发生。</p></div>' +
+      '<div class="ck-card">' +
+        swRow('允许换我的状态', '总开关：关闭后直接更换与申请更换全部停用。', 'data-ck-status-sw', 'enabled', on) +
+        '<div class="ck-prob' + (on ? '' : ' is-off') + '">' +
+          '<div class="ck-prob-head"><b>触发方式与概率</b><em>' + (on ? '每次机会出现时掷一次，命中的概率越高越常换。' : '总开关已关闭，下面数值暂不生效。') + '</em></div>' +
+          '<div class="ck-grid">' +
+            probRow('直接更换', '直接换成 TA 的状态 / 心情字卡', pctCtrl('data-ck-status-num', 'directProb', c.directProb == null ? 15 : c.directProb)) +
+            probRow('申请更换', '弹窗让你自己挑要不要换', pctCtrl('data-ck-status-num', 'requestProb', c.requestProb == null ? 25 : c.requestProb)) +
+          '</div>' +
+          '<div class="ck-grid">' +
+            probRow('最短间隔', '换过一次后至少等这么久再触发', timeCtrl('data-ck-status-num', 'cooldownMin', c.cooldownMin == null ? 30 : c.cooldownMin, 'data-ck-status-unit', 'cooldownMinUnit', c.cooldownMinUnit || 'min')) +
+          '</div>' +
+          '<p class="ck-hint">梦角每回一条消息后掷一次；查岗触发时也会按「查岗」页的联动概率再掷一次。直接更换会从 TA 的状态 / 心情字卡里抽；申请更换会弹出确认。</p>' +
+        '</div>' +
+      '</div>' +
+      '<button type="button" class="rp-reset" data-ck-act="status-reset">恢复换状态默认值</button>' +
+    '</div>';
+  }
+
+  /* ---------------- 跨页转发页 ---------------- */
+  function fwdHtml() {
+    const o = relayLoad(curCid());
+    const f = o.fwd || {};
+    const on = !!f.on;
+    return '<div class="ck-page">' +
+      '<div class="ck-hero"><span class="ck-kicker">RELAY</span><h3>跨页转发</h3>' +
+        '<p>你在聊天 / 短信 / 动态私信里说的话，TA 会按概率悄悄转到另一边。总开关关掉后只保留手动长按转发。</p></div>' +
+      '<div class="ck-card">' +
+        swRow('跨页转发', '总开关：关闭后不会自动跨页转发，手动长按转发仍可用。', 'data-ck-relay-sw', 'fwd.on', on) +
+        '<div class="ck-prob' + (on ? '' : ' is-off') + '">' +
+          '<div class="ck-prob-head"><b>触发概率与冷却</b><em>' + (on ? '每次你在对应页面发言时按概率转发一次。' : '总开关已关闭，下面数值暂不生效。') + '</em></div>' +
+          '<div class="ck-grid">' +
+            probRow('转发概率', '0–100%，越高越容易被转发', pctCtrl('data-ck-relay-num', 'fwd.pct', f.pct == null ? 20 : f.pct)) +
+            probRow('冷却', '转发过一次后至少等这么久', timeCtrl('data-ck-relay-num', 'fwd.cool', f.cool == null ? 15 : f.cool, 'data-ck-relay-unit', 'fwd.coolUnit', f.coolUnit || 'min')) +
+          '</div>' +
+        '</div>' +
+        '<div class="ck-subhead">转发方向</div>' +
+        swRow('从聊天转到短信 / 私信', '你在聊天里说的话，按概率转到对面的短信 / 私信', 'data-ck-relay-sw', 'fwd.chat', f.chat !== false) +
+        swRow('从短信 / 私信转到聊天', '你在短信 / 私信里说的话，按概率转到聊天', 'data-ck-relay-sw', 'fwd.sms', f.sms !== false) +
+        '<p class="ck-hint">长按消息可以手动转发，不受概率和冷却影响。</p>' +
+      '</div>' +
+      '<button type="button" class="rp-reset" data-ck-act="fwd-reset">恢复转发默认值</button>' +
+    '</div>';
+  }
+
+  /* ---------------- 收藏页 ---------------- */
+  function favHtml() {
+    const r = replyLoad(curCid());
+    const f = (r && r.fav) || {};
+    const on = !!f.on;
+    return '<div class="ck-page">' +
+      '<div class="ck-hero"><span class="ck-kicker">FAV</span><h3>收藏</h3>' +
+        '<p>TA 会按概率把聊天 / 短信 / 私信 / 动态标星收藏；你可以在查手机 → 收藏里看到。</p></div>' +
+      '<div class="ck-card">' +
+        swRow('联系人自动收藏', '总开关：关闭后 TA 不再自动收藏消息或动态。', 'data-ck-reply-sw', 'fav.on', on) +
+        '<div class="ck-prob' + (on ? '' : ' is-off') + '">' +
+          '<div class="ck-prob-head"><b>收藏概率</b><em>' + (on ? '按内容是谁发的分开算；概率越高越常收藏。' : '总开关已关闭，下面数值暂不生效。') + '</em></div>' +
+          '<div class="ck-grid">' +
+            probRow('收藏我发的消息', '你发出的消息被 TA 收藏的概率', pctCtrl('data-ck-reply-num', 'fav.msgMinePct', f.msgMinePct == null ? 55 : f.msgMinePct)) +
+            probRow('收藏自己发的消息', 'TA 自己发出的消息被收藏的概率', pctCtrl('data-ck-reply-num', 'fav.msgSelfPct', f.msgSelfPct == null ? 12 : f.msgSelfPct)) +
+          '</div>' +
+          '<div class="ck-grid">' +
+            probRow('收藏我发的动态', '你发的动态被 TA 收藏的概率', pctCtrl('data-ck-reply-num', 'fav.postMinePct', f.postMinePct == null ? 40 : f.postMinePct)) +
+            probRow('收藏自己发的动态', 'TA 自己发的动态被收藏的概率', pctCtrl('data-ck-reply-num', 'fav.postSelfPct', f.postSelfPct == null ? 10 : f.postSelfPct)) +
+          '</div>' +
+          '<p class="ck-hint">聊天 / 短信 / 私信 / 动态都能收藏，查手机 → 收藏里两类收藏分开显示。</p>' +
+        '</div>' +
+      '</div>' +
+      '<button type="button" class="rp-reset" data-ck-act="fav-reset">恢复收藏默认值</button>' +
+    '</div>';
+  }
+
+  /* ---------------- 桌面第三页入口卡 ---------------- */
+  function paintPageCard() {
+    const card = document.getElementById(PAGE);
+    if (!card) return;
+    const cid = activeCid();
+    const o = relayLoad(cid);
+    const ck = (o && o.check) || {};
+    const on = !!ck.on;
+    const mode = ck.mode === 'snow' ? 'snow' : 'text';
+    const modeLabel = mode === 'snow' ? '雪迹查岗' : '普通查岗';
+    card.classList.toggle('is-off', !on);
+    const meta = document.getElementById('p3-checkin-meta');
+    const status = document.getElementById('p3-checkin-status');
+    const foot = document.getElementById('p3-checkin-foot');
+    if (meta) meta.textContent = on ? modeLabel : '已关闭';
+    if (status) {
+      status.textContent = on
+        ? (ck.auto
+          ? ('自动 · 每 ' + timeText(ck.every, ck.everyUnit, 30, 'min') + ' · ' + (Number(ck.pct) || 0) + '%')
+          : ('仅手动 · ' + modeLabel))
+        : '查岗已关闭 · 自动查岗 / 雪迹查岗 / 联动都不会触发';
+    }
+    if (foot) foot.textContent = on ? '点一下打开查岗与记录' : '点一下打开查岗设置';
+  }
+
+  /* ---------------- 绘制与事件 ---------------- */
+  function paint() {
+    if (!rootEl) return;
+    const top = rootEl.scrollTop;
+    let body = '';
+    if (state.tab === 'steal') body = stealHtml();
+    else if (state.tab === 'status') body = statusHtml();
+    else if (state.tab === 'fwd') body = fwdHtml();
+    else if (state.tab === 'fav') body = favHtml();
+    else body = checkHtml();
+    rootEl.innerHTML = '<div class="ck-app">' + contactBarHtml() + tabsHtml() + body + '</div>';
+    rootEl.scrollTop = top;
+    bindRecs();
+    paintPageCard();
+  }
+
+  function emitCheckUpdated() {
+    try { window.dispatchEvent(new CustomEvent('yanio:check-updated')); } catch (e) {}
+  }
+
+  function setMode(mode) {
+    const id = curCid();
+    const o = relayLoad(id);
+    o.check = o.check || checkDefaults();
+    o.check.mode = mode === 'snow' ? 'snow' : 'text';
+    relaySave(o, id);
+    state.recTab = o.check.mode === 'snow' ? 'snow' : 'text';
+    paint();
+  }
+
+  function toggleRelay(path) {
+    const id = curCid();
+    const o = relayLoad(id);
+    set(o, path, !get(o, path));
+    relaySave(o, id);
+    paint();
+  }
+  function toggleReply(path) {
+    const id = curCid();
+    const r = replyLoad(id);
+    set(r, path, !get(r, path));
+    replySave(r, id);
+    paint();
+  }
+  function toggleStatus(path) {
+    const id = curCid();
+    const c = statusLoad(id);
+    c[path] = !c[path];
+    statusSave(c, id);
+    paint();
+  }
+  function toggleCommonSwitch(key) {
+    setCommon(curCid(), key, !commonVal(curCid(), key));
+    paint();
+  }
+  function toggleLink(key) {
+    const id = curCid();
+    const o = relayLoad(id);
+    o.check = o.check || checkDefaults();
+    const cur = o.check[key] == null ? 100 : Number(o.check[key]) || 0;
+    o.check[key] = cur > 0 ? 0 : 100;
+    relaySave(o, id);
+    paint();
+  }
+
+  function channelList(chs) {
+    return (chs || []).map(function (ch) { return CH_LABEL[ch] || ch; }).join(' / ') || '聊天';
+  }
+  function handleCheckNow() {
+    const id = curCid();
+    const o = relayLoad(id);
+    const ck = o.check || {};
+    if (!ck.on) { H.toast('先打开「查岗总开关」'); return; }
+    if (!window.YanioCheck || typeof window.YanioCheck.start !== 'function') { H.toast('查岗还没准备好'); return; }
+    const res = window.YanioCheck.start({ manual: true, contactId: id });
+    if (res && res.ok) {
+      const rec = res.record || {};
+      H.toast((ck.mode === 'snow' ? 'TA 留下雪迹查岗了' : 'TA 开始查岗了') +
+        (rec.channels && rec.channels.length ? ' · 已发到 ' + channelList(rec.channels) : ''));
+      paint();
+    } else if (res && res.reason === 'pending') H.toast('上一次查岗还在等回复');
+    else if (res && res.reason === 'dnd') H.toast('免打扰中，稍后再试');
+    else if (res && res.reason === 'empty') H.toast(ck.mode === 'snow' ? '雪迹里没有可用的字卡或图案' : '字卡库「查岗文案」里没有启用的开场文案，请添加或启用');
+    else if (res && res.reason === 'snow') H.toast('雪迹查岗还没准备好');
+    else H.toast('这次没发出去，请稍后再试');
+  }
+
+  function chatDocForCid(cid) {
+    const id = cid || curCid();
+    let d = null;
+    try { if (Y && Y.contacts && Y.contacts.chatDoc) d = Y.contacts.chatDoc(id); } catch (e) {}
+    if (!d || typeof d !== 'object') d = readJSON('yanio.chat.v1');
+    if (!d || typeof d !== 'object') d = {};
+    if (!Array.isArray(d.messages)) d.messages = [];
+    if (!d.profile) d.profile = { id: id, name: contactName(id), me: '用户', status: 'yanio · 在线' };
+    if (!d.profile.id) d.profile.id = id;
+    if (!d.meta) d.meta = {};
+    return d;
+  }
+  function saveChatDocCid(d, cid) {
+    try {
+      const id = cid || curCid();
+      if (Y && Y.contacts && Y.contacts.saveChatDoc) return Y.contacts.saveChatDoc(id, d) !== false;
+      if (Y && Y.store && Y.store.saveChat) return Y.store.saveChat(d) !== false;
+      localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
+      return true;
+    } catch (e) { return false; }
+  }
+  function stealChatNow() {
+    const id = curCid();
+    const r = replyLoad(id);
+    if (!r.steal || !r.steal.on) { H.toast('先打开「TA 偷用我的手机」'); return; }
+    const d = chatDocForCid(id);
+    const picked = Y.reply.pickSteal ? Y.reply.pickSteal(d, r) : null;
+    if (!picked || !picked.item) { H.toast('字卡库和聊天里都没有可用的内容'); return; }
+    const m = Y.reply.makeStealRecord(picked.item);
+    m.from = 'me'; m.viaPhone = 1; m.viaSender = 'contact'; m.viaSenderId = id; m.viaSenderName = contactName(id);
+    m.at = Date.now();
+    d.messages.push(m);
+    d.meta.lastStealAt = m.at;
+    if (!saveChatDocCid(d, id)) { H.toast('这次没发出去，请稍后再试'); return; }
+    H.toast('TA 偷偷用你的手机发了一条');
+  }
+  function handleAct(act) {
+    const id = curCid();
+    if (act === 'check-now') { handleCheckNow(); return; }
+    if (act === 'manage-cards') {
+      H.cardsInit = { src: 'added', grp: 'phone', app: 'check', catFilter: 'check.查岗文案', addOpen: true };
+      if (typeof H.openApp === 'function') H.openApp('cards');
+      return;
+    }
+    if (act === 'open-snow') { if (typeof H.openApp === 'function') H.openApp('xueji'); return; }
+    if (act === 'jump-steal') { state.tab = 'steal'; paint(); return; }
+    if (act === 'jump-status') { state.tab = 'status'; paint(); return; }
+    if (act === 'check-reset') {
+      H.confirm('恢复默认', '把查岗恢复默认值？不会动已有的查岗记录、聊天记录和雪迹作品。', '恢复').then(function (ok) {
+        if (!ok) return;
+        const wasSnow = modeOf(id) === 'snow';
+        const o = relayLoad(id);
+        o.check = checkDefaults();
+        relaySave(o, id);
+        if (wasSnow) saveSnowExt(clone(SNOW_DEFAULT), id);
+        paint();
+        H.toast('查岗设置已恢复默认');
+      });
+      return;
+    }
+    if (act === 'steal-now') { stealChatNow(); return; }
+    if (act === 'steal-sms-now' || act === 'steal-dm-now') {
+      const r = replyLoad(id);
+      if (!r.steal || !r.steal.on) { H.toast('先打开「TA 偷用我的手机」'); return; }
+      const ch = act === 'steal-sms-now' ? 'sms' : 'dm';
+      if (typeof H.stealMessageNow !== 'function') { H.toast('还没准备好'); return; }
+      const res = H.stealMessageNow(ch, { contactId: id });
+      H.toast(res && res.ok ? ((res.contactName ? '「' + res.contactName + '」' : 'TA') + ' 偷偷用你的手机发了条' + (ch === 'sms' ? '短信' : '私信')) : '字卡库和会话里都没有可用的内容');
+      return;
+    }
+    if (act === 'steal-like-now' || act === 'steal-comment-now' || act === 'steal-repost-now' || act === 'steal-post-now') {
+      const r = replyLoad(id);
+      if (!r.steal || !r.steal.on) { H.toast('先打开「TA 偷用我的手机」'); return; }
+      const map = { 'steal-like-now': 'like', 'steal-comment-now': 'comment', 'steal-repost-now': 'repost', 'steal-post-now': 'post' };
+      const names = { like: '偷点赞', comment: '偷评论', repost: '偷转推', post: '偷发动态' };
+      const action = map[act];
+      if (r.steal[action] === false) { H.toast('先打开「' + names[action] + '」'); return; }
+      if (typeof H.stealMomentReady !== 'function' || !H.stealMomentReady()) { H.toast('动态里还没有可操作的内容'); return; }
+      const done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone({ action: action, force: true, contactId: id }) : '';
+      const msg = done === 'like' ? 'TA 偷偷用你的手机点了个赞'
+        : done === 'comment' ? 'TA 偷偷用你的手机评了一句'
+        : done === 'repost' ? 'TA 偷偷用你的手机转推了'
+        : done === 'post' ? 'TA 偷偷用你的手机发了条动态' : '';
+      H.toast(msg || '这次没做成，请稍后再试');
+      return;
+    }
+    if (act === 'steal-reset') {
+      H.confirm('恢复默认', '把偷拿手机恢复默认值？不会动聊天记录。', '恢复').then(function (ok) {
+        if (!ok) return;
+        const r = replyLoad(id);
+        r.steal = clone(Y.reply.DEFAULTS.steal);
+        replySave(r, id);
+        paint();
+        H.toast('偷拿手机已恢复默认');
+      });
+      return;
+    }
+    if (act === 'fwd-reset') {
+      H.confirm('恢复默认', '把跨页转发恢复默认值？不会动聊天记录。', '恢复').then(function (ok) {
+        if (!ok) return;
+        const o = relayLoad(id);
+        o.fwd = clone(H.relay.DEFAULTS.fwd);
+        relaySave(o, id);
+        paint();
+        H.toast('转发设置已恢复默认');
+      });
+      return;
+    }
+    if (act === 'status-reset') {
+      try { Y.statusConfig.reset(id); } catch (e) {}
+      paint();
+      H.toast('状态设置已恢复默认');
+      return;
+    }
+    if (act === 'fav-reset') {
+      H.confirm('恢复默认', '把收藏概率恢复默认值？不会动已有收藏记录。', '恢复').then(function (ok) {
+        if (!ok) return;
+        const r = replyLoad(id);
+        r.fav = clone(Y.reply.DEFAULTS.fav);
+        replySave(r, id);
+        paint();
+        H.toast('收藏设置已恢复默认');
+      });
+    }
+  }
+
+  function saveRelayNum(input, commit) {
+    const id = curCid();
+    const path = input.dataset.ckRelayNum;
+    if (!path) return;
+    const raw = String(input.value == null ? '' : input.value).trim();
+    const o = relayLoad(id);
+    if (raw === '') {
+      if (!commit) return;
+      const def = get(clone(H.relay.DEFAULTS), path);
+      set(o, path, def == null ? 0 : def);
+    } else {
+      let v = Number(raw);
+      if (!isFinite(v)) return;
+      if (/(?:\.cool|\.every)$/.test(path)) v = Math.max(0, Math.round(v * 1e6) / 1e6);
+      else if (/Pct$|\.pct$/.test(path)) v = Math.round(clamp(v, 0, 100));
+      set(o, path, v);
+    }
+    const out = relaySave(o, id);
+    if (commit) {
+      const nv = get(out, path);
+      if (nv != null) input.value = nv;
+    }
+    paintPageCard();
+  }
+  function saveReplyNum(input, commit) {
+    const id = curCid();
+    const path = input.dataset.ckReplyNum;
+    if (!path) return;
+    const raw = String(input.value == null ? '' : input.value).trim();
+    const r = replyLoad(id);
+    if (raw === '') {
+      if (!commit) return;
+      const def = get(clone(Y.reply.DEFAULTS), path);
+      set(r, path, def == null ? 0 : def);
+    } else {
+      let v = Number(raw);
+      if (!isFinite(v)) return;
+      if (path !== 'steal.cool' && path !== 'steal.timerMin') v = Math.round(clamp(v, 0, 100));
+      set(r, path, v);
+    }
+    const out = replySave(r, id);
+    if (commit) {
+      const nv = get(out, path);
+      if (nv != null) input.value = nv;
+    }
+    paintPageCard();
+  }
+  function saveStatusNum(input, commit) {
+    const id = curCid();
+    const path = input.dataset.ckStatusNum;
+    if (!path) return;
+    const raw = String(input.value == null ? '' : input.value).trim();
+    const c = statusLoad(id);
+    if (raw === '') {
+      if (!commit) return;
+      const def = get(clone(Y.statusConfig.DEFAULT), path);
+      c[path] = def == null ? 0 : def;
+    } else {
+      let v = Number(raw);
+      if (!isFinite(v)) return;
+      if (path === 'cooldownMin') v = timeNorm(raw, c.cooldownMinUnit, 30, 'min', true);
+      else v = Math.round(clamp(v, 0, 100));
+      c[path] = v;
+    }
+    const out = statusSave(c, id);
+    if (commit) {
+      const nv = out[path];
+      if (nv != null) input.value = nv;
+    }
+    paintPageCard();
+  }
+  function saveSnowNum(input, commit) {
+    const id = curCid();
+    const key = input.dataset.ckSnowNum;
+    if (!key) return;
+    const raw = String(input.value == null ? '' : input.value).trim();
+    const sx = snowExt(id);
+    let v;
+    if (raw === '') {
+      if (!commit) return;
+      v = key === 'nudgeCool' ? timeNorm(SNOW_DEFAULT[key], sx.nudgeCoolUnit, SNOW_DEFAULT[key], 'min') : SNOW_DEFAULT[key];
+    } else if (key === 'nudgeCool') {
+      v = timeNorm(raw, sx.nudgeCoolUnit, 15, 'min');
+    } else {
+      v = Math.round(clamp(Number(raw), 0, 100));
+      if (!isFinite(v)) return;
+    }
+    sx[key] = v;
+    const out = saveSnowExt(sx, id);
+    if (commit) input.value = out[key];
+    paintPageCard();
+  }
+  function saveCommonNum(input, commit) {
+    const id = curCid();
+    const key = input.dataset.ckCommonNum;
+    if (!key) return;
+    const raw = String(input.value == null ? '' : input.value).trim();
+    if (raw === '') {
+      if (!commit) return;
+      const def = key === 'nudgeCool' ? 15 : checkDefaults()[key];
+      const v = setCommon(id, key, def);
+      if (v != null) input.value = v;
+    } else {
+      const v = setCommon(id, key, raw);
+      if (v != null && commit) input.value = v;
+    }
+    paintPageCard();
+  }
+  function saveWeight(input, commit) {
+    const kind = input.dataset.ckWeight;
+    const wcid = input.dataset.ckWcid;
+    if (!kind || !wcid) return;
+    const raw = String(input.value == null ? '' : input.value).trim();
+    const id = curCid();
+    if (kind === 'relay') {
+      const o = relayLoad(id);
+      o.check = o.check || checkDefaults();
+      if (!o.check.contactWeights || typeof o.check.contactWeights !== 'object') o.check.contactWeights = {};
+      if (raw === '' && commit) delete o.check.contactWeights[wcid];
+      else if (raw !== '') {
+        let v = Number(raw);
+        if (!isFinite(v)) return;
+        if (commit) v = Math.round(clamp(v, 0, 100));
+        o.check.contactWeights[wcid] = v;
+      }
+      const out = relaySave(o, id);
+      if (commit) input.value = (out.check.contactWeights && out.check.contactWeights[wcid] != null) ? out.check.contactWeights[wcid] : 100;
+    } else if (kind === 'steal') {
+      const r = replyLoad(id);
+      r.steal = r.steal || clone(Y.reply.DEFAULTS.steal);
+      if (!r.steal.contactWeights || typeof r.steal.contactWeights !== 'object') r.steal.contactWeights = {};
+      if (raw === '' && commit) delete r.steal.contactWeights[wcid];
+      else if (raw !== '') {
+        let v = Number(raw);
+        if (!isFinite(v)) return;
+        if (commit) v = Math.round(clamp(v, 0, 100));
+        r.steal.contactWeights[wcid] = v;
+      }
+      const out = replySave(r, id);
+      if (commit) input.value = (out.steal.contactWeights && out.steal.contactWeights[wcid] != null) ? out.steal.contactWeights[wcid] : 100;
+    }
+  }
+
+  function onRootClick(e) {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    let el;
+    if ((el = t.closest('[data-ck-tab]'))) { state.tab = el.dataset.ckTab; paint(); return; }
+    if ((el = t.closest('[data-ck-cid]'))) { state.cid = el.dataset.ckCid || ''; paint(); return; }
+    if ((el = t.closest('[data-ck-mode]'))) { setMode(el.dataset.ckMode); return; }
+    if ((el = t.closest('[data-ck-rec-mode]'))) { state.recTab = el.dataset.ckRecMode === 'snow' ? 'snow' : 'text'; paint(); return; }
+    if ((el = t.closest('[data-ck-act]'))) { handleAct(el.dataset.ckAct); return; }
+    if ((el = t.closest('[data-ck-relay-sw]'))) { toggleRelay(el.dataset.ckRelaySw); return; }
+    if ((el = t.closest('[data-ck-reply-sw]'))) { toggleReply(el.dataset.ckReplySw); return; }
+    if ((el = t.closest('[data-ck-status-sw]'))) { toggleStatus(el.dataset.ckStatusSw); return; }
+    if ((el = t.closest('[data-ck-common-sw]'))) { toggleCommonSwitch(el.dataset.ckCommonSw); return; }
+    if ((el = t.closest('[data-ck-link]'))) { toggleLink(el.dataset.ckLink); return; }
+  }
+
+  function onRootInput(e) {
+    const t = e.target;
+    if (!t || !t.dataset) return;
+    if (t.dataset.ckRelayNum) { saveRelayNum(t, false); return; }
+    if (t.dataset.ckReplyNum) { saveReplyNum(t, false); return; }
+    if (t.dataset.ckStatusNum) { saveStatusNum(t, false); return; }
+    if (t.dataset.ckSnowNum) { saveSnowNum(t, false); return; }
+    if (t.dataset.ckCommonNum) { saveCommonNum(t, false); return; }
+    if (t.dataset.ckWeight) { saveWeight(t, false); return; }
+  }
+
+  function onRootChange(e) {
+    const t = e.target;
+    if (!t || !t.dataset) return;
+    if (t.dataset.ckRelayNum) { saveRelayNum(t, true); return; }
+    if (t.dataset.ckReplyNum) { saveReplyNum(t, true); return; }
+    if (t.dataset.ckStatusNum) { saveStatusNum(t, true); return; }
+    if (t.dataset.ckSnowNum) { saveSnowNum(t, true); return; }
+    if (t.dataset.ckCommonNum) { saveCommonNum(t, true); return; }
+    if (t.dataset.ckWeight) { saveWeight(t, true); return; }
+
+    if (t.dataset.ckRelayUnit) {
+      const id = curCid();
+      const o = relayLoad(id);
+      const upath = t.dataset.ckRelayUnit;
+      const field = upath.replace(/Unit$/, '');
+      const next = timeUnitOf(t.value);
+      const oldUnit = timeUnitOf(get(o, upath));
+      if (next === oldUnit) return;
+      set(o, field, timeConvert(get(o, field), oldUnit, next));
+      set(o, upath, next);
+      relaySave(o, id);
+      paint();
+      return;
+    }
+    if (t.dataset.ckReplyUnit) {
+      const id = curCid();
+      const r = replyLoad(id);
+      const upath = t.dataset.ckReplyUnit;
+      const field = upath.replace(/Unit$/, '');
+      const next = timeUnitOf(t.value);
+      const oldUnit = timeUnitOf(get(r, upath));
+      if (next === oldUnit) return;
+      set(r, field, timeConvert(get(r, field), oldUnit, next));
+      set(r, upath, next);
+      replySave(r, id);
+      paint();
+      return;
+    }
+    if (t.dataset.ckStatusUnit) {
+      const id = curCid();
+      const c = statusLoad(id);
+      const upath = t.dataset.ckStatusUnit;
+      const field = upath.replace(/Unit$/, '');
+      const next = timeUnitOf(t.value);
+      const oldUnit = timeUnitOf(c[upath]);
+      if (next === oldUnit) return;
+      c[field] = timeConvert(c[field], oldUnit, next);
+      c[upath] = next;
+      statusSave(c, id);
+      paint();
+      return;
+    }
+    if (t.dataset.ckCommonUnit) {
+      setCommon(curCid(), t.dataset.ckCommonUnit, t.value);
+      paint();
+      return;
+    }
+  }
+
+  /* ---------------- 面板注册 ---------------- */
+  function build(root) {
+    rootEl = root;
+    if (!state.cid) state.cid = activeCid();
+    root.onclick = onRootClick;
+    root.oninput = onRootInput;
+    root.onchange = onRootChange;
+    paint();
+  }
+
+  H.register('checkin', { title: '查岗', build: build });
+
+  function initPage() {
+    const card = document.getElementById(PAGE);
+    if (card) {
+      card.addEventListener('click', function () {
+        try { H.openApp('checkin'); } catch (e) {}
+      });
+    }
+    paintPageCard();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPage);
+  else initPage();
+
+  window.addEventListener('yanio:check-updated', function () {
+    paintPageCard();
+    if (H.current === 'checkin' && H.panel && !H.panel.hidden && rootEl && rootEl.isConnected) {
+      try { paint(); } catch (e) {}
+    }
+  });
+  window.addEventListener('yanio:contacts-changed', function () {
+    paintPageCard();
+    if (H.current === 'checkin' && H.panel && !H.panel.hidden && rootEl && rootEl.isConnected) {
+      try { paint(); } catch (e) {}
+    }
+  });
+  window.addEventListener('yanio:contact-switched', function () {
+    state.cid = activeCid();
+    paintPageCard();
+    if (H.current === 'checkin' && H.panel && !H.panel.hidden && rootEl && rootEl.isConnected) {
+      try { paint(); } catch (e) {}
+    }
+  });
+  window.addEventListener('yanio:home-page', function (e) {
+    if (e && e.detail && Number(e.detail.page) === 2) paintPageCard();
+  });
+  window.addEventListener('storage', function (e) {
+    if (!e) return;
+    if (e.key === 'yanio.relay.v1' || e.key === 'yanio.snow.v1' || e.key === 'yanio.reply.v1' || e.key === 'yanio.status.cfg.v1') paintPageCard();
+  });
+  window.addEventListener('focus', paintPageCard);
+  setInterval(paintPageCard, 60000);
+})();

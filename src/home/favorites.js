@@ -354,6 +354,7 @@
     if (cnt) cnt.textContent = RK.countText(c.matched, c.total, RK.stateHasFilter(favState));
   }
   function buildFavs(el){
+    if (!el || !el.isConnected || H.current !== 'favorites') return;
     try { if(window.Y && Y.fav && Y.fav.scan) Y.fav.scan(); } catch(e) {}
     const d = favGroupsData();
     const counts = favTotalAndMatched(d);

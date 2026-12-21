@@ -769,7 +769,7 @@
     return new Promise(function (resolve) {
       try {
         const tx = db.transaction(DB_STORE, 'readwrite');
-        tx.objectStore(DB_STORE).put(data, name);
+        tx.objectStore(DB_STORE).put(typeof data === 'string' && data.indexOf('data:') === 0 ? (dataUrlToBlob(data) || data) : data, name);
         tx.oncomplete = function () { resolve(true); };
         tx.onerror = function () { resolve(false); };
         tx.onabort = function () { resolve(false); };
@@ -899,6 +899,250 @@
 
   const memUrl = new Map();   // name -> blob url / data url
   const memRaw = new Map();   // name -> original data url (for export)
+  const recentPuts = new Map(); // name -> 最近写入时间，避免自动回收误删刚写入还没落进数据的图
+  const pendingMediaLoads = new Set();
+  let gcTimer = 0;
+  let mediaChannel = null;
+  let blobMigKeys = null; // 旧版 dataURL 字符串记录待转 Blob 的队列（跨批次复用，避免反复扫全库）
+  try { if (typeof BroadcastChannel === 'function') mediaChannel = new BroadcastChannel('yanio-media-sync'); } catch (e) {}
+  function notifyMediaChange(type, names) {
+    if (!mediaChannel || !names || !names.length) return;
+    try { mediaChannel.postMessage({ v: 1, type: type, names: names }); } catch (e) {}
+  }
+
+  /* ---------- 媒体二进制存储 ----------
+     IndexedDB 里保存 Blob（不再整份存 base64 dataURL 字符串），读取时再换回 dataURL
+     给现有同步渲染 / 导出逻辑用；兼容旧版直接存字符串的记录。 */
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const n = bin.length;
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function bytesToB64(bytes) {
+    let bin = '';
+    const chunk = 0x2000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  function dataUrlToBlob(dataUrl) {
+    if (typeof dataUrl !== 'string' || dataUrl.indexOf('data:') !== 0) return null;
+    const comma = dataUrl.indexOf(',');
+    if (comma < 0) return null;
+    const head = dataUrl.slice(5, comma);
+    const body = dataUrl.slice(comma + 1);
+    const semi = head.indexOf(';');
+    const mime = (semi >= 0 ? head.slice(0, semi) : head) || 'application/octet-stream';
+    try {
+      if (/;base64/i.test(head)) return new Blob([b64ToBytes(body)], { type: mime });
+      return new Blob([decodeURIComponent(body)], { type: mime });
+    } catch (e) {
+      try { return new Blob([body], { type: mime }); } catch (e2) { return null; }
+    }
+  }
+  function blobToDataUrl(blob) {
+    return new Promise(function (resolve) {
+      try {
+        const r = new FileReader();
+        r.onload = function () { resolve(String(r.result || '')); };
+        r.onerror = function () { resolve(''); };
+        r.readAsDataURL(blob);
+      } catch (e) { resolve(''); }
+    });
+  }
+  function mediaStorageValue(dataUrl) {
+    return dataUrlToBlob(dataUrl) || dataUrl;
+  }
+  /* 上传的未压缩 WAV（PCM）压成 16kHz 单声道 16-bit：语音够用，体积通常省 5 倍以上。
+     MP3 / WebM / Opus 等已压缩格式不动（浏览器端没有无依赖转码器，Blob 存储已省掉 base64 的 1/3）。 */
+  function compressWavDataUrl(dataUrl) {
+    try {
+      const m = /^data:audio\/(?:x-)?wav(?:;[^,]*)?;base64,(.*)$/is.exec(dataUrl);
+      if (!m) return '';
+      const bytes = b64ToBytes(m[1]);
+      if (bytes.length < 44) return '';
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const tag = function (off) { return String.fromCharCode(bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]); };
+      if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return '';
+      let pos = 12, fmt = null, dataOff = -1, dataLen = 0;
+      while (pos + 8 <= bytes.length) {
+        const id = tag(pos);
+        const size = dv.getUint32(pos + 4, true);
+        const start = pos + 8;
+        if (id === 'fmt ' && start + 16 <= bytes.length) {
+          fmt = {
+            format: dv.getUint16(start, true), channels: dv.getUint16(start + 2, true),
+            rate: dv.getUint32(start + 4, true), bits: dv.getUint16(start + 14, true)
+          };
+        } else if (id === 'data') { dataOff = start; dataLen = Math.min(size, bytes.length - start); break; }
+        pos = start + size + (size & 1);
+      }
+      if (!fmt || dataOff < 0 || fmt.format !== 1 || !fmt.channels || !fmt.rate) return '';
+      if (fmt.bits !== 16 && fmt.bits !== 8) return '';
+      if (fmt.rate <= 16000 && fmt.channels === 1 && fmt.bits === 16) return '';
+      const bps = fmt.bits / 8;
+      const frameSize = bps * fmt.channels;
+      const frames = Math.floor(dataLen / frameSize);
+      if (!frames) return '';
+      const targetRate = 16000;
+      const outFrames = Math.max(1, Math.round(frames * targetRate / fmt.rate));
+      const out = new Uint8Array(44 + outFrames * 2);
+      const odv = new DataView(out.buffer);
+      const putStr = function (off, s) { for (let i = 0; i < s.length; i++) out[off + i] = s.charCodeAt(i); };
+      putStr(0, 'RIFF'); odv.setUint32(4, 36 + outFrames * 2, true); putStr(8, 'WAVE'); putStr(12, 'fmt ');
+      odv.setUint32(16, 16, true); odv.setUint16(20, 1, true); odv.setUint16(22, 1, true);
+      odv.setUint32(24, targetRate, true); odv.setUint32(28, targetRate * 2, true);
+      odv.setUint16(32, 2, true); odv.setUint16(34, 16, true);
+      putStr(36, 'data'); odv.setUint32(40, outFrames * 2, true);
+      const sampleAt = function (frame, ch) {
+        const idx = frame * frameSize + ch * bps;
+        if (idx + bps > dataLen) return 0;
+        if (fmt.bits === 16) return dv.getInt16(dataOff + idx, true);
+        return (bytes[dataOff + idx] - 128) << 8;
+      };
+      const ratio = fmt.rate / targetRate;
+      for (let i = 0; i < outFrames; i++) {
+        const s0 = Math.floor(i * ratio);
+        const s1 = Math.min(frames, Math.max(s0 + 1, Math.floor((i + 1) * ratio)));
+        const step = Math.max(1, Math.floor((s1 - s0) / 24));
+        let sum = 0, cnt = 0;
+        for (let j = s0; j < s1 && j < frames; j += step) {
+          for (let ch = 0; ch < fmt.channels; ch++) { sum += sampleAt(j, ch); cnt++; }
+        }
+        const val = cnt ? Math.round(sum / cnt) : 0;
+        odv.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, val)), true);
+      }
+      return 'data:audio/wav;base64,' + bytesToB64(out);
+    } catch (e) { return ''; }
+  }
+  /* 写入前统一优化：大图转 WebP、SVG 截图栅格化、未压缩 WAV 降采样。手机视频 / 动图 / 已压缩音频跳过 */
+  async function optimizeMediaData(data) {
+    if (typeof data !== 'string') return data;
+    if (/^data:audio\/(?:x-)?wav[;,]/.test(data) && data.length >= 200000) {
+      try {
+        const out = compressWavDataUrl(data);
+        if (out && out.length < data.length * 0.85) data = out;
+      } catch (e) {}
+    }
+    if (/^data:image\/(?:jpeg|jpg|png|svg\+xml)[;,]/.test(data) && !/<animate/i.test(data)) {
+      const isSvg = /^data:image\/svg\+xml/i.test(data);
+      const isPng = /^data:image\/png/i.test(data);
+      const limit = isSvg ? 80000 : (isPng ? 250000 : 450000);
+      if (data.length >= limit) {
+        try {
+          const out = await encodeSlimImage(data, isSvg ? 1080 : 1400, 0.8);
+          if (out && out.length < data.length * 0.88) data = out;
+        } catch (e) {}
+      }
+    }
+    return data;
+  }
+
+  /* 写入时统一归一化媒体名：保留来源前缀（decor-* 归到 decor，媒体分布统计仍能识别） */
+  function mediaPrefixOf(name) {
+    const s = String(name || '');
+    const prefixes = ['card-audio', 'card', 'phone-shot', 'chat-bg', 'lock-wall', 'cam-sticker',
+      'watch-voice', 'ta-cam', 'photo', 'chat', 'dm', 'moment', 'call', 'sound', 'keep', 'wall',
+      'snow', 'wx', 'ph', 'img'];
+    for (let i = 0; i < prefixes.length; i++) {
+      const p = prefixes[i];
+      if (s === p || s.indexOf(p + '-') === 0) return p;
+    }
+    if (s.indexOf('decor-') === 0) return 'decor';
+    const first = s.split('-')[0];
+    return /^[a-z][a-z0-9]{0,9}$/i.test(first) ? first : 'img';
+  }
+  /* 收集全站所有数据里引用到的 mref 名称（yanio-state 全部键 / session / 素材库 IDB） */
+  function collectAllMediaRefs() {
+    const refs = new Set();
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        /* 只认本站 yanio.* 数据：旧版本/其它页面留在同源里的非 yanio 键不算引用，
+           它们各自的旧图会被自动回收掉，启动时也不会再占内存。 */
+        if (!k || k.indexOf('yanio.') !== 0 || k.indexOf('yanio.media.') === 0) continue;
+        const v = localStorage.getItem(k);
+        if (v) collectMrefsFromText(v, refs);
+      }
+    } catch (e) {}
+    try {
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        const v = k ? sessionStorage.getItem(k) : '';
+        if (v) collectMrefsFromText(v, refs);
+      }
+    } catch (e) {}
+    try { matMem.forEach(function (data) { walkMrefs(data, refs, 0); }); } catch (e) {}
+    return refs;
+  }
+  function isRecentMedia(name, now) {
+    const t = recentPuts.get(name);
+    if (!t) return false;
+    if ((now || Date.now()) - t < 300000) return true;
+    recentPuts.delete(name);
+    return false;
+  }
+  /* 同步接口遇到还没加载的图：后台从 IDB 读出来，读完广播事件并补一次 hydrate */
+  function lazyLoadMedia(name) {
+    if (!name || memRaw.has(name) || pendingMediaLoads.has(name)) return;
+    pendingMediaLoads.add(name);
+    openDB().then(function (db) {
+      if (!db) return '';
+      return new Promise(function (resolve) {
+        try {
+          const tx = db.transaction(DB_STORE, 'readonly');
+          const r = tx.objectStore(DB_STORE).get(name);
+          r.onsuccess = function () { resolve(r.result == null ? '' : r.result); };
+          r.onerror = function () { resolve(''); };
+        } catch (e) { resolve(''); }
+      });
+    }).then(async function (v) {
+      if (v && typeof v !== 'string' && typeof v.size === 'number') v = await blobToDataUrl(v);
+      pendingMediaLoads.delete(name);
+      if (typeof v !== 'string' || !v) return;
+      memRaw.set(name, v);
+      memUrl.set(name, v);
+      try { window.dispatchEvent(new CustomEvent('yanio-media-loaded', { detail: { name: name, ref: 'mref:' + name } })); } catch (e) {}
+      try { if (S.media && S.media.hydrate) S.media.hydrate(document); } catch (e) {}
+    }).catch(function () { pendingMediaLoads.delete(name); });
+  }
+  function scheduleMediaGc(delay) {
+    try { if (window.parent !== window) return; } catch (e) {}
+    if (gcTimer) clearTimeout(gcTimer);
+    gcTimer = setTimeout(function () {
+      gcTimer = 0;
+      try {
+        if (S.media && typeof S.media.cleanOrphans === 'function') {
+          S.media.cleanOrphans().catch(function () {});
+        }
+      } catch (e) {}
+    }, typeof delay === 'number' ? delay : 15000);
+  }
+  /* 后台分批把旧版 dataURL 字符串记录转成二进制 Blob（每次 12 条，做完自动接着下一批） */
+  function runBlobMigration() {
+    try { if (window.parent !== window) return; } catch (e) {}
+    if (!S.media || typeof S.media.migrateToBlobs !== 'function') return;
+    S.media.migrateToBlobs(20).then(function (r) {
+      if (r && r.remaining > 0) setTimeout(runBlobMigration, 800);
+    }).catch(function () {});
+  }
+  /* 其它 iframe / 标签页改了媒体库时让本地缓存失效（下次用到再按需读），避免旧图/空白 */
+  if (mediaChannel) {
+    mediaChannel.onmessage = function (ev) {
+      const d = ev && ev.data;
+      if (!d || d.v !== 1 || !Array.isArray(d.names)) return;
+      d.names.forEach(function (name) {
+        const nm = String(name);
+        const had = memRaw.has(nm) || memUrl.has(nm);
+        memRaw.delete(nm);
+        memUrl.delete(nm);
+        if (d.type === 'refresh' && had) lazyLoadMedia(nm);
+      });
+    };
+  }
 
   S.media = {
     ready: Promise.resolve(),
@@ -909,26 +1153,6 @@
         const db = await openDB();
         if (!db) return;
         try {
-          const blobs = await new Promise((resolve) => {
-            const tx = db.transaction(DB_STORE, 'readonly');
-            const st = tx.objectStore(DB_STORE);
-            const out = {};
-            const keysReq = st.getAllKeys();
-            keysReq.onsuccess = () => {
-              const keys = keysReq.result || [];
-              if (!keys.length) return resolve({});
-              let left = keys.length;
-              keys.forEach((key) => {
-                const r = st.get(key);
-                r.onsuccess = () => {
-                  out[key] = r.result;
-                  if (--left === 0) resolve(out);
-                };
-                r.onerror = () => { if (--left === 0) resolve(out); };
-              });
-            };
-            keysReq.onerror = () => resolve({});
-          });
           /* 旧版 localStorage 图片兜底键（yanio.media.*）：IDB 可用就搬进 IDB 腾配额 */
           try {
             const fallbackKeys = [];
@@ -940,24 +1164,12 @@
               const name = k.slice('yanio.media.'.length);
               const data = localStorage.getItem(k);
               if (!name || !data) continue;
-              if (!blobs[name]) {
-                const ok = await new Promise((resolve) => {
-                  try {
-                    const tx = db.transaction(DB_STORE, 'readwrite');
-                    tx.objectStore(DB_STORE).put(data, name);
-                    tx.oncomplete = () => resolve(true);
-                    tx.onerror = () => resolve(false);
-                    tx.onabort = () => resolve(false);
-                  } catch (e) { resolve(false); }
-                });
-                if (!ok) continue;
-                blobs[name] = data;
-              }
-              try { localStorage.removeItem(k); } catch (e) {}
+              const ok = await idbPutBlob(db, name, data);
+              if (ok) { try { localStorage.removeItem(k); } catch (e) {} }
             }
           } catch (e) {}
           /* 旧版梦角手机截图（yanio.phone.shots.v1.*）整份存 localStorage，SVG 带壁纸时
-             十几张就能把配额顶满；大图迁进 IDB，localStorage 里只留 mref。 */
+             十几张就能把配额顶满；大图迁进 IDB，localStorage 里只留 mref（按内容哈希去重）。 */
           try {
             const shotKeys = [];
             for (let i = 0; i < localStorage.length; i++) {
@@ -972,34 +1184,60 @@
               for (let i = 0; i < arr.length; i++) {
                 const p = arr[i];
                 if (!p || typeof p.src !== 'string' || p.src.indexOf('data:') !== 0 || p.src.length < 8000) continue;
-                const name = 'phone-shot-' + Date.now().toString(36) + '-' + i + '-' + Math.random().toString(36).slice(2, 6);
-                const ok = await new Promise((resolve) => {
-                  try {
-                    const tx = db.transaction(DB_STORE, 'readwrite');
-                    tx.objectStore(DB_STORE).put(p.src, name);
-                    tx.oncomplete = () => resolve(true);
-                    tx.onerror = () => resolve(false);
-                    tx.onabort = () => resolve(false);
-                  } catch (e) { resolve(false); }
-                });
+                const name = refNameFor('phone-shot', p.src);
+                const ok = await idbPutBlob(db, name, p.src);
                 if (!ok) continue;
-                memRaw.set(name, p.src);
-                memUrl.set(name, p.src);
                 p.src = 'mref:' + name;
                 changed = true;
               }
               if (changed) { try { localStorage.setItem(k, JSON.stringify(arr)); } catch (e) {} }
             }
           } catch (e) {}
-          Object.keys(blobs).forEach((name) => {
-            const data = blobs[name];
-            if (!data) return;
-            memRaw.set(name, data);
-            memUrl.set(name, data);
-          });
           await migrateStyleMedia(db);
+          /* 只把当前数据还引用着的图读进内存：旧版本删字卡/动态留下的几千张孤儿不再
+             在启动时全部装进内存，交给后台自动回收清理。 */
+          const refs = collectAllMediaRefs();
+          const blobs = await new Promise((resolve) => {
+            const tx = db.transaction(DB_STORE, 'readonly');
+            const st = tx.objectStore(DB_STORE);
+            const keysReq = st.getAllKeys();
+            keysReq.onsuccess = () => {
+              const keys = (keysReq.result || []).filter((k) => refs.has(String(k)));
+              if (!keys.length) return resolve({});
+              let left = keys.length;
+              const out = {};
+              keys.forEach((key) => {
+                const r = st.get(key);
+                r.onsuccess = () => {
+                  out[key] = r.result;
+                  if (--left === 0) resolve(out);
+                };
+                r.onerror = () => { if (--left === 0) resolve(out); };
+              });
+            };
+            keysReq.onerror = () => resolve({});
+          });
+          const names = Object.keys(blobs);
+          let nextIdx = 0;
+          const fill = async function () {
+            while (nextIdx < names.length) {
+              const name = names[nextIdx++];
+              let data = blobs[name];
+              if (!data) continue;
+              if (typeof data !== 'string' && typeof data.size === 'number') data = await blobToDataUrl(data);
+              if (typeof data === 'string' && data) {
+                memRaw.set(name, data);
+                memUrl.set(name, data);
+              }
+            }
+          };
+          const workers = [];
+          for (let wi = 0; wi < 6; wi++) workers.push(fill());
+          await Promise.all(workers);
         } catch (e) {}
         try { window.dispatchEvent(new CustomEvent('yanio-media-ready')); } catch (e) {}
+        try { scheduleMediaGc(6000); } catch (e) {}
+        try { if (window.parent === window) setTimeout(function () { runBlobMigration(); }, 9000); } catch (e) {}
       })();
       mediaBootPromise = p;
       this.ready = p;
@@ -1019,6 +1257,7 @@
       if (!dataUrl || typeof dataUrl !== 'string' || dataUrl.indexOf('data:') !== 0) return dataUrl || '';
       const name = refNameFor(prefix || 'img', dataUrl);
       const ref = 'mref:' + name;
+      recentPuts.set(name, Date.now());
       memRaw.set(name, dataUrl);
       memUrl.set(name, dataUrl);
       if (!('indexedDB' in window)) {
@@ -1037,26 +1276,38 @@
     },
 
     /* force=true：不管多小都进 IndexedDB（字卡库批量导入用）。
-       以前 <16000 字符的小图直接内联 dataURL 留在 localStorage，
-       几千张表情包/图片字卡会把配额顶满，整次导入 setItem 失败＝「已导入 N 张」却一张不剩。 */
-    async put(name, dataUrl, force) {
+       opts.keepName=true：按调用方给的名字存（备份导入 / 还原用）。
+       普通写入统一做两件事：
+       · 大图先压成 WebP（SVG 截图栅格化），极小图保持内联；
+       · 文件名按「前缀 + 原始内容哈希 + 长度」归一化，同一张图重复发/重复导入只占一份。 */
+    async put(name, dataUrl, force, opts) {
       if (!dataUrl) return '';
       if (!/^data:/.test(dataUrl)) return dataUrl;
       // 小图直接内联，避免为几 KB 的图建一条记录
       if (!force && dataUrl.length < 16000) return dataUrl;
-      memRaw.set(name, dataUrl);
-      memUrl.set(name, dataUrl);
+      opts = opts || {};
+      let data = await optimizeMediaData(dataUrl);
+      let nm = String(name || '');
+      if (!opts.keepName) {
+        const prefix = mediaPrefixOf(nm);
+        /* 哈希用压缩前的原始 dataUrl：和 cards.js 事先算好的 refFor 名字保持一致 */
+        nm = refNameFor(prefix, dataUrl);
+      }
+      recentPuts.set(nm, Date.now());
+      memRaw.set(nm, data);
+      memUrl.set(nm, data);
       const db = await openDB();
       if (db) {
         try {
           await new Promise((resolve, reject) => {
             const tx = db.transaction(DB_STORE, 'readwrite');
-            tx.objectStore(DB_STORE).put(dataUrl, name);
+            tx.objectStore(DB_STORE).put(mediaStorageValue(data), nm);
             tx.oncomplete = resolve;
             tx.onerror = () => reject(tx.error);
             tx.onabort = () => reject(tx.error || new Error('abort'));
           });
-          return 'mref:' + name;
+          notifyMediaChange('refresh', [nm]);
+          return 'mref:' + nm;
         } catch (e) {
           /* 字卡库批量导入必须落 IDB：别偷偷塞回 localStorage 顶爆配额 */
           if (force) throw e;
@@ -1065,11 +1316,82 @@
         throw new Error('IndexedDB 不可用');
       }
       try {
-        localStorage.setItem('yanio.media.' + name, dataUrl);
-        return 'mref:' + name;
+        localStorage.setItem('yanio.media.' + nm, data);
+        notifyMediaChange('refresh', [nm]);
+        return 'mref:' + nm;
       } catch (e) {
-        return dataUrl;
+        return data;
       }
+    },
+
+    /* 批量写入：先逐条做同样的优化/改名，再用一个 IndexedDB 事务合并落盘。
+       大批量备份还原 / 字卡批量导入用，避免几百张图开几百个事务。 */
+    async putMany(items, opts) {
+      opts = opts || {};
+      const list = Array.isArray(items) ? items : [];
+      const refs = [];
+      const files = [];
+      const names = [];
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i] || {};
+        const rawName = String(it.name || '');
+        /* ZIP 备份还原：已经是二进制 Blob 的直接落库 */
+        if (it.blob && typeof it.blob.size === 'number') {
+          if (!rawName) { refs.push(''); continue; }
+          recentPuts.set(rawName, Date.now());
+          files.push({ nm: rawName, data: null, blob: it.blob, val: it.blob });
+          names.push(rawName);
+          refs.push('mref:' + rawName);
+          if (i % 4 === 0) await new Promise(function (r) { setTimeout(r, 0); });
+          continue;
+        }
+        const rawData = it.dataUrl;
+        if (!rawData) { refs.push(''); continue; }
+        if (!/^data:/.test(rawData)) { refs.push(rawData); continue; }
+        const force = it.force != null ? !!it.force : !!opts.force;
+        if (!force && rawData.length < 16000) { refs.push(rawData); continue; }
+        const data = await optimizeMediaData(rawData);
+        let nm = (it.keepName != null ? !!it.keepName : !!opts.keepName) ? rawName : refNameFor(mediaPrefixOf(rawName), rawData);
+        if (!nm) nm = refNameFor('img', rawData);
+        recentPuts.set(nm, Date.now());
+        memRaw.set(nm, data);
+        memUrl.set(nm, data);
+        files.push({ nm: nm, data: data, val: mediaStorageValue(data) });
+        names.push(nm);
+        refs.push('mref:' + nm);
+        /* 每优化几张让出一次主线程，批量还原大备份时界面不会整段卡死 */
+        if (i % 4 === 0) await new Promise(function (r) { setTimeout(r, 0); });
+      }
+      if (!files.length) return refs;
+      const db = await openDB();
+      let stored = false;
+      if (db) {
+        try {
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            const st = tx.objectStore(DB_STORE);
+            files.forEach(function (f) { st.put(f.val, f.nm); });
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('abort'));
+          });
+          stored = true;
+        } catch (e) {
+          if (opts.force) throw e;
+        }
+      } else if (opts.force) {
+        throw new Error('IndexedDB 不可用');
+      }
+      if (!stored) {
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          let data = f.data;
+          if (data == null && f.blob) { try { data = await blobToDataUrl(f.blob); } catch (e) { data = ''; } }
+          if (data) { try { localStorage.setItem('yanio.media.' + f.nm, data); } catch (e) {} }
+        }
+      }
+      notifyMediaChange('refresh', names);
+      return refs;
     },
 
     src(ref) {
@@ -1082,6 +1404,7 @@
           const v = localStorage.getItem('yanio.media.' + n);
           if (v) { memUrl.set(n, v); memRaw.set(n, v); return v; }
         } catch (e) {}
+        lazyLoadMedia(n);
         return '';
       }
       return s;
@@ -1093,10 +1416,18 @@
       if (s.indexOf('mref:') === 0) {
         const n = s.slice(5);
         if (memRaw.has(n)) return memRaw.get(n);
-        try { return localStorage.getItem('yanio.media.' + n) || ''; } catch (e) { return ''; }
+        try {
+          const v = localStorage.getItem('yanio.media.' + n);
+          if (v) return v;
+        } catch (e) {}
+        lazyLoadMedia(n);
+        return '';
       }
       return s;
     },
+
+    /* 供别的视图/删除入口主动触发空闲回收（只清理没人引用的图） */
+    gcSoon(delay) { scheduleMediaGc(delay); },
 
     /* 按名字取原始 dataURL：不依赖 boot，桌面上导出也能拿到 IndexedDB 里的图片 */
     async getRaw(name) {
@@ -1107,40 +1438,52 @@
       const db = await openDB();
       if (!db) return '';
       try {
-        const raw = await new Promise((resolve) => {
+        let raw = await new Promise((resolve) => {
           const tx = db.transaction(DB_STORE, 'readonly');
           const r = tx.objectStore(DB_STORE).get(name);
           r.onsuccess = () => resolve(r.result || '');
           r.onerror = () => resolve('');
         });
-        if (raw) { memRaw.set(name, raw); memUrl.set(name, raw); }
-        return raw;
+        if (raw && typeof raw !== 'string' && typeof raw.size === 'number') raw = await blobToDataUrl(raw);
+        if (typeof raw === 'string' && raw) { memRaw.set(name, raw); memUrl.set(name, raw); }
+        return typeof raw === 'string' ? raw : '';
       } catch (e) {
         return '';
       }
     },
 
-    /* 媒体库体积（查看存储用）：值都是 dataURL，按 UTF-16 每字符 2 字节算 */
+    /* 媒体库体积（查看存储用）：值都是 dataURL，按 UTF-16 每字符 2 字节算；
+       同时按文件名前缀汇总来源，方便看清 500 张字卡之外还存了什么。 */
     async stats() {
       const db = await openDB();
-      if (!db) return { ok: false, count: 0, bytes: 0 };
+      if (!db) return { ok: false, count: 0, bytes: 0, groups: [] };
       try {
         return await new Promise((resolve) => {
           const tx = db.transaction(DB_STORE, 'readonly');
           const req = tx.objectStore(DB_STORE).openCursor();
           let count = 0, bytes = 0;
+          const map = {};
           req.onsuccess = () => {
             const cur = req.result;
-            if (!cur) return resolve({ ok: true, count, bytes });
+            if (!cur) {
+              const groups = Object.keys(map).map(function (k) { return map[k]; })
+                .sort(function (a, b) { return b.bytes - a.bytes; });
+              return resolve({ ok: true, count, bytes, groups });
+            }
             const v = cur.value;
-            bytes += typeof v === 'string' ? v.length * 2 : (v && v.size) || 0;
+            const b = typeof v === 'string' ? v.length * 2 : (v && v.size) || 0;
+            bytes += b;
             count++;
+            const g = mediaKindOf(String(cur.key));
+            if (!map[g]) map[g] = { name: g, count: 0, bytes: 0 };
+            map[g].count++;
+            map[g].bytes += b;
             cur.continue();
           };
-          req.onerror = () => resolve({ ok: false, count: 0, bytes: 0 });
+          req.onerror = () => resolve({ ok: false, count: 0, bytes: 0, groups: [] });
         });
       } catch (e) {
-        return { ok: false, count: 0, bytes: 0 };
+        return { ok: false, count: 0, bytes: 0, groups: [] };
       }
     },
 
@@ -1148,15 +1491,14 @@
 
     nameFrom(ref) { return String(ref || '').replace(/^mref:/, ''); },
 
-    /* 渲染后把 <img data-mref> 填上 */
+    /* 渲染后把 <img data-mref> 填上；还没加载到的先不标记 hydrated，加载完成后会再补一次 */
     hydrate(root) {
       U.$$('[data-mref]', root || document).forEach((el) => {
         if (el.dataset.hydrated === '1') return;
         const s = S.media.src(el.dataset.mref);
-        if (s) {
-          if (el.tagName === 'IMG') el.src = s;
-          else el.style.backgroundImage = 'url("' + s.replace(/"/g, '\\"') + '")';
-        }
+        if (!s) return;
+        if (el.tagName === 'IMG') el.src = s;
+        else el.style.backgroundImage = 'url("' + s.replace(/"/g, '\\"') + '")';
         el.dataset.hydrated = '1';
       });
     },
@@ -1173,7 +1515,9 @@
       if (!name) return;
       memUrl.delete(name);
       memRaw.delete(name);
+      recentPuts.delete(name);
       try { localStorage.removeItem('yanio.media.' + name); } catch (e) {}
+      notifyMediaChange('delete', [name]);
       const db = await openDB();
       if (!db) return;
       try {
@@ -1216,12 +1560,324 @@
           tx.onabort = resolve;
         });
       } catch (e) {}
+    },
+
+    /* 删除没有被任何 yanio.* 数据引用的图片 / 语音 / SVG 截图。
+       删字卡、删动态、删聊天图片时旧版本没有同步清 yanio-media，时间久了会积成几百 MB 孤儿。
+       引用来源：localStorage（含 yanio-state 全量键、手机截图、素材库标记）、sessionStorage、素材库 IDB。 */
+    async cleanOrphans() {
+      try { if (S.materialsReady) await S.materialsReady; } catch (e) {}
+      const db = await openDB();
+      if (!db) return { ok: false, removed: 0, removedBytes: 0, kept: 0, keptBytes: 0, total: 0, totalBytes: 0 };
+      const refs = collectAllMediaRefs();
+      const dead = [];
+      let total = 0, totalBytes = 0;
+      try {
+        await new Promise((resolve) => {
+          const tx = db.transaction(DB_STORE, 'readonly');
+          const req = tx.objectStore(DB_STORE).openCursor();
+          req.onsuccess = () => {
+            const cur = req.result;
+            if (!cur) return;
+            const name = String(cur.key);
+            const v = cur.value;
+            const bytes = typeof v === 'string' ? v.length * 2 : ((v && v.size) || 0);
+            total++; totalBytes += bytes;
+            if (!refs.has(name) && !isRecentMedia(name)) dead.push({ name: name, bytes: bytes });
+            try { cur.continue(); } catch (e) {}
+          };
+          req.onerror = () => resolve();
+          tx.oncomplete = resolve;
+          tx.onerror = resolve;
+          tx.onabort = resolve;
+        });
+      } catch (e) {
+        return { ok: false, removed: 0, removedBytes: 0, kept: 0, keptBytes: 0, total: 0, totalBytes: 0 };
+      }
+      if (!dead.length) {
+        return { ok: true, removed: 0, removedBytes: 0, kept: total, keptBytes: totalBytes, total: total, totalBytes: totalBytes };
+      }
+      /* 真正删除前再扫一遍引用：这期间用户可能刚加了图（新图也会被 recentPuts 保护） */
+      const fresh = collectAllMediaRefs();
+      const list = dead.filter(function (x) { return !fresh.has(x.name) && !isRecentMedia(x.name); });
+      if (!list.length) {
+        return { ok: true, removed: 0, removedBytes: 0, kept: total, keptBytes: totalBytes, total: total, totalBytes: totalBytes };
+      }
+      let removedBytes = 0;
+      list.forEach(function (x) { removedBytes += x.bytes || 0; });
+      let ok = false;
+      try {
+        ok = await new Promise((resolve) => {
+          const tx = db.transaction(DB_STORE, 'readwrite');
+          const st = tx.objectStore(DB_STORE);
+          list.forEach(function (x) { st.delete(x.name); });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        });
+      } catch (e) { ok = false; }
+      if (!ok) return { ok: false, removed: 0, removedBytes: 0, kept: total, keptBytes: totalBytes, total: total, totalBytes: totalBytes };
+      const removed = list.length;
+      list.forEach(function (x) {
+        memRaw.delete(x.name); memUrl.delete(x.name); recentPuts.delete(x.name);
+        try { localStorage.removeItem('yanio.media.' + x.name); } catch (e) {}
+      });
+      notifyMediaChange('delete', list.map(function (x) { return x.name; }));
+      return {
+        ok: true, removed: removed, removedBytes: removedBytes,
+        kept: total - removed, keptBytes: totalBytes - removedBytes, total: total, totalBytes: totalBytes
+      };
+    },
+
+    /* 把 yanio-media 里体积较大的图片重新编码成更小的 WebP（原地覆盖同名记录，引用不变）。
+       SVG 截图（带壁纸 / 字体时很大）会按 2x 内栅格化成位图；GIF / WebP 跳过，避免动图丢帧或反复有损压缩。 */
+    async compress(opts) {
+      opts = opts || {};
+      const minChars = Math.max(1000, Number(opts.minChars) || 120000);
+      const maxSide = Math.max(320, Number(opts.maxSide) || 1080);
+      const quality = Math.min(0.95, Math.max(0.4, Number(opts.quality) || 0.78));
+      const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+      const db = await openDB();
+      if (!db) return { ok: false, candidates: 0, compressed: 0, savedBytes: 0 };
+      const keys = [];
+      try {
+        await new Promise((resolve) => {
+          const tx = db.transaction(DB_STORE, 'readonly');
+          const req = tx.objectStore(DB_STORE).openCursor();
+          req.onsuccess = () => {
+            const cur = req.result;
+            if (!cur) return resolve();
+            const v = cur.value;
+            if (typeof v === 'string') {
+              if (v.length >= minChars && /^data:image\/(?:jpeg|jpg|png|svg\+xml)[;,]/.test(v) && !/<animate/i.test(v)) {
+                keys.push(String(cur.key));
+              }
+            } else if (v && typeof v.size === 'number' && /^image\/(?:jpeg|jpg|png|svg\+xml)$/i.test(String(v.type || ''))) {
+              if (v.size >= minChars * 0.6) keys.push(String(cur.key));
+            }
+            try { cur.continue(); } catch (e) { resolve(); }
+          };
+          req.onerror = () => resolve();
+          tx.oncomplete = resolve;
+          tx.onerror = resolve;
+          tx.onabort = resolve;
+        });
+      } catch (e) { return { ok: false, candidates: 0, compressed: 0, savedBytes: 0 }; }
+      let compressed = 0, savedBytes = 0, beforeBytes = 0, afterBytes = 0;
+      async function readKey(key) {
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(DB_STORE, 'readonly');
+            const r = tx.objectStore(DB_STORE).get(key);
+            r.onsuccess = async () => {
+              let v = r.result == null ? '' : r.result;
+              if (v && typeof v !== 'string' && typeof v.size === 'number') v = await blobToDataUrl(v);
+              resolve(typeof v === 'string' ? v : '');
+            };
+            r.onerror = () => resolve('');
+          } catch (e) { resolve(''); }
+        });
+      }
+      function writeKey(key, value) {
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).put(mediaStorageValue(value), key);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+            tx.onabort = () => resolve(false);
+          } catch (e) { resolve(false); }
+        });
+      }
+      const changed = [];
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        try {
+          const src = await readKey(key);
+          if (typeof src === 'string' && src.length >= minChars &&
+              /^data:image\/(?:jpeg|jpg|png|svg\+xml)[;,]/.test(src) && !/<animate/i.test(src)) {
+            const out = await encodeSlimImage(src, maxSide, quality);
+            if (out && out.length < src.length * 0.88) {
+              const ok = await writeKey(key, out);
+              if (ok) {
+                compressed++;
+                beforeBytes += src.length * 2;
+                afterBytes += out.length * 2;
+                savedBytes += (src.length - out.length) * 2;
+                if (memRaw.has(key)) memRaw.set(key, out);
+                if (memUrl.has(key)) memUrl.set(key, out);
+                changed.push(key);
+              }
+            }
+          }
+        } catch (e) {}
+        if (onProgress) { try { onProgress(i + 1, keys.length, key); } catch (e) {} }
+      }
+      if (changed.length) notifyMediaChange('refresh', changed);
+      return { ok: true, candidates: keys.length, compressed, savedBytes, beforeBytes, afterBytes };
+    },
+
+    /* 把旧版直接存在 yanio-media 里的 dataURL 字符串分批转成二进制 Blob（不改变引用名）。
+       启动后后台自动调用，storage 页也可手动调用；返回 remaining 供继续排下一批。 */
+    async migrateToBlobs(maxCount) {
+      const db = await openDB();
+      if (!db) return { ok: false, migrated: 0, savedBytes: 0, remaining: 0 };
+      if (!blobMigKeys) {
+        const keys = [];
+        try {
+          await new Promise((resolve) => {
+            const tx = db.transaction(DB_STORE, 'readonly');
+            const req = tx.objectStore(DB_STORE).openCursor();
+            req.onsuccess = () => {
+              const cur = req.result;
+              if (!cur) return resolve();
+              const v = cur.value;
+              if (typeof v === 'string' && v.indexOf('data:') === 0) keys.push(String(cur.key));
+              try { cur.continue(); } catch (e) { resolve(); }
+            };
+            req.onerror = () => resolve();
+            tx.oncomplete = resolve;
+            tx.onerror = resolve;
+            tx.onabort = resolve;
+          });
+        } catch (e) { return { ok: false, migrated: 0, savedBytes: 0, remaining: 0 }; }
+        blobMigKeys = keys;
+      }
+      const limit = Math.max(1, Number(maxCount) || 12);
+      const batch = blobMigKeys.splice(0, limit);
+      let migrated = 0, savedBytes = 0;
+      for (let i = 0; i < batch.length; i++) {
+        const key = batch[i];
+        try {
+          const src = await new Promise((resolve) => {
+            try {
+              const tx = db.transaction(DB_STORE, 'readonly');
+              const r = tx.objectStore(DB_STORE).get(key);
+              r.onsuccess = () => resolve(r.result == null ? '' : r.result);
+              r.onerror = () => resolve('');
+            } catch (e) { resolve(''); }
+          });
+          if (typeof src !== 'string' || src.indexOf('data:') !== 0) continue;
+          const blob = dataUrlToBlob(src);
+          if (!blob || blob.size >= src.length) continue;
+          const ok = await new Promise((resolve) => {
+            try {
+              const tx = db.transaction(DB_STORE, 'readwrite');
+              tx.objectStore(DB_STORE).put(blob, key);
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => resolve(false);
+              tx.onabort = () => resolve(false);
+            } catch (e) { resolve(false); }
+          });
+          if (ok) { migrated++; savedBytes += Math.max(0, src.length - blob.size); }
+        } catch (e) {}
+      }
+      return { ok: true, migrated, savedBytes, remaining: blobMigKeys.length };
     }
   };
 
+  /* 按媒体文件名前缀归类，存储页显示分布用（不认识的老数据归到「其它 / 旧版遗留」） */
+  function mediaKindOf(name) {
+    const s = String(name || '');
+    if (s.indexOf('card-audio-') === 0) return '语音字卡';
+    if (s.indexOf('card-') === 0) return '字卡图片';
+    if (s.indexOf('phone-shot-') === 0) return 'TA 手机截图';
+    if (s.indexOf('shot-') === 0) return '截图内嵌图';
+    if (s.indexOf('chat-') === 0) return '聊天图片 / 语音';
+    if (s.indexOf('photo-') === 0) return '桌面相册 / 相机';
+    if (s.indexOf('dm-') === 0) return '动态私信图片';
+    if (s.indexOf('moment-') === 0) return '动态图片';
+    if (s.indexOf('ph-') === 0) return 'TA 手机相册';
+    if (s.indexOf('cam-sticker-') === 0 || s.indexOf('ta-cam-') === 0) return '相机拍摄';
+    if (s.indexOf('ava-') === 0) return '头像库';
+    if (s.indexOf('chat-bg-') === 0) return '聊天背景';
+    if (s.indexOf('decor-') === 0) return '桌面装修';
+    if (s.indexOf('lock-wall-') === 0) return '锁屏壁纸';
+    if (s.indexOf('wall-') === 0) return '小组件壁纸';
+    if (s.indexOf('snow-') === 0) return '雪迹作品';
+    if (s.indexOf('call-') === 0) return '通话录音';
+    if (s.indexOf('watch-voice-') === 0) return '一起看语音';
+    if (s.indexOf('sound-') === 0 || s.indexOf('keep-') === 0) return '控制中心音频';
+    if (s.indexOf('img-') === 0) return '素材图片库';
+    return '其它 / 旧版遗留';
+  }
+
+  /* 收集字符串里所有的 mref:<name> 引用名 */
+  function collectMrefsFromText(text, set) {
+    if (typeof text !== 'string' || text.indexOf('mref:') < 0) return;
+    const re = /mref:([A-Za-z0-9._-]+)/g;
+    let m;
+    while ((m = re.exec(text))) set.add(m[1]);
+  }
+  function walkMrefs(node, set, depth) {
+    if (node == null || (depth || 0) > 18) return;
+    if (typeof node === 'string') { collectMrefsFromText(node, set); return; }
+    if (typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) walkMrefs(node[i], set, (depth || 0) + 1);
+      return;
+    }
+    const ks = Object.keys(node);
+    for (let i = 0; i < ks.length; i++) walkMrefs(node[ks[i]], set, (depth || 0) + 1);
+  }
+  /* 把一条大图 dataURL 重编码为 WebP（必要时栅格化 SVG），失败返回空串 */
+  function encodeSlimImage(src, maxSide, quality) {
+    return new Promise(function (resolve) {
+      if (!/^data:image\/(?:jpeg|jpg|png|svg\+xml)[;,]/.test(src)) return resolve('');
+      const isSvg = /^data:image\/svg\+xml/i.test(src);
+      let settled = false;
+      const img = new Image();
+      const timer = setTimeout(function () { done(''); }, 15000);
+      function done(out) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { img.onload = img.onerror = null; img.src = ''; } catch (e) {}
+        resolve(out || '');
+      }
+      img.onload = function () {
+        try {
+          const w = img.naturalWidth || img.width || 0;
+          const h = img.naturalHeight || img.height || 0;
+          if (!w || !h) return done('');
+          let scale = Math.min(1, maxSide / Math.max(w, h));
+          if (isSvg) scale = Math.min(2, maxSide / Math.max(w, h));
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          const cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          const ctx = cv.getContext('2d');
+          if (!ctx) return done('');
+          ctx.drawImage(img, 0, 0, cw, ch);
+          let out = '';
+          try { out = cv.toDataURL('image/webp', quality); } catch (e) {}
+          if (!out || out.indexOf('data:image/webp') !== 0) {
+            if (isSvg || /^data:image\/jpe?g/i.test(src)) {
+              try {
+                const cv2 = document.createElement('canvas');
+                cv2.width = cw; cv2.height = ch;
+                const cx = cv2.getContext('2d');
+                if (!cx) { cv.width = cv.height = 0; return done(''); }
+                cx.fillStyle = '#fff';
+                cx.fillRect(0, 0, cw, ch);
+                cx.drawImage(img, 0, 0, cw, ch);
+                out = cv2.toDataURL('image/jpeg', quality);
+                cv2.width = cv2.height = 0;
+              } catch (e) { out = ''; }
+            } else out = '';
+          }
+          cv.width = cv.height = 0;
+          done(out);
+        } catch (e) { done(''); }
+      };
+      img.onerror = function () { done(''); };
+      try { img.src = src; } catch (e) { done(''); }
+    });
+  }
+
   /* ---------- 整体导出 / 导入 ----------
-     v2：一次带走全部 yanio.* 键（桌面 / 聊天 / 外观 / 状态 / 手机 / 素材 / 偏好）
-     与用到的图片字节，换台机器能原样回来；v1 的旧备份仍可导入。 */
+     v2 JSON：一次带走全部 yanio.* 键与用到的图片 dataURL（兼容旧备份 / 旧导入）
+     v3 ZIP：backup.json + media/<name> 二进制文件，导出不拼巨串、导入不整包读进内存。 */
   function walkRefs(node, out) {
     if (!node) return;
     if (typeof node === 'string') {
@@ -1232,7 +1888,7 @@
     if (typeof node === 'object') Object.keys(node).forEach((k) => walkRefs(node[k], out));
   }
 
-  S.exportAll = async function () {
+  async function collectBackupState() {
     try { if (S.materialsReady) await S.materialsReady; } catch (e) {}
     const ls = {};
     const refs = {};
@@ -1276,8 +1932,13 @@
         } catch (e) {}
       }
     } catch (e) {}
+    return { ls: ls, refs: refs };
+  }
+
+  S.exportAll = async function () {
+    const state = await collectBackupState();
     const media = {};
-    for (const name of Object.keys(refs)) {
+    for (const name of Object.keys(state.refs)) {
       const raw = await S.media.getRaw(name);
       if (raw) media[name] = raw;
     }
@@ -1285,10 +1946,266 @@
       app: 'yanio',
       version: 2,
       exportedAt: Date.now(),
-      ls: ls
+      ls: state.ls
     };
     if (Object.keys(media).length) payload.media = media;
     return payload;
+  };
+
+  /* ---------- v3 ZIP（仅 STORE，不依赖第三方库） ---------- */
+  let __crcTable = null;
+  function crcTable() {
+    if (__crcTable) return __crcTable;
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    __crcTable = table;
+    return table;
+  }
+  function crc32Step(crc, bytes) {
+    const t = crcTable();
+    for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ t[(crc ^ bytes[i]) & 0xFF];
+    return crc;
+  }
+  async function crc32Blob(blob) {
+    const table = crcTable();
+    let crc = 0xFFFFFFFF;
+    const chunk = 1 << 20;
+    for (let off = 0; off < blob.size; off += chunk) {
+      const buf = new Uint8Array(await blob.slice(off, Math.min(blob.size, off + chunk)).arrayBuffer());
+      for (let i = 0; i < buf.length; i++) crc = (crc >>> 8) ^ table[(crc ^ buf[i]) & 0xFF];
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+  function dosDateTime(d) {
+    const y = Math.max(1980, d.getFullYear());
+    return {
+      time: ((d.getHours() & 31) << 11) | ((d.getMinutes() & 63) << 5) | ((Math.floor(d.getSeconds() / 2)) & 31),
+      date: (((y - 1980) & 127) << 9) | (((d.getMonth() + 1) & 15) << 5) | (d.getDate() & 31)
+    };
+  }
+  async function buildZipBlob(entries, onProgress) {
+    const enc = new TextEncoder();
+    const dt = dosDateTime(new Date());
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const nameBytes = enc.encode(String(e.name));
+      let data = e.data;
+      let size = 0, crc = 0;
+      if (typeof data === 'string') {
+        data = enc.encode(data);
+        size = data.length;
+        crc = (crc32Step(0xFFFFFFFF, data) ^ 0xFFFFFFFF) >>> 0;
+      } else if (data instanceof Uint8Array) {
+        size = data.length;
+        crc = (crc32Step(0xFFFFFFFF, data) ^ 0xFFFFFFFF) >>> 0;
+      } else if (data && typeof data.size === 'number') {
+        size = data.size;
+        crc = await crc32Blob(data);
+      } else {
+        continue;
+      }
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dt.time, true);
+      lv.setUint16(12, dt.date, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+      parts.push(lh, data);
+      const cd = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(cd.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dt.time, true);
+      cv.setUint16(14, dt.date, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      cd.set(nameBytes, 46);
+      central.push(cd);
+      offset += 30 + nameBytes.length + size;
+      if (onProgress) { try { onProgress(i + 1, entries.length, e.name); } catch (er) {} }
+    }
+    let cdSize = 0;
+    central.forEach(function (c) { cdSize += c.length; });
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+    return new Blob(parts.concat(central, [eocd]), { type: 'application/zip' });
+  }
+
+  async function collectMediaBlobs(refSet) {
+    const out = new Map();
+    const db = await openDB();
+    if (db) {
+      try {
+        await new Promise(function (resolve) {
+          const tx = db.transaction(DB_STORE, 'readonly');
+          const req = tx.objectStore(DB_STORE).openCursor();
+          req.onsuccess = function () {
+            const cur = req.result;
+            if (!cur) return resolve();
+            const name = String(cur.key);
+            if (refSet.has(name)) {
+              let v = cur.value;
+              if (typeof v === 'string') {
+                if (v.indexOf('data:') === 0) v = dataUrlToBlob(v) || new Blob([v], { type: 'text/plain' });
+                else v = new Blob([v], { type: 'text/plain' });
+              }
+              if (v && typeof v.size === 'number') out.set(name, { blob: v, type: String(v.type || '') });
+            }
+            try { cur.continue(); } catch (e) { resolve(); }
+          };
+          req.onerror = function () { resolve(); };
+          tx.oncomplete = resolve;
+          tx.onerror = resolve;
+          tx.onabort = resolve;
+        });
+      } catch (e) {}
+    }
+    refSet.forEach(function (name) {
+      if (out.has(name)) return;
+      try {
+        const raw = localStorage.getItem('yanio.media.' + name);
+        if (!raw) return;
+        const blob = dataUrlToBlob(raw) || new Blob([raw], { type: 'text/plain' });
+        out.set(name, { blob: blob, type: String(blob.type || '') });
+      } catch (e) {}
+    });
+    return out;
+  }
+
+  /* 新版备份：ZIP（backup.json + media/<name> 二进制）。不拼整份 JSON 字符串，
+     媒体以 Blob 直接进压缩包，导出更省内存、文件也少掉 base64 的 1/3。 */
+  S.exportBackupZip = async function (opts) {
+    opts = opts || {};
+    const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+    const state = await collectBackupState();
+    const refSet = new Set(Object.keys(state.refs));
+    const blobs = await collectMediaBlobs(refSet);
+    const mediaTypes = {};
+    const entries = [];
+    const doc = {
+      app: 'yanio',
+      version: 3,
+      exportedAt: Date.now(),
+      ls: state.ls,
+      mediaTypes: mediaTypes
+    };
+    const mediaNames = Array.from(blobs.keys());
+    mediaNames.forEach(function (name) {
+      const item = blobs.get(name);
+      if (item && item.type) mediaTypes[name] = item.type;
+    });
+    entries.push({ name: 'backup.json', data: new TextEncoder().encode(JSON.stringify(doc)) });
+    mediaNames.forEach(function (name) {
+      const item = blobs.get(name);
+      entries.push({ name: 'media/' + encodeURIComponent(name), data: item.blob });
+    });
+    return buildZipBlob(entries, onProgress);
+  };
+
+  async function readBlobSlice(file, start, end) {
+    return file.slice(start, end).arrayBuffer();
+  }
+  S.readBackupZip = async function (file) {
+    if (!file || typeof file.slice !== 'function' || typeof file.size !== 'number') {
+      throw new Error('备份文件读不出来');
+    }
+    const size = file.size;
+    if (size < 22) throw new Error('备份压缩包损坏');
+    const tailLen = Math.min(size, 66000);
+    const tail = new Uint8Array(await readBlobSlice(file, size - tailLen, size));
+    const tv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+    let eocd = -1;
+    for (let i = tail.length - 22; i >= 0; i--) {
+      if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 0x05 && tail[i + 3] === 0x06) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('备份压缩包损坏');
+    const total = tv.getUint16(eocd + 10, true);
+    const cdSize = tv.getUint32(eocd + 12, true);
+    const cdOff = tv.getUint32(eocd + 16, true);
+    if (cdOff + cdSize > size) throw new Error('备份压缩包损坏');
+    const cdBuf = await readBlobSlice(file, cdOff, cdOff + cdSize);
+    const cd = new Uint8Array(cdBuf);
+    const cv = new DataView(cdBuf);
+    const decoder = new TextDecoder('utf-8');
+    const entries = [];
+    let p = 0;
+    while (p + 46 <= cd.length && entries.length < total + 1) {
+      if ((cd[p] | (cd[p + 1] << 8) | (cd[p + 2] << 16) | (cd[p + 3] << 24)) !== 0x02014b50) break;
+      const method = cv.getUint16(p + 10, true);
+      const compSize = cv.getUint32(p + 20, true);
+      const nameLen = cv.getUint16(p + 28, true);
+      const extraLen = cv.getUint16(p + 30, true);
+      const commentLen = cv.getUint16(p + 32, true);
+      const localOff = cv.getUint32(p + 42, true);
+      const name = decoder.decode(cd.subarray(p + 46, p + 46 + nameLen));
+      entries.push({ name: name, method: method, compSize: compSize, localOff: localOff });
+      p += 46 + nameLen + extraLen + commentLen;
+      if (entries.length >= total) break;
+    }
+    async function entryBlob(e) {
+      if (e.method !== 0) throw new Error('这个备份包用了不支持的压缩方式');
+      const lh = new DataView(await readBlobSlice(file, e.localOff, e.localOff + 30));
+      const nameLen = lh.getUint16(26, true);
+      const extraLen = lh.getUint16(28, true);
+      const start = e.localOff + 30 + nameLen + extraLen;
+      return file.slice(start, start + e.compSize);
+    }
+    const backupEntry = entries.filter(function (e) { return e.name === 'backup.json'; })[0];
+    if (!backupEntry) throw new Error('不是 yanio 的备份压缩包');
+    const backupBlob = await entryBlob(backupEntry);
+    const backupText = decoder.decode(await backupBlob.arrayBuffer());
+    let data = null;
+    try { data = JSON.parse(backupText); } catch (e) { throw new Error('备份内容读不出来'); }
+    if (!data || data.app !== 'yanio') throw new Error('不是 yanio 的备份文件');
+    const mediaBlobs = {};
+    const mediaTypes = data.mediaTypes && typeof data.mediaTypes === 'object' ? data.mediaTypes : {};
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.name.indexOf('media/') !== 0) continue;
+      let name = '';
+      try { name = decodeURIComponent(e.name.slice(6)); } catch (er) { continue; }
+      if (!name) continue;
+      const blob = await entryBlob(e);
+      const mime = String(mediaTypes[name] || '');
+      mediaBlobs[name] = mime ? blob.slice(0, blob.size, mime) : blob;
+    }
+    return {
+      app: 'yanio', version: 3, exportedAt: Number(data.exportedAt) || Date.now(),
+      ls: data.ls && typeof data.ls === 'object' ? data.ls : {},
+      mediaBlobs: mediaBlobs
+    };
   };
 
   /* MiniMax 语音持久缓存（IndexedDB yanio-voice）：清空全部数据 / 导入覆盖时一起抹掉 */
@@ -1324,11 +2241,23 @@
   S.importAll = async function (payload) {
     if (!payload || payload.app !== 'yanio') throw new Error('不是 yanio 的备份文件');
     try { if (S.materialsReady) await S.materialsReady; } catch (e) {}
+    const mediaNames = [];
+    const mediaItems = [];
     if (payload.media && typeof payload.media === 'object') {
-      for (const name of Object.keys(payload.media)) {
-        /* 备份里的 mref 按原名还原，小图也要强制落 IDB，否则引用会失效 */
-        await S.media.put(name, payload.media[name], true);
-      }
+      Object.keys(payload.media).forEach(function (name) {
+        mediaNames.push(name);
+        mediaItems.push({ name: name, dataUrl: payload.media[name] });
+      });
+    }
+    if (payload.mediaBlobs && typeof payload.mediaBlobs === 'object') {
+      Object.keys(payload.mediaBlobs).forEach(function (name) {
+        mediaNames.push(name);
+        mediaItems.push({ name: name, blob: payload.mediaBlobs[name] });
+      });
+    }
+    if (mediaItems.length) {
+      /* 批量还原：先优化/改好名字，再用一个 IndexedDB 事务合并写入 */
+      await S.media.putMany(mediaItems, { keepName: true, force: true });
     }
     /* v2：整份覆盖，备份里没有的本机 yanio.* 键也一起收掉 */
     if (payload.ls && typeof payload.ls === 'object') {
@@ -1380,7 +2309,7 @@
         try { await idbDelete(id); } catch (e) {}
       }
       /* 图片库里备份没有的旧图也清掉；语音缓存跟着清空，别把上一份数据的朗读留下来 */
-      try { await S.media.prune(Object.keys(payload.media || {})); } catch (e) {}
+      try { await S.media.prune(mediaNames); } catch (e) {}
       try { await clearVoiceCacheDb(); } catch (e) {}
       await flushStateStorage();
       matPing('');
@@ -2054,6 +2983,23 @@
   })();
 
   Y.store = S;
+
+  /* 数据一有改动就安排一次空闲回收：删字卡 / 删动态 / 删聊天图之后不用再逐个入口手动清，
+     15 秒没新改动后自动删掉没人引用的旧图（刚写入的图由 recentPuts 保护）。 */
+  try {
+    const onStateWrite = function (k) {
+      if (k != null && String(k).indexOf('yanio.') !== 0) return;
+      try { if (window.parent !== window) return; } catch (err) { return; }
+      if (S.media && S.media.gcSoon) S.media.gcSoon(15000);
+    };
+    window.addEventListener('storage', function (e) {
+      if (!e || e.key == null) return;
+      onStateWrite(e.key);
+    });
+    window.addEventListener('yanio-state-write', function (e) {
+      onStateWrite(e && e.detail ? e.detail.key : null);
+    });
+  } catch (e) {}
 
   /* 所有视图（桌面 / 聊天 iframe / 手机 iframe）都引了 store.js：
      一进来就把媒体库读进内存并迁移旧大图，身份库里的 mref 头像才拿得到地址。 */

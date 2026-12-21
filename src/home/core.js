@@ -165,12 +165,16 @@
     panel.removeAttribute('data-app');
     current = null;
     panelBody.innerHTML = '';
+    panelBody.onclick = null;
+    panelBody.onpointerdown = null;
     try { window.dispatchEvent(new CustomEvent('yanio:panel-close')); } catch(e) {}
   }
 
   const apps = {};
 
   function openApp(id){
+    /* 打开任何应用前先退出桌面装修模式，否则装修中的点击拦截会盖在面板上导致无法操作 / 返回 */
+    try { if(window.Home && window.Home.decor && typeof window.Home.decor.close === 'function') window.Home.decor.close(); } catch(e) {}
     if(id === 'chat'){ stopVoice(); if(window.YanioShell) window.YanioShell.open('chat'); return; }
     if(id === 'phone'){ stopVoice(); if(window.YanioShell) window.YanioShell.open('phone'); return; }
     const def = apps[id];
@@ -185,6 +189,7 @@
     panelTitle.textContent = def.title;
     panelBody.innerHTML = '';
     panelBody.onclick = null;
+    panelBody.onpointerdown = null;
     panelBody.scrollTop = 0;
     def.build(panelBody);
   }

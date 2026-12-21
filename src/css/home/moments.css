@@ -1228,15 +1228,17 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
 .x-edit-save:active{transform:scale(.98)}
 
 /* 设置页的资料行 */
-.x-set-profile{gap:12px}
-.x-set-profile > span:first-child{flex:none}
-.x-set-profile > span:nth-child(2){flex:1;min-width:0}
+.x-set-row.x-set-profile{gap:12px;padding-top:12px;padding-bottom:12px}
+.x-set-row.x-set-profile > span:first-child{flex:none;min-width:0}
+.x-set-row.x-set-profile > span:nth-child(2){flex:1;min-width:0}
 .x-set-pava{
-  width:44px;height:44px;flex:none;border-radius:50%;
+  width:44px;height:44px;aspect-ratio:1/1;flex:none;border-radius:50%;
   overflow:hidden;background:var(--x-ava);
+  box-shadow:0 0 0 1px var(--x-line);
 }
-.x-set-pava img{width:100%;height:100%;object-fit:cover;display:block}
-.x-set-profile b{display:block;font-size:15px;font-weight:700;color:var(--x-text)}
+.x-set-pava img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
+.x-set-profile b{display:block;font-size:15px;font-weight:700;color:var(--x-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-set-profile small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .x-media{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding-bottom:20px}
 .x-media button{aspect-ratio:1/1;overflow:hidden;background:var(--x-ava)}

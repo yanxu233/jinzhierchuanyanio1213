@@ -1955,7 +1955,7 @@
   }
   function renderRoot() {
     load();
-    if (!UI.root) return;
+    if (!UI.root || !isActive()) return;
     if (tickInvites()) save();
     const r = DB.room;
     const oldLobby = UI.root.querySelector('.ddz-lobby');

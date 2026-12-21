@@ -286,8 +286,8 @@
      余额用完会自动中断，双方都停在这一档——要先模拟充值才能继续拨 / 继续通话。 */
   const CREDIT_KEY = 'yanio.call.credit.v1';
   const CALL_PREFS_KEY = 'yanio.call.prefs.v1';
-  const CREDIT_INIT = 2000;           // 每人初始 ¥20.00
-  const CREDIT_RATE = 100;            // ¥1.00 / 分钟，按秒折算
+  const CREDIT_INIT = 52000;          // 每人初始 ¥520.00
+  const CREDIT_RATE = 50;             // ¥0.50 / 分钟，按秒折算
   const CREDIT_PACKS = [1000, 3000, 5000, 10000]; // 模拟充值：¥10 / 30 / 50 / 100
   let creditCache = null;
   let callPrefsCache = null;
@@ -413,8 +413,10 @@
     let raw = bucketOf(doc, cid);
     const out = { me: CREDIT_INIT, ta: CREDIT_INIT };
     if (raw && typeof raw === 'object') {
-      /* 旧版出厂初始各 ¥5（500 分）且没动过：一次性抬到新的 ¥20（只迁默认联系人顶层） */
-      if (cid === 'ta' && Number(raw.me) === 500 && Number(raw.ta) === 500) {
+      /* 旧版出厂初始（¥5 / ¥20）且没动过：一次性抬到新的 ¥520（只迁默认联系人顶层） */
+      if (cid === 'ta' &&
+          ((Number(raw.me) === 500 && Number(raw.ta) === 500) ||
+           (Number(raw.me) === 2000 && Number(raw.ta) === 2000))) {
         raw = { me: CREDIT_INIT, ta: CREDIT_INIT };
         writeBucket(CREDIT_KEY, cid, raw);
       }
@@ -457,7 +459,7 @@
   /* 当前应显示 / 扣到的余额：通话中按已接通时长实时折算 */
   function creditNow(cidArg) {
     const cid = cidArg ? String(cidArg) : creditCid();
-    if (call && call.bill && cid === creditCid()) {
+    if (call && call.bill && cid === (call.cid || creditCid())) {
       const r = billRemaining();
       return { me: r.me, ta: r.ta };
     }
@@ -485,7 +487,7 @@
     c[k] = Math.max(0, Math.round((Number(c[k]) || 0) + amount));
     saveCredit(targetCid);
     /* 通话中充值：同步抬高这一通的计费起点，实时余额立刻变多 */
-    if (call && call.bill && targetCid === creditCid()) {
+    if (call && call.bill && targetCid === (call.cid || creditCid())) {
       call.bill.start[k] = Math.max(0, Number(call.bill.start[k]) || 0) + amount;
       const remNow = billRemaining();
       if (Math.min(remNow.me, remNow.ta) > 100) {
@@ -529,7 +531,7 @@
           '<input id="cr-custom-input" type="number" inputmode="decimal" min="0.01" max="9999" step="0.01" placeholder="输入金额" aria-label="自定义充值金额">' +
           '<button type="button" data-cr-custom>充值</button>' +
         '</div>' +
-        '<p class="cr-tip">只是模拟充值，不会产生真实扣款。通话按秒扣费，双方各 ¥1.00 / 分钟；余额为 0 时无法继续通话。</p>' +
+        '<p class="cr-tip">只是模拟充值，不会产生真实扣款。通话按秒扣费，双方各 ¥0.50 / 分钟；余额为 0 时无法继续通话。</p>' +
       '</div>';
     (document.getElementById('phone-screen') || H.overlayRoot || document.body).appendChild(el);
     function doRecharge(amount) {
@@ -1116,19 +1118,6 @@
                 '<small class="contact-me-hint">点左侧头像可更换 · 通讯录（短信）这一套里我的名字</small>' +
               '</div>' +
             '</div>' +
-            '<div class="contact-sec">话费</div>' +
-            '<div class="credit-list">' +
-              '<div class="credit-row">' +
-                '<span class="credit-row-main"><b>我的话费</b><small>¥1.00 / 分钟 · 按秒扣费</small></span>' +
-                '<b class="credit-num" data-credit-val="me">' + yuan(creditOf('me')) + '</b>' +
-                '<button class="credit-btn" type="button" data-recharge="me">充值</button>' +
-              '</div>' +
-              '<div class="credit-row">' +
-                '<span class="credit-row-main"><b class="credit-name">' + esc(active.name) + '的话费</b><small>通话时双方同时扣费</small></span>' +
-                '<b class="credit-num" data-credit-val="ta">' + yuan(creditOf('ta')) + '</b>' +
-                '<button class="credit-btn" type="button" data-recharge="ta">充值</button>' +
-              '</div>' +
-            '</div>' +
             '<div class="contact-sec">联系人' + (!POV && list.length > 1 ? ' · ' + list.length + ' 位' : '') + '</div>' +
             '<div class="contact-list">' + rows + addHtml + '</div>' +
             '<p class="calls-foot">点联系人查看名片、改通讯录昵称或设为当前；聊天 / 短信 / 私信 / 查手机都会跟着当前联系人切换。</p>' +
@@ -1155,7 +1144,6 @@
               '<input class="contact-line-input" id="contact-sms-name" type="search" maxlength="16" value="' + esc(sel.name) + '" placeholder="联系人" aria-label="通讯录昵称" enterkeyhint="done">' +
             '</label>' +
             '<div class="contact-line"><span>手机</span><b>' + esc(sel.number) + '</b></div>' +
-            '<div class="contact-line"><span>话费</span><span class="contact-credit-end"><b class="credit-num" data-credit-val="ta" data-credit-cid="' + esc(sel.id) + '">' + yuan(creditOf('ta', sel.id)) + '</b><button class="credit-btn" type="button" data-recharge="ta" data-recharge-cid="' + esc(sel.id) + '">充值</button></span></div>' +
           '</div>' +
           (C && !POV
             ? '<div class="contact-acts">' +
@@ -1708,10 +1696,6 @@
             '<b class="call-name" id="call-name">' + esc(c.name) + '</b>' +
             '<span class="call-status" id="call-status">正在呼叫…</span>' +
             '<time class="call-time" id="call-time">00:00</time>' +
-            '<div class="call-credit" id="call-credit">' +
-              '<button class="call-credit-chip" type="button" data-call-credit="me" aria-label="我的话费，点击模拟充值"><span>我</span><b data-credit-val="me">' + yuan(creditOf('me')) + '</b></button>' +
-              '<button class="call-credit-chip" type="button" data-call-credit="ta" aria-label="' + esc(c.name) + '的话费，点击模拟充值"><span>' + esc(c.name) + '</span><b data-credit-val="ta">' + yuan(creditOf('ta')) + '</b></button>' +
-            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="call-self" id="call-self" data-cam="on">' +
@@ -1820,10 +1804,11 @@
   function commitBill() {
     if (!call || !call.bill) return;
     const rem = billRemaining();
-    const c = readCredit();
+    const cid = call.cid || creditCid();
+    const c = readCredit(cid);
     c.me = Math.max(0, Math.round(rem.me));
     c.ta = Math.max(0, Math.round(rem.ta));
-    saveCredit();
+    saveCredit(cid);
   }
   function statusText() {
     if (!call) return '';
@@ -1841,15 +1826,16 @@
 
   function startCall(mode) {
     if (call) return false;
-    const cred = readCredit();
+    const cid = creditCid();
+    const cred = readCredit(cid);
     if (cred.me <= 0) {
       H.toast('我的话费不足，请先模拟充值');
       openRecharge('me');
       return false;
     }
     if (cred.ta <= 0) {
-      H.toast(whoLabel('ta') + '的话费不足，请先模拟充值');
-      openRecharge('ta');
+      H.toast(whoLabel('ta', cid) + '的话费不足，请先模拟充值');
+      openRecharge('ta', null, cid);
       return false;
     }
     stopVoice();
@@ -1861,6 +1847,7 @@
     const c = contact();
     call = {
       mode: mode === 'video' ? 'video' : 'voice',
+      cid: cid,
       c: c,
       connected: false,
       start: 0,
@@ -1902,7 +1889,8 @@
     if (!call || call.connected) return;
     call.connected = true;
     call.start = Date.now();
-    call.bill = { startAt: call.start, start: { me: creditOf('me'), ta: creditOf('ta') } };
+    const ccid = call.cid || creditCid();
+    call.bill = { startAt: call.start, start: { me: creditOf('me', ccid), ta: creditOf('ta', ccid) } };
     call.billSec = 0;
     if (window.YanioSystem && window.YanioSystem.ringStop) {
       try { window.YanioSystem.ringStop(); } catch (e) {}
@@ -2336,18 +2324,17 @@
       });
     }
     const cname = rec.name || contact().name;
+    const logCid = rec.contactId ? String(rec.contactId) : '';
     const summary = fresh
       ? '<div class="cl-summary">' +
           (freshCut ? '<p class="cl-cut-note">' + esc(freshCut) + '</p>' : '') +
           '<div class="cl-sum-grid">' +
             '<div class="cl-sum-cell"><span>通话时长</span><b>' + esc(secClock(rec.sec || 0)) + '</b></div>' +
             '<div class="cl-sum-cell"><span>本次扣费</span><b>' + esc(yuan(costCents)) + '</b></div>' +
-            '<div class="cl-sum-cell"><span>我的话费</span><b class="credit-num" data-credit-val="me">' + yuan(creditOf('me')) + '</b></div>' +
-            '<div class="cl-sum-cell"><span>' + esc(cname) + '话费</span><b class="credit-num" data-credit-val="ta">' + yuan(creditOf('ta')) + '</b></div>' +
           '</div>' +
           '<div class="cl-sum-actions">' +
-            '<button type="button" class="cl-sum-btn primary" data-log-recharge="me">充值我的话费</button>' +
-            '<button type="button" class="cl-sum-btn" data-log-recharge="ta">为' + esc(cname) + '充值</button>' +
+            '<button type="button" class="cl-sum-btn primary" data-log-recharge="me" data-log-cid="' + esc(logCid) + '">充值我的话费</button>' +
+            '<button type="button" class="cl-sum-btn" data-log-recharge="ta" data-log-cid="' + esc(logCid) + '">为' + esc(cname) + '充值</button>' +
           '</div>' +
         '</div>'
       : '';
@@ -2364,7 +2351,7 @@
             '<span class="cl-ava">' + personIcon() + '</span>' +
             '<div class="cl-who"><b>' + esc(rec.name) + '</b>' +
               '<span>' + esc(typ) + ' · ' + esc(whenText(rec.at)) + '</span></div>' +
-            '<button type="button" class="cl-redial" data-log-call="' + esc(rec.name) + '" data-mode="' + esc(rec.mode || 'voice') + '">' + IC.phone + '回拨</button>' +
+            '<button type="button" class="cl-redial" data-log-call="' + esc(rec.name) + '" data-log-cid="' + esc(logCid) + '" data-mode="' + esc(rec.mode || 'voice') + '">' + IC.phone + '回拨</button>' +
           '</div>' +
           summary +
           '<div class="cl-list">' + rows + '</div>' +
@@ -2400,7 +2387,7 @@
     const transcript = call.transcript.slice();
     const at = Date.now();
     const cutText = cutReason
-      ? (cutReason === 'both' ? '双方话费都用完了，通话已中断' : (cutReason === 'ta' ? whoLabel('ta') : '我') + '的话费不足，通话已中断')
+      ? (cutReason === 'both' ? '双方话费都用完了，通话已中断' : (cutReason === 'ta' ? whoLabel('ta', callContact.id) : '我') + '的话费不足，通话已中断')
       : '';
     clearInterval(callTimer); callTimer = null;
     clearTimeout(speechTimer); speechTimer = null;
@@ -2460,19 +2447,24 @@
       closeCallLog();
       return;
     }
-    const cc = e.target.closest('[data-call-credit]');
-    if (cc) {
-      openRecharge(cc.dataset.callCredit === 'ta' ? 'ta' : 'me', cc);
-      return;
-    }
     const lr = e.target.closest('[data-log-recharge]');
     if (lr) {
-      openRecharge(lr.dataset.logRecharge === 'ta' ? 'ta' : 'me', lr);
+      const lcid = lr.dataset.logCid ? String(lr.dataset.logCid) : '';
+      openRecharge(lr.dataset.logRecharge === 'ta' ? 'ta' : 'me', lr, lcid);
       return;
     }
     const redial = e.target.closest('[data-log-call]');
     if (redial) {
       const mode = redial.dataset.mode || 'voice';
+      const rcid = redial.dataset.logCid ? String(redial.dataset.logCid) : '';
+      const C = contactsApi();
+      if (rcid && C && !POV && C.get(rcid) && rcid !== C.activeId()) {
+        try {
+          C.switchTo(rcid);
+          if (H.ensureContactThread) H.ensureContactThread();
+          if (H.ensureDmThread) H.ensureDmThread();
+        } catch (err) {}
+      }
       closeCallLog();
       startCall(mode);
       return;

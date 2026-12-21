@@ -367,6 +367,27 @@ function swCloseConvNotifications(route, dmId, before) {
     }));
   }).catch(function () {});
 }
+/* 只认顶层页面：clients.matchAll 也会返回同源 iframe（聊天 / 手机视图），
+   把 notify-click 发给 iframe 没人接收，用户点了通知就只是「弹窗消失了」。
+   找不到顶层页面时才新开窗口，让 index.html 的 hash 路由接手。 */
+function isTopWindowClient(c) {
+  if (!c) return false;
+  if (c.frameType && c.frameType !== 'top-level') return false;
+  try {
+    var u = new URL(c.url);
+    if (!u.href || u.href === 'about:blank') return false;
+    if (u.origin !== SELF_URL.origin) return false;
+    if (/\/views\/(?:chat|phone)\//.test(u.pathname)) return false;
+    return true;
+  } catch (e) { return false; }
+}
+function pickTopClient(list) {
+  var top = (list || []).filter(isTopWindowClient);
+  if (!top.length) return null;
+  for (var i = 0; i < top.length; i++) if (top[i].focused) return top[i];
+  for (var j = 0; j < top.length; j++) if (top[j].visibilityState === 'visible') return top[j];
+  return top[0];
+}
 self.addEventListener('notificationclick', function (event) {
   var note = event.notification;
   var tag = (note && note.tag) || '';
@@ -379,14 +400,10 @@ self.addEventListener('notificationclick', function (event) {
 
   event.waitUntil((function () {
     if (markOnly) {
-      /* 标记已读：有窗口就让它走本地存储同步；没窗口就直接写 IndexedDB 并收掉同会话通知 */
+      /* 标记已读：有顶层页面就让它走本地存储同步；没窗口就直接写 IndexedDB 并收掉同会话通知 */
       return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-        if (list && list.length) {
-          var client = null;
-          for (var k = 0; k < list.length; k++) {
-            if (list[k] && list[k].visibilityState === 'visible') { client = list[k]; break; }
-          }
-          if (!client) client = list[0];
+        var client = pickTopClient(list);
+        if (client) {
           try {
             client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, action: action });
           } catch (e) {}
@@ -399,24 +416,15 @@ self.addEventListener('notificationclick', function (event) {
       });
     }
     return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-      if (list && list.length) {
-        var client = null;
-        for (var i = 0; i < list.length; i++) {
-          if (list[i] && list[i].focused) { client = list[i]; break; }
-        }
-        if (!client) {
-          for (var j = 0; j < list.length; j++) {
-            if (list[j] && list[j].visibilityState === 'visible') { client = list[j]; break; }
-          }
-        }
-        if (!client) client = list[0];
+      var client = pickTopClient(list);
+      if (client) {
         return Promise.resolve(client.focus()).catch(function () {}).then(function () {
           try {
             client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, action: action });
           } catch (e) {}
         });
       }
-      /* 站内没有窗口：新开一页，把来源路由 / 动作带在 hash 里交给 index.html 认 */
+      /* 站内没有顶层窗口：新开一页，把来源路由 / 动作带在 hash 里交给 index.html 认 */
       if ((!route || route === 'chat') && !action) return self.clients.openWindow('./#chat');
       var hash = '#notify=' + encodeURIComponent(route || 'chat') +
         (dmId ? '&dm=' + encodeURIComponent(dmId) : '') +

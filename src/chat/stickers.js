@@ -204,12 +204,99 @@
     clearTimeout(posTimer);
     posTimer = setTimeout(function(){ posTimer = 0; savePosState(); }, 140);
   }
+  /* 大表情库（上千张）不能一次全塞进 DOM：分块挂载 + 图片进视口才从 IndexedDB 取。
+     否则打开面板就是 1000+ 次事务读取 + 上千张图解码，手机要卡好几秒。 */
+  const CHUNK = 72;
+  let entries = [];
+  let renderPos = 0;
+  let gridIO = null;
+  function gridImgLoad(img){
+    if(!img || img.dataset.loading === '1') return;
+    img.dataset.loading = '1';
+    const ref = img.dataset.ref;
+    if(!ref) return;
+    const fast = directSrc(ref);
+    if(fast){ img.src = fast; img.removeAttribute('data-ref'); return; }
+    const m = mediaStore();
+    if(!m || !m.getRaw) return;
+    let name = ref;
+    try { name = m.nameFrom ? m.nameFrom(ref) : String(ref).replace(/^mref:/, ''); } catch(e) {}
+    m.getRaw(name).then(function(v){
+      if(v && img.isConnected){ img.src = v; img.removeAttribute('data-ref'); }
+    }, function(){});
+  }
+  function watchGridImgs(imgs){
+    if(!imgs || !imgs.length) return;
+    if(typeof IntersectionObserver === 'undefined'){
+      Array.prototype.forEach.call(imgs, gridImgLoad);
+      return;
+    }
+    if(!gridIO){
+      gridIO = new IntersectionObserver(function(list){
+        list.forEach(function(en){
+          if(!en.isIntersecting) return;
+          gridIO.unobserve(en.target);
+          gridImgLoad(en.target);
+        });
+      }, { root: gridEl, rootMargin: '240px 0px' });
+    }
+    Array.prototype.forEach.call(imgs, function(img){
+      if(img && img.getAttribute('data-ref')) gridIO.observe(img);
+    });
+  }
+  function resetGridIO(){
+    if(gridIO){ try { gridIO.disconnect(); } catch(e) {} gridIO = null; }
+  }
+  function appendChunk(){
+    if(!gridEl || renderPos >= entries.length) return;
+    const end = Math.min(entries.length, renderPos + CHUNK);
+    let html = '';
+    for(let k = renderPos; k < end; k++){
+      const e = entries[k];
+      if(e.title){
+        html += '<div class="stk-gtitle"><b>' + esc(e.name) + '</b><span>' + e.count + '</span></div>';
+        continue;
+      }
+      const it = e.it, i = e.i;
+      let inner = '';
+      if(it.src){
+        const ref = String(it.src);
+        inner = /^mref:/.test(ref)
+          ? '<img data-ref="' + esc(ref) + '" alt="" loading="lazy">'
+          : '<img src="' + esc(ref) + '" alt="" loading="lazy">';
+      } else {
+        const txt = String(it.text || '');
+        const cls = it.kind === 'text' ? ' kao' : (txt.length > 2 && !/^\p{Extended_Pictographic}/u.test(txt) ? ' small' : '');
+        inner = '<span class="stk-txt' + cls + '">' + esc(txt) + '</span>';
+      }
+      html += '<button type="button" class="stk-item" data-i="' + i + '" aria-label="发送表情">' + inner + '</button>';
+    }
+    renderPos = end;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const imgs = tmp.querySelectorAll('img[data-ref]');
+    while(tmp.firstChild) gridEl.appendChild(tmp.firstChild);
+    watchGridImgs(imgs);
+    if(gridEl.clientHeight > 0 && gridEl.scrollHeight <= gridEl.clientHeight + 40 && renderPos < entries.length) appendChunk();
+  }
+  function maybeLoadMore(){
+    if(!gridEl || !gridEl.clientHeight || renderPos >= entries.length) return;
+    if(gridEl.scrollHeight - gridEl.scrollTop - gridEl.clientHeight < 520) appendChunk();
+  }
+  function ensureRenderedTo(y){
+    if(!gridEl || !gridEl.clientHeight) return;
+    let guard = 0;
+    while(gridEl.scrollHeight < y + gridEl.clientHeight && renderPos < entries.length && guard++ < 80) appendChunk();
+  }
   function restoreGridScroll(v){
     if(!gridEl || !(v > 0)) return;
+    ensureRenderedTo(v);
     gridEl.scrollTop = v;
     /* 布局在下一帧稳定后再补一次（图片/标题高度变化时仍能贴住） */
     requestAnimationFrame(function(){
-      if(gridEl) gridEl.scrollTop = v;
+      if(!gridEl) return;
+      ensureRenderedTo(v);
+      gridEl.scrollTop = v;
     });
   }
   /* 切到某分类后，按该分类上次记住的 tag 恢复分组；没有记录就回「全部」 */
@@ -239,10 +326,14 @@
       }
       if(!bag){ bag = { name: name, items: [] }; cat.groups.push(bag); }
       const key = (item.src || '') + '|' + (item.text || '');
-      if(bag.items.some(function(x){ return (x.src || '') + '|' + (x.text || '') === key; })) return;
+      const sk = cat.key + '\n' + name;
+      const seen = seenGroups[sk] || (seenGroups[sk] = new Set());
+      if(seen.has(key)) return;
+      seen.add(key);
       bag.items.push(item);
       cat.count++;
     }
+    const seenGroups = {};
 
     const M = window.Y && window.Y.materials;
     const id = materialId();
@@ -351,7 +442,10 @@
     app.appendChild(sheet);
     packsEl = sheet.querySelector('.stk-packs');
     gridEl = sheet.querySelector('.stk-grid');
-    gridEl.addEventListener('scroll', scheduleSavePos, { passive: true });
+    gridEl.addEventListener('scroll', function(){
+      scheduleSavePos();
+      maybeLoadMore();
+    }, { passive: true });
     titleEl = sheet.querySelector('.stk-title b');
     countEl = sheet.querySelector('.stk-count');
     groupsEl = sheet.querySelector('.stk-groups');
@@ -454,23 +548,6 @@
     });
   }
 
-  function resolveImages(root){
-    const m = mediaStore();
-    Array.prototype.forEach.call(root.querySelectorAll('img[data-ref]'), function(img){
-      const ref = img.dataset.ref;
-      const fast = directSrc(ref);
-      if(fast){ img.src = fast; return; }
-      if(!m) return;
-      let name = ref;
-      try { name = m.nameFrom ? m.nameFrom(ref) : String(ref).replace(/^mref:/, ''); } catch(e) {}
-      if(m.getRaw){
-        m.getRaw(name).then(function(v){
-          if(v && img.isConnected) img.src = v;
-        }, function(){});
-      }
-    });
-  }
-
   function updateStyleBtn(){
     if(!styleBtn) return;
     styleBtn.textContent = emojiBig ? '大表情' : '小气泡';
@@ -569,6 +646,9 @@
     }).join('');
 
     flat = [];
+    entries = [];
+    renderPos = 0;
+    resetGridIO();
     if(!cat){
       titleEl.textContent = '表情';
       countEl.textContent = '';
@@ -592,28 +672,16 @@
 
     const shown = activeGroup === 'all' ? groups : groups.filter(function(g){ return g.name === activeGroup; });
     const showGroup = activeGroup === 'all' && groups.length > 1;
-    let html = '';
     shown.forEach(function(g){
-      if(showGroup){
-        html += '<div class="stk-gtitle"><b>' + esc(g.name) + '</b><span>' + g.items.length + '</span></div>';
-      }
+      if(showGroup) entries.push({ title: true, name: g.name, count: g.items.length });
       g.items.forEach(function(it){
         const i = flat.length;
         flat.push(it);
-        let inner = '';
-        if(it.src){
-          const fast = directSrc(it.src);
-          inner = '<img' + (fast ? ' src="' + esc(fast) + '"' : ' data-ref="' + esc(it.src) + '"') + ' alt="" loading="lazy">';
-        } else {
-          const txt = String(it.text || '');
-          const cls = it.kind === 'text' ? ' kao' : (txt.length > 2 && !/^\p{Extended_Pictographic}/u.test(txt) ? ' small' : '');
-          inner = '<span class="stk-txt' + cls + '">' + esc(txt) + '</span>';
-        }
-        html += '<button type="button" class="stk-item" data-i="' + i + '" aria-label="发送表情">' + inner + '</button>';
+        entries.push({ it: it, i: i });
       });
     });
-    gridEl.innerHTML = html;
-    resolveImages(gridEl);
+    gridEl.innerHTML = '';
+    appendChunk();
     gridEl.scrollTop = 0;
   }
 

@@ -18,6 +18,14 @@
   var LEGACY_CHAT_DB = 'yanio-chat';
   var LEGACY_CHAT_STORE = 'kv';
   var LEGACY_CHAT_REC = 'doc';
+  /* 内部元数据 / 原生写前日志：不以 yanio. 开头，不会出现在应用可见的 localStorage 里。
+     - META_KEY 存在 yanio-state 中：记录每个业务键最近一次成功落 IndexedDB 的时间戳；
+     - WAL_PREFIX 存在原生 localStorage：每次写入先同步记一条待落盘快照，IDB 落盘成功后删除；
+       iOS 把 PWA 挂起 / 杀掉导致异步事务没写完时，下次启动能用它恢复最新数据；
+     - NATIVE_TS_KEY 存在原生 localStorage：IDB 不可用退回原生模式时记录每个键的写入时间。 */
+  var META_KEY = '__yanio_store_meta';
+  var WAL_PREFIX = '__yanio_wal:';
+  var NATIVE_TS_KEY = '__yanio_native_ts';
   var nativeLS = null;
   try { nativeLS = window.localStorage; } catch (e) {}
   var mem = new Map();
@@ -27,10 +35,68 @@
   var tabId = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   var channel = null;
   var pending = new Map();
+  var pendingTs = new Map();
+  var meta = { v: 1, ts: {} };
+  var lastStamp = 0;
+  var nativeTsHooked = false;
   var flushing = false;
   var flushWaiters = [];
   var failNotifiedAt = 0;
   var readyTimer = null;
+
+  function nextStamp() {
+    var t = Date.now();
+    if (t <= lastStamp) t = lastStamp + 1;
+    lastStamp = t;
+    return t;
+  }
+  function walKeyFor(key) { return WAL_PREFIX + encodeURIComponent(String(key)); }
+  function writeWal(key, value, ts) {
+    if (!nativeLS) return;
+    try {
+      nativeLS.setItem(walKeyFor(key), JSON.stringify({ t: ts, v: value == null ? null : String(value) }));
+    } catch (e) {
+      /* 原生 localStorage 配额不足时不阻塞内存 / IDB 写入；IDB 正常时不影响保存 */
+    }
+  }
+  function dropWal(key, ts) {
+    if (!nativeLS) return;
+    try {
+      var k = walKeyFor(key);
+      var raw = nativeLS.getItem(k);
+      if (!raw) return;
+      var rec = null;
+      try { rec = JSON.parse(raw); } catch (e) { rec = null; }
+      /* 只删这次真正落盘的那一条：期间若同一键又更新过（t 更大），保留给下次启动恢复 */
+      if (!rec || !ts || Number(rec.t || 0) <= ts) nativeLS.removeItem(k);
+    } catch (e) {
+      try { nativeLS.removeItem(walKeyFor(key)); } catch (e2) {}
+    }
+  }
+  /* 粗略取一份 JSON 里最大的毫秒级时间戳（用于旧版没有元数据时判断 IDB / 原生哪份更新） */
+  function freshnessOf(raw) {
+    if (typeof raw !== 'string' || raw.length < 4) return 0;
+    var max = 0;
+    try {
+      var obj = JSON.parse(raw);
+      (function walk(node, depth) {
+        if (node == null || depth > 8) return;
+        var t = typeof node;
+        if (t === 'number') {
+          if (isFinite(node) && node > 1e12 && node < 1e14 && node > max) max = node;
+          return;
+        }
+        if (t !== 'object') return;
+        if (Array.isArray(node)) {
+          for (var i = 0; i < node.length; i++) walk(node[i], depth + 1);
+          return;
+        }
+        var ks = Object.keys(node);
+        for (var j = 0; j < ks.length; j++) walk(node[ks[j]], depth + 1);
+      })(obj, 0);
+    } catch (e) {}
+    return max;
+  }
 
   window.YanioStorage = {
     ready: null,
@@ -113,7 +179,17 @@
       var req;
       try { req = indexedDB.open(LEGACY_CHAT_DB); } catch (e) { return resolve(null); }
       var settled = false;
-      function done(v) { if (!settled) { settled = true; resolve(v); } }
+      var timer = setTimeout(function () {
+        /* iOS 存储繁忙时旧库探测不能把整次启动拖到 8 秒超时（会退回空的原生存储） */
+        try { if (req.result && req.result.close) req.result.close(); } catch (e) {}
+        done(null);
+      }, 1800);
+      function done(v) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      }
       req.onupgradeneeded = function () {
         /* 旧库不存在：不新建，中止这次建库并视为没有旧数据 */
         try { if (req.result && req.result.close) req.result.close(); } catch (e) {}
@@ -131,9 +207,11 @@
       if (!database) return null;
       return new Promise(function (resolve) {
         var closed = false;
+        var timer = setTimeout(function () { done(null); }, 1800);
         function done(v) {
           if (closed) return;
           closed = true;
+          clearTimeout(timer);
           try { database.close(); } catch (e) {}
           resolve(v);
         }
@@ -282,13 +360,23 @@
     return out;
   }
 
-  function cleanupNative(stored, entries) {
+  function cleanupNative(stored, entries, walApplied) {
     if (!nativeLS) return;
     entries.forEach(function (entry) {
-      if (!stored.has(entry[0])) return;
-      if (stored.get(entry[0]) !== entry[1]) return;
+      /* 只清本站 yanio.* 键：GitHub Pages 同一个用户名下的所有站点共用同源
+         localStorage，旧逻辑把别站 / 旧版的键也吞进 yanio-state 再删原生，既撑大
+         存储又可能弄丢别的页面数据。
+         本站键已经按最新版本合并进 yanio-state（包括旧版留在原生里的较新副本），
+         这里统一清掉原生副本，避免下次启动再拿旧值来比较。 */
+      if (String(entry[0]).indexOf('yanio.') !== 0) return;
       try { nativeLS.removeItem(entry[0]); } catch (e) {}
     });
+    if (walApplied && walApplied.length) {
+      walApplied.forEach(function (it) {
+        if (it && it.key) dropWal(it.key, it.ts);
+      });
+    }
+    try { nativeLS.removeItem(NATIVE_TS_KEY); } catch (e) {}
   }
 
   function fallbackNative(batch) {
@@ -311,9 +399,44 @@
     if (!pending.size) { resolveWaiters(); return; }
     flushing = true;
     var batch = Array.from(pending.entries());
+    var tsMap = {};
+    batch.forEach(function (entry) {
+      var k = entry[0];
+      if (pendingTs.has(k)) tsMap[k] = pendingTs.get(k);
+    });
     pending.clear();
-    applyBatch(db, batch).then(function (ok) {
-      if (!ok) fallbackNative(batch);
+    batch.forEach(function (entry) { pendingTs.delete(entry[0]); });
+    var nextTs = {};
+    var curTs = (meta && meta.ts && typeof meta.ts === 'object') ? meta.ts : {};
+    Object.keys(curTs).forEach(function (k) { nextTs[k] = curTs[k]; });
+    Object.keys(tsMap).forEach(function (k) { nextTs[k] = tsMap[k]; });
+    var records = batch.slice();
+    records.push([META_KEY, JSON.stringify({ v: 1, ts: nextTs })]);
+    function applyWithRetry() {
+      return applyBatch(db, records).then(function (ok) {
+        if (ok) return true;
+        /* iOS 挂起后 IDB 连接可能已经失效：关掉重开再试一次 */
+        var old = db;
+        try { if (old && typeof old.close === 'function') old.close(); } catch (e) {}
+        db = null;
+        return openDB().then(function (ndb) {
+          if (!ndb) return false;
+          db = ndb;
+          return applyBatch(db, records);
+        }, function () { return false; });
+      });
+    }
+    applyWithRetry().then(function (ok) {
+      if (ok) {
+        meta = { v: 1, ts: nextTs };
+        batch.forEach(function (entry) {
+          var k = entry[0];
+          dropWal(k, tsMap[k] || 0);
+        });
+      } else {
+        /* 写前日志留在原生 localStorage，下次启动按时间戳合并回 yanio-state */
+        fallbackNative(batch);
+      }
       flushing = false;
       if (pending.size) runFlush();
       else resolveWaiters();
@@ -328,6 +451,14 @@
   var syncSeq = 0;
   var seenSync = Object.create(null);
   var seenCount = 0;
+
+  /* 同一个窗口里写 localStorage 不会触发原生 storage 事件；补一个本地事件，
+     给媒体库空闲回收之类的本站逻辑用（只广播本站事件，不冒充 storage）。 */
+  function notifyLocalWrite(key) {
+    try {
+      window.dispatchEvent(new CustomEvent('yanio-state-write', { detail: { key: key } }));
+    } catch (e) {}
+  }
 
   function broadcast(key, oldValue, newValue, isClear) {
     if (!channel) return;
@@ -439,25 +570,41 @@
         value = String(value);
         var old = mem.has(key) ? mem.get(key) : null;
         if (old === value) return;
+        var ts = nextStamp();
         mem.set(key, value);
-        enqueue(key, value);
+        pending.set(key, value);
+        pendingTs.set(key, ts);
+        writeWal(key, value, ts);
+        if (!flushing) Promise.resolve().then(function () { runFlush(); });
         broadcast(key, old, value, false);
+        notifyLocalWrite(key);
       },
       removeItem: function (key) {
         key = String(key);
         if (!mem.has(key)) return;
         var old = mem.get(key);
+        var ts = nextStamp();
         mem.delete(key);
-        enqueue(key, null);
+        pending.set(key, null);
+        pendingTs.set(key, ts);
+        writeWal(key, null, ts);
+        if (!flushing) Promise.resolve().then(function () { runFlush(); });
         broadcast(key, old, null, false);
+        notifyLocalWrite(key);
       },
       clear: function () {
         if (!mem.size) return;
         var keys = Array.from(mem.keys());
+        var ts = nextStamp();
         mem.clear();
-        keys.forEach(function (k) { pending.set(k, null); });
+        keys.forEach(function (k) {
+          pending.set(k, null);
+          pendingTs.set(k, ts);
+          writeWal(k, null, ts);
+        });
         if (!flushing) Promise.resolve().then(function () { runFlush(); });
         broadcast(null, null, null, true);
+        notifyLocalWrite(null);
       }
     };
     try {
@@ -485,6 +632,20 @@
       db = database;
       return readAll(database).then(function (stored) {
         if (!stored || finished) return false;
+        /* 取出上次成功落盘的键时间戳（不暴露给应用） */
+        var loadMeta = { v: 1, ts: {} };
+        if (stored.has(META_KEY)) {
+          try {
+            var parsedMeta = JSON.parse(String(stored.get(META_KEY) || '{}'));
+            if (parsedMeta && typeof parsedMeta === 'object' && parsedMeta.ts && typeof parsedMeta.ts === 'object') {
+              Object.keys(parsedMeta.ts).forEach(function (k) {
+                var n = Number(parsedMeta.ts[k]);
+                if (isFinite(n) && n > 0) loadMeta.ts[String(k)] = n;
+              });
+            }
+          } catch (e) {}
+          stored.delete(META_KEY);
+        }
         return readLegacyChat().then(function (legacyChat) {
           if (finished) return false;
           var nativeEntries = collectNative();
@@ -493,6 +654,42 @@
             if (entry[0] === CHAT_KEY) nativeChat = entry[1];
           });
           var writes = [];
+          var metaDirty = false;
+          var walApplied = [];
+          /* 1) 先回放上次会话留下的写前日志：它们是同步记下的最新值，
+                即使 iOS 把页面杀掉时 IndexedDB 事务还没提交，也能在这里补回来。 */
+          if (nativeLS) {
+            var walKeys = [];
+            try {
+              for (var wi = 0; wi < nativeLS.length; wi++) {
+                var wk = nativeLS.key(wi);
+                if (wk && wk.indexOf(WAL_PREFIX) === 0) walKeys.push(wk);
+              }
+            } catch (e) {}
+            walKeys.forEach(function (wk) {
+              var key = '';
+              try { key = decodeURIComponent(wk.slice(WAL_PREFIX.length)); }
+              catch (e) { key = wk.slice(WAL_PREFIX.length); }
+              if (!key) { try { nativeLS.removeItem(wk); } catch (e) {} return; }
+              var rec = null;
+              try { rec = JSON.parse(nativeLS.getItem(wk) || 'null'); } catch (e) { rec = null; }
+              if (!rec || typeof rec !== 'object') {
+                try { nativeLS.removeItem(wk); } catch (e) {}
+                return;
+              }
+              var t = Number(rec.t) || 0;
+              var curT = Number(loadMeta.ts[key]) || 0;
+              if (t > 0 && t >= curT) {
+                var val = rec.v == null ? null : String(rec.v);
+                if (val == null) stored.delete(key);
+                else stored.set(key, val);
+                loadMeta.ts[key] = t;
+                metaDirty = true;
+                writes.push([key, val]);
+              }
+              walApplied.push({ key: key, ts: t });
+            });
+          }
           var legacyMerged = false;
           if (legacyChat) {
             var prevChat = stored.has(CHAT_KEY) ? stored.get(CHAT_KEY) : nativeChat;
@@ -501,22 +698,91 @@
               stored.set(CHAT_KEY, mergedChat);
               writes.push([CHAT_KEY, mergedChat]);
               legacyMerged = true;
+              if (!loadMeta.ts[CHAT_KEY]) { loadMeta.ts[CHAT_KEY] = Date.now(); metaDirty = true; }
             }
           }
+          /* 原生模式 / 写入失败兜底时记录的键时间戳 */
+          var nativeTs = {};
+          if (nativeLS) {
+            try {
+              var ntsRaw = nativeLS.getItem(NATIVE_TS_KEY);
+              if (ntsRaw) {
+                var nts = JSON.parse(ntsRaw);
+                if (nts && typeof nts === 'object') {
+                  Object.keys(nts).forEach(function (k) {
+                    var n = Number(nts[k]);
+                    if (isFinite(n) && n > 0) nativeTs[String(k)] = n;
+                  });
+                }
+              }
+            } catch (e) {}
+          }
+          /* 2) 合并原生 localStorage 里的本站键：按时间戳取新；旧版没时间戳时用内容里的
+                最新毫秒时间辅助判断，仍判断不出时优先保留原生（更可能是上次退回原生模式
+                或写入失败兜底的新数据）。这样旧版留在原生里的较新记录也能救回来。 */
           nativeEntries.forEach(function (entry) {
-            if (!stored.has(entry[0])) {
-              stored.set(entry[0], entry[1]);
-              writes.push(entry);
+            /* 只接管本站键；别的 GitHub Pages 项目或更早版本留下的非 yanio.* 键留在原生
+               localStorage，不要吸进 yanio-state（否则会在诊断里变成几千项、几十 MB）。 */
+            if (String(entry[0]).indexOf('yanio.') !== 0) return;
+            var k = entry[0];
+            var nv = entry[1];
+            var nt = Number(nativeTs[k]) || 0;
+            var it = Number(loadMeta.ts[k]) || 0;
+            if (!stored.has(k)) {
+              /* 这个键被写前日志删除过（或在 IDB 里已删）：只有比删除时间更新的原生写入才恢复，
+                 旧的原生副本不能把它又写回来。 */
+              var deletedAt = Number(loadMeta.ts[k]) || 0;
+              if (deletedAt > 0 && (!nt || nt < deletedAt)) return;
+              stored.set(k, nv);
+              writes.push([k, nv]);
+              loadMeta.ts[k] = nt || Date.now();
+              metaDirty = true;
+              return;
+            }
+            var iv = stored.get(k);
+            if (iv === nv) return;
+            var nativeWins = false;
+            if (nt > 0 || it > 0) {
+              if (nt > it) nativeWins = true;
+              else if (nt === 0 && it > 0) {
+                /* 原生这份来自还没记录时间戳的旧版：内容时间明显更新才算它赢 */
+                var nfOld = freshnessOf(nv);
+                var infOld = freshnessOf(iv);
+                if (nfOld > infOld) nativeWins = true;
+              }
+            } else {
+              /* 两边都没有时间戳（首次升级到带合并逻辑的版本）：内容时间新的胜出；
+                 都读不出时间时优先原生（旧版退回原生模式 / 写入失败兜底留下的新数据）。 */
+              var nf = freshnessOf(nv);
+              var inf = freshnessOf(iv);
+              nativeWins = nf >= inf;
+            }
+            if (nativeWins) {
+              stored.set(k, nv);
+              writes.push([k, nv]);
+              loadMeta.ts[k] = nt || Date.now();
+              metaDirty = true;
+            } else if (!it) {
+              loadMeta.ts[k] = Date.now();
+              metaDirty = true;
             }
           });
-          var prepare = writes.length ? applyBatch(database, writes) : Promise.resolve(true);
+          var prepare;
+          if (writes.length || metaDirty) {
+            var records = writes.slice();
+            records.push([META_KEY, JSON.stringify({ v: 1, ts: loadMeta.ts })]);
+            prepare = applyBatch(database, records);
+          } else {
+            prepare = Promise.resolve(true);
+          }
           return prepare.then(function (ok) {
             if (!ok || finished) return false;
+            meta = { v: 1, ts: loadMeta.ts };
             /* 即将装好 shim：从这里起不再允许超时回退成 native，否则会
                「shim 已生效但 mode=native」，后续写入不再落 IndexedDB。 */
             if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
             if (!installShim(stored)) return false;
-            cleanupNative(stored, nativeEntries);
+            cleanupNative(stored, nativeEntries, walApplied);
             if (!legacyMerged) return true;
             /* 旧聊天已并进 yanio-state：清掉原生副本与旧库，留存更早的旧数据 */
             try { if (nativeLS) nativeLS.removeItem(CHAT_KEY); } catch (e) {}
@@ -531,6 +797,81 @@
 
   var resolveReady;
   window.YanioStorage.ready = new Promise(function (resolve) { resolveReady = resolve; });
+
+  /* 退回原生 localStorage 时也能记录每个键最后一次写入时间：
+     下次若 IndexedDB 恢复，hydrate 可以按时间戳把这次会话的新改动合并进去。 */
+  function hookNativeTimestamps() {
+    if (nativeTsHooked || !nativeLS) return;
+    var proto = window.Storage && window.Storage.prototype;
+    if (!proto || typeof proto.setItem !== 'function' || typeof proto.removeItem !== 'function') return;
+    var rawGet = proto.getItem;
+    var rawSet = proto.setItem;
+    var rawRemove = proto.removeItem;
+    function isNativeLS(self) {
+      try { return self === nativeLS; } catch (e) { return false; }
+    }
+    function markKey(k) {
+      k = String(k);
+      if (k.indexOf('yanio.') !== 0) return;
+      try {
+        var raw = rawGet.call(nativeLS, NATIVE_TS_KEY);
+        var map = {};
+        if (raw) { try { map = JSON.parse(raw) || {}; } catch (e) { map = {}; } }
+        if (!map || typeof map !== 'object') map = {};
+        map[k] = nextStamp();
+        rawSet.call(nativeLS, NATIVE_TS_KEY, JSON.stringify(map));
+      } catch (e) {}
+    }
+    proto.setItem = function (k, v) {
+      var r = rawSet.call(this, k, v);
+      if (isNativeLS(this)) markKey(k);
+      return r;
+    };
+    proto.removeItem = function (k) {
+      var r = rawRemove.call(this, k);
+      if (isNativeLS(this)) markKey(k);
+      return r;
+    };
+    nativeTsHooked = true;
+  }
+
+  /* IDB 打不开 / 超时退回原生时，把还没落到 yanio-state 的写前日志同步回原生，
+     避免这次会话看到旧值或空值；时间戳一并记下，下次正常启动再合并进 IDB。 */
+  function replayWalToNative() {
+    if (!nativeLS) return;
+    var map = {};
+    try {
+      var rawTs = nativeLS.getItem(NATIVE_TS_KEY);
+      if (rawTs) {
+        var parsed = JSON.parse(rawTs);
+        if (parsed && typeof parsed === 'object') map = parsed;
+      }
+    } catch (e) { map = {}; }
+    var keys = [];
+    try {
+      for (var i = 0; i < nativeLS.length; i++) {
+        var wk = nativeLS.key(i);
+        if (wk && wk.indexOf(WAL_PREFIX) === 0) keys.push(wk);
+      }
+    } catch (e) { return; }
+    keys.forEach(function (wk) {
+      var key = '';
+      try { key = decodeURIComponent(wk.slice(WAL_PREFIX.length)); }
+      catch (e) { key = wk.slice(WAL_PREFIX.length); }
+      if (!key) return;
+      var rec = null;
+      try { rec = JSON.parse(nativeLS.getItem(wk) || 'null'); } catch (e) { rec = null; }
+      if (!rec || typeof rec !== 'object' || !(Number(rec.t) > 0)) return;
+      var t = Number(rec.t);
+      if ((Number(map[key]) || 0) > t) return;
+      try {
+        if (rec.v == null) nativeLS.removeItem(key);
+        else nativeLS.setItem(key, String(rec.v));
+        map[key] = t;
+      } catch (e) {}
+    });
+    try { nativeLS.setItem(NATIVE_TS_KEY, JSON.stringify(map)); } catch (e) {}
+  }
 
   function finish(ok) {
     if (finished) return;
@@ -551,6 +892,8 @@
       } catch (e) {}
     } else {
       mode = 'native';
+      try { replayWalToNative(); } catch (e) {}
+      try { hookNativeTimestamps(); } catch (e) {}
     }
     try { resolveReady(!!ok); } catch (e) {}
   }

@@ -218,7 +218,11 @@
       if (cnt) cnt.textContent = RK.countText(res.list.length, res.base.length, RK.stateHasFilter(albumState) || filter !== ALL);
     }
 
+    function alive(){
+      return !!(el && el.isConnected && H.current === 'album' && (!H.panel || !H.panel.hidden));
+    }
     function draw(){
+      if(!alive()) return;
       el.innerHTML = '<div class="rp-sec rp-page pg-album">' +
         H.hero('ALBUM', '照片都在这',
           '拍下的、导入的照片都收在这里；点一张可以看大图、加滤镜或换分类。') +
@@ -526,6 +530,7 @@
       img.src = src;
     }
     function openPhoto(id){
+      if(!alive()) return;
       const p = photos().find(function(x){ return x.id === id; });
       if(!p) return;
       const isVideo = p.kind === 'video';

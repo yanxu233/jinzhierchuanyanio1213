@@ -83,15 +83,23 @@ body.pov-ta .pov-status{color:rgba(38,36,31,.56)}
 body.pov-ta .pov-status .st-chat{color:rgba(38,36,31,.56)}
 body.pov-ta .pov-status .st-mood-text{color:rgba(38,36,31,.56)}
 
-/* 顶栏头像固定用聊天页的矢量人形，不吃自定义图片。
-   白玻璃底照旧，方形边界交给 topbar.css 的描边 + 薄影。 */
+/* 顶栏头像：设置过「我的头像」就显示自定义图片（#app.ava-me 由 chat/settings.js 维护），
+   没设置时退回白玻璃底的矢量人形。方形边界交给 topbar.css 的描边 + 薄影。 */
 body.pov-ta .topbar .peer .avatar{
-  background-image:none !important;
+  background-image:none;
   background-color:#fff !important;
 }
 html.night body.pov-ta .topbar .peer .avatar{background-color:rgba(255,255,255,.82) !important}
+body.pov-ta #app.ava-me .topbar .peer .avatar{
+  background-image:var(--cs-ava-me);
+  background-size:cover;
+  background-position:center;
+  background-repeat:no-repeat;
+}
 body.pov-ta .topbar .peer .avatar svg,
 body.pov-ta .topbar .peer .avatar i{display:block !important}
+body.pov-ta #app.ava-me .topbar .peer .avatar svg,
+body.pov-ta #app.ava-me .topbar .peer .avatar i{display:none !important}
 body.pov-ta .topbar .peer .avatar svg{color:rgba(38,36,31,.5)}
 
 /* 夜间：昵称下方状态跟顶栏一起变亮 */

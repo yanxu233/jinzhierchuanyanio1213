@@ -1761,7 +1761,7 @@
   home.addEventListener('pointerdown', function (e) {
     if (!decorOn || layoutDrag) return;
     if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    if (e.target.closest && e.target.closest('.decor-bar,.dc-layer,.dc-mini-layer,.dc-color-sheet,.w-sheet')) return;
+    if (e.target.closest && e.target.closest('.decor-bar,.dc-layer,.dc-mini-layer,.dc-color-sheet,.w-sheet,.panel,.view-frame,.call-layer,.beta-gate')) return;
     const btn = e.target.closest && e.target.closest('.p1-apps [data-app],.p2-apps [data-app],#dock [data-app]');
     if (!btn) return;
     layoutDrag = {
@@ -1804,12 +1804,23 @@
     if (layoutDrag) endLayoutDrag(true);
   });
   home.addEventListener('dragstart', function (e) {
-    if (decorOn && e.target && e.target.closest && e.target.closest('[data-app]')) e.preventDefault();
+    if (decorOn && desktopIconTarget(e.target)) e.preventDefault();
   });
 
   /* ---------------- 长按 / 右键 ---------------- */
   function skipTarget(t) {
-    return !!(t && t.closest && t.closest('.panel,.view-frame,.w-sheet,.dc-layer,.dc-mini-layer,.decor-bar,.call-layer,.toast,input,textarea,select,.post-note'));
+    return !!(t && t.closest && t.closest('.panel,.view-frame,.w-sheet,.dc-layer,.dc-mini-layer,.dc-color-sheet,.decor-bar,.call-layer,.beta-gate,.toast,input,textarea,select,.post-note'));
+  }
+  /* 只有桌面上的应用入口才算装修目标；#panel 自身也带 data-app（当前应用 id），
+     不能让它被当成桌面图标，否则装修模式下打开任意面板后每点一下都会弹出图标菜单、无法返回。 */
+  function desktopIconTarget(t) {
+    if (!t || !t.closest) return null;
+    if (t.closest('.panel,.view-frame,.w-sheet,.dc-layer,.dc-mini-layer,.dc-color-sheet,.decor-bar,.call-layer,.beta-gate,.toast')) return null;
+    const app = t.closest('.p1-apps [data-app],.p2-apps [data-app],.p3-apps [data-app],#dock [data-app]');
+    if (app && app.dataset && app.dataset.app) return app;
+    const ddz = t.closest('#p3-ddz');
+    if (ddz) return ddz;
+    return null;
   }
 
   function onDown(e) {
@@ -1817,7 +1828,7 @@
     if (suppressEl) { suppressEl = null; suppressUntil = 0; }
     if (decorOn || e.button === 2 || e.isPrimary === false) return;
     if (!home || skipTarget(e.target)) return;
-    const appBtn = e.target.closest ? e.target.closest('[data-app]') : null;
+    const appBtn = desktopIconTarget(e.target);
     const widgetBtn = e.target.closest ? e.target.closest('[data-wall],#w-weather,#w-cal,#home-wall,#home-widgets,.p2-card') : null;
     if (press) clearTimeout(press.timer);
     press = {
@@ -1870,12 +1881,12 @@
       return;
     }
     if (!decorOn) return;
-    if (e.target.closest('.decor-bar,.dc-layer,.dc-mini-layer,.w-sheet')) return;
-    const app = e.target.closest('[data-app]');
+    if (e.target.closest('.decor-bar,.dc-layer,.dc-mini-layer,.dc-color-sheet,.w-sheet,.panel,.view-frame,.call-layer,.beta-gate,.toast')) return;
+    const app = desktopIconTarget(e.target);
     if (app) {
       e.preventDefault();
       e.stopPropagation();
-      openIconMenu(app.dataset.app);
+      openIconMenu(app.dataset.app || 'ddz');
       return;
     }
     if (e.target.closest('[data-wall]')) return;   // 交给留言卡自己的换照片弹层

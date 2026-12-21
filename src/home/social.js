@@ -154,13 +154,13 @@
     return null;
   }
 
-  /* 横幅点进来直接落到动态；已经开着就不重开面板，保留滚动位置 */
+  /* 横幅 / 系统通知点进来落到动态通知页（已经开着也切到通知页，别让用户点了没反应） */
   function openMomentsFromBanner() {
     const H = window.Home;
     if (!H) return;
-    if (H.current === 'moments') return;
     try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
-    if (H.openApp) H.openApp('moments');
+    if (typeof H.openMomentsNotifs === 'function') { H.openMomentsNotifs(); return; }
+    if (H.current !== 'moments' && H.openApp) H.openApp('moments');
   }
 
   /* 发圈 / 评论通知：control.js 比本文件后加载，慢网下开机第一波 flush

@@ -1,3 +1,22 @@
+- 2026-12-21 发版 0.3.30 (20261221a)：查岗独立应用、媒体库与存储加固、问心图片、表情懒加载、通话话费与串页修复；改 version/notice/三入口等；check-site 与 test-ddz 绿。
+- 2026-12-21 媒体库改 Blob+旧串迁移、WAV 降采样、批量事务、ZIP 备份、雪迹上限 200；改 store/storage/cards/xueji；自检与无头 Chrome 绿。
+- 2026-12-21 修查岗三处：雪迹外发概率始终可调、雪迹主动作品走查岗渠道权重、优先动动态合并为一个值且总开关关闭时暂停待回复查岗追问/收网；改 checkin-ui/checkin/xueji；自检与 Chrome 绿。
+- 2026-12-21 存储加固：IDB键时间戳+写前日志+原生时间戳，启动按最新副本合并，修退出重进数据回退；改 idb-storage.js；自检与无头Chrome通过。
+- 2026-12-21 修系统通知点击：SW只投递顶层页面、不投 iframe，私信/动态路由补兜底并落到通知页；改 sw.js、control.js、moments.js、social.js；自检与Chrome通过。
+- 2026-12-21 跨页转发/查岗回复同步默认关闭并迁移旧默认；保留手动开启与长按转发；改 relay.js、xueji.js、settings.js、checkin-ui.js；自检与Chrome通过。
+- 2026-12-21 媒体库：启动只加载引用图、空闲自动清孤儿、写入压缩+哈希去重、跨页缓存同步；改 store/idb-storage；自检与无头 Chrome 绿。
+- 2026-12-21 第三页改「查岗」独立应用，设置移除查岗；文字/雪迹双模式，开关与概率分区，记录分栏；偷拿手机/状态/转发/收藏迁入页签；改 index、home/{checkin-ui,checkin,relay,xueji,settings}、checkin.css；自检与 Chrome 绿。
+- 2026-12-21 修复梦角手机聊天顶栏头像不显示；聊天/短信/私信/一起看表情面板改分块渲染+视口懒加载（1177张打开约20ms）；改 pov.css、stickers.js、sms/moments/browser.js；check-site 绿。
+- 2026-12-21 排查同类串页：动态/相册/相机/控制/设置/斗地主/收藏/存储写共享面板前校验当前应用，异步回调防回写；改 home 多文件；check-site 绿。
+- 2026-12-21 修复自定义气泡 CSS 命中正在输入气泡导致三点动画消失：映射时排除 .typing / .typing-bubble；改 chat/settings.js；check-site 绿，无头 Chrome 实测。
+- 2026-12-21 问心支持题目/选项/我的回答添加图片（最多4张，存媒体库）；改 home/wenxin.js、css/home/wenxin.css；check-site 绿，无头 Chrome 实测。
+- 2026-12-21 修复装修模式把 #panel[data-app] 当桌面图标，导致斗地主等面板内点击弹换图标菜单、无法返回；改 home/decor.js、core.js；check-site 与无头 Chrome 回归通过。
+- 2026-12-21 修复动态设置「资料」头像被拉成椭圆：提高资料行选择器优先级、固定 44px 圆形头像加描边与文字省略；改 css/home/moments.css；check-site 绿。
+- 2026-12-21 修复雪迹/触碰切联系人后被问心旧面板顶成问心页；改 home/wenxin.js；check-site 绿。
+- 2026-12-21 通话默认话费改 ¥520、扣费定为 ¥0.50/分钟并迁移旧出厂值；改 home/calls.js、AGENTS、FILEMAP；check-site 绿。
+- 2026-12-21 通话话费扣费/记录回拨绑定记录联系人并去掉通话页余额显示；改 home/calls.js；check-site 绿，无头 Chrome 实测。
+- 2026-12-21 数据页加「存储瘦身」清旧键/孤儿图/压大图；迁移只接 yanio.*；改 store/idb-storage/storage/data.css；自检与无头 Chrome 绿。
+- 2026-12-21 字卡库自行添加字卡全类别可单张编辑；改 cards.js、cards.css、night.css、materials；check-site 与 Chrome 实测通过。
 - 2026-12-20 发版 0.3.29 (20261220k)：多联系人全功能独立、切换小箭头、斗地主与体验修复；改 version/notice/三入口等；check-site 与 test-ddz 绿。
 - 2026-12-20 修复 file:// 直接打开时聊天/手机 iframe 跨源导致一直「正在打开」；改 index.html、phone/boot.js；check-site 绿，无头 Chrome file:// 实测。
 - 2026-12-20 聊天多联系人切换按钮改回联系人胶囊最右侧，去灰圆底保留小箭头；改 chat/contact-switch.js、css/chat/topbar.css；check-site 绿。

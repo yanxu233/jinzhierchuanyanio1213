@@ -1886,13 +1886,30 @@
     const d = M.load(id);
     const arr = d.text[path];
     if (!Array.isArray(arr)) return false;
-    const i = arr.findIndex((x) => x && ((entryId && x.id === entryId) || (!entryId && text != null && (x.text || x.title || x.name) === text)));
+    const textOf = (x) => (typeof x === 'string' ? x : (x && (x.text || x.title || x.name)));
+    const i = arr.findIndex((x) => x != null && ((entryId && x.id === entryId) || (!entryId && text != null && textOf(x) === text)));
     if (i < 0) return false;
-    const target = arr[i];
-    const before = JSON.parse(JSON.stringify(target));
+    const prev = arr[i];
+    const before = JSON.parse(JSON.stringify(typeof prev === 'string' ? { text: prev } : prev));
+    const oldText = String(textOf(prev) == null ? '' : textOf(prev));
+    const base = typeof prev === 'string' ? { text: prev } : prev;
+    const target = Object.assign({}, base);
     Object.assign(target, patch || {});
+    /* 改了文案时，把旧文案上的停用 / 例外启用状态迁到新文案，避免编辑后卡片状态莫名变化 */
+    const newText = patch && patch.text != null ? String(patch.text) : oldText;
+    if (oldText && newText && oldText !== newText && d.disabled) {
+      const oldKey = M.cardKey(path, { text: oldText });
+      const newKey = M.cardKey(path, { text: newText });
+      ['cards', 'on'].forEach((bucket) => {
+        if (d.disabled[bucket] && Object.prototype.hasOwnProperty.call(d.disabled[bucket], oldKey)) {
+          d.disabled[bucket][newKey] = d.disabled[bucket][oldKey];
+          delete d.disabled[bucket][oldKey];
+        }
+      });
+    }
+    arr[i] = target;
     if (!M.save(id)) {
-      Object.assign(target, before);
+      arr[i] = typeof prev === 'string' ? prev : before;
       M.invalidate();
       return false;
     }

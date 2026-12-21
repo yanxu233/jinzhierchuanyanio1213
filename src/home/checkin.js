@@ -124,6 +124,30 @@
       return !!r.contactId && String(r.contactId) === String(cid);
     });
   }
+  /* 雪迹查岗的待回复作品与文字查岗记录分开存在 yanio.snow.v1 的 work.checkInfo 里 */
+  function hasSnowPending(cid) {
+    try {
+      return !!(window.YanioSnow && typeof window.YanioSnow.checkPending === 'function' && window.YanioSnow.checkPending(cid));
+    } catch (e) { return false; }
+  }
+  function pendingAny(mode, o, cid) {
+    if (hasPending(o, cid)) return true;
+    if (mode === 'snow' && hasSnowPending(cid)) return true;
+    return false;
+  }
+  function snowExtFor(cid) {
+    try {
+      const raw = JSON.parse(localStorage.getItem('yanio.snow.v1') || 'null');
+      const id = cid || activeCid();
+      let doc = raw;
+      if (raw && id !== 'ta') {
+        const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
+        doc = map && map[id] ? map[id] : null;
+      }
+      const ext = doc && doc.settings && doc.settings.ext;
+      return (ext && typeof ext === 'object') ? ext : {};
+    } catch (e) { return {}; }
+  }
   function findRec(o, id) {
     if (!o || !Array.isArray(o.checks)) return null;
     for (let i = 0; i < o.checks.length; i++) if (o.checks[i] && o.checks[i].id === id) return o.checks[i];
@@ -363,6 +387,8 @@
       if (!rec || rec.state !== 'pending') return;
       const ro = rec.contactId ? relayDoc(rec.contactId) : null;
       const cfg = (ro && ro.check) || (relayDoc() || {}).check || {};
+      /* 总开关关闭：暂停待回复查岗的追问 / 收网，不继续往聊天里发消息 */
+      if (!cfg || cfg.on === false) return;
       const coolMs = timeMs(cfg.nudgeCool, cfg.nudgeCoolUnit, 15);
       /* 没有 contactId 的旧待回复记录：没有绑定联系人就不去任何人的会话里找回复，直接收尾 */
       if (!rec.contactId) { rec.state = 'closed'; changed = true; return; }
@@ -405,20 +431,6 @@
   function replyCfg(cid) {
     try { return window.Y && window.Y.reply && window.Y.reply.load ? window.Y.reply.load(cid) : null; }
     catch (e) { return null; }
-  }
-  function stealMomentPct(cid) {
-    try {
-      const raw = JSON.parse(localStorage.getItem('yanio.snow.v1') || 'null');
-      const id = cid || activeCid();
-      let s = raw;
-      if (raw && typeof raw === 'object' && id !== 'ta') {
-        const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
-        s = map && map[id] ? map[id] : null;
-      }
-      const v = Number(s && s.settings && s.settings.ext && s.settings.ext.stealMomentPct);
-      if (isFinite(v)) return Math.max(0, Math.min(100, v));
-    } catch (e) {}
-    return 45;
   }
   function stealFromChatBox(cid) {
     try {
@@ -463,8 +475,9 @@
       if (!(Math.random() * 100 < (Number(s.pct) || 0))) return;
       const canMoment = typeof H.stealMomentReady === 'function' && H.stealMomentReady(cid);
       let done = '';
-      const momentPct = (isFinite(Number(s.momentPct)) ? Number(s.momentPct) : stealMomentPct(cid));
-      if (canMoment && Math.random() * 100 < momentPct) {
+      /* 文字查岗与雪迹查岗共用「偷拿手机 → 优先去动动态」概率（reply.steal.momentPct） */
+      const momentPct = isFinite(Number(s.momentPct)) ? Number(s.momentPct) : 50;
+      if (canMoment && momentPct > 0 && Math.random() * 100 < momentPct) {
         done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone({ contactId: cid }) : '';
       }
       if (!done) {
@@ -634,7 +647,7 @@
     if (!C) return activeCid();
     return C.weightedPick(c && c.contactWeights, activeCid());
   }
-  function pickChannels(c) {
+  function pickChannels(c, mode, cid) {
     const w = {
       chat: isFinite(Number(c && c.chatPct)) ? Number(c.chatPct) : 100,
       sms: isFinite(Number(c && c.smsPct)) ? Number(c.smsPct) : 100,
@@ -642,10 +655,14 @@
     };
     const pool = CHANNELS.filter(function (ch) { return w[ch] > 0; });
     if (!pool.length) return CHANNELS.slice();
+    const sx = mode === 'snow' ? snowExtFor(cid) : null;
+    const src = (mode === 'snow' && sx && sx.twoPct != null) ? sx : c;
+    const twoPct = Number(src.twoPct) || 0;
+    const threePct = Number(src.threePct) || 0;
     const roll = Math.random() * 100;
     let count = 1;
-    if (roll < Number(c.threePct || 0)) count = 3;
-    else if (roll < Number(c.threePct || 0) + Number(c.twoPct || 0)) count = 2;
+    if (roll < threePct) count = 3;
+    else if (roll < threePct + twoPct) count = 2;
     count = Math.max(1, Math.min(count, pool.length));
     /* 按权重排序：权重高的先选，同权重随机 */
     const ordered = pool.slice().sort(function (a, b) {
@@ -666,11 +683,25 @@
     if (!c.on) return { ok: false, reason: 'off' };
     if (!opts.manual && !c.auto) return { ok: false, reason: 'auto-off' };
     const cid = target || pickCheckContact(c, opts);
-    if (hasPending(o, cid)) return { ok: false, reason: 'pending' };
+    const mode = c.mode === 'snow' ? 'snow' : 'text';
+    if (pendingAny(mode, o, cid)) return { ok: false, reason: 'pending' };
     if (!opts.manual && dndOn()) return { ok: false, reason: 'dnd' };
+    if (mode === 'snow') {
+      const SN = window.YanioSnow;
+      if (!SN || typeof SN.checkStart !== 'function') return { ok: false, reason: 'snow' };
+      const plan = pickChannels(c, 'snow', cid);
+      const res = SN.checkStart({ contactId: cid, channels: plan, manual: !!opts.manual });
+      if (!res || !res.ok) return res || { ok: false, reason: 'send' };
+      const at = Date.now();
+      o.check.lastAt = at;
+      if (opts.manual) o.check.lastRollAt = at;
+      saveRelay(o, target || undefined);
+      emitUpdated();
+      return res;
+    }
     const text = pickGroup(GROUPS.open, cid);
     if (!text) return { ok: false, reason: 'empty' };
-    const plan = pickChannels(c);
+    const plan = pickChannels(c, 'text', cid);
     const id = uid('chk-');
     const at = Date.now();
     const sent = [];
@@ -716,7 +747,8 @@
         if (!o || !o.check) return;
         const c = o.check;
         if (!c.on || !c.auto) return;
-        if (c.multiPending === false && hasPending(o, cid)) return;
+        const mode = c.mode === 'snow' ? 'snow' : 'text';
+        if (c.multiPending === false && pendingAny(mode, o, cid)) return;
         const everyMs = timeMs(c.every, c.everyUnit, 30);
         if (now - (Number(c.lastRollAt) || 0) < everyMs) return;
         c.lastRollAt = now;

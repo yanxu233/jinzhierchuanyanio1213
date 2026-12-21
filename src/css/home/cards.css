@@ -146,7 +146,16 @@
 .act-edit-list{display:flex;flex-direction:column;gap:9px}
 .act-edit-field{display:flex;flex-direction:column;gap:4px;font-size:10px;color:var(--ink-3)}
 .act-edit-field .id-input{height:34px;font-size:12px;width:100%}
+.act-edit-field textarea.edit-text-area{height:auto;min-height:66px;padding:8px 10px;line-height:1.6;resize:none}
 .st-emoji-input{flex:0 0 54px;text-align:center}
+.edit-chips{display:flex;flex-wrap:wrap;gap:6px}
+.edit-chips .lib-app{height:28px;font-size:10.5px;padding:0 12px}
+.edit-emoji-row{display:flex;align-items:flex-start;gap:8px}
+.edit-emoji-row .st-emoji-input{height:34px}
+.edit-emoji-grid{flex:1;min-width:0;max-height:106px}
+.gen-edit-thumb-wrap{display:flex;justify-content:center}
+.gen-edit-thumb{width:76px;height:76px;border-radius:14px;object-fit:cover;background:#f1f1ef;border:1px solid rgba(38,36,31,.06)}
+.pv-opt span{flex:1;min-width:0}
 
 /* 底部操作 */
 .lib-tools{

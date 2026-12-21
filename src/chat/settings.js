@@ -1154,6 +1154,15 @@
   function mapBubbleCss(css, scope, outRow, inRow, outBub, inBub, bub){
     css = bcClean(css);
     if(!css) return '';
+    var chatScope = scope.indexOf('#chat') === 0;
+    /* 正在输入是「联系人」专用气泡，不吃用户的普通气泡 CSS：
+       否则模板里的 display / 背景 / 间距会把三个点的 flex 布局或颜色打没。 */
+    function noTyping(sel){
+      if(!chatScope) return sel;
+      return sel
+        .replace(/\.msg\.(left|right)(?![\w-])(?!:not\(\.typing\))/g, '.msg.$1:not(.typing)')
+        .replace(/\.bubble(?![\w-])(?!:not\(\.typing-bubble\))/g, '.bubble:not(.typing-bubble)');
+    }
     function wrap(decls){
       var d = bcImp(decls);
       return scope + outBub + '{' + d + '}\n' + scope + inBub + '{' + d + '}';
@@ -1168,7 +1177,7 @@
       if(/^(-?\d+\.?\d*%|from|to)$/i.test(sel)) continue;
       /* yanio 原生写法原样保留：.msg.left / .msg.right */
       if(/\.msg\.(left|right)(?![\w-])/.test(sel)){
-        out += bcScope(sel, scope) + '{' + decls + '}\n';
+        out += bcScope(noTyping(sel), scope) + '{' + decls + '}\n';
         continue;
       }
       var hasBub = BC_SH.some(function(n){
@@ -1203,7 +1212,7 @@
         .replace(/__YANIO_OUT_BUB__/g, outBub)
         .replace(/__YANIO_IN_BUB__/g, inBub)
         .replace(/__YANIO_BUB__/g, bub);
-      out += bcScope(mapped, scope) + '{' + decls + '}\n';
+      out += bcScope(noTyping(mapped), scope) + '{' + decls + '}\n';
     }
     if(!out && fallback.length) return wrap(fallback.join(';'));
     return out;
@@ -1242,7 +1251,10 @@
     }
     var bcss = String(st.bubbleCss || '').trim();
     if(bcss){
-      css += mapBubbleCss(bcss, '#chat ', '.msg.right', '.msg.left', '.msg.right .bubble', '.msg.left .bubble', '.bubble');
+      css += mapBubbleCss(bcss, '#chat ',
+        '.msg.right:not(.typing)', '.msg.left:not(.typing)',
+        '.msg.right .bubble:not(.typing-bubble)', '.msg.left .bubble:not(.typing-bubble)',
+        '.bubble:not(.typing-bubble)');
       css += mapBubbleCss(bcss, '.cs-pv ', '.cs-pv-line.out', '.cs-pv-line.in', '.cs-pv-line.out .cs-pv-bubble', '.cs-pv-line.in .cs-pv-bubble', '.cs-pv-bubble');
     }
     el.textContent = css;

@@ -306,7 +306,14 @@ body.night .lib-app.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
 body.night .lib-search .id-input{background:#20222a}
 body.night .add-icon,body.night .add-emoji-btn{background:#23252c;border-color:rgba(255,255,255,.09)}
 body.night .add-icon.on,body.night .add-emoji-btn.on{border-color:#ece9e1;box-shadow:0 0 0 2px rgba(236,233,225,.18)}
-body.night .lib-thumb,body.night .lib-empty{background:#21232a;border-color:rgba(255,255,255,.07)}
+body.night .lib-thumb,body.night .lib-empty,body.night .gen-edit-thumb{background:#21232a;border-color:rgba(255,255,255,.07)}
+/* 字卡库弹层（导入预览 / 分组 / 单卡编辑）夜间纸卡 */
+body.night .pv-card{background:#1b1d23;border-color:rgba(255,255,255,.08);box-shadow:0 26px 64px -32px rgba(0,0,0,.75)}
+body.night .pv-card header,body.night .pv-card footer{border-color:rgba(255,255,255,.1)}
+body.night .pv-row{border-top-color:rgba(255,255,255,.07)}
+body.night .pv-opt input{background:#23252c;border-color:rgba(255,255,255,.26)}
+body.night .pv-opt input:checked{background:#ece9e1;border-color:#ece9e1}
+body.night .pv-opt input:checked::after{color:#17181d}
 body.night .album-chip{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08);color:var(--ink-3)}
 body.night .album-chip.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
 body.night .album-batch{background:rgba(27,29,35,.92);border-color:rgba(255,255,255,.08)}

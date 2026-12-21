@@ -11,6 +11,129 @@
   const RK = Y.recordkit || {};
   const MAT = Y.materials || null;
   const KEY = 'yanio.wenxin.v1';
+  const MAX_Q_IMGS = 4;
+  const MAX_A_IMGS = 4;
+  const IMG_KEYS = { options: 'optionImages', items: 'itemImages', left: 'leftImages', right: 'rightImages' };
+
+  /* ---------------- 图片（压缩后存 IndexedDB yanio-media，数据里只留 mref） ---------------- */
+  function imgStore() {
+    try { return (window.Y && window.Y.store && window.Y.store.media) || null; } catch (e) { return null; }
+  }
+  function cleanImgRefs(v, max) {
+    const out = [];
+    (Array.isArray(v) ? v : []).forEach(function (x) {
+      if (typeof x !== 'string') return;
+      const s = x.trim();
+      if (!s || out.indexOf(s) >= 0) return;
+      out.push(s);
+    });
+    return out.slice(0, max || MAX_Q_IMGS);
+  }
+  function normImgArr(v, n) {
+    const arr = Array.isArray(v) ? v : [];
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(typeof arr[i] === 'string' ? arr[i] : '');
+    return out;
+  }
+  function cfgImgArr(cfg, key) {
+    if (!cfg || typeof cfg !== 'object') return [];
+    const ik = IMG_KEYS[key] || 'optionImages';
+    if (!Array.isArray(cfg[ik])) cfg[ik] = [];
+    return cfg[ik];
+  }
+  function imgSrc(ref) {
+    if (!ref || typeof ref !== 'string') return '';
+    if (ref.indexOf('mref:') !== 0) return ref;
+    const M = imgStore();
+    return (M && M.src) ? (M.src(ref) || '') : '';
+  }
+  function imgTag(ref, cls, alt) {
+    if (!ref) return '';
+    const src = imgSrc(ref);
+    const isRef = typeof ref === 'string' && ref.indexOf('mref:') === 0;
+    return '<img class="wx-img' + (cls ? ' ' + cls : '') + '" ' +
+      (src ? 'src="' + esc(src) + '" ' : '') +
+      (isRef ? 'data-wx-mref="' + esc(ref) + '" ' : '') +
+      'alt="' + esc(alt || '图片') + '" loading="lazy">';
+  }
+  function hydrateImgs(root) {
+    const M = imgStore();
+    if (!M || !root || !root.querySelectorAll) return;
+    root.querySelectorAll('img[data-wx-mref]').forEach(function (im) {
+      if (im.getAttribute('data-wx-hyd') === '1') return;
+      const ref = im.getAttribute('data-wx-mref') || '';
+      if (!ref) return;
+      const direct = M.src ? M.src(ref) : '';
+      if (direct) { im.src = direct; im.removeAttribute('data-wx-mref'); im.setAttribute('data-wx-hyd', '1'); return; }
+      if (!M.getRaw || !M.nameFrom) return;
+      im.setAttribute('data-wx-hyd', '1');
+      M.getRaw(M.nameFrom(ref)).then(function (v) {
+        if (v && im.isConnected) { im.src = v; im.removeAttribute('data-wx-mref'); }
+      }, function () {});
+    });
+  }
+  async function storeImageFile(file, prefix) {
+    if (!file) return '';
+    const U = window.Y && window.Y.util;
+    let data = '';
+    try {
+      data = (U && U.compressImage) ? await U.compressImage(file, 1280, 0.82) : await U.readDataUrl(file);
+    } catch (e) { return ''; }
+    if (!data || !/^data:image\//i.test(data)) return '';
+    const M = imgStore();
+    if (M && M.put) {
+      try {
+        const name = (prefix || 'wx') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+        const ref = await M.put(name, data, true);
+        if (ref) return ref;
+      } catch (e) {}
+      if (M.hold) { try { return M.hold(data, prefix || 'wx') || data; } catch (e2) {} }
+    }
+    return data;
+  }
+  async function readImageFiles(files, max, prefix) {
+    const out = [];
+    const list = Array.prototype.slice.call(files || []);
+    for (let i = 0; i < list.length && out.length < max; i++) {
+      const f = list[i];
+      if (!f || (f.type && f.type.indexOf('image/') !== 0)) continue;
+      const ref = await storeImageFile(f, prefix);
+      if (ref && out.indexOf(ref) < 0) out.push(ref);
+    }
+    return out;
+  }
+  function imgListHtml(refs, cls, alt) {
+    const list = cleanImgRefs(refs, 12);
+    if (!list.length) return '';
+    return '<div class="wx-imgs' + (cls ? ' ' + cls : '') + '">' + list.map(function (ref) {
+      return '<span class="wx-imgs-item">' + imgTag(ref, '', alt) + '</span>';
+    }).join('') + '</div>';
+  }
+  function questionImgsHtml(q) {
+    return imgListHtml(q && q.images, 'wx-qimgs', '题目图片');
+  }
+  function questionImgsEditorHtml(q, qi) {
+    const imgs = cleanImgRefs(q && q.images, MAX_Q_IMGS);
+    const thumbs = imgs.map(function (ref, i) {
+      return '<span class="wx-imgthumb">' + imgTag(ref, '', '题目图片') +
+        '<button type="button" class="wx-imgx" data-wx-imgdel="q" data-wx-q="' + qi + '" data-wx-idx="' + i + '" aria-label="移除题目图片">×</button></span>';
+    }).join('');
+    const add = imgs.length < MAX_Q_IMGS
+      ? '<label class="wx-imgadd"><input type="file" accept="image/*" multiple class="x-file-off" data-wx-imgfile="q" data-wx-q="' + qi + '"><span>＋ 图片</span></label>'
+      : '';
+    return '<div class="wx-imgrow">' + thumbs + add + '</div>' +
+      '<p class="wx-mini-hint">可选，最多 ' + MAX_Q_IMGS + ' 张；图片只保存在本机，随题卡一起显示。</p>';
+  }
+  function rowImgEditorHtml(q, qi, key, oi) {
+    const arr = Array.isArray(q && q.config && q.config[IMG_KEYS[key] || 'optionImages']) ? q.config[IMG_KEYS[key] || 'optionImages'] : [];
+    const ref = arr[oi] || '';
+    return '<span class="wx-optimgwrap">' +
+      (ref ? '<span class="wx-optimgthumb">' + imgTag(ref, '', '选项图片') +
+        '<button type="button" class="wx-imgx" data-wx-imgdel="option" data-wx-q="' + qi + '" data-wx-key="' + esc(key) + '" data-wx-idx="' + oi + '" aria-label="移除选项图片">×</button></span>' : '') +
+      '<label class="wx-optimgadd" title="' + (ref ? '更换图片' : '添加图片') + '">' +
+        '<input type="file" accept="image/*" class="x-file-off" data-wx-imgfile="option" data-wx-q="' + qi + '" data-wx-key="' + esc(key) + '" data-wx-idx="' + oi + '">' +
+        '<span>' + (ref ? '换图' : '图') + '</span></label></span>';
+  }
   function activeCid() {
     try {
       if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
@@ -219,15 +342,15 @@
   }
   function defaultConfig(type) {
     switch (type) {
-      case 'single': return { options: ['', ''], allowOther: false, otherText: '其他', suppOn: false, suppPool: defaultSinglePool() };
-      case 'multi': return { options: ['', '', ''], min: 1, max: 2, allowAll: false, suppOn: false, suppPool: defaultSinglePool() };
+      case 'single': return { options: ['', ''], optionImages: ['', ''], allowOther: false, otherText: '其他', suppOn: false, suppPool: defaultSinglePool() };
+      case 'multi': return { options: ['', '', ''], optionImages: ['', '', ''], min: 1, max: 2, allowAll: false, suppOn: false, suppPool: defaultSinglePool() };
       case 'text': return { pools: DEFAULT_CARD_POOLS.slice(), count: 1, suppOn: false };
-      case 'match': return { left: ['', ''], right: ['', ''], hasKey: false, key: [0, 1], allowWrong: true };
-      case 'order': return { items: ['', ''], hasKey: false, keyOrder: [0, 1], ruleText: '' };
+      case 'match': return { left: ['', ''], right: ['', ''], leftImages: ['', ''], rightImages: ['', ''], hasKey: false, key: [0, 1], allowWrong: true };
+      case 'order': return { items: ['', ''], itemImages: ['', ''], hasKey: false, keyOrder: [0, 1], ruleText: '' };
       case 'rquestion': return { count: 1 };
       case 'blank': return { template: '今天我最想和你一起____。', blanks: [{ pool: defaultSinglePool(), count: 1 }], suppOn: false, suppPool: defaultSinglePool() };
-      case 'judge': return { options: ['是', '不是', '不好说'], keyOn: false, keyIdx: 0, fixedKey: false, suppOn: false, suppPool: defaultSinglePool() };
-      case 'vote': return { options: ['', '', ''], votesPerPerson: 1, allowRepeat: false, userJoins: false, showPct: true, revealStep: true };
+      case 'judge': return { options: ['是', '不是', '不好说'], optionImages: ['', '', ''], keyOn: false, keyIdx: 0, fixedKey: false, suppOn: false, suppPool: defaultSinglePool() };
+      case 'vote': return { options: ['', '', ''], optionImages: ['', '', ''], votesPerPerson: 1, allowRepeat: false, userJoins: false, showPct: true, revealStep: true };
       case 'relay': return { pools: DEFAULT_RELAY_POOLS.slice(), roundsPerPerson: 2, allowRepeat: false, fixedOrder: true, userJoins: true };
       default: return {};
     }
@@ -246,6 +369,7 @@
     if (type === 'single') {
       d.options = strArr(c.options, d.options);
       if (d.options.length < 2) d.options = ['', ''];
+      d.optionImages = normImgArr(c.optionImages, d.options.length);
       d.allowOther = !!c.allowOther;
       d.otherText = String(c.otherText == null ? '其他' : c.otherText).slice(0, 20) || '其他';
       d.suppOn = !!c.suppOn;
@@ -253,6 +377,7 @@
     } else if (type === 'multi') {
       d.options = strArr(c.options, d.options);
       if (d.options.length < 2) d.options = ['', '', ''];
+      d.optionImages = normImgArr(c.optionImages, d.options.length);
       const n = Math.max(1, d.options.filter(function (x) { return String(x).trim(); }).length || d.options.length);
       d.min = clampInt(c.min, 1, Math.max(1, n), 1);
       d.max = clampInt(c.max, d.min, Math.max(d.min, n), Math.min(n, Math.max(d.min, 2)));
@@ -276,6 +401,8 @@
         d.right = d.right.slice(0, n);
       }
       const n = d.left.length;
+      d.leftImages = normImgArr(c.leftImages, n);
+      d.rightImages = normImgArr(c.rightImages, n);
       d.hasKey = !!c.hasKey;
       d.allowWrong = c.allowWrong !== false;
       let key = Array.isArray(c.key) ? c.key.map(function (x) { return parseInt(x, 10); }) : [];
@@ -295,6 +422,7 @@
       d.items = strArr(c.items, d.items);
       if (d.items.length < 2) d.items = ['', ''];
       const n = d.items.length;
+      d.itemImages = normImgArr(c.itemImages, n);
       d.hasKey = !!c.hasKey;
       d.ruleText = String(c.ruleText || '').slice(0, 120);
       let ko = Array.isArray(c.keyOrder) ? c.keyOrder.map(function (x) { return parseInt(x, 10); }) : [];
@@ -318,6 +446,7 @@
     } else if (type === 'judge') {
       d.options = strArr(c.options, d.options);
       if (d.options.length < 2) d.options = d.options.concat(['是', '不是']).slice(0, 2);
+      d.optionImages = normImgArr(c.optionImages, d.options.length);
       d.keyOn = !!c.keyOn;
       d.keyIdx = clampInt(c.keyIdx, 0, Math.max(0, d.options.length - 1), 0);
       d.fixedKey = !!c.fixedKey && d.keyOn;
@@ -326,6 +455,7 @@
     } else if (type === 'vote') {
       d.options = strArr(c.options, d.options);
       if (d.options.length < 2) d.options = ['', '', ''];
+      d.optionImages = normImgArr(c.optionImages, d.options.length);
       d.votesPerPerson = clampInt(c.votesPerPerson, 1, 3, 1);
       d.allowRepeat = !!c.allowRepeat;
       d.userJoins = !!c.userJoins;
@@ -352,6 +482,7 @@
       const opts = old.options.map(function (x) { return String(x == null ? '' : x); });
       while (opts.length < 2) opts.push('');
       next.options = opts.slice(0, 50);
+      next.optionImages = normImgArr(old.optionImages, next.options.length);
       if (nextType === 'single') {
         if (typeof old.allowOther === 'boolean') next.allowOther = old.allowOther;
         if (typeof old.otherText === 'string' && old.otherText.trim()) next.otherText = old.otherText;
@@ -469,6 +600,7 @@
       if (!q.id) q.id = uid('q');
       if (!TYPE_INFO[q.type]) q.type = 'single';
       q.text = String(q.text == null ? '' : q.text);
+      if (q.images !== undefined) q.images = cleanImgRefs(q.images, MAX_Q_IMGS);
       q.config = normalizeConfig(q.type, q.config);
       if (!q.createdAt) q.createdAt = inferQuestionTime(s, q);
     });
@@ -740,28 +872,64 @@
     s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
     return s.length > n ? s.slice(0, n) + '…' : s;
   }
+  function qBrief(q, n) {
+    const t = String(q && q.text || '').trim();
+    if (t) return trunc(t, n || 34);
+    return (q && Array.isArray(q.images) && q.images.length) ? '图片题卡' : '';
+  }
 
   /* ---------------- 题型选项 / 内容取值 ---------------- */
-  function effectiveOptions(q) {
+  function effectiveOptionEntries(q) {
     const cfg = q.config || {};
-    let opts = (Array.isArray(cfg.options) ? cfg.options : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+    const raw = Array.isArray(cfg.options) ? cfg.options : [];
+    const imgs = Array.isArray(cfg.optionImages) ? cfg.optionImages : [];
+    const out = [], seen = {};
+    raw.forEach(function (x, ri) {
+      const t = String(x == null ? '' : x).trim();
+      if (!t || seen[t]) return;
+      seen[t] = 1;
+      out.push({ text: t, img: imgs[ri] || '' });
+    });
     if (q.type === 'single' && cfg.allowOther) {
       const other = String(cfg.otherText == null ? '其他' : cfg.otherText).trim() || '其他';
-      if (opts.indexOf(other) < 0) opts.push(other);
+      if (!seen[other]) { seen[other] = 1; out.push({ text: other, img: '' }); }
     }
-    const out = [], seen = {};
-    opts.forEach(function (x) { if (!seen[x]) { seen[x] = 1; out.push(x); } });
     return out;
   }
-  function pairConfig(q) {
+  function effectiveOptions(q) {
+    return effectiveOptionEntries(q).map(function (e) { return e.text; });
+  }
+  function pairEntries(q) {
     const c = q.config || {};
-    const left = (Array.isArray(c.left) ? c.left : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
-    const right = (Array.isArray(c.right) ? c.right : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
-    return { left: left, right: right };
+    const mapSide = function (textKey, imgKey) {
+      const arr = Array.isArray(c[textKey]) ? c[textKey] : [];
+      const imgs = Array.isArray(c[imgKey]) ? c[imgKey] : [];
+      const out = [];
+      arr.forEach(function (x, i) {
+        const t = String(x == null ? '' : x).trim();
+        if (t) out.push({ text: t, img: imgs[i] || '' });
+      });
+      return out;
+    };
+    return { left: mapSide('left', 'leftImages'), right: mapSide('right', 'rightImages') };
+  }
+  function pairConfig(q) {
+    const pe = pairEntries(q);
+    return { left: pe.left.map(function (e) { return e.text; }), right: pe.right.map(function (e) { return e.text; }) };
+  }
+  function orderEntries(q) {
+    const c = q.config || {};
+    const arr = Array.isArray(c.items) ? c.items : [];
+    const imgs = Array.isArray(c.itemImages) ? c.itemImages : [];
+    const out = [];
+    arr.forEach(function (x, i) {
+      const t = String(x == null ? '' : x).trim();
+      if (t) out.push({ text: t, img: imgs[i] || '' });
+    });
+    return out;
   }
   function orderItems(q) {
-    const c = q.config || {};
-    return (Array.isArray(c.items) ? c.items : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+    return orderEntries(q).map(function (e) { return e.text; });
   }
 
   /* ---------------- 回答行为抽取 ---------------- */
@@ -1231,18 +1399,25 @@
     if (ans.supplement) txt = txt ? txt + ' · 补充回答' : '补充回答';
     return txt ? '<span class="wx-btag">' + esc(txt) + '</span>' : '';
   }
+  function pickedChipHtml(entry) {
+    const e = entry || { text: '—', img: '' };
+    return '<span class="wx-chip picked' + (e.img ? ' has-img' : '') + '">' +
+      (e.img ? imgTag(e.img, 'wx-chip-img', '选项图片') : '') +
+      '<span>' + esc(e.text) + '</span></span>';
+  }
   function cueHtml(q, ans) {
     const type = q.type;
     const cfg = q.config || {};
     if (type === 'single' || type === 'multi' || type === 'judge' || type === 'vote') {
-      const opts = effectiveOptions(q);
+      const entries = effectiveOptionEntries(q);
       const picks = Array.isArray(ans.picks) ? ans.picks : [];
+      const entryAt = function (i) { return entries[i] || { text: '—', img: '' }; };
       const chips = (type === 'single' || type === 'judge')
-        ? '<span class="wx-chip picked">' + esc(opts[picks[0]] != null ? opts[picks[0]] : '—') + '</span>'
-        : picks.map(function (i) { return '<span class="wx-chip picked">' + esc(opts[i] != null ? opts[i] : '—') + '</span>'; }).join('');
+        ? pickedChipHtml(entryAt(picks[0]))
+        : picks.map(function (i) { return pickedChipHtml(entryAt(i)); }).join('');
       let extra = '';
       if (type === 'judge' && cfg.keyOn) {
-        const keyIdx = Math.max(0, Math.min(opts.length - 1, parseInt(cfg.keyIdx, 10) || 0));
+        const keyIdx = Math.max(0, Math.min(entries.length - 1, parseInt(cfg.keyIdx, 10) || 0));
         const hit = picks.length === 1 && picks[0] === keyIdx;
         extra = '<span class="wx-mark ' + (hit ? 'ok' : 'no') + '">' + (hit ? '✓ 与标准答案一致' : '✗ 与标准答案不一致') + '</span>';
       }
@@ -1257,13 +1432,19 @@
       return '<div class="wx-cue"><div class="wx-filled">' + fillTemplateHtml(cfg.template || '', Array.isArray(ans.blanks) ? ans.blanks : []) + '</div>' + supplementHtml(ans) + '</div>';
     }
     if (type === 'match') {
-      const pc = pairConfig(q);
+      const pe = pairEntries(q);
       const pairs = Array.isArray(ans.pairs) ? ans.pairs : [];
       const key = Array.isArray(cfg.key) ? cfg.key : [];
       const hasKey = !!cfg.hasKey;
+      const cellHtml = function (e, cls) {
+        const item = e || { text: '', img: '' };
+        return '<span class="' + cls + (item.img ? ' has-img' : '') + '">' +
+          (item.img ? imgTag(item.img, 'wx-pairimg', '选项图片') : '') +
+          '<span>' + esc(item.text || '') + '</span></span>';
+      };
       const rows = pairs.map(function (r, i) {
         const hit = hasKey && key[i] === r;
-        return '<div class="wx-pairrow"><span class="wx-pairl">' + esc(pc.left[i] || '') + '</span><i class="wx-pairline"></i><span class="wx-pairr">' + esc(pc.right[r] || '') + '</span>' +
+        return '<div class="wx-pairrow">' + cellHtml(pe.left[i], 'wx-pairl') + '<i class="wx-pairline"></i>' + cellHtml(pe.right[r], 'wx-pairr') +
           (hasKey ? '<em class="wx-mark ' + (hit ? 'ok' : 'no') + '">' + (hit ? '✓' : '✗') + '</em>' : '') + '</div>';
       }).join('');
       return '<div class="wx-cue"><div class="wx-pairs">' + rows + '</div>' +
@@ -1271,13 +1452,15 @@
           : '<p class="wx-cue-note">随机配对，不设对错</p>') + '</div>';
     }
     if (type === 'order') {
-      const items = orderItems(q);
+      const entries = orderEntries(q);
       const order = Array.isArray(ans.order) ? ans.order : [];
       const key = Array.isArray(cfg.keyOrder) ? cfg.keyOrder : [];
       const hasKey = !!cfg.hasKey;
       const rows = order.map(function (it, pos) {
         const hit = hasKey && key[pos] === it;
-        return '<div class="wx-orderrow"><span class="wx-orderno">' + (pos + 1) + '</span><span class="wx-ordertext">' + esc(items[it] != null ? items[it] : '') + '</span>' +
+        const e = entries[it] || { text: '', img: '' };
+        return '<div class="wx-orderrow"><span class="wx-orderno">' + (pos + 1) + '</span><span class="wx-ordertext">' +
+          (e.img ? imgTag(e.img, 'wx-orderimg', '选项图片') : '') + '<span>' + esc(e.text) + '</span></span>' +
           (hasKey ? '<em class="wx-mark ' + (hit ? 'ok' : 'no') + '">' + (hit ? '✓' : '✗') + '</em>' : '') + '</div>';
       }).join('');
       const allHit = hasKey && order.length === key.length && order.every(function (x, i) { return x === key[i]; });
@@ -1285,26 +1468,31 @@
         (hasKey ? '<p class="wx-cue-note">' + (allHit ? '与标准顺序一致' : '与标准顺序不一致') + '</p>' : '<p class="wx-cue-note">随机排列，不设对错</p>') + '</div>';
     }
     if (type === 'vote') {
-      const opts = effectiveOptions(q);
+      const entries = effectiveOptionEntries(q);
       const picks = Array.isArray(ans.picks) ? ans.picks : [];
-      return '<div class="wx-cue"><div class="wx-chips">' + picks.map(function (i) { return '<span class="wx-chip picked">' + esc(opts[i] != null ? opts[i] : '') + '</span>'; }).join('') + '</div></div>';
+      return '<div class="wx-cue"><div class="wx-chips">' + picks.map(function (i) { return pickedChipHtml(entries[i] || { text: '', img: '' }); }).join('') + '</div></div>';
     }
     return '<div class="wx-cue"></div>';
   }
   function userAnswerCueHtml(q, ua) {
     if (q.type === 'single' || q.type === 'multi' || q.type === 'judge' || q.type === 'vote') {
-      const opts = effectiveOptions(q);
+      const entries = effectiveOptionEntries(q);
       const picks = Array.isArray(ua.picks) ? ua.picks : [];
-      return '<div class="wx-cue"><div class="wx-chips">' + picks.map(function (i) { return '<span class="wx-chip picked">' + esc(opts[i] != null ? opts[i] : '') + '</span>'; }).join('') + '</div></div>';
+      return '<div class="wx-cue"><div class="wx-chips">' + picks.map(function (i) { return pickedChipHtml(entries[i] || { text: '', img: '' }); }).join('') + '</div></div>';
     }
-    return '<div class="wx-cue"><div class="wx-cardline">' + esc(ua.text || '') + '</div></div>';
+    const text = String(ua.text || '');
+    return '<div class="wx-cue">' +
+      (text ? '<div class="wx-cardline">' + esc(text) + '</div>' : '') +
+      imgListHtml(ua.images, 'wx-ansimgs', '回答图片') + '</div>';
   }
   function userAnswerPlain(q, ua) {
     if (q.type === 'single' || q.type === 'multi' || q.type === 'judge' || q.type === 'vote') {
       const opts = effectiveOptions(q);
       return (ua.picks || []).map(function (i) { return opts[i] || ''; }).filter(Boolean).join('、');
     }
-    return String(ua.text || '');
+    const txt = String(ua.text || '').trim();
+    const n = Array.isArray(ua.images) ? ua.images.length : 0;
+    return txt + (n ? (txt ? ' ' : '') + '[图片×' + n + ']' : '');
   }
   function tallyVote(s, q) {
     const options = effectiveOptions(q);
@@ -1329,11 +1517,14 @@
   }
   function tallyHtml(q, t) {
     function pct(i) { return t.total ? Math.round(t.counts[i] / t.total * 100) : 0; }
+    const entries = effectiveOptionEntries(q);
     const rows = t.options.map(function (label, i) {
       const win = t.winners.indexOf(i) >= 0 && t.total > 0;
       const p = pct(i);
+      const e = entries[i] || { text: label, img: '' };
       return '<div class="wx-tallyrow' + (win ? ' win' : '') + '">' +
-        '<span class="wx-tallylabel">' + esc(label) + (win ? '<em>' + (t.tie ? '并列' : '最高') + '</em>' : '') + '</span>' +
+        '<span class="wx-tallylabel">' + (e.img ? imgTag(e.img, 'wx-tallyimg', '选项图片') : '') +
+          '<span>' + esc(e.text) + (win ? '<em>' + (t.tie ? '并列' : '最高') + '</em>' : '') + '</span></span>' +
         '<span class="wx-tallybar"><i' + (q.config.revealStep ? ' data-wx-pct="' + p + '" style="width:0%"' : ' style="width:' + p + '%"') + '></i></span>' +
         '<span class="wx-tallynum">' + t.counts[i] + ' 票' + (q.config.showPct ? ' · ' + p + '%' : '') + '</span>' +
       '</div>';
@@ -1444,6 +1635,7 @@
     '</div>';
     const root = el.firstElementChild;
     activeRoot = root;
+    hydrateImgs(root);
     const sc = root.querySelector('.wx-scroll');
     if (sc) sc.scrollTop = top;
     root.addEventListener('click', function (e) {
@@ -1713,7 +1905,7 @@
       const qn = (s.questions || []).length;
       const people = (s.participants || []).map(function (p) { return p.name; }).join('、') || '还没人入座';
       const latest = (s.questions || []).slice().sort(function (a, b) { return qTime(b) - qTime(a); })[0];
-      const summary = latest ? trunc(latest.text, 34) : (done ? '这间互动室没有留下题卡。' : '桌上还空着，点开写第一张题卡。');
+      const summary = latest ? qBrief(latest, 34) : (done ? '这间互动室没有留下题卡。' : '桌上还空着，点开写第一张题卡。');
       const when = done ? ('结束于 ' + H.dayLabel(s.completedAt || s.createdAt)) : ('创建于 ' + H.dayLabel(s.createdAt));
       return '<div class="wx-rvitem' + (cur ? ' current' : '') + '">' +
         '<button type="button" class="wx-rvopen" data-wx-room-open="' + esc(s.id) + '">' +
@@ -1895,8 +2087,9 @@
     const names = (s.participants || []).map(function (p) { return p && p.name || ''; }).join(' ');
     let answers = '';
     try { answers = JSON.stringify(s.answers && s.answers[q.id] || {}) + ' ' + JSON.stringify(s.userAnswers && s.userAnswers[q.id] || {}); } catch (err) {}
+    const pics = (Array.isArray(q.images) && q.images.length ? '图片 ' : '');
     return [
-      roomLabel(s), fmtWhen(e.t), RK.dayLabel ? RK.dayLabel(e.t) : '', q.text || '',
+      roomLabel(s), fmtWhen(e.t), RK.dayLabel ? RK.dayLabel(e.t) : '', (q.text || '') + (pics ? ' ' + pics : ''),
       info.name || '', names, answers,
       s.deleted ? '已删除' : ((s.status === 'done') ? '已结束' : '进行中')
     ];
@@ -1958,7 +2151,7 @@
     const all = allRecordEntries();
     const list = wxRecordList(all);
     const box = el.querySelector('#wx-rec-list');
-    if (box) box.innerHTML = wxRecordsListHtml(all, list);
+    if (box) { box.innerHTML = wxRecordsListHtml(all, list); hydrateImgs(box); }
     const cnt = el.querySelector('.wx-records [data-rk-count]');
     if (cnt) cnt.textContent = RK.countText(list.length, all.length, RK.stateHasFilter(recordState) || recordFilter !== 'all');
   }
@@ -2109,7 +2302,7 @@
         const src = questions.filter(function (x) { return x.id === redo.dataset.wxRedo; })[0];
         if (!src) return;
         if (nextStep(room)) { H.toast('先把桌上没答完的题卡答完', 2200); return; }
-        const nq = { id: uid('q'), text: src.text, type: src.type, config: clone(src.config), userFirst: src.userFirst === true, createdAt: Date.now() };
+        const nq = { id: uid('q'), text: src.text, images: cleanImgRefs(src.images, MAX_Q_IMGS), type: src.type, config: clone(src.config), userFirst: src.userFirst === true, createdAt: Date.now() };
         room.questions.push(nq);
         saveData();
         startAnswer(el, room);
@@ -2132,6 +2325,22 @@
         showRoom(el, true);
         return;
       }
+      const mdel = t.closest('[data-wx-myimgdel]');
+      if (mdel) {
+        const qid = mdel.dataset.wxMyimgdel;
+        const idx = parseInt(mdel.dataset.wxIdx, 10);
+        const prev = room.userAnswers[qid] || {};
+        const imgs = Array.isArray(prev.images) ? prev.images.slice() : [];
+        if (isFinite(idx) && idx >= 0 && idx < imgs.length) imgs.splice(idx, 1);
+        const ta = root.querySelector('[data-wx-myans="' + qid + '"]');
+        room.userAnswers[qid] = Object.assign({}, prev, {
+          text: ta ? ta.value.slice(0, 400) : (prev.text || ''),
+          images: imgs, done: true, at: Date.now()
+        });
+        saveData();
+        showRoom(el, true);
+        return;
+      }
       const savmy = t.closest('[data-wx-savemyans]');
       if (savmy) {
         const qid = savmy.dataset.wxSavemyans;
@@ -2145,7 +2354,29 @@
         return;
       }
     });
-    root.addEventListener('change', function (e) {
+    root.addEventListener('change', async function (e) {
+      const fileInp = e.target && e.target.closest ? e.target.closest('[data-wx-myimgfile]') : null;
+      if (fileInp) {
+        const qid = fileInp.dataset.wxMyimgfile;
+        const q = questions.filter(function (x) { return x.id === qid; })[0];
+        if (!q || !fileInp.files || !fileInp.files.length) return;
+        const prev = room.userAnswers[qid] || {};
+        const cur = Array.isArray(prev.images) ? prev.images.slice() : [];
+        const remain = MAX_A_IMGS - cur.length;
+        if (remain <= 0) { H.toast('最多添加 ' + MAX_A_IMGS + ' 张图片'); return; }
+        if (fileInp.files.length > remain) H.toast('最多 ' + MAX_A_IMGS + ' 张，只保留前 ' + remain + ' 张', 2200);
+        const added = await readImageFiles(fileInp.files, remain, 'wx-a');
+        if (!added.length) { H.toast('图片读取失败，请换一张试试'); return; }
+        const ta = root.querySelector('[data-wx-myans="' + qid + '"]');
+        room.userAnswers[qid] = Object.assign({}, prev, {
+          text: ta ? ta.value.slice(0, 400) : (prev.text || ''),
+          images: cur.concat(added).slice(0, MAX_A_IMGS), done: true, at: Date.now()
+        });
+        saveData();
+        if (!root.isConnected) return;
+        showRoom(el, true);
+        return;
+      }
       const ta = e.target && e.target.closest ? e.target.closest('[data-wx-myans]') : null;
       if (!ta) return;
       const qid = ta.dataset.wxMyans;
@@ -2319,7 +2550,7 @@
       mode: room.mode === 'together' ? 'together' : 'oneByOne',
       allowUserFirst: false,
       allowRetry: true,
-      questions: [{ id: uid('q'), text: '', type: t, config: applySavedPools(t, defaultConfig(t), roomId) }]
+      questions: [{ id: uid('q'), text: '', images: [], type: t, config: applySavedPools(t, defaultConfig(t), roomId) }]
     };
   }
   function startCompose(el, room, type) {
@@ -2362,17 +2593,34 @@
   function validateQuestionDraft(dq) {
     const type = TYPE_INFO[dq.type] ? dq.type : 'single';
     const text = String(dq.text || '').trim();
-    if (!text) return { error: '题卡还没填写题目' };
+    const images = cleanImgRefs(dq.images, MAX_Q_IMGS);
+    if (!text && (type === 'relay' || !images.length)) return { error: type === 'relay' ? '（接龙）需要填写起始词' : '题卡还没填写题目或添加图片' };
     const cfg = normalizeConfig(type, dq.config);
-    function cleanArr(arr) { return (Array.isArray(arr) ? arr : []).map(function (x) { return String(x == null ? '' : x).trim(); }); }
+    function cleanArrWithImgs(key, imgKey) {
+      const raw = Array.isArray(cfg[key]) ? cfg[key] : [];
+      const imgs = Array.isArray(cfg[imgKey]) ? cfg[imgKey] : [];
+      const texts = [], pics = [];
+      raw.forEach(function (x, i) {
+        const t = String(x == null ? '' : x).trim();
+        if (!t) return;
+        texts.push(t);
+        pics.push(typeof imgs[i] === 'string' ? imgs[i] : '');
+      });
+      cfg[key] = texts;
+      cfg[imgKey] = pics;
+      return texts;
+    }
     if (type === 'single') {
-      cfg.options = cleanArr(cfg.options).filter(Boolean);
-      if (cfg.options.length < 2) return { error: '（单选）至少需要两个选项' };
+      const opts = cleanArrWithImgs('options', 'optionImages');
+      if (opts.length < 2) return { error: '（单选）至少需要两个选项' };
       cfg.otherText = String(cfg.otherText || '').trim() || '其他';
-      if (cfg.allowOther && cfg.options.indexOf(cfg.otherText) < 0) cfg.options.push(cfg.otherText);
+      if (cfg.allowOther && cfg.options.indexOf(cfg.otherText) < 0) {
+        cfg.options.push(cfg.otherText);
+        cfg.optionImages.push('');
+      }
     } else if (type === 'multi') {
-      cfg.options = cleanArr(cfg.options).filter(Boolean);
-      if (cfg.options.length < 2) return { error: '（多选）至少需要两个选项' };
+      const opts = cleanArrWithImgs('options', 'optionImages');
+      if (opts.length < 2) return { error: '（多选）至少需要两个选项' };
       cfg.min = Math.max(1, parseInt(cfg.min, 10) || 1);
       cfg.max = Math.max(1, parseInt(cfg.max, 10) || 1);
       if (cfg.min > cfg.options.length) return { error: '（多选）最少选择不能超过选项数量（' + cfg.options.length + '）' };
@@ -2383,17 +2631,17 @@
       if (!collectCards(cfg.pools, false).length) return { error: '（文字题）所选字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 / 系统预设字卡 → 接龙」添加或改选分类' };
       cfg.count = Math.max(1, Math.min(3, parseInt(cfg.count, 10) || 1));
     } else if (type === 'match') {
-      cfg.left = cleanArr(cfg.left);
-      cfg.right = cleanArr(cfg.right);
-      if (cfg.left.length !== cfg.right.length) return { error: '（连线）左右两组数量需要相同' };
-      if (cfg.left.length < 2) return { error: '（连线）至少需要两组内容' };
-      if (cfg.left.some(function (x) { return !x; }) || cfg.right.some(function (x) { return !x; })) return { error: '（连线）每一项都要填写内容' };
-      if (cfg.hasKey && !isPerm(cfg.key, cfg.left.length)) return { error: '（连线）预设配对不完整' };
+      const left = cleanArrWithImgs('left', 'leftImages');
+      const right = cleanArrWithImgs('right', 'rightImages');
+      if (left.length !== right.length) return { error: '（连线）左右两组数量需要相同' };
+      if (left.length < 2) return { error: '（连线）至少需要两组内容' };
+      if (left.some(function (x) { return !x; }) || right.some(function (x) { return !x; })) return { error: '（连线）每一项都要填写内容' };
+      if (cfg.hasKey && !isPerm(cfg.key, left.length)) return { error: '（连线）预设配对不完整' };
     } else if (type === 'order') {
-      cfg.items = cleanArr(cfg.items);
-      if (cfg.items.length < 2) return { error: '（排序）至少需要两个项目' };
-      if (cfg.items.some(function (x) { return !x; })) return { error: '（排序）每个项目都要填写内容' };
-      if (cfg.hasKey && !isPerm(cfg.keyOrder, cfg.items.length)) return { error: '（排序）标准顺序不完整' };
+      const items = cleanArrWithImgs('items', 'itemImages');
+      if (items.length < 2) return { error: '（排序）至少需要两个项目' };
+      if (items.some(function (x) { return !x; })) return { error: '（排序）每个项目都要填写内容' };
+      if (cfg.hasKey && !isPerm(cfg.keyOrder, items.length)) return { error: '（排序）标准顺序不完整' };
     } else if (type === 'rquestion') {
       if (!historyQuestionPool(dq.id).length) return { error: '（反问）历史记录里还没有可反问的题卡，先写一张别的题卡吧' };
       cfg.count = Math.max(1, Math.min(3, parseInt(cfg.count, 10) || 1));
@@ -2412,13 +2660,13 @@
         if (!collectCards([b.pool], false).length) return { error: '（填空）空格 ' + (bi + 1) + ' 的字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 / 系统预设字卡 → 接龙」添加或改选分类' };
       }
     } else if (type === 'judge') {
-      cfg.options = cleanArr(cfg.options).filter(Boolean);
-      if (cfg.options.length < 2) return { error: '（判断）至少需要两个判断选项' };
+      const opts = cleanArrWithImgs('options', 'optionImages');
+      if (opts.length < 2) return { error: '（判断）至少需要两个判断选项' };
       if (cfg.keyOn) cfg.keyIdx = Math.max(0, Math.min(cfg.options.length - 1, parseInt(cfg.keyIdx, 10) || 0));
       else cfg.fixedKey = false;
     } else if (type === 'vote') {
-      cfg.options = cleanArr(cfg.options).filter(Boolean);
-      if (cfg.options.length < 2) return { error: '（投票）至少需要两个投票选项' };
+      const opts = cleanArrWithImgs('options', 'optionImages');
+      if (opts.length < 2) return { error: '（投票）至少需要两个投票选项' };
       cfg.votesPerPerson = Math.max(1, Math.min(3, parseInt(cfg.votesPerPerson, 10) || 1));
       if (!cfg.allowRepeat) cfg.votesPerPerson = Math.min(cfg.votesPerPerson, cfg.options.length);
     } else if (type === 'relay') {
@@ -2426,7 +2674,7 @@
       if (!collectCards(cfg.pools, false).length) return { error: '（接龙）所选字卡分类里没有可用字卡，请到桌面「字卡库 → 自行添加字卡 / 系统预设字卡 → 接龙」添加或改选分类' };
       cfg.roundsPerPerson = Math.max(1, Math.min(5, parseInt(cfg.roundsPerPerson, 10) || 1));
     }
-    return { question: { id: uid('q'), text: text.slice(0, 120), type: type, config: cfg } };
+    return { question: { id: uid('q'), text: text.slice(0, 120), images: images, type: type, config: cfg } };
   }
   function commitComposer(el) {
     if (!draft || !draft.questions || !draft.questions[0]) { showRoom(el); return; }
@@ -2474,6 +2722,7 @@
       const mark = isItems ? String(oi + 1) : ('ABCDEFGHIJ'[oi] || String(oi + 1));
       return '<div class="wx-optrow"><span class="wx-optletter" aria-hidden="true">' + mark + '</span>' +
         '<input type="search" class="wx-in" data-wx-q="' + qi + '" data-wx-qf="' + key + '" data-wx-idx="' + oi + '" maxlength="30" placeholder="' + esc(placeholder || '选项') + ' ' + (oi + 1) + '" value="' + esc(v) + '">' +
+        rowImgEditorHtml(q, qi, key, oi) +
         (arr.length > 2 ? '<button type="button" class="wx-rowx" data-wx-optdel="' + qi + '" data-wx-key="' + key + '" data-wx-idx="' + oi + '" aria-label="删除这一项">×</button>' : '') +
       '</div>';
     }).join('');
@@ -2484,6 +2733,7 @@
           '<textarea class="id-input wx-ta" data-wx-bulktext="' + qi + '" data-wx-bulkk="' + key + '" rows="5" maxlength="3000" placeholder="每行一个选项（至少两个），粘贴或输入后可直接开始">' + esc(bulkVal) + '</textarea>' +
           '<div class="wx-optbulk-acts"><button type="button" class="wx-btn-main wx-btn-sm" data-wx-bulkapply="' + qi + '" data-wx-key="' + key + '">导入为选项</button>' +
             '<button type="button" class="wx-ghost-btn wx-ghost-sm" data-wx-bulkcancel="' + qi + '" data-wx-key="' + key + '">逐项输入</button></div>' +
+          '<p class="wx-mini-hint">要给选项配图，点「逐项输入」后每个选项旁会出现图片按钮。</p>' +
         '</div></div>';
     }
     return '<div class="wx-opts">' + rowsHtml +
@@ -2573,11 +2823,11 @@
       return '<div class="wx-cfgblock"><span class="wx-sublabel">左右两组内容（数量相同，至少两组）</span>' +
         '<div class="wx-match-cols"><div class="wx-match-col"><span class="wx-collabel">左侧</span>' +
           left.map(function (v, i) {
-            return '<div class="wx-optrow"><input type="search" class="id-input wx-in" data-wx-q="' + qi + '" data-wx-qf="left" data-wx-idx="' + i + '" maxlength="24" placeholder="左 ' + (i + 1) + '" value="' + esc(v) + '"></div>';
+            return '<div class="wx-optrow"><input type="search" class="id-input wx-in" data-wx-q="' + qi + '" data-wx-qf="left" data-wx-idx="' + i + '" maxlength="24" placeholder="左 ' + (i + 1) + '" value="' + esc(v) + '">' + rowImgEditorHtml(q, qi, 'left', i) + '</div>';
           }).join('') + '</div>' +
           '<div class="wx-match-col"><span class="wx-collabel">右侧</span>' +
           right.map(function (v, i) {
-            return '<div class="wx-optrow"><input type="search" class="id-input wx-in" data-wx-q="' + qi + '" data-wx-qf="right" data-wx-idx="' + i + '" maxlength="24" placeholder="右 ' + (i + 1) + '" value="' + esc(v) + '"></div>';
+            return '<div class="wx-optrow"><input type="search" class="id-input wx-in" data-wx-q="' + qi + '" data-wx-qf="right" data-wx-idx="' + i + '" maxlength="24" placeholder="右 ' + (i + 1) + '" value="' + esc(v) + '">' + rowImgEditorHtml(q, qi, 'right', i) + '</div>';
           }).join('') + '</div></div>' +
         '<div class="wx-addrow"><button type="button" class="id-btn wx-mini" data-wx-pair-add="' + qi + '">＋ 添加一组</button>' +
           (left.length > 2 ? '<button type="button" class="id-btn wx-mini ghost" data-wx-pair-del="' + qi + '">－ 删除最后一组</button>' : '') + '</div>' +
@@ -2675,6 +2925,10 @@
         '<span class="wx-mini-k">' + esc(titleLabel) + '</span>' +
         '<textarea class="wx-q-input" data-wx-q="' + qi + '" data-wx-qf="text" rows="2" maxlength="120" placeholder="' + esc(ph) + '">' + esc(q.text) + '</textarea>' +
       '</div>' +
+      '<div class="wx-field wx-qimgfield">' +
+        '<span class="wx-mini-k">题目图片<small>可选，也可以只放图片不写文字</small></span>' +
+        questionImgsEditorHtml(q, qi) +
+      '</div>' +
       '<div class="wx-type-picker-wrap">' +
         '<span class="wx-mini-k">选一种玩法</span>' +
         '<div class="wx-types">' +
@@ -2714,7 +2968,11 @@
           seen[v] = 1;
           lines.push(v);
         });
-        if (lines.length || !Array.isArray(q.config.options) || !q.config.options.length) q.config.options = lines;
+        if (lines.length || !Array.isArray(q.config.options) || !q.config.options.length) {
+          q.config.options = lines;
+          const oldImgs = Array.isArray(q.config.optionImages) ? q.config.optionImages : [];
+          q.config.optionImages = lines.map(function (_, i) { return oldImgs[i] || ''; });
+        }
       }
     }
     root.addEventListener('input', function (e) {
@@ -2737,6 +2995,8 @@
           lines.push(v);
         });
         bq.config.options = lines;
+        const oldImgs = Array.isArray(bq.config.optionImages) ? bq.config.optionImages : [];
+        bq.config.optionImages = lines.map(function (_, i) { return oldImgs[i] || ''; });
         return;
       }
       const qi = parseInt(t.dataset.wxQ, 10);
@@ -2780,13 +3040,68 @@
       if (field === 'ruleText' || field === 'otherText') { q.config[field] = t.value; return; }
     });
 
+    root.addEventListener('change', async function (e) {
+      const inp = e.target && e.target.closest ? e.target.closest('[data-wx-imgfile]') : null;
+      if (!inp) return;
+      const kind = inp.dataset.wxImgfile;
+      const files = inp.files;
+      if (!files || !files.length) return;
+      const qi = parseInt(inp.dataset.wxQ, 10);
+      const q = draft && draft.questions && draft.questions[qi];
+      if (!q) return;
+      if (kind === 'q') {
+        const cur = Array.isArray(q.images) ? q.images.slice() : [];
+        const room = MAX_Q_IMGS - cur.length;
+        if (room <= 0) { H.toast('题目最多添加 ' + MAX_Q_IMGS + ' 张图片'); return; }
+        if (files.length > room) H.toast('题目最多 ' + MAX_Q_IMGS + ' 张，只保留前 ' + room + ' 张', 2200);
+        const added = await readImageFiles(files, room, 'wx-q');
+        if (!added.length) { H.toast('图片读取失败，请换一张试试'); return; }
+        q.images = cur.concat(added).slice(0, MAX_Q_IMGS);
+        if (!root.isConnected) return;
+        rerenderDraftView(el);
+        return;
+      }
+      if (kind === 'option') {
+        const key = inp.dataset.wxKey || 'options';
+        const idx = parseInt(inp.dataset.wxIdx, 10);
+        if (!isFinite(idx)) return;
+        const added = await readImageFiles(files, 1, 'wx-opt');
+        if (!added.length) { H.toast('图片读取失败，请换一张试试'); return; }
+        const arr = cfgImgArr(q.config, key);
+        while (arr.length <= idx) arr.push('');
+        arr[idx] = added[0];
+        if (!root.isConnected) return;
+        rerenderDraftView(el);
+      }
+    });
+
     root.addEventListener('click', async function (e) {
       const t = e.target;
       if (t.closest('[data-wx-compose-cancel]')) { draft = null; composeMode = false; cancelRun(); showRoom(el); return; }
       if (t.closest('[data-wx-home]')) { cancelRun(); showRoom(el); return; }
       if (t.closest('[data-wx-start]')) { commitComposer(el); return; }
+      const imgDel = t.closest('[data-wx-imgdel]');
+      if (imgDel) {
+        const kind = imgDel.dataset.wxImgdel;
+        const qi = parseInt(imgDel.dataset.wxQ, 10);
+        const q = draft && draft.questions && draft.questions[qi];
+        if (!q) return;
+        const idx = parseInt(imgDel.dataset.wxIdx, 10);
+        if (kind === 'q') {
+          if (Array.isArray(q.images) && isFinite(idx)) q.images.splice(idx, 1);
+          rerenderDraftView(el);
+          return;
+        }
+        if (kind === 'option') {
+          const arr = cfgImgArr(q.config, imgDel.dataset.wxKey || 'options');
+          if (isFinite(idx)) arr[idx] = '';
+          rerenderDraftView(el);
+          return;
+        }
+        return;
+      }
       if (t.closest('[data-wx-addq]')) {
-        draft.questions.push({ id: uid('q'), text: '', type: 'single', config: applySavedPools('single', defaultConfig('single'), draft.roomId) });
+        draft.questions.push({ id: uid('q'), text: '', images: [], type: 'single', config: applySavedPools('single', defaultConfig('single'), draft.roomId) });
         rerenderDraftView(el);
         return;
       }
@@ -2883,6 +3198,7 @@
         if (!Array.isArray(q.config[key])) q.config[key] = [];
         if (q.config[key].length >= 50) { H.toast('最多添加 50 项'); return; }
         q.config[key].push('');
+        cfgImgArr(q.config, key).push('');
         if (key === 'items') {
           q.config.keyOrder = q.config.items.map(function (_, i) { return i; });
         }
@@ -2954,6 +3270,8 @@
         if (!lines.length) { H.toast('还没有填写内容，每行写一个'); return; }
         while (lines.length < 2) lines.push('');
         q.config[key] = lines;
+        const bulkImgs = Array.isArray(q.config[IMG_KEYS[key] || 'optionImages']) ? q.config[IMG_KEYS[key] || 'optionImages'] : [];
+        q.config[IMG_KEYS[key] || 'optionImages'] = lines.map(function (_, i) { return bulkImgs[i] || ''; });
         if (key === 'items') {
           q.config.keyOrder = lines.map(function (_, i) { return i; });
         } else if (key === 'options') {
@@ -2980,6 +3298,8 @@
         const arr = q.config[key];
         if (!Array.isArray(arr) || arr.length <= 2) return;
         arr.splice(idx, 1);
+        const imgArr = cfgImgArr(q.config, key);
+        if (idx >= 0 && idx < imgArr.length) imgArr.splice(idx, 1);
         if (key === 'items') {
           q.config.keyOrder = q.config.items.map(function (_, i) { return i; });
         }
@@ -3002,6 +3322,7 @@
         if ((q.config.left || []).length >= 10) { H.toast('最多 10 组'); return; }
         q.config.left = (q.config.left || []); q.config.right = (q.config.right || []);
         q.config.left.push(''); q.config.right.push('');
+        cfgImgArr(q.config, 'left').push(''); cfgImgArr(q.config, 'right').push('');
         q.config.key = q.config.left.map(function (_, i) { return i; });
         rerenderDraftView(el);
         return;
@@ -3012,6 +3333,7 @@
         const q = draft.questions[qi];
         if (!q || (q.config.left || []).length <= 2) return;
         q.config.left.pop(); q.config.right.pop();
+        cfgImgArr(q.config, 'left').pop(); cfgImgArr(q.config, 'right').pop();
         q.config.key = q.config.left.map(function (_, i) { return i; });
         rerenderDraftView(el);
         return;
@@ -3315,7 +3637,8 @@
       '<div class="wx-question-card">' +
         '<span class="wx-qtape" aria-hidden="true"></span>' +
         '<span class="wx-qquote" aria-hidden="true">“</span>' +
-        '<p class="wx-question">' + esc(q.text || '') + '</p>' +
+        (q.text ? '<p class="wx-question">' + esc(q.text || '') + '</p>' : '') +
+        questionImgsHtml(q) +
         (q.type === 'order' && q.config.ruleText ? '<p class="wx-qmeta">排序依据：' + esc(q.config.ruleText) + '</p>' : '') +
         (q.type === 'multi' ? '<p class="wx-qmeta">最少选 ' + esc(String(q.config.min)) + ' 项 · 最多选 ' + esc(String(q.config.max)) + ' 项' + (q.config.allowAll ? ' · 可全选' : '') + '</p>' : '') +
         (q.type === 'vote' ? '<p class="wx-qmeta">每人 ' + esc(String(q.config.votesPerPerson || 1)) + ' 票' + (q.config.allowRepeat ? ' · 可重复选同一项' : '') + '</p>' : '') +
@@ -3351,11 +3674,13 @@
     const dur = thinkDuration(behavior);
     const choice = q.type === 'single' || q.type === 'multi' || q.type === 'judge' || q.type === 'vote';
     if (choice) {
-      const opts = effectiveOptions(q);
+      const entries = effectiveOptionEntries(q);
       const picks = Array.isArray(ans.picks) ? ans.picks : [];
-      container.innerHTML = '<div class="wx-anim-opts">' + opts.map(function (o, i) {
-        return '<span class="wx-anim-opt" data-wx-aopt="' + i + '"><i class="wx-optletter" aria-hidden="true">' + ('ABCDEFGHIJ'[i] || (i + 1)) + '</i><b>' + esc(o) + '</b></span>';
+      container.innerHTML = '<div class="wx-anim-opts">' + entries.map(function (e, i) {
+        return '<span class="wx-anim-opt" data-wx-aopt="' + i + '"><i class="wx-optletter" aria-hidden="true">' + ('ABCDEFGHIJ'[i] || (i + 1)) + '</i>' +
+          (e.img ? imgTag(e.img, 'wx-chip-img', '选项图片') : '') + '<b>' + esc(e.text) + '</b></span>';
       }).join('') + '</div>';
+      hydrateImgs(container);
       const nodes = Array.prototype.slice.call(container.querySelectorAll('[data-wx-aopt]'));
       if (!reduceMotion() && nodes.length) {
         const t0 = Date.now();
@@ -3392,6 +3717,7 @@
       await sleepAlive(reduceMotion() ? 40 : 190, token, root);
       if (!alive(token, root)) return false;
       container.innerHTML = '<div class="wx-reveal">' + cueHtml(q, ans) + '</div>';
+      hydrateImgs(container);
       return true;
     }
     container.innerHTML = '<div class="wx-thinking wx-th-' + q.type + '">' +
@@ -3400,6 +3726,7 @@
     const ok = await sleepAlive(dur, token, root);
     if (!ok) return false;
     container.innerHTML = '<div class="wx-reveal">' + cueHtml(q, ans) + '</div>';
+    hydrateImgs(container);
     return true;
   }
   async function playContact(root, el, s, step, token) {
@@ -3487,7 +3814,8 @@
     const total = s.questions.length;
     const isVote = q.type === 'vote';
     const choice = q.type === 'single' || q.type === 'multi' || q.type === 'judge' || q.type === 'vote';
-    const opts = choice ? effectiveOptions(q) : [];
+    const entries = choice ? effectiveOptionEntries(q) : [];
+    const opts = entries.map(function (e) { return e.text; });
     const allowRepeatVote = isVote && !!q.config.allowRepeat;
     const userFirstOn = q.userFirst === true || (q.userFirst === undefined && !!s.allowUserFirst);
     const k = isVote ? Math.max(1, Math.min(3, parseInt(q.config.votesPerPerson, 10) || 1)) : 1;
@@ -3498,31 +3826,36 @@
     let pickerHtml = '';
     if (choice) {
       if (allowRepeatVote) {
-        pickerHtml = '<div class="wx-vote-pick">' + opts.map(function (o, i) {
-          return '<div class="wx-vprow"><span class="wx-vplabel">' + esc(o) + '</span>' +
+        pickerHtml = '<div class="wx-vote-pick">' + entries.map(function (e, i) {
+          return '<div class="wx-vprow"><span class="wx-vplabel' + (e.img ? ' has-img' : '') + '">' +
+            (e.img ? imgTag(e.img, 'wx-vplabel-img', '选项图片') : '') + '<span>' + esc(e.text) + '</span></span>' +
             '<span class="wx-vpctl"><button type="button" data-wx-udec="' + i + '" aria-label="减一票">−</button>' +
             '<b data-wx-ucount="' + i + '">0</b>' +
             '<button type="button" data-wx-uinc="' + i + '" aria-label="加一票">＋</button></span></div>';
         }).join('') + '</div>';
       } else {
-        pickerHtml = '<div class="wx-pickchips">' + opts.map(function (o, i) {
-          return '<button type="button" class="wx-pickchip" data-wx-upick="' + i + '" aria-pressed="false">' + esc(o) + '</button>';
+        pickerHtml = '<div class="wx-pickchips">' + entries.map(function (e, i) {
+          return '<button type="button" class="wx-pickchip' + (e.img ? ' has-img' : '') + '" data-wx-upick="' + i + '" aria-pressed="false">' +
+            (e.img ? imgTag(e.img, 'wx-chip-img', '选项图片') : '') + '<span>' + esc(e.text) + '</span></button>';
         }).join('') + '</div>';
       }
     } else {
-      pickerHtml = '<textarea class="id-input wx-ta" data-wx-utext maxlength="400" placeholder="写下你的回答…"></textarea>';
+      pickerHtml = '<textarea class="id-input wx-ta" data-wx-utext maxlength="400" placeholder="写下你的回答…"></textarea>' +
+        '<div class="wx-uimgfield"><span class="wx-mini-k">回答图片<small>可选，最多 ' + MAX_A_IMGS + ' 张</small></span>' +
+        '<div class="wx-imgrow" data-wx-uimgrow></div></div>';
     }
     const html = '<div class="rp-sec rp-page wx-screen wx-answer">' +
       '<div class="wx-abar wx-live-head"><button type="button" class="wx-back" data-wx-leave>‹ 离开</button><span class="wx-abar-room"><i aria-hidden="true"></i>' + esc(roomLabel(s)) + '</span>' +
         '<span class="wx-step-pill">' + (isVote ? '我的投票' : '我先说') + '</span></div>' +
       '<div class="wx-progress"><span>第 ' + (step.qi + 1) + ' / ' + total + ' 张题卡 · ' + esc(info.name) + '</span><i><b style="width:' + Math.round((step.qi / Math.max(1, total)) * 100) + '%"></b></i></div>' +
-      '<div class="wx-question-card"><span class="wx-qtape" aria-hidden="true"></span><span class="wx-qquote" aria-hidden="true">“</span><p class="wx-question">' + esc(q.text || '') + '</p></div>' +
+      '<div class="wx-question-card"><span class="wx-qtape" aria-hidden="true"></span><span class="wx-qquote" aria-hidden="true">“</span>' +
+        (q.text ? '<p class="wx-question">' + esc(q.text || '') + '</p>' : '') + questionImgsHtml(q) + '</div>' +
       '<div class="rp-card wx-userstep">' +
         '<span class="wx-userstep-tape" aria-hidden="true"></span>' +
         '<div class="wx-dhead">' + meAvaHtml() + '<b>' + esc(titleText) + '</b></div>' +
         '<p class="wx-userhint">' + (isVote
           ? (allowRepeatVote ? '一共 ' + k + ' 票，可以重复投给同一项。' : '请选择 ' + k + ' 项，再多投就超票了。')
-          : (userFirstOn ? '先写下你的回答；也可以跳过，让联系人先答。' : '你的回答只保存在本次问心里。')) + '</p>' +
+          : (userFirstOn ? '先写下你的回答或添加图片；也可以跳过，让联系人先答。' : '你的回答只保存在本次问心里。')) + '</p>' +
         pickerHtml +
         '<div class="wx-usum" data-wx-usum>' + (allowRepeatVote ? '已投 0 / ' + k + ' 票' : (choice ? '已选 0 项' : '')) + '</div>' +
         '<div class="wx-useracts">' +
@@ -3530,15 +3863,26 @@
           (userFirstOn ? '<button type="button" class="wx-ghost-btn wx-ghost-sm" data-wx-uskip>跳过</button>' : '') +
         '</div>' +
       '</div>' +
-      '<p class="wx-footnote">' + (choice ? '你的选择只影响自己这部分记录，不会改变联系人按代码随机抽取的结果。' : '你的文字只保存在问心记录里，不会触发联系人理解或生成后续内容。') + '</p>' +
+      '<p class="wx-footnote">' + (choice ? '你的选择只影响自己这部分记录，不会改变联系人按代码随机抽取的结果。' : '你的文字和图片只保存在问心记录里，不会触发联系人理解或生成后续内容。') + '</p>' +
     '</div>';
     const root = swap(el, html, false, { nav: false });
     const picked = [];
     const counts = opts.map(function () { return 0; });
+    let uImgs = [];
     const confirmBtn = root.querySelector('[data-wx-uconfirm]');
     const sumEl = root.querySelector('[data-wx-usum]');
     const textarea = root.querySelector('[data-wx-utext]');
     function totalVotes() { let n = 0; counts.forEach(function (c) { n += c; }); return n; }
+    function renderUImgs() {
+      const box = root.querySelector('[data-wx-uimgrow]');
+      if (!box) return;
+      box.innerHTML = uImgs.map(function (ref, i) {
+        return '<span class="wx-imgthumb">' + imgTag(ref, '', '回答图片') +
+          '<button type="button" class="wx-imgx" data-wx-uimgdel="' + i + '" aria-label="移除回答图片">×</button></span>';
+      }).join('') + (uImgs.length < MAX_A_IMGS
+        ? '<label class="wx-imgadd"><input type="file" accept="image/*" multiple class="x-file-off" data-wx-uimgfile><span>＋ 图片</span></label>' : '');
+      hydrateImgs(box);
+    }
     function refresh() {
       let ok = false;
       if (choice) {
@@ -3566,15 +3910,37 @@
           if (sumEl) sumEl.textContent = '已选 ' + picked.length + ' 项' + (isVote ? ' / ' + k : (q.type === 'multi' ? '（' + minPick + '–' + maxPick + '）' : ''));
           ok = isVote ? picked.length === k : (picked.length >= minPick && picked.length <= maxPick);
         }
-      } else if (textarea) {
-        ok = !!textarea.value.trim();
-        if (sumEl) sumEl.textContent = textarea.value.trim() ? textarea.value.trim().length + ' 字' : '';
+      } else {
+        const txt = textarea ? textarea.value.trim() : '';
+        ok = !!txt || uImgs.length > 0;
+        if (sumEl) sumEl.textContent = (txt ? txt.length + ' 字' : '') + (txt && uImgs.length ? ' · ' : '') + (uImgs.length ? uImgs.length + ' 张图' : '');
       }
       if (confirmBtn) confirmBtn.disabled = !ok;
     }
+    root.addEventListener('change', async function (e) {
+      const inp = e.target && e.target.closest ? e.target.closest('[data-wx-uimgfile]') : null;
+      if (!inp || !inp.files || !inp.files.length) return;
+      const remain = MAX_A_IMGS - uImgs.length;
+      if (remain <= 0) { H.toast('最多添加 ' + MAX_A_IMGS + ' 张图片'); return; }
+      if (inp.files.length > remain) H.toast('最多 ' + MAX_A_IMGS + ' 张，只保留前 ' + remain + ' 张', 2200);
+      const added = await readImageFiles(inp.files, remain, 'wx-a');
+      if (!added.length) { H.toast('图片读取失败，请换一张试试'); return; }
+      if (!root.isConnected) return;
+      uImgs = uImgs.concat(added).slice(0, MAX_A_IMGS);
+      renderUImgs();
+      refresh();
+    });
     root.addEventListener('click', async function (e) {
       const t = e.target;
       if (t.closest('[data-wx-leave]')) { cancelRun(); showRoom(el); return; }
+      const uimgDel = t.closest('[data-wx-uimgdel]');
+      if (uimgDel) {
+        const idx = parseInt(uimgDel.dataset.wxUimgdel, 10);
+        if (isFinite(idx) && idx >= 0 && idx < uImgs.length) uImgs.splice(idx, 1);
+        renderUImgs();
+        refresh();
+        return;
+      }
       if (t.closest('[data-wx-uskip]')) {
         s.userAnswers[q.id] = { done: true, skipped: true, at: Date.now() };
         saveData();
@@ -3593,8 +3959,8 @@
           ua = { done: true, skipped: false, at: Date.now(), picks: picks };
         } else {
           const text = textarea ? textarea.value.trim() : '';
-          if (!text) { H.toast('先写一点内容'); return; }
-          ua = { done: true, skipped: false, at: Date.now(), text: text.slice(0, 400) };
+          if (!text && !uImgs.length) { H.toast('先写一点内容或添加图片'); return; }
+          ua = { done: true, skipped: false, at: Date.now(), text: text.slice(0, 400), images: uImgs.slice(0, MAX_A_IMGS) };
         }
         s.userAnswers[q.id] = ua;
         saveData();
@@ -3635,6 +4001,7 @@
       }
     });
     if (textarea) textarea.addEventListener('input', refresh);
+    renderUImgs();
     refresh();
   }
   function drawRelayUserStep(el, s, step, token) {
@@ -3647,7 +4014,8 @@
       '<div class="wx-abar wx-live-head"><button type="button" class="wx-back" data-wx-leave>‹ 离开</button><span class="wx-abar-room"><i aria-hidden="true"></i>' + esc(roomLabel(s)) + '</span>' +
         '<span class="wx-step-pill">轮到我</span></div>' +
       '<div class="wx-progress"><span>第 ' + (step.qi + 1) + ' / ' + total + ' 张题卡 · ' + esc(info.name) + '</span><i><b style="width:' + Math.round((step.qi / Math.max(1, total)) * 100) + '%"></b></i></div>' +
-      '<div class="wx-question-card"><span class="wx-qtape" aria-hidden="true"></span><span class="wx-qquote" aria-hidden="true">“</span><p class="wx-question">' + esc(q.text || '') + '</p>' +
+      '<div class="wx-question-card"><span class="wx-qtape" aria-hidden="true"></span><span class="wx-qquote" aria-hidden="true">“</span>' +
+        (q.text ? '<p class="wx-question">' + esc(q.text || '') + '</p>' : '') + questionImgsHtml(q) +
         '<p class="wx-qmeta">第 ' + Math.min(relayTotal(s, q), st.entries.length + 1) + ' / ' + relayTotal(s, q) + ' 棒 · 轮到你</p></div>' +
       '<div class="wx-relay-theme"><span>起始</span>' + esc(q.text || '') + '</div>' +
       relayNeedHintHtml(s, q) +
@@ -3686,8 +4054,8 @@
   /* ---------------- 结果页 ---------------- */
   function origOptionsHtml(s, q) {
     if (q.type !== 'single' && q.type !== 'multi' && q.type !== 'judge') return '';
-    const opts = effectiveOptions(q);
-    if (!opts.length) return '';
+    const entries = effectiveOptionEntries(q);
+    if (!entries.length) return '';
     const picked = {};
     const map = s.answers[q.id] || {};
     Object.keys(map).forEach(function (pid) {
@@ -3697,8 +4065,9 @@
     const ua = s.userAnswers[q.id];
     if (ua && ua.done && !ua.skipped && Array.isArray(ua.picks)) ua.picks.forEach(function (i) { picked[i] = 1; });
     return '<div class="wx-origopts" aria-label="题卡全部选项"><span class="wx-origopts-k">全部选项</span>' +
-      opts.map(function (o, i) {
-        return '<span class="wx-origopt' + (picked[i] ? ' picked' : '') + '"><i aria-hidden="true">' + ('ABCDEFGHIJ'[i] || (i + 1)) + '</i>' + esc(o) + '</span>';
+      entries.map(function (e, i) {
+        return '<span class="wx-origopt' + (picked[i] ? ' picked' : '') + (e.img ? ' has-img' : '') + '"><i aria-hidden="true">' + ('ABCDEFGHIJ'[i] || (i + 1)) + '</i>' +
+          (e.img ? imgTag(e.img, 'wx-origimg', '选项图片') : '') + '<span>' + esc(e.text) + '</span></span>';
       }).join('') + '</div>';
   }
   function renderResultQuestion(s, q, qi, parsed) {
@@ -3711,7 +4080,9 @@
     else if (q.type === 'relay') meta = '共 ' + relayTotal(s, q) + ' 棒' + (q.config.userJoins ? ' · 我也参与' : '');
     const showText = function (v) { return parsed ? RK.highlight(v || '', parsed) : esc(v || ''); };
     let inner = '<div class="wx-qsec-head"><span class="wx-qsec-no">题卡 ' + (qi + 1) + '</span><span class="wx-typebadge">' + typeIcon(q.type) + esc(info.name) + '</span></div>' +
-      '<p class="wx-question">' + showText(q.text) + '</p>' + (meta ? '<p class="wx-qmeta">' + showText(meta) + '</p>' : '') +
+      (q.text ? '<p class="wx-question">' + showText(q.text) + '</p>' : '') +
+      questionImgsHtml(q) +
+      (meta ? '<p class="wx-qmeta">' + showText(meta) + '</p>' : '') +
       origOptionsHtml(s, q);
     if (q.type === 'relay') {
       const st = relayState(s, q);
@@ -3742,15 +4113,26 @@
       const t = tallyVote(s, q);
       inner += '<div class="wx-resp wx-resp-tally"><div class="wx-dhead"><b>' + (q.config.showPct ? '票数与占比' : '票数结果') + '</b></div>' + tallyHtml(q, t) + '</div>';
       if (ua && ua.done && !ua.skipped && Array.isArray(ua.picks) && ua.picks.length) {
-        const opts = effectiveOptions(q);
+        const entries = effectiveOptionEntries(q);
         inner += '<div class="wx-resp wx-resp-me"><div class="wx-dhead">' + meAvaHtml() + '<b>我的投票</b></div>' +
-          '<div class="wx-cue"><div class="wx-chips">' + ua.picks.map(function (i) { return '<span class="wx-chip picked">' + esc(opts[i] != null ? opts[i] : '') + '</span>'; }).join('') + '</div></div></div>';
+          '<div class="wx-cue"><div class="wx-chips">' + ua.picks.map(function (i) { return pickedChipHtml(entries[i] || { text: '', img: '' }); }).join('') + '</div></div></div>';
       }
     }
     if (q.type === 'rquestion') {
       const txt = ua && typeof ua.text === 'string' ? ua.text : '';
+      const myImgs = cleanImgRefs(ua && ua.images, MAX_A_IMGS);
       inner += '<div class="wx-myanswer"><div class="wx-dhead">' + meAvaHtml() + '<b>我的回答</b><span class="wx-btag">只保存在问心</span></div>' +
         '<textarea class="id-input wx-ta" data-wx-myans="' + esc(q.id) + '" maxlength="400" placeholder="写下你想回答的话…">' + esc(txt) + '</textarea>' +
+        '<div class="wx-myimgfield"><span class="wx-mini-k">回答图片<small>可选，最多 ' + MAX_A_IMGS + ' 张</small></span>' +
+        '<div class="wx-imgrow">' +
+          myImgs.map(function (ref, i) {
+            return '<span class="wx-imgthumb">' + imgTag(ref, '', '回答图片') +
+              '<button type="button" class="wx-imgx" data-wx-myimgdel="' + esc(q.id) + '" data-wx-idx="' + i + '" aria-label="移除回答图片">×</button></span>';
+          }).join('') +
+          (myImgs.length < MAX_A_IMGS
+            ? '<label class="wx-imgadd"><input type="file" accept="image/*" multiple class="x-file-off" data-wx-myimgfile="' + esc(q.id) + '"><span>＋ 图片</span></label>'
+            : '') +
+        '</div></div>' +
         '<div class="wx-useracts"><button type="button" class="id-btn wx-mini" data-wx-savemyans="' + esc(q.id) + '">保存我的回答</button></div>' +
         '<p class="wx-hint">你的回答不会触发联系人继续生成或回应。</p></div>';
     }
@@ -3766,14 +4148,24 @@
     cancelRun();
     draft = null;
     composeMode = false;
+    lastWenxinEl = null;
+    activeRoot = null;
   });
   let wenxinCid = activeCid();
+  function wenxinVisible() {
+    /* #panel-body 会被所有桌面应用复用：只看 isConnected 会把别的应用误认成问心，
+       切换联系人时把雪迹 / 触碰顶成问心页。必须同时确认当前打开的是问心且根节点还在。 */
+    return !!(H.current === 'wenxin' && H.panel && !H.panel.hidden &&
+      lastWenxinEl && lastWenxinEl.isConnected &&
+      activeRoot && activeRoot.isConnected &&
+      (!lastWenxinEl.contains || lastWenxinEl.contains(activeRoot)));
+  }
   function reloadWenxinForContact() {
     const cid = activeCid();
     if (cid === wenxinCid) return;
     wenxinCid = cid;
     DATA = loadDataFor(cid);
-    if (lastWenxinEl && lastWenxinEl.isConnected) {
+    if (wenxinVisible()) {
       cancelRun();
       draft = null;
       composeMode = false;

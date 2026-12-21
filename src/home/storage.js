@@ -47,7 +47,25 @@
   const REMIND_DAYS = 7;
   const SNOOZE_DAYS = 3;
 
-  async function runExport() {
+  function downloadBlob(name, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} a.remove(); }, 1500);
+  }
+
+  async function runExport(onProgress) {
+    /* 新版走 ZIP：媒体以二进制进包，不再把整库拼成一个巨型 JSON 字符串 */
+    if (typeof S.exportBackupZip === 'function') {
+      try {
+        const blob = await S.exportBackupZip({ onProgress: onProgress });
+        downloadBlob('yanio-backup-' + window.Y.util.todayKey() + '.zip', blob);
+        return stampBackup();
+      } catch (e) {}
+    }
     const payload = await S.exportAll();
     window.Y.util.download('yanio-backup-' + window.Y.util.todayKey() + '.json', JSON.stringify(payload));
     return stampBackup();
@@ -239,6 +257,7 @@
   }
 
   function buildStorage(el) {
+    if (!el || !el.isConnected || H.current !== 'storage') return;
     const chat = chatInfo();
     const stat = function (n, label) {
       return '<div class="rp-tile stat"><b>' + n + '</b><span>' + label + '</span></div>';
@@ -268,7 +287,13 @@
             '<div class="rp-line"><span class="rp-k">整站已用 / 配额</span><b id="d-quota">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">持久存储</span><b id="d-persist">…</b></div>' +
             '<div class="store-list" id="d-list"></div>' +
-            '<div class="store-foot"><button class="id-btn" id="d-refresh" type="button">刷新</button></div>' +
+            '<div class="store-sub" id="d-media-title" hidden>图片 / 文件库分布</div>' +
+            '<div class="store-list" id="d-media-groups" hidden></div>' +
+            '<div class="store-foot">' +
+              '<button class="id-btn" id="d-refresh" type="button">刷新</button>' +
+              '<button class="id-btn" id="d-slim" type="button">存储瘦身</button>' +
+            '</div>' +
+            '<div class="rp-hint" id="d-slim-note">会清理旧版本遗留键、删除没有引用的图片、压缩仍在使用的大图；不会删聊天记录、字卡文字和设置。</div>' +
           '</div>' +
         '</div>' +
 
@@ -280,10 +305,10 @@
               '<button class="id-btn" id="d-backup" type="button">导出完整备份</button>' +
               '<button class="id-btn" id="d-import" type="button">导入备份</button>' +
             '</div>' +
-          '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材与导入的图片；导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
+          '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材与导入的图片；新版导出为 ZIP（媒体按二进制打包，更省内存），也兼容导入旧版 JSON 备份。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
         '</div>' +
 
-        '<input type="file" id="d-file" accept="application/json,.json" class="x-file-off" tabindex="-1" aria-hidden="true">' +
+        '<input type="file" id="d-file" accept="application/json,.json,application/zip,.zip" class="x-file-off" tabindex="-1" aria-hidden="true">' +
 
         '<div class="rp-group">' +
           '<h4 class="rp-gt"><span>04</span>清空</h4>' +
@@ -332,6 +357,17 @@
       try {
         const r = await S.media.stats();
         idb.textContent = !r.ok ? '读不到' : (r.count ? fmt(r.bytes) + ' · ' + r.count + ' 项' : '还没有图片');
+        const mt = $('#d-media-title', el);
+        const mg = $('#d-media-groups', el);
+        if (mt && mg) {
+          const gs = (r.ok && Array.isArray(r.groups)) ? r.groups.slice(0, 8) : [];
+          mg.innerHTML = gs.map(function (g) {
+            return '<div class="store-item"><span>' + esc(g.name) + '</span><i>' +
+              g.count + ' 项 · ' + fmt(g.bytes) + '</i></div>';
+          }).join('');
+          mg.hidden = !gs.length;
+          mt.hidden = !gs.length;
+        }
       } catch (e) { idb.textContent = '读不到'; }
 
       if (voice) {
@@ -366,6 +402,60 @@
       H.toast('已刷新');
     });
 
+    /* ---------- 存储瘦身：清旧键 → 清孤儿图片 → 压缩大图 ---------- */
+    $('#d-slim', el).addEventListener('click', async function () {
+      if (!(await H.confirm('存储瘦身',
+        '会做三件事：\n\n1. 清掉旧版本 / 同账号其它页面遗留的非 yanio.* 键\n2. 删除没有任何聊天、动态、字卡、相册引用的图片和截图\n3. 把仍在使用的大图重新压缩为 WebP（最长边 1080，清晰度略降）\n\n聊天记录、字卡文字和设置不会被删。第一次在大存储上可能要十几秒，期间别关页面。',
+        '开始瘦身'))) return;
+      const btn = $('#d-slim', el);
+      const note = $('#d-slim-note', el);
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '正在清理旧键…';
+      if (note) note.textContent = '正在清理旧版本遗留键…';
+      let foreignCount = 0, foreignBytes = 0;
+      try {
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.indexOf('yanio.') !== 0) keys.push(k);
+        }
+        keys.forEach(function (k) {
+          const v = localStorage.getItem(k) || '';
+          foreignBytes += (k.length + v.length) * 2;
+          foreignCount++;
+          try { localStorage.removeItem(k); } catch (e) {}
+        });
+      } catch (e) {}
+      let orph = { ok: false, removed: 0, removedBytes: 0 };
+      if (note) note.textContent = '正在扫描没有被引用的图片…';
+      try { orph = await S.media.cleanOrphans(); } catch (e) {}
+      let cmp = { ok: false, candidates: 0, compressed: 0, savedBytes: 0 };
+      try {
+        btn.textContent = '正在压缩大图…';
+        cmp = await S.media.compress({
+          minChars: 120000, maxSide: 1080, quality: 0.78,
+          onProgress: function (done, total) {
+            btn.textContent = '压缩大图 ' + done + '/' + total + '…';
+            if (note && (done === 1 || done === total || done % 5 === 0)) {
+              note.textContent = '正在压缩大图 ' + done + ' / ' + total + '…';
+            }
+          }
+        });
+      } catch (e) {}
+      const freed = foreignBytes + (orph.removedBytes || 0) + (cmp.savedBytes || 0);
+      const report = '已释放约 ' + fmt(freed) +
+        '：旧键 ' + foreignCount + ' 项（' + fmt(foreignBytes) + '）' +
+        ' · 无用图片 ' + (orph.removed || 0) + ' 张（' + fmt(orph.removedBytes || 0) + '）' +
+        ' · 压缩 ' + (cmp.compressed || 0) + '/' + (cmp.candidates || 0) + ' 张（' + fmt(cmp.savedBytes || 0) + '）';
+      if (note) note.textContent = report + '。刷新页面后生效。';
+      H.toast(freed > 0 ? '已释放约 ' + fmt(freed) : '已经很干净了');
+      try { if (window.YanioStorage && window.YanioStorage.flush) await window.YanioStorage.flush(); } catch (e) {}
+      btn.disabled = false;
+      btn.textContent = old;
+      paintStorage();
+    });
+
     /* ---------- 导出 ---------- */
     $('#d-backup', el).addEventListener('click', async function () {
       const btn = $('#d-backup', el);
@@ -373,7 +463,9 @@
       btn.disabled = true;
       btn.textContent = '正在打包…';
       try {
-        const at = await runExport();
+        const at = await runExport(function (done, total) {
+          if (done === 1 || done === total || done % 5 === 0) btn.textContent = '正在打包 ' + done + '/' + total + '…';
+        });
         const lastEl = $('#d-lastbackup', el);
         if (lastEl) lastEl.textContent = backupDayText(at);
         H.toast('备份已导出');
@@ -393,9 +485,14 @@
       if (!f) return;
       let payload;
       try {
-        payload = JSON.parse(await window.Y.util.readTextFile(f));
+        if (/\.zip$/i.test(f.name || '') || /zip/i.test(f.type || '')) {
+          payload = await S.readBackupZip(f);
+        } else {
+          try { payload = JSON.parse(await window.Y.util.readTextFile(f)); }
+          catch (e1) { payload = await S.readBackupZip(f); }
+        }
       } catch (err) {
-        H.toast('这个文件读不出来');
+        H.toast(err && err.message ? err.message : '这个文件读不出来');
         return;
       }
       if (!payload || payload.app !== 'yanio') {

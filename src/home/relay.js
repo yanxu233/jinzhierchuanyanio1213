@@ -15,12 +15,16 @@
 
   const DEFAULTS = {
     proactive: { on: true, pct: 30, min: 1, max: 10, unit: 'min' },
-    fwd: { on: true, pct: 20, chat: true, sms: true, cool: 15, coolUnit: 'min' },
+    /* 自动把你说的话复制到别的聊天框默认关闭：避免正常聊天时短信 / 私信里凭空多出副本。
+       需要时可在 设置 → 查岗 → 跨页转发 手动打开。 */
+    fwd: { on: false, pct: 20, chat: true, sms: true, cool: 15, coolUnit: 'min' },
     /* 独立查岗：按间隔与概率自动发起（auto），或设置里手动发起；
        checks 是最近 20 条查岗生命周期记录（pending / replied + 联动结果）。 */
     check: {
+      /* 查岗模式：text＝普通文字查岗（字卡库查岗文案）；snow＝雪迹查岗（联系人留一份雪迹作品一次发 2~3 框） */
+      mode: 'text',
       on: true, auto: true, every: 30, everyUnit: 'min', pct: 30, twoPct: 20, threePct: 5,
-      nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: true, lastRollAt: 0, lastAt: 0,
+      nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: false, lastRollAt: 0, lastAt: 0,
       /* 多联系人：查岗选谁（权重）/ 允许多个联系人同时等回复 / 发到各渠道权重 / 联动概率 */
       contactWeights: {}, multiPending: true,
       chatPct: 100, smsPct: 100, dmPct: 100, linkStealPct: 100, linkStatusPct: 100
@@ -48,7 +52,9 @@
       if (!k || k.length > 64) return;
       weights[k] = num(rawW[k], 100, 0, 100);
     });
+    const legacy = c.migratedCheckV2 !== true;
     return {
+      mode: c.mode === 'snow' ? 'snow' : 'text',
       on: bool(c.on, d.on),
       auto: bool(c.auto, d.auto),
       every: U.timeNorm(c.every, everyUnit, d.every, d.everyUnit),
@@ -58,7 +64,10 @@
       threePct: num(c.threePct, d.threePct, 0, 100),
       nudgeCool: U.timeNorm(c.nudgeCool, nudgeCoolUnit, d.nudgeCool, d.nudgeCoolUnit),
       nudgeCoolUnit: nudgeCoolUnit,
-      syncReply: bool(c.syncReply, d.syncReply),
+      /* 旧默认是「首次回复后把这条回复复制到其他查岗框」；升级后未迁移过的配置关闭它，
+         避免正常聊天时自己的话被复制到短信 / 私信；设置里可重新打开。 */
+      syncReply: legacy ? false : bool(c.syncReply, d.syncReply),
+      migratedCheckV2: true,
       lastRollAt: num(c.lastRollAt, d.lastRollAt, 0, 9e15),
       lastAt: num(c.lastAt, d.lastAt, 0, 9e15),
       contactWeights: weights,
@@ -148,6 +157,14 @@
     out.fwd.sms = bool(f.sms, d.fwd.sms);
     out.fwd.coolUnit = U.timeUnitOf(f.coolUnit);
     out.fwd.cool = U.timeNorm(f.cool, out.fwd.coolUnit, d.fwd.cool, d.fwd.coolUnit);
+    /* 旧版默认「自动跨页转发」是开着的；没有迁移标记且仍是旧默认值（20% / 15 分钟 / 两个来源）
+       时一次性关掉，避免正常聊天时消息被复制到短信和私信。改过概率或来源的保留原设置。 */
+    if (f.migratedFwdV2 !== true && out.fwd.on &&
+        out.fwd.pct === 20 && out.fwd.chat === true && out.fwd.sms === true &&
+        out.fwd.cool === 15 && out.fwd.coolUnit === 'min') {
+      out.fwd.on = false;
+    }
+    out.fwd.migratedFwdV2 = true;
     out.check = normalizeCheck(o.check);
     out.checks = normalizeChecks(o.checks);
     out.last = num(o.last, 0, 0, 9e15);

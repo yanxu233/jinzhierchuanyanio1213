@@ -101,6 +101,13 @@
   function wait(ms){ return new Promise(r => setTimeout(r, ms)); }
 
   function buildCamera(el){
+    /* 桌面相机挂载在共享的 #panel-body 上：只看 el.isConnected 会把别的应用误认成相机 */
+    function alive(){
+      if(!el || !el.isConnected) return false;
+      if(H.panel && H.panel.hidden) return false;
+      if(H.current && H.current !== 'camera') return false;
+      return !!(el.querySelector && el.querySelector('#camera'));
+    }
     el.innerHTML =
       '<div class="camera" id="camera">' +
         '<div class="cam-stage" id="cam-stage">' +
@@ -353,6 +360,7 @@
     /* ---------------- AE/AF 锁定 ---------------- */
     function paintLock(){
       const f = $('#cam-focus', el);
+      if(!f) return;
       f.classList.toggle('locked', !!state.locked);
       if(state.locked && state.lockPt){
         f.style.left = (state.lockPt.x * 100).toFixed(2) + '%';
@@ -494,7 +502,7 @@
 
     /* ---------------- 比例 / 取景框 ---------------- */
     function layoutFrame(){
-      if(!el.isConnected) return;
+      if(!alive()) return;
       const sw = stage.clientWidth, sh = stage.clientHeight;
       const conf = RATIOS[state.ratio] || RATIOS['3:4'];
       const r = conf.w / conf.h;
@@ -539,7 +547,7 @@
       } catch(e) { state.torchReady = false; }
     }
     async function startLive(){
-      if(!el.isConnected) return;
+      if(!alive()) return;
       const seq = ++startSeq;
       state.pending = true;
       stopLive();
@@ -566,7 +574,7 @@
           : (navigator.mediaDevices && navigator.mediaDevices.getUserMedia
               ? await navigator.mediaDevices.getUserMedia(constraints)
               : Promise.reject(new Error('unsupported')));
-        if(seq !== startSeq || !el.isConnected || H.panel.hidden){
+        if(seq !== startSeq || !alive()){
           stream.getTracks().forEach(t => { try { t.stop(); } catch(e){} });
           return;
         }
@@ -618,6 +626,7 @@
       const r = new FileReader();
       r.onerror = () => H.toast('图片读取失败');
       r.onload = () => {
+        if(!alive()) return;
         stopLive();
         state.customScene = String(r.result || '');
         state.sceneLabel = '导入的照片';
@@ -664,7 +673,7 @@
         const pending = state.placed.filter(p => !p.src);
         pending.forEach(p => {
           resolveRef(p.ref).then(src => {
-            if(!src || !el.isConnected) return;
+            if(!src || !alive()) return;
             p.src = src;
             paintPlaced();
           });
@@ -857,7 +866,7 @@
       items.forEach(s => {
         if(refSrc(s.ref)) return;
         resolveRef(s.ref).then(src => {
-          if(!src || !el.isConnected) return;
+          if(!src || !alive()) return;
           const img = box.querySelector('[data-sticker="' + s.id.replace(/"/g, '\\"') + '"]');
           if(img && !img.querySelector('img')){
             const ph = img.querySelector('.cam-lib-loading');
@@ -932,7 +941,7 @@
       state.placed.forEach(p => {
         if(p.src) return;
         resolveRef(p.ref).then(src => {
-          if(!src || !el.isConnected) return;
+          if(!src || !alive()) return;
           p.src = src;
           paintPlaced();
         });
@@ -1027,7 +1036,7 @@
       state.activeId = item ? item.id : '';
       if(item && !refSrc(item.ref)){
         resolveRef(item.ref).then(() => {
-          if(el.isConnected && state.activeId === id) paintSheet();
+          if(alive() && state.activeId === id) paintSheet();
         });
       }
       paintLib();
@@ -1065,17 +1074,20 @@
         let dataUrl = '';
         try { dataUrl = await readImage(f); } catch(e){ continue; }
         if(!dataUrl) continue;
+        if(!alive()) break;
         const id = uid('s');
         let ref = dataUrl;
         try {
           const M = window.Y && window.Y.store && window.Y.store.media;
           if(M) ref = await M.put('cam-sticker-' + id, dataUrl);
         } catch(e){}
+        if(!alive()){ if(added) saveCam(); return; }
         const name = String(f.name || '贴纸').replace(/\.[^.]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 24) || '贴纸';
         state.stickers.push({ id, ref, name, at: Date.now() });
         if(!firstId) firstId = id;
         added++;
       }
+      if(!alive()){ if(added) saveCam(); return; }
       if(!firstId){ H.toast('这次没加进来，换张图片试试'); return; }
       selectSticker(firstId);
       H.toast('已加入 ' + added + ' 张贴纸');
@@ -1107,7 +1119,7 @@
       go.textContent = '正在问 ' + peer + '…';
       sayShow('', true);
       await wait(replyDelay(cfg));
-      if(!el.isConnected){ asking = false; return; }
+      if(!alive()){ asking = false; return; }
       /* 等回复的这段时间里关掉面板，就当没问 */
       if(sheet.hidden){ asking = false; return; }
       if(silent){
@@ -1123,7 +1135,7 @@
         addPlaced(item);
         go.textContent = '再请一张';
         await wait(700);
-        if(el.isConnected){
+        if(alive()){
           paintSheet();
           H.toast(peer + ' 站到你旁边了 · 可拖动贴纸');
         }
@@ -1249,7 +1261,7 @@
         const cancel = () => finish(false);
         cancelCountFn = cancel;
         const t = setInterval(() => {
-          if(!el.isConnected){ finish(false); return; }
+          if(!alive()){ finish(false); return; }
           n--;
           if(n <= 0){ finish(true); return; }
           node.textContent = n;
@@ -1264,14 +1276,14 @@
         if(cancelCountFn) cancelCountFn();
         return;
       }
-      if(state.busy || !review.hidden || !el.isConnected) return;
+      if(state.busy || !review.hidden || !alive()) return;
       if(state.timer){
         counting = true;
         state.busy = true;
         const ok = await countdown(state.timer);
         state.busy = false;
         counting = false;
-        if(!el.isConnected) return;
+        if(!alive()) return;
         if(!ok){ setStatus('定时已取消'); H.toast('定时已取消'); return; }
         setStatus(state.live ? '实时取景 · ' + facingLabel() : '模拟取景 · ' + state.sceneLabel);
       }
@@ -1308,7 +1320,7 @@
       } catch(e){}
       H.S.photos.unshift({ id, src, cap: '连拍 ' + n, cat: '', at: Date.now() });
       H.save();
-      if(el.isConnected) updateThumb();
+      if(alive()) updateThumb();
     }
     /* ---------------- 录像 ---------------- */
     function paintMode(){
@@ -1386,7 +1398,7 @@
       media.onstop = async () => {
         let blob = null;
         try { blob = new Blob(chunks, { type: 'video/webm' }); } catch(e){}
-        if(!blob || !blob.size){ H.toast('这段没录上'); if(el.isConnected) paintMode(); return; }
+        if(!blob || !blob.size){ H.toast('这段没录上'); if(alive()) paintMode(); return; }
         let dataUrl = '';
         try { dataUrl = await blobToDataUrl(blob); } catch(e){}
         if(!dataUrl){ H.toast('录像保存失败'); return; }
@@ -1398,7 +1410,7 @@
         } catch(e){}
         H.S.photos.unshift({ id, src, cap: '录像', cat: '', kind: 'video', at: Date.now() });
         H.save();
-        if(el.isConnected){
+        if(alive()){
           updateThumb();
           paintMode();
           H.toast('录像已存进相册');
@@ -1587,7 +1599,7 @@
         H.S.photos.unshift({ id, src, cap, cat, at: Date.now() });
         H.save();
         state.saved = true;
-        if(!el.isConnected) return;
+        if(!alive()) return;
         paintReview();
         updateThumb();
         H.toast(cat ? '已保存到相册 · ' + cat : '已保存到相册');
@@ -1718,7 +1730,7 @@
       const b = e.target.closest('[data-mode]');
       if(b) setMode(b.dataset.mode);
     });
-    thumb.addEventListener('click', () => H.openApp('album'));
+    thumb.addEventListener('click', () => { stopLive(); if(burst) stopBurst(); if(recording) stopRec(); H.openApp('album'); });
     review.addEventListener('click', e => {
       const b = e.target.closest('[data-act]');
       if(!b) return;
@@ -1759,7 +1771,7 @@
         x: e.clientX, y: e.clientY,
         t: setTimeout(() => {
           press = null;
-          if(el.isConnected) lockAt(e.clientX, e.clientY);
+          if(alive()) lockAt(e.clientX, e.clientY);
         }, 480)
       };
     });
@@ -1956,12 +1968,12 @@
     startLive();
     requestAnimationFrame(layoutFrame);
 
-    const onResize = () => { if(el.isConnected) layoutFrame(); };
+    const onResize = () => { if(alive()) layoutFrame(); };
     window.addEventListener('resize', onResize);
 
     /* 键盘：空格快门、Esc 关预览/面板、F 翻转、G 网格、T 定时、L 闪光、+/- 变焦 */
     function onKey(e){
-      if(!el.isConnected || H.panel.hidden) return;
+      if(!alive()) return;
       const tag = (e.target && e.target.tagName || '').toLowerCase();
       if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
       if(e.key === 'Escape'){
@@ -1992,7 +2004,7 @@
 
     /* 面板关掉 / 切到别的应用时关掉摄像头，别一直占着 */
     const watch = setInterval(() => {
-      if(!el.isConnected || H.panel.hidden){
+      if(!alive()){
         stopLive();
         if(burst) stopBurst();
         if(recording) stopRec();

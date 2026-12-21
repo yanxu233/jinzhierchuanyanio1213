@@ -674,6 +674,9 @@
   let xOverlayCtx = null;
   const cmtOpen = new Set();
   let stkOpen = false, stkCats = [], stkFlat = [], stkActive = 0, stkGroup = 'all', stkBook = 'preset', stkAutoClose = true, stkBig = false, stkOutsideBound = false;
+  /* 大表情库分块挂载 + 图片进视口才取（上千张时不再一次读爆 IndexedDB） */
+  const STK_CHUNK = 72;
+  let stkEntries = [], stkRenderPos = 0, stkGridIO = null;
   /* 私信分页：一次只铺最近 DM_PAGE 条，滚到顶再往前补 */
   const DM_PAGE = 40;
   let dmShown = DM_PAGE, renderedDmId = null, dmRenderedAt = 0;
@@ -809,7 +812,7 @@
   }
 
   function applyTheme() {
-    if (!H.panel) return;
+    if (!H.panel || H.panel.hidden || H.current !== 'moments') return;
     H.panel.classList.toggle('x-dark', theme === 'dark');
     H.panel.classList.toggle('x-light', theme !== 'dark');
   }
@@ -3288,6 +3291,7 @@
     });
     const byKey = {};
     cats.forEach(function (c) { byKey[c.key] = c; });
+    const seenGroups = {};
     function add(cat, group, item) {
       if (!cat || !item || (!item.text && !item.src)) return;
       const name = String(group || '').trim() || '未分组';
@@ -3297,7 +3301,10 @@
       }
       if (!bag) { bag = { name: name, items: [] }; cat.groups.push(bag); }
       const key = (item.src || '') + '|' + (item.text || '');
-      if (bag.items.some(function (x) { return (x.src || '') + '|' + (x.text || '') === key; })) return;
+      const sk = cat.key + '\n' + name;
+      const seen = seenGroups[sk] || (seenGroups[sk] = new Set());
+      if (seen.has(key)) return;
+      seen.add(key);
       bag.items.push(item);
       cat.count++;
     }
@@ -3341,17 +3348,86 @@
     try { if (M && M.src) return M.src(ref) || ''; } catch (e) {}
     return '';
   }
-  function resolveStkImages(root) {
+  function stkImgLoad(img) {
+    if (!img || img.dataset.loading === '1') return;
+    img.dataset.loading = '1';
+    const ref = img.dataset.ref;
+    if (!ref) return;
+    const fast = stkSrc(ref);
+    if (fast) { img.src = fast; img.removeAttribute('data-ref'); return; }
     const M = window.Y && window.Y.store && window.Y.store.media;
-    if (!M) return;
-    Array.prototype.forEach.call(root.querySelectorAll('img[data-ref]'), function (img) {
-      const ref = img.dataset.ref;
-      let name = ref;
-      try { name = M.nameFrom ? M.nameFrom(ref) : String(ref).replace(/^mref:/, ''); } catch (e) {}
-      if (M.getRaw) {
-        M.getRaw(name).then(function (v) { if (v && img.isConnected) img.src = v; }, function () {});
-      }
+    if (!M || !M.getRaw) return;
+    let name = ref;
+    try { name = M.nameFrom ? M.nameFrom(ref) : String(ref).replace(/^mref:/, ''); } catch (e) {}
+    M.getRaw(name).then(function (v) {
+      if (v && img.isConnected) { img.src = v; img.removeAttribute('data-ref'); }
+    }, function () {});
+  }
+  function watchStkImgs(grid, imgs) {
+    if (!imgs || !imgs.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      Array.prototype.forEach.call(imgs, stkImgLoad);
+      return;
+    }
+    if (!stkGridIO) {
+      stkGridIO = new IntersectionObserver(function (list) {
+        list.forEach(function (en) {
+          if (!en.isIntersecting) return;
+          stkGridIO.unobserve(en.target);
+          stkImgLoad(en.target);
+        });
+      }, { root: grid, rootMargin: '240px 0px' });
+    }
+    Array.prototype.forEach.call(imgs, function (img) {
+      if (img && img.getAttribute('data-ref')) stkGridIO.observe(img);
     });
+  }
+  function resetStkGridIO() {
+    if (stkGridIO) { try { stkGridIO.disconnect(); } catch (e) {} stkGridIO = null; }
+  }
+  function appendStkChunk() {
+    const grid = bodyEl && bodyEl.querySelector('.x-stk-grid');
+    if (!grid || stkRenderPos >= stkEntries.length) return;
+    const end = Math.min(stkEntries.length, stkRenderPos + STK_CHUNK);
+    let html = '';
+    for (let k = stkRenderPos; k < end; k++) {
+      const e = stkEntries[k];
+      if (e.title) {
+        html += '<div class="x-stk-gtitle"><b>' + esc(e.name) + '</b><span>' + e.count + '</span></div>';
+        continue;
+      }
+      const it = e.it, i = e.i;
+      let inner = '';
+      if (it.src) {
+        const ref = String(it.src);
+        inner = /^mref:/.test(ref)
+          ? '<img data-ref="' + esc(ref) + '" alt="" loading="lazy">'
+          : '<img src="' + esc(ref) + '" alt="" loading="lazy">';
+      } else {
+        const txt = String(it.text || '');
+        const cls = it.kind === 'text' ? ' kao' : (txt.length > 2 && !/^\p{Extended_Pictographic}/u.test(txt) ? ' small' : '');
+        inner = '<span class="x-stk-txt' + cls + '">' + esc(txt) + '</span>';
+      }
+      html += '<button type="button" class="x-stk-item" data-xstk-item="' + i + '" aria-label="发送表情">' + inner + '</button>';
+    }
+    stkRenderPos = end;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const imgs = tmp.querySelectorAll('img[data-ref]');
+    while (tmp.firstChild) grid.appendChild(tmp.firstChild);
+    watchStkImgs(grid, imgs);
+    if (grid.clientHeight > 0 && grid.scrollHeight <= grid.clientHeight + 40 && stkRenderPos < stkEntries.length) appendStkChunk();
+  }
+  function maybeStkMore() {
+    const grid = bodyEl && bodyEl.querySelector('.x-stk-grid');
+    if (!grid || !grid.clientHeight || stkRenderPos >= stkEntries.length) return;
+    if (grid.scrollHeight - grid.scrollTop - grid.clientHeight < 520) appendStkChunk();
+  }
+  function ensureStkRenderedTo(y) {
+    const grid = bodyEl && bodyEl.querySelector('.x-stk-grid');
+    if (!grid || !grid.clientHeight) return;
+    let guard = 0;
+    while (grid.scrollHeight < y + grid.clientHeight && stkRenderPos < stkEntries.length && guard++ < 80) appendStkChunk();
   }
   function readStkAutoClose() {
     try {
@@ -3494,10 +3570,13 @@
   function restoreStkScroll(v) {
     const grid = bodyEl && bodyEl.querySelector('.x-stk-grid');
     if (!grid || !(v > 0)) return;
+    ensureStkRenderedTo(v);
     grid.scrollTop = v;
     requestAnimationFrame(function () {
       const g = bodyEl && bodyEl.querySelector('.x-stk-grid');
-      if (g) g.scrollTop = v;
+      if (!g) return;
+      ensureStkRenderedTo(v);
+      g.scrollTop = v;
     });
   }
   /* 切到某分类后，按该分类上次记住的 tag 恢复分组；没有记录就回「全部」 */
@@ -3665,7 +3744,10 @@
     const gridEl = sheet.querySelector('.x-stk-grid');
     if (gridEl && !gridEl.dataset.stkScrollBound) {
       gridEl.dataset.stkScrollBound = '1';
-      gridEl.addEventListener('scroll', scheduleSaveStkPos, { passive: true });
+      gridEl.addEventListener('scroll', function () {
+        scheduleSaveStkPos();
+        maybeStkMore();
+      }, { passive: true });
     }
     const titleEl = sheet.querySelector('.x-stk-title b');
     const countEl = sheet.querySelector('.x-stk-count');
@@ -3676,6 +3758,9 @@
         '" data-xstk-pack="' + i + '"><b>' + esc(c.name) + '</b><span>' + c.count + '</span></button>';
     }).join('');
     stkFlat = [];
+    stkEntries = [];
+    stkRenderPos = 0;
+    resetStkGridIO();
     const styleBtn = sheet.querySelector('[data-xstk-style]');
     if (styleBtn) styleBtn.hidden = true;
     if (!cat) {
@@ -3704,28 +3789,16 @@
 
     const shown = stkGroup === 'all' ? groups : groups.filter(function (g) { return g.name === stkGroup; });
     const showGroup = stkGroup === 'all' && groups.length > 1;
-    let html = '';
     shown.forEach(function (g) {
-      if (showGroup) {
-        html += '<div class="x-stk-gtitle"><b>' + esc(g.name) + '</b><span>' + g.items.length + '</span></div>';
-      }
+      if (showGroup) stkEntries.push({ title: true, name: g.name, count: g.items.length });
       g.items.forEach(function (it) {
         const i = stkFlat.length;
         stkFlat.push(it);
-        let inner = '';
-        if (it.src) {
-          const src = stkSrc(it.src);
-          inner = '<img' + (src ? ' src="' + esc(src) + '"' : ' data-ref="' + esc(it.src) + '"') + ' alt="" loading="lazy">';
-        } else {
-          const txt = String(it.text || '');
-          const cls = it.kind === 'text' ? ' kao' : (txt.length > 2 && !/^\p{Extended_Pictographic}/u.test(txt) ? ' small' : '');
-          inner = '<span class="x-stk-txt' + cls + '">' + esc(txt) + '</span>';
-        }
-        html += '<button type="button" class="x-stk-item" data-xstk-item="' + i + '" aria-label="发送表情">' + inner + '</button>';
+        stkEntries.push({ it: it, i: i });
       });
     });
-    gridEl.innerHTML = html;
-    resolveStkImages(gridEl);
+    gridEl.innerHTML = '';
+    appendStkChunk();
     gridEl.scrollTop = 0;
   }
   function openStk() {
@@ -4111,7 +4184,7 @@
 
   /* ---------------- 渲染 ---------------- */
   function render() {
-    if (!bodyEl) return;
+    if (!bodyEl || !bodyEl.isConnected || H.current !== 'moments' || (H.panel && H.panel.hidden)) return;
     if (xRecordOverlay && !xRecordOverlay.hidden) closeXOverlay();
     /* 正看着时间线 / 通知页 / 私信：把对应未读就地收掉（桌面角标随即归零） */
     if (momentsOnScreen()) {
@@ -4162,6 +4235,7 @@
 
   /* 只是开关弹层 / 看图 / 展开列表时用：保留原页面滚动位置，别把人送回顶部 */
   function renderKeepScroll() {
+    if (!bodyEl || !bodyEl.isConnected || H.current !== 'moments' || (H.panel && H.panel.hidden)) return;
     const sc = bodyEl && $('#x-scroll', bodyEl);
     const top = sc ? sc.scrollTop : 0;
     suppressDmHold = true;
@@ -5165,17 +5239,38 @@
     resetLists();
     render();
   };
-  /* 横幅点进来：直接落到这条私信（没开过动态面板也能开） */
+  /* 横幅 / 系统通知点进来：直接落到这条私信（没开过动态面板也能开） */
   H.openMomentsDm = function (id) {
     if (!id) return;
     if (H.current !== 'moments') H.openApp('moments');
-    const t = threadOf(id);
-    if (!t) return;
+    let key = String(id);
+    let t = threadOf(key);
+    if (!t && key.indexOf('dm-') !== 0) {
+      key = 'dm-' + key;
+      t = threadOf(key);
+    }
     page = 'dm';
-    dmId = t.id;
-    readThreads.add(t.id);
+    if (t) {
+      dmId = t.id;
+      readThreads.add(t.id);
+    } else {
+      /* 会话不在（被删 / id 异常）也至少打开私信列表，别让通知点进去什么都没发生 */
+      dmId = null;
+    }
     closeMenu();
     saveUI();
+    render();
+  };
+
+  /* 动态互动通知点进来：直接落到「通知」页，而不是停在默认时间线看不到刚提示的内容 */
+  H.openMomentsNotifs = function () {
+    if (H.current !== 'moments') H.openApp('moments');
+    page = 'notif';
+    dmId = null;
+    sheetOpen = false;
+    lightbox = null;
+    closeMenu();
+    resetLists();
     render();
   };
 

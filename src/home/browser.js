@@ -2901,12 +2901,106 @@
           b.classList.toggle('on', stkBig);
           b.setAttribute('aria-pressed', stkBig ? 'true' : 'false');
         }
+        /* 大表情库分块挂载 + 图片进视口才取（上千张时不再一次读爆 IndexedDB） */
+        const STK_CHUNK = 72;
+        let entries = [];
+        let renderPos = 0;
+        let gridIO = null;
+        function stkImgLoad(img) {
+          if (!img || img.dataset.loading === '1') return;
+          img.dataset.loading = '1';
+          const ref = img.getAttribute('data-wref');
+          if (!ref) return;
+          const fast = watchMediaSrc(ref);
+          if (fast) { img.src = fast; img.removeAttribute('data-wref'); return; }
+          const m = window.Y && window.Y.store && window.Y.store.media;
+          if (!m || !m.getRaw) return;
+          let name = ref;
+          try { name = m.nameFrom ? m.nameFrom(ref) : String(ref).replace(/^mref:/, ''); } catch (e) {}
+          m.getRaw(name).then(function (v) {
+            if (v && img.isConnected) { img.src = v; img.removeAttribute('data-wref'); }
+          }, function () {});
+        }
+        function watchStkImgs(grid, imgs) {
+          if (!imgs || !imgs.length) return;
+          if (typeof IntersectionObserver === 'undefined') {
+            Array.prototype.forEach.call(imgs, stkImgLoad);
+            return;
+          }
+          if (!gridIO) {
+            gridIO = new IntersectionObserver(function (list) {
+              list.forEach(function (en) {
+                if (!en.isIntersecting) return;
+                gridIO.unobserve(en.target);
+                stkImgLoad(en.target);
+              });
+            }, { root: grid, rootMargin: '240px 0px' });
+          }
+          Array.prototype.forEach.call(imgs, function (img) {
+            if (img && img.getAttribute('data-wref')) gridIO.observe(img);
+          });
+        }
+        function resetStkIO() {
+          if (gridIO) { try { gridIO.disconnect(); } catch (e) {} gridIO = null; }
+        }
+        function appendStkChunk() {
+          const grid = stkLayer && stkLayer.querySelector('.wcstk-grid');
+          if (!grid || renderPos >= entries.length) return;
+          const end = Math.min(entries.length, renderPos + STK_CHUNK);
+          let html = '';
+          for (let k = renderPos; k < end; k++) {
+            const e = entries[k];
+            if (e.title) {
+              html += '<div class="wcstk-gtitle"><b>' + esc(e.name) + '</b></div>';
+              continue;
+            }
+            const it = e.it, idx = e.i;
+            let inner = '';
+            if (it.src) {
+              const ref = String(it.src);
+              inner = /^mref:/.test(ref)
+                ? '<img data-wref="' + esc(ref) + '" alt="" loading="lazy" decoding="async">'
+                : '<img src="' + esc(ref) + '" alt="" loading="lazy" decoding="async">';
+            } else {
+              const txt = String(it.text || '');
+              let cls = '';
+              if (e.kind === 'text') cls = ' kao';
+              else if (txt.length > 2 && !/\p{Extended_Pictographic}/u.test(txt)) cls = ' small';
+              inner = '<span class="wcstk-txt' + cls + '">' + esc(txt) + '</span>';
+            }
+            html += '<button type="button" class="wcstk-item" data-wstk-i="' + idx + '" aria-label="发送表情">' + inner + '</button>';
+          }
+          renderPos = end;
+          const tmp = document.createElement('div');
+          tmp.innerHTML = html;
+          const imgs = tmp.querySelectorAll('img[data-wref]');
+          while (tmp.firstChild) grid.appendChild(tmp.firstChild);
+          watchStkImgs(grid, imgs);
+          if (grid.clientHeight > 0 && grid.scrollHeight <= grid.clientHeight + 40 && renderPos < entries.length) appendStkChunk();
+        }
+        function maybeStkMore() {
+          const grid = stkLayer && stkLayer.querySelector('.wcstk-grid');
+          if (!grid || !grid.clientHeight || renderPos >= entries.length) return;
+          if (grid.scrollHeight - grid.scrollTop - grid.clientHeight < 520) appendStkChunk();
+        }
+        function ensureStkRenderedTo(y) {
+          const grid = stkLayer && stkLayer.querySelector('.wcstk-grid');
+          if (!grid || !grid.clientHeight) return;
+          let guard = 0;
+          while (grid.scrollHeight < y + grid.clientHeight && renderPos < entries.length && guard++ < 80) appendStkChunk();
+        }
         function restorePosScroll() {
           const pos = stkPosCats[book + ':' + cat.key];
           const y = pos ? Number(pos.scroll) || 0 : 0;
           const g = stkLayer && stkLayer.querySelector('.wcstk-grid');
           if (!g || !(y > 0)) return;
-          requestAnimationFrame(function () { if (g && g.isConnected) g.scrollTop = y; });
+          ensureStkRenderedTo(y);
+          g.scrollTop = y;
+          requestAnimationFrame(function () {
+            if (!g || !g.isConnected) return;
+            ensureStkRenderedTo(y);
+            g.scrollTop = y;
+          });
         }
         function paintGpick(q) {
           const list = stkLayer && stkLayer.querySelector('.wcstk-gpick-list');
@@ -2988,6 +3082,9 @@
           const gridEl = stkLayer.querySelector('.wcstk-grid');
           if (!gridEl) return;
           stkFlat = [];
+          entries = [];
+          renderPos = 0;
+          resetStkIO();
           if (!items.length) {
             const empty = cat.key === 'sticker'
               ? '还没有表情包 · 去字卡库「表情包」上传图片'
@@ -3000,31 +3097,19 @@
             return;
           }
           const shown = group === 'all' ? items : (gm.map[group] || []);
-          let html = '';
           let lastGroup = '';
           shown.forEach(function (it) {
             if (group === 'all' && groups.length > 1 && it.group !== lastGroup) {
               lastGroup = it.group;
-              html += '<div class="wcstk-gtitle"><b>' + esc(it.group) + '</b></div>';
+              entries.push({ title: true, name: it.group });
             }
             const idx = stkFlat.length;
-            stkFlat.push(Object.assign({ catKind: cat.kind }, it));
-            let inner = '';
-            if (it.src) {
-              const fast = watchMediaSrc(it.src);
-              inner = '<img' + (fast ? ' src="' + esc(fast) + '"' : ' data-wref="' + esc(it.src) + '"') +
-                ' alt="" loading="lazy" decoding="async">';
-            } else {
-              const txt = String(it.text || '');
-              let cls = '';
-              if (cat.kind === 'text') cls = ' kao';
-              else if (txt.length > 2 && !/\p{Extended_Pictographic}/u.test(txt)) cls = ' small';
-              inner = '<span class="wcstk-txt' + cls + '">' + esc(txt) + '</span>';
-            }
-            html += '<button type="button" class="wcstk-item" data-wstk-i="' + idx + '" aria-label="发送表情">' + inner + '</button>';
+            const obj = Object.assign({ catKind: cat.kind }, it);
+            stkFlat.push(obj);
+            entries.push({ it: obj, i: idx, kind: cat.kind });
           });
-          gridEl.innerHTML = html;
-          hydrateWatchImgs(gridEl);
+          gridEl.innerHTML = '';
+          appendStkChunk();
           gridEl.scrollTop = 0;
         }
 
@@ -3032,6 +3117,7 @@
           if (e.target && e.target.classList && e.target.classList.contains('wcstk-grid')) {
             saveCatPos();
             scheduleStkPos();
+            maybeStkMore();
           }
         }, true);
         layer.addEventListener('click', function (e) {
