@@ -979,10 +979,17 @@
   /* 截图快照里的图片引用统一转成 mref，避免头像 / 壁纸的 dataURL 在动态记录里重复膨胀 */
   function snapShotRef(raw) {
     const s = String(raw || '');
-    if (!s || s.indexOf('data:') !== 0) return s;
+    if (!s) return s;
     try {
       const M = window.Y && window.Y.store && window.Y.store.media;
-      if (M && M.hold) return M.hold(s, 'shot') || s;
+      if (M) {
+        if (s.indexOf('data:') === 0) return (M.hold ? (M.hold(s, 'shot') || s) : s);
+        if (s.indexOf('blob:') === 0) {
+          /* 身份库对外给的是 blob: 显示地址，快照里必须换回 mref，别把临时地址写进存储 */
+          const back = M.refFromSrc ? M.refFromSrc(s) : '';
+          return back || '';
+        }
+      }
     } catch (e) {}
     return s;
   }
@@ -1059,8 +1066,8 @@
     try {
       const M = window.Y && window.Y.store && window.Y.store.media;
       if (!M) return '';
-      const sync = M.src(s) || (M.raw ? M.raw(s) : '') || '';
-      if (sync) return sync;
+      const sync = M.raw ? (M.raw(s) || '') : '';
+      if (sync && sync.indexOf('data:') === 0) return sync;
       if (M.getRaw) return (await M.getRaw(M.nameFrom ? M.nameFrom(s) : s.slice(5))) || '';
     } catch (e) {}
     return '';
@@ -1212,8 +1219,8 @@
     const sv = shotIdent(src) || {};
     const msgs = shot.msgs.slice(-6);
     const hasLook = function (k) { return Object.prototype.hasOwnProperty.call(look, k); };
-    const meRef = hasLook('meAvatar') ? String(look.meAvatar || '') : String(sv.meAvatar || '');
-    const peerRef = hasLook('peerAvatar') ? String(look.peerAvatar || '') : String(sv.peerAvatar || '');
+    const meRef = hasLook('meAvatar') ? String(look.meAvatar || '') : snapShotRef(sv.meAvatarRef || sv.meAvatar || '');
+    const peerRef = hasLook('peerAvatar') ? String(look.peerAvatar || '') : snapShotRef(sv.peerAvatarRef || sv.peerAvatar || '');
     const fontRef = isChat && look.fontFile ? String(look.fontFile) : '';
     const refs = [];
     if (isChat && look.bgRef) refs.push(String(look.bgRef));
@@ -2044,27 +2051,37 @@
     let failed = 0;
     try {
       const paths = ['import.表情包', 'import.图片'];
-      for (let pi = 0; pi < paths.length; pi++) {
-        const path = paths[pi];
-        let list = [];
-        try { list = (M.imported(owner, path) || []).slice(); } catch (e) { list = []; }
-        for (let i = 0; i < list.length; i++) {
-          const it = list[i];
-          const src = it && it.src ? String(it.src) : '';
-          if (!/^data:image\//i.test(src) || src.length <= 16000) continue;
+      /* 公用池与当前联系人专属库分开读写：不能把合并后的列表写回单个库，
+         否则公用池里的大图字卡会一直写错池子、迁移失败并反复重试。 */
+      const scopes = [M.PUBLIC_ID || 'public'];
+      if (owner && scopes.indexOf(owner) < 0) scopes.push(owner);
+      for (let si = 0; si < scopes.length; si++) {
+        const sid = scopes[si];
+        for (let pi = 0; pi < paths.length; pi++) {
+          const path = paths[pi];
+          let list = [];
           try {
-            const name = 'card-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-            const ref = await media.put(name, src, true);
-            if (!ref || !media.isRef(ref)) throw new Error('media put failed');
-            const ok = M.updateText(owner, path, it.id || '', (it.text || it.title || it.name || ''), { src: ref });
-            if (!ok) {
-              /* 字卡没写回成功：删掉刚建的图，避免留孤儿，下次重试重新生成 */
-              try {
-                if (media.remove) media.remove(media.nameFrom ? media.nameFrom(ref) : String(ref).replace(/^mref:/, ''));
-              } catch (e) {}
-              failed++;
-            }
-          } catch (e) { failed++; }
+            list = (typeof M.importedRaw === 'function' ? M.importedRaw(sid, path) : []) || [];
+            list = list.slice();
+          } catch (e) { list = []; }
+          for (let i = 0; i < list.length; i++) {
+            const it = list[i];
+            const src = it && it.src ? String(it.src) : '';
+            if (!/^data:image\//i.test(src) || src.length <= 16000) continue;
+            try {
+              const name = 'card-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+              const ref = await media.put(name, src, true);
+              if (!ref || !media.isRef(ref)) throw new Error('media put failed');
+              const ok = M.updateText(sid, path, it.id || '', (it.text || it.title || it.name || ''), { src: ref });
+              if (!ok) {
+                /* 字卡没写回成功：删掉刚建的图，避免留孤儿，下次重试重新生成 */
+                try {
+                  if (media.remove) media.remove(media.nameFrom ? media.nameFrom(ref) : String(ref).replace(/^mref:/, ''));
+                } catch (e) {}
+                failed++;
+              }
+            } catch (e) { failed++; }
+          }
         }
       }
     } finally {

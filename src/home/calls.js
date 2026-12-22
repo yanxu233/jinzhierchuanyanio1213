@@ -44,7 +44,7 @@
       id: rid,
       name: C.name(rid, 'sms') || c.name || '联系人',
       number: entry.number || '520',
-      avatar: entry.avatar || '',
+      avatar: (C.avatarSrc ? C.avatarSrc(rid) : (entry.avatar || '')),
       active: rid === C.activeId()
     };
   }

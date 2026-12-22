@@ -330,10 +330,62 @@
     }
     return paths.length ? watchPool(paths) : [];
   }
+  /* 字卡库里的卡在公用池 / 专属池全部被停用时返回 true：
+     一起看的回话和 emoji 兜底跟聊天页同一口径，不再拿内置数组硬发。 */
+  function watchCardMuted(paths) {
+    const M = window.Y && window.Y.materials;
+    if (!M || !M.pool) return false;
+    try { if (M.invalidate) M.invalidate(); } catch (e) {}
+    const id = watchMatId();
+    const pubId = M.PUBLIC_ID || 'public';
+    const list = Array.isArray(paths) ? paths : [paths];
+    const rawOf = function (sid, path) {
+      if (typeof M.importedRaw === 'function') return M.importedRaw(sid, path) || [];
+      try {
+        const d = typeof M.load === 'function' ? M.load(sid) : null;
+        return d && d.text && Array.isArray(d.text[path]) ? d.text[path] : [];
+      } catch (e) { return []; }
+    };
+    const anyEnabled = function (sid, path, arr) {
+      if (!arr || !arr.length) return false;
+      if (typeof M.isCardDisabled !== 'function') return true;
+      for (let i = 0; i < arr.length; i++) {
+        if (!M.isCardDisabled(sid, path, arr[i])) return true;
+      }
+      return false;
+    };
+    let anyRaw = false;
+    for (let i = 0; i < list.length; i++) {
+      const path = list[i];
+      if (!path) continue;
+      const built = typeof M.builtin === 'function' ? (M.builtin(path) || []) : [];
+      const pubImp = rawOf(pubId, path);
+      const ownImp = (id && id !== pubId) ? rawOf(id, path) : [];
+      if (built.length || pubImp.length || ownImp.length) anyRaw = true;
+      if (anyEnabled(pubId, path, built)) return false;
+      if (anyEnabled(pubId, path, pubImp)) return false;
+      if (id && id !== pubId && anyEnabled(id, path, ownImp)) return false;
+    }
+    return anyRaw;
+  }
+  function watchChatTextPaths() {
+    const M = window.Y && window.Y.materials;
+    const paths = ['import.主字卡'];
+    if (M && Array.isArray(M.PATHS)) {
+      M.PATHS.forEach(function (p) {
+        if (p && typeof p.path === 'string' && p.path.indexOf('reply.') === 0) paths.push(p.path);
+      });
+    }
+    return paths;
+  }
   function watchPickCards(userText, n) {
     let pool = watchCardPool(userText).filter(function (c) { return c && c.text; });
     let texts = pool.map(function (c) { return c.text; });
-    if (!texts.length) texts = WATCH_REPLIES.slice();
+    if (!texts.length) {
+      const M = window.Y && window.Y.materials;
+      if (M && M.pool && watchCardMuted(watchChatTextPaths())) return [];
+      texts = WATCH_REPLIES.slice();
+    }
     const out = [];
     let bag = texts.slice();
     while (out.length < n) {
@@ -392,6 +444,7 @@
         if (watchRoll(m.bigEmoji)) out.big = 1;
         return out;
       }
+      if (watchCardMuted('import.emoji')) return null;
       const emo = pickLine(['🌙', '☕️', '❄️', '🐈', '🫧', '🌿', '🍂', '💭']);
       return { kind: 'emoji', text: emo, big: watchRoll(m.bigEmoji) ? 1 : 0 };
     }
@@ -468,7 +521,9 @@
       const ev = watchParseQuiet(c);
       if (ev) out.push(ev);
     });
-    return out.length ? out : WATCH_QUIET_EVENTS.slice();
+    if (out.length) return out;
+    if (watchCardMuted('readno.已读不回原因')) return [];
+    return WATCH_QUIET_EVENTS.slice();
   }
   function watchPickQuietEvent(cfg) {
     const pool = watchQuietList();
@@ -482,12 +537,16 @@
   }
   function watchQuietLine() {
     const ev = watchPickQuietEvent({ rn: { tipOn: false } });
-    return ev ? ev.me : pickLine(WATCH_QUIET);
+    if (ev) return ev.me;
+    if (watchCardMuted('readno.已读不回原因')) return '';
+    return pickLine(WATCH_QUIET);
   }
   function watchPickDm() {
     const pool = watchCardPool('').filter(function (c) { return c && c.text && !c.src; });
-    const text = pool.length ? pickLine(pool).text : pickLine(WATCH_LINES);
-    return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (pool.length) return String(pickLine(pool).text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const M = window.Y && window.Y.materials;
+    if (M && M.pool && watchCardMuted(watchChatTextPaths())) return '';
+    return String(pickLine(WATCH_LINES) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   }
   function watchChatNames() {
     let me = '用户';
@@ -2570,7 +2629,7 @@
           if (epoch !== watchEpoch || !document.querySelector('#watch')) return;
           const ev = watchPickQuietEvent(cfg);
           if (ev) recordWatchQuiet(ev);
-          else {
+          else if (!watchCardMuted('readno.已读不回原因')) {
             const ql = pickLine(WATCH_QUIET);
             pushMsg('sys', { kind: 'quiet', text: ql, taText: ql });
           }

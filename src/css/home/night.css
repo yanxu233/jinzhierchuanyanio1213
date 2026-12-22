@@ -58,8 +58,8 @@ body.night .home-wall.has-img::after{
     var(--dc-img);
 }
 /* 每日留言落款：夜里转浅灰，悬停提亮提示可点重抽 */
-body.night .post-from,body.night .post-open{color:rgba(236,233,225,.45)}
-body.night .post-from:hover,body.night .post-open:hover{color:rgba(236,233,225,.8)}
+body.night .post-from,body.night .post-open,body.night .post-by{color:rgba(236,233,225,.45)}
+body.night .post-from:hover,body.night .post-open:hover,body.night .post-by:hover{color:rgba(236,233,225,.8)}
 body.night .w-note-full{color:var(--ink)}
 body.night .w-note-sign{color:rgba(236,233,225,.45)}
 body.night .post-handle-edit{background:rgba(255,255,255,.08);color:var(--ink-3)}
@@ -87,6 +87,9 @@ body.night .dc-mini{
   box-shadow:0 30px 70px -30px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.05);
 }
 body.night .w-choice{background:#21232a;border-color:rgba(255,255,255,.06);color:var(--ink-2)}
+body.night .w-pick{background:#21232a;border-color:rgba(255,255,255,.06);color:var(--ink-2)}
+body.night .w-pick.on{background:#ece9e1;color:#15161b;border-color:transparent}
+body.night .w-pick.on small{color:rgba(21,22,27,.62)}
 body.night .w-sheet-note,body.night .w-sheet-sub,body.night .w-empty{color:var(--ink-3)}
 body.night .w-anniv-date{background:#21232a;border-color:rgba(255,255,255,.08);color:var(--ink);color-scheme:dark}
 /* 装修小菜单（点卡片调透明度）：深色档里的按钮、滑杆与预览底 */

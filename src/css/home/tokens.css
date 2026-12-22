@@ -6,8 +6,14 @@
   --ink-3:#8a867c;
   --paper:#fbfaf6;
   --line:rgba(38,36,31,.1);
-  --safe-b:env(safe-area-inset-bottom,0px);
-  --safe-t:env(safe-area-inset-top,0px);
+  --safe-b:0px;
+  --safe-t:0px;
+}
+@supports (padding-top: env(safe-area-inset-top, 0px)){
+  :root{
+    --safe-b:env(safe-area-inset-bottom,0px);
+    --safe-t:env(safe-area-inset-top,0px);
+  }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 /* 滚动条：全局隐藏（仍可滚），不露灰色滚动条 */

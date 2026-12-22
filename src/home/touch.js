@@ -311,10 +311,51 @@
   function customActionFromText(text) {
     return customActionFromItem({ text: text }, null);
   }
-  function touchActionDisabled(item) {
+  function touchPublicMatId() {
+    const M = Y.materials;
+    return (M && M.PUBLIC_ID) ? M.PUBLIC_ID : 'public';
+  }
+  function touchCardInRaw(id, item) {
+    const M = Y.materials;
+    if (!M) return false;
+    const target = validCardText(cardTextOf(item));
+    if (!target) return false;
+    let list = [];
+    try {
+      if (typeof M.importedRaw === 'function') list = M.importedRaw(id, TOUCH_ACT_PATH) || [];
+      else if (typeof M.load === 'function') {
+        const d = M.load(id);
+        list = d && d.text && Array.isArray(d.text[TOUCH_ACT_PATH]) ? d.text[TOUCH_ACT_PATH] : [];
+      }
+    } catch (e) { list = []; }
+    for (let i = 0; i < list.length; i++) {
+      if (validCardText(cardTextOf(list[i])) === target) return true;
+    }
+    return false;
+  }
+  /* 动作字卡是否停用：系统预设 / 公用自行添加存在公用池 public，
+     专属自行添加存在当前联系人自己的库，两边各看各自的停用状态。
+     scope 可显式传 'preset'（系统预设）或 'added'（自行添加）；不传则按实际所在池判断。 */
+  function touchActionDisabled(item, scope) {
     const M = Y.materials;
     if (!M || typeof M.isCardDisabled !== 'function') return false;
-    try { return !!M.isCardDisabled(materialId(), TOUCH_ACT_PATH, item); } catch (e) { return false; }
+    const disabledIn = function (id) {
+      try { return !!M.isCardDisabled(id, TOUCH_ACT_PATH, item); } catch (e) { return false; }
+    };
+    const pub = touchPublicMatId();
+    const own = materialId();
+    if (scope === 'preset' || scope === 'public') return disabledIn(pub);
+    if (scope === 'exclusive' || scope === 'own') return disabledIn(own);
+    let present = false;
+    if (touchCardInRaw(pub, item)) {
+      present = true;
+      if (!disabledIn(pub)) return false;
+    }
+    if (own && own !== pub && touchCardInRaw(own, item)) {
+      present = true;
+      if (!disabledIn(own)) return false;
+    }
+    return present ? true : false;
   }
   /* 动作字卡目录：内置动作字卡（跟随字卡库开关）+ 自行添加到「触碰动作」分类的卡 */
   function actionCatalog() {
@@ -331,7 +372,7 @@
         const it = builtinLib[i];
         if (it && ((it.actionId && it.actionId === a.id) || cardTextOf(it) === a.label)) { libItem = it; break; }
       }
-      const enabled = libItem ? !touchActionDisabled(libItem) : true;
+      const enabled = libItem ? !touchActionDisabled(libItem, 'preset') : true;
       out.push(Object.assign({}, a, { enabled: enabled, from: 'preset', group: actionGroupOf(a.id) }));
     });
     if (M && typeof M.imported === 'function') {
@@ -342,7 +383,7 @@
         const text = validCardText(cardTextOf(it));
         if (!text || seen[text]) return;
         seen[text] = 1;
-        const customEnabled = !touchActionDisabled(it);
+        const customEnabled = !touchActionDisabled(it, 'added');
         /* 与系统预设同名：视为用自行添加的模板覆盖同名动作 */
         let idx = -1;
         for (let j = 0; j < out.length; j++) {

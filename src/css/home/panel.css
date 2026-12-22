@@ -56,7 +56,12 @@
 .panel[data-app="calls"] .panel-status,
 .panel[data-app="sms"] .panel-status{
   display:flex;align-items:center;justify-content:space-between;
-  flex:none;height:44px;padding:calc(5px + var(--safe-t)) 22px 3px;
+  flex:none;
+  /* 高度要把 safe-t 一起算进盒子：只把它塞进 padding、height 写死 44px 时，
+     报出状态栏高度的内核（vivo / 部分 Android WebView）会把内容区压扁，文字溢出到下方被 .panel-bar 盖掉一半 */
+  min-height:calc(44px + var(--safe-t, env(safe-area-inset-top, 0px)));
+  height:auto;
+  padding:calc(5px + var(--safe-t, env(safe-area-inset-top, 0px))) 22px 3px;
   background:rgba(249,249,249,.94);
   -webkit-backdrop-filter:blur(20px) saturate(1.4);
   backdrop-filter:blur(20px) saturate(1.4);

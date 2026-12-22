@@ -22,12 +22,19 @@
       return raw == null ? fallback : JSON.parse(raw);
     } catch (e) { return fallback; }
   }
-  function writeJSON(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
-    catch (e) {
+  function writeJSONRaw(key, val) {
+    let raw;
+    try {
+      raw = JSON.stringify(val);
+      localStorage.setItem(key, raw);
+      return raw;
+    } catch (e) {
       try { if (Y.util && Y.util.saveFail) Y.util.saveFail(); } catch (e2) {}
-      return false;
+      return null;
     }
+  }
+  function writeJSON(key, val) {
+    return writeJSONRaw(key, val) != null;
   }
   function clean(v, max) {
     return String(v == null ? '' : v).trim().slice(0, max || NAME_MAX);
@@ -236,11 +243,13 @@
     doc = ensureDocShape(doc, c);
     let ok = false;
     if (id === r.activeId) {
-      ok = writeJSON(CHAT_KEY, doc);
-      if (ok) fireStorage(CHAT_KEY, JSON.stringify(doc));
+      const raw = writeJSONRaw(CHAT_KEY, doc);
+      ok = raw != null;
+      if (ok) fireStorage(CHAT_KEY, raw);
     } else {
-      ok = writeJSON(archiveKey(id), doc);
-      if (ok) fireStorage(archiveKey(id), JSON.stringify(doc));
+      const raw = writeJSONRaw(archiveKey(id), doc);
+      ok = raw != null;
+      if (ok) fireStorage(archiveKey(id), raw);
     }
     emit('yanio:contacts-changed', { id: id, reason: 'chat' });
     return ok;
@@ -286,12 +295,43 @@
     emit('yanio:identity', { ctx: ctx, who: 'peer', contactId: id });
     return true;
   }
+  /* 联系人头像统一存媒体库 mref：dataURL 进媒体库，blob: 反查回 mref */
+  function toAvaRef(data) {
+    let v = typeof data === 'string' ? data : '';
+    if (!v || v.indexOf('mref:') === 0) return v;
+    const M = window.Y && Y.store && Y.store.media;
+    if (M) {
+      try { if (M.refFromSrc) { const r = M.refFromSrc(v); if (r) return r; } } catch (e) {}
+      if (v.indexOf('data:') === 0) {
+        try { const r = M.hold ? M.hold(v, 'ava') : ''; if (r && r.indexOf('mref:') === 0) return r; } catch (e) {}
+      }
+    }
+    return v;
+  }
+  /* 对外展示用：把 mref 换成 blob:/data: 地址，旧 dataURL / 外链原样返回 */
+  function resolveAva(v) {
+    const s = typeof v === 'string' ? v : '';
+    if (!s) return '';
+    if (s.indexOf('mref:') === 0) {
+      const M = window.Y && Y.store && Y.store.media;
+      if (M) {
+        try {
+          const u = M.src ? (M.src(s) || '') : '';
+          if (u) return u;
+          const raw = M.raw ? (M.raw(s) || '') : '';
+          if (raw && /^data:image\//i.test(raw)) return raw;
+        } catch (e) {}
+      }
+      return '';
+    }
+    return /^(?:data:image\/|blob:|https?:\/\/|\/|\.\/|assets\/)/i.test(s) ? s : '';
+  }
   function setAvatar(id, data, fromIdentity, ctx) {
     const r = ensure();
     id = String(id || r.activeId);
     const c = getEntry(id);
     if (!c) return false;
-    const v = typeof data === 'string' ? data : '';
+    const v = toAvaRef(data);
     if (v) c.avatar = v; else delete c.avatar;
     saveReg();
     /* 通讯录 / 联系人资料页直接换头像时，同步写回该联系人的身份桶（默认通讯录场景） */
@@ -313,7 +353,8 @@
     const number = clean(opts.number, 8) || String(r.nextNumber || 521);
     r.nextNumber = Math.max(Number(r.nextNumber) || 521, Number(number) || 0) + 1;
     const c = { id: id, name: name, number: number, createdAt: Date.now(), names: {} };
-    if (typeof opts.avatar === 'string' && opts.avatar) c.avatar = opts.avatar;
+    const ava = toAvaRef(opts.avatar);
+    if (ava) c.avatar = ava;
     r.list.push(c);
     saveReg();
     /* 预建一份空白聊天档案 */
@@ -335,6 +376,7 @@
     /* 删除前收集这位联系人的图片引用，清完数据后若没有别处引用，再从媒体库删掉，避免孤儿图 */
     const removedRefs = {};
     try {
+      collectMrefs(hit, removedRefs);
       collectMrefs(readJSON(archiveKey(id), null), removedRefs);
       collectMrefs(readJSON('yanio.phone.v1.' + id, null), removedRefs);
       collectMrefs(readJSON('yanio.phone.shots.v1.' + id, null), removedRefs);
@@ -586,12 +628,11 @@
     if (!next || typeof next !== 'object') next = seedDoc(target);
     next = ensureDocShape(next, target);
     if (!next.profile.name || defaultPeer(next.profile.name)) next.profile.name = nameOf(target, 'chat');
-    writeJSON(CHAT_KEY, next);
+    const raw = writeJSONRaw(CHAT_KEY, next);
     /* 3) 切换当前联系人 */
     r.activeId = id;
     saveReg();
-    const raw = JSON.stringify(next);
-    fireStorage(CHAT_KEY, raw);
+    fireStorage(CHAT_KEY, raw || JSON.stringify(next));
     fireStorage(KEY, JSON.stringify(r));
     fireStorage(STYLE_KEY, JSON.stringify(styleRaw()));
     emit('yanio:contact-switched', { id: id, from: from });
@@ -644,6 +685,10 @@
     active: function () { return C.get(ensure().activeId); },
     name: function (id, ctx) { return nameOf(getEntry(id || ensure().activeId), ctx || 'chat'); },
     contactName: function (id) { return nameOf(getEntry(id || ensure().activeId), 'sms'); },
+    avatarSrc: function (id) {
+      const c = getEntry(id || ensure().activeId);
+      return c ? resolveAva(c.avatar) : '';
+    },
     add: add,
     remove: remove,
     switchTo: switchTo,
@@ -687,9 +732,10 @@
     ID.setAvatar = function (ctx, who, data, opts) {
       opts = opts || {};
       const cid = String(opts.contactId || ensure().activeId);
-      const out = origSetAvatar.call(ID, ctx, who, data, opts);
+      const val = toAvaRef(data);
+      const out = origSetAvatar.call(ID, ctx, who, val, opts);
       if (out && who === 'peer') {
-        try { setAvatar(cid, data, true); } catch (e) {}
+        try { setAvatar(cid, val, true); } catch (e) {}
       }
       return out;
     };

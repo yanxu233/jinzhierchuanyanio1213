@@ -1444,7 +1444,10 @@
     let ref = photo.src;
     /* 复制一份到装修自己的名字下，删相册照片不会把壁纸抽空 */
     const M = media();
-    const raw = M && M.raw ? M.raw(photo.src) : '';
+    let raw = M && M.raw ? (M.raw(photo.src) || '') : '';
+    if (!raw && M && M.getRaw && M.isRef && M.isRef(photo.src)) {
+      try { raw = await M.getRaw(M.nameFrom(photo.src)) || ''; } catch (e) { raw = ''; }
+    }
     if (raw) {
       try { ref = await M.put('decor-wall-' + Date.now(), raw) || photo.src; } catch (e) { ref = photo.src; }
     }

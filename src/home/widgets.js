@@ -35,6 +35,11 @@
     if (!w.noteReroll || typeof w.noteReroll !== 'object') w.noteReroll = { date: '', n: 0 };
     if (typeof w.noteReroll.date !== 'string') w.noteReroll.date = '';
     if (typeof w.noteReroll.n !== 'number') w.noteReroll.n = 0;
+    /* 今日留言来源：'' 跟随当前联系人 / 'random' 每天随机一位 / 具体联系人 id */
+    if (typeof w.noteBy !== 'string') w.noteBy = '';
+    if (!w.noteRandom || typeof w.noteRandom !== 'object') w.noteRandom = { date: '', id: '' };
+    if (typeof w.noteRandom.date !== 'string') w.noteRandom.date = '';
+    if (typeof w.noteRandom.id !== 'string') w.noteRandom.id = '';
     return w;
   }
   function save() { H.save(); }
@@ -48,7 +53,10 @@
     const s = String(ref);
     if (s.indexOf('mref:') === 0) {
       const M = media();
-      return M ? (M.src(s) || '') : '';
+      if (!M) return '';
+      const u = M.src ? (M.src(s) || '') : '';
+      if (u) return u;
+      return M.raw ? (M.raw(s) || '') : '';
     }
     return s;
   }
@@ -136,13 +144,86 @@
     return (d && d.profile && d.profile.id) || 'ta';
   }
 
-  function bookTexts(paths) {
+  function contactList() {
+    const C = window.Y && window.Y.contacts;
+    if (!C || typeof C.list !== 'function') return [];
+    try { return C.list() || []; } catch (e) { return []; }
+  }
+  function activeContactId() {
+    const C = window.Y && window.Y.contacts;
+    if (C && typeof C.activeId === 'function') {
+      try { const id = C.activeId(); if (id) return String(id); } catch (e) {}
+    }
+    return bookId();
+  }
+  function contactDisplayName(id, activeId) {
+    let raw = '';
+    const ID = window.Y && window.Y.store && window.Y.store.identity;
+    if (ID && typeof ID.get === 'function') {
+      try {
+        const v = ID.get('chat', id);
+        if (v && v.peer) raw = String(v.peer);
+      } catch (e) {}
+    }
+    if (!raw) {
+      const C = window.Y && window.Y.contacts;
+      if (C && typeof C.name === 'function') {
+        try { raw = String(C.name(id, 'chat') || ''); } catch (e) {}
+      }
+    }
+    if (!raw && id === (activeId || activeContactId())) raw = chatInfo().peerName;
+    raw = String(raw || '').trim();
+    return (!raw || raw === '联系人') ? 'TA' : raw;
+  }
+  /* 今日留言由谁来说：跟随当前联系人 / 指定联系人 / 每天随机一位（当天固定） */
+  function noteSource() {
+    const w = store();
+    const list = contactList();
+    const active = activeContactId();
+    const raw = typeof w.noteBy === 'string' ? w.noteBy : '';
+    let mode = 'current';
+    let id = active;
+    if (raw === 'random' && list.length) {
+      mode = 'random';
+      const now = new Date();
+      const today = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
+      const cache = w.noteRandom;
+      const valid = cache.date === today && cache.id && list.some(function (c) { return c.id === cache.id; });
+      if (valid) {
+        id = cache.id;
+      } else {
+        const seed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate();
+        const idx = Math.min(list.length - 1, Math.floor(seededRnd(seed, 3) * list.length));
+        const chosen = list[idx] && list[idx].id;
+        if (chosen) {
+          cache.date = today;
+          cache.id = chosen;
+          id = chosen;
+          save();
+        }
+      }
+    } else if (raw && raw !== 'current' && raw !== 'random') {
+      if (list.some(function (c) { return c.id === raw; }) || !list.length) {
+        mode = 'contact';
+        id = raw;
+      }
+    }
+    return {
+      id: id,
+      name: contactDisplayName(id, active),
+      mode: mode,
+      activeId: active,
+      hasMany: list.length > 1
+    };
+  }
+
+  function bookTexts(paths, cid) {
     const M = window.Y && window.Y.materials;
     if (!M || !M.pool) return [];
     const out = [];
     try {
       if (M.invalidate) M.invalidate();
-      const id = bookId();
+      const id = cid || noteSource().id;
       (Array.isArray(paths) ? paths : [paths]).forEach(function (path) {
         M.pool(id, path).forEach(function (x) {
           const t = x && (x.text || x.title || x.name);
@@ -196,12 +277,12 @@
     paintPost();
   }
 
-  function dailyNotes() {
-    let pool = bookTexts(['import.主字卡']);
+  function dailyNotes(cid) {
+    let pool = bookTexts(['import.主字卡'], cid);
     if (!pool.length) {
       const M = window.Y && window.Y.materials;
       const cats = M && M.categories ? M.categories('chat') : [];
-      pool = bookTexts(cats.map(function (c) { return c.path; }));
+      pool = bookTexts(cats.map(function (c) { return c.path; }), cid);
     }
     const now = new Date();
     const r = rerollState();
@@ -249,22 +330,70 @@
     note.title = over ? '点一下看完整留言' : '';
   }
 
+  /* 选择今日留言由谁说：跟随当前联系人 / 指定联系人 / 每天随机一位 */
+  function openNoteBySheet() {
+    const list = contactList();
+    const w = store();
+    const src = noteSource();
+    const raw = typeof w.noteBy === 'string' ? w.noteBy : '';
+    const fixedId = (raw && raw !== 'current' && raw !== 'random' && list.some(function (c) { return c.id === raw; })) ? raw : '';
+    const current = raw === 'random' ? 'random' : fixedId;
+    function opt(val, title, sub, on) {
+      return '<button class="w-pick' + (on ? ' on' : '') + '" type="button" data-note-by="' + esc(val) + '">' +
+        '<span><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' +
+        '<i>' + (on ? '✓' : '') + '</i></button>';
+    }
+    const activeName = contactDisplayName(src.activeId, src.activeId);
+    let html =
+      '<div class="w-sheet-head"><b>每日留言联系人</b>' +
+        '<button class="w-sheet-x" type="button" data-wclose aria-label="关闭">×</button></div>' +
+      '<p class="w-sheet-note">选择桌面顶部今日留言由谁来说；「每天随机」当天固定一位联系人，隔天自动换人。</p>' +
+      '<div class="w-pick-list">' +
+      opt('', '跟随当前联系人', '当前：' + activeName, !current);
+    list.forEach(function (c) {
+      html += opt(c.id, contactDisplayName(c.id, src.activeId), c.number ? ('号码 ' + c.number) : '', current === c.id);
+    });
+    if (list.length > 1) {
+      const todayName = src.mode === 'random' ? contactDisplayName(src.id, src.activeId) : '';
+      html += opt('random', '每天随机一位联系人', todayName ? ('今天：' + todayName) : '每天按日期随机挑一位', current === 'random');
+    }
+    html += '</div>' +
+      '<div class="w-sheet-btns"><button class="w-btn ghost" type="button" data-wclose>关闭</button></div>';
+    const el = openSheet(html);
+    el.querySelectorAll('[data-note-by]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const val = b.dataset.noteBy || '';
+        const ww = store();
+        ww.noteBy = val;
+        save();
+        closeSheet();
+        paintPost();
+        const next = noteSource();
+        H.toast(val === 'random' ? ('今日留言：每天随机 · ' + next.name)
+          : (val ? ('今日留言已切换到 ' + next.name) : '今日留言：跟随当前联系人'));
+      });
+    });
+  }
+
   /* 完整留言弹层：两行框里滑不顺手时，点一下就能看全（文字很长时弹层内部仍可上下滑） */
   function openNoteSheet() {
     const quote = document.getElementById('post-quote');
     const note = quote && quote.querySelector('.post-note');
     if (!note) return;
-    const name = chatInfo().peerName === '联系人' ? 'TA' : chatInfo().peerName;
+    const src = noteSource();
     const el = openSheet(
       '<div class="w-sheet-head"><b>今日留言</b>' +
         '<button class="w-sheet-x" type="button" data-wclose aria-label="关闭">×</button></div>' +
       '<div class="w-note-full">' + esc(note.textContent || '') + '</div>' +
-      '<div class="w-note-sign">—— ' + esc(name) + '的今日留言</div>' +
+      '<div class="w-note-sign">—— ' + esc(src.name) + '的今日留言</div>' +
       '<div class="w-sheet-btns">' +
+        (src.hasMany ? '<button class="w-btn ghost" type="button" data-wby>换联系人</button>' : '') +
         '<button class="w-btn ghost" type="button" data-wreroll>换一批</button>' +
         '<button class="w-btn" type="button" data-wclose>关闭</button>' +
       '</div>'
     );
+    const by = el.querySelector('[data-wby]');
+    if (by) by.addEventListener('click', function () { openNoteBySheet(); });
     const reroll = el.querySelector('[data-wreroll]');
     if (reroll) reroll.addEventListener('click', function () {
       rerollNotes();
@@ -285,18 +414,19 @@
       const oldNote = quote.querySelector('.post-note');
       const oldText = oldNote ? oldNote.textContent : '';
       const oldTop = oldNote ? oldNote.scrollTop : 0;
+      const src = noteSource();
       /* 拼成一段散文：卡与卡之间按句读衔接，缺句号的补上；末尾落「××的今日留言」 */
-      const body = dailyNotes().map(function (s) {
+      const body = dailyNotes(src.id).map(function (s) {
         return /[。！？…~～”」』.]$/.test(s) ? s : s + '。';
       }).join('');
-      const name = chatInfo().peerName === '联系人' ? 'TA' : chatInfo().peerName;
       quote.innerHTML = '<span class="post-note-wrap">' +
           '<span class="post-note">' + esc('“' + body + '”') + '</span>' +
           '<i class="post-more" aria-hidden="true">…</i>' +
         '</span>' +
         '<span class="post-foot">' +
+          (src.hasMany ? '<button class="post-by" type="button" aria-label="选择留言联系人" title="选择留言联系人">换人</button>' : '') +
           '<button class="post-open" type="button" aria-label="查看完整留言">展开全文</button>' +
-          '<em class="post-from" title="点一下换一批留言">—— ' + esc(name) + '的今日留言</em>' +
+          '<em class="post-from" title="点一下换一批留言">—— ' + esc(src.name) + '的今日留言</em>' +
         '</span>';
       const nextNote = quote.querySelector('.post-note');
       if (nextNote) {
@@ -697,8 +827,8 @@
         try {
           const M = media();
           if (M && M.isRef && M.isRef(src)) {
-            let raw = M.src ? (M.src(src) || '') : '';
-            if (!raw && M.getRaw) raw = await M.getRaw(M.nameFrom(src));
+            let raw = M.raw ? (M.raw(src) || '') : '';
+            if ((!raw || raw.indexOf('data:') !== 0) && M.getRaw) raw = await M.getRaw(M.nameFrom(src));
             if (raw) {
               const ref = await M.put('wall-' + side + '-' + Date.now(), raw);
               if (ref) src = ref;
@@ -854,6 +984,11 @@
       noteDownTop = n ? n.scrollTop : -1;
     });
     quoteEl.addEventListener('click', function (e) {
+      if (e.target.closest('.post-by')) {
+        e.stopPropagation();
+        openNoteBySheet();
+        return;
+      }
       if (e.target.closest('.post-from')) {
         e.stopPropagation();
         rerollNotes();
@@ -897,7 +1032,7 @@
   setInterval(refresh, 60000);
   setInterval(bootWeather, 30 * 60000);
   window.addEventListener('storage', function (e) {
-    if (!e.key || e.key === STYLE_KEY || e.key === CHAT_KEY || e.key === X_UI_KEY) {
+    if (!e.key || e.key === STYLE_KEY || e.key === CHAT_KEY || e.key === X_UI_KEY || e.key === 'yanio.glass.home.v1' || e.key === 'yanio.contacts.v1') {
       paintWall();
       paintPost();
     }
@@ -905,6 +1040,9 @@
   /* 素材库（今日留言）在 IndexedDB 读进内存 / 字卡改动后重画一次 */
   window.addEventListener('yanio-material-ready', function () { paintPost(); }, { once: true });
   window.addEventListener('yanio-materials-updated', function () { paintPost(); });
+  ['yanio:contacts-changed', 'yanio:contact-switched', 'yanio:identity'].forEach(function (name) {
+    window.addEventListener(name, function () { paintPost(); });
+  });
   window.addEventListener('focus', function () {
     paintWall();
     paintPost();

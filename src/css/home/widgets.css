@@ -80,8 +80,14 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
   color:rgba(38,36,31,.42);text-align:left;
   transition:color .25s ease;
 }
+.post-by{
+  padding:0;border:0;background:none;cursor:pointer;
+  font-family:inherit;font-style:normal;font-size:9.5px;letter-spacing:.08em;
+  color:rgba(38,36,31,.42);text-align:left;
+  transition:color .25s ease;
+}
 .post-note-wrap.is-long + .post-foot .post-open{display:inline-block}
-.post-open:hover{color:rgba(38,36,31,.78)}
+.post-open:hover,.post-by:hover{color:rgba(38,36,31,.78)}
 .post-from{
   display:block;margin:0 0 0 auto;cursor:pointer;
   font-style:normal;font-size:9.5px;letter-spacing:.08em;
@@ -293,6 +299,21 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
 }
 .w-city em{font-style:normal;font-size:10px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .w-city-empty{padding:10px 2px;font-size:11px;color:var(--ink-3)}
+/* 每日留言联系人选择 */
+.w-pick-list{display:flex;flex-direction:column;gap:6px;max-height:min(46vh,300px);overflow-y:auto;overscroll-behavior:contain;padding-bottom:2px}
+.w-pick{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  width:100%;min-height:44px;padding:8px 12px;border-radius:12px;cursor:pointer;
+  background:rgba(255,255,255,.72);border:1px solid var(--line);
+  color:var(--ink-2);text-align:left;transition:transform .12s ease,background .14s ease;
+}
+.w-pick span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.w-pick b{font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.w-pick small{font-size:10px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.w-pick i{font-style:normal;font-size:13px;flex:none}
+.w-pick.on{background:var(--ink);color:#fbfaf6;border-color:transparent}
+.w-pick.on small{color:rgba(251,250,246,.7)}
+.w-pick:active{transform:scale(.985)}
 
 /* 矮屏：收一收照片墙与间距，保证正方形小组件不把 Dock 顶出去 */
 @media (max-height:820px), (min-width:520px) and (min-height:640px) and (max-height:882px){

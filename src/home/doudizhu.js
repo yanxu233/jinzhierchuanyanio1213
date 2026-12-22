@@ -499,8 +499,14 @@
   }
   function contactAvatar(id) {
     try {
-      const c = (Y.contacts && Y.contacts.get) ? Y.contacts.get(id) : null;
-      if (c && c.avatar) return c.avatar;
+      const C = Y.contacts;
+      const c = (C && C.get) ? C.get(id) : null;
+      if (C && C.avatarSrc) {
+        const u = C.avatarSrc(id);
+        if (u) return u;
+      } else if (c && c.avatar) {
+        return c.avatar;
+      }
     } catch (e) {}
     try {
       if (H.identity && typeof H.identity.avatar === 'function') {
@@ -1623,7 +1629,7 @@
       return '<div class="ddz-contact">' +
         (occupied ? '<span class="ddz-pick disabled" aria-hidden="true"></span>'
           : '<button class="ddz-pick' + (checked ? ' on' : '') + '" type="button" role="checkbox" aria-checked="' + (checked ? 'true' : 'false') + '" aria-label="选择 ' + esc(nm) + '" data-ddz-invite-toggle="' + esc(c.id) + '">' + (checked ? '✓' : '') + '</button>') +
-        avatarHtml(nm, c.avatar || contactAvatar(c.id)) +
+        avatarHtml(nm, contactAvatar(c.id)) +
         '<div class="ddz-contact-main"><b>' + esc(nm) + '</b><small>' + (c.number ? '手机 ' + esc(c.number) : '联系人') + favTxt + '</small></div>' +
         (occupied ? '<span class="ddz-contact-state">' + state + '</span>'
           : '<button class="ddz-btn sm primary" type="button" data-ddz-invite="' + esc(c.id) + '">' + (state ? '再邀' : '邀请') + '</button>') +

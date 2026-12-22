@@ -14,6 +14,7 @@
     'yanio.chat.style.v1': '聊天外观',
     'yanio.chat.cleared.v1': '聊天清空标记',
     'yanio.chat.names.v2': '昵称迁移标记',
+    'yanio.materials.migrated.v1': '字卡迁移标记',
     'yanio.camera.v1': '相机合照贴纸',
     'yanio.decor.v1': '桌面装修',
     'yanio.prefs.v1': '偏好',
@@ -303,12 +304,13 @@
             '<div class="rp-line"><span class="rp-k">最近一次备份</span><b id="d-lastbackup">…</b></div>' +
             '<div class="rp-fields data-actions bk-acts-row">' +
               '<button class="id-btn" id="d-backup" type="button">导出完整备份</button>' +
-              '<button class="id-btn" id="d-import" type="button">导入备份</button>' +
+              '<label class="id-btn" id="d-import"><span id="d-import-label">导入备份</span>' +
+                '<input type="file" id="d-file" accept=".zip,.json,application/zip,application/json,application/octet-stream" class="x-file-off" tabindex="-1" aria-hidden="true">' +
+              '</label>' +
             '</div>' +
+            '<div class="rp-hint" id="d-import-note" hidden></div>' +
           '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材与导入的图片；新版导出为 ZIP（媒体按二进制打包，更省内存），也兼容导入旧版 JSON 备份。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
         '</div>' +
-
-        '<input type="file" id="d-file" accept="application/json,.json,application/zip,.zip" class="x-file-off" tabindex="-1" aria-hidden="true">' +
 
         '<div class="rp-group">' +
           '<h4 class="rp-gt"><span>04</span>清空</h4>' +
@@ -382,7 +384,8 @@
       if (navigator.storage && navigator.storage.estimate) {
         try {
           const q = await navigator.storage.estimate();
-          quota.textContent = fmt(q.usage) + ' / ' + (q.quota != null ? fmt(q.quota) : '不限');
+          const near = q && q.quota > 0 && q.usage / q.quota > 0.85;
+          quota.textContent = fmt(q.usage) + ' / ' + (q.quota != null ? fmt(q.quota) : '不限') + (near ? ' · 接近上限' : '');
         } catch (e) { quota.textContent = '读不到'; }
       } else {
         quota.textContent = '这台浏览器不提供';
@@ -418,7 +421,8 @@
         const keys = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && k.indexOf('yanio.') !== 0) keys.push(k);
+          /* 跳过 yanio.* 与存储层内部元数据 __yanio_*（WAL / 时间戳） */
+          if (k && k.indexOf('yanio.') !== 0 && k.indexOf('__') !== 0) keys.push(k);
         }
         keys.forEach(function (k) {
           const v = localStorage.getItem(k) || '';
@@ -478,42 +482,130 @@
     });
 
     /* ---------- 导入 ---------- */
-    $('#d-import', el).addEventListener('click', function () { $('#d-file', el).click(); });
+    let importBusy = false;
+    const setImportNote = function (t) {
+      const note = $('#d-import-note', el);
+      if (!note) return;
+      note.hidden = !t;
+      note.textContent = t || '';
+    };
+    const setImportLabel = function (t) {
+      const lab = $('#d-import-label', el);
+      if (lab) lab.textContent = t;
+    };
+    const sniffFileKind = async function (f) {
+      try {
+        const part = f.slice(0, 64);
+        let ab = null;
+        if (typeof part.arrayBuffer === 'function') ab = await part.arrayBuffer();
+        else if (typeof FileReader === 'function') {
+          ab = await new Promise(function (res, rej) {
+            const rd = new FileReader();
+            rd.onload = function () { res(rd.result); };
+            rd.onerror = function () { rej(rd.error); };
+            rd.readAsArrayBuffer(part);
+          });
+        }
+        const buf = ab ? new Uint8Array(ab) : new Uint8Array(0);
+        if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b &&
+            (buf[2] === 0x03 || buf[2] === 0x05 || buf[2] === 0x07) &&
+            (buf[3] === 0x04 || buf[3] === 0x06 || buf[3] === 0x08)) return 'zip';
+        for (let i = 0; i < buf.length; i++) {
+          const c = buf[i];
+          if (c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d) continue;
+          if (c === 0x7b || c === 0x5b) return 'json';
+          break;
+        }
+      } catch (e) {}
+      if (/\.zip$/i.test(f.name || '') || /zip/i.test(f.type || '')) return 'zip';
+      if (/\.json$/i.test(f.name || '') || /json/i.test(f.type || '')) return 'json';
+      return '';
+    };
     $('#d-file', el).addEventListener('change', async function (e) {
       const f = (e.target.files || [])[0];
       e.target.value = '';
-      if (!f) return;
+      if (!f || importBusy) return;
+      importBusy = true;
+      const fileInput = $('#d-file', el);
+      if (fileInput) fileInput.disabled = true;
+      const readProgress = function (done, total) {
+        setImportLabel('读取中…');
+        setImportNote('正在校验备份 ' + done + ' / ' + total + '…');
+      };
       let payload;
       try {
-        if (/\.zip$/i.test(f.name || '') || /zip/i.test(f.type || '')) {
-          payload = await S.readBackupZip(f);
+        setImportLabel('读取中…');
+        setImportNote('正在读取备份文件（' + fmt(f.size || 0) + '）…');
+        const kind = await sniffFileKind(f);
+        if (kind === 'zip') {
+          payload = await S.readBackupZip(f, { onProgress: readProgress });
+        } else if (kind === 'json') {
+          let text = '';
+          try { text = await window.Y.util.readTextFile(f); }
+          catch (e1) { text = ''; }
+          if (text) {
+            try { payload = JSON.parse(text); }
+            catch (e2) { payload = await S.readBackupZip(f, { onProgress: readProgress }); }
+          } else {
+            payload = await S.readBackupZip(f, { onProgress: readProgress });
+          }
         } else {
-          try { payload = JSON.parse(await window.Y.util.readTextFile(f)); }
-          catch (e1) { payload = await S.readBackupZip(f); }
+          payload = await S.readBackupZip(f, { onProgress: readProgress });
         }
       } catch (err) {
+        setImportLabel('导入备份');
+        setImportNote('');
+        importBusy = false;
+        if (fileInput) fileInput.disabled = false;
         H.toast(err && err.message ? err.message : '这个文件读不出来');
         return;
       }
+      setImportLabel('导入备份');
+      setImportNote('');
       if (!payload || payload.app !== 'yanio') {
+        importBusy = false;
+        if (fileInput) fileInput.disabled = false;
         H.toast('不是 yanio 的备份文件');
         return;
       }
-      if (!(await H.confirm('导入备份', '导入会覆盖这台设备上的桌面、聊天、控制中心设置、TA 的手机、素材与图片。\n\n建议先导出一份当前数据。继续导入？', '导入'))) return;
-      const btn = $('#d-import', el);
-      const old = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = '正在导入…';
+      if (!(await H.confirm('导入备份', '导入会覆盖这台设备上的桌面、聊天、控制中心设置、TA 的手机、素材与图片。\n\n建议先导出一份当前数据。继续导入？', '导入'))) {
+        importBusy = false;
+        if (fileInput) fileInput.disabled = false;
+        return;
+      }
       try {
-        await S.importAll(payload);
+        setImportLabel('正在导入…');
+        setImportNote('正在导入图片…');
+        await S.importAll(payload, {
+          onProgress: function (phase, done, total) {
+            if (phase === 'media') {
+              setImportLabel('导入图片 ' + done + '/' + total);
+              setImportNote('正在导入图片 ' + done + ' / ' + total + '…');
+            } else if (phase === 'state') {
+              setImportLabel('写入数据…');
+              setImportNote('正在写入数据，请稍候…');
+            }
+          }
+        });
         stampBackup();
-        if (window.YanioStorage && typeof window.YanioStorage.flush === 'function') { try { await window.YanioStorage.flush(); } catch (e) {} }
+        if (window.YanioStorage && typeof window.YanioStorage.flush === 'function') {
+          try {
+            const ok = await window.YanioStorage.flush();
+            if (ok === false) throw new Error('导入没有完成：浏览器存储写入失败或空间不足，请稍后重试');
+          } catch (e) {
+            if (e && e.message && e.message.indexOf('导入没有完成') === 0) throw e;
+          }
+        }
+        setImportLabel('导入完成');
+        setImportNote('已导入，正在刷新…');
         H.toast('已导入，正在刷新…');
-        setTimeout(function () { location.reload(); }, 600);
+        setTimeout(function () { location.reload(); }, 700);
       } catch (err) {
+        setImportLabel('导入备份');
+        setImportNote('');
+        importBusy = false;
+        if (fileInput) fileInput.disabled = false;
         H.toast(err && err.message ? err.message : '导入失败');
-        btn.disabled = false;
-        btn.textContent = old;
       }
     });
 

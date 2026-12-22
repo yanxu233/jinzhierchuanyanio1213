@@ -1697,8 +1697,9 @@
         '</p>';
     }
     return lib.map(function (item, i) {
+      const u = item.url || '';
       return '<div class="id-lib-item">' +
-        '<span class="id-lib-pic" style="background-image:url(' + item.src + ')"></span>' +
+        '<span class="id-lib-pic"' + (u ? ' style="background-image:url(' + u + ')"' : '') + '></span>' +
         '<div class="id-lib-acts">' +
           '<button type="button" data-id-lib-set="' + ctx + ':' + libWho + '" data-id-lib-idx="' + i + '">使用</button>' +
           '<button type="button" class="del" data-id-lib-del="' + ctx + ':' + libWho + '" data-id-lib-idx="' + i + '" aria-label="从头像库删除">×</button>' +

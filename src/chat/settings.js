@@ -227,9 +227,9 @@
       } catch(e) {}
     }
     out.msgGap = num(out.msgGap, 19, 8, 34);
-    /* 头像只收本机生成的小图 dataURL；别的手写值一律当没设置，避免把页面撑坏 */
+    /* 头像收 dataURL 或媒体库 mref（新版统一存 mref）；别的手写值一律当没设置，避免把页面撑坏 */
     ['peerAvatar', 'meAvatar'].forEach(function(k){
-      if(typeof out[k] !== 'string' || !/^data:image\//i.test(out[k]) || out[k].length > 1600000) out[k] = '';
+      if(typeof out[k] !== 'string' || !/^(?:data:image\/|mref:)/i.test(out[k]) || out[k].length > 1600000) out[k] = '';
     });
     /* 旧默认的「玻璃」气泡是给深色极光底的（白字半透明），在浅色纸面上看不见；
        只有原封不动没改过的旧默认才迁到浅色玻璃，用户自己调过的颜色不动。 */
@@ -359,13 +359,34 @@
      图片压成小方图存 dataURL（和壁纸同一个键，字段可缺省）。
      CSS 变量交给 settings.css 铺到顶栏与每条消息头像上。 */
   function avaKey(which){ return which === 'peer' ? 'peerAvatar' : 'meAvatar'; }
-  function avaData(which){
-    if(which === 'peer'){
-      var ID = identApi();
-      if(ID){ try { var iv = ID.get('chat'); if(iv && /^data:image\//i.test(iv.peerAvatar || '')) return iv.peerAvatar; } catch(e){} }
+  function avaSrc(v){
+    if(!v || typeof v !== 'string') return '';
+    if(v.indexOf('mref:') === 0){
+      try {
+        var M = window.Y && window.Y.store && window.Y.store.media;
+        if(M){
+          var u = M.src ? (M.src(v) || '') : '';
+          if(u) return u;
+          var raw = M.raw ? (M.raw(v) || '') : '';
+          if(raw && /^data:image\//i.test(raw)) return raw;
+        }
+      } catch(e) {}
+      return '';
     }
-    var v = st[avaKey(which)];
-    return /^data:image\//i.test(v || '') ? v : '';
+    return /^(?:data:image\/|blob:)/i.test(v) ? v : '';
+  }
+  function avaData(which){
+    var ID = identApi();
+    if(ID){
+      try {
+        var iv = ID.get('chat');
+        if(iv){
+          var cur = avaSrc(which === 'peer' ? iv.peerAvatar : iv.meAvatar);
+          if(cur) return cur;
+        }
+      } catch(e) {}
+    }
+    return avaSrc(st[avaKey(which)]);
   }
   function paintThumb(id, data){
     var el = $(id);
@@ -415,8 +436,9 @@
     if(ID && ID.setAvatar){
       /* 写「聊天」这一套头像并自动收进聊天头像库；共用池模式下三处一起变 */
       if(!ID.setAvatar('chat', which, data || '', {})) return false;
-      st[k] = data;
-      avaTouched[k] = true;
+      /* 身份层会把 dataURL 转成媒体库 mref；重新读一遍，别把旧 dataURL 写回 style */
+      st = load();
+      avaTouched[k] = false;
       if(!PREVIEW) setTimeout(refreshLive, 0);
       applyAvatars();
       return true;
@@ -433,8 +455,8 @@
     var ID = identApi();
     if(ID && ID.setAvatar){
       ID.setAvatar('chat', which, '', { pool: true });
-      st[k] = '';
-      avaTouched[k] = true;
+      st = load();
+      avaTouched[k] = false;
       if(!PREVIEW) setTimeout(refreshLive, 0);
       applyAvatars();
       if(window.Y && window.Y.util && window.Y.util.toast) window.Y.util.toast('已使用默认头像');

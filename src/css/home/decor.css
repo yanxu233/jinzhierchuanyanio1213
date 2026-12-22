@@ -451,7 +451,7 @@
 .dc-pv-slot .dc-pv-clone.home-wall .post-handle{margin-top:10px}
 .dc-pv-slot .dc-pv-clone.home-wall .post-quote{--note-lh:1.75;margin-top:7px;font-size:10.5px;line-height:var(--note-lh)}
 .dc-pv-slot .dc-pv-clone.home-wall .post-note{max-height:3.5em}
-.dc-pv-slot .dc-pv-clone.home-wall .post-open{display:none}
+.dc-pv-slot .dc-pv-clone.home-wall .post-open,.dc-pv-slot .dc-pv-clone.home-wall .post-by{display:none}
 /* 第二页卡片预览：宽度贴近桌面比例，卡片内容再长也只在预览框里 */
 .dc-pv-slot .dc-pv-clone.p2-card{width:210px!important;max-width:100%;flex:none}
 .dc-pv-slot .dc-pv-clone.p2-sun{width:220px!important}

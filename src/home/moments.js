@@ -66,6 +66,52 @@
     } catch (e) {}
     return '';
   }
+  function validBannerValue(v) {
+    if (typeof v !== 'string' || !v) return '';
+    if (v.indexOf('mref:') === 0) return v;
+    return /^data:image\//i.test(v) ? v : '';
+  }
+  /* 媒体地址统一换显示地址：mref 走媒体库（blob:/data:），dataURL / blob: 直接用 */
+  function mediaDisplaySrc(v) {
+    if (typeof v !== 'string' || !v) return '';
+    if (v.indexOf('mref:') === 0) {
+      try {
+        const m = window.Y && window.Y.store && window.Y.store.media;
+        if (m) {
+          const s = m.src(v) || '';
+          if (s) return s;
+          const raw = m.raw ? (m.raw(v) || '') : '';
+          if (raw && /^data:image\//i.test(raw)) return raw;
+          if (m.getRaw) {
+            try { m.getRaw(m.nameFrom ? m.nameFrom(v) : v.slice(5)).catch(function () {}); } catch (e) {}
+          }
+        }
+      } catch (e) {}
+      return '';
+    }
+    if (/^blob:/i.test(v)) return v;
+    return /^data:image\//i.test(v) ? v : '';
+  }
+  function bannerMediaSrc(v) { return mediaDisplaySrc(v); }
+  function storeBannerValue(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl) return '';
+    if (dataUrl.indexOf('mref:') === 0) return dataUrl;
+    try {
+      const m = window.Y && window.Y.store && window.Y.store.media;
+      if (m) {
+        if (/^blob:/i.test(dataUrl) && m.refFromSrc) {
+          const back = m.refFromSrc(dataUrl);
+          if (back) return back;
+          return '';
+        }
+        if (dataUrl.indexOf('data:') === 0 && typeof m.hold === 'function') {
+          const ref = m.hold(dataUrl, 'x-banner');
+          if (ref && ref.indexOf('mref:') === 0) return ref;
+        }
+      }
+    } catch (e) {}
+    return dataUrl;
+  }
   function peerProfile(cid) {
     cid = String(cid || activeContactId());
     const ui = uiDoc();
@@ -76,7 +122,7 @@
     return {
       handle: (legacy ? uiStr('peerHandle', 24) : String((raw && raw.handle) || '')).replace(/^@+/, '').trim().slice(0, 24),
       bio: (legacy ? uiStr('peerBio', 120) : String((raw && raw.bio) || '')).trim().slice(0, 120),
-      banner: /^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(bannerVal) ? bannerVal : ''
+      banner: validBannerValue(bannerVal)
     };
   }
   function setPeerProfile(cid, patch) {
@@ -87,7 +133,7 @@
     Object.keys(patch || {}).forEach(function (k) {
       if (k === 'handle') cur.handle = String(patch.handle || '').replace(/^@+/, '').replace(/[^\w\u4e00-\u9fa5-]/g, '').slice(0, 20).trim();
       else if (k === 'bio') cur.bio = String(patch.bio || '').trim().slice(0, 120);
-      else if (k === 'banner') cur.banner = String(patch.banner || '');
+      else if (k === 'banner') cur.banner = storeBannerValue(String(patch.banner || ''));
     });
     map[cid] = cur;
     ui.peerProfiles = map;
@@ -101,7 +147,8 @@
   function meBanner() {
     if (POV) return peerBanner(activeContactId());
     const v = uiStr('banner', 4000000);
-    return /^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(v) ? v : '';
+    const raw = validBannerValue(v);
+    return raw ? bannerMediaSrc(raw) : '';
   }
   function meBio() { return POV ? peerBio(activeContactId()) : uiStr('bio', 120).trim(); }
   /* 当前查看者自己的 @用户名：用户视角＝ui.handle，联系人视角＝该联系人的资料 */
@@ -109,7 +156,10 @@
   /* 联系人资料：可按联系人 id 取，不传＝当前联系人 */
   function peerBio(cid) { return peerProfile(cid || activeContactId()).bio; }
   function peerHandle(cid) { return peerProfile(cid || activeContactId()).handle; }
-  function peerBanner(cid) { return peerProfile(cid || activeContactId()).banner; }
+  function peerBanner(cid) {
+    const raw = peerProfile(cid || activeContactId()).banner;
+    return raw ? bannerMediaSrc(raw) : '';
+  }
   function loadIdentity() {
     const ID = identApi();
     if (ID) {
@@ -145,7 +195,7 @@
     const me = dynamicName();
     const peer = String(p.name || st.peer || '联系人').trim() || '联系人';
     const sms = String(st.smsName || '').trim();
-    const img = v => typeof v === 'string' && /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v) ? v : '';
+    const img = v => mediaDisplaySrc(v);
     if (POV) {
       const userAlias = [me, String(p.me || '').trim(), sms].filter(function (x, i, arr) {
         return x && arr.indexOf(x) === i;
@@ -572,7 +622,10 @@
             return x.name === key || C.name(x.id, 'moments') === key || C.name(x.id, 'sms') === key || C.name(x.id, 'chat') === key;
           })[0] || null;
         }
-        if (hit && hit.avatar) return hit.avatar;
+        if (hit && hit.avatar) {
+          const u = mediaDisplaySrc(hit.avatar);
+          if (u) return u;
+        }
       }
     } catch (e) {}
     if (key === IDENT.me && IDENT.meAva) return IDENT.meAva;
@@ -3015,7 +3068,8 @@
   function saveViewerBanner(val) {
     if (POV) return setPeerProfile(activeContactId(), { banner: val || '' });
     const ui = uiDoc();
-    if (val) ui.banner = val; else delete ui.banner;
+    const stored = storeBannerValue(val || '');
+    if (stored) ui.banner = stored; else delete ui.banner;
     try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); return true; } catch (e) { return false; }
   }
   /* 改联系人昵称：写「动态及私信」这一套；可按联系人 id 改任意联系人 */
@@ -5175,6 +5229,15 @@
   window.addEventListener('yanio:identity', identityChanged);
   window.addEventListener('storage', function (e) {
     if (e && (e.key === 'yanio.chat.style.v1' || e.key === 'yanio.chat.v1' || e.key === UI_KEY)) identityChanged();
+  });
+  let mediaRefreshTimer = 0;
+  window.addEventListener('yanio-media-loaded', function () {
+    if (H.current !== 'moments' || !bodyEl || sheetOpen || lightbox) return;
+    if (mediaRefreshTimer) return;
+    mediaRefreshTimer = setTimeout(function () {
+      mediaRefreshTimer = 0;
+      if (H.current === 'moments' && bodyEl && !sheetOpen && !lightbox) identityChanged();
+    }, 120);
   });
 
   /* 通知层用：你是不是正盯着这条私信（是就不弹横幅） */

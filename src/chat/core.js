@@ -393,20 +393,43 @@
     } catch(e) { out = []; }
     return dedupe(out);
   }
-  /* 字卡库里的整组 / 全卡被用户关掉时：别再拿内置池兜底，否则「关掉颜文字」
-     之后内置随机颜文字还会继续冒出来。 */
+  /* 字卡库里的整组 / 全卡被用户关掉时：别再拿内置池兜底，否则「关掉颜文字 / emoji」
+     之后内置随机字卡还会继续冒出来。
+     系统预设与公用自行添加的开关存在公用池 public，联系人专属卡存在自己的库：
+     两边都要按各自的停用状态检查，不能只看当前联系人的 id（多联系人后公用池独立了）。 */
   function matMuted(path){
     const M = window.Y && window.Y.materials;
     if(!M || !M.pool || !path) return false;
+    path = Array.isArray(path) ? path[0] : path;
+    if(!path) return false;
     try {
       if(M.invalidate) M.invalidate();
       const id = matId();
-      if(M.isGroupDisabled && M.isGroupDisabled(id, path)) return true;
-      const built = M.builtin ? (M.builtin(path) || []) : [];
-      const imp = M.imported ? (M.imported(id, path) || []) : [];
-      const all = built.concat(imp);
-      if(!all.length) return false;
-      if(M.isCardDisabled) return all.every(function(x){ return M.isCardDisabled(id, path, x); });
+      const pubId = M.PUBLIC_ID || 'public';
+      const rawOf = function(sid){
+        if(typeof M.importedRaw === 'function') return M.importedRaw(sid, path) || [];
+        try {
+          const d = typeof M.load === 'function' ? M.load(sid) : null;
+          return d && d.text && Array.isArray(d.text[path]) ? d.text[path] : [];
+        } catch(e) { return []; }
+      };
+      const anyEnabled = function(sid, list){
+        if(!list || !list.length) return false;
+        if(typeof M.isCardDisabled !== 'function') return true;
+        for(let i = 0; i < list.length; i++){
+          if(!M.isCardDisabled(sid, path, list[i])) return true;
+        }
+        return false;
+      };
+      const built = typeof M.builtin === 'function' ? (M.builtin(path) || []) : [];
+      const pubImp = rawOf(pubId);
+      const ownImp = (id && id !== pubId) ? rawOf(id) : [];
+      const all = built.length + pubImp.length + ownImp.length;
+      if(!all) return false;
+      if(anyEnabled(pubId, built)) return false;
+      if(anyEnabled(pubId, pubImp)) return false;
+      if(id && id !== pubId && anyEnabled(id, ownImp)) return false;
+      return true;
     } catch(e) {}
     return false;
   }

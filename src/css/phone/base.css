@@ -25,14 +25,20 @@
   --shadow-card:0 1px 2px rgba(38,36,31,.04),0 10px 30px -22px rgba(38,36,31,.35);
   --shadow-bubble:0 1px 2px rgba(38,36,31,.035);
   --shadow-pop:0 24px 70px -28px rgba(38,36,31,.45);
-  --safe-b:env(safe-area-inset-bottom,0px);
-  --safe-t:env(safe-area-inset-top,0px);
+  --safe-b:0px;
+  --safe-t:0px;
 
   /* 栏后的一层极淡光雾，让玻璃有东西可以折射（无彩色，只分冷暖明度） */
   --app-glow:
     radial-gradient(80% 30% at 8% 0%, rgba(232,229,222,.4), transparent 72%),
     radial-gradient(70% 26% at 96% 4%, rgba(240,236,228,.36), transparent 72%),
     radial-gradient(95% 30% at 50% 104%, rgba(226,223,216,.42), transparent 74%);
+}
+@supports (padding-top: env(safe-area-inset-top, 0px)){
+  :root{
+    --safe-b:env(safe-area-inset-bottom,0px);
+    --safe-t:env(safe-area-inset-top,0px);
+  }
 }
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}

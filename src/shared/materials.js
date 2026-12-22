@@ -713,33 +713,83 @@
 
   /* 旧版只有一个联系人（默认 id=ta），自行添加字卡都在它名下：
      首次升级时把默认联系人的旧素材库迁到公用池，避免新建联系人后看不到旧字卡。
-     迁移只做一次：公用池已有内容就跳过。 */
+     迁移只做一次：完成标记永久记在 yanio.materials.migrated.v1。
+     注意：必须等素材库从 IndexedDB 读进内存后再判断，否则公共池在标记态下
+     会被误判成「空的」，把用户刚加的专属字卡整份盖到公用池并清空专属池；
+     同时用列表项的 at 与联系人创建时间比较，新版本里添加的专属字卡不参与迁移。 */
+  const PUBLIC_MIGRATED_KEY = 'yanio.materials.migrated.v1';
   let publicMigrated = false;
-  M.migrateLegacyPublic = function () {
-    if (publicMigrated) return false;
+  let publicMigrating = false;
+  let matHydrated = false;
+  function matHasContent(d) {
+    if (!d || typeof d !== 'object') return false;
+    const hasText = d.text && Object.keys(d.text).some(function (k) {
+      return Array.isArray(d.text[k]) && d.text[k].length;
+    });
+    return !!(hasText || (Array.isArray(d.images) && d.images.length) || (Array.isArray(d.imports) && d.imports.length));
+  }
+  function matHasNewerThan(d, cutoff) {
+    let newer = false;
+    const check = function (x) {
+      if (!x || typeof x !== 'object') return;
+      const at = Number(x.at) || 0;
+      if (at > cutoff) newer = true;
+    };
+    if (!d || typeof d !== 'object') return false;
+    Object.keys(d.text || {}).forEach(function (k) {
+      if (Array.isArray(d.text[k])) d.text[k].forEach(check);
+    });
+    if (Array.isArray(d.images)) d.images.forEach(check);
+    if (Array.isArray(d.imports)) d.imports.forEach(check);
+    return newer;
+  }
+  function hasPublicMigrated() {
+    try { return !!S.load(PUBLIC_MIGRATED_KEY, 0); } catch (e) { return false; }
+  }
+  function markPublicMigrated() {
+    try { return !!S.saveRaw(PUBLIC_MIGRATED_KEY, 1); } catch (e) { return false; }
+  }
+  M.migrateLegacyPublic = async function () {
+    if (publicMigrated || publicMigrating) return false;
+    /* 没等素材库就绪前绝不碰数据：IndexedDB 异步读盘时公共池会暂时读成 null */
+    if (!matHydrated) return false;
+    if (hasPublicMigrated()) { publicMigrated = true; return false; }
+    publicMigrating = true;
     try {
       const pub = S.materials ? S.materials(M.PUBLIC_ID) : null;
-      if (pub && typeof pub === 'object') {
-        const has = (pub.text && Object.keys(pub.text).some(function (k) { return Array.isArray(pub.text[k]) && pub.text[k].length; })) ||
-          (Array.isArray(pub.images) && pub.images.length) || (Array.isArray(pub.imports) && pub.imports.length);
-        if (has) { publicMigrated = true; return false; }
-      }
+      if (matHasContent(pub)) { markPublicMigrated(); publicMigrated = true; return false; }
       const defId = (window.Y && Y.contacts && Y.contacts.activeId) ? Y.contacts.activeId() : 'ta';
-      if (defId === M.PUBLIC_ID) { publicMigrated = true; return false; }
+      if (!defId || defId === M.PUBLIC_ID) { markPublicMigrated(); publicMigrated = true; return false; }
       const old = S.materials ? S.materials(defId) : null;
-      if (!old || typeof old !== 'object') return false;
-      const hasOld = (old.text && Object.keys(old.text).some(function (k) { return Array.isArray(old.text[k]) && old.text[k].length; })) ||
-        (Array.isArray(old.images) && old.images.length) || (Array.isArray(old.imports) && old.imports.length);
-      if (!hasOld) { publicMigrated = true; return false; }
+      if (!matHasContent(old)) { markPublicMigrated(); publicMigrated = true; return false; }
+      let cutoff = 0;
+      try {
+        const c = (Y.contacts && Y.contacts.active) ? Y.contacts.active() : null;
+        cutoff = Number(c && c.createdAt) || 0;
+      } catch (e) { cutoff = 0; }
+      if (matHasNewerThan(old, cutoff)) {
+        /* 联系人库里已有当前版本新加的专属字卡，说明不是旧单联系人遗留数据，别动它 */
+        markPublicMigrated(); publicMigrated = true; return false;
+      }
       const copy = JSON.parse(JSON.stringify(old));
-      const ok = S.saveMaterials ? S.saveMaterials(M.PUBLIC_ID, copy) : false;
+      let ok = false;
+      if (S.saveMaterialsAsync) {
+        try { ok = await S.saveMaterialsAsync(M.PUBLIC_ID, copy); } catch (e) { ok = false; }
+      } else if (S.saveMaterials) {
+        try { ok = !!S.saveMaterials(M.PUBLIC_ID, copy); } catch (e) { ok = false; }
+      }
       if (!ok) return false;
       const empty = { v: 2, text: {}, images: [], imports: [], disabled: { cards: {}, groups: {}, on: {} }, groups: {} };
-      try { S.saveMaterials(defId, empty); } catch (e) {}
+      try {
+        if (S.saveMaterialsAsync) await S.saveMaterialsAsync(defId, empty);
+        else if (S.saveMaterials) S.saveMaterials(defId, empty);
+      } catch (e) {}
       M.invalidate();
+      markPublicMigrated();
       publicMigrated = true;
       return true;
     } catch (e) { return false; }
+    finally { publicMigrating = false; }
   };
 
   /* ---------- 字卡开关 ----------
@@ -1745,13 +1795,17 @@
     M.invalidate();
   };
 
-  /* 素材库（含旧 IndexedDB 兜底）就绪后再试一次旧字卡迁移 */
+  /* 素材库（含旧 IndexedDB 兜底）就绪后再跑旧字卡迁移；
+     不在 setTimeout(0) 里抢跑——读盘未完成时公共池会暂时是 null，会误把专属字卡迁成公用。 */
+  function onMaterialsReady() {
+    matHydrated = true;
+    try { M.migrateLegacyPublic(); } catch (e) {}
+  }
   try {
     if (S.materialsReady && typeof S.materialsReady.then === 'function') {
-      S.materialsReady.then(function () { try { M.migrateLegacyPublic(); } catch (e) {} });
+      S.materialsReady.then(onMaterialsReady, function () {});
     }
-    window.addEventListener('yanio-material-ready', function () { try { M.migrateLegacyPublic(); } catch (e) {} });
-    setTimeout(function () { try { M.migrateLegacyPublic(); } catch (e) {} }, 0);
+    window.addEventListener('yanio-material-ready', onMaterialsReady);
   } catch (e) {}
 
   M.addText = function (id, path, item) {

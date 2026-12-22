@@ -1,3 +1,14 @@
+- 2026-12-22 发版 0.3.31 (20261222a)：媒体库按需加载与备份导入加固、头像统一 mref、每日留言换人、字卡停用兜底与多联系人修复；改 version/notice/三入口等；check-site 与 test-ddz 绿。
+- 2026-12-22 修同类头像缺陷：style/通讯录头像 dataURL 启动迁 mref、身份层与聊天设置/头像库/通话/手机/斗地主/动态统一解析 mref 与 blob、截图快照反查 mref、旧浏览器 Blob.arrayBuffer 兜底、跨帧时间戳防时钟回拨吞更新；改 store/contacts/settings/chat settings/moments/social/calls/doudizhu/phone ui/core/widgets/idb-storage；check-site、DDZ、无头 Chrome 迁移/头像/聊天/备份往返绿。
+- 2026-12-22 修一起看回话/弹幕/已读不回原因关闭字卡后仍用内置兜底：先查公用+专属池是否全停用，emoji/文字/静默/弹幕不再硬发；改 browser.js；check-site 与语法通过。
+- 2026-12-22 每日留言支持多联系人：小组件「换人」可选跟随当前/指定联系人/每天随机，落款名字与抽卡联系人对齐，存 widgets.noteBy/noteRandom；改 widgets.js、widgets/night/decor.css；check-site 绿。
+- 2026-12-22 修触碰动作字卡关闭后仍可用：内置/公用卡查 public 停用状态、专属卡查联系人池，同名两边按各自开关判断；改 touch.js；自检通过。
+- 2026-12-22 补手机隐藏态同类缺陷：离开/关闭手机聊天时通知内嵌聊天停语音录音、离开聊天记录已读水位（含聊天中、关闭按钮/隐藏路径）；改 phone/ui.js；自检与无头 Chrome 绿。
+- 2026-12-22 修多联系人卡顿与退出丢数据、备份导入无反应：启动清同源外键、x.ui背景图迁mref、限制WAL体积并分块/超时重试flush、跨帧时间戳防旧覆盖、导入bulk+魔数识别+进度与失败提示；改 idb-storage/store/contacts/moments/storage；check-site、DDZ、无头Chrome迁移与备份往返绿。
+- 2026-12-22 修多机型顶栏裁字与查手机聊天红点不清：panel-status 高度含 safe-t、安全区变量先给 0 兜底、红点按 lastOpen 现算并解锁/读聊/收起同步；改 panel/tokens/phone base css、phone/ui.js；自检与无头 Chrome 绿。
+- 2026-12-22 修关闭 emoji/颜文字后联系人聊天仍用内置池兜底发送：matMuted 同时检查公用池与专属池停用状态；改 chat/core.js；自检与无头 Chrome 实测通过。
+- 2026-12-22 修迁移竞态：专属误迁公用、素材/截图写盘盖新存、公用大图写错池；改 materials/store/social/AGENTS/storage；自检与 Chrome 回归绿。
+- 2026-12-21 媒体 object URL 按需加载+跨页预取/防误删、putMany 分块、ZIP 校验、双哈希、持久存储；改 store/storage；自检与无头 Chrome 绿。
 - 2026-12-21 发版 0.3.30 (20261221a)：查岗独立应用、媒体库与存储加固、问心图片、表情懒加载、通话话费与串页修复；改 version/notice/三入口等；check-site 与 test-ddz 绿。
 - 2026-12-21 媒体库改 Blob+旧串迁移、WAV 降采样、批量事务、ZIP 备份、雪迹上限 200；改 store/storage/cards/xueji；自检与无头 Chrome 绿。
 - 2026-12-21 修查岗三处：雪迹外发概率始终可调、雪迹主动作品走查岗渠道权重、优先动动态合并为一个值且总开关关闭时暂停待回复查岗追问/收网；改 checkin-ui/checkin/xueji；自检与 Chrome 绿。

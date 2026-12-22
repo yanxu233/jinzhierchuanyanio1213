@@ -13,7 +13,7 @@
     app: '',
     ctx: {},
     page: 0,
-    hadUnread: false,
+    chatUnread: false,
     clockTimer: null,
     choosing: false,
     pendingApp: ''
@@ -47,6 +47,21 @@
 
   function data() { return PD.get(); }
   function profile() { return Y.chat.profile(); }
+  /* 是否有「上次打开/解锁手机之后」新来的聊天消息（解锁前现算，解锁后由会话状态维护） */
+  function hasChatUnread() {
+    const d = data();
+    if (!d) return false;
+    const msgs = Y.chat.messages();
+    const last = msgs[msgs.length - 1];
+    if (!last || last.from !== 'ta' || last.viaPhone) return false;
+    return (Number(last.at) || 0) > (Number(d.lastOpen) || 0);
+  }
+  function markChatSeen() {
+    const d = data();
+    if (!d) return;
+    d.lastOpen = Date.now();
+    try { PD.save(); } catch (e) {}
+  }
 
   /* ---------------- 适配 ---------------- */
   function fit() {
@@ -127,7 +142,7 @@
     const activeId = C ? C.activeId() : '';
     const rows = list.map(function (c) {
       const nm = C ? (C.name(c.id, 'sms') || c.name || '联系人') : (c.name || '联系人');
-      const ava = c.avatar || '';
+      const ava = C && C.avatarSrc ? C.avatarSrc(c.id) : (c.avatar || '');
       return '<button class="phone-choose-row' + (c.id === activeId ? ' on' : '') + '" type="button" data-phone-pick="' + U.esc(c.id) + '">' +
         '<span class="pcr-ava"' + (ava ? ' style="background-image:url(\'' + U.esc(ava) + '\')"' : '') + '>' + (ava ? '' : (U.personIcon ? U.personIcon() : '')) + '</span>' +
         '<span class="pcr-main"><b>' + U.esc(nm) + '</b><small>' + (c.id === activeId ? '当前联系人' : '手机 ' + U.esc(c.number || '')) + '</small></span>' +
@@ -230,6 +245,7 @@
   function applyPhone() {
     if (Math.random() < 0.62) {
       UIX.unlocked = true;
+      UIX.chatUnread = hasChatUnread();
       renderHome();
       U.toast('梦角把手机递给了你');
     } else {
@@ -330,7 +346,7 @@
   function tile(key, dock) {
     const m = META[key];
     if (!m) return '';
-    const dot = key === 'chat' && UIX.hadUnread;
+    const dot = key === 'chat' && UIX.chatUnread;
     return '<button class="tile' + (dock ? ' dock-tile' : '') + '" type="button" data-app="' + key + '" aria-label="' + U.esc(m.label) + '">' +
       '<span class="tile-ico">' + A.icon(m.ico) + '</span>' +
       '<span class="tile-label">' + U.esc(m.label) + '</span>' +
@@ -370,6 +386,15 @@
   }
 
   function stopApp() {
+    /* 手机里嵌着原生聊天 iframe：切应用 / 关手机时先通知它停语音、录音和麦克风，
+       否则关掉手机后 iframe 还留在隐藏层里继续播放或占麦 */
+    const body = $('#phone-body');
+    if (body) {
+      const frames = body.querySelectorAll('iframe');
+      for (let i = 0; i < frames.length; i++) {
+        try { frames[i].contentWindow.postMessage('yanio:hidden', '*'); } catch (e) {}
+      }
+    }
     const apps = Y.phoneApps;
     if (apps && typeof apps.stop === 'function') apps.stop(UIX.app, UIX.ctx);
   }
@@ -426,6 +451,7 @@
 
   function goHome() {
     if (callBlock()) return;
+    if (UIX.app === 'chat') { markChatSeen(); UIX.chatUnread = false; }
     stopApp();
     UIX.app = '';
     UIX.ctx = {};
@@ -435,7 +461,11 @@
   function go(app, patch) {
     if (!app) return;
     if (app !== 'calls' && callBlock()) return;
-    if (UIX.app && UIX.app !== app) stopApp();
+    if (UIX.app && UIX.app !== app) {
+      if (UIX.app === 'chat') { markChatSeen(); UIX.chatUnread = false; }
+      stopApp();
+    }
+    if (app === 'chat') { markChatSeen(); UIX.chatUnread = false; }
     UIX.app = app;
     /* patch 让别的应用带着参数进来（例：聊天里的链接卡 → 手机浏览器直接打开网址） */
     UIX.ctx = patch && typeof patch === 'object' ? patch : {};
@@ -464,6 +494,8 @@
   function unlock(fromNotif) {
     if (!UIX.unlocked) {
       UIX.unlocked = true;
+      /* 必须赶在 onUnlock 把 lastOpen 推到现在之前算：这才是「上次看手机之后」的新消息 */
+      UIX.chatUnread = hasChatUnread();
       const r = PD.onUnlock();
       if (r && r.caught) {
         setTimeout(() => U.toast('梦角好像察觉了'), 1100);
@@ -494,10 +526,8 @@
     UIX.ctx = {};
     UIX.page = 0;
     UIX.pendingApp = '';
+    UIX.chatUnread = false;
     UIX.choosing = contactChoices().length > 1;
-    const msgs = Y.chat.messages();
-    const last = msgs[msgs.length - 1];
-    UIX.hadUnread = !!(last && last.from === 'ta' && !last.viaPhone && last.at > (data().lastOpen || 0));
     const layer = $('#phone-layer');
     layer.hidden = false;
     document.body.style.overflow = 'hidden';
@@ -514,8 +544,10 @@
 
   function closePhone() {
     if (callBlock()) return false;
+    if (UIX.app === 'chat') markChatSeen();
     stopApp();
     UIX.open = false;
+    UIX.chatUnread = false;
     UIX.app = '';
     UIX.choosing = false;
     UIX.pendingApp = '';
@@ -585,10 +617,43 @@
       else if (!UIX.unlocked) renderLock();
     });
     window.addEventListener('resize', U.debounce(fit, 120));
-    /* 父页面重新掀开手机视图（隐藏期间可能已 closePhone）时重新打开锁屏 */
+    /* 聊到新消息：停在桌面按最新消息更新红点（上次解锁后新来的才亮）；
+       正在聊天页里看着就推进已读水位并熄灯，之后用任何方式退出都不会补亮红点 */
+    window.addEventListener('storage', (e) => {
+      if (!UIX.open || !UIX.unlocked) return;
+      const k = e && e.key ? String(e.key) : '';
+      if (k !== 'yanio.chat.v1') return;
+      if (UIX.app === 'chat') { markChatSeen(); UIX.chatUnread = false; return; }
+      UIX.chatUnread = hasChatUnread();
+      if (!UIX.app) renderHome();
+    });
+    /* 父页面收起 / 重新掀开手机视图：收起时把状态归零（哪怕是从硬隐藏回来的），
+       再打开就走一遍干净的开机锁屏，不会停在旧应用或旧角标上 */
     window.addEventListener('message', (e) => {
-      if (e && e.data === 'yanio:shown' && UIX.open === false) {
-        try { openPhone(); } catch (err) {}
+      if (!e) return;
+      if (e.data === 'yanio:hidden') {
+        if (!UIX.open) return;
+        if (UIX.app === 'chat') markChatSeen();
+        stopApp();
+        UIX.open = false;
+        UIX.chatUnread = false;
+        UIX.unlocked = false;
+        UIX.app = '';
+        UIX.ctx = {};
+        UIX.choosing = false;
+        UIX.pendingApp = '';
+        const layer = $('#phone-layer');
+        if (layer) layer.hidden = true;
+        document.body.style.overflow = '';
+        stopClock();
+        return;
+      }
+      if (e.data === 'yanio:shown') {
+        if (UIX.open === false) {
+          try { openPhone(); } catch (err) {}
+        } else if (!UIX.choosing) {
+          try { render(); } catch (err2) {}
+        }
       }
     });
   }

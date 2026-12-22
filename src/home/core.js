@@ -122,7 +122,10 @@
     const src = String(p.src || '');
     if(src.indexOf('mref:') !== 0) return src;
     const M = window.Y && window.Y.store && window.Y.store.media;
-    return M ? (M.src(src) || '') : '';
+    if(!M) return '';
+    const u = M.src ? (M.src(src) || '') : '';
+    if(u) return u;
+    return M.raw ? (M.raw(src) || '') : '';
   }
 
   /* 启动时把内存里的媒体读进来，并把老的 dataURL 大图迁到 IndexedDB，别把 localStorage 撑爆 */
@@ -130,12 +133,23 @@
     const M = window.Y && window.Y.store && window.Y.store.media;
     if(!M) return;
     try { M.boot(); } catch(e){}
-    const big = S.photos.filter(p => p && /^data:image\//.test(String(p.src || '')) && String(p.src).length > 16000);
-    if(!big.length) return;
-    let left = big.length, changed = false;
-    big.forEach(p => {
-      M.put('photo-' + p.id, p.src).then(ref => {
-        if(M.isRef(ref)){ p.src = ref; changed = true; }
+    const jobs = [];
+    S.photos.forEach(p => {
+      if(p && /^data:image\//.test(String(p.src || '')) && String(p.src).length > 16000) jobs.push({ obj: p, key: 'src', name: 'photo-' + p.id });
+    });
+    const wall = S.widgets && S.widgets.wall;
+    if(wall){
+      ['me', 'peer'].forEach(side => {
+        const v = String(wall[side] || '');
+        if(/^data:image\//.test(v) && v.length > 16000) jobs.push({ obj: wall, key: side, name: 'wall-' + side + '-' + Date.now() });
+      });
+    }
+    if(!jobs.length) return;
+    let left = jobs.length, changed = false;
+    jobs.forEach(job => {
+      const raw = job.obj[job.key];
+      M.put(job.name, raw).then(ref => {
+        if(M.isRef(ref)){ job.obj[job.key] = ref; changed = true; }
         if(--left === 0 && changed) save();
       }, () => { if(--left === 0 && changed) save(); });
     });
