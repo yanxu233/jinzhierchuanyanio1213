@@ -143,6 +143,12 @@
         const v = String(wall[side] || '');
         if(/^data:image\//.test(v) && v.length > 16000) jobs.push({ obj: wall, key: side, name: 'wall-' + side + '-' + Date.now() });
       });
+      if(wall.peerBy && typeof wall.peerBy === 'object'){
+        Object.keys(wall.peerBy).forEach(cid => {
+          const v = String(wall.peerBy[cid] || '');
+          if(/^data:image\//.test(v) && v.length > 16000) jobs.push({ obj: wall.peerBy, key: cid, name: 'wall-peer-' + cid + '-' + Date.now() });
+        });
+      }
     }
     if(!jobs.length) return;
     let left = jobs.length, changed = false;

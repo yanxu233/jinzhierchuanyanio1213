@@ -134,7 +134,7 @@
   function isContactThread(t, ch, p) {
     if (!t) return false;
     let c = null;
-    try { if (H.contact) c = H.contact(ch === 'dm' ? 'moments' : 'sms'); } catch (e) {}
+    try { if (H.contact) c = H.contact(ch === 'dm' ? 'moments' : 'sms', p && p.id); } catch (e) {}
     const cid = String((c && c.id) || p.id || 'ta');
     const cname = String((c && c.name) || p.name || '').trim();
     const isDm = t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0;

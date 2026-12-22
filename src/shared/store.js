@@ -2102,6 +2102,7 @@
     if (s.indexOf('ph-') === 0) return 'TA 手机相册';
     if (s.indexOf('cam-sticker-') === 0 || s.indexOf('ta-cam-') === 0) return '相机拍摄';
     if (s.indexOf('ava-') === 0) return '头像库';
+    if (s.indexOf('x-banner-') === 0) return '动态背景';
     if (s.indexOf('chat-bg-') === 0) return '聊天背景';
     if (s.indexOf('decor-') === 0) return '桌面装修';
     if (s.indexOf('lock-wall-') === 0) return '锁屏壁纸';
@@ -2205,11 +2206,11 @@
     const ls = {};
     const refs = {};
     const takeRaw = function (k, raw) {
-      ls[k] = raw;
-      /* 图片兜底键本身就是 dataURL，不用再解析引用 */
-      if (k.indexOf('yanio.media.') !== 0) {
+        /* 图片兜底键本身就是 dataURL，不用再解析引用；但不要把它们再塞进 backup.json
+           （被引用的图已经通过 refs 以二进制 media/ 导出，重复一份会把备份撑大） */
+        if (k.indexOf('yanio.media.') === 0) return;
+        ls[k] = raw;
         try { walkRefs(JSON.parse(raw), refs); } catch (e) {}
-      }
     };
     try {
       for (let i = 0; i < localStorage.length; i++) {
@@ -2660,12 +2661,14 @@
           matMem.delete(id);
           try { await idbDelete(id); } catch (e) {}
         }
-        /* 图片库里备份没有的旧图也清掉；语音缓存跟着清空，别把上一份数据的朗读留下来 */
-        try { await S.media.prune(mediaNames); } catch (e) {}
-        try { await clearVoiceCacheDb(); } catch (e) {}
+        /* 先确认状态键已经成功落盘，再清掉旧素材 / 旧图 / 语音缓存；
+           否则写盘失败时会出现「旧状态还在、旧图已被删」的破图状态 */
         if (onProgress) { try { onProgress('state', 0, 1); } catch (e) {} }
         const flushed = await flushStateStorage();
         if (flushed === false) throw new Error('导入没有完成：浏览器存储写入失败或空间不足，请稍后重试');
+        /* 状态已经切到备份里的引用：清掉备份没有的旧图，语音缓存也跟着清空 */
+        try { await S.media.prune(mediaNames); } catch (e) {}
+        try { await clearVoiceCacheDb(); } catch (e) {}
         matPing('');
         return null;
       } finally {
@@ -2698,6 +2701,9 @@
     keys.forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
     matMem.clear();
     matDirty.clear();
+    /* 先把「清空状态」落盘；失败就保留 IDB 里的旧数据和媒体，刷新即可恢复 */
+    const wipedFlush = await flushStateStorage();
+    if (wipedFlush === false) throw new Error('清空没有完成：浏览器存储写入失败，请稍后重试');
     try {
       const mdb = await openMDB();
       if (mdb) {
@@ -2732,7 +2738,6 @@
     await clearVoiceCacheDb();
     /* 旧版聊天兜底库（yanio-chat）连着一起清，避免残留记录下次迁移复活 */
     try { await chatIdbDel(); } catch (e) {}
-    await flushStateStorage();
     matPing('');
     return keys.length;
   };

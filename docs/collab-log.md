@@ -1,3 +1,9 @@
+- 2026-12-22 发版 0.3.32 (20261222b)：字卡库「触碰」页签与简化动作添加、问心内置接龙、短信/私信独立选联系人、多联系人每日留言与性能数据修复；改 version/notice/三入口及累计改动；check-site 绿。
+- 2026-12-22 简化触碰动作添加格式：不再填 4 个模板输入框或竖线格式，一行一个动作名即可（详细模板保存后点 ✎ 再改）；改 home/cards.js；check-site 绿。
+- 2026-12-22 字卡库顶部新增「触碰」独立页签（触碰动作/触碰留言）；问心接龙改为内置词库直供，不再放进字卡库让用户添加；改 shared/materials.js、home/cards.js、home/wenxin.js；check-site 绿。
+- 2026-12-22 再修多联系人性能与清空/导入顺序：未读角标/第二页收藏按联系人缓存解析、隐藏页不重画、动态隐藏不重画、联系人资料不再整份 parse 聊天、聊天草稿改安静写入+600ms、导入先落状态再清旧图、清空先落盘再清媒体；改 badges/page2/moments/home contacts/chat core/idb-storage/store/storage；check-site、DDZ、无头 Chrome 绿。
+- 2026-12-22 聊天/短信/动态私信各自独立选联系人：contacts 新增 activeByCtx，短信/私信切换只改本页选择不再 switchTo 换聊天档案；去掉 switchTo 重复 storage 事件并避免聊天切人重复 hydrate；改 shared/contacts、home/contacts、sms、moments、calls、heartbeat、chat/core；check-site 与 Node 单测绿。
+- 2026-12-22 每日留言按联系人独立：抽卡种子与重抽计数按联系人分开；桌面头像 wall.peerBy 按联系人保存并随换人切换，无自设时用联系人头像；改 widgets/core；check-site 与无头 Chrome 绿。
 - 2026-12-22 发版 0.3.31 (20261222a)：媒体库按需加载与备份导入加固、头像统一 mref、每日留言换人、字卡停用兜底与多联系人修复；改 version/notice/三入口等；check-site 与 test-ddz 绿。
 - 2026-12-22 修同类头像缺陷：style/通讯录头像 dataURL 启动迁 mref、身份层与聊天设置/头像库/通话/手机/斗地主/动态统一解析 mref 与 blob、截图快照反查 mref、旧浏览器 Blob.arrayBuffer 兜底、跨帧时间戳防时钟回拨吞更新；改 store/contacts/settings/chat settings/moments/social/calls/doudizhu/phone ui/core/widgets/idb-storage；check-site、DDZ、无头 Chrome 迁移/头像/聊天/备份往返绿。
 - 2026-12-22 修一起看回话/弹幕/已读不回原因关闭字卡后仍用内置兜底：先查公用+专属池是否全停用，emoji/文字/静默/弹幕不再硬发；改 browser.js；check-site 与语法通过。

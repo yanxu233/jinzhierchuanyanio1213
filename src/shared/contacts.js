@@ -129,6 +129,16 @@
     if (typeof raw.avatar === 'string' && raw.avatar) e.avatar = raw.avatar;
     return e;
   }
+  function normCtx(raw, list, activeId) {
+    const seen = {};
+    (list || []).forEach(function (c) { if (c && c.id) seen[c.id] = 1; });
+    const src = raw && typeof raw === 'object' ? raw : {};
+    let sms = clean(src.sms, 64);
+    let dm = clean(src.dm, 64);
+    if (!sms || !seen[sms]) sms = activeId;
+    if (!dm || !seen[dm]) dm = activeId;
+    return { sms: sms, dm: dm };
+  }
   function normReg(raw) {
     const o = raw && typeof raw === 'object' ? raw : {};
     const list = [];
@@ -147,7 +157,8 @@
       activeId: activeId,
       list: list,
       nextNumber: Math.max(521, Number(o.nextNumber) || (520 + list.length + 1)),
-      stealTimerAt: Number(o.stealTimerAt) || 0
+      stealTimerAt: Number(o.stealTimerAt) || 0,
+      activeByCtx: normCtx(o.activeByCtx, list, activeId)
     };
   }
 
@@ -155,8 +166,13 @@
   let reg = null;
   function ensure() {
     if (reg) return reg;
-    reg = normReg(readJSON(KEY, null));
-    if (reg) return reg;
+    const raw = readJSON(KEY, null);
+    reg = normReg(raw);
+    if (reg) {
+      const ac = raw && raw.activeByCtx && typeof raw.activeByCtx === 'object' ? raw.activeByCtx : null;
+      if (!ac || ac.sms !== reg.activeByCtx.sms || ac.dm !== reg.activeByCtx.dm) saveReg();
+      return reg;
+    }
     /* 第一次启用多联系人：把当前聊天档案收编成默认联系人 */
     const doc = rawChatDoc();
     const p = (doc && doc.profile) || {};
@@ -176,7 +192,7 @@
       names: {}
     };
     if (typeof st.peerAvatar === 'string' && st.peerAvatar) entry.avatar = st.peerAvatar;
-    reg = { v: 1, activeId: id, list: [entry], nextNumber: 521, stealTimerAt: 0 };
+    reg = { v: 1, activeId: id, list: [entry], nextNumber: 521, stealTimerAt: 0, activeByCtx: { sms: id, dm: id } };
     writeJSON(KEY, reg);
     /* 聊天档案补上 id / name；全新空白站也先建一份空档案，旧代码读 profile 不再拿到 null */
     const base = doc || { v: 1, profile: {}, messages: [], meta: {} };
@@ -393,6 +409,9 @@
     } catch (e) {}
     r.list = r.list.filter(function (x) { return x.id !== id; });
     if (r.activeId === id) r.activeId = r.list[0].id;
+    if (!r.activeByCtx) r.activeByCtx = normCtx(null, r.list, r.activeId);
+    if (r.activeByCtx.sms === id || !getEntry(r.activeByCtx.sms)) r.activeByCtx.sms = r.activeId;
+    if (r.activeByCtx.dm === id || !getEntry(r.activeByCtx.dm)) r.activeByCtx.dm = r.activeId;
     saveReg();
     try { localStorage.removeItem(archiveKey(id)); } catch (e) {}
     /* 素材库可能整份在 IndexedDB（localStorage 只剩标记），统一走 store 的清理入口 */
@@ -632,11 +651,45 @@
     /* 3) 切换当前联系人 */
     r.activeId = id;
     saveReg();
+    /* 同文档的 storage 监听不需要补（会重复触发 contacts-changed）；
+       其它标签页 / iframe 由 idb-storage 的写入广播同步。
+       样式按 profile.id 分联系人读取，内存里同一份 STYLE_KEY 不需要重播。 */
     fireStorage(CHAT_KEY, raw || JSON.stringify(next));
-    fireStorage(KEY, JSON.stringify(r));
-    fireStorage(STYLE_KEY, JSON.stringify(styleRaw()));
     emit('yanio:contact-switched', { id: id, from: from });
     emit('yanio:contacts-changed', { id: id, reason: 'switch', from: from });
+    return true;
+  }
+
+  /* 三个页面各自选联系人：
+     chat  = 全局 activeId（yanio.chat.v1 放在谁身上，沿用旧逻辑）
+     sms   = 桌面短信页自己选的那位
+     dm    = 动态私信自己选的那位
+     切换短信 / 私信联系人只改自己的选择，不换聊天档案、不动其它页面。 */
+  function ctxKey(ctx) {
+    ctx = String(ctx || '');
+    return (ctx === 'dm' || ctx === 'moments') ? 'dm' : 'sms';
+  }
+  function contextId(ctx) {
+    const r = ensure();
+    if (String(ctx || '') === 'chat') return r.activeId;
+    const k = ctxKey(ctx);
+    if (!r.activeByCtx) r.activeByCtx = normCtx(null, r.list, r.activeId);
+    let id = String(r.activeByCtx[k] || '');
+    if (!id || !getEntry(id)) id = r.activeId;
+    return id;
+  }
+  function setContextId(ctx, id) {
+    const r = ensure();
+    if (String(ctx || '') === 'chat') return switchTo(id);
+    const k = ctxKey(ctx);
+    id = String(id || '');
+    if (!id || !getEntry(id)) return false;
+    if (!r.activeByCtx) r.activeByCtx = normCtx(null, r.list, r.activeId);
+    const from = String(r.activeByCtx[k] || r.activeId || '');
+    if (from === id) return false;
+    r.activeByCtx[k] = id;
+    saveReg();
+    emit('yanio:context-switched', { ctx: k, id: id, from: from });
     return true;
   }
 
@@ -683,6 +736,8 @@
     },
     activeId: function () { return ensure().activeId; },
     active: function () { return C.get(ensure().activeId); },
+    contextId: contextId,
+    setContextId: setContextId,
     name: function (id, ctx) { return nameOf(getEntry(id || ensure().activeId), ctx || 'chat'); },
     contactName: function (id) { return nameOf(getEntry(id || ensure().activeId), 'sms'); },
     avatarSrc: function (id) {

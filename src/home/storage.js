@@ -663,9 +663,10 @@
         } catch (e) {}
         location.reload();
       } catch (e) {
-        H.toast('清空失败，再试一次');
+        H.toast('清空失败，正在刷新恢复…');
         btn.disabled = false;
         btn.textContent = '清空所有数据';
+        setTimeout(function () { location.reload(); }, 900);
       }
     });
 

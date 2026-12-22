@@ -2381,8 +2381,16 @@
     } catch(e) {}
     return null;
   }
-  function writeChatDoc(d){
-    try { localStorage.setItem(CHAT_KEY, JSON.stringify(d)); return true; }
+  function writeChatDoc(d, opts){
+    try {
+      const raw = JSON.stringify(d);
+      if (opts && opts.quiet && window.YanioStorage && typeof window.YanioStorage.setItemQuiet === 'function') {
+        window.YanioStorage.setItemQuiet(CHAT_KEY, raw);
+      } else {
+        localStorage.setItem(CHAT_KEY, raw);
+      }
+      return true;
+    }
     catch(e){
       try { console.warn('[yanio] chat save failed'); } catch(_) {}
       return false;
@@ -2404,13 +2412,19 @@
       if(!('draft' in doc.meta)) return;
       delete doc.meta.draft;
     }
-    writeChatDoc(doc);
+    /* 草稿只影响本聊天输入框，安静写入：其它页面同步内存但不触发整份解析 / 重画 */
+    writeChatDoc(doc, { quiet: true });
   }
   function scheduleDraftSave(){
     if(POV || PREVIEW) return;
     if(draftTimer) clearTimeout(draftTimer);
-    draftTimer = setTimeout(saveDraftNow, 220);
+    /* 聊天档案可能有 1~2MB：草稿别 220ms 就整份重写，停顿久一点再落盘；
+       失焦 / 切后台 / 离开页面时都会立刻补存，不会丢。 */
+    draftTimer = setTimeout(saveDraftNow, 600);
   }
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'hidden' && !POV && !PREVIEW) saveDraftNow();
+  });
   /* ---------- 信号阻挡（真正挡下消息的事件） ---------- */
   let barrierTimer = 0;
   /* 兜底时限按阻挡开始算，最多 6–10 秒；旧版按分钟存的阻挡进来也会被收短 */
@@ -3119,7 +3133,13 @@
       } catch(err) {}
     }
   });
-  window.addEventListener('yanio:contact-switched', function(){ try { applyChatStyle(); } catch(e) {} });
+  window.addEventListener('yanio:contact-switched', function(){
+    try {
+      var d = readChatDoc();
+      var cid = String((d && d.profile && d.profile.id) || '');
+      if(!cid || cid !== styleCid) applyChatStyle();
+    } catch(e) { try { applyChatStyle(); } catch(e2) {} }
+  });
   /* favorites.js 等后续脚本会给示例消息补 data-at，等这一轮脚本跑完再排一次 */
   setTimeout(applyChatStyle, 0);
 
@@ -3285,7 +3305,12 @@
     if(e.key === CHAT_KEY) syncNewMessages();
   });
   window.addEventListener('yanio:contact-switched', function(){
-    try { hydrateChat(); } catch(e) {}
+    try {
+      var d0 = readChatDoc();
+      var nextCid = String((d0 && d0.profile && d0.profile.id) || '');
+      /* 切联系人时 CHAT_KEY 的 storage 回调可能已经先 hydrate 过一次（避免重复整页重绘） */
+      if(!nextCid || nextCid !== renderedCid) hydrateChat();
+    } catch(e) { try { hydrateChat(); } catch(e2) {} }
     var pn = document.querySelector('.peer-name');
     if(pn){
       try {

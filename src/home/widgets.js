@@ -27,14 +27,26 @@
     if (!w.weather || typeof w.weather !== 'object') w.weather = {};
     if (typeof w.wall.me !== 'string') w.wall.me = '';
     if (typeof w.wall.peer !== 'string') w.wall.peer = '';
+    if (!w.wall.peerBy || typeof w.wall.peerBy !== 'object') w.wall.peerBy = {};
+    Object.keys(w.wall.peerBy).forEach(function (k) {
+      if (typeof w.wall.peerBy[k] !== 'string') delete w.wall.peerBy[k];
+    });
+    if (typeof w.wall.peerMigrated !== 'boolean') w.wall.peerMigrated = false;
     if (typeof w.anniv.start !== 'string') w.anniv.start = '';
     if (typeof w.weather.name !== 'string') w.weather.name = '';
     if (typeof w.weather.lat !== 'number') w.weather.lat = null;
     if (typeof w.weather.lon !== 'number') w.weather.lon = null;
-    /* 今日留言重抽计数：date 是最后一次重抽的日期，隔天自动归零 */
-    if (!w.noteReroll || typeof w.noteReroll !== 'object') w.noteReroll = { date: '', n: 0 };
+    /* 今日留言重抽计数：按联系人各记一份，date 是最后一次重抽的日期，隔天自动归零 */
+    if (!w.noteReroll || typeof w.noteReroll !== 'object') w.noteReroll = { date: '', n: 0, by: {} };
     if (typeof w.noteReroll.date !== 'string') w.noteReroll.date = '';
     if (typeof w.noteReroll.n !== 'number') w.noteReroll.n = 0;
+    if (!w.noteReroll.by || typeof w.noteReroll.by !== 'object') w.noteReroll.by = {};
+    Object.keys(w.noteReroll.by).forEach(function (k) {
+      const row = w.noteReroll.by[k];
+      if (!row || typeof row !== 'object') { delete w.noteReroll.by[k]; return; }
+      if (typeof row.date !== 'string') row.date = '';
+      if (typeof row.n !== 'number') row.n = 0;
+    });
     /* 今日留言来源：'' 跟随当前联系人 / 'random' 每天随机一位 / 具体联系人 id */
     if (typeof w.noteBy !== 'string') w.noteBy = '';
     if (!w.noteRandom || typeof w.noteRandom !== 'object') w.noteRandom = { date: '', id: '' };
@@ -90,27 +102,64 @@
     '<circle cx="12" cy="8.4" r="3.2"/><path d="M5.6 20c.8-3.9 3.3-5.9 6.4-5.9s5.6 2 6.4 5.9"/></svg>';
 
   /* ---------------- 照片墙 ---------------- */
+  function contactAvatarUrl(id) {
+    const ID = window.Y && window.Y.store && window.Y.store.identity;
+    if (ID && typeof ID.get === 'function') {
+      try {
+        const v = ID.get('chat', id);
+        if (v && v.peerAvatar) return v.peerAvatar;
+      } catch (e) {}
+    }
+    const C = window.Y && window.Y.contacts;
+    if (C && typeof C.avatarSrc === 'function') {
+      try { return C.avatarSrc(id) || ''; } catch (e) {}
+    }
+    return '';
+  }
+  /* 每位联系人各自保存桌面头像：显式存过（含清空）就按存的来，否则用该联系人自己的头像 */
+  function peerWallValue(w, cid) {
+    const by = w.wall && w.wall.peerBy;
+    if (by && Object.prototype.hasOwnProperty.call(by, cid)) return by[cid];
+    return contactAvatarUrl(cid);
+  }
   function paintWall() {
     const w = store();
+    const src = noteSource();
     ['me', 'peer'].forEach(function (side) {
       const box = document.getElementById('wall-' + side);
       if (!box) return;
-      const src = resolve(w.wall[side]);
-      box.classList.toggle('wall-empty', !src);
-      if (src) {
+      const raw = side === 'me' ? w.wall.me : peerWallValue(w, src.id);
+      const imgSrc = resolve(raw);
+      box.classList.toggle('wall-empty', !imgSrc);
+      if (imgSrc) {
         const img = box.querySelector('img');
-        if (img && img.getAttribute('src') === src) return;
-        box.innerHTML = '<img alt="" src="' + esc(src) + '">';
+        if (img && img.getAttribute('src') === imgSrc) return;
+        box.innerHTML = '<img alt="" src="' + esc(imgSrc) + '">';
       } else {
         box.innerHTML = GHOST;
+      }
+      if (side === 'peer') {
+        const btn = box.closest('.post-ava');
+        if (btn) {
+          btn.setAttribute('aria-label', '更换 ' + src.name + ' 的桌面头像');
+          btn.title = src.name + '的桌面头像';
+        }
       }
     });
   }
 
   function setWall(side, value) {
     const w = store();
-    const old = w.wall[side];
-    w.wall[side] = value || '';
+    const cid = side === 'peer' ? noteSource().id : '';
+    const old = side === 'peer'
+      ? (Object.prototype.hasOwnProperty.call(w.wall.peerBy, cid) ? w.wall.peerBy[cid] : '')
+      : w.wall[side];
+    if (side === 'peer') {
+      w.wall.peerBy[cid] = value || '';
+      w.wall.peerMigrated = true;
+    } else {
+      w.wall[side] = value || '';
+    }
     save();
     /* 只回收自己上传的墙纸图；相册照片的 mref 是共用的，不能删 */
     if (old && old !== value && old.indexOf('mref:wall-') === 0) {
@@ -123,11 +172,25 @@
     try { window.dispatchEvent(new CustomEvent('yanio:widgets')); } catch (e) {}
   }
 
-  /* 装修模式读当前两侧照片：只用桌面自己设的，不跟随聊天 */
+  /* 装修模式读当前两侧照片：跟随当前留言联系人的桌面头像 */
   function wallInfo() {
     const w = store();
-    return { me: resolve(w.wall.me), peer: resolve(w.wall.peer) };
+    const src = noteSource();
+    return { me: resolve(w.wall.me), peer: resolve(peerWallValue(w, src.id)) };
   }
+
+  /* 旧单联系人桌面的 wall.peer 只归到首次读取时的当前联系人，之后各联系人各自独立 */
+  (function migrateLegacyWall() {
+    const w = store();
+    if (w.wall.peerMigrated) return;
+    const legacy = typeof w.wall.peer === 'string' ? w.wall.peer : '';
+    if (legacy) {
+      const cid = activeContactId();
+      if (!Object.prototype.hasOwnProperty.call(w.wall.peerBy, cid)) w.wall.peerBy[cid] = legacy;
+    }
+    w.wall.peerMigrated = true;
+    if (legacy) save();
+  })();
 
   /* ---------------- 每日留言：每天从字卡库抽 2~5 张（主字卡优先，其次聊天回复分类） ----------------
      口径参考序字卡的每日留言：按日期做种子，当天固定同一批、条数也固定，隔天自动换一批。 */
@@ -258,20 +321,32 @@
     return idx.slice(0, count).map(function (i) { return pool[i]; });
   }
 
-  /* 重抽计数：跨天自动清零（只在自己被读写时校正，不额外定时器） */
-  function rerollState() {
+  /* 联系人 id → 稳定种子，保证不同联系人在同一字卡池里也各抽各的 */
+  function contactSeed(cid) {
+    const s = String(cid || 'ta');
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 2147483647;
+    return (h % 100003) * 131;
+  }
+
+  /* 重抽计数：按联系人各记一份，跨天自动清零（只在自己被读写时校正，不额外定时器） */
+  function rerollState(cid) {
     const w = store();
     const now = new Date();
     const today = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
-    if (w.noteReroll.date !== today) {
-      w.noteReroll.date = today;
-      if (w.noteReroll.n) { w.noteReroll.n = 0; save(); }
+    const key = String(cid || activeContactId() || 'ta');
+    let row = w.noteReroll.by[key];
+    if (!row || typeof row !== 'object') row = w.noteReroll.by[key] = { date: '', n: 0 };
+    if (row.date !== today) {
+      row.date = today;
+      if (row.n) { row.n = 0; save(); }
     }
-    return w.noteReroll;
+    return row;
   }
-  /* 点落款重抽：计数进种子，同一天内每点一次换一批 */
+  /* 点落款重抽：只重抽当前显示的这位联系人，计数进该联系人的种子 */
   function rerollNotes() {
-    const r = rerollState();
+    const src = noteSource();
+    const r = rerollState(src.id);
     r.n = (r.n || 0) + 1;
     save();
     paintPost();
@@ -285,8 +360,9 @@
       pool = bookTexts(cats.map(function (c) { return c.path; }), cid);
     }
     const now = new Date();
-    const r = rerollState();
-    const seed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate() + (r.n || 0) * 97;
+    const r = rerollState(cid);
+    const seed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate()
+      + (r.n || 0) * 97 + contactSeed(cid);
     /* 条数也由种子决定：2~5 张，当天重抽前不变 */
     const count = 2 + Math.floor(seededRnd(seed, 9) * 4);
     if (pool.length) return pickDaily(pool, Math.min(count, pool.length), seed);
@@ -367,7 +443,9 @@
         ww.noteBy = val;
         save();
         closeSheet();
+        paintWall();
         paintPost();
+        try { window.dispatchEvent(new CustomEvent('yanio:widgets')); } catch (e) {}
         const next = noteSource();
         H.toast(val === 'random' ? ('今日留言：每天随机 · ' + next.name)
           : (val ? ('今日留言已切换到 ' + next.name) : '今日留言：跟随当前联系人'));
@@ -768,7 +846,7 @@
 
   function openWallSheet(side) {
     const info = chatInfo();
-    const name = side === 'me' ? info.meName : info.peerName;
+    const name = side === 'me' ? info.meName : noteSource().name;
     const photos = Array.isArray(H.S.photos) ? H.S.photos.slice(0, 15) : [];
     const thumbs = photos.map(function (p) {
       return '<button class="w-thumb" type="button" data-wpick="' + esc(p.id) + '" aria-label="使用这张照片">' +
@@ -782,7 +860,7 @@
         '<label class="w-choice">上传照片<input type="file" accept="image/*" id="w-file" class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
         '<button class="w-choice" type="button" data-wbg>卡片背景</button>' +
       '</div>' +
-      '<div class="w-sheet-note">桌面头像与聊天独立；清除后只显示默认人像。想给这张卡加背景图、调图片浓度，点「卡片背景」。</div>' +
+      '<div class="w-sheet-note">桌面头像按联系人分别保存，点「换人」会跟着切到对应联系人的头像；没单独设置时先用该联系人的头像，清除后显示默认人像。想给这张卡加背景图、调图片浓度，点「卡片背景」。</div>' +
       '<div class="w-sheet-sub">从相册选</div>' +
       (thumbs ? '<div class="w-album">' + thumbs + '</div>' : '<div class="w-empty">相册里还没有照片</div>')
     );
@@ -1041,7 +1119,11 @@
   window.addEventListener('yanio-material-ready', function () { paintPost(); }, { once: true });
   window.addEventListener('yanio-materials-updated', function () { paintPost(); });
   ['yanio:contacts-changed', 'yanio:contact-switched', 'yanio:identity'].forEach(function (name) {
-    window.addEventListener(name, function () { paintPost(); });
+    window.addEventListener(name, function () {
+      paintWall();
+      paintPost();
+      try { window.dispatchEvent(new CustomEvent('yanio:widgets')); } catch (e) {}
+    });
   });
   window.addEventListener('focus', function () {
     paintWall();

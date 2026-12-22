@@ -542,7 +542,11 @@
       'reply.通用', 'reply.导入'
     ],
     status: ['status.聊天状态', 'status.心情'],
-    cards: ['import.主字卡', 'import.颜文字', 'import.emoji', 'import.表情包', 'import.图片', 'import.拍一拍', 'import.触碰动作', 'import.触碰留言', 'import.语音', 'import.接龙'],
+    /* 触碰动作 / 触碰留言单独成组，字卡库顶栏有独立「触碰」页签 */
+    touch: ['import.触碰动作', 'import.触碰留言'],
+    /* 接龙词库是问心接龙题的内置功能，不再作为字卡库分类让用户自行添加；
+       import.接龙 的预设词仍保留在 DEF 里，由 M.relayWords() 直接提供 */
+    cards: ['import.主字卡', 'import.颜文字', 'import.emoji', 'import.表情包', 'import.图片', 'import.拍一拍', 'import.语音'],
     phone: M.PATHS.filter((p) => p.path.indexOf('reply.') !== 0 && p.path.indexOf('status.') !== 0 && p.path.indexOf('import.') !== 0).map((p) => p.path)
   };
 
@@ -675,6 +679,20 @@
       const t = typeof x === 'string' ? x : (x && (x.text || x.title || x.name));
       return !isLegacyDrop(t);
     });
+  };
+
+  /* 问心接龙题的内置词库：直接读 DEF['接龙']，不经过字卡库开关 / 自行添加。
+     每一张首尾相接（词库设计时保证），用户在问心选接龙题型就能直接用。 */
+  M.relayWords = function () {
+    const list = M.builtin('import.接龙') || [];
+    const out = [], seen = {};
+    list.forEach((x) => {
+      const t = String(typeof x === 'string' ? x : (x && (x.text || x.title || x.name)) || '').trim();
+      if (!t || seen[t]) return;
+      seen[t] = 1;
+      out.push(t);
+    });
+    return out;
   };
 
   /* 公用字卡 / 专属字卡：

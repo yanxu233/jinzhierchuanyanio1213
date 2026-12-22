@@ -14,7 +14,7 @@
   const MAX_DIAL = 15;
 
   function contact() {
-    const raw = H.contact ? H.contact('sms') : { id: 'ta', name: '联系人', me: '用户', digits: '520', number: '520' };
+    const raw = H.contact ? H.contact('chat') : { id: 'ta', name: '联系人', me: '用户', digits: '520', number: '520' };
     if (!POV) return raw;
     let v = null;
     try { if (H.identity && H.identity.get) v = H.identity.get('sms'); } catch (e) {}

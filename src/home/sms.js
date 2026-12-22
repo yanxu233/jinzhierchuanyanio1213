@@ -341,13 +341,13 @@
   H.smsPokeFor = function (channel, conf, cid) { return pickPoke(conf, cid); };
   /* 旧版短信 / 私信把自定义拍一拍卡当成普通文字发出（没有 kind:'poke'）。
      历史消息不动存储，渲染时按卡片文案认回来，居中显示成拍一拍系统话。 */
-  function legacyPokeMap() {
+  function legacyPokeMap(cid) {
     const M = window.Y && window.Y.materials;
     const map = Object.create(null);
     if (!M || !M.pool) return map;
     try {
       if (M.invalidate) M.invalidate();
-      (M.pool(contact().id, 'import.拍一拍') || []).forEach(function (x) {
+      (M.pool(cid || contact().id, 'import.拍一拍') || []).forEach(function (x) {
         if (!x || x.system) return;
         const t = String(x.text || x.title || x.name || '').replace(/\s+/g, ' ').trim();
         if (!t || map[t]) return;
@@ -367,15 +367,15 @@
     if (pf.fmt === 'tpl' && pf.tpl) out.pokeTpl = pf.tpl.slice(0, 120);
     return out;
   }
-  H.smsLegacyPokeMap = function () { return legacyPokeMap(); };
+  H.smsLegacyPokeMap = function (cid) { return legacyPokeMap(cid); };
   H.smsLegacyPoke = function (m, map, channel, conf) {
-    return legacyPokeOf(m, map || legacyPokeMap(), conf || cfg(channel || 'sms'));
+    return legacyPokeOf(m, map || legacyPokeMap(), conf || cfg(channel || 'sms', contact().id));
   };
 
-  function cfg(channel) {
+  function cfg(channel, cid) {
     try {
       if (window.Y && window.Y.reply) {
-        const c = window.Y.reply.load();
+        const c = window.Y.reply.load(cid || contact().id);
         /* 分开设置时读该渠道自己的整套 */
         if (window.Y.reply.cfgFor) return window.Y.reply.cfgFor(channel || 'sms', c);
         return c;
@@ -465,8 +465,8 @@
     const favStar = function(m){
       return favOn(m, POV) ? '<span class="sms-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
     };
-    const legacyPokeCards = legacyPokeMap();
-    const renderConf = cfg('sms');
+    const legacyPokeCards = legacyPokeMap(a.c && a.c.id);
+    const renderConf = cfg('sms', a.c && a.c.id);
 
     let html = '';
     if (start > 0) {
@@ -718,7 +718,11 @@
   /* 已读不回（短信同款）：上一轮没回，这一轮必回 */
   let smsLastSilent = false;
   function replyTo(text, thread) {
-    const conf = cfg();
+    let t = resolveThread(thread || (active && active.thread));
+    if (!t) return;
+    const C0 = contactsApi();
+    const cid = (C0 && C0.contactFromThreadId ? (C0.contactFromThreadId(t.id) || {}).id : '') || contact().id;
+    const conf = cfg('sms', cid);
     const rn = conf.rn || { on: true, pct: 0 };
     const silent = rn.on && !smsLastSilent && Math.random() * 100 < (rn.pct || 0);
     smsLastSilent = silent;
@@ -727,21 +731,19 @@
     const pace = (window.Y && window.Y.reply && window.Y.reply.paceFor) ? window.Y.reply.paceFor('sms', conf) : conf.pace;
     let wait = Math.max(700, span(pace.min, pace.max) * 1000);
     if (poke) wait = Math.min(wait, 4200);
-    let t = resolveThread(thread || (active && active.thread));
-    if (!t) return;
     const token = showTyping(t, true);
     setTimeout(function () {
       hideTyping(t, token);
       t = resolveThread(t);
       if (!t || !Array.isArray(t.msgs)) return;
-      if (poke) { deliver(t, [pickPoke(conf)], 0); return; }
+      if (poke) { deliver(t, [pickPoke(conf, cid)], 0); return; }
       const maxB = Math.max(1, Math.min(5, Number(pace.bubbles) || 3));
       const n = 1 + Math.floor(Math.random() * maxB);
       const lines = [];
       for (let i = 0; i < n; i++) {
-        let line = cardFor('sms');
+        let line = cardFor('sms', cid);
         let guard = 0;
-        while (lines.some(function (x) { return cardText(x) === cardText(line); }) && guard++ < 6) line = cardFor('sms');
+        while (lines.some(function (x) { return cardText(x) === cardText(line); }) && guard++ < 6) line = cardFor('sms', cid);
         lines.push(line);
       }
       deliver(t, lines, 0);
@@ -830,7 +832,9 @@
       const pick = H.dropPick ? H.dropPick({ anchor: anchor, items: items, current: c.id, className: 'sms-ddp' }) : Promise.resolve(null);
       pick.then(function (id) {
         if (!id || id === c.id) return;
-        if (!C.switchTo(id)) return;
+        /* 只切短信页自己的联系人，不换聊天档案、不带动聊天 / 动态私信 */
+        const ok = C.setContextId ? C.setContextId('sms', id) : C.switchTo(id);
+        if (!ok) return;
         if (H.pov === 'ta') { if (H.openPanel) { const root = el.closest('.phone-native') || el; H.openPanel('sms', root); } }
         else if (typeof H.openApp === 'function') H.openApp('sms');
       });
@@ -1528,7 +1532,7 @@
         paintActive();
         if (!POV) {
           if (H.relay && H.relay.autoSms) {
-            try { H.relay.autoSms('短信', { kind: 'image', img: item.src, text: im.text }); } catch (e) {}
+            try { H.relay.autoSms('短信', { kind: 'image', img: item.src, text: im.text }, contact().id); } catch (e) {}
           }
           replyTo('表情', th);
         }
@@ -1550,7 +1554,7 @@
       paintActive();
       if (!POV) {
         if (H.relay && H.relay.autoSms) {
-          try { H.relay.autoSms('短信', { kind: msg.kind === 'emoji' ? 'emoji' : 'text', text: msg.text, big: msg.big }); } catch (e) {}
+          try { H.relay.autoSms('短信', { kind: msg.kind === 'emoji' ? 'emoji' : 'text', text: msg.text, big: msg.big }, contact().id); } catch (e) {}
         }
         replyTo(text, th);
       }
@@ -1994,7 +1998,7 @@
       paintActive();
       if (!POV) {
         replyTo(v, th);
-        if (H.relay && H.relay.autoSms) H.relay.autoSms('短信', v);
+        if (H.relay && H.relay.autoSms) H.relay.autoSms('短信', v, contact().id);
       }
       input.focus();
     });

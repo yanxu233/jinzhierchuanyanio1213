@@ -42,7 +42,14 @@
      存在 yanio.x.ui.v1.peerProfiles.<联系人id>；旧单联系人数据（peerHandle/peerBio/peerBanner）
      继续作为默认联系人 ta 的兜底。 */
   function activeContactId() {
-    try { const C = window.Y && Y.contacts; if (C && C.activeId) return C.activeId() || 'ta'; } catch (e) {}
+    try {
+      const C = window.Y && Y.contacts;
+      if (C) {
+        /* 动态私信页有自己的联系人选择，不跟随聊天页全局 activeId */
+        if (!POV && C.contextId) { const id = C.contextId('dm'); if (id) return id; }
+        if (C.activeId) return C.activeId() || 'ta';
+      }
+    } catch (e) {}
     return 'ta';
   }
   function contactIdByNameOrId(name, id) {
@@ -163,8 +170,9 @@
   function loadIdentity() {
     const ID = identApi();
     if (ID) {
-      const v = ID.get('moments');
-      const sms = ID.get('sms'), chat = ID.get('chat');
+      const curCid = contactId() || undefined;
+      const v = ID.get('moments', curCid);
+      const sms = ID.get('sms', curCid), chat = ID.get('chat', curCid);
       const aliases = [v.peer, sms.peer, chat.peer].filter(function (x, i, arr) {
         return x && arr.indexOf(x) === i;
       });
@@ -227,6 +235,16 @@
     catch (e) { return ''; }
   }
   function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
+  /* 私信切联系人只改「私信页自己的选择」，不动聊天档案，也不带动聊天 / 短信 */
+  function setDmContactByThread(tid) {
+    if (POV) return false;
+    const C = contactsApi();
+    if (!C || !C.setContextId) return false;
+    const m = /^(?:sms|dm)-(.+)$/.exec(String(tid || ''));
+    if (!m || !m[1]) return false;
+    if (C.get && !C.get(m[1])) return false;
+    return !!C.setContextId('dm', m[1]);
+  }
   /* 动态收藏：联系人自己的动态仍用 taSelfFav / taFav；我的动态被不同联系人收藏时
      按联系人存 taFavByContact.<charId>，默认联系人兼容旧 taFav 单字段 */
   function postTaFavOn(m, cid) {
@@ -2431,10 +2449,11 @@
     let legacyPokeMap = null;
     let renderConf = null;
     try {
-      if (typeof H.smsLegacyPokeMap === 'function') legacyPokeMap = H.smsLegacyPokeMap();
+      const dmCid = (contactsApi() && contactsApi().contactFromThreadId ? (contactsApi().contactFromThreadId(t.id) || {}).id : '') || contactId();
+      if (typeof H.smsLegacyPokeMap === 'function') legacyPokeMap = H.smsLegacyPokeMap(dmCid);
       const R = window.Y && window.Y.reply;
       if (R && R.load) {
-        const allCfg = R.load();
+        const allCfg = R.load(dmCid);
         renderConf = R.cfgFor ? R.cfgFor('dm', allCfg) : allCfg;
       }
     } catch (e) {}
@@ -3334,6 +3353,11 @@
 
   /* ---- 私信表情页：同源四类 + 字卡库分组，点一下真发出 ---- */
   function stkMaterialId() {
+    try {
+      /* 私信表情页用私信当前联系人的字卡库，不跟聊天页全局联系人走 */
+      const cid = contactId();
+      if (cid) return cid;
+    } catch (e) {}
     try {
       const d = readStore('yanio.chat.v1');
       return (d && d.profile && d.profile.id) || 'ta';
@@ -4504,7 +4528,7 @@
     const uMsg = e.target.closest('[data-xusermsg]');
     if (uMsg) {
       const t = threadForUser(uMsg.dataset.xusermsg);
-      if (t) { page = 'dm'; dmId = t.id; readThreads.add(t.id); saveUI(); render(); }
+      if (t) { page = 'dm'; dmId = t.id; readThreads.add(t.id); saveUI(); setDmContactByThread(t.id); render(); }
       else H.toast('还没有和 TA 的私信');
       return;
     }
@@ -4590,7 +4614,7 @@
     if (e.target.closest('[data-xbookmarks]')) { page = 'bookmarks'; render(); return; }
     if (e.target.closest('[data-xbm-back]')) { page = 'settings'; render(); return; }
     const dm = e.target.closest('[data-xdm]');
-    if (dm) { dmId = dm.dataset.xdm; dmQuote = null; readThreads.add(dmId); saveUI(); render(); return; }
+    if (dm) { dmId = dm.dataset.xdm; dmQuote = null; readThreads.add(dmId); saveUI(); setDmContactByThread(dmId); render(); return; }
     if (e.target.closest('[data-xdm-back]')) { if (stkOpen) saveStkPos(); dmId = null; dmQuote = null; stkOpen = false; gifOpen = false; render(); return; }
     if (e.target.closest('[data-xdm-switch]')) {
       const C = contactsApi();
@@ -4603,7 +4627,8 @@
       const pick = H.dropPick ? H.dropPick({ anchor: anchor, items: items, current: cur || '', className: 'x-ddp ' + (theme === 'dark' ? 'x-dark' : 'x-light') }) : Promise.resolve(null);
       pick.then(function (id) {
         if (!id || id === cur) return;
-        if (!C.switchTo(id)) return;
+        const ok = C.setContextId ? C.setContextId('dm', id) : C.switchTo(id);
+        if (!ok) return;
         try { if (typeof H.ensureDmThread === 'function') H.ensureDmThread(id); } catch (err) {}
         IDENT = loadIdentity();
         page = 'dm'; dmId = 'dm-' + id; dmQuote = null; stkOpen = false; gifOpen = false;
@@ -5078,6 +5103,7 @@
   /* ---------------- 打开面板 ---------------- */
   function buildMoments(el) {
     bodyEl = el;
+    IDENT = loadIdentity();
     page = 'home';
     homeTab = 'foryou';
     meTab = 'posts';
@@ -5195,6 +5221,11 @@
   window.addEventListener('yanio:contact-switched', function () {
     if (POV) setTimeout(reloadPovUiForContact, 0);
   });
+  window.addEventListener('yanio:context-switched', function (e) {
+    if (!e || !e.detail) return;
+    if (e.detail.ctx !== 'dm' && e.detail.ctx !== 'moments') return;
+    IDENT = loadIdentity();
+  });
   window.addEventListener('yanio:contacts-changed', function () {
     if (POV) reloadPovUiForContact();
     if (H.current !== 'moments' || !bodyEl) return;
@@ -5202,9 +5233,19 @@
     else updateDmBadge();
   });
 
+  /* 动态面板真的在屏幕上吗：聊天 / 手机 iframe 盖在上面或面板已收起时别重画隐藏页 */
+  function momentsOnScreen() {
+    if (H.current !== 'moments' || !bodyEl) return false;
+    if (H.panel && H.panel.hidden) return false;
+    const vc = document.getElementById('view-chat');
+    const vp = document.getElementById('view-phone');
+    if ((vc && !vc.hidden) || (vp && !vp.hidden)) return false;
+    return true;
+  }
+
   /* 联系人发动态 / 点赞 / 评论：动态开着就就地刷新，保留滚动位置 */
   window.addEventListener('yanio:social', function () {
-    if (H.current !== 'moments' || !bodyEl) return;
+    if (!momentsOnScreen()) return;
     if (sheetOpen || lightbox) { updateDmBadge(); return; }
     if (page === 'dm') { updateDmBadge(); return; }
     closeMenu();
@@ -5218,7 +5259,7 @@
   /* 设置里换头像 / 昵称：动态开着就原地重画，保留滚动位置 */
   function identityChanged() {
     IDENT = loadIdentity();
-    if (H.current !== 'moments' || !bodyEl || sheetOpen || lightbox) return;
+    if (!momentsOnScreen() || sheetOpen || lightbox) return;
     closeMenu();
     const sc = $('#x-scroll', bodyEl);
     const top = sc ? sc.scrollTop : 0;
@@ -5232,11 +5273,11 @@
   });
   let mediaRefreshTimer = 0;
   window.addEventListener('yanio-media-loaded', function () {
-    if (H.current !== 'moments' || !bodyEl || sheetOpen || lightbox) return;
+    if (!momentsOnScreen() || sheetOpen || lightbox) return;
     if (mediaRefreshTimer) return;
     mediaRefreshTimer = setTimeout(function () {
       mediaRefreshTimer = 0;
-      if (H.current === 'moments' && bodyEl && !sheetOpen && !lightbox) identityChanged();
+      if (momentsOnScreen() && !sheetOpen && !lightbox) identityChanged();
     }, 120);
   });
 
@@ -5316,6 +5357,7 @@
     if (t) {
       dmId = t.id;
       readThreads.add(t.id);
+      setDmContactByThread(t.id);
     } else {
       /* 会话不在（被删 / id 异常）也至少打开私信列表，别让通知点进去什么都没发生 */
       dmId = null;

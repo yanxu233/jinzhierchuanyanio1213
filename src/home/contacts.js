@@ -17,6 +17,13 @@
     try { d = window.Y.store.chat(); } catch (e) {}
     return d;
   }
+  /* 聊天档案有没有建立：不整份 JSON.parse 1~2MB 的聊天记录，只看键里有没有 profile */
+  function chatProfileReady() {
+    try {
+      const raw = localStorage.getItem('yanio.chat.v1');
+      return !!(raw && raw.indexOf('"profile"') >= 0);
+    } catch (e) { return false; }
+  }
   /* 按场景取身份：sms = 通讯录（短信），moments = 动态及私信。
      三套身份 / 库由 Y.store.identity 统一解析（设置里可切独立库或共用池）。 */
   function identView(ctx) {
@@ -30,10 +37,13 @@
   }
   function profile(ctx, cid) {
     const C = contactsApi();
-    const d = chatData();
-    const p = (d && d.profile) || {};
     const v = identView(ctx || 'sms');
-    let id = String((C && (cid || C.activeId())) || p.id || 'ta');
+    /* 身份层 / 通讯录都可用时不必解析整份聊天记录；只有老数据缺身份时才回退读 profile */
+    const p = (!v && !C) ? ((chatData() || {}).profile || {}) : {};
+    const wantCtx = String(ctx || '');
+    let ctxId = '';
+    if (C && C.contextId && (wantCtx === 'sms' || wantCtx === 'dm' || wantCtx === 'moments')) ctxId = C.contextId(wantCtx);
+    let id = String(cid || ctxId || (C && C.activeId ? C.activeId() : '') || p.id || 'ta');
     let entry = C ? C.get(id) : null;
     if (!entry && C) { entry = C.active(); if (entry) id = entry.id; }
     const me = String((v && v.me) || p.me || '').trim() || '用户';
@@ -72,7 +82,6 @@
   /* ---------------- 在短信 / 动态里开账号 ---------------- */
   function ensureThread(wantId) {
     const c = H.contact('sms', wantId);
-    const d = chatData();
     if (!Array.isArray(H.S.sms)) H.S.sms = [];
     const cid = threadId(c);
     let t = H.S.sms.filter(function (x) { return x && x.id === cid && !isDmThread(x); })[0];
@@ -88,7 +97,7 @@
     let changed = false;
     if (!t) {
       /* 聊天资料还没建立时不抢先开一个「联系人」账号 */
-      if (!(d && d.profile && (d.profile.name || d.profile.id))) return null;
+      if (!chatProfileReady()) return null;
       t = {
         id: cid,
         ch: 'sms',
@@ -120,13 +129,12 @@
      第一次需要时开一条空会话（不塞示例消息，免得多出一个未读）。 */
   function ensureDmThread(wantId) {
     const c = H.contact('moments', wantId);
-    const d = chatData();
     if (!Array.isArray(H.S.sms)) H.S.sms = [];
     const cid = dmThreadId(c);
     let t = H.S.sms.filter(function (x) { return x && x.id === cid; })[0];
     if (!t) {
       /* 聊天资料还没建立时不抢先开一个空号 */
-      if (!(d && d.profile && (d.profile.name || d.profile.id))) return null;
+      if (!chatProfileReady()) return null;
       t = { id: cid, ch: 'dm', name: c.name, msgs: [] };
       H.S.sms.unshift(t);
       H.save();

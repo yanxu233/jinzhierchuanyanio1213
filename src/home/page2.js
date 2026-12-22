@@ -109,14 +109,57 @@
     const norm = function (v) { return v === true ? (Number(m.at) || 0) : (Number(v) || 0); };
     return norm(m.taFav) || norm(m.taSelfFav) || 0;
   }
+  /* 按联系人缓存「最新一条收藏」：只有该联系人原始串变了才重新解析，
+     避免多联系人时每次聊天写入都把全部档案重新 JSON.parse。 */
+  const favChatCache = new Map();
+  function activeChatId() {
+    try { const C = window.Y && window.Y.contacts; if (C && C.activeId) return String(C.activeId() || 'ta'); } catch (e) {}
+    return 'ta';
+  }
+  function chatRawFor(id) {
+    const key = String(id || 'ta') === activeChatId() ? CHAT_KEY : 'yanio.chat.v1.archive.' + id;
+    try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
+  }
+  function latestFavOfRaw(raw) {
+    if (!raw) return null;
+    let d = null;
+    try { d = JSON.parse(raw); } catch (e) { return null; }
+    const msgs = d && Array.isArray(d.messages) ? d.messages : [];
+    let best = null;
+    for (let i = 0; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m) continue;
+      const at = favAtOf(m);
+      if (!at) continue;
+      if (!best || at > best.at) best = { at: at, text: preview(m) };
+    }
+    return best;
+  }
+  function favOfContact(id, raw) {
+    const cid = String(id || 'ta');
+    const hit = favChatCache.get(cid);
+    if (hit && hit.raw === raw) return hit.item;
+    const item = latestFavOfRaw(raw);
+    favChatCache.set(cid, { raw: raw, item: item });
+    return item;
+  }
 
   /* 所有联系人里各取「最新一条收藏」，按时间倒序。
      来源覆盖聊天 / 短信 / 私信 / 动态（taFav 收藏我发的、taSelfFav 收藏自己发的，旧数据 taFav 兼容）。 */
   function latestFavorites() {
     const C = window.Y && window.Y.contacts;
-    const d0 = readJSON(CHAT_KEY) || {};
-    const p0 = d0.profile || {};
-    const fallbackName = String(p0.name || '联系人').trim() || '联系人';
+    let contacts = [];
+    try { if (C && C.list) contacts = C.list() || []; } catch (e) {}
+    let activeEntry = null;
+    try { if (C && C.get) activeEntry = C.get(C.activeId ? C.activeId() : 'ta'); } catch (e) {}
+    let fallbackName = activeEntry && activeEntry.name ? String(activeEntry.name).trim() : '';
+    let d0 = null;
+    if (!contacts.length) {
+      d0 = readJSON(CHAT_KEY) || {};
+      const p0 = d0.profile || {};
+      if (!fallbackName) fallbackName = String(p0.name || '联系人').trim() || '联系人';
+    }
+    if (!fallbackName) fallbackName = '联系人';
     const groups = new Map();
     function nameOf(cid, fallback) {
       if (C && cid) { try { const n = C.name(cid, 'sms'); if (n) return n; } catch (e) {} }
@@ -130,22 +173,22 @@
         groups.set(key, { contact: cname || fallbackName, text: text, at: at });
       }
     }
-    const docs = [];
-    if (C && C.list && C.chatDoc) {
-      C.list().forEach(function (c) {
-        try { const dd = C.chatDoc(c.id); if (dd) docs.push({ cid: c.id, cname: nameOf(c.id, c.name), doc: dd }); } catch (e) {}
+    if (contacts.length) {
+      contacts.forEach(function (c) {
+        if (!c || !c.id) return;
+        const item = favOfContact(c.id, chatRawFor(c.id));
+        if (item) take(c.id, nameOf(c.id, c.name), item.text, item.at);
       });
-    }
-    if (!docs.length) docs.push({ cid: String(p0.id || 'ta'), cname: fallbackName, doc: d0 });
-    docs.forEach(function (item) {
-      const msgs = Array.isArray(item.doc.messages) ? item.doc.messages : [];
+    } else if (d0) {
+      const p0 = d0.profile || {};
+      const msgs = Array.isArray(d0.messages) ? d0.messages : [];
       msgs.forEach(function (m) {
         if (!m) return;
         const at = favAtOf(m);
         if (!at) return;
-        take(item.cid, item.cname, preview(m), at);
+        take(String(p0.id || 'ta'), fallbackName, preview(m), at);
       });
-    });
+    }
     const home = readJSON('yanio.glass.home.v1') || {};
     (Array.isArray(home.sms) ? home.sms : []).forEach(function (t) {
       if (!t || !Array.isArray(t.msgs)) return;
@@ -265,7 +308,17 @@
     });
   }
 
-  function refresh() {
+  function page2Visible() {
+    const t = document.getElementById('apps');
+    if (!t) return true;
+    const p = t.dataset.page;
+    return p == null || p === '' || p === '1';
+  }
+  let page2Ready = false;
+  function refresh(force) {
+    /* 首次先画一遍保证分页高度测量正确；之后第二页不在屏幕上时不刷新隐藏卡片 */
+    if (!force && page2Ready && !page2Visible()) return;
+    page2Ready = true;
     try { paintProfile(); } catch (e) {}
     try { paintFavs(); } catch (e) {}
     try { paintSun(false); } catch (e) {}

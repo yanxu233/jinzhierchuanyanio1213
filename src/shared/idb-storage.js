@@ -624,10 +624,10 @@
     } catch (e) {}
   }
 
-  function broadcast(key, oldValue, newValue, isClear, ts) {
+  function broadcast(key, oldValue, newValue, isClear, ts, quiet) {
     if (!channel) return;
     try {
-      channel.postMessage({ id: tabId + ':' + (++syncSeq), tab: tabId, key: key, oldValue: oldValue, newValue: newValue, clear: !!isClear, ts: ts || 0 });
+      channel.postMessage({ id: tabId + ':' + (++syncSeq), tab: tabId, key: key, oldValue: oldValue, newValue: newValue, clear: !!isClear, ts: ts || 0, quiet: !!quiet });
     } catch (e) {}
   }
 
@@ -688,7 +688,8 @@
     var next = d.newValue == null ? null : String(d.newValue);
     if (next == null) { mem.delete(key); memKeysCache = null; }
     else { if (old == null) memKeysCache = null; mem.set(key, next); }
-    dispatchStorage(key, old, next);
+    /* quiet 写入（例如聊天草稿）只同步内存，不触发其它窗口的 storage 监听大解析 */
+    if (!d.quiet) dispatchStorage(key, old, next);
   }
 
   /* 老 Safari（iOS 15 及更早）/ 旧 WebView 没有 BroadcastChannel：
@@ -740,6 +741,23 @@
       if (!memKeysCache) memKeysCache = Array.from(mem.keys());
       return memKeysCache;
     };
+    function writeKey(key, value, quiet) {
+      key = String(key);
+      value = String(value);
+      const old = mem.has(key) ? mem.get(key) : null;
+      if (old === value) return;
+      const ts = nextStamp();
+      if (old == null) memKeysCache = null;
+      mem.set(key, value);
+      pending.set(key, value);
+      pendingTs.set(key, ts);
+      if (!bulkDepth) {
+        writeWal(key, value, ts);
+        broadcast(key, old, value, false, ts, !!quiet);
+        if (!quiet) notifyLocalWrite(key);
+      }
+      if (!flushing && !bulkDepth) Promise.resolve().then(function () { runFlush(); });
+    }
     const shim = {
       get length() { return mem.size; },
       key: function (index) {
@@ -752,23 +770,7 @@
         key = String(key);
         return mem.has(key) ? mem.get(key) : null;
       },
-      setItem: function (key, value) {
-        key = String(key);
-        value = String(value);
-        const old = mem.has(key) ? mem.get(key) : null;
-        if (old === value) return;
-        const ts = nextStamp();
-        if (old == null) memKeysCache = null;
-        mem.set(key, value);
-        pending.set(key, value);
-        pendingTs.set(key, ts);
-        if (!bulkDepth) {
-          writeWal(key, value, ts);
-          broadcast(key, old, value, false, ts);
-          notifyLocalWrite(key);
-        }
-        if (!flushing && !bulkDepth) Promise.resolve().then(function () { runFlush(); });
-      },
+      setItem: function (key, value) { writeKey(key, value, false); },
       removeItem: function (key) {
         key = String(key);
         if (!mem.has(key)) return;
@@ -819,6 +821,11 @@
     }
     try { if (window.localStorage !== shim) return false; } catch (e) { return false; }
     window.YanioStorage.shim = shim;
+    /* 安静写入：同步内存 / 落 IDB / 同步其它窗口内存，但不派发 storage 事件，
+       用于聊天草稿这类高频、其它页面无需重解析整份聊天记录的小改动。 */
+    window.YanioStorage.setItemQuiet = function (key, value) {
+      try { writeKey(key, value, true); } catch (e) {}
+    };
     return true;
   }
 

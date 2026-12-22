@@ -41,43 +41,77 @@
     return !!(v && !v.hidden);
   }
 
-  /* ---------------- 聊天 ---------------- */
-  function chatDoc() {
-    try { return JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null'); } catch (e) { return null; }
+  /* ---------------- 聊天 ----------------
+     多联系人时每个聊天档案可能有 1~2MB：按联系人缓存「解析后的来信时间」，
+     只有该联系人的原始串真的变了才重新 JSON.parse，避免每次消息 / 草稿保存把全部档案重解析一遍。 */
+  const chatTimesCache = new Map();
+  function activeChatId() {
+    try { const C = window.Y && Y.contacts; if (C && C.activeId) return String(C.activeId() || 'ta'); } catch (e) {}
+    return 'ta';
   }
-  function allChatDocs() {
+  function chatRawFor(id) {
+    const key = String(id || 'ta') === activeChatId() ? 'yanio.chat.v1' : 'yanio.chat.v1.archive.' + id;
+    try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
+  }
+  function chatTimesFor(id, raw) {
+    const cid = String(id || 'ta');
+    const hit = chatTimesCache.get(cid);
+    if (hit && hit.raw === raw) return hit.times;
+    const times = [];
+    if (raw) {
+      try {
+        const d = JSON.parse(raw);
+        const msgs = d && Array.isArray(d.messages) ? d.messages : [];
+        for (let i = 0; i < msgs.length; i++) {
+          const m = msgs[i];
+          if (!m || m.from !== 'ta' || m.viaPhone) continue;
+          const at = Number(m.at) || 0;
+          if (at) times.push(at);
+        }
+      } catch (e) {}
+    }
+    chatTimesCache.set(cid, { raw: raw, times: times });
+    return times;
+  }
+  function allChatTimes() {
     const out = [];
+    let hadList = false;
     try {
       const C = window.Y && Y.contacts;
-      if (C && C.list && C.chatDoc) {
-        C.list().forEach(function (c) { try { const d = C.chatDoc(c.id); if (d) out.push(d); } catch (e) {} });
-        if (out.length) return out;
+      if (C && C.list) {
+        const list = C.list() || [];
+        if (list.length) {
+          hadList = true;
+          list.forEach(function (c) {
+            if (!c || !c.id) return;
+            const t = chatTimesFor(c.id, chatRawFor(c.id));
+            for (let i = 0; i < t.length; i++) out.push(t[i]);
+          });
+        }
       }
     } catch (e) {}
-    const d = chatDoc();
-    if (d) out.push(d);
+    if (!hadList) {
+      const id = activeChatId();
+      const t = chatTimesFor(id, chatRawFor(id));
+      for (let i = 0; i < t.length; i++) out.push(t[i]);
+    }
     return out;
   }
-  function chatLastAt() {
+  function maxTime(times) {
     let max = 0;
-    allChatDocs().forEach(function (d) {
-      ((d && d.messages) || []).forEach(function (m) {
-        if (!m || m.from !== 'ta' || m.viaPhone) return;
-        const at = Number(m.at) || 0;
-        if (at > max) max = at;
-      });
-    });
+    for (let i = 0; i < times.length; i++) if (times[i] > max) max = times[i];
     return max;
   }
-  function chatUnread(since) {
+  function countAfter(times, since) {
     let n = 0;
-    allChatDocs().forEach(function (d) {
-      ((d && d.messages) || []).forEach(function (m) {
-        if (!m || m.from !== 'ta' || m.viaPhone) return;
-        if ((Number(m.at) || 0) > since) n++;
-      });
-    });
+    for (let i = 0; i < times.length; i++) if (times[i] > since) n++;
     return n;
+  }
+  function chatLastAt() {
+    return maxTime(allChatTimes());
+  }
+  function chatUnread(since) {
+    return countAfter(allChatTimes(), since);
   }
 
   /* ---------------- 短信 ---------------- */
@@ -168,9 +202,10 @@
     if (!stamp(ui.smsReadAt)) { ui.smsReadAt = Date.now(); dirty = true; }
     if (!stamp(ui.postsReadAt)) { ui.postsReadAt = Date.now(); dirty = true; }
 
+    const chatTimes = allChatTimes();
     /* 正在看就把已读位置推进到最新一条；不整页读 localStorage 也不影响数据 */
     if (chatOnScreen()) {
-      const at = chatLastAt();
+      const at = maxTime(chatTimes);
       if (at > stamp(ui.chatReadAt)) { ui.chatReadAt = at; dirty = true; }
     }
     if (panelOnScreen('sms')) {
@@ -179,7 +214,7 @@
     }
     if (dirty) writeUI(ui);
 
-    const chatN = chatUnread(stamp(ui.chatReadAt));
+    const chatN = countAfter(chatTimes, stamp(ui.chatReadAt));
     const smsN = smsUnread(stamp(ui.smsReadAt));
     /* 动态的已读由 moments.js 在页面里记；这里只取总数 */
     const momN = Math.max(0, Math.floor(Number(H.momentsUnreadCount && H.momentsUnreadCount()) || 0));

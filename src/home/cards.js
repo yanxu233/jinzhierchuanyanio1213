@@ -241,6 +241,7 @@
         '</div>' +
         '<div class="rp-jump" id="lib-grp-tabs">' +
           '<button type="button" data-libgrp="cards">聊天</button>' +
+          '<button type="button" data-libgrp="touch">触碰</button>' +
           '<button type="button" data-libgrp="top">顶部栏</button>' +
           '<button type="button" data-libgrp="phone">查手机</button>' +
         '</div>' +
@@ -841,6 +842,15 @@
       if(!MAT) return [];
       return MAT.categories('cards');
     }
+    /* 顶部「触碰」页签只放触碰动作 / 触碰留言两张卡 */
+    function touchCats(){
+      if(!MAT) return [];
+      return MAT.categories('touch');
+    }
+    /* 当前在「聊天」还是「触碰」分类组里；两组共用同一套列表 / 添加 / 批量逻辑 */
+    function listCats(){
+      return grp === 'touch' ? touchCats() : cardCats();
+    }
 
     /* 下拉的值是「分类路径|分组」：空分组名＝加进分类不分组，__manage__ 打开分组管理 */
     function selV(sel){ return sel ? String(sel.dataset.v || '') : ''; }
@@ -881,7 +891,7 @@
     }
     function cardCatItems(){
       const out = [];
-      cardCats().forEach(function(c){
+      listCats().forEach(function(c){
         out.push({ value: c.path, label: MAT.pathLabel(c.path) });
         MAT.groupList(curMatId(), c.path).forEach(function(g){
           out.push({ value: c.path + '|' + g, label: '└ ' + g });
@@ -910,26 +920,20 @@
       const curPath = curV.split('|')[0];
       const isActCat = curPath === 'import.触碰动作';
       const isVoiceCat = isChatVoiceCat(curPath);
-      return '<div class="rp-card add-card"><div class="rp-top"><span class="rp-name">添加聊天字卡</span>' +
+      const isTouch = grp === 'touch';
+      return '<div class="rp-card add-card"><div class="rp-top"><span class="rp-name">' + (isTouch ? '添加触碰字卡' : '添加聊天字卡') + '</span>' +
         '<span class="rp-top-r"><button class="id-btn fs-btn" type="button" data-add-full>全屏批量</button>' +
-        '<span class="rp-badge">文字 / 图片 / 语音</span></span></div>' +
+        '<span class="rp-badge">' + (isTouch ? '动作 / 留言' : '文字 / 图片 / 语音') + '</span></span></div>' +
         '<div class="rp-fields">' +
           '<button class="id-input" type="button" id="add-card-cat" data-v="' + esc(curV) + '">' +
             esc(cardPickLabel(curV)) + '</button>' +
           '<textarea class="id-input add-multi' + (addSmall ? ' is-small' : '') + '" id="add-card-text" rows="3" spellcheck="false" placeholder="' + (isVoiceCat ? '语音字卡请在下方上传音频文件…' : (isActCat ? '写动作名，如 捏捏脸…（可贴多行，一行一张）' : '写一张字卡…（可贴多行，一行一张）')) + '"></textarea>' +
           '<div class="add-ta-meta"><span class="add-lines" id="add-card-count" aria-live="polite"></span>' +
           '<button class="id-btn add-small-btn' + (addSmall ? ' on' : '') + '" type="button" data-add-small aria-pressed="' + (addSmall ? 'true' : 'false') + '">小字</button></div>' +
-          (isActCat ? '<div class="act-tpl" data-act-tpl>' +
-            '<span class="rp-hint add-note">动作模板（可选，留空则按动作名拼句）：</span>' +
-            '<input class="id-input" id="add-act-user" maxlength="120" placeholder="对我的说法，如 轻轻捏了捏你的脸">' +
-            '<input class="id-input" id="add-act-peer" maxlength="120" placeholder="对TA的说法，可用 {peer}，如 轻轻捏了捏{peer}的脸">' +
-            '<input class="id-input" id="add-act-ask" maxlength="120" placeholder="申请问法，如 可以捏一下你的脸吗？">' +
-            '<input class="id-input" id="add-act-core" maxlength="120" placeholder="申请核心短语（组合时用），如 捏一下你的脸">' +
-          '</div>' : '') +
           '<div class="add-row"><span class="rp-hint add-note">' + (isVoiceCat
             ? '选到「└ 分组」就把语音加进分组；只写文字不会发给联系人，真实语音请在下方上传音频。'
             : (isActCat
-              ? '选到「└ 分组」就把动作字卡加进分组；可整段粘贴，一行一张，也可用 动作名|对我的|对TA的|申请问法|核心短语。'
+              ? '选到「└ 分组」就把动作字卡加进分组；一行一个动作名（如 捏捏脸），会自动拼成触碰句和申请问法；想自定义说法，保存后点 ✎ 再改。'
               : '选到「└ 分组」就把字卡加进分组；可整段粘贴，一行一张自动去重；「分组管理…」可新建 / 改名 / 删除。')) + '</span>' +
           '<button class="id-btn" type="button" data-add="cards">添加</button></div>' +
         '</div>' +
@@ -946,7 +950,7 @@
 
     function cardsHtml(){
       if(!MAT) return '<div class="lib-empty">字卡数据模块没有加载。</div>';
-      const allCats = cardCats();
+      const allCats = listCats();
       const cats = (query || catFilter === 'all') ? allCats : allCats.filter(function(c){ return c.path === catFilter; });
       const showEmpty = !query;
       let html = '';
@@ -975,8 +979,8 @@
     }
 
     function catChips(){
-      if(grp === 'cards'){
-        return cardCats().map(function(c){ return { id: c.path, label: catShort(c.path) }; });
+      if(grp === 'cards' || grp === 'touch'){
+        return listCats().map(function(c){ return { id: c.path, label: catShort(c.path) }; });
       }
       if(grp === 'top'){
         return [
@@ -1051,8 +1055,8 @@
     /* 批量管理作用在当前可见的分类上（跟筛选 / 应用 / 搜索一致） */
     function currentPaths(){
       if(!MAT) return [];
-      if(grp === 'cards'){
-        return (query || catFilter === 'all') ? cardCats().map(function(c){ return c.path; }) : [catFilter];
+      if(grp === 'cards' || grp === 'touch'){
+        return (query || catFilter === 'all') ? listCats().map(function(c){ return c.path; }) : [catFilter];
       }
       if(grp === 'phone'){
         let cats = phoneCats();
@@ -1121,7 +1125,7 @@
       drawCatBar();
       renderTotal = 0;
       secNo = 0;
-      let inner = grp === 'cards' ? cardsHtml() : grp === 'top' ? topHtml() : phoneHtml();
+      let inner = (grp === 'cards' || grp === 'touch') ? cardsHtml() : grp === 'top' ? topHtml() : phoneHtml();
       if(batchOn && src === 'added' && grp !== 'top') inner = batchBarHtml(currentPaths()) + inner;
       body.innerHTML = inner;
       if(grp === 'top') syncAddPickers();
@@ -1144,7 +1148,9 @@
           ? '关闭的预设字卡不会出现在聊天顶部栏。'
           : grp === 'cards'
             ? '关闭的预设字卡不会参与聊天。'
-            : '关闭的预设字卡不会再出现在查手机内容 / 发圈配文 / 查岗里。') + '</span>' + weightBtn;
+            : grp === 'touch'
+              ? '关闭的预设字卡不会出现在触碰应用里。'
+              : '关闭的预设字卡不会再出现在查手机内容 / 发圈配文 / 查岗里。') + '</span>' + weightBtn;
       }
       if(grp === 'phone' && src === 'added') updatePhoneHint();
       syncLinkBoxes();
@@ -1353,7 +1359,7 @@
       const n = ta ? ta.value.split('\n').filter(function(x){ return x.trim(); }).length : 0;
       const c = $('#fs-add-count', wrap);
       const isAct = fsPick().path === 'import.触碰动作';
-      const tipAct = '动作卡可用 动作名|对我的|对TA的|申请问法|核心短语';
+      const tipAct = '一行一个动作名即可';
       if(c) c.textContent = n
         ? ('已写 ' + n + ' 行 · 每行一张' + (isAct ? ' · ' + tipAct : ''))
         : (isAct ? '一行一张 · ' + tipAct : '一行一张，空行忽略');
@@ -1361,7 +1367,7 @@
     function openFullAdd(){
       if(!MAT) return;
       const pick0 = cardPick();
-      const cats = cardCats();
+      const cats = listCats();
       const curV = pick0 && pick0.path ? pick0.path + (pick0.group ? '|' + pick0.group : '')
         : (cats.length ? cats[0].path : '');
       const ov = document.createElement('div');
@@ -1396,7 +1402,7 @@
         (MAT.builtin(pick.path) || []).forEach(function(it){ builtinLabels[cardText(it)] = 1; });
         const overrides = [];
         lines.forEach(function(t){
-          const label = String(t.split(/\s*[|｜]\s*/)[0] || '').trim();
+          const label = String(t || '').trim();
           if(label && builtinLabels[label] && overrides.indexOf(label) < 0) overrides.push(label);
         });
         if(overrides.length && H.confirm){
@@ -1412,22 +1418,10 @@
       const batch = [];
       const isActPath = pick.path === 'import.触碰动作';
       lines.forEach(function(t){
-        let item;
-        if(isActPath){
-          const parts = t.split(/\s*[|｜]\s*/);
-          const label = String(parts[0] || '').trim();
-          if(!label || seen[label]) return;
-          seen[label] = 1;
-          item = { text: label };
-          if(parts[1]) item.touchToUser = parts[1].slice(0, 120);
-          if(parts[2]) item.touchToPeer = parts[2].slice(0, 120);
-          if(parts[3]) item.ask = parts[3].slice(0, 120);
-          if(parts[4]) item.askCore = parts[4].slice(0, 120);
-        } else {
-          if(seen[t]) return;
-          seen[t] = 1;
-          item = { text: t };
-        }
+        const label = isActPath ? String(t || '').trim().slice(0, 180) : t;
+        if(!label || seen[label]) return;
+        seen[label] = 1;
+        const item = { text: label };
         if(pick.group) item.group = pick.group;
         batch.push({ path: pick.path, item: item });
       });
@@ -1467,39 +1461,11 @@
       const lines = addLines(ta.value);
       if(!lines.length){ H.toast('先写一张字卡'); ta.focus(); return; }
       const isActPath = path === 'import.触碰动作';
-      const readTpl = function(id){
-        const el = $('#' + id, wrap);
-        return el ? String(el.value || '').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
-      };
-      const tpl = isActPath ? {
-        touchToUser: readTpl('add-act-user'),
-        touchToPeer: readTpl('add-act-peer'),
-        ask: readTpl('add-act-ask'),
-        askCore: readTpl('add-act-core')
-      } : null;
       const parsedLines = [];
       lines.forEach(function(t){
-        if(!isActPath){
-          const text = t.slice(0, 180);
-          if(text) parsedLines.push({ label: text, item: { text: text } });
-          return;
-        }
-        const parts = t.split(/\s*[|｜]\s*/);
-        const label = String(parts[0] || '').trim().slice(0, 180);
-        if(!label) return;
-        const item = { text: label };
-        if(parts.length > 1){
-          if(parts[1]) item.touchToUser = parts[1].slice(0, 120);
-          if(parts[2]) item.touchToPeer = parts[2].slice(0, 120);
-          if(parts[3]) item.ask = parts[3].slice(0, 120);
-          if(parts[4]) item.askCore = parts[4].slice(0, 120);
-        } else if(tpl){
-          if(tpl.touchToUser) item.touchToUser = tpl.touchToUser;
-          if(tpl.touchToPeer) item.touchToPeer = tpl.touchToPeer;
-          if(tpl.ask) item.ask = tpl.ask;
-          if(tpl.askCore) item.askCore = tpl.askCore;
-        }
-        parsedLines.push({ label: label, item: item });
+        /* 触碰动作只写动作名即可；详细模板（对我的说法 / 对TA的说法 / 申请问法）保存后点 ✎ 再改 */
+        const text = String(t || '').trim().slice(0, 180);
+        if(text) parsedLines.push({ label: text, item: { text: text } });
       });
       if(!parsedLines.length){ H.toast('先写一张字卡'); ta.focus(); return; }
       if(isActPath){
@@ -2409,9 +2375,9 @@
         const p = cardPick();
         if(p && p.path) return p;
       }
-      const cats = cardCats();
+      const cats = listCats();
       const hit = cats.find(function(c){ return c.path === catFilter; });
-      return { path: hit ? hit.path : 'import.主字卡', group: '' };
+      return { path: hit ? hit.path : (cats[0] ? cats[0].path : 'import.主字卡'), group: '' };
     }
     function txtItemFor(path, rawItem, group){
       const meta = MAT.PATHS.find(function(p){ return p.path === path; }) || { path: path, kind: 'text' };
