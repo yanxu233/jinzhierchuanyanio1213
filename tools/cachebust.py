@@ -24,8 +24,10 @@ REF_RE = re.compile(r'([A-Za-z0-9_@./-]+\.(?:js|css|html|webmanifest))\?v=([^"\'
 
 
 def content_hash(rel_path):
+    """按 LF 归一后的字节算哈希：Windows 检出 CRLF 与 CI / git blob 的 LF 必须得到同一个串。"""
     with open(os.path.join(ROOT, rel_path), 'rb') as fh:
-        return hashlib.sha1(fh.read()).hexdigest()[:10]
+        data = fh.read().replace(b'\r\n', b'\n')
+    return hashlib.sha1(data).hexdigest()[:10]
 
 
 def stamp_text(text, entry_rel):

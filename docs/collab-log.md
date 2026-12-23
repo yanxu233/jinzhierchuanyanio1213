@@ -1,3 +1,4 @@
+- 2026-12-23 修 CI 内容哈希不一致：cachebust 哈希按 LF 归一（Windows CRLF 与 CI LF 同值），重盖三入口 ?v=；改 tools/cachebust.py、index/views 入口；check-site、test-core、test-ddz 绿。
 - 2026-12-23 发版 0.3.33 (20261223a)：按需加载、多联系人未读独立、触碰「正在碰我」现场与性能优化；改 version/notice/history/三入口等；check-site、test-core、test-ddz 绿。
 - 2026-12-23 缓存串改文件内容哈希（tools/cachebust+stamp，release/check-site/AGENTS 同步，内容没改跨发版复用、改过自动换 URL，SW 按路径留 2 个变体+条件校验）；桌面接入按需懒加载器（wenxin/browser/ddz/cards/settings/camera，打开/悬停/第三页触发，settings 首屏后空闲预取），check-site/单测/无头 Chrome 绿。
 - 2026-12-23 触碰现场换组兜底：随机连续抽到同一组时强制换掉至少一个动作；改 home/touch.js；检查绿。
