@@ -827,7 +827,18 @@
     function openContactSwitch(anchor) {
       const C = contactsApi();
       if (!C) return;
-      const items = contactList().map(function (x) { return { value: x.id, label: C.name(x.id, 'sms') || x.name || '联系人' }; });
+      /* 当前正在看这位联系人的短信：先收掉 TA 的未读，菜单里只给其他联系人显示未读条数 */
+      try {
+        if (C.markRead && C.lastSmsAt) {
+          const at = Number(C.lastSmsAt(c.id)) || 0;
+          if (at > (C.readAt ? Number(C.readAt('sms', c.id)) || 0 : 0)) C.markRead('sms', c.id, at);
+        }
+      } catch (e) {}
+      const items = contactList().map(function (x) {
+        let n = 0;
+        try { n = C.unreadSms ? Math.max(0, Math.floor(Number(C.unreadSms(x.id)) || 0)) : 0; } catch (e) {}
+        return { value: x.id, label: C.name(x.id, 'sms') || x.name || '联系人', badge: n };
+      });
       if (items.length <= 1) return;
       const pick = H.dropPick ? H.dropPick({ anchor: anchor, items: items, current: c.id, className: 'sms-ddp' }) : Promise.resolve(null);
       pick.then(function (id) {
@@ -835,6 +846,8 @@
         /* 只切短信页自己的联系人，不换聊天档案、不带动聊天 / 动态私信 */
         const ok = C.setContextId ? C.setContextId('sms', id) : C.switchTo(id);
         if (!ok) return;
+        try { if (C.markRead) C.markRead('sms', id, Date.now()); } catch (e) {}
+        if (H.badges && typeof H.badges.refresh === 'function') { try { H.badges.refresh(); } catch (e) {} }
         if (H.pov === 'ta') { if (H.openPanel) { const root = el.closest('.phone-native') || el; H.openPanel('sms', root); } }
         else if (typeof H.openApp === 'function') H.openApp('sms');
       });

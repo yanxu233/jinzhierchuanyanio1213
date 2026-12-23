@@ -191,12 +191,67 @@
   }
 
   const apps = {};
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', cards: '字卡库', settings: '设置', camera: '相机' };
+  /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
+  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
+  let lazyOpening = '';
+  function lazyPlan(id){
+    const L = window.YanioLazy;
+    if(!L || typeof L.load !== 'function') return null;
+    const keys = [];
+    if(!apps[id]){
+      if(!L.has(id)) return null;
+      if(L.loaded(id)) return { error: true };
+      keys.push(id);
+    }
+    (LAZY_DEPS[id] || []).forEach(function(k){
+      if(L.has(k) && !L.loaded(k)) keys.push(k);
+    });
+    return keys.length ? { keys: keys } : null;
+  }
+  function openLazy(id){
+    const plan = lazyPlan(id);
+    if(!plan) return null;
+    if(plan.error){ try { window.Home.toast && window.Home.toast('这个应用没有加载成功，刷新后再试'); } catch(e) {} return true; }
+    if(lazyOpening === id && current === id && !panel.hidden) return true;
+    lazyOpening = id;
+    stopVoice();
+    current = id;
+    panel.hidden = false;
+    panel.dataset.app = id;
+    panel.classList.remove('panel-x', 'x-dark', 'x-light');
+    panelTitle.textContent = LAZY_TITLES[id] || '';
+    panelBody.scrollTop = 0;
+    panelBody.onclick = null;
+    panelBody.onpointerdown = null;
+    panelBody.innerHTML = '<div class="panel-loading" style="padding:56px 20px;text-align:center;color:#9a968e;' +
+      'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">正在打开…</div>';
+    const L = window.YanioLazy;
+    Promise.all(plan.keys.map(function(k){ return L.load(k); })).then(function(){
+      if(lazyOpening === id) lazyOpening = '';
+      if(current !== id || panel.hidden) return;
+      if(!apps[id]){
+        panelBody.innerHTML = '<div class="panel-loading" style="padding:56px 20px;text-align:center;color:#9a968e;' +
+          'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">没能打开，刷新后再试</div>';
+        return;
+      }
+      openApp(id);
+    }, function(){
+      if(lazyOpening === id) lazyOpening = '';
+      if(current !== id || panel.hidden) return;
+      panelBody.innerHTML = '<button type="button" class="panel-retry" style="display:block;margin:48px auto;border:0;' +
+        'background:none;color:#9a968e;font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">没打开成功，点这里重试</button>';
+      panelBody.onclick = function(){ openApp(id); };
+    });
+    return true;
+  }
 
   function openApp(id){
     /* 打开任何应用前先退出桌面装修模式，否则装修中的点击拦截会盖在面板上导致无法操作 / 返回 */
     try { if(window.Home && window.Home.decor && typeof window.Home.decor.close === 'function') window.Home.decor.close(); } catch(e) {}
     if(id === 'chat'){ stopVoice(); if(window.YanioShell) window.YanioShell.open('chat'); return; }
     if(id === 'phone'){ stopVoice(); if(window.YanioShell) window.YanioShell.open('phone'); return; }
+    if(openLazy(id)) return;
     const def = apps[id];
     if(!def) return;
     stopVoice();
@@ -243,8 +298,12 @@
       list.className = 'ddp-list';
       list.innerHTML = items.map(function(it){
         const on = String(it.value) === String(opts.current);
+        const n = Math.max(0, Math.floor(Number(it.badge) || 0));
+        const badge = n > 0 ? '<b class="ddp-badge">' + (n > 99 ? '99+' : String(n)) + '</b>' : '';
         return '<button type="button" class="ddp-item' + (on ? ' on' : '') + '" data-ddp-v="' + esc(String(it.value)) + '">' +
-          '<span>' + esc(it.label) + '</span>' + (on ? '<i class="ddp-tick">✓</i>' : '') + '</button>';
+          '<span class="ddp-label">' + esc(it.label) + '</span>' +
+          ((badge || on) ? '<span class="ddp-end">' + badge + (on ? '<i class="ddp-tick">✓</i>' : '') + '</span>' : '') +
+          '</button>';
       }).join('');
       el.appendChild(list);
       const done = function(v){
@@ -297,4 +356,24 @@
     dropPick, closeDropPick,
     endCall: null
   };
+  /* 浏览器模块按需加载：其它模块（链接卡等）随时可能调用 H.openUrl，先接住并加载 browser.js */
+  (function(){
+    const H = window.Home;
+    const placeholder = function(url){
+      const u = String(url || '').trim();
+      if(!/^https?:\/\//i.test(u)) return;
+      const L = window.YanioLazy;
+      if(L && typeof L.load === 'function' && L.has('browser') && !L.loaded('browser')){
+        L.load('browser').then(function(){
+          const fn = H.openUrl;
+          if(typeof fn === 'function' && fn !== placeholder) fn(u);
+          else H.openApp('browser');
+        }, function(){ try { H.toast && H.toast('浏览器没加载成功，检查网络后重试'); } catch(e) {} });
+        return;
+      }
+      if(typeof H.openUrl === 'function' && H.openUrl !== placeholder) H.openUrl(u);
+      else H.openApp('browser');
+    };
+    H.openUrl = placeholder;
+  })();
 })();

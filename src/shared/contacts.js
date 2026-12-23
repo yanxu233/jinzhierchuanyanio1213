@@ -13,6 +13,8 @@
   const CHAT_KEY = 'yanio.chat.v1';
   const ARCHIVE_PREFIX = 'yanio.chat.v1.archive.';
   const STYLE_KEY = 'yanio.chat.style.v1';
+  const UI_KEY = 'yanio.x.ui.v1';
+  const HOME_KEY = 'yanio.glass.home.v1';
   const NAME_MAX = 16;
   const CTXS = ['chat', 'sms', 'moments'];
 
@@ -21,6 +23,26 @@
       const raw = localStorage.getItem(key);
       return raw == null ? fallback : JSON.parse(raw);
     } catch (e) { return fallback; }
+  }
+  /* IndexedDB 内存 shim 生效时提供每键版本号；退回原生模式返回 null，改用轻量指纹。 */
+  function storageRev(key) {
+    try {
+      const S = window.YanioStorage;
+      if (S && typeof S.rev === 'function') {
+        const r = S.rev(key);
+        if (r != null) return r;
+      }
+    } catch (e) {}
+    return null;
+  }
+  function countSorted(times, since) {
+    let lo = 0, hi = times.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (times[mid] <= since) lo = mid + 1;
+      else hi = mid;
+    }
+    return times.length - lo;
   }
   function writeJSONRaw(key, val) {
     let raw;
@@ -542,6 +564,12 @@
         if (ui.povByContact && typeof ui.povByContact === 'object' && Object.prototype.hasOwnProperty.call(ui.povByContact, id)) {
           delete ui.povByContact[id]; uiDirty = true;
         }
+        if (ui.chatReadBy && typeof ui.chatReadBy === 'object' && Object.prototype.hasOwnProperty.call(ui.chatReadBy, id)) {
+          delete ui.chatReadBy[id]; uiDirty = true;
+        }
+        if (ui.smsReadBy && typeof ui.smsReadBy === 'object' && Object.prototype.hasOwnProperty.call(ui.smsReadBy, id)) {
+          delete ui.smsReadBy[id]; uiDirty = true;
+        }
         if (ui.dmRead && typeof ui.dmRead === 'object' && Object.prototype.hasOwnProperty.call(ui.dmRead, 'dm-' + id)) {
           delete ui.dmRead['dm-' + id]; uiDirty = true;
         }
@@ -724,6 +752,233 @@
     return pool[pool.length - 1].id;
   }
 
+  /* ---------------- 未读与按联系人已读水位 ----------------
+     旧版 chatReadAt / smsReadAt 是全联系人共用一个水位：打开一位联系人的聊天 / 短信，
+     会把其他联系人的未读一起清掉。这里把已读水位按联系人存到 yanio.x.ui.v1 的
+     chatReadBy.<id> / smsReadBy.<id>（旧全局值只作首次迁移兜底），并统一算每个联系人的未读条数，
+     供聊天 / 短信 / 私信切换菜单和桌面角标共用。 */
+  let uiCache = { rev: null, sig: '', val: null };
+  function uiRead() {
+    const rev = storageRev(UI_KEY);
+    if (uiCache.val && rev != null && uiCache.rev === rev) return Object.assign({}, uiCache.val);
+    let raw = '';
+    try { raw = localStorage.getItem(UI_KEY) || ''; } catch (e) {}
+    const sig = rev == null ? rawSig(raw) : '';
+    if (uiCache.val && rev == null && uiCache.sig === sig) return Object.assign({}, uiCache.val);
+    let o = null;
+    if (raw) { try { o = JSON.parse(raw); } catch (e) {} }
+    if (!o || typeof o !== 'object') o = {};
+    uiCache = { rev: rev != null ? rev : null, sig: rev == null ? rawSig(raw) : '', val: o };
+    return Object.assign({}, o);
+  }
+  function uiWrite(ui) {
+    const raw = writeJSONRaw(UI_KEY, ui);
+    if (raw == null) return false;
+    const rev = storageRev(UI_KEY);
+    uiCache = { rev: rev != null ? rev : null, sig: rev == null ? rawSig(raw) : '', val: ui };
+    return true;
+  }
+  function numAt(v) { const n = Number(v); return isFinite(n) && n > 0 ? n : 0; }
+  function bareCid(id) {
+    const s = String(id == null ? '' : id);
+    if (s.indexOf('sms-') === 0) return s.slice(4);
+    if (s.indexOf('dm-') === 0) return s.slice(3);
+    return s;
+  }
+  function readMapKey(kind) { return kind === 'sms' ? 'smsReadBy' : 'chatReadBy'; }
+  function readLegacyKey(kind) { return kind === 'sms' ? 'smsReadAt' : 'chatReadAt'; }
+  function readAt(kind, id) {
+    kind = kind === 'sms' ? 'sms' : 'chat';
+    const r = ensure();
+    let cid = bareCid(id);
+    if (!cid) cid = kind === 'sms' ? contextId('sms') : r.activeId;
+    const ui = uiRead();
+    const map = ui[readMapKey(kind)];
+    if (map && typeof map === 'object' && Object.prototype.hasOwnProperty.call(map, cid)) return numAt(map[cid]);
+    return numAt(ui[readLegacyKey(kind)]);
+  }
+  function markRead(kind, id, at) {
+    kind = kind === 'sms' ? 'sms' : 'chat';
+    const ts = numAt(at) || Date.now();
+    const r = ensure();
+    let cid = bareCid(id);
+    if (!cid) cid = kind === 'sms' ? contextId('sms') : r.activeId;
+    if (!cid) return false;
+    const ui = uiRead();
+    let changed = false;
+    const mk = readMapKey(kind), lk = readLegacyKey(kind);
+    let map = ui[mk];
+    if (!map || typeof map !== 'object' || Array.isArray(map)) {
+      map = ui[mk] = {};
+      changed = true;
+    } else {
+      /* uiRead 命中缓存时只做浅拷贝，写前复制水位表，避免未落盘就改到缓存 */
+      map = ui[mk] = Object.assign({}, map);
+    }
+    const legacy = numAt(ui[lk]);
+    /* 第一次写独立水位时，先把其余联系人按旧全局水位落一份，
+       免得接下来全局水位前进把别人的未读一起抹掉 */
+    r.list.forEach(function (c) {
+      if (!c || !c.id) return;
+      if (!Object.prototype.hasOwnProperty.call(map, c.id)) { map[c.id] = legacy; changed = true; }
+    });
+    if (!Object.prototype.hasOwnProperty.call(map, cid)) { map[cid] = legacy; changed = true; }
+    if (numAt(map[cid]) < ts) { map[cid] = ts; changed = true; }
+    if (legacy < ts) { ui[lk] = ts; changed = true; }
+    if (changed) uiWrite(ui);
+    return changed;
+  }
+
+  const unreadChatTimes = new Map();
+  /* 只记长度 + 头尾指纹，不保留整份聊天原文（多联系人各自 1~2MB，旧串会占额外内存） */
+  function rawSig(raw) {
+    const s = String(raw || '');
+    if (!s) return '';
+    return s.length + ':' + s.slice(0, 48) + '|' + s.slice(-160);
+  }
+  function chatTimesOf(id) {
+    const r = ensure();
+    const cid = bareCid(id) || r.activeId;
+    const key = cid === r.activeId ? CHAT_KEY : archiveKey(cid);
+    const rev = storageRev(key);
+    const hit = unreadChatTimes.get(cid);
+    if (hit && hit.key === key && rev != null && hit.rev === rev) return hit.times;
+    let raw = '';
+    try { raw = localStorage.getItem(key) || ''; } catch (e) {}
+    const sig = rev == null ? rawSig(raw) : '';
+    if (hit && hit.key === key && rev == null && hit.sig === sig) return hit.times;
+    const times = [];
+    if (raw) {
+      try {
+        const d = JSON.parse(raw);
+        const msgs = d && Array.isArray(d.messages) ? d.messages : [];
+        for (let i = 0; i < msgs.length; i++) {
+          const m = msgs[i];
+          if (!m || m.from !== 'ta' || m.viaPhone) continue;
+          const at = numAt(m.at);
+          if (at) times.push(at);
+        }
+      } catch (e) {}
+    }
+    times.sort(function (a, b) { return a - b; });
+    const revNow = storageRev(key);
+    unreadChatTimes.set(cid, {
+      key: key,
+      rev: revNow != null ? revNow : null,
+      sig: revNow == null ? rawSig(raw) : '',
+      times: times
+    });
+    return times;
+  }
+  function lastChatAt(id) {
+    const times = chatTimesOf(id);
+    return times.length ? times[times.length - 1] : 0;
+  }
+  function unreadChat(id) {
+    const r = ensure();
+    const cid = bareCid(id) || r.activeId;
+    if (!cid) return 0;
+    const since = readAt('chat', cid);
+    return countSorted(chatTimesOf(cid), since);
+  }
+  function unreadChatAll() {
+    let n = 0;
+    ensure().list.forEach(function (c) { if (c && c.id) n += unreadChat(c.id); });
+    return n;
+  }
+
+  let homeIncoming = { rev: null, sig: '', map: null };
+  function incomingByThread() {
+    const rev = storageRev(HOME_KEY);
+    if (homeIncoming.map && rev != null && homeIncoming.rev === rev) return homeIncoming.map;
+    let raw = '';
+    try { raw = localStorage.getItem(HOME_KEY) || ''; } catch (e) {}
+    const sig = rev == null ? rawSig(raw) : '';
+    if (homeIncoming.map && rev == null && homeIncoming.sig === sig) return homeIncoming.map;
+    const map = Object.create(null);
+    if (raw) {
+      try {
+        const d = JSON.parse(raw);
+        const threads = d && Array.isArray(d.sms) ? d.sms : [];
+        threads.forEach(function (t) {
+          if (!t || !t.id) return;
+          const arr = [];
+          let last = null;
+          const msgs = Array.isArray(t.msgs) ? t.msgs : [];
+          for (let i = 0; i < msgs.length; i++) {
+            const m = msgs[i];
+            if (!m) continue;
+            last = m;
+            if (m.from !== 'them' || m.viaPhone) continue;
+            const at = numAt(m.at);
+            if (!at) continue;
+            arr.push({ at: at, fwd: !!m.fwd });
+          }
+          arr.sort(function (a, b) { return a.at - b.at; });
+          const dmTimes = [];
+          const smsTimes = [];
+          for (let j = 0; j < arr.length; j++) {
+            dmTimes.push(arr[j].at);
+            if (!arr[j].fwd) smsTimes.push(arr[j].at);
+          }
+          map[String(t.id)] = {
+            list: arr,
+            dmTimes: dmTimes,
+            smsTimes: smsTimes,
+            lastFrom: last && last.from ? String(last.from) : '',
+            lastViaPhone: !!(last && last.viaPhone)
+          };
+        });
+      } catch (e) {}
+    }
+    const revNow = storageRev(HOME_KEY);
+    homeIncoming = {
+      rev: revNow != null ? revNow : null,
+      sig: revNow == null ? rawSig(raw) : '',
+      map: map
+    };
+    return map;
+  }
+  function lastSmsAt(id) {
+    const cid = bareCid(id) || contextId('sms');
+    if (!cid) return 0;
+    const rec = incomingByThread()['sms-' + cid];
+    if (!rec || !rec.smsTimes.length) return 0;
+    return rec.smsTimes[rec.smsTimes.length - 1];
+  }
+  function unreadSms(id) {
+    const cid = bareCid(id) || contextId('sms');
+    if (!cid) return 0;
+    const rec = incomingByThread()['sms-' + cid];
+    if (!rec) return 0;
+    const since = readAt('sms', cid);
+    return countSorted(rec.smsTimes, since);
+  }
+  function unreadSmsAll() {
+    let n = 0;
+    ensure().list.forEach(function (c) { if (c && c.id) n += unreadSms(c.id); });
+    return n;
+  }
+  function unreadDm(id) {
+    const cid = bareCid(id);
+    if (!cid) return 0;
+    const tid = 'dm-' + cid;
+    const rec = incomingByThread()[tid];
+    if (!rec || !rec.list.length) return 0;
+    if (rec.lastFrom !== 'them' || rec.lastViaPhone) return 0;
+    const ui = uiRead();
+    const readThreads = Array.isArray(ui.readThreads) ? ui.readThreads : [];
+    if (readThreads.indexOf(tid) >= 0) return 0;
+    const dmRead = ui.dmRead && typeof ui.dmRead === 'object' ? ui.dmRead : {};
+    const since = numAt(dmRead[tid]);
+    return countSorted(rec.dmTimes || [], since);
+  }
+  function unreadDmAll() {
+    let n = 0;
+    ensure().list.forEach(function (c) { if (c && c.id) n += unreadDm(c.id); });
+    return n;
+  }
+
   /* ---------------- 对外 API ---------------- */
   const C = {
     KEY: KEY,
@@ -760,7 +1015,17 @@
     markStealTimerAt: function (ts) {
       ensure().stealTimerAt = Number(ts) || Date.now();
       saveReg();
-    }
+    },
+    readAt: readAt,
+    markRead: markRead,
+    lastChatAt: lastChatAt,
+    lastSmsAt: lastSmsAt,
+    unreadChat: unreadChat,
+    unreadChatAll: unreadChatAll,
+    unreadSms: unreadSms,
+    unreadSmsAll: unreadSmsAll,
+    unreadDm: unreadDm,
+    unreadDmAll: unreadDmAll
   };
 
   /* ---------------- 身份联动：每个联系人独立身份 / 头像 / 昵称库 ----------------

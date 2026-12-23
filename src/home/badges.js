@@ -1,24 +1,67 @@
 /* yanio · 桌面：未读角标
    聊天 / 动态 / 短信 在桌面图标右上角显示未读数字（0 时收起）。
-   - 聊天读 yanio.chat.v1：TA 发来（from:ta）且不是手机代发（viaPhone）的算未读；
-   - 短信读桌面同源 S.sms 的 sms-<id> 会话：from:them 且非 viaPhone / fwd；
+   - 聊天按联系人读各自聊天档案：TA 发来（from:ta）且不是手机代发（viaPhone）的算未读；
+   - 短信按联系人读 S.sms 的 sms-<id> 会话：from:them 且非 viaPhone / fwd；
    - 动态的未读交给 moments.js（通知 + 私信 + 联系人新发动态）。
-   已读位置只记 UI：yanio.x.ui.v1 的 chatReadAt / smsReadAt / postsReadAt（不动业务数据）。 */
+   已读位置只记 UI：yanio.x.ui.v1 的 chatReadBy / smsReadBy（按联系人）、
+   chatReadAt / smsReadAt（旧全局水位兼容）/ postsReadAt（不动业务数据）。 */
 (function () {
   "use strict";
   const H = window.Home;
   if (!H) return;
 
   const UI_KEY = 'yanio.x.ui.v1';
+  const HOME_KEY = 'yanio.glass.home.v1';
+  const CONTACTS_KEY = 'yanio.contacts.v1';
 
-  function readUI() {
+  function contactsApi() {
+    try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; }
+  }
+  /* IndexedDB 内存 shim 提供每键版本号；退回原生模式时用轻量指纹比较原始串。 */
+  function storageRev(key) {
     try {
-      const o = JSON.parse(localStorage.getItem(UI_KEY) || '{}');
-      return o && typeof o === 'object' ? o : {};
-    } catch (e) { return {}; }
+      const S = window.YanioStorage;
+      if (S && typeof S.rev === 'function') {
+        const r = S.rev(key);
+        if (r != null) return r;
+      }
+    } catch (e) {}
+    return null;
+  }
+  function rawSig(raw) {
+    const s = String(raw || '');
+    if (!s) return '';
+    return s.length + ':' + s.slice(0, 48) + '|' + s.slice(-160);
+  }
+  function relevantKey(key) {
+    if (key == null) return true;
+    key = String(key);
+    return key === 'yanio.chat.v1' || key.indexOf('yanio.chat.v1.archive.') === 0 ||
+      key === UI_KEY || key === HOME_KEY || key === CONTACTS_KEY || key === 'yanio.chat.style.v1';
+  }
+  let writingUI = false;
+  let uiCache = { rev: null, sig: '', val: null };
+  function readUI() {
+    const rev = storageRev(UI_KEY);
+    if (uiCache.val && rev != null && uiCache.rev === rev) return Object.assign({}, uiCache.val);
+    let raw = '{}';
+    try { raw = localStorage.getItem(UI_KEY) || '{}'; } catch (e) { raw = '{}'; }
+    const sig = rev == null ? rawSig(raw) : '';
+    if (uiCache.val && rev == null && uiCache.sig === sig) return Object.assign({}, uiCache.val);
+    let o = null;
+    try { o = JSON.parse(raw); } catch (e) { o = null; }
+    if (!o || typeof o !== 'object') o = {};
+    uiCache = { rev: rev != null ? rev : null, sig: rev == null ? rawSig(raw) : '', val: o };
+    return Object.assign({}, o);
   }
   function writeUI(o) {
-    try { localStorage.setItem(UI_KEY, JSON.stringify(o)); } catch (e) {}
+    let raw;
+    try { raw = JSON.stringify(o); } catch (e) { return; }
+    writingUI = true;
+    try { localStorage.setItem(UI_KEY, raw); } catch (e) { writingUI = false; return; }
+    writingUI = false;
+    const rev = storageRev(UI_KEY);
+    uiCache = { rev: rev != null ? rev : null, sig: rev == null ? rawSig(raw) : '', val: o };
   }
   function stamp(v) {
     const n = Number(v);
@@ -40,102 +83,51 @@
     const v = document.getElementById('view-chat');
     return !!(v && !v.hidden);
   }
-
-  /* ---------------- 聊天 ----------------
-     多联系人时每个聊天档案可能有 1~2MB：按联系人缓存「解析后的来信时间」，
-     只有该联系人的原始串真的变了才重新 JSON.parse，避免每次消息 / 草稿保存把全部档案重解析一遍。 */
-  const chatTimesCache = new Map();
   function activeChatId() {
-    try { const C = window.Y && Y.contacts; if (C && C.activeId) return String(C.activeId() || 'ta'); } catch (e) {}
+    const C = contactsApi();
+    try { if (C && C.activeId) return String(C.activeId() || 'ta'); } catch (e) {}
     return 'ta';
   }
-  function chatRawFor(id) {
-    const key = String(id || 'ta') === activeChatId() ? 'yanio.chat.v1' : 'yanio.chat.v1.archive.' + id;
-    try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
-  }
-  function chatTimesFor(id, raw) {
-    const cid = String(id || 'ta');
-    const hit = chatTimesCache.get(cid);
-    if (hit && hit.raw === raw) return hit.times;
-    const times = [];
-    if (raw) {
-      try {
-        const d = JSON.parse(raw);
-        const msgs = d && Array.isArray(d.messages) ? d.messages : [];
-        for (let i = 0; i < msgs.length; i++) {
-          const m = msgs[i];
-          if (!m || m.from !== 'ta' || m.viaPhone) continue;
-          const at = Number(m.at) || 0;
-          if (at) times.push(at);
-        }
-      } catch (e) {}
-    }
-    chatTimesCache.set(cid, { raw: raw, times: times });
-    return times;
-  }
-  function allChatTimes() {
-    const out = [];
-    let hadList = false;
+  function activeSmsId() {
+    const C = contactsApi();
     try {
-      const C = window.Y && Y.contacts;
-      if (C && C.list) {
-        const list = C.list() || [];
-        if (list.length) {
-          hadList = true;
-          list.forEach(function (c) {
-            if (!c || !c.id) return;
-            const t = chatTimesFor(c.id, chatRawFor(c.id));
-            for (let i = 0; i < t.length; i++) out.push(t[i]);
-          });
-        }
-      }
+      if (C && C.contextId) return String(C.contextId('sms') || C.activeId() || 'ta');
+      if (C && C.activeId) return String(C.activeId() || 'ta');
     } catch (e) {}
-    if (!hadList) {
-      const id = activeChatId();
-      const t = chatTimesFor(id, chatRawFor(id));
-      for (let i = 0; i < t.length; i++) out.push(t[i]);
+    if (typeof H.contact === 'function') {
+      try { const c = H.contact('sms'); if (c && c.id) return String(c.id); } catch (e) {}
     }
-    return out;
-  }
-  function maxTime(times) {
-    let max = 0;
-    for (let i = 0; i < times.length; i++) if (times[i] > max) max = times[i];
-    return max;
-  }
-  function countAfter(times, since) {
-    let n = 0;
-    for (let i = 0; i < times.length; i++) if (times[i] > since) n++;
-    return n;
-  }
-  function chatLastAt() {
-    return maxTime(allChatTimes());
-  }
-  function chatUnread(since) {
-    return countAfter(allChatTimes(), since);
+    return 'ta';
   }
 
-  /* ---------------- 短信 ---------------- */
-  function smsThreads() {
-    return Array.isArray(H.S && H.S.sms) ? H.S.sms : [];
+  /* 正看着哪位联系人的会话，就把那一位的已读水位推到最新来信；不碰其他联系人的未读 */
+  function markChatSeen() {
+    const C = contactsApi();
+    if (!C || typeof C.markRead !== 'function') return;
+    try {
+      const id = activeChatId();
+      const at = C.lastChatAt ? Number(C.lastChatAt(id)) || 0 : 0;
+      if (at > (C.readAt ? Number(C.readAt('chat', id)) || 0 : 0)) C.markRead('chat', id, at);
+    } catch (e) {}
   }
-  function eachSmsIncoming(fn) {
-    smsThreads().forEach(function (t) {
-      if (!t || String(t.id || '').indexOf('sms-') !== 0 || !Array.isArray(t.msgs)) return;
-      t.msgs.forEach(function (m) {
-        if (!m || m.from !== 'them' || m.viaPhone || m.fwd) return;
-        fn(m, Number(m.at) || 0);
-      });
-    });
+  function markSmsSeen() {
+    const C = contactsApi();
+    if (!C || typeof C.markRead !== 'function') return;
+    try {
+      const id = activeSmsId();
+      const at = C.lastSmsAt ? Number(C.lastSmsAt(id)) || 0 : 0;
+      if (at > (C.readAt ? Number(C.readAt('sms', id)) || 0 : 0)) C.markRead('sms', id, at);
+    } catch (e) {}
   }
-  function smsLastAt() {
-    let max = 0;
-    eachSmsIncoming(function (m, at) { if (at > max) max = at; });
-    return max;
+  function chatUnread() {
+    const C = contactsApi();
+    try { if (C && typeof C.unreadChatAll === 'function') return Number(C.unreadChatAll()) || 0; } catch (e) {}
+    return 0;
   }
-  function smsUnread(since) {
-    let n = 0;
-    eachSmsIncoming(function (m, at) { if (at > since) n++; });
-    return n;
+  function smsUnread() {
+    const C = contactsApi();
+    try { if (C && typeof C.unreadSmsAll === 'function') return Number(C.unreadSmsAll()) || 0; } catch (e) {}
+    return 0;
   }
 
   /* ---------------- 角标 ---------------- */
@@ -191,8 +183,10 @@
     const rec = badgeBox(app);
     if (!rec) return;
     n = Math.max(0, Math.floor(Number(n) || 0));
+    const text = n === 0 ? '' : (n > 99 ? '99+' : String(n));
+    if (rec.el.hidden === (n === 0) && rec.el.textContent === text) return;
     rec.el.hidden = n === 0;
-    rec.el.textContent = n === 0 ? '' : (n > 99 ? '99+' : String(n));
+    rec.el.textContent = text;
   }
 
   function refresh() {
@@ -201,21 +195,14 @@
     if (!stamp(ui.chatReadAt)) { ui.chatReadAt = Date.now(); dirty = true; }
     if (!stamp(ui.smsReadAt)) { ui.smsReadAt = Date.now(); dirty = true; }
     if (!stamp(ui.postsReadAt)) { ui.postsReadAt = Date.now(); dirty = true; }
-
-    const chatTimes = allChatTimes();
-    /* 正在看就把已读位置推进到最新一条；不整页读 localStorage 也不影响数据 */
-    if (chatOnScreen()) {
-      const at = maxTime(chatTimes);
-      if (at > stamp(ui.chatReadAt)) { ui.chatReadAt = at; dirty = true; }
-    }
-    if (panelOnScreen('sms')) {
-      const at = smsLastAt();
-      if (at > stamp(ui.smsReadAt)) { ui.smsReadAt = at; dirty = true; }
-    }
     if (dirty) writeUI(ui);
 
-    const chatN = countAfter(chatTimes, stamp(ui.chatReadAt));
-    const smsN = smsUnread(stamp(ui.smsReadAt));
+    /* 正在看就把当前联系人的已读位置推进到最新一条；其他联系人的未读保留 */
+    if (chatOnScreen()) markChatSeen();
+    if (panelOnScreen('sms')) markSmsSeen();
+
+    const chatN = chatUnread();
+    const smsN = smsUnread();
     /* 动态的已读由 moments.js 在页面里记；这里只取总数 */
     const momN = Math.max(0, Math.floor(Number(H.momentsUnreadCount && H.momentsUnreadCount()) || 0));
     paint('chat', chatN);
@@ -227,40 +214,42 @@
 
   /* 切到后台 / 离开页面的一瞬，把当前正打开的会话水位同步推进：
      否则用户刚读完就切后台，下一轮刷新因 document.hidden 不再推进，
-     延迟到达的 storage /  hydrated 事件会把已读消息当成新消息再弹一次通知。 */
+     延迟到达的 storage / hydrated 事件会把已读消息当成新消息再弹一次通知。 */
   function markOpenRead() {
-    const ui = readUI();
-    let dirty = false;
     const vc = document.getElementById('view-chat');
     const vp = document.getElementById('view-phone');
-    if (vc && !vc.hidden) {
-      const at = chatLastAt();
-      if (at > stamp(ui.chatReadAt)) { ui.chatReadAt = at; dirty = true; }
-    }
-    if (H.current === 'sms' && !((vc && !vc.hidden) || (vp && !vp.hidden))) {
-      const at = smsLastAt();
-      if (at > stamp(ui.smsReadAt)) { ui.smsReadAt = at; dirty = true; }
-    }
-    if (dirty) writeUI(ui);
+    if (vc && !vc.hidden) markChatSeen();
+    if (H.current === 'sms' && !((vc && !vc.hidden) || (vp && !vp.hidden))) markSmsSeen();
   }
 
-  /* 事件即时刷新：storage 收 iframe 的聊天写入；同名事件收短信 / 私信 / 发圈 / 已读 */
+  /* 事件即时刷新：本地写入收 yanio-state-write，跨帧收 storage；同名事件收短信 / 私信 / 发圈 / 已读 */
+  let refreshTimer = 0;
+  function scheduleRefresh(ms) {
+    if (refreshTimer) return;
+    refreshTimer = setTimeout(function () { refreshTimer = 0; refresh(); }, ms == null ? 30 : ms);
+  }
+  window.addEventListener('yanio-state-write', function (e) {
+    if (writingUI) return;
+    const k = e && e.detail ? e.detail.key : null;
+    if (relevantKey(k)) scheduleRefresh(20);
+  });
   window.addEventListener('storage', function (e) {
-    if (!e || !e.key) return;
-    if (e.key === 'yanio.chat.v1' || e.key === 'yanio.x.ui.v1' || e.key === 'yanio.glass.home.v1' || e.key === 'yanio.contacts.v1') refresh();
+    if (!e) return;
+    if (relevantKey(e.key)) scheduleRefresh(20);
   });
   ['yanio:contact-message', 'yanio:social', 'yanio:contacts-changed', 'yanio:identity', 'yanio:badges']
     .forEach(function (name) {
-      window.addEventListener(name, function () { setTimeout(refresh, 30); });
+      window.addEventListener(name, function () { scheduleRefresh(30); });
     });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) markOpenRead();
-    setTimeout(refresh, 60);
+    scheduleRefresh(30);
+    schedulePoll();
   });
   window.addEventListener('pagehide', markOpenRead);
-  window.addEventListener('focus', refresh);
+  window.addEventListener('focus', function () { scheduleRefresh(20); });
 
-  /* 点图标就先把已读位置推上去：不用等下一轮刷新，进聊天 / 短信时角标立刻消失 */
+  /* 点图标就先把当前联系人的已读位置推上去：不用等下一轮刷新，进聊天 / 短信时角标立刻消失 */
   document.addEventListener('click', function (e) {
     const btn = e.target && e.target.closest && e.target.closest('[data-app]');
     if (!btn) return;
@@ -272,19 +261,26 @@
     refresh: refresh,
     markOpenRead: markOpenRead,
     markChatRead: function () {
-      const ui = readUI();
-      ui.chatReadAt = Date.now();
-      writeUI(ui);
+      markChatSeen();
       refresh();
     },
     markSmsRead: function () {
-      const ui = readUI();
-      ui.smsReadAt = Date.now();
-      writeUI(ui);
+      markSmsSeen();
       refresh();
     }
   };
 
+  let pollTimer = 0;
+  function schedulePoll() {
+    if (pollTimer) clearTimeout(pollTimer);
+    /* 写入 / storage 事件已即时刷新；轮询只兜底，页面隐藏时大幅降频。 */
+    const delay = document.hidden ? 30000 : 4000;
+    pollTimer = setTimeout(function () {
+      pollTimer = 0;
+      refresh();
+      schedulePoll();
+    }, delay);
+  }
   refresh();
-  setInterval(refresh, 1200);
+  schedulePoll();
 })();

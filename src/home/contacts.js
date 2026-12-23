@@ -980,7 +980,16 @@
     try { maybePoke(); } catch (e) {}
   });
   setTimeout(maybePoke, 4000);
-  setInterval(maybePoke, 15e3);
+  /* 可见时每 15 秒对一次表；页面隐藏时降为每分钟一次，避免后台空转 */
+  let pokeBgLast = 0;
+  setInterval(function () {
+    if (document.hidden) {
+      const now = Date.now();
+      if (now - pokeBgLast < 60000) return;
+      pokeBgLast = now;
+    }
+    maybePoke();
+  }, 15e3);
   /* 页面隐藏较久再回来：主动消息重新等一轮，不按旧到点时刻立刻补发 */
   let pokeHiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
@@ -1017,6 +1026,15 @@
     } catch (e) { return false; }
   }
   H.stealTimerTick = stealTimerTick;
-  /* 每秒检查一次：到间隔就触发，设置改动 1 秒内生效（不重复解析聊天大存档） */
-  setInterval(stealTimerTick, 1000);
+  /* 可见时每秒检查一次：到间隔就触发，设置改动 1 秒内生效（不重复解析聊天大存档）；
+     页面隐藏时降为每 5 秒检查，保留后台定时偷拿但不逐秒空转 */
+  let stealBgLast = 0;
+  setInterval(function () {
+    if (document.hidden) {
+      const now = Date.now();
+      if (now - stealBgLast < 5000) return;
+      stealBgLast = now;
+    }
+    stealTimerTick();
+  }, 1000);
 })();

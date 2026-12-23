@@ -15,6 +15,21 @@
   function readJSON(key) {
     try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
   }
+  function storageRev(key) {
+    try {
+      const S = window.YanioStorage;
+      if (S && typeof S.rev === 'function') {
+        const r = S.rev(key);
+        if (r != null) return r;
+      }
+    } catch (e) {}
+    return null;
+  }
+  function rawSig(raw) {
+    const s = String(raw || '');
+    if (!s) return '';
+    return s.length + ':' + s.slice(0, 48) + '|' + s.slice(-160);
+  }
   function $(id) { return document.getElementById(id); }
 
   /* ---------------- 动态主页卡 ---------------- */
@@ -116,9 +131,8 @@
     try { const C = window.Y && window.Y.contacts; if (C && C.activeId) return String(C.activeId() || 'ta'); } catch (e) {}
     return 'ta';
   }
-  function chatRawFor(id) {
-    const key = String(id || 'ta') === activeChatId() ? CHAT_KEY : 'yanio.chat.v1.archive.' + id;
-    try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
+  function chatKeyFor(id) {
+    return String(id || 'ta') === activeChatId() ? CHAT_KEY : 'yanio.chat.v1.archive.' + id;
   }
   function latestFavOfRaw(raw) {
     if (!raw) return null;
@@ -135,12 +149,24 @@
     }
     return best;
   }
-  function favOfContact(id, raw) {
+  function favOfContact(id) {
     const cid = String(id || 'ta');
+    const key = chatKeyFor(cid);
+    const rev = storageRev(key);
     const hit = favChatCache.get(cid);
-    if (hit && hit.raw === raw) return hit.item;
+    if (hit && hit.key === key && rev != null && hit.rev === rev) return hit.item;
+    let raw = '';
+    try { raw = localStorage.getItem(key) || ''; } catch (e) { raw = ''; }
+    const sig = rev == null ? rawSig(raw) : '';
+    if (hit && hit.key === key && rev == null && hit.sig === sig) return hit.item;
     const item = latestFavOfRaw(raw);
-    favChatCache.set(cid, { raw: raw, item: item });
+    const revNow = storageRev(key);
+    favChatCache.set(cid, {
+      key: key,
+      rev: revNow != null ? revNow : null,
+      sig: revNow == null ? rawSig(raw) : '',
+      item: item
+    });
     return item;
   }
 
@@ -160,6 +186,8 @@
       if (!fallbackName) fallbackName = String(p0.name || '联系人').trim() || '联系人';
     }
     if (!fallbackName) fallbackName = '联系人';
+    const p0 = (d0 && d0.profile) || {};
+    const fallbackCid = String(p0.id || (activeEntry && activeEntry.id) || (C && C.activeId ? C.activeId() : '') || 'ta');
     const groups = new Map();
     function nameOf(cid, fallback) {
       if (C && cid) { try { const n = C.name(cid, 'sms'); if (n) return n; } catch (e) {} }
@@ -174,11 +202,16 @@
       }
     }
     if (contacts.length) {
+      const keep = new Set();
       contacts.forEach(function (c) {
         if (!c || !c.id) return;
-        const item = favOfContact(c.id, chatRawFor(c.id));
+        keep.add(c.id);
+        const item = favOfContact(c.id);
         if (item) take(c.id, nameOf(c.id, c.name), item.text, item.at);
       });
+      if (favChatCache.size > keep.size) {
+        favChatCache.forEach(function (v, k) { if (!keep.has(k)) favChatCache.delete(k); });
+      }
     } else if (d0) {
       const p0 = d0.profile || {};
       const msgs = Array.isArray(d0.messages) ? d0.messages : [];
@@ -193,7 +226,7 @@
     (Array.isArray(home.sms) ? home.sms : []).forEach(function (t) {
       if (!t || !Array.isArray(t.msgs)) return;
       const tm = /^(?:sms|dm)-(.+)$/.exec(String(t.id || ''));
-      const cid = tm && tm[1] ? tm[1] : String(p0.id || 'ta');
+      const cid = tm && tm[1] ? tm[1] : fallbackCid;
       const cname = nameOf(cid, t.name || fallbackName);
       t.msgs.forEach(function (m) {
         if (!m) return;
@@ -206,7 +239,7 @@
       if (!m) return;
       const at = favAtOf(m);
       if (!at) return;
-      const cid = m.byId || (m.by ? '' : String(p0.id || 'ta'));
+      const cid = m.byId || fallbackCid;
       const cname = m.by ? nameOf(m.byId, m.by) : nameOf(cid, fallbackName);
       take(cid || 'ta', cname, '[动态] ' + String(m.text || (m.shot ? '截图' : '动态')).slice(0, 80), at);
     });
@@ -324,9 +357,25 @@
     try { paintSun(false); } catch (e) {}
   }
 
+  function p2Key(key) {
+    if (key == null) return true;
+    key = String(key);
+    return key === CHAT_KEY || key.indexOf('yanio.chat.v1.archive.') === 0 ||
+      key === 'yanio.chat.style.v1' || key === 'yanio.x.ui.v1' || key === 'yanio.glass.home.v1' ||
+      key === 'yanio.contacts.v1';
+  }
+  let p2Timer = 0;
+  function scheduleRefresh(ms) {
+    if (p2Timer) return;
+    p2Timer = setTimeout(function () { p2Timer = 0; refresh(); }, ms == null ? 30 : ms);
+  }
   refresh();
+  window.addEventListener('yanio-state-write', function (e) {
+    const k = e && e.detail ? e.detail.key : null;
+    if (p2Key(k)) scheduleRefresh(30);
+  });
   window.addEventListener('storage', function (e) {
-    if (!e.key || e.key === CHAT_KEY || e.key === 'yanio.chat.style.v1' || e.key === 'yanio.x.ui.v1' || e.key === 'yanio.glass.home.v1') refresh();
+    if (!e || p2Key(e.key)) scheduleRefresh(30);
   });
   window.addEventListener('yanio:identity', refresh);
   window.addEventListener('yanio:social', refresh);

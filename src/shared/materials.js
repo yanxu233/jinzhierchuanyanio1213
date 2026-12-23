@@ -493,7 +493,6 @@
     { path: 'import.主字卡', label: '聊天字卡 · 主字卡', kind: 'text' },
     { path: 'import.颜文字', label: '聊天字卡 · 颜文字', kind: 'text' },
     { path: 'import.emoji', label: '聊天字卡 · emoji', kind: 'text' },
-    { path: 'import.接龙', label: '聊天字卡 · 接龙', kind: 'text' },
     { path: 'import.表情包', label: '聊天字卡 · 表情包', kind: 'text' },
     { path: 'import.拍一拍', label: '聊天字卡 · 拍一拍', kind: 'text' },
     { path: 'import.触碰动作', label: '聊天字卡 · 触碰动作', kind: 'text' },
@@ -527,6 +526,10 @@
     { path: 'photos.截图', label: '相册 · 截图', kind: 'photo' }
   ];
 
+  /* 接龙已改为问心内置功能：不再作为字卡库分类，也不再接受导入 / 导出进隐藏分类；
+     旧存档里残留的 import.接龙 原样保留在存储里但不展示、不参与导入导出。 */
+  const LEGACY_HIDDEN_PATHS = { 'import.接龙': 1 };
+  M.isLegacyHiddenPath = function (path) { return !!LEGACY_HIDDEN_PATHS[path]; };
   M.pathLabel = function (path) {
     const p = M.PATHS.find((x) => x.path === path);
     return p ? p.label : path;
@@ -1011,6 +1014,7 @@
         if (!p) { skipped.empty += sec.items.length; return; }
         path = p.path;
       }
+      if (LEGACY_HIDDEN_PATHS[path]) { skipped.empty += sec.items.length; return; }
       const meta = M.PATHS.find((x) => x.path === path) || { kind: 'text' };
       sec.items.forEach((item) => {
         const text = String(item.text || item.title || '').trim();
@@ -1691,6 +1695,7 @@
     let dups = 0;
     const items = out.filter((x) => {
       if (!x || !x.path || !x.item) return false;
+      if (LEGACY_HIDDEN_PATHS[x.path]) return false;
       const t = x.item.text || x.item.title || x.item.name || '';
       if (!t || isLegacyDrop(t) || /^(data:|https?:)/i.test(t) || t.length > LONG_LIMIT) return false;
       /* 图片/表情包/语音按内容（src）去重：同名不同图各自保留，同图不同名合并成一张；

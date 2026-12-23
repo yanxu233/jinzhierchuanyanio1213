@@ -311,6 +311,9 @@ body.night .rp-note{
 .ctrl-ask-card p{
   margin:9px 0 16px;font-size:11.5px;line-height:1.85;color:var(--dc-ink-mid,var(--ink-2));
 }
+.ctrl-ask-card p.ctrl-ask-hint{
+  margin:-8px 0 14px;font-size:10.5px;line-height:1.6;opacity:.68;
+}
 .ctrl-ask-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .ctrl-ask-acts button{
   min-height:34px;padding:0 15px;border-radius:999px;

@@ -616,6 +616,12 @@
       if (UIX.choosing) renderChoose();
       else if (!UIX.unlocked) renderLock();
     });
+    /* 媒体库按需加载完 / 头像从 mref 解析出来后再补画联系人选择页的头像 */
+    ['yanio-media-ready', 'yanio-media-updated'].forEach(function (ev) {
+      window.addEventListener(ev, function () {
+        if (UIX.open && UIX.choosing) { try { renderChoose(); } catch (e) {} }
+      });
+    });
     window.addEventListener('resize', U.debounce(fit, 120));
     /* 聊到新消息：停在桌面按最新消息更新红点（上次解锁后新来的才亮）；
        正在聊天页里看着就推进已读水位并熄灯，之后用任何方式退出都不会补亮红点 */

@@ -2348,6 +2348,11 @@
     }
   }
   function scanAllChecks() {
+    /* 没有任何待回复雪迹查岗时直接跳过：别为了一次聊天消息把每个联系人的雪迹数据都解析一遍 */
+    try {
+      const raw = localStorage.getItem(KEY) || '';
+      if (raw.indexOf('"pending"') < 0) return;
+    } catch (e) {}
     allContactIds().forEach(function (cid) {
       try { withContactData(cid, scanChecks); } catch (e) {}
     });
@@ -4380,11 +4385,19 @@
     try { installCheckWatchers(); } catch (e) {}
     updateBadge();
     setTimeout(function () { try { tickAllContacts(); } catch (e) {} }, 2400);
-    setInterval(function () { try { tickAllContacts(); } catch (e) {} }, 60000);
-    setInterval(updateBadge, 5000);
+    /* 可见时按原节奏；页面隐藏时降频，切回可见 / 聚焦时补扫 */
+    setInterval(function () { if (!document.hidden) { try { tickAllContacts(); } catch (e) {} } }, 60000);
+    setInterval(function () { if (document.hidden) { try { tickAllContacts(); } catch (e) {} } }, 120000);
+    setInterval(function () { if (!document.hidden) updateBadge(); }, 5000);
     /* 查岗：启动补扫一次回复 / 追问；之后定时扫，避免错过跨 iframe 写入 */
     setTimeout(function () { try { scanAllChecks(); } catch (e) {} }, 1600);
-    setInterval(function () { try { scanAllChecks(); } catch (e) {} }, 20000);
+    setInterval(function () { if (!document.hidden) { try { scanAllChecks(); } catch (e) {} } }, 20000);
+    setInterval(function () { if (document.hidden) { try { scanAllChecks(); } catch (e) {} } }, 60000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      updateBadge();
+      try { scanAllChecks(); } catch (e) {}
+    });
     window.addEventListener('storage', function (e) {
       if (e.key === 'yanio.chat.v1') {
         try { scanChecksSoon(); } catch (err) {}

@@ -334,7 +334,12 @@
   ['yanio:identity', 'yanio:social', 'yanio:home-page', 'yanio:panel-close', 'yanio:widgets', 'yanio:material-ready', 'yanio:materials-updated'].forEach(function (ev) {
     window.addEventListener(ev, scheduleRows);
   });
-  window.addEventListener('storage', scheduleRows);
+  /* 只在这些键变化时重新对齐两页高度：聊天消息 / 草稿 / 媒体等与布局无关的写入不触发测量 */
+  window.addEventListener('storage', function (e) {
+    if (!e || !e.key) return;
+    var k = String(e.key);
+    if (k === 'yanio.glass.home.v1' || k === 'yanio.chat.style.v1' || k === 'yanio.x.ui.v1' || k === 'yanio.contacts.v1' || k === 'yanio.decor.v1') scheduleRows();
+  });
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(scheduleRows);
     [wallEl, widgetsEl, xprofEl, sunEl].forEach(function (el) { if (el) ro.observe(el); });

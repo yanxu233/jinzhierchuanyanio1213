@@ -13,6 +13,12 @@
   }
   function list() { try { return C.list() || []; } catch (e) { return []; } }
   function curId() { try { return C.activeId(); } catch (e) { return ''; } }
+  function unreadOf(id) {
+    try { return Math.max(0, Math.floor(Number(C.unreadChat && C.unreadChat(id)) || 0)); } catch (e) { return 0; }
+  }
+  function markSeen(id) {
+    try { if (id && C.markRead) C.markRead('chat', id, Date.now()); } catch (e) {}
+  }
 
   function closeMenu() {
     var m = document.getElementById('peerSwitchMenu');
@@ -22,6 +28,8 @@
     closeMenu();
     var items = list();
     if (items.length <= 1) return;
+    /* 当前正在看这位联系人的聊天：先把 TA 的未读收掉，菜单里只给其他联系人显示未读条数 */
+    markSeen(curId());
     var menu = document.createElement('div');
     menu.id = 'peerSwitchMenu';
     menu.className = 'peer-switch-menu';
@@ -29,8 +37,13 @@
     menu.innerHTML = items.map(function (c) {
       var nm = C.name(c.id, 'chat');
       var on = c.id === curId();
+      var n = on ? 0 : unreadOf(c.id);
       return '<button type="button" role="menuitem" data-pc-switch="' + esc(c.id) + '"' + (on ? ' class="on"' : '') + '>' +
-        '<span>' + esc(nm) + '</span>' + (on ? '<i>✓</i>' : '') + '</button>';
+        '<span class="pc-name">' + esc(nm) + '</span>' +
+        '<span class="pc-right">' +
+          (n > 0 ? '<b class="pc-unread">' + (n > 99 ? '99+' : String(n)) + '</b>' : '') +
+          (on ? '<i>✓</i>' : '') +
+        '</span></button>';
     }).join('');
     document.body.appendChild(menu);
     var r = anchor.getBoundingClientRect();
@@ -48,6 +61,7 @@
       closeMenu();
       if (id && id !== curId()) {
         try { C.switchTo(id); } catch (err) {}
+        markSeen(id);
       }
     });
   }

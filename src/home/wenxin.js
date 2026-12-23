@@ -4193,6 +4193,10 @@
   /* 供调试 / 测试查看数据结构（不暴露写入口） */
   H.wenxin = {
     get data() { return DATA; },
-    get draft() { return draft; }
+    get draft() { return draft; },
+    /* 只暴露纯读辅助给单测（node tools/test-core.js） */
+    chainFirst: chainFirst,
+    chainLast: chainLast,
+    relayCards: relayCards
   };
 })();

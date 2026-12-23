@@ -781,7 +781,9 @@
     started = true;
     installSaveWatcher();
     setTimeout(tick, 2200);
-    setInterval(tick, 12000);
+    /* 可见时 12 秒补算；隐藏时降为 45 秒，仍保留后台自动查岗与追问 */
+    setInterval(function () { if (!document.hidden) tick(); }, 12000);
+    setInterval(function () { if (document.hidden) tick(); }, 45000);
     window.addEventListener('storage', function (e) {
       if (!e) return;
       if (e.key === 'yanio.chat.v1' || e.key === 'yanio.relay.v1' || e.key === 'yanio.glass.home.v1') {

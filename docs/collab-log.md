@@ -1,3 +1,16 @@
+- 2026-12-23 发版 0.3.33 (20261223a)：按需加载、多联系人未读独立、触碰「正在碰我」现场与性能优化；改 version/notice/history/三入口等；check-site、test-core、test-ddz 绿。
+- 2026-12-23 缓存串改文件内容哈希（tools/cachebust+stamp，release/check-site/AGENTS 同步，内容没改跨发版复用、改过自动换 URL，SW 按路径留 2 个变体+条件校验）；桌面接入按需懒加载器（wenxin/browser/ddz/cards/settings/camera，打开/悬停/第三页触发，settings 首屏后空闲预取），check-site/单测/无头 Chrome 绿。
+- 2026-12-23 触碰现场换组兜底：随机连续抽到同一组时强制换掉至少一个动作；改 home/touch.js；检查绿。
+- 2026-12-23 触碰「TA 正在碰我」现场 UI 优化：换组升为主按钮并加图标/反馈、动作标签中性化、长文案防溢出、场景按动作类型配色并显示记录留言卡、首页入口显示动作卡数量；改 home/touch.js 与 css/home/touch.css；check-site 绿。
+- 2026-12-23 发版后不再整包重下：SW 保留上一版缓存，新 ?v= 同路径资源带 ETag/Last-Modified 条件请求，304 复用旧内容并写新键，只有真改过的文件重新下载；改 sw.js；check-site/单测与无头 Chrome 实测 304 复用、改动 200 更新绿。
+- 2026-12-23 全屏提示弹窗去掉「自动退出全屏模式」后的句号（改逗号），并加一句「不再提醒后可长按全屏模式重看」的说明；改 home/control.js、css/home/control.css；check-site 绿。
+- 2026-12-23 「TA 正在碰我」不再自动循环换动作，只在点「换一组动作」时重抽；从记录/同意申请打开直接显示那次动作；改 home/touch.js；check-site 与语法检查绿。
+- 2026-12-23 存储增键版本号；聊天/未读/第二页收藏按版本缓存、角标事件驱动+隐藏降频；小组件重绘跳过、触摸/雪迹/查岗隐藏降频；收藏按页切联系人并修第二页无 p0；改 shared/{idb-storage,contacts,store}、home/{badges,page2,widgets,xueji,checkin,favorites}；check-site/单测/Chrome绿。
+- 2026-12-23 再修一批隐患：公告历史拆分后 notice.js 缺失 beta/UPDATE_ITEMS/CAT_CONFIG 等定义导致报错（已补回）；分页 storage 只响应布局相关键；雪迹查岗无 pending 不解析全部联系人数据；手机选联系人头像随媒体加载刷新；清同源外键放回原生限 0.8MB 防挤爆 WAL；hold 异步落盘纳入导出/getRaw 等待；截图头像优先用原 ref；改 notice/pager/xueji/phone ui/idb-storage/store/social；check-site、DDZ、无头 Chrome 0 报错绿。
+- 2026-12-23 接龙隐藏分类不再参与导入导出，旧数据保留；触碰动作编辑模板收进可选折叠；新增 tools/test-core.js 覆盖字卡/接龙/多联系人；改 materials/cards/css/test-core；检查绿。
+- 2026-12-23 公告历史按需加载：notice.js 只留当天版本，更早历史拆到 notice-history.js，点开全部版本记录才加载；release.py 发版自动分流；改 notice/notice-history/release；检查与测试绿。
+- 2026-12-23 后台定时器按页面可见性降频/暂停（badges/touch/contacts），聊天未读缓存只存轻量指纹；改 badges/touch/contacts/shared/contacts；check-site 与 test-core 绿。
+- 2026-12-23 多联系人未读按联系人独立：聊天/短信/私信切换菜单显示各联系人未读条数，桌面角标按联系人水位求和，打开一位不再清别人未读；改 shared/contacts、home/{badges,core,sms,moments,control}、chat/contact-switch 及样式；check-site、无头 Chrome 实测绿。
 - 2026-12-22 发版 0.3.32 (20261222b)：字卡库「触碰」页签与简化动作添加、问心内置接龙、短信/私信独立选联系人、多联系人每日留言与性能数据修复；改 version/notice/三入口及累计改动；check-site 绿。
 - 2026-12-22 简化触碰动作添加格式：不再填 4 个模板输入框或竖线格式，一行一个动作名即可（详细模板保存后点 ✎ 再改）；改 home/cards.js；check-site 绿。
 - 2026-12-22 字卡库顶部新增「触碰」独立页签（触碰动作/触碰留言）；问心接龙改为内置词库直供，不再放进字卡库让用户添加；改 shared/materials.js、home/cards.js、home/wenxin.js；check-site 绿。

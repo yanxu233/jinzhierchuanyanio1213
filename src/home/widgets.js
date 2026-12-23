@@ -131,19 +131,20 @@
       const raw = side === 'me' ? w.wall.me : peerWallValue(w, src.id);
       const imgSrc = resolve(raw);
       box.classList.toggle('wall-empty', !imgSrc);
-      if (imgSrc) {
-        const img = box.querySelector('img');
-        if (img && img.getAttribute('src') === imgSrc) return;
-        box.innerHTML = '<img alt="" src="' + esc(imgSrc) + '">';
-      } else {
-        box.innerHTML = GHOST;
-      }
       if (side === 'peer') {
         const btn = box.closest('.post-ava');
         if (btn) {
           btn.setAttribute('aria-label', '更换 ' + src.name + ' 的桌面头像');
           btn.title = src.name + '的桌面头像';
         }
+      }
+      if (imgSrc) {
+        const img = box.querySelector('img');
+        if (img && img.getAttribute('src') === imgSrc) return;
+        box.innerHTML = '<img alt="" src="' + esc(imgSrc) + '">';
+      } else {
+        if (box.querySelector('.wall-ghost')) return;
+        box.innerHTML = GHOST;
       }
     });
   }
@@ -497,6 +498,9 @@
       const body = dailyNotes(src.id).map(function (s) {
         return /[。！？…~～”」』.]$/.test(s) ? s : s + '。';
       }).join('');
+      const postSig = body + '\u0001' + src.name + '\u0001' + (src.hasMany ? '1' : '0');
+      if (quote.dataset.postSig === postSig && oldNote) { syncQuote(); return; }
+      quote.dataset.postSig = postSig;
       quote.innerHTML = '<span class="post-note-wrap">' +
           '<span class="post-note">' + esc('“' + body + '”') + '</span>' +
           '<i class="post-more" aria-hidden="true">…</i>' +
@@ -1107,8 +1111,10 @@
   refresh();
   window.addEventListener('resize', syncQuote);
   bootWeather();
-  setInterval(refresh, 60000);
-  setInterval(bootWeather, 30 * 60000);
+  /* 桌面隐藏时不做 60s 整页重绘；切回可见 / 聚焦时由 focus 与下方事件补刷 */
+  setInterval(function () { if (!document.hidden) refresh(); }, 60000);
+  setInterval(function () { if (!document.hidden) bootWeather(); }, 30 * 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
   window.addEventListener('storage', function (e) {
     if (!e.key || e.key === STYLE_KEY || e.key === CHAT_KEY || e.key === X_UI_KEY || e.key === 'yanio.glass.home.v1' || e.key === 'yanio.contacts.v1') {
       paintWall();

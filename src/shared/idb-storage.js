@@ -55,6 +55,15 @@
   var bulkDepth = 0;
   var failNotifiedAt = 0;
   var readyTimer = null;
+  /* 每个键的本地变更版本号：写入 / 删除 / 跨页同步改值时递增，
+     供页面缓存判断「原始串有没有变」，避免反复 JSON.parse 整份大存档。 */
+  var keyRevs = new Map();
+  var revSeq = 0;
+  function bumpKeyRev(key) {
+    revSeq++;
+    if (key == null) { keyRevs.clear(); return; }
+    keyRevs.set(String(key), revSeq);
+  }
 
   function nextStamp() {
     var t = Date.now();
@@ -170,6 +179,12 @@
     ready: null,
     mode: function () { return mode; },
     dbName: DB_NAME,
+    /* 仅在 IndexedDB 内存 shim 生效时提供键版本号；退回原生模式返回 null，调用方走字符串指纹。 */
+    rev: function (key) {
+      if (mode !== 'idb') return null;
+      key = String(key);
+      return keyRevs.has(key) ? keyRevs.get(key) : 0;
+    },
     flush: function () {
       if (mode !== 'idb') return Promise.resolve(mode === 'native');
       return new Promise(function (resolve) {
@@ -660,6 +675,7 @@
       pending.forEach(function (v, k) {
         try { dropWal(k, pendingTs.get(k) || 0); } catch (e) {}
       });
+      mem.forEach(function (v, k) { bumpKeyRev(k); });
       mem.clear();
       memKeysCache = null;
       pending.clear();
@@ -686,6 +702,8 @@
     }
     var old = mem.has(key) ? mem.get(key) : null;
     var next = d.newValue == null ? null : String(d.newValue);
+    /* quiet（聊天草稿）只同步内存，不推进版本号，避免其它页面缓存失效后重解析整份聊天 */
+    if (old !== next && !d.quiet) bumpKeyRev(key);
     if (next == null) { mem.delete(key); memKeysCache = null; }
     else { if (old == null) memKeysCache = null; mem.set(key, next); }
     /* quiet 写入（例如聊天草稿）只同步内存，不触发其它窗口的 storage 监听大解析 */
@@ -746,6 +764,7 @@
       value = String(value);
       const old = mem.has(key) ? mem.get(key) : null;
       if (old === value) return;
+      if (!quiet) bumpKeyRev(key);
       const ts = nextStamp();
       if (old == null) memKeysCache = null;
       mem.set(key, value);
@@ -776,6 +795,7 @@
         if (!mem.has(key)) return;
         const old = mem.get(key);
         const ts = nextStamp();
+        bumpKeyRev(key);
         mem.delete(key);
         memKeysCache = null;
         pending.set(key, null);
@@ -791,6 +811,7 @@
         if (!mem.size) return;
         const keys = Array.from(mem.keys());
         const ts = nextStamp();
+        keys.forEach(function (k) { bumpKeyRev(k); });
         mem.clear();
         memKeysCache = null;
         keys.forEach(function (k) {
@@ -859,12 +880,25 @@
         });
         var metaHadForeign = false;
         if (foreignKeys.length) {
+          /* 按体积从小到大尝试放回原生 localStorage；总量限 40 万字符（约 0.8MB），
+             给本站 WAL / 写入失败兜底留足原生配额，别把同源 localStorage 又塞满 */
+          var restoreBudget = 400000;
+          foreignKeys.sort(function (a, b) {
+            return String(stored.get(a) || '').length - String(stored.get(b) || '').length;
+          });
           foreignKeys.forEach(function (k) {
             var v = stored.get(k);
             stored.delete(k);
             foreignDeletes.push([k, null]);
             if (loadMeta.ts[k] != null) { delete loadMeta.ts[k]; metaHadForeign = true; }
-            try { if (nativeLS && nativeLS.getItem(k) == null && v != null) nativeLS.setItem(k, v); } catch (e) {}
+            if (nativeLS && v != null) {
+              try {
+                if (nativeLS.getItem(k) == null && v.length <= restoreBudget) {
+                  nativeLS.setItem(k, v);
+                  restoreBudget -= v.length;
+                }
+              } catch (e) {}
+            }
           });
         }
         return readLegacyChat().then(function (legacyChat) {

@@ -1314,6 +1314,18 @@
   }
   function unreadNotifs() { return notifList().filter(n => !seenNotif.has(n.id)).length; }
   function unreadDms() {
+    /* 用户视角按联系人未读消息条数求和（与切换菜单、聊天 / 短信口径一致）；联系人手机视角保持原逻辑 */
+    if (!POV) {
+      const C = contactsApi();
+      if (C && typeof C.unreadDm === 'function') {
+        let n = 0;
+        dmThreads().forEach(function (t) {
+          const c = C.contactFromThreadId ? C.contactFromThreadId(t.id) : null;
+          if (c && c.id) n += Math.max(0, Math.floor(Number(C.unreadDm(c.id)) || 0));
+        });
+        return n;
+      }
+    }
     return dmThreads().filter(t => {
       const l = lastOf(t);
       const fromOther = POV ? l && l.from === 'me' : l && l.from === 'them';
@@ -4621,7 +4633,11 @@
       if (!C) return;
       const t0 = threadOf(dmId);
       const cur = t0 && C.contactFromThreadId ? (C.contactFromThreadId(t0.id) || {}).id : C.activeId();
-      const items = C.list().map(function (x) { return { value: x.id, label: C.name(x.id, 'moments') || x.name || '联系人' }; });
+      const items = C.list().map(function (x) {
+        let n = 0;
+        try { n = C.unreadDm ? Math.max(0, Math.floor(Number(C.unreadDm(x.id)) || 0)) : 0; } catch (err) {}
+        return { value: x.id, label: C.name(x.id, 'moments') || x.name || '联系人', badge: n };
+      });
       if (items.length <= 1) return;
       const anchor = e.target.closest('[data-xdm-switch]');
       const pick = H.dropPick ? H.dropPick({ anchor: anchor, items: items, current: cur || '', className: 'x-ddp ' + (theme === 'dark' ? 'x-dark' : 'x-light') }) : Promise.resolve(null);

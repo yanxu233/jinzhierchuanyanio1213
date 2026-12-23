@@ -1812,16 +1812,22 @@
       prepareCardEditModal();
       editingAct = { path: path, id: it.id || id || '', text: cardText(it) };
       const val = function(k){ return it[k] != null ? String(it[k]) : ''; };
+      const hasAdv = !!(val('touchToUser') || val('touchToPeer') || val('ask') || val('askCore'));
+      const advBtnLabel = hasAdv ? '收起高级模板' : '高级模板（可选）';
       const ov = document.createElement('div');
       ov.className = 'lib-modal';
       ov.innerHTML = '<div class="pv-card act-edit-card">' +
-        '<header><b>编辑动作字卡</b><span>同名会覆盖系统预设 · 留空模板则按动作名拼句</span></header>' +
+        '<header><b>编辑动作字卡</b><span>同名会覆盖系统预设 · 只改动作名即可，高级模板可选</span></header>' +
         '<div class="pv-list act-edit-list">' +
           '<label class="act-edit-field"><span>动作名</span><input class="id-input" id="edit-act-text" maxlength="180" value="' + esc(cardText(it)) + '"></label>' +
-          '<label class="act-edit-field"><span>对我的说法</span><input class="id-input" id="edit-act-user" maxlength="120" value="' + esc(val('touchToUser')) + '" placeholder="如 轻轻捏了捏你的脸"></label>' +
-          '<label class="act-edit-field"><span>对TA的说法（可用 {peer}）</span><input class="id-input" id="edit-act-peer" maxlength="120" value="' + esc(val('touchToPeer')) + '" placeholder="如 轻轻捏了捏{peer}的脸"></label>' +
-          '<label class="act-edit-field"><span>申请核心短语（组合时用）</span><input class="id-input" id="edit-act-core" maxlength="120" value="' + esc(val('askCore')) + '" placeholder="如 捏一下你的脸"></label>' +
-          '<label class="act-edit-field"><span>申请问法</span><input class="id-input" id="edit-act-ask" maxlength="120" value="' + esc(val('ask')) + '" placeholder="如 可以捏一下你的脸吗？"></label>' +
+          '<div class="act-adv-head"><button class="id-btn act-adv-btn" type="button" data-act-adv aria-expanded="' + (hasAdv ? 'true' : 'false') + '">' + advBtnLabel + '</button>' +
+            '<span class="rp-hint">不展开就按动作名自动拼句</span></div>' +
+          '<div class="act-edit-adv" data-act-adv-fields' + (hasAdv ? '' : ' hidden') + '>' +
+            '<label class="act-edit-field"><span>对我的说法</span><input class="id-input" id="edit-act-user" maxlength="120" value="' + esc(val('touchToUser')) + '" placeholder="如 轻轻捏了捏你的脸"></label>' +
+            '<label class="act-edit-field"><span>对TA的说法（可用 {peer}）</span><input class="id-input" id="edit-act-peer" maxlength="120" value="' + esc(val('touchToPeer')) + '" placeholder="如 轻轻捏了捏{peer}的脸"></label>' +
+            '<label class="act-edit-field"><span>申请核心短语（组合时用）</span><input class="id-input" id="edit-act-core" maxlength="120" value="' + esc(val('askCore')) + '" placeholder="如 捏一下你的脸"></label>' +
+            '<label class="act-edit-field"><span>申请问法</span><input class="id-input" id="edit-act-ask" maxlength="120" value="' + esc(val('ask')) + '" placeholder="如 可以捏一下你的脸吗？"></label>' +
+          '</div>' +
         '</div>' +
         '<footer><span class="rp-hint">清空模板字段会回退到动作名拼句</span>' +
         '<button class="id-btn" type="button" data-act-edit-cancel>取消</button>' +
@@ -2219,6 +2225,7 @@
           if(Array.isArray(d.text[p.path]) && d.text[p.path].length) paths.push(p.path);
         });
         Object.keys(d.text || {}).forEach(function(p){
+          if(MAT.isLegacyHiddenPath && MAT.isLegacyHiddenPath(p)) return;
           if(paths.indexOf(p) < 0 && Array.isArray(d.text[p]) && d.text[p].length) paths.push(p);
         });
         const cards = [];
@@ -3153,6 +3160,18 @@
       }
       const es = e.target.closest('[data-editstatus]');
       if(es){ openStatusEdit(es.dataset.kind, es.dataset.id); return; }
+      if(e.target.closest('[data-act-adv]')){
+        const btn = e.target.closest('[data-act-adv]');
+        const box = btn.closest('.act-edit-card');
+        const fields = box && box.querySelector('[data-act-adv-fields]');
+        if(fields){
+          const open = !!fields.hidden;
+          fields.hidden = !open;
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          btn.textContent = open ? '收起高级模板' : '高级模板（可选）';
+        }
+        return;
+      }
       if(e.target.closest('[data-act-edit-cancel]')){ hideActEdit(); return; }
       if(e.target.closest('[data-act-edit-save]')){ saveActEdit(); return; }
       if(e.target.closest('[data-msg-edit-cancel]')){ hideMsgEdit(); return; }

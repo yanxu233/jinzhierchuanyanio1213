@@ -24,7 +24,7 @@ python -m http.server 4173
 - 仓库只放参与运行的代码：`_legacy/`（旧版快照）和 `.zcode/`（本地 AI 会话）在 `.gitignore` 里，**不要提交**。
 - 多个 AI 并行时各自开分支，合并前先跑检查；`.gitattributes` 统一 LF，不要手动改回 CRLF。
 - 提交前必跑：`python tools/check-site.py`（CI 跑同一条，见 `.github/workflows/check.yml`）。
-- 涨号口径（同序字卡）：一次小更新末位 +1（0.3.0 → 0.3.1 → 0.3.2 …），中间位 `0.1→0.2→0.3` 只留给整站级大改，已经到 0.3 不回退；每次发版把新版本写到 `notice.js` CHANGELOG 最前并同步 `version.json` 的 `version/notes/history`，用 `python tools/release.py --title "..." --items <json或txt>` 自动抬末位与构建号，别手动跳号。
+- 涨号口径（同序字卡）：一次小更新末位 +1（0.3.0 → 0.3.1 → 0.3.2 …），中间位 `0.1→0.2→0.3` 只留给整站级大改，已经到 0.3 不回退；每次发版同步 `version.json` 的 `version/notes/history`，`notice.js` CHANGELOG 只留当前日期版本（更早历史由 `release.py` 自动拆到 `src/home/notice-history.js` 按需加载），用 `python tools/release.py --title "..." --items <json或txt>` 自动抬末位与构建号，别手动跳号。
 - 站内页面统一 `<meta name="robots" content="noindex">`，`robots.txt` **故意不 Disallow**：爬虫要能读到 noindex，Disallow 只会退化成「只收录 URL」。这挡的是搜索收录，不是隐私（公开仓库的代码仍会被索引）。
 
 ## 目录
@@ -46,7 +46,10 @@ robots.txt                 不收录声明（Allow 抓取，靠页面 noindex）
 docs/collab-log.md         协作日志（只记变更，规则仍在本文件）
 tools/check-site.py        静态自检脚本（资源 / 路径 / JSON / JS 语法 / 存储键）
 tools/release.py           自动发版（末位 +1 涨号、构建号顺延、同步公告/version/三入口并跑自检）
+tools/stamp.py            把三份入口资源 ?v= 更新为文件内容哈希（改完资源先跑）
+tools/cachebust.py        内容哈希计算 / 入口缓存串盖章共用函数
 tools/test-ddz.js          斗地主纯规则单测（node tools/test-ddz.js）
+tools/test-core.js          字卡 / 接龙 / 多联系人核心纯逻辑单测（node tools/test-core.js）
 .github/workflows/check.yml  推送即跑的同一套检查
 _legacy/                   旧版与拆分前快照（不参与运行，不要引用；不进仓库）
 ```
@@ -66,7 +69,7 @@ _legacy/                   旧版与拆分前快照（不参与运行，不要�
 1. **只改自己名下的文件。** 要改别人的文件，先在 `docs/collab-log.md` 登记，并说明原因。
 2. **`src/shared/*` 由主线统一改。** 其他线只读；需要新增/修改共享 API 时先在日志里提。
 3. **不改存储键与数据结构。** 见下方「数据键」；改了会让老用户数据丢失。
-4. **不改加载顺序。** 三个入口 HTML 里的 `<script>`/`<link>` 顺序是有依赖的（见 FILEMAP「加载顺序」）。
+4. **不改加载顺序。** 三个入口 HTML 里的 `<script>`/`<link>` 顺序是有依赖的（见 FILEMAP「加载顺序」）。首屏不用的桌面应用脚本可标 `data-idb-defer data-idb-lazy="<key>"` 交给底部加载器按需加载（目前 wenxin / browser / ddz（含 ddz-rules）/ cards / settings / camera）；不能把首屏渲染、后台定时器或其它模块启动时依赖的脚本标成懒加载；`decor.js` 启动要落已保存的主题，暂留首屏。
 5. **新增功能的标准动作**：新建功能文件 → 在 `FILEMAP.md` 登记 → 在对应入口 HTML 加 `<script>`/`<link>` →（手机应用）在文件末尾调用 `Y.phoneApps.register('key', {...})`。
 6. **改 DOM id/class 前先 grep。** 聊天/手机/桌面之间有跨文件查询（`#chat`、`.msg`、`#phone-layer` 等）。
 7. **不引第三方依赖、不引构建；只允许两条联网：天气小组件（Open-Meteo 实时天气 / 城市搜索）与 MiniMax 语音（你自己填 Key 后，浏览器直连官方 t2a_v2 合成；不填就完全不发请求）。** 纯前端 classic script。
@@ -106,7 +109,7 @@ _legacy/                   旧版与拆分前快照（不参与运行，不要�
 | `yanio.prefs.v1` | 壁纸/主题等偏好 |
 | `yanio.stk.v1` | 表情面板上次停留位置（`book` 字卡来源 / `cat` 分类 / `group` 分组 / `groupKeys` 分组卡片指纹 / `scroll` 网格滚动；`cats` 按「字卡来源:分类」分别记住各自的分组与滚动，切回分类时恢复原 tag 与位置；聊天、短信、动态私信共用） |
 | `yanio.backup.v1` | 最近一次成功导出/导入备份的时间戳（`at`；进站时据此提醒超过 7 天未备份；可选 `snoozeUntil` 点「3 天后再提醒」后 3 天内不再提醒） |
-| `yanio.x.ui.v1` | 动态（X 页）外观、喜欢/书签/已读、动态昵称 `name`（仅 UI，默认 yanio）；每位联系人的动态资料独立存 `peerProfiles.<charId>.{handle,bio,banner}`（默认联系人 `ta` 兼容旧 `peerHandle/peerBio/peerBanner`）；联系人手机视角的点赞/书签/已读单独记在 `pov`（默认联系人兼容旧读法）与 `povByContact.<charId>`（其他联系人各自一份，不改用户自己的状态） |
+| `yanio.x.ui.v1` | 动态（X 页）外观、喜欢/书签/已读、动态昵称 `name`（仅 UI，默认 yanio）；每位联系人的动态资料独立存 `peerProfiles.<charId>.{handle,bio,banner}`（默认联系人 `ta` 兼容旧 `peerHandle/peerBio/peerBanner`）；联系人手机视角的点赞/书签/已读单独记在 `pov`（默认联系人兼容旧读法）与 `povByContact.<charId>`（其他联系人各自一份，不改用户自己的状态）；聊天 / 短信已读水位按联系人存 `chatReadBy.<charId>` / `smsReadBy.<charId>`（旧 `chatReadAt` / `smsReadAt` 仅作首次迁移兜底与兼容） |
 | `yanio.relay.v1` | 主动消息 / 监视转发设置（概率、间隔、冷却）；`proactive.{on,pct,min,max,unit}`（主动消息：默认 30% / 间隔 1~10 分钟，`unit` 为 `s`/`min`/`h`，上限 48 小时）；`fwd.{on,pct,chat,sms,cool,coolUnit}`（跨页转发，`cool` 默认 15 分钟，单位可选秒 / 分钟 / 小时）；查岗 `check.{mode,on,auto,every,everyUnit,pct,twoPct,threePct,nudgeCool,nudgeCoolUnit,syncReply,lastRollAt,lastAt,contactWeights,multiPending,chatPct,smsPct,dmPct,linkStealPct,linkStatusPct}`（`mode` 缺省 `text` 文字查岗 / `snow` 雪迹查岗，雪迹作品多框查岗与联动受总开关与模式控制；总开关关闭时暂停待回复查岗的追问 / 收网；雪迹主动作品多框外发也按 `chatPct/smsPct/dmPct` 选框；偷拿手机优先动动态统一读 `reply.steal.momentPct`（雪迹 ext.stealMomentPct 仅兼容保留））（开关 / 自动查岗 / 每 N 时间掷概率 / 发到 2·3 个框概率 / 未回追问冷却 / 同步回复 / 上次掷点与发起时间 / 多联系人权重 `contactWeights` / 是否允许多联系人同时待回复 / 发到聊天·短信·私信权重 / 联动抢手机·换状态概率；时间项单位可选秒 / 分钟 / 小时，缺省按分钟）与 `checks` 最近 20 条查岗记录（`id/at/text/primary/channels/contactId/contactName/state(pending|replied|closed)/repliedIn/repliedAt/nudged/nudgedAt/feedbackAt/steal/statusAction`，独立查岗与雪迹查岗共用预设文案，由 `src/home/checkin.js` 驱动；多联系人主动/转发/查岗配置各自独立存 `byContact.<charId>`，`checks` 仍共用一份按 `contactId` 区分） |
 | `yanio.x.social.v1` | 动态社交待触发队列与下一条发圈时间（联系人发帖 / 点赞 / 评论 / 截图，按 due 补齐；`next` 按联系人 id 各自排期；`lastShotAt` 记默认联系人截图冷却，`lastShotAtBy.<charId>` 记其他联系人各自冷却） |
 | `yanio.x.social.cfg.v1` | 动态设置（发圈节奏 / 点赞 / 评论 / emoji 概率、发圈与截图配文字卡来源概率 `postMomentCardProb/postChatCardProb`（正常发圈用发动态字卡 / 聊天字卡）、`postImageProb/postImageMax`（正常发圈从字卡库「聊天 → 表情包 / 图片」取图概率与每条最多张数 1–9）、`shotMomentCardProb/shotChatCardProb`（截图配文用发动态字卡 / 聊天字卡，其余用字卡库「动态 · 截图配文」系统预设 + 自行添加）、`shotImageProb/shotImageMax`（截图动态追加同源图片概率与最多张数 1–9）、`shotShotsMax`（每条截图动态最多拆成几张截图卡 1–6）；`privateAccount` 私密账号、`defaultVisibility` 默认可见范围、`shotEnabled/shotChatProb/shotSmsProb/shotDmProb` 截图开关与概率（默认关闭，10%/8%/8%）；`hideProbability` 默认 0（隐藏/删除 10~240 分钟）；`selfCommentProbability` 默认 25；`defaultsRev` 旧出厂默认迁移标记、`shotCooldownMin/shotDailyMax/shotMinSec/shotMaxSec` 节奏、`shotAlbumEnabled/shotAlbumProb` 截图存 TA 相册开关与概率；发圈间隔 / 发完歇一歇 / 隐藏生效 / 自评 / 点赞评论回复 / 截图冷却与延迟等时间项都有对应 `*Unit`（`publishUnit/publishCooldownUnit/hideUnit/selfCommentUnit/likeUnit/commentUnit/replyUnit/shotCooldownUnit/shotUnit`，可选 `s`/`min`/`h`，缺省按原字段单位：分钟类 `min`、秒类 `s`；发完歇一歇与截图冷却可为 0）；多联系人各自独立配置存 `byContact.<charId>`） |
@@ -137,7 +140,7 @@ _legacy/                   旧版与拆分前快照（不参与运行，不要�
 
 ## 验证清单（每次改完至少走一遍）
 
-0. `python tools/check-site.py` 必须全绿（入口引用、绝对路径、JSON、JS 语法、`_legacy` 隔离、存储键登记）。
+0. `python tools/check-site.py` 必须全绿（入口引用、绝对路径、JSON、JS 语法、`_legacy` 隔离、存储键登记、资源内容哈希）；改完 js/css/html 先跑 `python tools/stamp.py`；涉及字卡 / 接龙 / 多联系人可再跑 `node tools/test-core.js`。
 1. `python -m http.server 4173`，打开 `index.html`，控制台 0 报错，Network 0 个 404。
 2. 桌面：动态 / 字卡库 / 相册 / 收藏 / 统计 / 设置 / 通话 / 短信 / 浏览器 / 相机 逐个打开再返回；存储与数据走控制中心「数据」。
 3. 聊天：进入 → 发消息 → 收到回复 → 星标收藏 → 左上角返回桌面。

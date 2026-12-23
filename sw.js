@@ -5,9 +5,9 @@
       这里把首页和同源静态资源存一份：正常打开有缓存时立刻给上次能用的那份，
       同时在后台悄悄拉新版更新缓存（stale-while-revalidate），不再每次先等网络超时；
       首次进站或带 fresh=（自动拉新版 / 强制拉取 / 重试）时走网络，15 秒 / 25 秒没回音才回落缓存。
-      每次 SW 升级按注册 URL 的 ?v= 构建号清掉旧版本的静态资源，避免缓存无限膨胀。
-   —— 发版约定不变：资源 URL 自带 ?v=构建号，新构建是全新 URL，缓存不会把新旧文件混着用。
-      天气 / MiniMax 等第三方一律不接管。
+      资源 URL 的 ?v= 是文件内容哈希：内容没改跨版本 URL 不变，缓存直接命中；
+      改过的文件换新 hash，若同路径旧缓存还在会带 ETag/Last-Modified 条件校验（304 复用、200 才重下）。
+      缓存按路径最多保留最近 2 个变体，避免无限膨胀；天气 / MiniMax 等第三方一律不接管。
    本机调试（localhost / 127.0.0.1）默认不接管，地址带 ?sw=1 才开启离线缓存（注册时带 local=1），
    免得本地改完文件刷新还是旧的一份。 */
 var CACHE = 'yanio-offline-v2';
@@ -40,20 +40,31 @@ self.addEventListener('install', function (event) {
   event.waitUntil(job.then(function () { return self.skipWaiting(); }));
 });
 
-/* 按当前构建号清掉旧版本的 ?v= 静态资源 / 内部视图文档 / 旧根壳，避免每个版本都永久占一份缓存 */
+/* 缓存代际清理：资源 URL 带文件内容哈希（内容没改跨版本复用），不再按构建号删；
+   改成每个路径最多保留最近 2 个带 ?v= 的变体（当前 + 上一版；根文档同样只留最近 2 个构建） */
 function pruneOldEntries() {
-  if (!BUILD) return Promise.resolve();
   return caches.open(CACHE).then(function (cache) {
     return cache.keys().then(function (keys) {
-      return Promise.all(keys.map(function (req) {
+      var groups = Object.create(null);
+      keys.forEach(function (req) {
         var u;
-        try { u = new URL(req.url); } catch (e) { return null; }
-        if (u.origin !== SELF_URL.origin) return null;
-        if (u.pathname === SELF_URL.pathname) return null;
+        try { u = new URL(req.url); } catch (e) { return; }
+        if (u.origin !== SELF_URL.origin) return;
+        if (u.pathname === SELF_URL.pathname) return;
         var v = u.searchParams.get('v');
-        if (v !== BUILD && (v || isRootPath(u.pathname))) return cache.delete(req).catch(function () {});
-        return null;
-      }));
+        if (!v && !isRootPath(u.pathname)) return;
+        (groups[u.pathname] || (groups[u.pathname] = [])).push(req);
+      });
+      var dels = [];
+      Object.keys(groups).forEach(function (path) {
+        var arr = groups[path];
+        if (arr.length <= 2) return;
+        var keep = arr.slice(-2);
+        arr.forEach(function (req) {
+          if (keep.indexOf(req) < 0) dels.push(cache.delete(req).catch(function () {}));
+        });
+      });
+      return Promise.all(dels);
     });
   }).catch(function () {});
 }
@@ -146,6 +157,55 @@ function blankFrame() {
 
 /* ---------- 请求 ---------- */
 
+/* 静态资源条件校验：
+   新版把全部 ?v= 都换成新构建号，URL 变了所以缓存直接 miss；但多数文件内容其实没改。
+   这里按同路径找上一版缓存，带它的 ETag / Last-Modified 发条件请求：
+   服务端返回 304 就复用旧内容并写到新 URL 下，只有真正改过的文件才重新下载；
+   这次发版没动的几十个脚本 / 样式就不用整包重下。 */
+function putStatic(cache, req, res, event) {
+  var p = cache.put(req, res).catch(function () {});
+  try { event.waitUntil(p); } catch (e) {}
+  return p;
+}
+function staticFetch(cache, req, event, old) {
+  var headers = null;
+  if (old) {
+    var etag = '', lm = '';
+    try { etag = old.headers.get('ETag') || ''; lm = old.headers.get('Last-Modified') || ''; } catch (e) {}
+    if (etag || lm) {
+      try {
+        headers = new Headers();
+        if (etag) headers.set('If-None-Match', etag);
+        if (lm) headers.set('If-Modified-Since', lm);
+      } catch (e) { headers = null; }
+    }
+  }
+  var fetchReq = req;
+  if (headers) {
+    try {
+      fetchReq = new Request(req.url, {
+        method: 'GET', headers: headers, cache: 'no-store',
+        credentials: req.credentials || 'same-origin',
+        redirect: req.redirect || 'follow'
+      });
+    } catch (e) { fetchReq = req; }
+  }
+  return fetch(fetchReq).then(function (res) {
+    if (old && res && res.status === 304) {
+      var copy = old.clone();
+      try { putStatic(cache, req, old.clone(), event); } catch (e) {}
+      return copy;
+    }
+    if (res && res.ok && res.type === 'basic') {
+      try { putStatic(cache, req, res.clone(), event); } catch (e) {}
+    }
+    return res;
+  }).catch(function (err) {
+    if (old && (req.destination === 'image' || req.destination === 'font')) return old.clone();
+    return Promise.reject(err);
+  });
+}
+
 self.addEventListener('fetch', function (event) {
   if (!OFFLINE_OK) return;
   var req = event.request;
@@ -196,24 +256,18 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  /* 静态资源：缓存有就直接给（?v= 已含构建号，本来就不会串版本） */
+  /* 静态资源：当前 URL（内容哈希）缓存有就直接给；改过的文件换了 hash 未命中时，
+     找同路径旧缓存带 ETag/Last-Modified 条件校验，304 复用旧内容，只有真改过的才重新下载 */
   event.respondWith(caches.open(CACHE).then(function (cache) {
     return cache.match(req).then(function (hit) {
       if (hit) return hit;
-      return fetch(req).then(function (res) {
-        if (res && res.ok && res.type === 'basic') {
-          var copy = res.clone();
-          try { event.waitUntil(put(req, copy)); } catch (e) {}
-        }
-        return res;
-      }).catch(function (err) {
-        /* 只给图片 / 字体兜个旧版：脚本和样式绝不跨版本混用 */
-        if (req.destination === 'image' || req.destination === 'font') {
-          return cache.match(req, { ignoreSearch: true }).then(function (h) {
-            return h || Promise.reject(err);
-          });
-        }
-        return Promise.reject(err);
+      return cache.match(req, { ignoreSearch: true }).then(function (old) {
+        return staticFetch(cache, req, event, old || null).catch(function (err) {
+          if (req.destination === 'image' || req.destination === 'font') {
+            return old ? old.clone() : Promise.reject(err);
+          }
+          return Promise.reject(err);
+        });
       });
     });
   }));
@@ -291,9 +345,11 @@ self.addEventListener('message', function (event) {
     return caches.open(CACHE).then(function (cache) {
       return cache.match(href).then(function (hit) {
         if (hit) return;
-        return fetch(href).then(function (res) {
-          if (res && res.ok && res.type === 'basic') return cache.put(href, res);
-        }).catch(function () {});
+        var rq;
+        try { rq = new Request(href, { method: 'GET' }); } catch (e) { return; }
+        return cache.match(rq, { ignoreSearch: true }).then(function (old) {
+          return staticFetch(cache, rq, event, old || null).catch(function () {});
+        });
       });
     }).catch(function () {});
   });

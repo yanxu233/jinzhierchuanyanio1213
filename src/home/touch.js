@@ -2011,8 +2011,8 @@
     '</section>';
   }
   /* ---------------- 「TA 正在碰我」实时现场 ----------------
-     独立功能：不读也不写触碰记录，只从当前开启的动作字卡里实时抽动作、循环演绎
-     TA 此刻怎么碰你；点「换一组动作」重抽，关掉 / 切页 / 切联系人即停。 */
+     独立功能：不读也不写触碰记录，从当前开启的动作字卡里抽动作展示
+     TA 此刻怎么碰你；只在点「换一组动作」时重抽，不自动循环，关掉 / 切页 / 切联系人即停。 */
   function livePool() {
     return enabledActions();
   }
@@ -2020,26 +2020,50 @@
     const pool = livePool();
     if (!pool.length) return [];
     const st = DATA.settings || {};
-    const prev = ui && ui.live && Array.isArray(ui.live.acts) ? ui.live.acts.slice().sort().join('|') : '';
-    let ids = pickActionSet(pool, st.touchMin, st.touchMax).map(function (a) { return a.id; });
-    for (let i = 0; i < 3 && ids.slice().sort().join('|') === prev && pool.length > ids.length; i++) {
-      ids = pickActionSet(pool, st.touchMin, st.touchMax).map(function (a) { return a.id; });
+    const prevIds = ui && ui.live && Array.isArray(ui.live.acts) ? ui.live.acts.slice() : [];
+    const prev = prevIds.slice().sort().join('|');
+    let picked = pickActionSet(pool, st.touchMin, st.touchMax);
+    for (let i = 0; i < 8 && picked.map(function (a) { return a.id; }).slice().sort().join('|') === prev && pool.length > picked.length; i++) {
+      picked = pickActionSet(pool, st.touchMin, st.touchMax);
+    }
+    let ids = picked.map(function (a) { return a.id; });
+    /* 极小概率连续抽到同一组：兜底换掉至少一个动作，保证点「换一组」有变化 */
+    if (prev && ids.slice().sort().join('|') === prev && pool.length > 1) {
+      const prevSet = {};
+      prevIds.forEach(function (id) { prevSet[id] = 1; });
+      const outside = pool.filter(function (a) { return !prevSet[a.id]; });
+      if (outside.length) {
+        const n = Math.max(1, Math.min(pool.length, ids.length));
+        const pick0 = outside[0];
+        const rest = shuffle(pool.filter(function (a) { return a.id !== pick0.id; })).slice(0, Math.max(0, n - 1));
+        ids = [pick0].concat(rest).map(function (a) { return a.id; });
+      }
     }
     return ids;
   }
+  function liveOnlyOneSet() {
+    const pool = livePool();
+    if (pool.length <= 1) return true;
+    const st = DATA.settings || {};
+    const lo = Math.max(1, Math.min(MAX_ACTIONS, Math.round(Number(st.touchMin) || 1)));
+    return pool.length <= lo;
+  }
   function liveActs() {
     if (!ui || !ui.live) return [];
-    return (ui.live.acts || []).map(actionOf);
+    if (Array.isArray(ui.live.actList) && ui.live.actList.length) return ui.live.actList;
+    return (ui.live.acts || []).map(actionOf).filter(Boolean);
   }
   function liveOverlayHtml() {
     if (!ui || !ui.live) return '';
     const idn = identity();
+    const who = idn.peer || '联系人';
     const acts = liveActs();
     const kind = actionKindOf(acts[0]);
+    const groupLabel = ui.live.actList ? '这次触碰' : '第 ' + Math.max(1, Number(ui.live.round) || 1) + ' 组';
     const head = '<div class="tc-live-top">' +
         '<span class="tc-live-kicker"><i class="tc-live-pulse" aria-hidden="true"></i>LIVE · 此刻</span>' +
         '<button type="button" class="tc-live-x" data-tc-live-close aria-label="关闭">×</button></div>' +
-      '<div class="tc-live-meta"><em>' + esc(idn.peer || '联系人') + ' 正在碰你</em><span>' + (acts.length ? '实时 · 自动继续' : '实时现场') + '</span></div>';
+      '<div class="tc-live-meta"><em>实时现场 · 不计入触碰记录</em><span>' + (acts.length ? groupLabel : '实时现场') + '</span></div>';
     if (!acts.length) {
       return '<div class="tc-live-mask" data-tc-live-mask>' +
         '<section class="tc-live-view" role="dialog" aria-modal="true" aria-label="TA 正在碰我" tabindex="-1">' +
@@ -2053,65 +2077,41 @@
         '</section>' +
       '</div>';
     }
+    const quotes = (ui.live.card ? '<div class="tc-live-quote"><span>TA 选的留言卡</span><p>“' + esc(ui.live.card) + '”</p></div>' : '') +
+      (ui.live.reply ? '<div class="tc-live-quote"><span>TA 说</span><p>“' + esc(ui.live.reply) + '”</p></div>' : '');
     return '<div class="tc-live-mask" data-tc-live-mask>' +
-      '<section class="tc-live-view" role="dialog" aria-modal="true" aria-label="TA 正在碰我" tabindex="-1">' +
+      '<section class="tc-live-view' + (ui.live.swapped ? ' is-swap' : '') + '" role="dialog" aria-modal="true" aria-label="TA 正在碰我" tabindex="-1">' +
         head +
         '<div class="tc-live-scene tc-kind-' + kind + '" data-tc-live-scene>' +
           '<span class="tc-live-ripple" aria-hidden="true"></span>' +
-          '<span class="tc-live-bubble" data-tc-live-bubble>' + esc(acts[0].label) + '</span>' +
+          '<span class="tc-live-bubble" data-tc-live-bubble>' + esc(who + ' 正在碰你 · ' + (acts.length > 1 ? '共 ' + acts.length + ' 个动作' : acts[0].label)) + '</span>' +
           '<span class="tc-live-actors">' + avaHtml(idn, true) + avaHtml(idn, false) + '</span>' +
           '<span class="tc-live-heart" aria-hidden="true"><svg viewBox="0 0 24 24">' + HEART_GLYPH + '</svg></span>' +
         '</div>' +
-        '<div class="tc-live-now" data-tc-live-now>' + esc(acts[0].touchToUser || acts[0].label) + '</div>' +
+        '<div class="tc-live-now" data-tc-live-now>' + esc(touchLine(acts, 'touchToUser')) + '</div>' +
         '<div class="tc-live-steps">' + acts.map(function (a, i) {
           return '<span class="tc-live-step" data-tc-live-step="' + i + '"><i>' + (i + 1) + '</i>' + esc(a.label) + '</span>';
         }).join('') + '</div>' +
-        '<p class="tc-live-note">实时从已开启的动作字卡里抽取 · 不计入触碰记录</p>' +
+        quotes +
+        '<p class="tc-live-note">从已开启的动作字卡里抽取 · 点「换一组动作」才换</p>' +
         '<div class="tc-live-btns">' +
-          '<button type="button" class="tc-btn ghost" data-tc-live-next>换一组动作</button>' +
-          '<button type="button" class="tc-btn pri" data-tc-live-close>先看到这</button>' +
+          '<button type="button" class="tc-btn pri tc-live-shuffle" data-tc-live-next>' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.5c4.5 0 4.5 10 9 10H20"/><path d="M17 14l3 3-3 3"/><path d="M4 17h3.5c1.6 0 2.7-1.2 3.7-2.8"/><path d="M17 4l3 3-3 3"/><path d="M13.8 9.8C14.7 8.2 15.7 7 17.2 7H20"/></svg>' +
+            '<span>换一组动作</span></button>' +
+          '<button type="button" class="tc-btn ghost" data-tc-live-close>先看到这</button>' +
         '</div>' +
       '</section>' +
     '</div>';
   }
+  /* 只触发一次入场动画；动作保持不动，不自动换组、不循环计时 */
   function scheduleLivePlay() {
     clearLiveTimers();
     if (!ui || !ui.live || !appRoot) return;
-    const acts0 = liveActs();
-    const host = appRoot.querySelector('.tc-live-view');
-    if (!acts0.length || !host) return;
+    const scene = appRoot.querySelector('.tc-live-view [data-tc-live-scene]');
+    if (!scene) return;
     const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    const STEP = reduced ? 2200 : 1500;
-    const HOLD = reduced ? 2000 : 1800;
-    const showStep = function (i, final) {
-      if (!ui || !ui.live || !appRoot) return;
-      const h = appRoot.querySelector('.tc-live-view');
-      if (!h) return;
-      const scene = h.querySelector('[data-tc-live-scene]');
-      const nowEl = h.querySelector('[data-tc-live-now]');
-      const bubble = h.querySelector('[data-tc-live-bubble]');
-      const chips = h.querySelectorAll('[data-tc-live-step]');
-      const acts = liveActs();
-      if (!scene || !acts.length) return;
-      const a = acts[Math.min(i, acts.length - 1)] || acts[0];
-      const kind = final ? actionKindOf(acts[0]) : actionKindOf(a);
-      scene.className = 'tc-live-scene tc-kind-' + kind;
-      if (!reduced) {
-        void scene.offsetWidth;
-        scene.classList.add('touching');
-      }
-      if (nowEl) nowEl.textContent = final ? touchLine(acts, 'touchToUser') : (a.touchToUser || a.label);
-      if (bubble) bubble.textContent = final ? (acts.length > 1 ? '共 ' + acts.length + ' 个动作' : a.label) : a.label;
-      for (let c = 0; c < chips.length; c++) {
-        chips[c].classList.toggle('on', final || c === i);
-      }
-    };
-    showStep(0, false);
-    for (let k = 1; k < acts0.length; k++) {
-      liveTimers.push(setTimeout(function () { showStep(k, false); }, STEP * k));
-    }
-    liveTimers.push(setTimeout(function () { showStep(0, true); }, STEP * acts0.length));
-    liveTimers.push(setTimeout(function () { liveNextRound(); }, STEP * acts0.length + HOLD));
+    if (reduced) return;
+    scene.classList.add('touching');
   }
   function restoreLiveFocus(wasIn) {
     if (!wasIn || !appRoot) return;
@@ -2127,29 +2127,48 @@
   function liveNextRound() {
     if (!ui || !ui.live) return;
     clearLiveTimers();
+    if (liveOnlyOneSet()) {
+      if (H.toast) H.toast('只有这一组可换');
+      return;
+    }
     const ae = document.activeElement;
     const host = appRoot && appRoot.querySelector('.tc-live-view');
     const wasIn = ae && host && host.contains(ae) ? ae : null;
+    ui.live.actList = null;
+    ui.live.card = '';
+    ui.live.reply = '';
     const ids = livePickIds();
     ui.live.acts = ids;
     if (!ids.length) {
       renderOverlay();
       return;
     }
+    ui.live.swapped = true;
     ui.live.round = (Number(ui.live.round) || 0) + 1;
     renderOverlay();
     restoreLiveFocus(wasIn);
     scheduleLivePlay();
   }
-  function openLive() {
+  function openLive(recId) {
     if (!ui) ui = freshUI();
     rememberOverlayFocus();
     clearLiveTimers();
     ui.sheetOpen = false;
     ui.viewer = null;
-    ui.live = { acts: [], round: 0, step: 0 };
-    ui.live.acts = livePickIds();
-    ui.live.round = 1;
+    ui.live = { acts: [], actList: null, round: 0, step: 0, card: '', reply: '', swapped: false };
+    /* 从记录 / 同意申请进入时，直接展示那一次触碰的动作与留言，不另抽一组 */
+    const rec = recId ? DATA.records.filter(function (r) { return r.id === recId; })[0] : null;
+    const recActs = rec ? recActions(rec) : null;
+    if (recActs && recActs.length) {
+      ui.live.actList = recActs;
+      ui.live.acts = recActs.map(function (a) { return a.id; });
+      ui.live.card = rec.card || '';
+      ui.live.reply = rec.reply || '';
+      ui.live.round = 0;
+    } else {
+      ui.live.acts = livePickIds();
+      ui.live.round = 1;
+    }
     renderOverlay();
     focusModal('.tc-live-view');
     scheduleLivePlay();
@@ -2254,13 +2273,17 @@
   }
   function liveEntryHtml() {
     const idn = identity();
-    const n = livePool().length;
+    const pool = livePool();
+    const n = pool.length;
+    const preview = n
+      ? '已开启 ' + n + ' 张动作字卡' + (n > 2 ? ' · 点开随机抽一组' : '')
+      : '动作字卡都关掉了，先去字卡页开启';
     return '<button type="button" class="tc-live-entry" data-tc-live-open aria-label="实时看 ' + esc(idn.peer || '联系人') + ' 此刻怎么碰我">' +
       '<span class="tc-live-entry-art" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-touch"/></svg></span>' +
       '<span class="tc-live-entry-main">' +
         '<span class="tc-live-entry-k"><i class="tc-live-pulse" aria-hidden="true"></i>LIVE · 此刻实时</span>' +
         '<b>TA 正在怎么碰我</b>' +
-        '<em>' + (n ? '实时演绎 TA 现在怎么碰你 · 不计入记录' : '动作字卡都关掉了，先去字卡页开启') + '</em>' +
+        '<em>' + esc(preview) + '</em>' +
       '</span>' +
       '<span class="tc-live-entry-go" aria-hidden="true">看现场 ▶</span>' +
     '</button>';
@@ -3381,9 +3404,17 @@
     updateBadge();
     scheduleAllTimers();
     setTimeout(tickAllContacts, 2400);
-    setInterval(tickAllContacts, 12000);
-    setInterval(updateBadge, 5000);
-    setInterval(updateManualCta, 1000);
+    /* 主循环：可见时 12 秒补算一次；隐藏时降为 30 秒（仍保留后台主动触碰与补算） */
+    setInterval(function () { if (!document.hidden) tickAllContacts(); }, 12000);
+    setInterval(function () { if (document.hidden) tickAllContacts(); }, 30000);
+    setInterval(function () { if (!document.hidden) updateBadge(); }, 5000);
+    /* 冷却倒计时只更新当前可见的按钮文案，面板不可见 / 页面隐藏时完全不跑 */
+    setInterval(function () { if (isVisible()) updateManualCta(); }, 1000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      updateBadge();
+      if (isVisible()) updateManualCta();
+    });
     window.addEventListener('yanio-materials-updated', invalidateLibCache);
     window.addEventListener('yanio-material-ready', invalidateLibCache);
     ['yanio:identity', 'yanio-media-ready', 'yanio-chat-hydrated'].forEach(function (name) {

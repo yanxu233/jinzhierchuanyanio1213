@@ -2012,6 +2012,7 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
 .ddp.x-ddp .ddp-item:active{background:rgba(15,20,25,.07)}
 .ddp.x-ddp .ddp-item.on{background:rgba(15,20,25,.04);color:#1d9bf0}
 .ddp.x-ddp .ddp-item .ddp-tick{color:#1d9bf0}
+.ddp.x-ddp .ddp-item .ddp-badge{background:#1d9bf0}
 .ddp.x-ddp.x-dark .ddp-list{background:#000;border-color:#2f3336;box-shadow:0 12px 28px rgba(0,0,0,.7)}
 .ddp.x-ddp.x-dark .ddp-item{color:#e7e9ea}
 .ddp.x-ddp.x-dark .ddp-item:active{background:rgba(255,255,255,.08)}

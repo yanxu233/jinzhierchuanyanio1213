@@ -1032,8 +1032,8 @@
       bubbleCss: String(st.bubbleCss || '').slice(0, 4000),
       meName: v.me || pickMeName(p.me, st.me),
       peerName: String(v.peer || p.name || '联系人').slice(0, 16),
-      meAvatar: snapShotRef(v.meAvatar),
-      peerAvatar: snapShotRef(v.peerAvatar),
+      meAvatar: snapShotRef(v.meAvatarRef || v.meAvatar),
+      peerAvatar: snapShotRef(v.peerAvatarRef || v.peerAvatar),
       night: captureNight(),
       meHandle: captureMeHandle()
     });

@@ -1108,6 +1108,7 @@ html.night .panel[data-app="sms"] .sms-poke-line{color:rgba(235,235,245,.55)}
 .ddp.sms-ddp .ddp-item:active{background:rgba(60,60,67,.08)}
 .ddp.sms-ddp .ddp-item.on{background:rgba(0,122,255,.1);color:#007aff;font-weight:600}
 .ddp.sms-ddp .ddp-item .ddp-tick{color:#007aff}
+.ddp.sms-ddp .ddp-item .ddp-badge{background:#ff3b30}
 @media (hover:hover){
   .ddp.sms-ddp .ddp-item:hover{background:rgba(60,60,67,.05)}
   .ddp.sms-ddp .ddp-item.on:hover{background:rgba(0,122,255,.12)}

@@ -413,9 +413,17 @@
       }
       if((it.store === 'sms' || it.store === 'dm') && it.cid){
         try {
-          if (window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== String(it.cid)) {
-            Y.contacts.switchTo(it.cid);
-            try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (e) {}
+          const C = window.Y && Y.contacts;
+          if (C) {
+            /* 短信 / 私信收藏只切各自页面的联系人选择，不换聊天档案、不带动聊天页 */
+            const ctx = it.store === 'sms' ? 'sms' : 'dm';
+            if (C.setContextId) C.setContextId(ctx, it.cid);
+            else if (C.switchTo && String(C.activeId() || '') !== String(it.cid)) C.switchTo(it.cid);
+            if (it.store === 'sms') {
+              if (H.ensureContactThread) H.ensureContactThread(it.cid);
+            } else if (H.ensureDmThread) {
+              H.ensureDmThread(it.cid);
+            }
           }
         } catch (e) {}
       }

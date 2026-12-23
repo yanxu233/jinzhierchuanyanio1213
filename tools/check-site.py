@@ -113,13 +113,17 @@ def check_refs():
 
 
 def check_build_stamp():
-    """构建号三处必须同源：version.json 的 build = 入口 <meta name=yanio-build> = 所有 ?v=。
-
-    为什么卡这条：GitHub Pages 给文档和资源都是 max-age=600。发版时只要有一处漏改，
-    用户刷新就会拿到「新 HTML + 旧资源」或「旧 HTML + 新资源」，轻则闪回旧界面、
-    重则 core.js 与其它模块错配直接半死（2026-12-14 那次「全黑 / 版本回退」的根因之一）。
-    统一成构建号之后，index.html 还能据此自证「我是不是一份旧缓存」并自动重拉。
+    """构建号与资源内容哈希：
+    1) version.json 的 build = 入口 <meta name=yanio-build>（自动防回退自证用）；
+    2) 三份入口里所有资源引用 `path?v=` 必须等于该文件当前内容的 SHA-1 前 10 位
+       （由 tools/stamp.py / release.py 生成）。内容没改的 URL 不变，浏览器与 SW 可
+       跨发版直接命中缓存；改过的文件哈希变化自然换 URL，避免拿到旧资源。
+       漏盖章直接红，防止改了 js/css 但 URL 没变导致线上一直吃旧缓存。
     """
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import cachebust  # noqa: E402
     try:
         with open(os.path.join(ROOT, 'version.json'), encoding='utf-8') as fh:
             build = str(json.load(fh).get('build') or '').strip()
@@ -133,14 +137,21 @@ def check_build_stamp():
         if not os.path.isfile(os.path.join(ROOT, entry)):
             continue
         text = read(entry)
-        bad = set()
-        # 只认「文件路径? v=构建号」这种真引用，避免把注释里的举例文本算进来
-        for m in re.finditer(r'[A-Za-z0-9_@./-]+\.(?:js|css|html|webmanifest)\?v=([^"\'&\s>]+)', text):
-            if m.group(1) != build:
-                bad.add(m.group(1))
+        bad = []
+        base = os.path.dirname(entry)
+        # 只认「文件路径? v=值」这种真引用，避免把注释里的举例文本算进来
+        for m in re.finditer(r"([A-Za-z0-9_@./-]+\.(?:js|css|html|webmanifest))\?v=([^\"'\s&>]+)", text):
+            ref, token = m.group(1), m.group(2)
+            target = os.path.normpath(os.path.join(base, ref)).replace(os.sep, '/')
+            full = os.path.join(ROOT, target)
+            if not os.path.isfile(full):
+                continue  # check_refs 会报不存在
+            want = cachebust.content_hash(target)
+            if token != want:
+                bad.append('%s?v=%s(应为 %s)' % (ref, token, want))
         if bad:
-            problems.append('%s: 缓存串 ?v=%s 与 version.json 的 build=%s 不一致'
-                            % (entry, '/'.join(sorted(bad)), build))
+            problems.append('%s: 缓存串与文件内容哈希不一致：%s（改完资源请运行 python tools/stamp.py）'
+                            % (entry, '；'.join(sorted(set(bad)))))
         meta = re.search(r'<meta\s+name="yanio-build"\s+content="([^"]*)"', text)
         if entry == 'index.html':
             if not meta:

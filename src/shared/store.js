@@ -116,12 +116,59 @@
     return d;
   }
 
+  /* 当前聊天档案解析缓存：按 YanioStorage 的键版本号判断原始串有没有变，
+     原生兜底模式退回轻量指纹。定时任务 / 手机与聊天视图反复读同一份 1~2MB 档案时不再重复 parse；
+     saveChat 成功后顺手换缓存，避免自己刚写完又重解析一遍。 */
+  let chatParseCache = null;
+  function chatRev() {
+    try {
+      const S0 = window.YanioStorage;
+      if (S0 && typeof S0.rev === 'function') {
+        const r = S0.rev(K.chat);
+        if (r != null) return r;
+      }
+    } catch (e) {}
+    return null;
+  }
+  function chatRawSig(raw) {
+    const t = String(raw == null ? '' : raw);
+    if (!t) return '';
+    return t.length + ':' + t.slice(0, 48) + '|' + t.slice(-160);
+  }
+  function chatRawNow() {
+    try { return localStorage.getItem(K.chat); } catch (e) { return null; }
+  }
   S.chat = function () {
-    const d = chatSeedChecked ? S.load(K.chat, null) : purgeSeedChat(S.load(K.chat, null));
-    return fixMeName(d);
+    const rev = chatRev();
+    if (chatParseCache && rev != null && chatParseCache.rev === rev) return chatParseCache.doc;
+    const raw = chatRawNow();
+    if (chatParseCache && rev == null && chatParseCache.sig === chatRawSig(raw)) return chatParseCache.doc;
+    let d = null;
+    if (raw != null) { try { d = JSON.parse(raw); } catch (e) { d = null; } }
+    if (!chatSeedChecked) { d = purgeSeedChat(d); chatSeedChecked = true; }
+    d = fixMeName(d);
+    const revAfter = chatRev();
+    const rawAfter = revAfter == null ? chatRawNow() : null;
+    chatParseCache = {
+      rev: revAfter != null ? revAfter : null,
+      sig: revAfter == null ? chatRawSig(rawAfter) : '',
+      doc: d
+    };
+    return d;
   };
   S.saveChat = function (data) {
-    return S.save(K.chat, fixMeName(data));
+    const out = fixMeName(data);
+    const ok = S.save(K.chat, out);
+    if (ok) {
+      const rev = chatRev();
+      const raw = rev == null ? chatRawNow() : null;
+      chatParseCache = {
+        rev: rev != null ? rev : null,
+        sig: rev == null ? chatRawSig(raw) : '',
+        doc: out
+      };
+    }
+    return ok;
   };
 
   /* ---------- 聊天记录的 IndexedDB 兜底 ----------
@@ -1083,6 +1130,13 @@
   const recentPuts = new Map(); // name -> 最近写入时间，避免自动回收误删刚写入还没落进数据的图
   const pendingMediaLoads = new Set();
   const pendingRawLoads = new Set();
+  const pendingMediaWrites = new Map(); // name -> hold() 还没落盘的写入 Promise
+  function trackMediaWrite(name, p) {
+    pendingMediaWrites.set(name, p);
+    const done = function () { if (pendingMediaWrites.get(name) === p) pendingMediaWrites.delete(name); };
+    p.then(done, done);
+    return p;
+  }
   let rawCacheChars = 0;
   let gcTimer = 0;
   let lastGcAt = 0;
@@ -1541,7 +1595,7 @@
         try { localStorage.setItem('yanio.media.' + name, dataUrl); return ref; }
         catch (e) { dropMediaCache(name); return dataUrl; }
       }
-      openDB().then(function (db) {
+      const writeP = openDB().then(function (db) {
         if (!db) return false;
         return idbPutBlob(db, name, dataUrl);
       }).then(function (ok) {
@@ -1550,6 +1604,7 @@
       }).catch(function () {
         try { localStorage.setItem('yanio.media.' + name, dataUrl); } catch (e) {}
       });
+      trackMediaWrite(name, writeP);
       return ref;
     },
 
@@ -1727,6 +1782,10 @@
     /* 按名字取原始 dataURL：不依赖 boot，桌面上导出也能拿到 IndexedDB 里的图片 */
     async getRaw(name) {
       if (memRaw.has(name)) return memRaw.get(name);
+      /* hold() 是同步返回 mref、异步落盘：导出 / 读原图前先等它写完，避免刚换的头像 / 背景图漏进备份 */
+      if (pendingMediaWrites.has(name)) {
+        try { await pendingMediaWrites.get(name); } catch (e) {}
+      }
       let v = '';
       try { v = localStorage.getItem('yanio.media.' + name) || ''; } catch (e) {}
       if (v) {
@@ -2394,6 +2453,13 @@
 
   async function collectMediaBlobs(refSet) {
     const out = new Map();
+    /* 等正在落盘的 hold() 写入完成，备份里才拿得到刚换上的头像 / 背景图 */
+    const waits = [];
+    refSet.forEach(function (name) {
+      const p = pendingMediaWrites.get(name);
+      if (p) waits.push(p);
+    });
+    if (waits.length) { try { await Promise.all(waits); } catch (e) {} }
     const db = await openDB();
     if (db) {
       try {

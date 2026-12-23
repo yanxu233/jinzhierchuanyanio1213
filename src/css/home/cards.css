@@ -145,6 +145,10 @@
 .act-edit-card{max-width:460px}
 .act-edit-list{display:flex;flex-direction:column;gap:9px}
 .act-edit-field{display:flex;flex-direction:column;gap:4px;font-size:10px;color:var(--ink-3)}
+.act-adv-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.act-adv-btn{height:28px;padding:0 11px;font-size:10px}
+.act-edit-adv{display:flex;flex-direction:column;gap:9px}
+.act-edit-adv[hidden]{display:none}
 .act-edit-field .id-input{height:34px;font-size:12px;width:100%}
 .act-edit-field textarea.edit-text-area{height:auto;min-height:66px;padding:8px 10px;line-height:1.6;resize:none}
 .st-emoji-input{flex:0 0 54px;text-align:center}

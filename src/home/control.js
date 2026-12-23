@@ -667,8 +667,11 @@
       '<div class="ctrl-ask-scrim" data-fask="ok"></div>' +
       '<div class="ctrl-ask-card" role="dialog" aria-modal="true" aria-label="全屏模式提示">' +
         '<b>已进入全屏</b>' +
-        '<p>注意：把浏览器切到后台会<b style="color:#e5484d">自动退出全屏模式</b>。手机系统自带的顶部栏（状态栏）也会跟着回来——这是<b style="color:#e5484d">浏览器的限制</b>而非网站的问题。</p>' +
+        '<p>注意：把浏览器切到后台会<b style="color:#e5484d">自动退出全屏模式</b>，手机系统自带的顶部栏（状态栏）也会跟着回来——这是<b style="color:#e5484d">浏览器的限制</b>而非网站的问题。</p>' +
         '<p>想长期使用全屏模式：把本网页「添加到主屏幕」，之后从桌面图标打开，就是不带地址栏的独立全屏应用。</p>' +
+        '<p class="ctrl-ask-hint">' + (S.full.tipOff
+          ? '长按控制中心的「全屏模式」可随时再次打开本提示。'
+          : '点「不再提醒」后，长按控制中心的「全屏模式」仍可再次打开本提示。') + '</p>' +
         '<div class="ctrl-ask-acts">' +
           '<button type="button" data-fask="off" class="ghost">' + (S.full.tipOff ? '已关闭自动提醒' : '不再提醒') + '</button>' +
           '<button type="button" data-fask="ok">知道了</button>' +
@@ -2426,7 +2429,13 @@
   function markRouteRead(route, dmId) {
     const at = Date.now();
     if (route === 'chat') bumpRead('chat', '', at);
-    else if (route === 'sms') bumpRead('sms', '', at);
+    else if (route === 'sms') {
+      /* 短信系统通知按会话合并成一条，点「标记已读」把各联系人的短信未读一起收掉 */
+      const C = contactsLink();
+      if (C && C.markRead && C.list) {
+        try { C.list().forEach(function (c) { if (c && c.id) C.markRead('sms', c.id, at); }); } catch (e) { bumpRead('sms', '', at); }
+      } else bumpRead('sms', '', at);
+    }
     else if (route === 'dm' && dmId) bumpRead('dm', dmId, at);
     clearSystemNotify(route, dmId, at);
     try { window.dispatchEvent(new CustomEvent('yanio:badges')); } catch (e) {}
@@ -3828,10 +3837,35 @@
       return o && typeof o === 'object' ? o : {};
     } catch (e) { return {}; }
   }
+  function contactsLink() {
+    try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; }
+  }
+  function threadContactId(id) {
+    const s = String(id || '');
+    if (s.indexOf('sms-') === 0) return s.slice(4);
+    if (s.indexOf('dm-') === 0) return s.slice(3);
+    return s;
+  }
   function readMark(kind, id) {
     const ui = uiDoc();
-    if (kind === 'chat') return Number(ui.chatReadAt) || 0;
-    if (kind === 'sms') return Number(ui.smsReadAt) || 0;
+    const C = contactsLink();
+    if (kind === 'chat') {
+      if (C && typeof C.readAt === 'function') {
+        let cid = '';
+        try { cid = C.activeId ? C.activeId() : ''; } catch (e) {}
+        if (cid) return Number(C.readAt('chat', cid)) || 0;
+      }
+      return Number(ui.chatReadAt) || 0;
+    }
+    if (kind === 'sms') {
+      if (C && typeof C.readAt === 'function') {
+        let cid = threadContactId(id);
+        if (!cid && typeof C.contextId === 'function') { try { cid = C.contextId('sms'); } catch (e) {} }
+        if (!cid && C.activeId) { try { cid = C.activeId(); } catch (e) {} }
+        if (cid) return Number(C.readAt('sms', cid)) || 0;
+      }
+      return Number(ui.smsReadAt) || 0;
+    }
     if (kind === 'dm') return Number((ui.dmRead || {})[id]) || 0;
     return 0;
   }
@@ -3844,6 +3878,21 @@
   function bumpRead(kind, id, at) {
     const ts = Number(at) || 0;
     if (!ts) return;
+    const C = contactsLink();
+    if ((kind === 'chat' || kind === 'sms') && C && typeof C.markRead === 'function') {
+      try {
+        if (kind === 'chat') {
+          let cid = '';
+          try { cid = C.activeId ? C.activeId() : ''; } catch (e) {}
+          if (cid) { C.markRead('chat', cid, ts); sweepReadNotify(); return; }
+        } else {
+          let cid = threadContactId(id);
+          if (!cid && typeof C.contextId === 'function') { try { cid = C.contextId('sms'); } catch (e) {} }
+          if (!cid && C.activeId) { try { cid = C.activeId(); } catch (e) {} }
+          if (cid) { C.markRead('sms', cid, ts); sweepReadNotify(); return; }
+        }
+      } catch (e) {}
+    }
     try {
       const ui = uiDoc();
       let cur = 0;
@@ -3955,7 +4004,7 @@
     if (d.fwd) return;   /* 监视转发落过来的副本：不是 TA 新说的话，不弹 */
     const hiddenNow = bgActive();
     const kind = isSms ? 'sms' : 'dm';
-    const rid = isDm ? id : '';
+    const rid = id;
     const msgAt = Number(d.at) || Date.now();
     /* 已读的不弹：前台看过这条会话的水位已推进，切后台后不再重推同一批消息 */
     if (alreadyRead(kind, rid, msgAt)) return;
@@ -3964,10 +4013,19 @@
     const soundMode = bgSoundMode(isSms ? 'sms' : 'dm', isSms ? 'sms' : 'dm');
     if (!stale && soundMode !== 'system') playEvent(isSms ? 'smsMsg' : 'dmMsg');
     if (dndActive()) return;
-    /* 正在看这条会话且页面还亮着就不弹；切到后台后照样发系统通知 */
+    /* 正在看这条会话且页面还亮着就不弹；切到后台后照样发系统通知。
+       短信页开着也要对一下联系人和当前会话，别的联系人来消息不能被当成「正在看」 */
     const over = viewsOverlay();
+    let smsScan = false;
     if (isSms && H.current === 'sms' && !hiddenNow && !over) {
-      bumpRead('sms', '', msgAt);
+      const C = contactsLink();
+      let activeCid = '';
+      try { activeCid = C && C.contextId ? C.contextId('sms') : ''; } catch (e) {}
+      const cid = threadContactId(id);
+      smsScan = !activeCid || activeCid === cid;
+    }
+    if (smsScan) {
+      bumpRead('sms', id, msgAt);
       return;
     }
     if (isDm && typeof H.momentsDmOpen === 'function' && H.momentsDmOpen(id) && !hiddenNow && !over) {
@@ -7439,7 +7497,7 @@
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="fs-toggle">' +
           (full ? '退出全屏' : '进入全屏') + '</button></div>' +
           '<p class="rp-hint">浏览器要求点一下才能进入；按 Esc 或再点一次退出。长按控制中心的「全屏模式」格子可随时再看本提示。</p>' +
-          '<p class="rp-hint">把浏览器切到后台会<span style="color:#e5484d">自动退出全屏</span>。手机系统自带的顶部栏也会跟着回来——这是<span style="color:#e5484d">浏览器的限制</span>而非网站的问题。想长期全屏：把网页「添加到主屏幕」后从桌面图标打开。</p>')) +
+          '<p class="rp-hint">把浏览器切到后台会<span style="color:#e5484d">自动退出全屏</span>，手机系统自带的顶部栏也会跟着回来——这是<span style="color:#e5484d">浏览器的限制</span>而非网站的问题。想长期全屏：把网页「添加到主屏幕」后从桌面图标打开。</p>')) +
     '</div>';
     mount(root, function (act) {
       if (act === 'fs-toggle') toggleFullscreen().then(function () { H.openApp('fullscreen'); });

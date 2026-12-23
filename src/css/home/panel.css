@@ -36,7 +36,15 @@
 .ddp-item + .ddp-item{margin-top:1px}
 .ddp-item:active{background:rgba(38,36,31,.08)}
 .ddp-item.on{background:rgba(38,36,31,.06);font-weight:600}
+.ddp-item .ddp-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ddp-item .ddp-end{flex:none;display:inline-flex;align-items:center;gap:6px}
 .ddp-item .ddp-tick{font-style:normal;font-size:11px;color:var(--ink-2)}
+.ddp-item .ddp-badge{
+  min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;
+  border-radius:999px;background:#c45b4d;color:#fff;
+  font:700 10px/18px -apple-system,'PingFang SC','Microsoft YaHei',sans-serif;
+  font-style:normal;text-align:center;letter-spacing:0;
+}
 @media (hover:hover){
   .ddp-item:hover{background:rgba(38,36,31,.05)}
   .ddp-item.on:hover{background:rgba(38,36,31,.08)}
