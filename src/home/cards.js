@@ -942,7 +942,7 @@
           '<span class="rp-hint add-note">可多选，图片会压缩后存在本机；手机上可点「文件管理」按文件夹批量选。</span>' +
         '</div>' +
         '<div class="add-row img-tools" data-voice-tools hidden>' +
-          '<label class="id-btn">上传语音<input type="file" id="add-card-audio-file" accept="audio/*" multiple class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
+          '<label class="id-btn">上传语音<input type="file" id="add-card-audio-file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.oga,.opus,.flac,.webm,.weba,.amr,.aiff,.aif,.caf,.m4b,.m4r" multiple class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
           '<span class="rp-hint add-note">可多选音频文件（mp3 / m4a / wav 等），只存在本机；联系人只会发这里上传的真实语音。</span>' +
         '</div>' +
         linkBoxHtml('cards') + '</div>';
@@ -1577,8 +1577,13 @@
         let skipped = 0;
         let accepted = 0;
         for(let i = 0; i < files.length; i++){
-          const f = files[i];
-          if(!f || (f.type && f.type.indexOf('image/') !== 0)) continue;
+          let f = files[i];
+          if(!f) continue;
+          /* iOS「文件」选图也常给 octet-stream / 空 type：按扩展名认图并补正 MIME */
+          const YI = window.YanioImgSource;
+          if(YI && YI.fixMime) f = YI.fixMime(f);
+          if(!(String(f.type || '').toLowerCase().indexOf('image/') === 0 ||
+            /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|apng|svg|tiff?)$/i.test(String(f.name || '')))) continue;
           /* 同一文件被系统选择器 / 重复 change 投递两次：只当一张 */
           const sig = String(f.name || '') + '\u0000' + (Number(f.size) || 0) + '\u0000' + (Number(f.lastModified) || 0);
           if(fileSeen[sig]){ skipped++; continue; }
@@ -1660,8 +1665,35 @@
     }
 
     /* 本地上传语音字卡：音频存 IndexedDB（mref:），字卡里留 audio / dur / 标题。
-       联系人发语音只从这里取，没上传就绝不发空白语音。 */
-    function audioFileDur(dataUrl){
+       联系人发语音只从这里取，没上传就绝不发空白语音。
+       iOS 的「文件」选音频时常给 application/octet-stream / video/mp4 甚至空 type，
+       不能只看 MIME：扩展名认得出音频就按扩展名补正 MIME，避免被静默丢掉。 */
+    const AUDIO_MIME = {
+      mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac',
+      ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac',
+      webm: 'audio/webm', weba: 'audio/webm', amr: 'audio/amr', aif: 'audio/aiff',
+      aiff: 'audio/aiff', caf: 'audio/x-caf', m4b: 'audio/mp4', m4r: 'audio/mp4',
+      wma: 'audio/x-ms-wma'
+    };
+    function audioMimeOf(f){
+      const t = String((f && f.type) || '').toLowerCase();
+      if(t.indexOf('audio/') === 0) return t;
+      const m = /\.([a-z0-9]+)$/i.exec(String((f && f.name) || ''));
+      return (m && AUDIO_MIME[m[1].toLowerCase()]) || '';
+    }
+    function fixAudioFile(f){
+      const mime = audioMimeOf(f);
+      if(!mime) return f;
+      const cur = String((f && f.type) || '').toLowerCase();
+      if(cur.indexOf('audio/') === 0) return f;
+      try {
+        return new File([f], f.name || ('audio.' + (mime.split('/')[1] || 'mp3')), {
+          type: mime,
+          lastModified: f.lastModified || Date.now()
+        });
+      } catch(e) { return f; }
+    }
+    function audioFileDur(src){
       return new Promise(function(resolve){
         let done = false;
         const finish = function(v){ if(done) return; done = true; resolve(Number(v) || 0); };
@@ -1671,7 +1703,7 @@
           a.onloadedmetadata = function(){ finish(a.duration); };
           a.onerror = function(){ finish(0); };
           setTimeout(function(){ finish(a.duration || 0); }, 2500);
-          a.src = dataUrl;
+          a.src = src;
         } catch(e) { finish(0); }
       });
     }
@@ -1681,49 +1713,125 @@
           const r = new FileReader();
           r.onload = function(){ resolve(String(r.result || '')); };
           r.onerror = function(){ resolve(''); };
+          r.onabort = function(){ resolve(''); };
           r.readAsDataURL(f);
         } catch(e) { resolve(''); }
       });
     }
+    let audioBusy = false;
     async function uploadCardAudios(files){
       if(!MAT || !files || !files.length) return;
       const pick = cardPick();
       if(!pick) return;
       const path = pick.path;
       if(!isChatVoiceCat(path)){ H.toast('先选「语音」分类'); return; }
+      if(audioBusy){ H.toast('上一批语音还在导入，请稍等'); return; }
+      audioBusy = true;
       const store = window.Y && window.Y.store;
-      let added = 0;
-      for(let i = 0; i < files.length; i++){
-        const f = files[i];
-        if(!f) continue;
-        const isAudio = (f.type && f.type.indexOf('audio/') === 0) ||
-          (!f.type && /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|webm)$/i.test(f.name || ''));
-        if(!isAudio) continue;
-        try {
-          const data = await readCardAudio(f);
-          if(!data) continue;
-          const dur = await audioFileDur(data);
-          let audio = data;
-          if(store && store.media && store.media.put){
-            const name = 'card-audio-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-            audio = await store.media.put(name, data, true) || data;
+      const media = store && store.media;
+      const addedRefs = [];
+      const dropRefs = function(){
+        if(!addedRefs.length || !media || !media.remove) return;
+        addedRefs.forEach(function(nm){ try { media.remove(nm); } catch(e) {} });
+      };
+      try {
+        const fileSeen = {};
+        const batch = [];
+        const pendingUpload = [];
+        let skipped = 0, badType = 0, unreadable = 0;
+        for(let i = 0; i < files.length; i++){
+          const rawF = files[i];
+          if(!rawF) continue;
+          const f = fixAudioFile(rawF);
+          if(!audioMimeOf(f)){ badType++; continue; }
+          /* 同一文件被系统选择器 / 重复 change 投递两次：只当一条 */
+          const sig = String(f.name || '') + '\u0000' + (Number(f.size) || 0) + '\u0000' + (Number(f.lastModified) || 0);
+          if(fileSeen[sig]){ skipped++; continue; }
+          fileSeen[sig] = 1;
+          try {
+            /* 优先直接以原始 Blob 落 IndexedDB：不把整段音频转成大串 base64，
+               手机上次内存更省，也不会因为 dataURL 过大被 Safari 丢掉。 */
+            if(media && media.putMany && media.isRef){
+              let url = '';
+              try { url = URL.createObjectURL(f); } catch(e) { url = ''; }
+              let dur = 0;
+              if(url){
+                dur = await audioFileDur(url);
+                try { URL.revokeObjectURL(url); } catch(e) {}
+              }
+              const title = String(f.name || '语音').replace(/\.[^.]+$/, '').slice(0, 60) || '语音';
+              const item = {
+                text: title,
+                audio: '',
+                dur: Math.max(1, Math.round(dur || 4)),
+                media: '语音'
+              };
+              if(pick.group) item.group = pick.group;
+              const name = 'card-audio-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+              pendingUpload.push({ name: name, blob: f, item: item });
+              continue;
+            }
+            /* 本机媒体库不可用时的兜底：内联 dataURL（MIME 不对就按扩展名改回 audio/） */
+            let data = await readCardAudio(f);
+            if(!data){ unreadable++; continue; }
+            if(data.indexOf('data:audio/') !== 0){
+              const comma = data.indexOf(',');
+              if(comma > 0) data = 'data:' + (audioMimeOf(f) || 'audio/mpeg') + ';base64,' + data.slice(comma + 1);
+            }
+            const dur = await audioFileDur(data);
+            const title = String(f.name || '语音').replace(/\.[^.]+$/, '').slice(0, 60) || '语音';
+            const item = {
+              text: title,
+              audio: data,
+              dur: Math.max(1, Math.round(dur || 4)),
+              media: '语音'
+            };
+            if(pick.group) item.group = pick.group;
+            batch.push({ path: path, item: item });
+          } catch(e) { unreadable++; }
+        }
+        if(pendingUpload.length){
+          let refs = [];
+          try {
+            refs = await media.putMany(pendingUpload.map(function(x){
+              return { name: x.name, blob: x.blob };
+            }), { force: true });
+          } catch(e) {
+            dropRefs();
+            H.toast('语音没能存进本地，这次上传没有保存', 4200);
+            return;
           }
-          const title = String(f.name || '语音').replace(/\.[^.]+$/, '').slice(0, 60) || '语音';
-          const item = {
-            text: title,
-            audio: audio,
-            dur: Math.max(1, Math.round(dur || 4)),
-            media: '语音'
-          };
-          if(pick.group) item.group = pick.group;
-          MAT.addText(curMatId(), path, item);
-          added++;
-        } catch(e) {}
+          for(let j = 0; j < pendingUpload.length; j++){
+            const ref = refs[j];
+            if(!ref || (media.isRef && !media.isRef(ref))) continue;
+            const nm = media.nameFrom ? media.nameFrom(ref) : pendingUpload[j].name;
+            addedRefs.push(nm);
+            pendingUpload[j].item.audio = ref;
+            batch.push({ path: path, item: pendingUpload[j].item });
+          }
+        }
+        if(!batch.length){
+          if(badType) H.toast('没有识别到音频文件，请选 mp3 / m4a / wav 等格式');
+          else if(unreadable) H.toast('这些音频读取失败，换一个文件再试');
+          else if(skipped) H.toast('没有新语音：' + skipped + ' 条重复已跳过');
+          else H.toast('语音没有添加成功');
+          return;
+        }
+        const wr = await MAT.addTextBatchAsync(curMatId(), batch, { name: '上传语音', count: batch.length });
+        if(!wr || !wr.saved){
+          dropRefs();
+          H.toast('语音没能存进本地，这次上传没有保存', 4200);
+          return;
+        }
+        catFilter = path;
+        draw();
+        H.toast('已添加 ' + batch.length + ' 条语音' + (skipped ? '，跳过 ' + skipped + ' 条重复' : ''));
+      } catch(e) {
+        dropRefs();
+        H.toast('语音没有添加成功');
+      } finally {
+        audioBusy = false;
       }
-      if(!added){ H.toast('语音没有添加成功'); return; }
-      catFilter = path;
-      draw();
-      H.toast('已添加 ' + added + ' 条语音');
     }
 
     function removeStatus(kind, id){
@@ -3361,9 +3469,12 @@
         if(files.length) uploadCardImages(files);
       }
       if(e.target.id === 'add-card-audio-file'){
-        const files = Array.from(e.target.files || []);
-        e.target.value = '';
-        if(files.length) uploadCardAudios(files);
+        const inp = e.target;
+        const files = Array.from(inp.files || []);
+        /* 等听完 / 落盘后再清空：iOS Safari 上过早清掉 value 可能让还在读的文件失效 */
+        const reset = function(){ try { inp.value = ''; } catch(er) {} };
+        if(files.length) uploadCardAudios(files).then(reset, reset);
+        else reset();
       }
     });
 

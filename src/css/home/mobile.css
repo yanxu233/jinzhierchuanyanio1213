@@ -5,10 +5,13 @@
    加载顺序：必须是桌面最后一份 CSS（见 index.html）。
    ============================================================ */
 
-/* 键盘高度 / 可视区上移量，由 src/shared/mobile.js 写进来；没弹键盘就是 0 */
-:root{--kb:0px;--vv-top:0px}
+/* 键盘补偿量，由 src/shared/mobile.js 写进来；没弹键盘或浏览器自己让了位就是 0 */
+:root{--kb:0px}
 
 @media (hover:none),(pointer:coarse){
+  /* 真机实时毛玻璃最吃帧（背景模糊要逐帧重算），触屏一律退回半透明底色；
+     桌面鼠标环境保留玻璃质感。 */
+  *,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
   /* 去掉双击缩放与点击延迟；滚动回弹不把整页带着走 */
   html,body{overscroll-behavior:none}
   body{touch-action:manipulation}
@@ -27,11 +30,22 @@
   .home-apps{touch-action:pan-y}
 }
 
-/* 键盘弹起：面板整体对齐到「当前可视区」——底部让出键盘（--kb），
-   顶部跟上 iOS visualViewport 的下滑量（--vv-top），不再上留黑边 / 顶栏被切。
-   聊天 / 查手机是整页 iframe，同样把顶部对齐到可视区（内部再由各自的 --kb 让位）。 */
-.panel{top:var(--vv-top,0px);bottom:var(--kb,0px)}
-.view-frame{top:var(--vv-top,0px)}
+/* 键盘弹起：整块桌面收进可视区，并改成顶部对齐。
+   · .home-ui 里的小组件内联输入（动态昵称等）和 .panel 里的输入栏一起跟上来，
+     不再被键盘盖住；resizes-content 内核下 --kb 为 0，.home 自己已随 100dvh 缩。
+   · body 平时是居中放手机框的，键盘期必须改成顶对齐，否则缩小后的 .home
+     会垂直居中浮到屏幕中间，顶部空一大截、输入栏反而看不见。
+   · .panel 是 .home 的子元素，跟着 .home 缩即可，不再单独扣 --kb 叠两份。
+   · 聊天 / 查手机是 fixed iframe，不吃 .home 尺寸，由自己的 bottom 让出 --kb。
+   · 绝不用 visualViewport.offsetTop 去改 top：iOS 弹键盘动画期它会瞬时跳一下
+     再回 0，顶栏跟着一上一下就是肉眼可见的抽搐。 */
+/* 手机宽度下 body 本来就满屏，顶对齐与居中视觉无差；
+   无条件顶对齐，免得键盘弹起第一帧 100dvh 先缩、html.kb-open 还没写上，
+   .home 先垂直居中跳到屏幕中间再落回来（闪屏）。 */
+@media (max-width:519px){body{place-items:start center}}
+html.kb-open body{place-items:start center}
+html.kb-open .home{height:calc(100vh - var(--kb,0px));height:calc(100dvh - var(--kb,0px))}
+.view-frame{bottom:var(--kb,0px)}
 
 /* 键盘弹起时收起底部页签（触碰 / 问心 / 雪迹 / 动态 / 通话）：
    不然它们会被顶到键盘上方占掉一截，压住正在看的页面和输入框。

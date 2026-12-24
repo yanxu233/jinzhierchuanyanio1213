@@ -800,6 +800,9 @@
   /* ---------- 媒体库：Images 存 IndexedDB，JSON 里只留 mref ---------- */
   const DB_NAME = 'yanio-media';
   const DB_STORE = 'blobs';
+  /* 小于这个长度的 dataURL 才留在文字数据里；其余一律进媒体库按内容哈希去重。
+     以前阈值 16000（约 12KB），反复发的小图会在每条消息 / 动态里各存一份 base64。 */
+  const INLINE_MEDIA_MAX = 2000;
   const STYLE_KEY = 'yanio.chat.style.v1';
   const X_UI_KEY = 'yanio.x.ui.v1';
   let dbPromise = null;
@@ -1591,19 +1594,36 @@
       revokeMemUrl(name);
       if (memRaw.has(name)) { const old = memRaw.get(name); rawCacheChars = Math.max(0, rawCacheChars - ((old && old.length) || 0)); memRaw.delete(name); }
       setDisplayFromValue(name, blob || dataUrl);
-      if (!('indexedDB' in window)) {
-        try { localStorage.setItem('yanio.media.' + name, dataUrl); return ref; }
-        catch (e) { dropMediaCache(name); return dataUrl; }
-      }
-      const writeP = openDB().then(function (db) {
-        if (!db) return false;
-        return idbPutBlob(db, name, dataUrl);
-      }).then(function (ok) {
-        if (!ok) throw new Error('idb');
+      /* 同步返回 ref 先显示原图；后台和 put() 一样先优化（大图转 WebP / SVG 栅格化 / WAV 降采样）再落盘 */
+      const writeP = (async function () {
+        const noIdb = !('indexedDB' in window);
+        if (noIdb) { try { localStorage.setItem('yanio.media.' + name, dataUrl); } catch (e) {} }
+        let data = dataUrl;
+        try {
+          const slim = await optimizeMediaData(dataUrl);
+          if (slim) data = slim;
+        } catch (e) {}
+        if (noIdb) {
+          if (data !== dataUrl) {
+            try {
+              if (localStorage.getItem('yanio.media.' + name) === dataUrl) localStorage.setItem('yanio.media.' + name, data);
+            } catch (e) {}
+          }
+          return true;
+        }
+        let db = null;
+        try { db = await openDB(); } catch (e) {}
+        if (!db) {
+          try { localStorage.setItem('yanio.media.' + name, data); return true; } catch (e) { return false; }
+        }
+        const ok = await idbPutBlob(db, name, mediaStorageValue(data));
+        if (!ok) {
+          try { localStorage.setItem('yanio.media.' + name, data); } catch (e) {}
+          return false;
+        }
         notifyMediaChange('refresh', [name]);
-      }).catch(function () {
-        try { localStorage.setItem('yanio.media.' + name, dataUrl); } catch (e) {}
-      });
+        return true;
+      })();
       trackMediaWrite(name, writeP);
       return ref;
     },
@@ -1616,8 +1636,8 @@
     async put(name, dataUrl, force, opts) {
       if (!dataUrl) return '';
       if (!/^data:/.test(dataUrl)) return dataUrl;
-      // 小图直接内联，避免为几 KB 的图建一条记录
-      if (!force && dataUrl.length < 16000) return dataUrl;
+      // 只有极小的图（约 1.5KB 以下）内联，其余统一进媒体库按内容哈希去重
+      if (!force && dataUrl.length < INLINE_MEDIA_MAX) return dataUrl;
       opts = opts || {};
       let data = await optimizeMediaData(dataUrl);
       let nm = String(name || '');
@@ -1685,7 +1705,7 @@
         if (!rawData) { refs.push(''); continue; }
         if (!/^data:/.test(rawData)) { refs.push(rawData); continue; }
         const force = it.force != null ? !!it.force : !!opts.force;
-        if (!force && rawData.length < 16000) { refs.push(rawData); continue; }
+        if (!force && rawData.length < INLINE_MEDIA_MAX) { refs.push(rawData); continue; }
         const data = await optimizeMediaData(rawData);
         let nm = (it.keepName != null ? !!it.keepName : !!opts.keepName) ? rawName : refNameFor(mediaPrefixOf(rawName), rawData);
         if (!nm) nm = refNameFor('img', rawData);

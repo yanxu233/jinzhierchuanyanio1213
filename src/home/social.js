@@ -166,17 +166,23 @@
   /* 发圈 / 评论通知：control.js 比本文件后加载，慢网下开机第一波 flush
      可能赶在 Y.system.notify 挂上之前，不能吞掉（用户看到的就是「没弹窗」）。
      没有接口就每 300ms 再试，最多约 9 秒。 */
-  function notifySocial(by, body, at, tries) {
+  function notifySocial(by, body, at, cid, tries) {
     const sys = window.Y && window.Y.system;
     if (sys && typeof sys.notify === 'function') {
       try {
-        sys.notify('social', String(by || '联系人'), body, {
-          action: openMomentsFromBanner, at: Number(at) || Date.now()
+        let name = String(by || '').trim() || '联系人';
+        try {
+          const p = cid ? contact(cid) : null;
+          if (p && p.name) name = p.name;
+        } catch (e) {}
+        sys.notify('social', name, body, {
+          action: openMomentsFromBanner, at: Number(at) || Date.now(),
+          contactId: cid ? String(cid) : '', route: 'moments'
         });
       } catch (e) {}
       return;
     }
-    if ((tries || 0) < 30) setTimeout(function () { notifySocial(by, body, at, (tries || 0) + 1); }, 300);
+    if ((tries || 0) < 30) setTimeout(function () { notifySocial(by, body, at, cid, (tries || 0) + 1); }, 300);
   }
 
   /* ---------------- 待触发队列 + 下一条动态的时间 ---------------- */
@@ -324,11 +330,13 @@
       return out;
     }).filter(function (x) { return x.kind !== 'text' || x.text; });
     if (!msgs.length) return null;
+    const shotCid = String(shot.contactId || (shot.look && shot.look.contactId) || ev.byId || '');
     return {
       source: shot.source === 'sms' ? 'sms' : shot.source === 'dm' ? 'dm' : 'chat',
       at: Number(shot.at) || ev.due,
       msgs: msgs,
-      look: shot.look && typeof shot.look === 'object' ? shot.look : null
+      look: shot.look && typeof shot.look === 'object' ? shot.look : null,
+      contactId: shotCid || undefined
     };
   }
 
@@ -431,8 +439,8 @@
       /* 点赞只发生在我的动态下面 */
       if (m.by) return false;
       m.likes = Array.isArray(m.likes) ? m.likes : [];
-      if (m.likes.some(function (l) { return l && l.by === ev.by; })) return false;
-      m.likes.push({ by: ev.by, at: ev.due });
+      if (m.likes.some(function (l) { return l && l.by === ev.by && String(l.byId || '') === String(ev.byId || ''); })) return false;
+      m.likes.push({ by: ev.by, byId: ev.byId, at: ev.due });
       H.save();
       return true;
     }
@@ -489,11 +497,11 @@
           if (ev.test) return;
           const text = String(ev.text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
           if (ev.kind === 'post') {
-            notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条新动态', Number(ev.due) || Date.now());
+            notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条新动态', Number(ev.due) || Date.now(), ev.byId);
           } else if (ev.kind === 'comment') {
             /* 回我的评论、在我动态下评论、TA 给自己追加评论，都走桌面前台横幅 */
             const verb = ev.to ? '回复了你：' : (ev.selfComment ? '追加了一条评论：' : '评论了你的动态：');
-            notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now());
+            notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId);
           }
         }
       } catch (e) {}
@@ -759,7 +767,7 @@
     }).length;
     return done + pending;
   }
-  function buildShots(source, msg, threadMsgs, c) {
+  function buildShots(source, msg, threadMsgs, c, cid) {
     const list = Array.isArray(threadMsgs) && threadMsgs.length ? threadMsgs : [msg];
     /* 只倒着找最近 12 条可用消息：聊天记录很长时别每次截图都把整段历史过一遍 */
     const items = [];
@@ -772,7 +780,7 @@
     const want = 1 + Math.floor(Math.random() * maxCards);
     const count = Math.min(want, items.length);
     const at = Date.now();
-    const look = captureLook(source);
+    const look = captureLook(source, cid);
     if (count <= 1) {
       const shot = { source: source, msgs: items.slice(-6), at: at, look: look };
       shotHoldMsgs(shot.msgs);
@@ -794,12 +802,20 @@
     }
     return out;
   }
-  function shotIdent(source) {
+  function shotIdent(source, cid) {
     try {
       const ID = window.Y && window.Y.store && window.Y.store.identity;
       if (!ID) return null;
-      return ID.get(source === 'sms' ? 'sms' : source === 'dm' ? 'moments' : 'chat');
+      return ID.get(source === 'sms' ? 'sms' : source === 'dm' ? 'moments' : 'chat', cid || undefined);
     } catch (e) { return null; }
+  }
+  /* 截图快照是否属于这位联系人：新截图带 contactId；旧截图没有 contactId，
+     当时按当前主联系人取的，身份字段不可信。 */
+  function shotLookOwned(look, cid) {
+    if (!look || typeof look !== 'object') return false;
+    const lc = look.contactId ? String(look.contactId) : '';
+    if (lc) return !cid || lc === String(cid);
+    return false;
   }
 
   /* 截图里的图片引用：消息里可能是 mref / dataURL / 素材画（art）。 */
@@ -946,11 +962,11 @@
     return Math.max(lo, Math.min(hi, Math.round(n)));
   }
   /* 截图那一刻「我」的在线状态 / 心情：梦角手机里点开聊天看到的就是这份 */
-  function captureMeLook() {
+  function captureMeLook(cid) {
     try {
       const all = JSON.parse(localStorage.getItem('yanio.status.state.v1') || '{}') || {};
       const SS = window.Y && window.Y.statusState;
-      const me = SS ? SS.state(all, SS.activeId(), 'me', false) : (all && all.me && typeof all.me === 'object' ? all.me : {});
+      const me = SS ? SS.state(all, cid || SS.activeId(), 'me', false) : (all && all.me && typeof all.me === 'object' ? all.me : {});
       const chat = me.chat && String(me.chat.text || '').trim() ? me.chat : null;
       const mood = me.mood && String(me.mood.text || '').trim() ? me.mood : null;
       return {
@@ -993,12 +1009,23 @@
     } catch (e) {}
     return s;
   }
-  function captureLook(source) {
+  function captureLook(source, cidArg) {
+    const cid = String(cidArg || activeCid());
+    /* 每位联系人的聊天外观独立存在 byContact.<cid>：截图按这条动态所属联系人取，
+       不能再读顶层（那是默认联系人 ta 的外观）。 */
     let st = {};
-    try { st = JSON.parse(localStorage.getItem('yanio.chat.style.v1') || '{}') || {}; } catch (e) {}
+    try {
+      const all = JSON.parse(localStorage.getItem('yanio.chat.style.v1') || '{}') || {};
+      if (cid !== 'ta') {
+        const b = all && all.byContact && typeof all.byContact === 'object' ? all.byContact[cid] : null;
+        st = (b && typeof b === 'object') ? b : {};
+      } else st = all && typeof all === 'object' ? all : {};
+    } catch (e) { st = {}; }
     let p = {};
     try {
-      const d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+      const C = window.Y && window.Y.contacts;
+      let d = C && typeof C.chatDoc === 'function' ? C.chatDoc(cid) : null;
+      if (!d) d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
       p = (d && d.profile) || {};
     } catch (e) {}
     const list = Array.isArray(st.bgList) ? st.bgList : [];
@@ -1008,9 +1035,11 @@
     bg = snapShotRef(bg);
     if (bg.length > 260000) bg = '';
     /* 截图里的「我」按来源场景取：聊天 / 短信 / 动态及私信（私信）三套身份各自独立。
-       头像与联系人昵称也一起存快照，之后换头像 / 改名不会改掉旧截图。 */
-    const v = shotIdent(source) || {};
-    return Object.assign(captureMeLook(), {
+       头像与联系人昵称也一起存快照，之后换头像 / 改名不会改掉旧截图。
+       必须按这条动态的联系人 cid 取，否则其他联系人的截图会串成当前主联系人。 */
+    const v = shotIdent(source, cid) || {};
+    return Object.assign(captureMeLook(cid), {
+      contactId: cid,
       bgRef: bg,
       bgX: num2(st.bgX, 50, 0, 100),
       bgY: num2(st.bgY, 50, 0, 100),
@@ -1209,18 +1238,20 @@
   /* ---------------- 截图 SVG（存进 TA 相册的版本） ----------------
      与动态里画的截图卡保持同一套口径：夜间、引用、链接卡 / 字卡 / 拍一拍、
      气泡、美化快照、头像、壁纸位置与图片比例都画进去。 */
-  async function buildShotSvg(shot) {
+  async function buildShotSvg(shot, cidArg) {
     if (!shot || !Array.isArray(shot.msgs) || !shot.msgs.length) return '';
     const look = shot.look && typeof shot.look === 'object' ? shot.look : {};
     const src = shot.source === 'sms' ? 'sms' : shot.source === 'dm' ? 'dm' : 'chat';
     const isChat = src === 'chat';
     const night = isChat && !!look.night;
     const W = 390, MAX_H = 585, MIN_H = 220;
-    const sv = shotIdent(src) || {};
+    const shotCid = String(shot.contactId || look.contactId || cidArg || '');
+    const owned = shotLookOwned(look, shotCid);
+    const sv = shotIdent(src, shotCid) || {};
     const msgs = shot.msgs.slice(-6);
     const hasLook = function (k) { return Object.prototype.hasOwnProperty.call(look, k); };
-    const meRef = hasLook('meAvatar') ? String(look.meAvatar || '') : snapShotRef(sv.meAvatarRef || sv.meAvatar || '');
-    const peerRef = hasLook('peerAvatar') ? String(look.peerAvatar || '') : snapShotRef(sv.peerAvatarRef || sv.peerAvatar || '');
+    const meRef = (owned && hasLook('meAvatar')) ? String(look.meAvatar || '') : snapShotRef(sv.meAvatarRef || sv.meAvatar || '');
+    const peerRef = (owned && hasLook('peerAvatar')) ? String(look.peerAvatar || '') : snapShotRef(sv.peerAvatarRef || sv.peerAvatar || '');
     const fontRef = isChat && look.fontFile ? String(look.fontFile) : '';
     const refs = [];
     if (isChat && look.bgRef) refs.push(String(look.bgRef));
@@ -1264,8 +1295,8 @@
     const maxTextW = isChat ? 250 : 292;
     const metaH = 15, gap = isChat ? 12 : 8, ava = 28;
     const contentTop = src === 'chat' ? 96 : src === 'sms' ? 98 : 82;
-    const name = String(look.meName || (sv && sv.me) || '用户');
-    const peerName = String(look.peerName || (sv && sv.peer) || '联系人');
+    const name = String((owned && look.meName) || (sv && sv.me) || look.meName || myName(shotCid) || '用户');
+    const peerName = String((owned && look.peerName) || (sv && sv.peer) || look.peerName || '联系人');
     const handle = String(look.meHandle || '').trim();
     const chatFont = isChat ? (fontData ? 'YanioShotFont' : String(look.fontFamily || '').replace(/["<>\\]/g, '').slice(0, 60)) : '';
     const sansAttr = xmlEsc(chatFont ? chatFont + ',sans-serif' : 'sans-serif');
@@ -1760,12 +1791,12 @@
       const shot = rawShots[idx];
       const look = (shot.look && typeof shot.look === 'object') ? shot.look : firstLook;
       const sh = (shot.look && typeof shot.look === 'object') ? shot : Object.assign({}, shot, { look: look });
-      const src = await buildShotSvg(sh);
+      const src = await buildShotSvg(sh, p.id);
       if (!src) continue;
       const at = baseAt + idx;
       const shotSrc = sh.source === 'sms' ? 'sms' : sh.source === 'dm' ? 'dm' : 'chat';
       if (arr.some(function (x) { return x && x.shotAt === at && x.shotSrc === shotSrc; })) continue;
-      const who = look.meName || myName();
+      const who = (shotLookOwned(look, p.id) && look.meName) || myName(p.id);
       const write = function (storedSrc) {
         arr.unshift({
           id: H.uid('ps'),
@@ -1822,7 +1853,7 @@
     const cool = timeMsOf(c, 'shotCooldownMin', 'shotCooldownUnit', 45, 'min', true);
     if (cool && Date.now() - lastShotAtOf(p.id) < cool) return false;
     if (!chance(shotProb(c, source))) return false;
-    const shots = buildShots(source, msg, threadMsgs, c);
+    const shots = buildShots(source, msg, threadMsgs, c, p.id);
     if (!shots.length) return false;
     const caption = decorate(pickShotCaption(p.id, c, recentTexts(30)), c, false, p.id);
     if (!caption) { remindEmptyCards('shot'); return false; }
@@ -1982,7 +2013,7 @@
         { from: 'me', kind: 'text', text: '嗯，还开着，人不多。', at: now - 120000 },
         { from: 'ta', kind: 'text', text: '那下次一起去。', at: now - 60000 }
       ];
-      const shots = buildShots('chat', thread[thread.length - 1], thread, c);
+      const shots = buildShots('chat', thread[thread.length - 1], thread, c, p.id);
       if (!shots.length) return { ok: false, msg: '试发失败，请稍后再试' };
       const ev = { kind: 'shot', by: p.name, byId: p.id, text: text, shots: shots, due: now, test: 1 };
       const photos = pickCardPhotos(p.id, c.shotImageProb, c.shotImageMax);

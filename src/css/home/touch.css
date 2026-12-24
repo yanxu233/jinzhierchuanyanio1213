@@ -505,7 +505,7 @@ button.tc-live:active{transform:scale(.985)}
   display:grid;place-items:center;color:var(--tc-accent-2);pointer-events:none;
   filter:drop-shadow(0 1px 1px rgba(255,255,255,.95)) drop-shadow(0 2px 3px rgba(143,108,97,.28));
 }
-.tc-stage-heart svg{width:22px;height:22px;fill:currentColor;stroke:none;transform-origin:center;animation:tcHeartBeat 1.8s ease-in-out infinite}
+.tc-stage-heart svg{width:22px;height:22px;fill:currentColor;stroke:none;transform-origin:center}
 @keyframes tcHeartBeat{0%,55%,100%{transform:scale(1)}18%{transform:scale(1.16)}32%{transform:scale(.96)}45%{transform:scale(1.1)}}
 @media (prefers-reduced-motion:reduce){.tc-stage-heart svg{animation:none}}
 .tc-stage-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
@@ -808,7 +808,9 @@ body.night .pg-touch .tc-prob-note{color:#dfb3a4}
 .tc-live-entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .tc-live-entry-k{display:inline-flex;align-items:center;gap:5px;font-size:9px;font-weight:600;letter-spacing:.14em;color:var(--tc-accent-2)}
 .tc-live-entry-k i,.tc-live-kicker i{flex:none;display:inline-block;width:6px;height:6px;border-radius:50%;background:#c07063;box-shadow:0 0 0 3px rgba(192,112,99,.16)}
-.tc-live-pulse{animation:tcLiveDot 1.5s ease-in-out infinite}
+/* 页面里的 LIVE 圆点保持静态；只有打开实时现场弹层时才轻微呼吸，
+   避免静态页面常驻无限动画在手机上持续占绘制 / 合成资源 */
+.tc-live-view .tc-live-pulse{animation:tcLiveDot 1.5s ease-in-out infinite}
 .tc-live-entry-main b{font-family:var(--serif);font-size:14px;font-weight:600;line-height:1.4;letter-spacing:.04em;color:var(--ink)}
 .tc-live-entry-main em{font-style:normal;font-size:10px;line-height:1.5;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tc-live-entry-go{
@@ -839,7 +841,7 @@ body.night .pg-touch .tc-prob-note{color:#dfb3a4}
 .tc-live-scene.tc-kind-hold{background:radial-gradient(circle at 50% 42%,#fff,#fbe7ea 72%)}
 .tc-live-scene.tc-kind-care{background:radial-gradient(circle at 50% 42%,#fff,#fbefe7 72%)}
 .tc-live-ripple{position:absolute;left:50%;top:50%;width:88px;height:88px;margin:-44px 0 0 -44px;border-radius:50%;border:1px solid rgba(176,138,126,.35);opacity:0}
-.tc-live-scene.touching .tc-live-ripple{animation:tcLiveRipple 1.5s ease-out infinite}
+.tc-live-scene.touching .tc-live-ripple{animation:tcLiveRipple 1.5s ease-out infinite;will-change:transform,opacity}
 .tc-live-bubble{
   position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:4;
   max-width:calc(100% - 24px);padding:4px 11px;border-radius:14px;white-space:normal;text-align:center;
@@ -861,12 +863,12 @@ body.night .pg-touch .tc-prob-note{color:#dfb3a4}
   filter:drop-shadow(0 1px 1px rgba(255,255,255,.95)) drop-shadow(0 2px 4px rgba(143,108,97,.3));
 }
 .tc-live-heart svg{width:26px;height:26px;fill:currentColor;stroke:none}
-.tc-live-scene.touching .tc-live-heart svg{animation:tcHeartBeat .9s ease-in-out infinite}
-.tc-live-scene.touching.tc-kind-pat .tc-live-actors .tc-ava:first-child{animation:tcLivePat .9s ease-in-out infinite}
-.tc-live-scene.touching.tc-kind-hold .tc-live-actors{gap:26px;animation:tcLiveSway 1.4s ease-in-out infinite}
-.tc-live-scene.touching.tc-kind-hold .tc-live-actors .tc-ava:first-child{animation:tcLiveLean 1.4s ease-in-out infinite}
-.tc-live-scene.touching.tc-kind-care .tc-live-actors .tc-ava:first-child{animation:tcLiveGive 1.2s ease-in-out infinite}
-.tc-live-scene.touching.tc-kind-touch .tc-live-actors .tc-ava:first-child{animation:tcLivePoke .95s ease-in-out infinite}
+.tc-live-scene.touching .tc-live-heart svg{animation:tcHeartBeat .9s ease-in-out infinite;will-change:transform}
+.tc-live-scene.touching.tc-kind-pat .tc-live-actors .tc-ava:first-child{animation:tcLivePat .9s ease-in-out infinite;will-change:transform}
+.tc-live-scene.touching.tc-kind-hold .tc-live-actors{gap:26px;animation:tcLiveSway 1.4s ease-in-out infinite;will-change:transform}
+.tc-live-scene.touching.tc-kind-hold .tc-live-actors .tc-ava:first-child{animation:tcLiveLean 1.4s ease-in-out infinite;will-change:transform}
+.tc-live-scene.touching.tc-kind-care .tc-live-actors .tc-ava:first-child{animation:tcLiveGive 1.2s ease-in-out infinite;will-change:transform}
+.tc-live-scene.touching.tc-kind-touch .tc-live-actors .tc-ava:first-child{animation:tcLivePoke .95s ease-in-out infinite;will-change:transform}
 .tc-live-scene.touching.tc-kind-care{background:radial-gradient(circle at 50% 42%,#fff,#fbefe7 72%)}
 .tc-live-now{
   min-height:26px;max-height:96px;overflow-y:auto;scrollbar-width:none;margin-top:11px;

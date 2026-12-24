@@ -102,8 +102,42 @@
     try { if (Y && Y.contacts && Y.contacts.name) return Y.contacts.name(cid, 'sms') || '联系人'; } catch (e) {}
     return '联系人';
   }
-  function relayLoad(cid) { try { return H.relay.load(cid || curCid()); } catch (e) { return {}; } }
-  function relaySave(o, cid) { try { return H.relay.save(o, cid || curCid()); } catch (e) { return o; } }
+  /* 查岗记录共用一份：优先按 contactId 取当前联系人名，改名后旧记录不会还挂旧名 */
+  function recordContactName(r) {
+    if (!r) return '';
+    const cid = r.contactId ? String(r.contactId).replace(/^(?:sms|dm)-/, '') : '';
+    if (cid) {
+      try {
+        const C = window.Y && Y.contacts;
+        if (C && C.get && C.get(cid)) {
+          const n = C.contactName ? C.contactName(cid) : (C.name ? C.name(cid, 'sms') : '');
+          if (n) return String(n);
+        }
+      } catch (e) {}
+    }
+    return String(r.contactName || '');
+  }
+  /* 一次绘制会多次读同一份查岗配置：按 raw 缓存，保存后清掉；切开关 / 页码不再重复归一化 */
+  let relayUiCache = null;
+  function relayLoad(cid) {
+    try {
+      if (!H.relay || !H.relay.load) return {};
+      const id = cid || curCid();
+      const raw = localStorage.getItem('yanio.relay.v1') || '';
+      if (!relayUiCache || relayUiCache.raw !== raw) relayUiCache = { raw: raw, byCid: Object.create(null) };
+      if (!Object.prototype.hasOwnProperty.call(relayUiCache.byCid, id)) {
+        relayUiCache.byCid[id] = H.relay.load(id);
+      }
+      return relayUiCache.byCid[id];
+    } catch (e) { return {}; }
+  }
+  function relaySave(o, cid) {
+    try {
+      const out = H.relay.save(o, cid || curCid());
+      relayUiCache = null;
+      return out;
+    } catch (e) { relayUiCache = null; return o; }
+  }
   function replyLoad(cid) { try { return Y.reply.load(cid || curCid()); } catch (e) { return {}; } }
   function replySave(o, cid) { try { return Y.reply.save(o, cid || curCid()); } catch (e) { return o; } }
   function statusLoad(cid) { try { return Y.statusConfig.load(cid || curCid()); } catch (e) { return {}; } }
@@ -355,7 +389,7 @@
     if (r.steal) extra.push('偷拿：' + (STEAL_NAME[r.steal] || r.steal));
     if (r.statusAction) extra.push('换状态：' + (STATUS_NAME[r.statusAction] || r.statusAction));
     return [
-      r.contactName || '', chsText(r, true), r.text || '', recStateText(r),
+      recordContactName(r), chsText(r, true), r.text || '', recStateText(r),
       extra.join(' '), H.hm(Number(r.at) || Date.now()),
       RK.dayLabel ? RK.dayLabel(Number(r.at) || 0) : '', r.state === 'pending' ? '等回复 进行中' : '已回应 已结束'
     ];
@@ -366,10 +400,11 @@
     if (r.steal) extra.push('偷拿：' + (STEAL_NAME[r.steal] || r.steal));
     if (r.statusAction) extra.push('换状态：' + (STATUS_NAME[r.statusAction] || r.statusAction));
     const stateCls = r.state === 'pending' ? 'wait' : (r.state === 'replied' ? 'ok' : 'end');
+    const recName = recordContactName(r);
     return '<div class="ck-rec' + (r.state === 'pending' ? ' is-pending' : '') + '">' +
       '<div class="ck-rec-top">' +
         '<span class="ck-rec-kind ' + mode + '">' + (mode === 'snow' ? '雪迹查岗' : '文字查岗') + '</span>' +
-        '<b>' + hi((r.contactName ? r.contactName + ' · ' : '') + chsText(r, true)) + '</b>' +
+        '<b>' + hi((recName ? recName + ' · ' : '') + chsText(r, true)) + '</b>' +
         '<em>' + esc(H.hm(Number(r.at) || Date.now())) + '</em>' +
       '</div>' +
       '<p class="ck-rec-text">「' + hi(r.text || '') + '」</p>' +

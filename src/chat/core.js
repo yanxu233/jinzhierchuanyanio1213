@@ -1781,9 +1781,21 @@
 
   input.addEventListener('keydown', function(e){
     if(PREVIEW) return;
-    if(e.key === 'Enter' && !e.isComposing){
+    /* 旧 Safari（iOS < 16）/ 旧 WebView 没有 requestSubmit，也不能只靠表单隐式提交：
+       键盘上的「发送 / 前往」实际只派发 Enter 键，拦截后必须自己走兼容提交。 */
+    const enter = e.key === 'Enter' || e.keyCode === 13;
+    if(enter && !e.isComposing){
       e.preventDefault();
-      form.requestSubmit();
+      if(window.Y && window.Y.util && typeof window.Y.util.submitForm === 'function'){
+        window.Y.util.submitForm(form);
+      }else if(typeof form.requestSubmit === 'function'){
+        try { form.requestSubmit(); } catch(err) {}
+      }else{
+        var ev;
+        try { ev = new Event('submit', { bubbles: true, cancelable: true }); }
+        catch(err) { ev = document.createEvent('Event'); ev.initEvent('submit', true, true); }
+        form.dispatchEvent(ev);
+      }
     }
   });
   input.addEventListener('input', function(){

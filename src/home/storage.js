@@ -257,6 +257,182 @@
     });
   }
 
+  /* 只清「预取但没播放」的语音缓存：优先走控制中心 API，读不到时直接开库 */
+  function clearUnplayedVoiceCache() {
+    try {
+      if (window.YanioSystem && typeof window.YanioSystem.clearUnplayedVoiceCache === 'function') {
+        return window.YanioSystem.clearUnplayedVoiceCache();
+      }
+    } catch (e) {}
+    return new Promise(function (resolve) {
+      let removed = 0, bytes = 0;
+      try {
+        const rq = indexedDB.open('yanio-voice', 1);
+        rq.onupgradeneeded = function () {
+          try {
+            const d = rq.result;
+            if (!d.objectStoreNames.contains('cache')) d.createObjectStore('cache');
+          } catch (e) {}
+        };
+        rq.onsuccess = function () {
+          try {
+            const db = rq.result;
+            if (!db.objectStoreNames.contains('cache')) { try { db.close(); } catch (e) {} resolve({ ok: false, removed: 0, bytes: 0 }); return; }
+            const tx = db.transaction('cache', 'readwrite');
+            const st = tx.objectStore('cache');
+            const getIdx = st.get('__index');
+            getIdx.onsuccess = function () {
+              const idx = Array.isArray(getIdx.result) ? getIdx.result : [];
+              const keep = [];
+              idx.forEach(function (x) {
+                if (!x || !x.k) return;
+                if (x.played === false) {
+                  removed++;
+                  bytes += Number(x.n) || 0;
+                  try { st.delete(x.k); } catch (e) {}
+                } else keep.push(x);
+              });
+              if (removed) { try { st.put(keep, '__index'); } catch (e) {} }
+            };
+            tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve({ ok: true, removed: removed, bytes: bytes }); };
+            tx.onerror = function () { try { db.close(); } catch (e) {} resolve({ ok: false, removed: 0, bytes: 0 }); };
+            tx.onabort = function () { try { db.close(); } catch (e) {} resolve({ ok: false, removed: 0, bytes: 0 }); };
+          } catch (e) { resolve({ ok: false, removed: 0, bytes: 0 }); }
+        };
+        rq.onerror = function () { resolve({ ok: false, removed: 0, bytes: 0 }); };
+        rq.onblocked = function () { resolve({ ok: false, removed: 0, bytes: 0 }); };
+      } catch (e) { resolve({ ok: false, removed: 0, bytes: 0 }); }
+    });
+  }
+
+  /* 离线缓存（Service Worker 的 Cache Storage）：GitHub Pages 弱网兜底会按路径留版本 */
+  async function responseSize(cache, req) {
+    try {
+      const res = await cache.match(req);
+      if (!res) return 0;
+      const cl = Number(res.headers && res.headers.get ? (res.headers.get('content-length') || 0) : 0);
+      if (cl > 0) return cl;
+      try {
+        const b = await res.clone().blob();
+        return (b && b.size) || 0;
+      } catch (e) { return 0; }
+    } catch (e) { return 0; }
+  }
+  function offlineCacheNames() {
+    if (!window.caches || typeof caches.keys !== 'function') return Promise.resolve([]);
+    return caches.keys().then(function (names) {
+      return (names || []).filter(function (n) { return /^yanio-offline/.test(String(n)); });
+    }).catch(function () { return []; });
+  }
+  async function offlineCacheStats() {
+    if (!window.caches || typeof caches.keys !== 'function') return { ok: false, count: 0, bytes: 0, names: [] };
+    try {
+      const names = await offlineCacheNames();
+      let count = 0, bytes = 0;
+      for (let ni = 0; ni < names.length; ni++) {
+        const cache = await caches.open(names[ni]);
+        const reqs = await cache.keys();
+        count += reqs.length;
+        for (let i = 0; i < reqs.length; i++) bytes += await responseSize(cache, reqs[i]);
+      }
+      return { ok: true, count: count, bytes: bytes, names: names };
+    } catch (e) { return { ok: false, count: 0, bytes: 0, names: [] }; }
+  }
+  /* 只删每个路径的旧版本变体；文档保留当前构建版本（拿不到 build 时保留最后一个） */
+  async function pruneOfflineCache() {
+    if (!window.caches || typeof caches.keys !== 'function') return { ok: false, removed: 0, bytes: 0 };
+    let removed = 0, bytes = 0;
+    try {
+      const names = await offlineCacheNames();
+      const meta = document.querySelector('meta[name="yanio-build"]');
+      const curBuild = meta ? String(meta.getAttribute('content') || '') : '';
+      for (let ni = 0; ni < names.length; ni++) {
+        const cache = await caches.open(names[ni]);
+        let reqs = [];
+        try { reqs = await cache.keys(); } catch (e) { continue; }
+        const groups = new Map();
+        reqs.forEach(function (req) {
+          let u;
+          try { u = new URL(req.url); } catch (e) { return; }
+          if (u.origin !== location.origin) return;
+          const path = u.pathname;
+          if (!groups.has(path)) groups.set(path, []);
+          groups.get(path).push({ req: req, v: u.searchParams.get('v') || '' });
+        });
+        for (const entry of groups) {
+          const path = entry[0], arr = entry[1];
+          if (arr.length <= 1) continue;
+          let keepIdx = arr.length - 1;
+          const isDoc = /\/$/.test(path) || /\/index\.html$/.test(path);
+          if (isDoc && curBuild) {
+            for (let i = 0; i < arr.length; i++) {
+              if (arr[i].v === curBuild) { keepIdx = i; break; }
+            }
+          }
+          for (let i = 0; i < arr.length; i++) {
+            if (i === keepIdx) continue;
+            const x = arr[i];
+            try {
+              bytes += await responseSize(cache, x.req);
+              await cache.delete(x.req);
+              removed++;
+            } catch (e) {}
+          }
+        }
+      }
+      return { ok: true, removed: removed, bytes: bytes };
+    } catch (e) { return { ok: false, removed: removed, bytes: bytes }; }
+  }
+  /* 旧版聊天兜底库 yanio-chat：新版已并入 yanio-state，残留只做只读统计（不新建库） */
+  function legacyChatStats() {
+    return new Promise(function (resolve) {
+      if (!window.indexedDB) return resolve({ ok: false, count: 0, bytes: 0 });
+      let req;
+      try { req = indexedDB.open('yanio-chat'); } catch (e) { return resolve({ ok: false, count: 0, bytes: 0 }); }
+      let settled = false;
+      const done = function (v) { if (settled) return; settled = true; clearTimeout(timer); resolve(v); };
+      const timer = setTimeout(function () { done({ ok: false, count: 0, bytes: 0 }); }, 1500);
+      req.onupgradeneeded = function () {
+        try { if (req.result && req.result.close) req.result.close(); } catch (e) {}
+        try { if (req.transaction) req.transaction.abort(); } catch (e) {}
+        done({ ok: true, count: 0, bytes: 0 });
+      };
+      req.onsuccess = function () {
+        const db = req.result;
+        try {
+          if (!db.objectStoreNames.contains('kv')) { try { db.close(); } catch (e) {} return done({ ok: true, count: 0, bytes: 0 }); }
+          const g = db.transaction('kv', 'readonly').objectStore('kv').get('doc');
+          g.onsuccess = function () {
+            const v = g.result;
+            try { db.close(); } catch (e) {}
+            done({ ok: true, count: typeof v === 'string' && v ? 1 : 0, bytes: typeof v === 'string' ? v.length * 2 : 0 });
+          };
+          g.onerror = function () { try { db.close(); } catch (e) {} done({ ok: true, count: 0, bytes: 0 }); };
+        } catch (e) { try { db.close(); } catch (e2) {} done({ ok: false, count: 0, bytes: 0 }); }
+      };
+      req.onerror = function () { done({ ok: false, count: 0, bytes: 0 }); };
+      req.onblocked = function () { done({ ok: false, count: 0, bytes: 0 }); };
+    });
+  }
+  function walStats() {
+    try {
+      if (window.YanioStorage && typeof window.YanioStorage.walStats === 'function') return window.YanioStorage.walStats();
+    } catch (e) {}
+    return { count: 0, bytes: 0 };
+  }
+  function sessionStats() {
+    let count = 0, bytes = 0;
+    try {
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (!k || k.indexOf('yanio.') !== 0) continue;
+        const v = sessionStorage.getItem(k) || '';
+        count++; bytes += (k.length + v.length) * 2;
+      }
+    } catch (e) {}
+    return { count: count, bytes: bytes };
+  }
+
   function buildStorage(el) {
     if (!el || !el.isConnected || H.current !== 'storage') return;
     const chat = chatInfo();
@@ -285,6 +461,10 @@
             '<div class="rp-line"><span class="rp-k">字卡库兜底（IndexedDB）</span><b id="d-matidb">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">导入的图片（IndexedDB）</span><b id="d-idb">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">MiniMax 语音缓存（IndexedDB）</span><b id="d-voice">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">离线缓存（Service Worker）</span><b id="d-cache">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">旧版聊天库（IndexedDB）</span><b id="d-legacy">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">写入保护日志（临时）</span><b id="d-wal">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">会话临时数据</span><b id="d-session">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">整站已用 / 配额</span><b id="d-quota">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">持久存储</span><b id="d-persist">…</b></div>' +
             '<div class="store-list" id="d-list"></div>' +
@@ -294,7 +474,7 @@
               '<button class="id-btn" id="d-refresh" type="button">刷新</button>' +
               '<button class="id-btn" id="d-slim" type="button">存储瘦身</button>' +
             '</div>' +
-            '<div class="rp-hint" id="d-slim-note">会清理旧版本遗留键、删除没有引用的图片、压缩仍在使用的大图；不会删聊天记录、字卡文字和设置。</div>' +
+            '<div class="rp-hint" id="d-slim-note">会清理旧版本遗留键、删除没有引用的图片、压缩仍在使用的大图、清掉旧版离线缓存；不会删聊天记录、字卡文字和设置。</div>' +
           '</div>' +
         '</div>' +
 
@@ -315,11 +495,13 @@
         '<div class="rp-group">' +
           '<h4 class="rp-gt"><span>04</span>清空</h4>' +
           '<div class="rp-card"><div class="rp-fields data-danger">' +
+            '<button class="id-btn" id="d-voice-clear-unplayed" type="button">清除未播放语音</button>' +
             '<button class="id-btn" id="d-voice-clear" type="button">清除语音缓存</button>' +
+            '<button class="id-btn" id="d-cache-clear" type="button">清理旧版离线缓存</button>' +
             '<button class="id-btn" id="d-reset" type="button">清空主页数据</button>' +
             '<button class="id-btn danger" id="d-wipe" type="button">清空所有数据</button>' +
           '</div>' +
-          '<p class="rp-hint">「清除语音缓存」只删 MiniMax 已缓存的朗读语音，下次朗读重新合成，不影响字卡库里的语音字卡和聊天记录；「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
+          '<p class="rp-hint">「清除未播放语音」只删自动预取但没点播过的缓存，已播放的保留；「清除语音缓存」删掉全部 MiniMax 朗读语音，下次朗读重新合成，不影响字卡库里的语音字卡和聊天记录；「清理旧版离线缓存」只删每个路径的旧版本，保留当前版本；「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
         '</div>' +
       '</div>';
 
@@ -329,6 +511,10 @@
       const list = $('#d-list', el);
       const idb = $('#d-idb', el);
       const voice = $('#d-voice', el);
+      const cacheEl = $('#d-cache', el);
+      const legacyEl = $('#d-legacy', el);
+      const walEl = $('#d-wal', el);
+      const sessionEl = $('#d-session', el);
       const matidb = $('#d-matidb', el);
       const quota = $('#d-quota', el);
       const persist = $('#d-persist', el);
@@ -375,10 +561,32 @@
       if (voice) {
         try {
           const v = await voiceCacheInfo();
+          const unplayed = Math.max(0, (v.n || 0) - (v.played || 0));
           voice.textContent = v.n
-            ? (fmt(v.bytes) + ' · ' + v.n + ' 条（已播放 ' + (v.played || 0) + ' 条）')
+            ? (fmt(v.bytes) + ' · ' + v.n + ' 条（已播放 ' + (v.played || 0) + ' · 未播放 ' + unplayed + '）')
             : '还没有语音缓存';
         } catch (e) { voice.textContent = '读不到'; }
+      }
+
+      if (cacheEl) {
+        try {
+          const oc = await offlineCacheStats();
+          cacheEl.textContent = !oc.ok ? '读不到' : (oc.count ? fmt(oc.bytes) + ' · ' + oc.count + ' 项' : '暂无');
+        } catch (e) { cacheEl.textContent = '读不到'; }
+      }
+      if (legacyEl) {
+        try {
+          const lg = await legacyChatStats();
+          legacyEl.textContent = !lg.ok ? '读不到' : (lg.count ? fmt(lg.bytes) + ' · 待清旧记录' : '无');
+        } catch (e) { legacyEl.textContent = '读不到'; }
+      }
+      if (walEl) {
+        const wl = walStats();
+        walEl.textContent = wl.count ? (fmt(wl.bytes) + ' · ' + wl.count + ' 项') : '0 B';
+      }
+      if (sessionEl) {
+        const ss = sessionStats();
+        sessionEl.textContent = ss.count ? (fmt(ss.bytes) + ' · ' + ss.count + ' 项') : '0 B';
       }
 
       if (navigator.storage && navigator.storage.estimate) {
@@ -405,10 +613,10 @@
       H.toast('已刷新');
     });
 
-    /* ---------- 存储瘦身：清旧键 → 清孤儿图片 → 压缩大图 ---------- */
+    /* ---------- 存储瘦身：清旧键 → 清孤儿图片 → 压缩大图 → 清旧版离线缓存 ---------- */
     $('#d-slim', el).addEventListener('click', async function () {
       if (!(await H.confirm('存储瘦身',
-        '会做三件事：\n\n1. 清掉旧版本 / 同账号其它页面遗留的非 yanio.* 键\n2. 删除没有任何聊天、动态、字卡、相册引用的图片和截图\n3. 把仍在使用的大图重新压缩为 WebP（最长边 1080，清晰度略降）\n\n聊天记录、字卡文字和设置不会被删。第一次在大存储上可能要十几秒，期间别关页面。',
+        '会做四件事：\n\n1. 清掉旧版本 / 同账号其它页面遗留的非 yanio.* 键\n2. 删除没有任何聊天、动态、字卡、相册引用的图片和截图\n3. 把仍在使用的大图重新压缩为 WebP（最长边 1080，清晰度略降）\n4. 删掉离线缓存里每个路径的旧版本（当前版本保留）\n\n聊天记录、字卡文字和设置不会被删。第一次在大存储上可能要十几秒，期间别关页面。',
         '开始瘦身'))) return;
       const btn = $('#d-slim', el);
       const note = $('#d-slim-note', el);
@@ -447,11 +655,18 @@
           }
         });
       } catch (e) {}
-      const freed = foreignBytes + (orph.removedBytes || 0) + (cmp.savedBytes || 0);
+      let oc = { ok: false, removed: 0, bytes: 0 };
+      try {
+        btn.textContent = '正在清理旧版离线缓存…';
+        if (note) note.textContent = '正在清理旧版离线缓存…';
+        oc = await pruneOfflineCache();
+      } catch (e) {}
+      const freed = foreignBytes + (orph.removedBytes || 0) + (cmp.savedBytes || 0) + (oc.bytes || 0);
       const report = '已释放约 ' + fmt(freed) +
         '：旧键 ' + foreignCount + ' 项（' + fmt(foreignBytes) + '）' +
         ' · 无用图片 ' + (orph.removed || 0) + ' 张（' + fmt(orph.removedBytes || 0) + '）' +
-        ' · 压缩 ' + (cmp.compressed || 0) + '/' + (cmp.candidates || 0) + ' 张（' + fmt(cmp.savedBytes || 0) + '）';
+        ' · 压缩 ' + (cmp.compressed || 0) + '/' + (cmp.candidates || 0) + ' 张（' + fmt(cmp.savedBytes || 0) + '）' +
+        ' · 旧版离线缓存 ' + (oc.removed || 0) + ' 项（' + fmt(oc.bytes || 0) + '）';
       if (note) note.textContent = report + '。刷新页面后生效。';
       H.toast(freed > 0 ? '已释放约 ' + fmt(freed) : '已经很干净了');
       try { if (window.YanioStorage && window.YanioStorage.flush) await window.YanioStorage.flush(); } catch (e) {}
@@ -606,6 +821,49 @@
         importBusy = false;
         if (fileInput) fileInput.disabled = false;
         H.toast(err && err.message ? err.message : '导入失败');
+      }
+    });
+
+    /* ---------- 清除未播放语音缓存 ---------- */
+    $('#d-voice-clear-unplayed', el).addEventListener('click', async function () {
+      const btn = $('#d-voice-clear-unplayed', el);
+      const old = btn.textContent;
+      btn.disabled = true;
+      try {
+        const v = await voiceCacheInfo();
+        const un = Math.max(0, (v.n || 0) - (v.played || 0));
+        if (!un) { H.toast('没有未播放的语音缓存'); return; }
+        if (!(await H.confirm('清除未播放语音', '会删掉 ' + un + ' 条自动预取但没点播过的缓存，已播放的语音会保留。\n\n下次点播这些句子会重新合成。继续？', '清除'))) return;
+        btn.textContent = '正在清除…';
+        const r = await clearUnplayedVoiceCache();
+        if (!r || !r.ok) throw new Error('clear failed');
+        H.toast(r.removed ? ('已清除 ' + r.removed + ' 条，释放约 ' + fmt(r.bytes || 0)) : '没有未播放的语音缓存');
+        paintStorage();
+      } catch (e) {
+        H.toast('清除失败，再试一次');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    });
+
+    /* ---------- 清理旧版离线缓存 ---------- */
+    $('#d-cache-clear', el).addEventListener('click', async function () {
+      if (!(await H.confirm('清理旧版离线缓存', '会删掉 Service Worker 离线缓存里每个路径的旧版本，只保留当前版本；不影响聊天、字卡和其它数据。下次断网需要的资源会自动重新缓存。继续？', '清理'))) return;
+      const btn = $('#d-cache-clear', el);
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '正在清理…';
+      try {
+        const r = await pruneOfflineCache();
+        if (!r || !r.ok) throw new Error('prune failed');
+        H.toast(r.removed ? ('已清理 ' + r.removed + ' 项，释放约 ' + fmt(r.bytes || 0)) : '没有旧版离线缓存');
+        paintStorage();
+      } catch (e) {
+        H.toast('清理失败，再试一次');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
       }
     });
 

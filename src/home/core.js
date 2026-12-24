@@ -191,9 +191,9 @@
   }
 
   const apps = {};
-  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', cards: '字卡库', settings: '设置', camera: '相机' };
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', cards: '字卡库', settings: '设置', camera: '相机' };
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
-  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
+  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
   let lazyOpening = '';
   function lazyPlan(id){
     const L = window.YanioLazy;

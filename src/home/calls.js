@@ -956,7 +956,10 @@
     let contactAvaWho = null;
 
     function callFields(x) {
-      const isC = sameName(x.name, c.name);
+      const xcid = x.contactId ? String(x.contactId) : '';
+      let xname = String(x.name || '');
+      if (xcid) { try { xname = contactRowInfo(xcid).name || xname; } catch (e) {} }
+      const isC = xcid ? (xcid === String(c.id)) : sameName(xname, c.name);
       const typ = x.type === 'in' ? 'in' : x.type === 'miss' ? 'miss' : 'out';
       const txt = typ === 'out' ? '已拨' : typ === 'in' ? '已接' : '未接来电';
       let trans = '';
@@ -964,7 +967,7 @@
         trans = x.transcript.map(function (t) { return t && (t.text || t.content || t.label || '') || ''; }).join(' ');
       }
       return [
-        x.name || '', typ, txt, x.mode === 'video' ? '视频 视频通话' : '语音 语音通话',
+        xname, typ, txt, x.mode === 'video' ? '视频 视频通话' : '语音 语音通话',
         dayStamp(x.at), RK.dayLabel ? RK.dayLabel(x.at) : '', durText(x.sec || 0), trans,
         x.id || '', isC ? c.name : ''
       ];
@@ -979,15 +982,23 @@
         state: callsState,
         dayItemsClass: 'calls-group',
         renderItem: function (x) {
-          const isC = sameName(x.name, c.name);
+          const xcid = x.contactId ? String(x.contactId) : '';
+          let xname = String(x.name || '');
+          if (xcid) {
+            try {
+              const C = contactsApi();
+              if (C && C.get && C.get(xcid) && C.name) xname = C.name(xcid, 'sms') || xname;
+            } catch (e) {}
+          }
+          const isC = xcid ? (xcid === String(c.id)) : sameName(xname, c.name);
           const typ = x.type === 'in' ? 'in' : x.type === 'miss' ? 'miss' : 'out';
           const txt = typ === 'out' ? '已拨' : typ === 'in' ? '已接' : '未接来电';
           const ico = typ === 'out' ? IC.out : IC.in;
           const hasLog = Array.isArray(x.transcript) && x.transcript.length > 0;
-          const hiName = parsed ? RK.highlight(x.name || '', parsed) : esc(x.name);
+          const hiName = parsed ? RK.highlight(xname, parsed) : esc(xname);
           return '<div class="rcell-wrap">' +
             '<button class="rcell' + (typ === 'miss' ? ' miss' : '') + (isC ? '' : ' ghost') +
-                '" type="button" data-call="' + esc(x.name) + '" data-mode="' + esc(x.mode || 'voice') + '">' +
+                '" type="button" data-call="' + esc(xname) + '" data-cid="' + esc(xcid) + '" data-mode="' + esc(x.mode || 'voice') + '">' +
               '<span class="rcell-main">' +
                 '<b>' + hiName + '</b>' +
                 '<small><i class="rcell-ico ' + typ + '">' + ico + '</i>' + txt +
@@ -1227,13 +1238,24 @@
       });
     }
 
-    function tryCall(name, mode) {
+    function tryCall(name, mode, cid) {
       const C = contactsApi();
       if (C && !POV) {
-        const hit = contactList().filter(function (x) {
-          const info = contactRowInfo(x.id);
-          return sameName(name, info.name) || sameName(name, x.name || '');
-        })[0];
+        let hit = null;
+        /* 通话记录带了联系人 id 时按 id 回拨：同名联系人或改过昵称不会拨错人 */
+        if (cid) {
+          const raw = String(cid).replace(/^(?:sms|dm)-/, '');
+          if (C.get && C.get(raw)) {
+            hit = contactList().filter(function (x) { return x && x.id === raw; })[0]
+              || { id: raw, name: C.name ? C.name(raw, 'sms') : name };
+          }
+        }
+        if (!hit) {
+          hit = contactList().filter(function (x) {
+            const info = contactRowInfo(x.id);
+            return sameName(name, info.name) || sameName(name, x.name || '');
+          })[0];
+        }
         if (hit) {
           if (hit.id !== C.activeId()) {
             C.switchTo(hit.id);
@@ -1399,12 +1421,12 @@
           try { if (H.ensureContactThread) H.ensureContactThread(); if (H.ensureDmThread) H.ensureDmThread(); } catch (err) {}
         }
         if (act === 'sms') H.openApp('sms');
-        else tryCall(c.name, act);
+        else tryCall(c.name, act, c.id);
         return;
       }
       const call = e.target.closest('[data-call]');
       if (call) {
-        tryCall(call.dataset.call, call.dataset.mode || 'voice');
+        tryCall(call.dataset.call, call.dataset.mode || 'voice', call.dataset.cid || '');
         return;
       }
       const key = e.target.closest('[data-key]');
@@ -2323,8 +2345,14 @@
         }
       });
     }
-    const cname = rec.name || contact().name;
     const logCid = rec.contactId ? String(rec.contactId) : '';
+    let cname = rec.name || contact().name;
+    if (logCid) {
+      try {
+        const C = contactsApi();
+        if (C && C.get && C.get(logCid) && C.name) cname = C.name(logCid, 'sms') || cname;
+      } catch (e) {}
+    }
     const summary = fresh
       ? '<div class="cl-summary">' +
           (freshCut ? '<p class="cl-cut-note">' + esc(freshCut) + '</p>' : '') +
@@ -2349,9 +2377,9 @@
         '<div class="call-log-card">' +
           '<div class="cl-person">' +
             '<span class="cl-ava">' + personIcon() + '</span>' +
-            '<div class="cl-who"><b>' + esc(rec.name) + '</b>' +
+            '<div class="cl-who"><b>' + esc(cname) + '</b>' +
               '<span>' + esc(typ) + ' · ' + esc(whenText(rec.at)) + '</span></div>' +
-            '<button type="button" class="cl-redial" data-log-call="' + esc(rec.name) + '" data-log-cid="' + esc(logCid) + '" data-mode="' + esc(rec.mode || 'voice') + '">' + IC.phone + '回拨</button>' +
+            '<button type="button" class="cl-redial" data-log-call="' + esc(cname) + '" data-log-cid="' + esc(logCid) + '" data-mode="' + esc(rec.mode || 'voice') + '">' + IC.phone + '回拨</button>' +
           '</div>' +
           summary +
           '<div class="cl-list">' + rows + '</div>' +

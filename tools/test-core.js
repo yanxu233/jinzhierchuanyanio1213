@@ -324,6 +324,94 @@ function loadWenxin(env) {
 
 
 /* ============================================================ */
+(function submitCompatTests() {
+  section('表单兼容提交（旧 Safari / WebView 无 requestSubmit）');
+  function loadUtil(opts) {
+    opts = opts || {};
+    function FakeEvent(type, init) {
+      this.type = type || '';
+      if (init) Object.assign(this, init);
+    }
+    const sandbox = {
+      console, Math, Date, JSON, Promise,
+      setTimeout, clearTimeout, setInterval, clearInterval,
+      localStorage: { getItem() { return null; }, setItem() {} },
+      navigator: {},
+      location: { href: 'http://127.0.0.1:4173/' },
+      document: {
+        hidden: false,
+        getElementById() { return null; },
+        createElement() { return { style: {}, appendChild() {}, setAttribute() {} }; },
+        addEventListener() {},
+        querySelector() { return null; },
+        body: { appendChild() {} },
+        createEvent() {
+          const ev = { type: '', bubbles: false, cancelable: false, initEvent(t, b, c) { this.type = t; this.bubbles = !!b; this.cancelable = !!c; } };
+          return ev;
+        }
+      },
+      addEventListener() {},
+      dispatchEvent() {},
+      Y: {}
+    };
+    if (!opts.noEventCtor) sandbox.Event = FakeEvent;
+    sandbox.window = sandbox;
+    sandbox.self = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/shared/util.js'), 'utf8'), sandbox, { filename: 'src/shared/util.js' });
+    return sandbox.Y.util;
+  }
+
+  const modern = loadUtil();
+  let modernCalls = [];
+  const modernForm = {
+    requestSubmit() { modernCalls.push('requestSubmit'); },
+    dispatchEvent(ev) { modernCalls.push('dispatch:' + ev.type); return true; }
+  };
+  ok('现代浏览器优先走 requestSubmit',
+    modern.submitForm(modernForm) === true && modernCalls.length === 1 && modernCalls[0] === 'requestSubmit',
+    modernCalls.join(','));
+
+  const legacy = loadUtil();
+  const legacyCalls = [];
+  const legacyForm = {
+    /* iOS 15.8 Safari / 旧 WebView：requestSubmit 不存在 */
+    dispatchEvent(ev) { legacyCalls.push(ev); return true; }
+  };
+  ok('无 requestSubmit 时仍能派发 submit 事件',
+    legacy.submitForm(legacyForm) === true && legacyCalls.length === 1 &&
+    legacyCalls[0].type === 'submit' && legacyCalls[0].bubbles === true && legacyCalls[0].cancelable === true,
+    legacyCalls.map(function (e) { return e.type; }).join(','));
+
+  const thrown = loadUtil();
+  const thrownCalls = [];
+  const thrownForm = {
+    requestSubmit() { throw new TypeError('requestSubmit is not a function'); },
+    dispatchEvent(ev) { thrownCalls.push(ev.type); return true; }
+  };
+  ok('requestSubmit 抛错时回退 submit 事件',
+    thrown.submitForm(thrownForm) === true && thrownCalls.length === 1 && thrownCalls[0] === 'submit');
+
+  const oldEvt = loadUtil({ noEventCtor: true });
+  const oldCalls = [];
+  const oldForm = { dispatchEvent(ev) { oldCalls.push(ev); return true; } };
+  ok('没有 Event 构造函数时回退 createEvent',
+    oldEvt.submitForm(oldForm) === true && oldCalls.length === 1 &&
+    oldCalls[0].type === 'submit' && oldCalls[0].bubbles === true && oldCalls[0].cancelable === true);
+
+  ok('submitForm 空表单安全返回 false', legacy.submitForm(null) === false);
+
+  const coreSrc = fs.readFileSync(path.join(ROOT, 'src/chat/core.js'), 'utf8');
+  const smsSrc = fs.readFileSync(path.join(ROOT, 'src/home/sms.js'), 'utf8');
+  ok('聊天键盘发送已接入兼容提交', coreSrc.indexOf('window.Y.util.submitForm(form)') >= 0 && coreSrc.indexOf('e.keyCode === 13') >= 0);
+  ok('短信键盘发送已接入兼容提交', smsSrc.indexOf('window.Y.util.submitForm(form)') >= 0 && smsSrc.indexOf('e.keyCode === 13') >= 0);
+  const chatView = fs.readFileSync(path.join(ROOT, 'views/chat/index.html'), 'utf8');
+  ok('聊天视图 util.js 先于 core.js 加载',
+    chatView.indexOf('src/shared/util.js') >= 0 && chatView.indexOf('src/chat/core.js') > chatView.indexOf('src/shared/util.js'));
+})();
+
+/* ============================================================ */
 (function noticeTests() {
   section('公告当前版与历史按需文件');
   const vj = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8'));

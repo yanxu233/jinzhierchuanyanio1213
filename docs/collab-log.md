@@ -1,3 +1,16 @@
+- 2026-12-24 发版 0.3.34 (20261224a)：大富翁、浏览器分享转发、真机键盘、多联系人、存储与性能优化；改 version/notice/三入口及累计改动；检查与单测绿。
+- 2026-12-24 存储优化：媒体内联阈值降2k、hold压缩；语音缓存优先淘汰未播放并可单清未播放；存储页/诊断补离线缓存·旧库·WAL·会话与清理；删联系人清小组件/斗地主残留；改 store/idb-storage/control/storage/contacts；检查/单测/Chrome绿。
+- 2026-12-24 第三页新增大富翁：开房拉联系人、20 格买地升级收租、联系人行动全随机；改 index/core/pager，新增 monopoly 规则/面板/css 与单测，登记 yanio.monopoly.v1；check-site/单测绿。
+- 2026-12-24 浏览器分享支持选聊天/短信/私信与联系人、改标题；一起看转发选渠道，B站历史/POV记录可分享；改 browser/relay/home-host；test-core绿，check-site仅卡他人monopoly键
+- 2026-12-24 续查多联系人串名字：动态主页@/私信头像与发私信/通话回拨/查岗记录按联系人 id 解析，二页收藏按 taFavByContact 归属；改 home/{moments,calls,checkin-ui,contacts,page2}.js；检查/单测/无头Chrome绿。
+- 2026-12-24 修触碰页卡顿：定时补算无变更不再整页重绘、原始串/素材缓存、记录分页、静态页停常驻动画；改 touch.js/css；检查/单测/无头实测绿。
+- 2026-12-24 修查手机联系人视角动态混入其他联系人帖子：按当前联系人过滤时间线/通知/未读；改 home/moments.js；检查单测绿。
+- 2026-12-24 同类加固：图片上传按扩展名认图并补正 MIME（卡片/问心/相机贴纸），导出 img-source.fixMime；改 cards/wenxin/camera/img-source、三入口哈希；检查绿。
+- 2026-12-24 修多联系人：聊天切人名片不刷新、通知头像串人、动态发送人串人；改共享联系人/状态设置、聊天设置与状态、桌面控制/动态/各地通知；检查单测绿。
+- 2026-12-24 修多联系人截图引用/头像串联系人：截图按所属联系人取身份与外观，旧截图回退其身份；动态减重绘与懒加载截图；改 home/{social,moments}.js；check-site/单测/无头Chrome绿。
+- 2026-12-24 修 iPhone 上传语音字卡失败：按扩展名识别并补正音频 MIME、Blob 直存媒体库、批量落盘与明确失败提示；改 home/cards.js、三入口哈希；check-site/无头实测绿。
+- 2026-12-24 修旧 Safari 无 requestSubmit 聊天发不出：util.submitForm 回退提交，聊天/短信接入；改 util、core、sms；检查绿。
+- 2026-12-23 修弹键盘抽搐与输入栏被挡：shared/mobile.js 改自适应让位、去 offsetTop 抖动、iframe 不叠补；三份 mobile.css 与 control.js 诊断同步；test-keyboard 33 项、check-site 绿。
 - 2026-12-23 修 CI 内容哈希不一致：cachebust 哈希按 LF 归一（Windows CRLF 与 CI LF 同值），重盖三入口 ?v=；改 tools/cachebust.py、index/views 入口；check-site、test-core、test-ddz 绿。
 - 2026-12-23 发版 0.3.33 (20261223a)：按需加载、多联系人未读独立、触碰「正在碰我」现场与性能优化；改 version/notice/history/三入口等；check-site、test-core、test-ddz 绿。
 - 2026-12-23 缓存串改文件内容哈希（tools/cachebust+stamp，release/check-site/AGENTS 同步，内容没改跨发版复用、改过自动换 URL，SW 按路径留 2 个变体+条件校验）；桌面接入按需懒加载器（wenxin/browser/ddz/cards/settings/camera，打开/悬停/第三页触发，settings 首屏后空闲预取），check-site/单测/无头 Chrome 绿。

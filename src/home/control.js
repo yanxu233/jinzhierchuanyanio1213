@@ -2242,15 +2242,23 @@
     }
     return /^(data:image\/|blob:|https?:\/\/|\/|\.\/|assets\/)/i.test(s) ? s : '';
   }
-  function peerAvatar(ctx) {
+  function peerAvatar(ctx, cid) {
     ctx = ctx === 'sms' ? 'sms' : ctx === 'moments' ? 'moments' : 'chat';
+    let useCid = cid ? String(cid) : '';
+    if (useCid) {
+      try {
+        const C = contactsLink();
+        if (C && C.get && !C.get(useCid)) useCid = '';
+      } catch (e) {}
+    }
     let src = '';
     try {
       const ID = window.Y && Y.store && Y.store.identity;
-      const v = ID && ID.get ? ID.get(ctx) : null;
+      const v = ID && ID.get ? ID.get(ctx, useCid || undefined) : null;
       if (v && v.peerAvatar) src = v.peerAvatar;
     } catch (e) {}
-    if (!src) {
+    /* 指定了联系人 id 时只认这位联系人自己的名片，别再退回默认联系人的旧根字段 */
+    if (!src && !useCid) {
       try {
         const raw = JSON.parse(localStorage.getItem('yanio.chat.style.v1') || 'null');
         if (raw) {
@@ -2303,11 +2311,11 @@
     return p;
   }
   /* 只有联系人发来的通知才挂联系人头像；测试 / 系统提醒（yanio、动态提醒）仍用应用图标 */
-  function notifyAvatar(kind, name) {
+  function notifyAvatar(kind, name, cid) {
     const n = String(name || '').trim();
     if (!n || n === 'yanio' || n === '动态提醒' || n.indexOf('yanio ·') === 0) return '';
     const ctx = kind === 'sms' ? 'sms' : (kind === 'social' || kind === 'dm') ? 'moments' : 'chat';
-    return peerAvatar(ctx);
+    return peerAvatar(ctx, cid);
   }
   /* 通知来源：聊天 / 短信 / 私信 / 动态 / 触碰 / 雪迹 / 查手机，标题前统一加 [来源] 前缀 */
   function notifySrcLabel(kind, route) {
@@ -3808,7 +3816,7 @@
     if (kind !== 'image' && kind !== 'pic' && kind !== 'gif' && kind !== 'sticker') return '';
     return String(m.img || m.src || '').trim();
   }
-  function contactMsgText(d) {
+  function contactMsgText(d, cid) {
     const k = String(d.kind || '');
     const thumb = String(d.img || '').trim();
     if (k === 'poke') {
@@ -3816,7 +3824,11 @@
         if (window.Y && Y.reply && Y.reply.pokeSay) {
           const doc = Y.store ? Y.store.chat() : null;
           const p = (doc && doc.profile) || {};
-          return Y.reply.pokeSay(d.from === 'me' ? 'me' : 'ta', d.text, { me: p.me || '用户', peer: p.name || peerName() }, d.pokeFmt || 'std', d.pokeTpl || '');
+          const C = contactsLink();
+          let peer = '';
+          try { if (cid && C && C.name) peer = C.name(cid, 'sms') || ''; } catch (e) {}
+          if (!peer) peer = String(d.name || '').trim() || p.name || peerName();
+          return Y.reply.pokeSay(d.from === 'me' ? 'me' : 'ta', d.text, { me: p.me || '用户', peer: peer }, d.pokeFmt || 'std', d.pokeTpl || '');
         }
       } catch (e) {}
       return '[拍一拍]' + (d.text ? ' ' + d.text : '');
@@ -3971,12 +3983,14 @@
       noteBgIncoming(freshTa.length);
       if (S.notify.msg === false) notifySuppress('消息类后台通知已关闭', '', false);
     }
-    const name = peerName();
+    const chatCid = String((d.profile && d.profile.id) || '');
+    const name = String((d.profile && d.profile.name) || '').trim() || peerName();
+    const ava = peerAvatar('chat', chatCid || undefined);
     const title = notifyTitle(name, 'msg', 'chat');
-    if (S.notify.msg !== false && S.notify.banner) showBanner(title, msgText(last), null, 'msg', msgImageRef(last), peerAvatar('chat'));
+    if (S.notify.msg !== false && S.notify.banner) showBanner(title, msgText(last), null, 'msg', msgImageRef(last), ava);
     if (S.notify.msg !== false) {
       const np = systemNotify(name, msgText(last), 'yanio-msg', {
-        route: 'chat', kind: 'msg', avatar: peerAvatar('chat'), at: msgAt,
+        route: 'chat', kind: 'msg', avatar: ava, contactId: chatCid || undefined, at: msgAt,
         count: freshTa.length,
         pageSound: soundMode === 'page+silent',
         valid: function () { return !alreadyRead('chat', '', msgAt); }
@@ -4038,9 +4052,15 @@
       if (hiddenNow) notifySuppress('消息类后台通知已关闭', '', false);
       return;
     }
-    const name = String(d.name || '').trim() || peerName();
+    const cid = String(d.contactId || threadContactId(id) || '');
+    let name = '';
+    try {
+      const C = contactsLink();
+      if (cid && C && C.name) name = C.name(cid, isSms ? 'sms' : 'moments') || '';
+    } catch (e) {}
+    if (!name) name = String(d.name || '').trim() || peerName();
     const thumb = String(d.img || '').trim();
-    const text = contactMsgText(d);
+    const text = contactMsgText(d, cid);
     const action = isSms
       ? function () {
           try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
@@ -4051,11 +4071,11 @@
           if (typeof H.openMomentsDm === 'function') H.openMomentsDm(id);
           else if (H.current !== 'moments') H.openApp('moments');
         };
-    const ava = isSms ? peerAvatar('sms') : peerAvatar('moments');
+    const ava = isSms ? peerAvatar('sms', cid || undefined) : peerAvatar('moments', cid || undefined);
     const title = notifyTitle(name, kind, kind);
     if (S.notify.banner) showBanner(title, text, action, isSms ? 'sms' : 'social', thumb, ava);
     const np = systemNotify(name, text, 'yanio-msg', {
-      route: isSms ? 'sms' : 'dm', dmId: isSms ? '' : id, kind: kind, avatar: ava, at: msgAt,
+      route: isSms ? 'sms' : 'dm', dmId: isSms ? '' : id, kind: kind, avatar: ava, contactId: cid || undefined, at: msgAt,
       pageSound: soundMode === 'page+silent',
       valid: function () { return !alreadyRead(kind, rid, msgAt); }
     });
@@ -4520,10 +4540,23 @@
   }
   function mmCancelled() { const e = new Error('已停止'); e.cancelled = true; return e; }
   /* ---------------- 持久语音缓存（IndexedDB yanio-voice） ----------------
-     同句同音色同参数第二次不再花钱，刷新 / 断网后也能重播；最多 80 条 / 18MB，超了先丢最旧。
-     新记录存二进制 ArrayBuffer（比 base64 dataURL 省 1/3），旧 dataURL 记录继续可读；
-     命中会更新 LRU 时间；同一句并发请求只发一次。 */
+     同句同音色同参数第二次不再花钱，刷新 / 断网后也能重播；最多 80 条 / 18MB。
+     超限时优先丢「预取但没播放」的，再按最久未用丢已播放的；未播放最多 20 条 / 7 天过期，
+     避免自动预取悄悄占满整条上限。新记录存二进制 ArrayBuffer（比 base64 dataURL 省 1/3），
+     旧 dataURL 记录继续可读；同一句并发请求只发一次。 */
   const MM_CACHE_DB = 'yanio-voice', MM_CACHE_STORE = 'cache';
+  const MM_CACHE_LIMIT = 80;
+  const MM_CACHE_MAX_BYTES = 18 * 1024 * 1024;
+  const MM_UNPLAYED_MAX = 20;
+  const MM_UNPLAYED_TTL = 7 * 86400000;
+  function mmCacheRevokeKey(key) {
+    if (!key) return;
+    const oldUrl = mmBlobUrls.get(key);
+    mmBlobUrls.delete(key);
+    if (oldUrl && oldUrl !== mmPlayingUrl && oldUrl.indexOf('blob:') === 0 && window.URL && URL.revokeObjectURL) {
+      try { URL.revokeObjectURL(oldUrl); } catch (e) {}
+    }
+  }
   let mmCacheDbP = null;
   function mmCacheId(key) {
     const s = String(key || '');
@@ -4650,19 +4683,45 @@
             idx = idx.filter(function (x) { return x.k !== id; });
             idx.push({ k: id, n: bytes, t: now, key: key, text: txText, played: false, at: now, model: model || '' });
             let total = idx.reduce(function (a, x) { return a + (Number(x.n) || 0); }, 0);
-            while (idx.length > 80 || total > 18 * 1024 * 1024) {
-              if (idx.length <= 1) break;
-              idx.sort(function (a, b) { return (a.t || 0) - (b.t || 0); });
-              const old = idx.shift();
+            const dropAt = function (pos) {
+              const old = idx[pos];
+              idx.splice(pos, 1);
               total -= Number(old.n) || 0;
               try { st.delete(old.k); } catch (e) {}
-              if (old.key) {
-                const oldUrl = mmBlobUrls.get(old.key);
-                mmBlobUrls.delete(old.key);
-                if (oldUrl && oldUrl !== mmPlayingUrl && oldUrl.indexOf('blob:') === 0 && window.URL && URL.revokeObjectURL) {
-                  try { URL.revokeObjectURL(oldUrl); } catch (e) {}
-                }
+              mmCacheRevokeKey(old.key);
+            };
+            const dropUnplayed = function (fn) {
+              for (let i = idx.length - 1; i >= 0; i--) {
+                const x = idx[i];
+                if (x && x.k !== id && x.played === false && fn(x)) dropAt(i);
               }
+            };
+            /* 预取但从未播放的：7 天后过期，且最多保留 20 条 */
+            dropUnplayed(function (x) {
+              return (now - (Number(x.at) || Number(x.t) || 0)) > MM_UNPLAYED_TTL;
+            });
+            const unplayed = [];
+            idx.forEach(function (x, i) { if (x && x.k !== id && x.played === false) unplayed.push(i); });
+            if (unplayed.length > MM_UNPLAYED_MAX) {
+              unplayed.sort(function (a, b) {
+                return (Number(idx[a].t) || Number(idx[a].at) || 0) - (Number(idx[b].t) || Number(idx[b].at) || 0);
+              });
+              unplayed.slice(0, unplayed.length - MM_UNPLAYED_MAX).sort(function (a, b) { return b - a; })
+                .forEach(function (i) { dropAt(i); });
+            }
+            /* 总条数 / 总字节超限：优先丢未播放的，再丢最久未用的已播放项；保留刚写入的一条 */
+            while (idx.length > MM_CACHE_LIMIT || total > MM_CACHE_MAX_BYTES) {
+              if (idx.length <= 1) break;
+              let victim = -1, victimUnplayed = false, victimT = Infinity;
+              idx.forEach(function (x, i) {
+                if (!x || x.k === id) return;
+                const un = x.played === false;
+                const t = Number(x.t) || Number(x.at) || 0;
+                if (un && !victimUnplayed) { victim = i; victimUnplayed = true; victimT = t; return; }
+                if (un === victimUnplayed && t < victimT) { victim = i; victimT = t; }
+              });
+              if (victim < 0) break;
+              dropAt(victim);
             }
             st.put(idx, '__index');
           };
@@ -4754,6 +4813,40 @@
           };
           rq.onerror = function () { resolve({ n: 0, bytes: 0, played: 0 }); };
         } catch (e) { resolve({ n: 0, bytes: 0, played: 0 }); }
+      });
+    });
+  }
+  /* 只清「预取但没播放」的语音缓存；已播放的保留 */
+  function mmCacheClearUnplayed() {
+    return mmCacheDb().then(function (db) {
+      if (!db) return { ok: false, removed: 0, bytes: 0 };
+      return new Promise(function (resolve) {
+        try {
+          const tx = db.transaction(MM_CACHE_STORE, 'readwrite');
+          const st = tx.objectStore(MM_CACHE_STORE);
+          const rq = st.get('__index');
+          rq.onsuccess = function () {
+            const idx = Array.isArray(rq.result) ? rq.result : [];
+            const keep = [];
+            let removed = 0, bytes = 0;
+            idx.forEach(function (x) {
+              if (!x || !x.k) return;
+              if (x.played === false) {
+                removed++;
+                bytes += Number(x.n) || 0;
+                try { st.delete(x.k); } catch (e) {}
+                const ck = x.key || '';
+                if (ck) { mmCache.delete(ck); mmCacheWrites.delete(ck); }
+                mmCacheRevokeKey(ck);
+              } else keep.push(x);
+            });
+            if (removed) st.put(keep, '__index');
+            tx.oncomplete = function () { resolve({ ok: true, removed: removed, bytes: bytes }); };
+            tx.onerror = function () { resolve({ ok: false, removed: removed, bytes: bytes }); };
+            tx.onabort = function () { resolve({ ok: false, removed: removed, bytes: bytes }); };
+          };
+          rq.onerror = function () { resolve({ ok: false, removed: 0, bytes: 0 }); };
+        } catch (e) { resolve({ ok: false, removed: 0, bytes: 0 }); }
       });
     });
   }
@@ -5849,7 +5942,8 @@
       try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
       try { action(); } catch (e) {}
     } : null;
-    const ava = opts && opts.avatar !== undefined ? resolveAvaSrc(opts.avatar) : notifyAvatar(kind, title);
+    const cid = opts && (opts.contactId || opts.cid) ? String(opts.contactId || opts.cid) : '';
+    const ava = opts && opts.avatar !== undefined ? resolveAvaSrc(opts.avatar) : notifyAvatar(kind, title, cid);
     const titleText = notifyTitle(title, kind, route);
     if (S.notify.banner) showBanner(titleText, body, bannerAct, icon, opts && (opts.thumb || opts.image || opts.img), ava);
     systemNotify(title, body, 'yanio-' + (kind || 'event'), {
@@ -5867,6 +5961,7 @@
   Y.system.mmCacheInfo = mmCacheInfo;
   Y.system.mmCacheDownload = mmCacheDownload;
   Y.system.clearVoiceCache = mmCacheClearPersist;
+  Y.system.clearUnplayedVoiceCache = mmCacheClearUnplayed;
   Y.system.mmRoute = function () { return mmRoute ? { host: mmRoute.host, model: mmRoute.model, q: mmRoute.q } : null; };
   Y.system.mmTest = async function (text) {
     try {
@@ -6965,10 +7060,14 @@
       const r = ae.getBoundingClientRect();
       gap = Math.round(r.bottom - (Math.round(vv.offsetTop || 0) + h));
     }
-    kbTrack = { max: max, w: w, at: Date.now(), typing: typing, open: open, height: height, gap: gap };
+    /* 区分「浏览器自己让位」与「页面补 --kb」，报修时能一眼看出是不是重复补偿 */
+    let pad = 0;
+    try { pad = Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb')) || 0) || 0; } catch (e) {}
+    const mode = open ? (pad > 4 ? ('JS 补位 ' + pad + 'px') : '浏览器自让位') : '-';
+    kbTrack = { max: max, w: w, at: Date.now(), typing: typing, open: open, height: height, gap: gap, pad: pad, mode: mode };
   }
   function kbSnap() {
-    return { typing: kbTrack.typing, open: kbTrack.open, height: kbTrack.height, gap: kbTrack.gap, at: kbTrack.at };
+    return { typing: kbTrack.typing, open: kbTrack.open, height: kbTrack.height, gap: kbTrack.gap, pad: kbTrack.pad, mode: kbTrack.mode, at: kbTrack.at };
   }
   function screenRead() {
     const vv = window.visualViewport;
@@ -7046,7 +7145,7 @@
     add('触摸', 'ok', r.touch ? (r.touch + ' 点 · ' + r.pointer) : '鼠标设备（无触摸）');
     add('键盘让位', r.kb.open ? (r.kb.gap <= 12 ? 'ok' : 'bad') : 'ok',
       r.kb.open
-        ? ('键盘 ' + r.kb.height + 'px · ' + (r.kb.gap <= 12 ? '输入框在可视区内' : '输入框被盖住 ' + r.kb.gap + 'px'))
+        ? ('键盘 ' + r.kb.height + 'px · ' + r.kb.mode + ' · ' + (r.kb.gap <= 12 ? '输入框在可视区内' : '输入框被盖住 ' + r.kb.gap + 'px'))
         : (r.kb.typing ? '有输入焦点，未检测到软键盘' : '未检测（点下方输入框试试）'));
     return out;
   }
@@ -7092,7 +7191,7 @@
     add('触摸点数', r.touch);
     add('pointer / hover', r.pointer + ' / ' + r.hover);
     add('当前焦点', r.focus);
-    add('键盘', r.kb.open ? ('已弹出 ' + r.kb.height + 'px') : (r.kb.typing ? '有焦点但未检测到' : '未检测'));
+    add('键盘', r.kb.open ? ('已弹出 ' + r.kb.height + 'px · ' + r.kb.mode) : (r.kb.typing ? '有焦点但未检测到' : '未检测'));
     add('输入框到可视带底', r.kb.open ? (r.kb.gap + 'px（>12px 表示被挡住）') : '-');
     L.push('');
     L.push('--- 结论 ---');
@@ -7173,6 +7272,29 @@
         add('存储配额', true, fmtBytes(est.usage) + ' / ' + fmtBytes(est.quota));
       } catch (e) { add('存储配额', false, '读取失败'); }
     }
+    try {
+      if (window.caches && typeof caches.keys === 'function') {
+        const names = (await caches.keys()).filter(function (n) { return /^yanio-offline/.test(String(n)); });
+        let n = 0, bytes = 0;
+        for (let i = 0; i < names.length; i++) {
+          const c = await caches.open(names[i]);
+          const reqs = await c.keys();
+          n += reqs.length;
+          for (let j = 0; j < reqs.length; j++) {
+            const res = await c.match(reqs[j]);
+            if (!res) continue;
+            const cl = Number(res.headers && res.headers.get ? (res.headers.get('content-length') || 0) : 0);
+            if (cl > 0) { bytes += cl; continue; }
+            try { const b = await res.clone().blob(); bytes += b.size || 0; } catch (e2) {}
+          }
+        }
+        add('离线缓存', true, n ? (n + ' 项 / ' + fmtBytes(bytes)) : '暂无');
+      } else add('离线缓存', false, '这台浏览器不支持');
+    } catch (e) { add('离线缓存', false, '读取失败'); }
+    try {
+      const ws = window.YanioStorage && typeof window.YanioStorage.walStats === 'function' ? window.YanioStorage.walStats() : null;
+      if (ws) add('写入保护日志', true, ws.count ? (ws.count + ' 项 / ' + fmtBytes(ws.bytes)) : '0 项');
+    } catch (e) {}
     return out;
   }
   async function diagText(checks) {

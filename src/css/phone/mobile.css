@@ -7,6 +7,8 @@
 :root{--kb:0px}
 
 @media (hover:none),(pointer:coarse){
+  /* 真机实时毛玻璃最吃帧：触屏一律退回半透明底，滚动 / 切页不再逐帧重算模糊 */
+  *,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
   html,body{overscroll-behavior:none}
   body{touch-action:manipulation}
   input:not([type=file]):not([type=range]):not([type=checkbox]):not([type=radio]),
@@ -17,7 +19,8 @@
   .phone-screen .sms-log,.phone-screen .x-dm-body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 }
 
-/* 键盘弹起：整块手机缩到键盘上方，应用里的输入栏不会被挡。
+/* 键盘让位：顶层 .view-frame 已按 --kb 缩到键盘上方，手机 iframe 内 --kb 通常为 0；
+   这里保留兜底，只在顶层未让位的旧内核上再缩机身，绝不叠两份。
    先写 100% 兜底：旧 iOS / 旧 WebView 不认识 dvh 时整条声明会被丢掉。 */
 @media (max-width:640px){
   .device{height:calc(100% - var(--kb,0px));height:calc(100dvh - var(--kb,0px))}

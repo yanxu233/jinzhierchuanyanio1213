@@ -1,19 +1,25 @@
 /* ============================================================
    真机适配 · 可视区 / 软键盘
-   参考 序字卡 js/viewport.js（同一套口径，裁掉 APK 原生键盘与全屏专用分支）
    ------------------------------------------------------------
-   病根：`.app` / `.home` 的 100dvh 只认浏览器 UI，不认软键盘。
-   不少浏览器 / WebView 弹键盘时不缩布局视口、只缩 visualViewport，
-   于是底部输入栏照旧锚在物理屏底，被键盘整个盖住。
+   病根：不同内核对软键盘的让位方式不一样——
+     · resizes-visual ：布局视口 / 100dvh 不动，只缩 visualViewport；
+     · resizes-content：布局视口 / 100dvh 自己就缩到键盘上方。
+   旧口径拿「缓存的 100dvh」减「当前的 visualViewport」，在
+   resizes-content 内核上会先算出一个假键盘高度，等缓存失效又归零，
+   页面一上一下地抽搐；又拿 visualViewport.offsetTop 去移 .view-frame /
+   .panel 的 top，iOS 键盘动画期 offsetTop 会瞬时跳一下再回 0，顶栏跟着跳。
 
-   口径：
-     · 网页侧只写一个变量 --kb，三套视图的壳高全部吃它；
-       别在各页另写 env(safe-area-inset-bottom) 补丁，那会叠出两种高度。
-     · 真值＝当前 100dvh 与可视区下缘的差：
-         dynamicViewportHeight - (visualViewport.height + visualViewport.offsetTop)
-       有些内核的 100dvh 自己就跟键盘缩了，再拿 innerHeight 去减会重复扣一次。
-     · 只在有输入焦点时补偿：没弹键盘一律 0，浏览器工具栏的几像素不算键盘。
-     · 转屏（宽度一起变）不读成键盘。
+   统一口径（不按机型 / UA 分支，按实时测量自适应）：
+     · 静止基线 restLayoutH / restViewBottom 只在没有键盘时记录，
+       宽度变化（转屏 / 分屏）重置；
+     · visShrink    = 静止可视区高 - 当前可视区高（键盘一共占了多少）；
+     · layoutShrink = 静止布局高度 - 当前布局高度（浏览器自己让了多少）；
+     · --kb         = max(0, visShrink - layoutShrink)，只补「还没让出的那截」，
+       两种内核都不会叠两份；
+     · offsetTop 不参与补偿计算，也不驱动布局位移，只用于把焦点框滚进可视带；
+     · 首次从 0 跳到正值先记一拍，下一帧仍成立才写入——挡住
+       「可视区先缩、布局口下一帧才缩」的交错帧假峰。
+     · 顶层算出 --kb 并把「已经补了多少」广播给 iframe，iframe 不重复补。
      · 没有 visualViewport 的老浏览器整段空转，页面和从前一样。
    ============================================================ */
 (function () {
@@ -21,14 +27,22 @@
 
   var root = document.documentElement;
   var vv = window.visualViewport || null;
-  var kb = 0, last = -1, queued = false;
-  var vvTop = 0, lastTop = -1;
-  var layoutCache = 0;
-  var lastViewH = 0;
+  var kb = 0, last = -1, queued = false, pendingPx = -1, pendingFrame = -1;
+  /* 同一帧可能有多个 rAF 回调（schedule / trackTick）各自调 measure，
+     用回调时间戳划帧，保证「下一拍确认」真的是下一帧，不是同一帧的第二次调用。 */
+  var frameSeq = 0, lastRafTs = null;
+  function onFrame(ts) {
+    /* 老内核的 rAF 不传时间戳：退化为每次回调递增，绝不让首帧确认卡死 --kb */
+    if (ts == null || ts !== lastRafTs) { lastRafTs = ts; frameSeq++; }
+  }
+  /* 没有键盘时的静止基线：只在这里记，键盘动画期不碰 */
+  var restLayoutH = 0, restViewBottom = 0, lastVvW = 0;
+  var lastViewBottom = 0;
   /* 键盘是否真的占着屏幕：写 html.kb-open，底部页签据此收起，别再顶在键盘上方 */
-  var kbOpen = false, restViewH = 0, lastVvW = 0;
-  /* 聊天 / 查手机是 iframe：键盘高度只有顶层量得到，由顶层广播进来 */
-  var parentKb = 0;
+  var kbOpen = false;
+  /* 聊天 / 查手机是 iframe：顶层把键盘总高与「顶层已补的高度」广播进来。
+     顶层容器已让位时 iframe 不再补第二份，只同步 html.kb-open 状态。 */
+  var parentKb = 0, parentPad = 0, parentKbOpen = false;
   var isFrame = false;
   try { isFrame = window.parent && window.parent !== window; } catch (e) { isFrame = true; }
 
@@ -167,15 +181,21 @@
     return tag === 'iframe' || tag === 'frame';
   }
 
+  /* 当前 100dvh：每帧现读，绝不拿旧缓存跟新 visualViewport 做差 */
   function dynamicHeight() {
-    if (layoutCache > 0) return layoutCache;
     var h = probe.getBoundingClientRect().height;
-    layoutCache = h > 0 ? h : (window.innerHeight || 0);
-    return layoutCache;
+    return h > 0 ? h : (window.innerHeight || 0);
   }
 
+  /* 补偿量只认「可视区高度」：offsetTop 是页面平移，不是让位量，
+     iOS 键盘动画期它会瞬时跳一下再回 0，混进来就会让 --kb 一上一下。 */
+  function visibleHeight() {
+    if (vv) return vv.height;
+    return window.innerHeight || 0;
+  }
+  /* 把焦点框滚进可视带时才需要带上 offsetTop（可视带在布局坐标里的下缘） */
   function visibleBottom() {
-    if (vv) return vv.height + (vv.offsetTop || 0);
+    if (vv) return vv.height + Math.max(0, vv.offsetTop || 0);
     return window.innerHeight || 0;
   }
 
@@ -238,54 +258,69 @@
   function measure() {
     if (!vv) return;
     var focused = focusLike();
-    var px = 0;
-    var layoutH = dynamicHeight();
-    var inner = window.innerHeight || layoutH;
-    var vh = Number(vv.height) || layoutH;
-    var off = Number(vv.offsetTop) || 0;
-    var viewH = Math.min(layoutH, vh + off);
-    if (focused) {
-      /* ① 可视区下缘到布局视口下缘的那一截（键盘盖住的）
-         ② iOS 独立窗口：100dvh 不跟键盘缩、innerHeight 缩了，
-            这时 ① 恒为 0，用 innerHeight 的差兜底（差得明显才认） */
-      px = Math.round(layoutH - vh - off);
-      var byInner = Math.round(layoutH - Math.min(layoutH, inner));
-      if (byInner > 90) px = Math.max(px, byInner);
-      if (!isFinite(px)) px = 0;
-      /* 输入法候选条 / 工具栏也会计入差值；键盘最多占四分之三屏 */
-      px = Math.max(0, Math.min(px, Math.round(layoutH * 0.75)));
-    }
-    /* iframe 自己的可视区不一定跟着键盘缩：顶层广播下来的值取大，
-       谁量到都算，绝不叠两份。 */
-    if (parentKb > px) px = parentKb;
-    if (!isFinite(px)) px = 0;
+    /* 只有键盘 / 聚焦态才需要现读 100dvh 算让位；没聚焦且已有静止基线时别再读探针
+       （每次 getBoundingClientRect 都会把整页强制排版一次，启动阶段被各脚本调多次很贵） */
+    var layoutH = (focused || !restLayoutH) ? dynamicHeight() : restLayoutH;
+    var viewBottom = visibleHeight();
+    var vw = Number(vv.width) || window.innerWidth || 0;
 
-    /* 键盘是否真的弹起来了（给 CSS 收起底部页签用）：
-       resizes-visual 内核只缩可视区，--kb 大于 0；
-       resizes-content 内核把布局视口一起缩了，--kb 恒为 0，但有输入焦点时
-       可视高度会比「没弹键盘时」矮一大截（键盘本身至少一百多像素）。
-       两种都认；收起键盘后高度回到基线就立刻把底部页签还给页面。 */
-    var vw = Number(vv.width) || 0;
-    if (vw && lastVvW && Math.abs(vw - lastVvW) > 1) restViewH = 0; /* 转屏 / 分屏：基线重来 */
+    /* 转屏 / 分屏：宽度变了，静止基线与贴底列表全部作废 */
+    if (vw && lastVvW && Math.abs(vw - lastVvW) > 1) {
+      restLayoutH = 0; restViewBottom = 0; pinned = [];
+    }
     if (vw) lastVvW = vw;
-    /* 只记「同一宽度下见过的最高可视高度」当基线：失焦时窗口被缩矮也不会把基线拉低 */
-    if (!restViewH || viewH > restViewH) restViewH = viewH;
-    var shrunkBy = focused ? Math.max(0, restViewH - viewH) : 0;
-    var openNow = focused && (px > 0 || shrunkBy > 120);
-    if (openNow !== kbOpen) {
+
+    /* 静止基线只在没有键盘时抬高：失焦时窗口被缩矮不会把基线拉低，
+       地址栏收起 / 窗口变大则跟上去；键盘动画期绝不动它。 */
+    if (!focused) {
+      if (layoutH > restLayoutH) restLayoutH = layoutH;
+      if (viewBottom > restViewBottom) restViewBottom = viewBottom;
+    }
+    if (!restLayoutH) restLayoutH = Math.max(layoutH, window.innerHeight || 0);
+    if (!restViewBottom) restViewBottom = Math.max(viewBottom, restLayoutH);
+
+    var visShrink = focused ? Math.max(0, restViewBottom - viewBottom) : 0;
+    var layoutShrink = focused ? Math.max(0, restLayoutH - layoutH) : 0;
+    /* 唯一补偿量：浏览器自己让出的扣掉，只补剩下的那一截 */
+    var px = Math.max(0, Math.round(visShrink - layoutShrink));
+    if (!isFinite(px)) px = 0;
+    /* 输入法候选条 / 工具栏也会计入差值；键盘最多占四分之三屏 */
+    px = Math.min(px, Math.round((restLayoutH || layoutH) * 0.75));
+    /* 顶层容器（.home / .view-frame）已经按 --kb 让位：iframe 不再叠第二份 */
+    if (parentPad > 0) px = 0;
+
+    /* 首次从 0 跳到正值先记一帧，下一帧仍是同一个值才写入：
+       挡住「可视区先缩、布局口下一帧才缩」的交错帧假峰（一上一下即抽搐）。
+       逐帧跟手不受影响：确认后每一帧照常写当前读数，停稳后收钟。 */
+    if (last === 0 && px > 0) {
+      if (pendingPx < 0 || pendingFrame === frameSeq) {
+        pendingPx = px; pendingFrame = frameSeq; px = 0;
+      } else if (px === pendingPx) {
+        pendingPx = -1;   /* 下一帧同值：确认写入 */
+      } else {
+        pendingPx = -1;   /* 下一帧已落回 0：假峰丢弃 */
+        px = 0;
+      }
+    } else {
+      pendingPx = -1;
+    }
+    if (!focused) pendingPx = -1;
+
+    /* 键盘是否真的占着屏幕：两种内核都看「可视区比静止时矮了多少」，
+       而不是看 --kb 是否为正（resizes-content 下 --kb 恒为 0）。 */
+    var openNow = !!(focused && visShrink > 120 || parentKbOpen);
+    var openChanged = openNow !== kbOpen;
+    if (openChanged) {
       kbOpen = openNow;
       root.classList.toggle('kb-open', kbOpen);
     }
 
-    /* 有的内核（interactive-widget=resizes-content）弹键盘时把布局视口也一起缩，
-       上面算出的 --kb 永远是 0；但 .chat / .panel-body 的可视高度已经变矮，
-       只靠「--kb 从 0 变正」那一条永远等不到，最后几条消息就被输入栏和键盘盖住。
-       这里补一条「可视高度变矮」的触发：变矮后离底从 0 变成约 shrinkBy 的，就是原本贴底的列表，
-       补回底部；如果这之前用户自己上翻过（多出来的距离超过 160），就不硬拽回来。 */
-    var shrank = lastViewH > 0 && viewH < lastViewH - 1;
+    /* 可视高度变矮时，把原本贴底的滚动区补回底部：
+       缩掉 shrinkBy 后离底正好约 shrinkBy 的就是原本贴底的，
+       用户自己上翻过（多出来的距离超过 160）就不硬拽回来。 */
+    var shrank = lastViewBottom > 0 && viewBottom < lastViewBottom - 1;
     if (shrank && focused) {
-      var shrinkBy = lastViewH - viewH;
-      /* 缩掉 shrinkBy 后，原本贴底的列表离底正好约 shrinkBy；多出来的才是用户自己上翻的 */
+      var shrinkBy = lastViewBottom - viewBottom;
       var sticky = nearBottomScrollables(shrinkBy + 160);
       if (sticky.length) {
         pinned = sticky;
@@ -293,25 +328,12 @@
         requestAnimationFrame(pinCollected);
       }
     }
-    lastViewH = viewH;
-
-    /* iOS 弹键盘时常把可视区整体下滑（visualViewport.offsetTop > 0）：
-       只按底部 --kb 让位时，面板顶部会被顶出可视区、或留出一条背景空隙。
-       额外记一个 --vv-top＝可视区上移量，让全屏面板（短信 / 私信）对齐可视区。 */
-    var top = focused ? Math.max(0, Math.round(off)) : 0;
-    if (top > Math.round(layoutH * 0.5)) top = 0;
-    if (!isFinite(top)) top = 0;
+    lastViewBottom = viewBottom;
 
     var kbChanged = px !== last;
-    var topChanged = top !== lastTop;
-    if (!kbChanged && !topChanged) return;   /* 读数没变不惊动页面 */
     var was = last;
     if (kbChanged) { last = px; kb = px; }
-    if (topChanged) {
-      lastTop = top;
-      vvTop = top;
-      root.style.setProperty('--vv-top', top + 'px');
-    }
+    if (!kbChanged && !openChanged) return;   /* 读数没变不惊动页面 */
 
     if (px > 0) {
       if (kbChanged) {
@@ -329,10 +351,11 @@
       if (guardOn) { document.removeEventListener('touchmove', onTouchMove); guardOn = false; }
     }
 
-    /* 顶层量到的键盘高度广播给聊天 / 查手机这两个 iframe。
-       不再往更深一层转：查手机里的聊天页已经被缩小后的手机壳带着让位，
-       再收到一次 --kb 会把输入栏重复抬高。 */
-    if (!isFrame && kbChanged) broadcast(kb);
+    /* 顶层把「键盘总高 / 顶层已补高度 / 是否开着」广播给直接子 iframe。
+       offsetTop 不参与布局位移：iOS 键盘动画期它会瞬间跳一下再回 0，
+       拿它去移 .view-frame / .panel 的 top 就是肉眼可见的抽搐。
+       不再往更深一层转：查手机里的聊天页已经被缩小后的手机壳带着让位。 */
+    if (!isFrame && (kbChanged || openChanged)) broadcast(Math.round(visShrink), kb, kbOpen);
 
     if (px > 0 && kbChanged) {
       /* 第一次弹起当场补一拍：正在输入的框可能就压在键盘后面；
@@ -342,10 +365,14 @@
     }
   }
 
-  function broadcast(px) {
+  function broadcast(visKb, pad, open) {
     var frames = document.querySelectorAll('iframe');
     for (var i = 0; i < frames.length; i++) {
-      try { frames[i].contentWindow.postMessage({ type: 'yanio:kb', kb: px }, '*'); } catch (e) {}
+      try {
+        frames[i].contentWindow.postMessage({
+          type: 'yanio:kb', kb: visKb, pad: pad, open: !!open
+        }, '*');
+      } catch (e) {}
     }
   }
 
@@ -364,7 +391,7 @@
   function schedule() {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(function () { queued = false; measure(); });
+    requestAnimationFrame(function (ts) { onFrame(ts); queued = false; measure(); });
   }
 
   /* ---------- 键盘动画逐帧跟手 ----------
@@ -372,14 +399,15 @@
      只靠 resize 会让底栏先被压着、再整块跳上来。有焦点时逐帧读，
      停稳（读数十帧不动）就收钟，不做常驻 rAF。 */
   var kbRaf = 0, kbIdle = 0, kbLive = 0;
-  function trackTick() {
+  function trackTick(ts) {
     kbRaf = 0;
+    onFrame(ts);
     if (!kbLive) return;
     var before = last;
     measure();
     if (last === before) {
       var still = editable(document.activeElement);
-      if (++kbIdle >= (still ? 120 : 10) && (still || kb <= 0)) { stopTrack(); return; }
+      if (++kbIdle >= (still ? 120 : 10) && (still || !kbOpen)) { stopTrack(); return; }
     } else {
       kbIdle = 0;
     }
@@ -423,19 +451,19 @@
   }
 
   function onTouchMove(e) {
-    if (kb <= 0) return;
+    if (!kbOpen) return;
     if (scrollableAncestor(e.target)) return;
     e.preventDefault();
   }
 
   function onRootScroll() {
-    if (kb <= 0 || queuedReset) return;
+    if (!kbOpen || queuedReset) return;
     var se = document.scrollingElement;
     if (se && se.scrollTop > 0) {
       queuedReset = true;
       requestAnimationFrame(function () {
         queuedReset = false;
-        if (kb > 0 && se.scrollTop > 0) se.scrollTop = 0;
+        if (kbOpen && se.scrollTop > 0) se.scrollTop = 0;
       });
     }
   }
@@ -444,7 +472,7 @@
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
         var se = document.scrollingElement;
-        if (kb > 0 && se && se.scrollTop > 0) se.scrollTop = 0;
+        if (kbOpen && se && se.scrollTop > 0) se.scrollTop = 0;
       });
     });
   }
@@ -477,6 +505,8 @@
       }
       if (!d || d.type !== 'yanio:kb' || typeof d.kb !== 'number') return;
       parentKb = Math.max(0, Math.round(d.kb));
+      parentPad = Math.max(0, Math.round(Number(d.pad) || 0));
+      parentKbOpen = !!d.open;
       /* iframe 在后台时 rAF 会被节流，这里直接量一次 */
       measure();
       schedule();
@@ -493,7 +523,7 @@
       if (!e.data) return;
       if (e.data.type === 'yanio:kb:hello') {
         if (isFrame) return;
-        try { e.source.postMessage({ type: 'yanio:kb', kb: kb }, '*'); } catch (err) {}
+        try { e.source.postMessage({ type: 'yanio:kb', kb: kb, pad: kb, open: kbOpen }, '*'); } catch (err) {}
       } else if (e.data.type === 'yanio:safe:hello') {
         replySafe(e.source);
       }
@@ -503,20 +533,19 @@
     document.addEventListener('scroll', onRootScroll, true);
     try {
       vv.addEventListener('resize', function () {
-        layoutCache = 0;
         startTrack();   /* 焦点在 iframe 里时顶层收不到 focusin，靠这条起跟手钟 */
         schedule();
       });
       vv.addEventListener('scroll', schedule);
     } catch (e) {
-      vv.onresize = function () { layoutCache = 0; startTrack(); schedule(); };
+      vv.onresize = function () { startTrack(); schedule(); };
     }
-    window.addEventListener('resize', function () { layoutCache = 0; startTrack(); schedule(); });
+    window.addEventListener('resize', function () { startTrack(); schedule(); });
     /* 键盘已经开着时再点另一只框：高度不跟着变，也得补一次 */
     window.addEventListener('focusin', function () {
       startTrack();
       schedule();
-      if (kb > 0) { ensureVisible(); setTimeout(ensureVisible, 120); }
+      if (kbOpen) { ensureVisible(); setTimeout(ensureVisible, 120); }
     });
     /* 手指按下就起钟：focusin 排在当前任务之后，键盘可能已经起动画了。
        同时先把此刻贴底的滚动区记下来——resizes-content 的内核会在键盘弹起那一刻
@@ -540,18 +569,18 @@
       else if (editable(document.activeElement)) startTrack();
     });
     window.addEventListener('orientationchange', function () {
-      layoutCache = 0;
       setTimeout(schedule, 250);
     });
-    window.addEventListener('pageshow', function () { layoutCache = 0; schedule(); });
+    window.addEventListener('pageshow', function () { schedule(); });
   }
 
   if (document.body) boot();
   else document.addEventListener('DOMContentLoaded', boot);
 
-  /* 量具 / 兜底入口：控制台可查当前补偿了多少像素 */
+  /* 量具 / 兜底入口：控制台可查当前补偿了多少像素、键盘是否占屏 */
   window.YanioViewport = {
     keyboard: function () { return kb; },
+    open: function () { return kbOpen; },
     ensureVisible: function (el) { return ensureVisible(el); }
   };
 })();

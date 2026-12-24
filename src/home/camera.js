@@ -1061,7 +1061,10 @@
       H.toast('贴纸已删除');
     }
     async function addStickers(files){
-      const list = Array.from(files || []).filter(f => f && (/^image\//.test(f.type || '') || (!f.type && /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|svg)$/i.test(f.name || ''))));
+      const YI = window.YanioImgSource;
+      const list = Array.from(files || []).map(f => (f && YI && YI.fixMime) ? YI.fixMime(f) : f)
+        .filter(f => f && (/^image\//.test(String(f.type || '').toLowerCase()) ||
+          /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|apng|svg|tiff?)$/i.test(String(f.name || ''))));
       if(!list.length){ H.toast('选图片才能当贴纸'); return; }
       const room = 60 - state.stickers.length;
       if(room <= 0){ H.toast('贴纸库满了，先删几张'); return; }

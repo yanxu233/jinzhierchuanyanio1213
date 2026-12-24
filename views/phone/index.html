@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<script src="../../src/shared/idb-storage.js?v=7c2761c8cf"></script>
+<script src="../../src/shared/idb-storage.js?v=c211de6d07"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#f0f0f0">
 <meta name="description" content="yanio · 梦角的手机">
@@ -12,6 +12,11 @@
 <link rel="icon" type="image/svg+xml" href="../../assets/icons/yanio-favicon.svg">
 <link rel="apple-touch-icon" href="../../assets/icons/png/yanio-square-180.png">
 <script type="text/plain" data-idb-defer>
+/* 后台预热的手机页在桌面下不可见：先挂 idle 标记，进去前不跑 CSS 动画 */
+try {
+  var fe0 = window.frameElement;
+  if(fe0 && fe0.parentNode && fe0.parentNode.hidden) document.documentElement.classList.add('yanio-view-idle');
+} catch(e) {}
 /* 资源失败登记：弱网 / GitHub 抽风时脚本 404 或超时不能静默变成空白手机 */
 window.__yanioAssetFails = window.__yanioAssetFails || [];
 window.addEventListener('error', function(e){
@@ -19,7 +24,7 @@ window.addEventListener('error', function(e){
   if(t && t.tagName && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) window.__yanioAssetFails.push(t.src || t.href || '');
 }, true);
 </script>
-<link rel="stylesheet" href="../../src/css/phone/base.css?v=8aa4e26beb">
+<link rel="stylesheet" href="../../src/css/phone/base.css?v=da26e01870">
 <link rel="stylesheet" href="../../src/css/phone/shell.css?v=e1613005f5">
 <link rel="stylesheet" href="../../src/css/home/moments.css?v=3349a9bbc8">
 <link rel="stylesheet" href="../../src/css/home/sms.css?v=cef1e1b8b9">
@@ -27,7 +32,7 @@ window.addEventListener('error', function(e){
 <link rel="stylesheet" href="../../src/css/home/settings.css?v=420876ba1e">
 <link rel="stylesheet" href="../../src/css/home/favorites.css?v=d78e3984b6">
 <link rel="stylesheet" href="../../src/css/home/album.css?v=bd59fc6fc0">
-<link rel="stylesheet" href="../../src/css/home/browser.css?v=3601040288">
+<link rel="stylesheet" href="../../src/css/home/browser.css?v=cbaa5344fd">
 <link rel="stylesheet" href="../../src/css/home/calls.css?v=417a6b5bd3">
 <link rel="stylesheet" href="../../src/css/home/calls-overlay.css?v=6c40c78948">
 <link rel="stylesheet" href="../../src/css/phone/native-pages.css?v=5aa38044c2">
@@ -38,7 +43,7 @@ window.addEventListener('error', function(e){
 <link rel="stylesheet" href="../../src/css/phone/app-health.css?v=d695c31ed6">
 <link rel="stylesheet" href="../../src/css/phone/shell-tail.css?v=3e71ddc99d">
 <link rel="stylesheet" href="../../src/css/shared/recordkit.css?v=7219606bef">
-<link rel="stylesheet" href="../../src/css/phone/mobile.css?v=481603a4de">
+<link rel="stylesheet" href="../../src/css/phone/mobile.css?v=bc43b5a549">
 <link rel="stylesheet" href="../../src/css/phone/night.css?v=05b4138538">
 <link rel="stylesheet" href="../../src/css/home/night.css?v=972e9400e7">
 <link rel="stylesheet" href="../../src/css/phone/native-night.css?v=2e7fc13b4e">
@@ -103,12 +108,12 @@ window.addEventListener('error', function(e){
 
 <script type="text/plain" data-idb-defer src="../../src/shared/bg-timer.js?v=66de9d8b8d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=baee06ab1c"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=becc9ef42c"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=cd4f9ca90e"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=9e90adb1ea"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/linkcard.js?v=a5c6aa9052"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/store.js?v=eb0b72b3ee"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/contacts.js?v=77884d8234"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/store.js?v=0d1873d963"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/contacts.js?v=e50260fdbd"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-state.js?v=9ba5cdede6"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/reply.js?v=d7b738c848"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=c074d138cd"></script>
@@ -120,14 +125,14 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/phone/data.js?v=8f25324d25"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/registry.js?v=138ec3ad5b"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/shared.js?v=1ea1affcec"></script>
-<script type="text/plain" data-idb-defer src="../../src/phone/home-host.js?v=4e76cf3d08"></script>
+<script type="text/plain" data-idb-defer src="../../src/phone/home-host.js?v=d430c12f54"></script>
 <script type="text/plain" data-idb-defer src="../../src/home/poke.js?v=aa5ea5a319"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/moments.js?v=36f24e5c63"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/sms.js?v=49f3b26d62"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/moments.js?v=8ba7b4514b"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/sms.js?v=cce45a282a"></script>
 <script type="text/plain" data-idb-defer src="../../src/home/favorites.js?v=9d3aab007c"></script>
 <script type="text/plain" data-idb-defer src="../../src/home/album.js?v=a84617ba45"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/browser.js?v=32ebf92f96"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/calls.js?v=6bfd9f8f60"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/browser.js?v=532e4d3277"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/calls.js?v=184c7d1e05"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/chat.js?v=69356f3520"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/sms.js?v=93611b296c"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/moments.js?v=5301390825"></script>
@@ -135,7 +140,7 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/album.js?v=0f24d77687"></script>
 <!-- 桌面相机共用同一份实现：先装宿主适配层，再载入相机本体，最后才是手机里的薄壳应用 -->
 <script type="text/plain" data-idb-defer src="../../src/phone/cam-host.js?v=3a9223b00d"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/camera.js?v=b97e3dbec8"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/camera.js?v=106bcb59f4"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/camera.js?v=62f1e48a77"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/browser.js?v=cf4da038ec"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/weather.js?v=a10981bb9a"></script>
@@ -143,8 +148,8 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/health.js?v=de45e93ab9"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/ui.js?v=3e156ffb32"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/boot.js?v=8af1fa29f2"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/mobile.js?v=6ad438f3b2"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/img-source.js?v=0ab6daa8fe"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/mobile.js?v=3d0eb45c27"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/img-source.js?v=c5729baac5"></script>
 <script type="text/plain" data-idb-defer>
 /* 关键脚本没加载完 / 手机层没打开：给一张能重试的提示，不放一块空白 */
 (function(){

@@ -608,6 +608,8 @@
   /* ---------------- 分享 ---------------- */
   /* 聊天 / 短信 / 私信里的链接卡点过来：先记下网址，面板一打开就直接开它 */
   let pendingUrl = '';
+  let shareLastChannel = 'chat';
+  let shareLastCid = '';
   function readChat() {
     let d = null;
     try { d = window.Y.store.chat(); } catch (e) {}
@@ -620,91 +622,340 @@
     if (!d.v) d.v = 1;
     return d;
   }
-  function sendShare(page, note) {
-    const d = readChat();
-    const title = page.q || hostOf(page.url);
-    const id = 'web-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    d.messages.push({
-      id: id,
-      from: POV ? 'ta' : 'me',
-      viaPhone: POV ? 1 : undefined,
-      kind: 'card',
-      text: title + (note ? ' · ' + note : ''),
-      card: {
-        label: page.search ? '浏览器 · 搜索结果' : '浏览器 · 网页',
-        no: '',
-        quote: title,
-        foot: hostOf(page.url),
-        seal: '网',
-        note: note || ''
-      },
-      url: page.url,
-      at: Date.now(),
-      fav: false,
-      taFav: 0
-    });
-    let ok = false;
-    try { ok = window.Y.store.saveChat(d); } catch (e) { ok = false; }
-    if (!ok) {
-      H.toast('聊天记录这次没发出去，请稍后再试');
-      return false;
+  function contactsApi() {
+    try { return window.Y && window.Y.contacts ? window.Y.contacts : null; } catch (e) { return null; }
+  }
+  function activeContactId() {
+    const C = contactsApi();
+    if (C && typeof C.activeId === 'function') {
+      try { const id = C.activeId(); if (id) return String(id); } catch (e) {}
     }
-    H.toast('已发给 ' + contactName() + ' · 在聊天里能看到');
+    try {
+      const d = window.Y && Y.store ? Y.store.chat() : null;
+      if (d && d.profile && d.profile.id) return String(d.profile.id);
+    } catch (e) {}
+    return 'ta';
+  }
+  function shareContactList() {
+    if (POV) return [{ id: activeContactId(), name: contactName() }];
+    const C = contactsApi();
+    if (C && typeof C.list === 'function') {
+      try {
+        const raw = C.list() || [];
+        if (raw.length) return raw.map(function (c) {
+          return { id: String(c.id), name: String(c.name || '联系人') };
+        });
+      } catch (e) {}
+    }
+    return [{ id: activeContactId(), name: contactName() }];
+  }
+  function shareContactName(cid, channel) {
+    if (POV) return contactName();
+    const C = contactsApi();
+    const ctx = channel === 'sms' ? 'sms' : channel === 'dm' ? 'moments' : 'chat';
+    if (C && typeof C.name === 'function') {
+      try { const n = C.name(cid, ctx); if (n) return String(n); } catch (e) {}
+    }
+    const list = shareContactList();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === String(cid)) return list[i].name;
+    }
+    return contactName();
+  }
+  function pageTitleOf(page) {
+    if (!page) return '';
+    const raw = String(page.title || page.q || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return '';
+    if (looksLikeUrl(raw)) {
+      const u = targetOf(raw);
+      if (!isSearchUrl(u)) {
+        const L = window.Y && window.Y.links;
+        try {
+          if (L && L.meta) {
+            const m = L.meta(u);
+            if (m && m.title) return m.title;
+          }
+        } catch (e) {}
+      }
+    }
+    return raw;
+  }
+  function pageShareTag(page) {
+    const url = String((page && page.url) || '');
+    const bili = (page && page.kind === 'bili') ||
+      (/(^|\.)bilibili\.com$/i.test(hostOf(url)) && /\/video\//i.test(url));
+    if (bili) return { tag: 'B站视频', label: '浏览器 · B站视频', seal: '视' };
+    if (page && page.kind === 'pov') return { tag: '搜索记录', label: 'TA 的浏览器 · 搜索记录', seal: '搜' };
+    if (page && page.search) return { tag: '搜索结果', label: '浏览器 · 搜索结果', seal: '网' };
+    return { tag: '网页', label: '浏览器 · 网页', seal: '网' };
+  }
+  function shareThreadText(title, note, url) {
+    const bits = [];
+    if (title) bits.push(title);
+    if (note) bits.push(note);
+    bits.push(url);
+    return bits.filter(Boolean).join(' ').slice(0, 600);
+  }
+  function ensureShareThread(cid, channel) {
+    if (channel === 'dm') {
+      if (typeof H.ensureDmThread === 'function') return H.ensureDmThread(cid);
+    } else if (typeof H.ensureContactThread === 'function') {
+      return H.ensureContactThread(cid);
+    }
+    return null;
+  }
+  function sendShare(page, opts) {
+    if (typeof opts === 'string') opts = { note: opts };
+    opts = opts || {};
+    const channel = (opts.channel === 'sms' || opts.channel === 'dm') ? opts.channel : 'chat';
+    const list = shareContactList();
+    let cid = String(opts.cid || activeContactId() || 'ta');
+    if (list.length && !list.some(function (c) { return c.id === cid; })) cid = list[0].id;
+    const url = String((page && page.url) || '').trim();
+    if (!url) { H.toast('这个页面没有可发送的链接'); return false; }
+    const title = String(opts.title || pageTitleOf(page)).replace(/\s+/g, ' ').trim().slice(0, 80) || hostOf(url) || '网页';
+    const note = String(opts.note || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const at = Date.now();
+    const tag = pageShareTag(page);
+    const who = shareContactName(cid, channel);
+    if (channel === 'chat') {
+      const C = contactsApi();
+      const active = activeContactId();
+      let d = null;
+      if (cid === active) {
+        try { d = window.Y && Y.store ? Y.store.chat() : null; } catch (e) {}
+        if (!d || typeof d !== 'object') d = null;
+      }
+      if (!d && C && typeof C.chatDoc === 'function') {
+        try { d = C.chatDoc(cid); } catch (e) {}
+      }
+      if (!d) d = readChat();
+      if (!Array.isArray(d.messages)) d.messages = [];
+      if (!d.profile) d.profile = { id: cid, name: who, me: '用户', status: 'yanio · 在线', avatarImg: '', signature: '' };
+      if (!d.meta) d.meta = { used: {}, lastReplyAt: 0, statusAt: Date.now() };
+      d.messages.push({
+        id: 'web-' + at.toString(36) + Math.random().toString(36).slice(2, 6),
+        from: POV ? 'ta' : 'me',
+        viaPhone: POV ? 1 : undefined,
+        kind: 'card',
+        text: title + (note ? ' · ' + note : ''),
+        card: {
+          label: tag.label,
+          no: '',
+          quote: title,
+          foot: hostOf(url),
+          seal: tag.seal,
+          note: note || ''
+        },
+        url: url,
+        at: at,
+        fav: false,
+        taFav: 0
+      });
+      let ok = false;
+      try {
+        if (cid !== active && C && typeof C.saveChatDoc === 'function') ok = C.saveChatDoc(cid, d) !== false;
+        else if (window.Y && Y.store && typeof Y.store.saveChat === 'function') ok = Y.store.saveChat(d) !== false;
+        else if (C && typeof C.saveChatDoc === 'function') ok = C.saveChatDoc(cid, d) !== false;
+      } catch (e) { ok = false; }
+      if (!ok) { H.toast('聊天记录这次没发出去，请稍后再试'); return false; }
+      H.toast('已发给 ' + who + ' · 在聊天里能看到');
+      return true;
+    }
+    /* 短信 / 动态私信：和手动转发同一份会话结构，网址交给链接卡渲染 */
+    const t = ensureShareThread(cid, channel);
+    if (!t) { H.toast('还没建立和 ' + who + ' 的' + (channel === 'dm' ? '私信' : '短信') + '会话'); return false; }
+    if (!Array.isArray(t.msgs)) t.msgs = [];
+    const msg = {
+      from: POV ? 'them' : 'me',
+      kind: 'text',
+      text: shareThreadText(title, note, url),
+      at: at
+    };
+    if (POV) msg.viaPhone = 1;
+    t.msgs.push(msg);
+    let ok = false;
+    try { ok = (typeof H.save === 'function') ? (H.save() !== false) : true; } catch (e) { ok = false; }
+    if (!ok) { H.toast('这次没发出去，请稍后再试'); return false; }
+    try { window.dispatchEvent(new CustomEvent('yanio:contacts-changed', { detail: { id: t.id, name: t.name } })); } catch (e) {}
+    H.toast('已发给 ' + who + ' · 发到' + (channel === 'dm' ? '私信' : '短信'));
     return true;
   }
 
   function closeShare() {
     const old = document.querySelector('.share-layer');
-    if (old) old.remove();
+    if (!old) return;
+    if (typeof old._yanioClose === 'function') { try { old._yanioClose(); } catch (e) {} }
+    if (old.parentNode) old.remove();
   }
-  function shareSheet(page) {
-    closeShare();
-    const who = contactName();
-    const label = page.search ? '浏览器 · 搜索结果' : '浏览器 · 网页';
-    const title = page.q || hostOf(page.url);
-
-    const layer = document.createElement('div');
-    layer.className = 'share-layer';
-    layer.innerHTML =
-      '<div class="share-backdrop" data-share-cancel></div>' +
-      '<section class="share-sheet" role="dialog" aria-modal="true" aria-label="发给 ' + esc(who) + '">' +
-        '<div class="share-grab"></div>' +
-        '<div class="share-head"><b>发给 ' + esc(who) + '</b><span>' + esc(label) + '</span></div>' +
-        '<div class="share-card">' +
-          '<span class="share-card-tag">' + (page.search ? '搜索结果' : '网页') + '</span>' +
-          '<b class="share-card-title">' + esc(title) + '</b>' +
-          '<span class="share-card-url">' + esc(shortUrl(page.url)) + '</span>' +
-        '</div>' +
-        '<label class="share-note"><input id="share-note" type="search" maxlength="40" placeholder="加一句话（可选）" autocomplete="off"></label>' +
-        '<div class="share-actions">' +
-          '<button type="button" class="ghost" data-share-cancel>取消</button>' +
-          '<button type="button" class="primary" data-share-send>发送</button>' +
-        '</div>' +
-      '</section>';
+  function mountSheet(layer, onClose) {
     const shell = H.overlayRoot || document.querySelector('.home') || document.body;
+    let closed = false;
     shell.appendChild(layer);
-
-    const input = layer.querySelector('#share-note');
-    const send = layer.querySelector('[data-share-send]');
-
     function onKey(e) {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopImmediatePropagation();
       close();
     }
-    function close() {
+    function cleanup() {
+      closed = true;
       document.removeEventListener('keydown', onKey, true);
-      closeShare();
+      layer._yanioClose = null;
+      if (layer.parentNode) layer.remove();
     }
-    function doSend() {
-      const note = input.value.replace(/\s+/g, ' ').trim().slice(0, 40);
-      if (sendShare(page, note)) close();
+    function close() {
+      if (closed) return;
+      cleanup();
+      if (typeof onClose === 'function') onClose();
     }
-    layer.querySelectorAll('[data-share-cancel]').forEach(b => b.addEventListener('click', close));
-    send.addEventListener('click', doSend);
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSend(); } });
+    layer._yanioClose = cleanup;
     document.addEventListener('keydown', onKey, true);
+    layer.addEventListener('click', function (e) {
+      if (e.target === layer || (e.target && e.target.classList && e.target.classList.contains('share-backdrop'))) close();
+    });
+    return close;
+  }
+  function shareSheet(page) {
+    closeShare();
+    const list = shareContactList();
+    let cid = activeContactId() || shareLastCid || (list[0] && list[0].id) || 'ta';
+    if (shareLastCid && list.some(function (c) { return c.id === shareLastCid; })) cid = shareLastCid;
+    if (list.length && !list.some(function (c) { return c.id === cid; })) cid = list[0].id;
+    let channel = (shareLastChannel === 'sms' || shareLastChannel === 'dm') ? shareLastChannel : 'chat';
+    const tag = pageShareTag(page);
+    const titleDefault = pageTitleOf(page) || hostOf(page.url) || '网页';
+    const url = String(page.url || '');
+    const multi = list.length > 1;
+
+    const layer = document.createElement('div');
+    layer.className = 'share-layer';
+    layer.innerHTML =
+      '<div class="share-backdrop" data-share-cancel></div>' +
+      '<section class="share-sheet" role="dialog" aria-modal="true" aria-label="分享给联系人">' +
+        '<div class="share-grab"></div>' +
+        '<div class="share-head"><b id="share-who"></b><span>' + esc(tag.label) + '</span></div>' +
+        '<div class="share-channels" role="group" aria-label="发送到">' +
+          '<button type="button" data-share-ch="chat">聊天</button>' +
+          '<button type="button" data-share-ch="sms">短信</button>' +
+          '<button type="button" data-share-ch="dm">动态私信</button>' +
+        '</div>' +
+        '<div id="share-contacts"></div>' +
+        '<div class="share-card">' +
+          '<span class="share-card-tag">' + esc(tag.tag) + '</span>' +
+          '<input class="share-card-title" id="share-title" type="search" maxlength="80" value="' + esc(titleDefault) + '" placeholder="标题（可修改）" autocomplete="off">' +
+          '<span class="share-card-url">' + esc(shortUrl(url)) + '</span>' +
+        '</div>' +
+        '<label class="share-note"><input id="share-note" type="search" maxlength="80" placeholder="加一句话（可选）" autocomplete="off"></label>' +
+        '<div class="share-actions">' +
+          '<button type="button" class="ghost" data-share-cancel>取消</button>' +
+          '<button type="button" class="primary" data-share-send>发送</button>' +
+        '</div>' +
+      '</section>';
+    const close = mountSheet(layer);
+    const whoEl = layer.querySelector('#share-who');
+    const contactsEl = layer.querySelector('#share-contacts');
+    const titleInput = layer.querySelector('#share-title');
+    const noteInput = layer.querySelector('#share-note');
+
+    function paint() {
+      if (whoEl) whoEl.textContent = '发给 ' + shareContactName(cid, channel);
+      layer.querySelectorAll('[data-share-ch]').forEach(function (b) {
+        b.classList.toggle('on', b.getAttribute('data-share-ch') === channel);
+      });
+      if (contactsEl) {
+        contactsEl.innerHTML = multi ? '<div class="share-contacts" role="group" aria-label="选择联系人">' +
+          list.map(function (c) {
+            return '<button type="button" class="share-contact' + (c.id === cid ? ' on' : '') + '" data-share-cid="' + esc(c.id) + '">' +
+              esc(shareContactName(c.id, channel)) + '</button>';
+          }).join('') + '</div>' : '';
+      }
+    }
+    paint();
+
+    function doSend() {
+      const title = titleInput.value.replace(/\s+/g, ' ').trim().slice(0, 80) || titleDefault;
+      const note = noteInput.value.replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (sendShare(page, { title: title, note: note, channel: channel, cid: cid })) {
+        shareLastChannel = channel;
+        shareLastCid = cid;
+        close();
+      }
+    }
+    layer.addEventListener('click', function (e) {
+      const cbtn = e.target && e.target.closest ? e.target.closest('[data-share-cid]') : null;
+      if (cbtn) { cid = cbtn.getAttribute('data-share-cid') || cid; paint(); return; }
+      const chbtn = e.target && e.target.closest ? e.target.closest('[data-share-ch]') : null;
+      if (chbtn) {
+        const ch = chbtn.getAttribute('data-share-ch');
+        channel = (ch === 'sms' || ch === 'dm') ? ch : 'chat';
+        paint();
+        return;
+      }
+      if (e.target && e.target.closest && e.target.closest('[data-share-cancel]')) { close(); return; }
+      if (e.target && e.target.closest && e.target.closest('[data-share-send]')) { doSend(); return; }
+    });
+    noteInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doSend(); } });
+    titleInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); noteInput.focus(); } });
+  }
+  /* 一起看消息转发：先选联系人与渠道（聊天 / 短信 / 动态私信） */
+  function openTargetSheet(opts) {
+    closeShare();
+    opts = opts || {};
+    const list = shareContactList();
+    let cid = activeContactId() || shareLastCid || (list[0] && list[0].id) || 'ta';
+    if (shareLastCid && list.some(function (c) { return c.id === shareLastCid; })) cid = shareLastCid;
+    if (list.length && !list.some(function (c) { return c.id === cid; })) cid = list[0].id;
+    const multi = list.length > 1;
+    const layer = document.createElement('div');
+    layer.className = 'share-layer';
+    layer.innerHTML =
+      '<div class="share-backdrop" data-share-cancel></div>' +
+      '<section class="share-sheet" role="dialog" aria-modal="true" aria-label="' + esc(opts.title || '发送给联系人') + '">' +
+        '<div class="share-grab"></div>' +
+        '<div class="share-head"><b id="share-who"></b><span>' + esc(opts.sub || '') + '</span></div>' +
+        '<div class="share-channels" role="group" aria-label="发送到">' +
+          '<button type="button" data-share-ch="chat">聊天</button>' +
+          '<button type="button" data-share-ch="sms">短信</button>' +
+          '<button type="button" data-share-ch="dm">动态私信</button>' +
+        '</div>' +
+        '<div id="share-contacts"></div>' +
+        '<p class="share-tip">先选联系人，再点渠道即可发送。</p>' +
+        '<div class="share-actions">' +
+          '<button type="button" class="ghost" data-share-cancel>取消</button>' +
+        '</div>' +
+      '</section>';
+    let picked = false;
+    const close = mountSheet(layer, function () { if (!picked && typeof opts.onCancel === 'function') opts.onCancel(); });
+    const whoEl = layer.querySelector('#share-who');
+    const contactsEl = layer.querySelector('#share-contacts');
+    function paint() {
+      if (whoEl) whoEl.textContent = (opts.head || '发给 ') + shareContactName(cid, 'chat');
+      if (contactsEl) {
+        contactsEl.innerHTML = multi ? '<div class="share-contacts" role="group" aria-label="选择联系人">' +
+          list.map(function (c) {
+            return '<button type="button" class="share-contact' + (c.id === cid ? ' on' : '') + '" data-share-cid="' + esc(c.id) + '">' +
+              esc(shareContactName(c.id, 'chat')) + '</button>';
+          }).join('') + '</div>' : '';
+      }
+    }
+    paint();
+    layer.addEventListener('click', function (e) {
+      const cbtn = e.target && e.target.closest ? e.target.closest('[data-share-cid]') : null;
+      if (cbtn) { cid = cbtn.getAttribute('data-share-cid') || cid; paint(); return; }
+      const chbtn = e.target && e.target.closest ? e.target.closest('[data-share-ch]') : null;
+      if (chbtn) {
+        const ch = chbtn.getAttribute('data-share-ch');
+        const channel = (ch === 'sms' || ch === 'dm') ? ch : 'chat';
+        picked = true;
+        shareLastChannel = channel;
+        shareLastCid = cid;
+        close();
+        if (typeof opts.onPick === 'function') opts.onPick({ channel: channel, cid: cid });
+        return;
+      }
+      if (e.target && e.target.closest && e.target.closest('[data-share-cancel]')) close();
+    });
   }
 
   /* ---------------- 浏览器 ---------------- */
@@ -801,6 +1052,7 @@
               '<em>' + esc([when, pg.replace(/^ · /, '')].filter(Boolean).join(' · ')) + '</em></span>' +
             '<span class="wh-go">继续 →</span>' +
           '</button>' +
+          '<button class="watch-hist-share" type="button" data-wh-share="' + esc(key) + '" aria-label="发给联系人" title="发给联系人">' + icon('share') + '</button>' +
           '<button class="watch-hist-x" type="button" data-wh-del="' + esc(key) + '" aria-label="移除这条观看记录" title="移除">×</button>' +
         '</div>';
       }).join('');
@@ -873,6 +1125,21 @@
           if (H.toast) H.toast('已移除这条观看记录');
         });
       });
+      out.querySelectorAll('[data-wh-share]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const key = b.dataset.whShare || '';
+          let hit = null;
+          for (let i = 0; i < watchHist.length; i++) {
+            const x = watchHist[i];
+            if ((x.key || x.bvid || ('av' + x.aid)) === key) { hit = x; break; }
+          }
+          if (!hit) return;
+          const u = hit.bvid ? (BILI_VIDEO + hit.bvid) : (BILI_VIDEO + 'av' + hit.aid);
+          shareSheet({ q: hit.title || 'B 站视频', title: hit.title || 'B 站视频', url: u, search: false, kind: 'bili', pic: hit.pic || '' });
+        });
+      });
       const whClear = $('#b-watch-hist-clear', out);
       if (whClear) whClear.addEventListener('click', function () {
         const run = function () {
@@ -903,6 +1170,16 @@
       if (RK.bind) RK.bind(out, { state: browserState, onChange: renderUserHist });
     }
 
+    function povSharePage(rec) {
+      const q = String((rec && rec.q) || '').trim();
+      return {
+        q: q,
+        title: q || '搜索记录',
+        url: targetOf(q || '搜索记录'),
+        search: true,
+        kind: 'pov'
+      };
+    }
     function povHistRows(list, parsed) {
       if (!list.length) {
         return '<div class="id-empty">' + (RK.stateHasFilter(browserState) ? '没有匹配的搜索记录。' : '还没有搜索记录。搜点什么，或者直接输入网址。') + '</div>';
@@ -915,6 +1192,7 @@
           const hi = parsed ? RK.highlight(s.q || '', parsed) : esc(s.q);
           return '<div class="rp-card hist-row">' +
             '<button class="hist-main" type="button" data-povrec="' + esc(s.id) + '">' + icon('clock') + '<span>' + hi + '</span></button>' +
+            '<button class="hist-share" type="button" data-pov-share="' + esc(s.id) + '" aria-label="分享这条记录" title="分享这条记录">' + icon('share') + '</button>' +
           '</div>';
         }
       });
@@ -924,6 +1202,14 @@
         b.addEventListener('click', function () {
           const rec = H.povBrowserList().filter(function (x) { return x.id === b.dataset.povrec; })[0];
           if (rec) openPovRecord(rec);
+        });
+      });
+      out.querySelectorAll('[data-pov-share]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const rec = H.povBrowserList().filter(function (x) { return x.id === b.dataset.povShare; })[0];
+          if (rec) shareSheet(povSharePage(rec));
         });
       });
     }
@@ -984,7 +1270,10 @@
       out.innerHTML =
         '<div class="web-top">' +
           '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>搜索记录</span></button>' +
-          '<span class="web-host">' + esc(rec.cat || '网页') + '</span><span></span>' +
+          '<span class="web-host">' + esc(rec.cat || '网页') + '</span>' +
+          '<div class="web-tools">' +
+            '<button class="web-share" id="b-share" type="button">' + icon('share') + '<span>分享</span></button>' +
+          '</div>' +
         '</div>' +
         '<div class="web-stage">' +
           '<div class="web-screen b-local"><div class="b-local-scroll">' +
@@ -999,6 +1288,8 @@
         '</div>';
       const back = $('#b-back', out);
       if (back) back.addEventListener('click', history);
+      const sh = $('#b-share', out);
+      if (sh) sh.addEventListener('click', function () { shareSheet(povSharePage(rec)); });
     }
 
     function search(text) {
@@ -1060,7 +1351,7 @@
       const cover = info && info.pic ? String(info.pic).replace(/^http:/i, 'https:') : '';
       const owner = info && info.owner ? info.owner.name : '';
       const stat = (info && info.stat) || {};
-      current = { q: title, title: title, url: url, search: false };
+      current = { q: title, title: title, url: url, search: false, kind: 'bili' };
 
       const meta = [owner,
         stat.view != null ? fmtNum(stat.view) + ' 播放' : '',
@@ -1159,7 +1450,7 @@
       let dmOnly = !!(savedUi && savedUi.dmOnly);
       let landBarOpen = !(savedUi && savedUi.landBar === false);
       let watchEpoch = 0;
-      current = { q: title, title: title, url: url, search: false };
+      current = { q: title, title: title, url: url, search: false, kind: 'bili' };
       function effectiveWatchQn() {
         let qn = watchQn;
         if (dataSaver && qn > 64) {
@@ -2112,7 +2403,7 @@
         Array.prototype.forEach.call(multiBar.querySelectorAll('[data-wmultiact]'), function (b) {
           const act = b.dataset.wmultiact;
           if (act === 'all') { b.textContent = allSel ? '取消全选' : '全选'; b.disabled = !visible.length; }
-          else if (act === 'fwd') { b.disabled = !n || !H.forwardToThread; }
+          else if (act === 'fwd') { b.disabled = !n || (!H.forwardToThread && !H.forwardToChat); }
           else if (act === 'fav' || act === 'del') { b.disabled = !n; }
         });
       }
@@ -2148,6 +2439,35 @@
         renderMsgs(true);
         paintMultiBar();
       }
+      function forwardItemsToTarget(items, res) {
+        if (!res || !items || !items.length) return;
+        const channel = (res.channel === 'sms' || res.channel === 'dm') ? res.channel : 'chat';
+        const cid = res.cid || '';
+        let okN = 0;
+        items.forEach(function (item) {
+          if (!item) return;
+          try {
+            const ok = channel === 'chat'
+              ? (H.forwardToChat ? H.forwardToChat(item, '一起看', { cid: cid }) : false)
+              : (H.forwardToThread ? H.forwardToThread(item, '一起看', { channel: channel, cid: cid }) : false);
+            if (ok) okN++;
+          } catch (e) {}
+        });
+        const chName = channel === 'dm' ? '私信' : (channel === 'sms' ? '短信' : '聊天');
+        const who = shareContactName(cid, channel);
+        watchToast(okN ? ('已转发 ' + okN + ' 条到 ' + who + ' 的' + chName) : '这些内容转发不了');
+      }
+      function openForwardSheet(items) {
+        const list = (items || []).filter(function (x) { return x && !x.recalled; });
+        if (!list.length) { watchToast('这些内容转发不了'); return; }
+        if (!H.forwardToThread && !H.forwardToChat) { watchToast('转发功能还没准备好'); return; }
+        openTargetSheet({
+          title: '转发消息',
+          sub: list.length > 1 ? ('已选 ' + list.length + ' 条') : '1 条消息',
+          head: '转发给 ',
+          onPick: function (res) { forwardItemsToTarget(list, res); }
+        });
+      }
       function applyMulti(act) {
         const ids = Object.keys(multiSel).filter(function (k) { return multiSel[k]; });
         if (!ids.length) return;
@@ -2164,13 +2484,15 @@
           refreshChatFrameSoon();
           watchToast('已删除 ' + ids.length + ' 条');
         } else if (act === 'fwd') {
-          if (!H.forwardToThread) { watchToast('转发功能还没准备好'); return; }
-          let okN = 0;
-          d.messages.forEach(function (m) {
-            if (!m || !set[m.id]) return;
-            try { if (H.forwardToThread(m, '一起看')) okN++; } catch (e) {}
-          });
-          watchToast(okN ? ('已转发 ' + okN + ' 条到短信 / 私信') : '这些内容转发不了');
+          if (!H.forwardToThread && !H.forwardToChat) { watchToast('转发功能还没准备好'); return; }
+          const picked = [];
+          d.messages.forEach(function (m) { if (m && set[m.id]) picked.push(m); });
+          multiOn = false;
+          Object.keys(multiSel).forEach(function (k) { delete multiSel[k]; });
+          paintMultiBar();
+          renderMsgs(true);
+          openForwardSheet(picked);
+          return;
         }
         multiOn = false;
         Object.keys(multiSel).forEach(function (k) { delete multiSel[k]; });
@@ -2199,7 +2521,7 @@
         if (canCopy) html += '<button type="button" data-wmact="copy">复制</button>';
         if (canQuote) html += '<button type="button" data-wmact="quote">引用</button>';
         if (canSpeak) html += '<button type="button" data-wmact="speak">朗读</button>';
-        if (!m.recalled && H.forwardToThread) html += '<button type="button" data-wmact="fwd">转发</button>';
+        if (!m.recalled && (H.forwardToThread || H.forwardToChat)) html += '<button type="button" data-wmact="fwd">转发</button>';
         if (canFav) html += '<button type="button" data-wmact="fav">' + (faved ? '取消收藏' : '收藏') + '</button>';
         if (isImage && !m.recalled && (m.img || m.src)) html += '<button type="button" data-wmact="album">存相册</button>';
         html += '<button type="button" data-wmact="multi">多选</button>';
@@ -2227,10 +2549,7 @@
             } else if (act === 'speak') {
               try { if (window.YanioVoiceUI && YanioVoiceUI.speak) YanioVoiceUI.speak(summary); } catch (err) {}
             } else if (act === 'fwd') {
-              if (H.forwardToThread) {
-                const ok = H.forwardToThread(findWatchMsg(id) || m, '一起看');
-                watchToast(ok ? '已转发到短信 / 私信' : '这条内容转发不了');
-              }
+              openForwardSheet([findWatchMsg(id) || m]);
             } else if (act === 'fav') {
               updateWatchMsg(id, function (mm) {
                 if (faved) mm.fav = false;

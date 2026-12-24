@@ -167,7 +167,13 @@
 .p2-sun-art-wrap{
   position:relative;flex:none;width:64px;height:72px;
   display:grid;place-items:center;
+  /* 摆动放在外层 HTML 元素上交给合成层（SVG 根节点带 filter 时逐帧旋转会整页重算样式，
+     闲置也吃掉约 10% 主线程）；不在第二页时暂停，翻过去才动。 */
+  transform-origin:50% 78%;
+  animation:p2SunSway 6s ease-in-out infinite;
+  will-change:transform;
 }
+.apps-track:not([data-page="1"]) .p2-sun-art-wrap{animation-play-state:paused}
 .p2-sun-art-wrap::before{
   content:"";position:absolute;inset:6px 4px 2px;border-radius:50%;
   background:radial-gradient(circle at 46% 34%, rgba(255,244,214,.8), rgba(255,244,214,0) 66%);
@@ -177,8 +183,6 @@
 .p2-sun-art{
   position:relative;width:62px;height:70px;display:block;overflow:visible;
   filter:drop-shadow(0 5px 8px rgba(120,86,32,.17));
-  animation:p2SunSway 6s ease-in-out infinite;
-  transform-origin:50% 78%;
 }
 .p2-sticker-edge{flood-color:#fffdf7}
 /* 只有花盘转，花盆茎叶留在原地；这样点击像「向日葵转头」，不是整盆乱转 */
@@ -206,7 +210,7 @@
   100%{opacity:0;transform:translate(var(--sx,0),var(--sy,-26px)) scale(1)}
 }
 @media (prefers-reduced-motion:reduce){
-  .p2-sun-art{animation:none}
+  .p2-sun-art-wrap{animation:none}
   .p2-sun.is-spin .p2-sun-head{animation:none}
   .p2-sun-spark{animation:none;display:none}
 }

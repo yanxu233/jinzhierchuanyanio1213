@@ -429,7 +429,7 @@
     try {
       var sc = window.Y && window.Y.statusConfig;
       if(sc && typeof sc.notifyChange === 'function'){
-        sc.notifyChange(displayNames().peer, body, at || Date.now());
+        sc.notifyChange(displayNames().peer, body, at || Date.now(), stateCid());
       }
     } catch(e) {}
   }

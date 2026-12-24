@@ -2017,10 +2017,21 @@
     });
 
     input.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
+      const enter = e.key === 'Enter' || e.keyCode === 13;
+      if (!enter) return;
       if (e.isComposing) { e.preventDefault(); return; }
       e.preventDefault();
-      if (typeof form.requestSubmit === 'function') form.requestSubmit();
+      /* 旧 Safari（iOS < 16）/ 旧 WebView 没有 requestSubmit，
+         以前这里的守卫直接跳过导致输入被吞、键盘发送无反应。 */
+      if (window.Y && window.Y.util && typeof window.Y.util.submitForm === 'function') {
+        window.Y.util.submitForm(form);
+      } else if (typeof form.requestSubmit === 'function') {
+        try { form.requestSubmit(); } catch (err) {}
+      } else {
+        const ev = document.createEvent('Event');
+        ev.initEvent('submit', true, true);
+        form.dispatchEvent(ev);
+      }
     });
   }
 

@@ -126,6 +126,20 @@
     return { id: id, name: name, me: me, digits: num, number: num };
   }
 
+  function ensureContactThread(wantId) {
+    const c = contact('sms', wantId);
+    if (!c || !c.id) return null;
+    const id = 'sms-' + c.id;
+    let t = S.sms.filter(function (x) { return x && x.id === id && x.ch !== 'dm'; })[0];
+    if (!t) {
+      t = { id: id, ch: 'sms', name: c.name, msgs: [] };
+      S.sms.unshift(t);
+      snap = threadSnap(S);
+      saveHome();
+    }
+    return t;
+  }
+
   function ensureDmThread(wantId) {
     const c = contact('moments', wantId);
     if (!c || !c.id) return null;
@@ -772,6 +786,7 @@
     save: saveHome,
     photoSrc: mediaSrc,
     contact: contact,
+    ensureContactThread: ensureContactThread,
     ensureDmThread: ensureDmThread,
     identity: identity,
     hero: hero,

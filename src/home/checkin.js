@@ -96,18 +96,36 @@
     try { if (window.Y && window.Y.util && window.Y.util.timeMs) return window.Y.util.timeMs(v, unit, def, 'min'); } catch (e) {}
     return Math.max(1, Number(v) || def) * 60e3;
   }
+  /* 12s 一拍会遍历所有联系人：同一份 raw 的查岗配置归一化一次就够，写入后丢掉缓存 */
+  let relayCache = null;
+  function relayRawStr() {
+    try { return localStorage.getItem('yanio.relay.v1') || ''; } catch (e) { return ''; }
+  }
   function relayDoc(cid) {
-    try { return H.relay && H.relay.load ? H.relay.load(cid) : null; } catch (e) { return null; }
+    try {
+      if (!H.relay || !H.relay.load) return null;
+      const raw = relayRawStr();
+      if (!relayCache || relayCache.raw !== raw) relayCache = { raw: raw, byCid: Object.create(null) };
+      let key = cid;
+      if (key == null || key === '') {
+        try { key = (window.Y && Y.contacts && Y.contacts.activeId) ? (Y.contacts.activeId() || 'ta') : 'ta'; } catch (e) { key = 'ta'; }
+      }
+      key = String(key);
+      if (!Object.prototype.hasOwnProperty.call(relayCache.byCid, key)) {
+        relayCache.byCid[key] = H.relay.load(cid);
+      }
+      return relayCache.byCid[key];
+    } catch (e) { return null; }
   }
   /* 查岗扫描 / 自动掷点 / 联动回写都是后台流程，不是用户改设置：
      静音落盘，别让全局「已保存」提示在发消息后误弹出来 */
   function saveRelay(o, cid) {
     try {
       if (!(H.relay && H.relay.save)) return null;
-      const write = function () { return H.relay.save(o, cid); };
+      const write = function () { const r = H.relay.save(o, cid); relayCache = null; return r; };
       if (window.Y && Y.util && Y.util.quiet) return window.Y.util.quiet(write);
       return write();
-    } catch (e) { return null; }
+    } catch (e) { relayCache = null; return null; }
   }
   function emitUpdated() {
     try { window.dispatchEvent(new CustomEvent('yanio:check-updated')); } catch (e) {}
@@ -548,7 +566,7 @@
     try {
       var sc = window.Y && window.Y.statusConfig;
       if (sc && typeof sc.notifyChange === 'function') {
-        sc.notifyChange('', '把你的状态改成了：' + cp[0] + ' · ' + mp[0] + mp[1], now);
+        sc.notifyChange('', '把你的状态改成了：' + cp[0] + ' · ' + mp[0] + mp[1], now, cid);
       }
     } catch (e) {}
   }

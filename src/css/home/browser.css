@@ -176,6 +176,7 @@
 }
 .share-sheet{
   position:relative;width:min(420px,calc(100% - 24px));
+  max-height:calc(100% - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;
   margin-bottom:max(12px,calc(var(--safe-b) + 10px));
   padding:9px 18px calc(16px + var(--safe-b));
   border-radius:26px;background:rgba(255,255,255,.97);
@@ -184,9 +185,26 @@
   animation:shareUp .3s cubic-bezier(.22,.82,.3,1) both;
 }
 .share-grab{width:38px;height:4px;border-radius:999px;background:rgba(38,36,31,.14);margin:0 auto 12px}
-.share-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:12px}
+.share-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
 .share-head b{font-family:var(--serif);font-size:15px;font-weight:600;letter-spacing:.02em;color:var(--ink)}
-.share-head span{font-size:9.5px;letter-spacing:.08em;color:var(--ink-3)}
+.share-head span{font-size:9.5px;letter-spacing:.08em;color:var(--ink-3);text-align:right}
+.share-channels{display:flex;gap:6px;margin:0 0 10px}
+.share-channels button{
+  flex:1;height:34px;border-radius:11px;cursor:pointer;
+  border:1px solid rgba(38,36,31,.08);background:#f7f7f6;color:var(--ink-2);
+  font-family:inherit;font-size:12px;font-weight:500;
+  transition:background .16s ease,color .16s ease,border-color .16s ease;
+}
+.share-channels button.on{background:#2b2a25;border-color:#2b2a25;color:#fbfaf6;font-weight:600}
+.share-contacts{display:flex;gap:6px;overflow-x:auto;padding:0 0 10px;scrollbar-width:none}
+.share-contacts::-webkit-scrollbar{display:none}
+.share-contact{
+  flex:none;height:28px;padding:0 11px;border-radius:999px;cursor:pointer;white-space:nowrap;
+  border:1px solid rgba(38,36,31,.08);background:rgba(255,255,255,.86);color:var(--ink-2);
+  font-family:inherit;font-size:11px;
+}
+.share-contact.on{background:#f1f0ee;border-color:rgba(38,36,31,.22);color:var(--ink);font-weight:600}
+.share-tip{margin:10px 0 0;font-size:10.5px;line-height:1.7;color:var(--ink-3)}
 .share-card{
   display:flex;flex-direction:column;gap:5px;
   padding:13px 15px;border-radius:16px;
@@ -194,9 +212,11 @@
 }
 .share-card-tag{font-size:9px;letter-spacing:.14em;color:var(--ink-3)}
 .share-card-title{
+  width:100%;box-sizing:border-box;padding:0;border:0;background:transparent;outline:none;
   font-family:var(--serif);font-size:14px;font-weight:600;
   line-height:1.5;word-break:break-word;color:var(--ink);
 }
+.share-card-title::placeholder{color:var(--ink-3);font-weight:400}
 .share-card-url{
   font-size:10px;color:var(--ink-3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -227,6 +247,14 @@
   box-shadow:0 4px 12px -10px rgba(20,24,30,.9);
 }
 .share-actions .primary:active{transform:scale(.98)}
+body.night .share-sheet,html.night .share-sheet{background:rgba(24,26,32,.98);border-color:rgba(255,255,255,.08);color:var(--ink)}
+body.night .share-card,html.night .share-card{background:#20222a;border-color:rgba(255,255,255,.07)}
+body.night .share-channels button,html.night .share-channels button,
+body.night .share-contact,html.night .share-contact,
+body.night .share-note input,html.night .share-note input{background:#20222a;border-color:rgba(255,255,255,.08);color:var(--ink-2)}
+body.night .share-channels button.on,html.night .share-channels button.on{background:#ece9e1;border-color:#ece9e1;color:#17181d}
+body.night .share-contact.on,html.night .share-contact.on{background:#2b2f39;border-color:rgba(255,255,255,.22);color:var(--ink)}
+body.night .share-actions .ghost,html.night .share-actions .ghost{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08);color:var(--ink-2)}
 @keyframes shareFade{from{opacity:0}to{opacity:1}}
 @keyframes shareUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 
@@ -551,6 +579,12 @@ body.night .bili-ua-warn button{background:rgba(255,255,255,.07);border-color:rg
   color:var(--ink-3);font-size:14px;line-height:1;cursor:pointer;
 }
 .watch-hist-x:active{background:rgba(38,36,31,.06)}
+.watch-hist-share{
+  flex:none;width:26px;height:26px;border-radius:50%;border:0;background:transparent;
+  display:grid;place-items:center;color:var(--ink-3);cursor:pointer;
+}
+.watch-hist-share svg{width:13px;height:13px}
+.watch-hist-share:active{background:rgba(38,36,31,.06)}
 .bili-home-btn{flex:none;height:28px;padding:0 10px}
 button:focus-visible,.bili-chip:focus-visible,.wcset-tog:focus-visible,.wcset-btn:focus-visible{
   outline:2px solid rgba(95,127,110,.72);outline-offset:2px;

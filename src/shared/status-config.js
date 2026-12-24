@@ -110,8 +110,15 @@
   function isDefaultPeerName(n) {
     return !n || n === '联系人' || n === 'TA' || n === 'ta' || n === '梦角' || n === '言';
   }
-  function peerDisplayName() {
+  function peerDisplayName(cid) {
     let name = '';
+    if (cid) {
+      try {
+        const C = window.Y && window.Y.contacts;
+        if (C && C.name) name = String(C.name(cid, 'chat') || '').trim();
+      } catch (e) {}
+      return isDefaultPeerName(name) ? '梦角' : name;
+    }
     try {
       const d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
       name = String((d && d.profile && d.profile.name) || '').trim();
@@ -124,38 +131,49 @@
     }
     return isDefaultPeerName(name) ? '梦角' : name;
   }
-  function chatPeerAvatar() {
+  function chatPeerAvatar(cid) {
+    let useCid = cid ? String(cid) : '';
+    if (useCid) {
+      try {
+        const C = window.Y && window.Y.contacts;
+        if (C && C.get && !C.get(useCid)) useCid = '';
+      } catch (e) {}
+    }
     try {
       const ID = window.Y && window.Y.store && window.Y.store.identity;
-      const v = ID && typeof ID.get === 'function' ? ID.get('chat') : null;
+      const v = ID && typeof ID.get === 'function' ? ID.get('chat', useCid || undefined) : null;
       if (v && v.peerAvatar) return v.peerAvatar;
     } catch (e) {}
-    try {
-      const raw = JSON.parse(localStorage.getItem('yanio.chat.style.v1') || 'null');
-      if (raw) {
-        const view = raw.idPool === 'split' && raw.idViews ? raw.idViews.chat : null;
-        if (view && view.peerAvatar) return view.peerAvatar;
-        if (raw.peerAvatar) return raw.peerAvatar;
-      }
-    } catch (e) {}
+    if (!useCid) {
+      try {
+        const raw = JSON.parse(localStorage.getItem('yanio.chat.style.v1') || 'null');
+        if (raw) {
+          const view = raw.idPool === 'split' && raw.idViews ? raw.idViews.chat : null;
+          if (view && view.peerAvatar) return view.peerAvatar;
+          if (raw.peerAvatar) return raw.peerAvatar;
+        }
+      } catch (e) {}
+    }
     return '';
   }
-  function notifyChange(title, body, at) {
+  function notifyChange(title, body, at, cid) {
     body = String(body || '').trim();
     if (!body) return false;
     const top = topWindow();
     let sys = null;
     try { sys = top && top.Y && top.Y.system; } catch (e) {}
     if (!sys || typeof sys.notify !== 'function') return false;
+    const cidStr = cid == null || cid === '' ? '' : String(cid);
     const opts = {
       at: Number(at) || Date.now(),
       route: 'chat',
-      avatar: chatPeerAvatar(),
+      avatar: chatPeerAvatar(cidStr),
+      contactId: cidStr || undefined,
       action: function () {
         try { if (top.YanioShell && typeof top.YanioShell.open === 'function') top.YanioShell.open('chat'); } catch (e) {}
       }
     };
-    const name = String(title || '').trim() || peerDisplayName();
+    const name = String(title || '').trim() || peerDisplayName(cidStr);
     const titleText = /^\[[^\]]+\]\s/.test(name) ? name : ('[状态] ' + name);
     try {
       return sys.notify('social', titleText, body, opts) !== false;

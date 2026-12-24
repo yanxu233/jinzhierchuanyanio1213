@@ -405,11 +405,18 @@
     return true;
   }
 
-  function toThread(item, source, who) {
+  function toThread(item, source, who, opts) {
     const p = payload(item);
     if (!hasContent(p)) return false;
-    /* 短信 / 私信已各自独立：转发落在最近说过话的那条线（都没聊过就是短信） */
-    const t = H.activeThread ? H.activeThread() : (H.ensureContactThread ? H.ensureContactThread() : null);
+    /* 短信 / 私信已各自独立：指定渠道和联系人就落到那位联系人的对应会话，否则落在最近说过话的那条线 */
+    const C = window.Y && window.Y.contacts;
+    const cid = String((opts && (opts.cid || opts.contactId)) || (C && C.activeId ? C.activeId() : '') || '');
+    const ch = String((opts && (opts.channel || opts.ch)) || '');
+    let t = null;
+    const targeted = !!(ch && cid);
+    if (ch === 'sms' && cid && typeof H.ensureContactThread === 'function') t = H.ensureContactThread(cid);
+    else if (ch === 'dm' && cid && typeof H.ensureDmThread === 'function') t = H.ensureDmThread(cid);
+    if (!t && !targeted) t = H.activeThread ? H.activeThread() : (H.ensureContactThread ? H.ensureContactThread() : null);
     if (!t) return false;
     const m = { from: who === 'me' ? 'me' : 'them', at: Date.now(), fwd: source || '消息' };
     if (p.fwdVia) m.fwdVia = p.fwdVia;
@@ -463,9 +470,15 @@
     return true;
   }
 
-  /* 手动转发：我转的，落在对方页面里显示成我说的 */
-  H.forwardToChat = function (item, source) { return toChat(item, source, 'me'); };
-  H.forwardToThread = function (item, source) { return toThread(item, source, 'me'); };
+  /* 手动转发：我转的，落在对方页面里显示成我说的；opts 可指定 channel(chat/sms/dm) 与 cid */
+  H.forwardToChat = function (item, source, opts) {
+    const cid = typeof opts === 'string' ? opts : (opts && (opts.cid || opts.contactId));
+    return toChat(item, source, 'me', cid || undefined);
+  };
+  H.forwardToThread = function (item, source, opts) {
+    if (opts && (opts.channel === 'chat' || opts.ch === 'chat')) return H.forwardToChat(item, source, opts);
+    return toThread(item, source, 'me', opts);
+  };
 
   /* 短信 / 私信里我发的消息 → 聊天，由 TA 转发过去 */
   function autoFromThread(source, item, cid) {

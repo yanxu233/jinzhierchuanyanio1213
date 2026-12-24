@@ -275,9 +275,28 @@
   function contactNameById(id, fallback) {
     if (id) {
       const C = contactsApi();
-      if (C) { try { const n = C.name(id, 'sms'); if (n) return n; } catch (e) {} }
+      if (C) {
+        try {
+          if (!C.get || C.get(id)) {
+            const n = C.name(id, 'sms');
+            if (n) return n;
+          }
+        } catch (e) {}
+      }
     }
     return fallback;
+  }
+  /* 旧记录没带联系人 id 时的归属兜底：默认联系人仍是列表第一位，不能拿当前选中的联系人顶替 */
+  function legacyContactName() {
+    try {
+      const C = contactsApi();
+      if (C && C.list) {
+        const list = C.list() || [];
+        const hit = list.filter(function (x) { return x && x.id === 'ta'; })[0] || list[0];
+        if (hit && hit.name) return String(hit.name);
+      }
+    } catch (e) {}
+    return '联系人';
   }
   function viaNameFor(m, t, fallback) {
     if (m && m.viaSenderId) {
@@ -301,24 +320,38 @@
   function isMyPost(m) { return !!m && (POV ? !!m.by : !m.by); }
   function postAuthorName(m) {
     if (isMyPost(m)) return meName();
-    return POV ? IDENT.peer : String((m && m.by) || '联系人');
+    if (POV) return IDENT.peer;
+    const byId = String((m && m.byId) || '');
+    if (byId) {
+      const nm = contactNameById(byId, '');
+      if (nm) return nm;
+    }
+    return String((m && m.by) || '联系人');
   }
   function postAuthorId(m) {
     if (isMyPost(m)) return '';
     return POV ? '' : String((m && m.byId) || '');
   }
   /* 私信里对面显示谁：用户视角＝联系人、联系人视角＝用户；存储的 t.name 仍是联系人 */
-  function dmPeerName(t) { return POV ? IDENT.peer : String((t && t.name) || '联系人'); }
+  function dmPeerName(t) {
+    if (POV) return IDENT.peer;
+    return String((t && t.name) || contactNameById(threadCid(t), '') || '联系人');
+  }
   function dataUserName() { return POV ? IDENT.peer : meName(); }
-  function dataContactName(t) { return POV ? IDENT.me : String((t && t.name) || IDENT.peer || '联系人'); }
+  function dataContactName(t) {
+    if (POV) return IDENT.me;
+    return String((t && t.name) || contactNameById(threadCid(t), '') || IDENT.peer || '联系人');
+  }
   /* 跨手机操作的真实操作人：动态里的 viaPhone 内容一律写清是谁按的 */
   function viaRealName(item, fallback) {
     if (!item || !item.viaPhone) return '';
     if (item.viaSender === 'user') return dataUserName();
+    const own = item.byId ? contactNameById(item.byId, '') : '';
+    const senderFallback = item.viaSenderName || own || legacyContactName();
     if (item.viaSender === 'contact') {
-      return contactNameById(item.viaSenderId, item.viaSenderName || dataContactName());
+      return contactNameById(item.viaSenderId, senderFallback);
     }
-    return fallback === 'user' ? dataUserName() : contactNameById(item.viaSenderId, item.viaSenderName || dataContactName());
+    return fallback === 'user' ? dataUserName() : contactNameById(item.viaSenderId, senderFallback);
   }
   function viaTagHtml(item, fallback) {
     if (!item || !item.viaPhone) return '';
@@ -401,14 +434,27 @@
     if (dirty) H.save();
     return dirty;
   }
-  function posterOf(name) {
+  function posterOf(name, id) {
     const nm = String(name == null ? '' : name).trim();
     if (POV) {
       if (nm === IDENT.me) return peerHandle(activeContactId());
       if (IDENT.peerAlias.indexOf(nm) >= 0 || nm === IDENT.peer) return customHandle();
       return '';
     }
-    const cid = contactIdByNameOrId(nm, '');
+    /* 有明确联系人 id 时先按 id 找：同名或改过昵称时不会拿错另一位联系人的资料 */
+    let cid = '';
+    if (id) {
+      const raw = String(id).replace(/^(?:sms|dm)-/, '');
+      if (raw && raw.indexOf('xreq-') !== 0) {
+        let valid = true;
+        try {
+          const C = contactsApi();
+          if (C && C.get) valid = !!C.get(raw);
+        } catch (e) {}
+        if (valid) cid = raw;
+      }
+    }
+    if (!cid) cid = contactIdByNameOrId(nm, '');
     if (cid) return peerHandle(cid);
     if (IDENT.peerAlias.indexOf(nm) >= 0) return peerHandle(activeContactId());
     return '';
@@ -605,7 +651,7 @@
   function handleFor(name, id) {
     /* 联系人可以在动态里自己起一个 @用户名（只影响动态）；
        联系人视角下两边互换：当前查看者用 peerHandle，对面（用户）用 ui.handle */
-    const custom = posterOf(name);
+    const custom = posterOf(name, id);
     if (custom) return '@' + custom;
     if (id) {
       const raw = String(id);
@@ -633,7 +679,9 @@
       if (C && C.list) {
         const list = C.list() || [];
         let hit = null;
-        if (id) hit = list.filter(function (x) { return x && x.id === id; })[0] || null;
+        /* dm-<id> / sms-<id> 只是会话前缀，按裸联系人 id 查头像 */
+        const bareId = id ? String(id).replace(/^(?:sms|dm)-/, '') : '';
+        if (bareId) hit = list.filter(function (x) { return x && x.id === bareId; })[0] || null;
         if (!hit) {
           hit = list.filter(function (x) {
             if (!x) return false;
@@ -906,8 +954,28 @@
   }
 
   /* ---------------- 数据派生 ---------------- */
+  function defaultContactId() {
+    try {
+      const C = contactsApi();
+      if (C && C.list) {
+        const list = C.list() || [];
+        const hit = list.filter(function (x) { return x && x.id === 'ta'; })[0] || list[0];
+        if (hit && hit.id) return String(hit.id);
+      }
+    } catch (e) {}
+    return 'ta';
+  }
   function visiblePost(m) {
     if (!m) return false;
+    /* 联系人手机视角只看这位联系人自己发的 + 用户发的动态：
+       其他联系人发的帖子不能混进当前联系人的时间线和通知里。
+       旧数据没有 byId 的帖子属于默认联系人。 */
+    if (POV && m.by) {
+      const cid = contactId() || '';
+      if (!cid) return true;
+      if (m.byId) return String(m.byId) === cid;
+      return cid === defaultContactId();
+    }
     /* 联系人自己发的动态被隐藏 / 删除后，用户端不再无声消失：
        保留「撤回了一条动态」占位，可点开查看原文；联系人手机里照旧带已隐藏 / 已删除标记 */
     return true;
@@ -1153,24 +1221,37 @@
     const viewerName = meName();
     const viewerIsUser = !POV;
     const acctNameOf = function (isUser) { return isUser ? userN : contactN; };
-    const acctIdOf = function (isUser) { return isUser ? '' : contactId(); };
+    const acctIdOf = function (isUser, item) {
+      if (isUser) return '';
+      const raw = String((item && (item.byId || item.viaSenderId)) || '');
+      if (raw) return contactIdByNameOrId('', raw) || raw;
+      const by = String((item && (item.by || item.viaSenderName)) || '').trim();
+      if (by) return contactIdByNameOrId(by, '') || '';
+      return '';
+    };
     const viaNameOf = function (item, acctUser) {
       if (!item || !item.viaPhone) return '';
       const realUser = item.viaSender ? item.viaSender === 'user' : !acctUser;
-      return realUser ? userN : contactNameById(item.viaSenderId, item.viaSenderName || contactN);
+      if (realUser) return userN;
+      const own = item.byId ? contactNameById(item.byId, '') : '';
+      return contactNameById(item.viaSenderId, item.viaSenderName || own || legacyContactName());
     };
     const actorOf = function (item, acctUser) {
       if (acctUser) return userN;
-      return contactNameById(item && item.byId, (item && item.by) || contactN);
+      const byId = item && item.byId ? String(item.byId) : '';
+      const resolved = byId ? contactNameById(byId, '') : '';
+      if (resolved) return resolved;
+      return String((item && item.by) || '').trim() || legacyContactName();
     };
     const toViewer = function (c) {
       return !!(c && c.to && String(c.to) === viewerName);
     };
-    const labelFor = function (kind, acctUser, postAcctUser, c) {
+    const labelFor = function (kind, acctUser, postAcctUser, c, m) {
       const postIsViewerOwn = postAcctUser === viewerIsUser;
       const acctIsViewer = acctUser === viewerIsUser;
       const sameAcct = acctUser === postAcctUser;
-      const postOwnerName = postAcctUser ? userN : contactN;
+      const postOwnerName = postAcctUser ? userN
+        : (contactNameById(m && m.byId, '') || String((m && m.by) || '').trim() || legacyContactName());
       if (kind === 'like' || kind === 'repost') {
         const verb = kind === 'like' ? '喜欢' : '转推';
         if (sameAcct) return verb + '了自己的帖子';
@@ -1192,9 +1273,9 @@
       out.push({
         id: 'nl-' + m.id + '-' + (l.at || 0) + '-' + hashStr(String(l.by)),
         kind: 'like', toMe: false,
-        actor: actorOf(l, acctUser), byId: acctIdOf(acctUser),
+        actor: actorOf(l, acctUser), byId: acctIdOf(acctUser, l),
         at: Number(l.at) || Date.now(), snippet: m.text, quote: '', postId: m.id,
-        label: labelFor('like', acctUser, !m.by, null),
+        label: labelFor('like', acctUser, !m.by, null, m),
         viaPhone: l.viaPhone ? 1 : 0, viaName: viaNameOf(l, acctUser)
       });
     };
@@ -1203,9 +1284,9 @@
       out.push({
         id: 'nr-' + m.id + '-' + (r.at || 0) + '-' + hashStr(String(r.by)),
         kind: 'repost', toMe: false,
-        actor: actorOf(r, acctUser), byId: acctIdOf(acctUser),
+        actor: actorOf(r, acctUser), byId: acctIdOf(acctUser, r),
         at: Number(r.at) || Date.now(), snippet: m.text, quote: '', postId: m.id,
-        label: labelFor('repost', acctUser, !m.by, null),
+        label: labelFor('repost', acctUser, !m.by, null, m),
         viaPhone: r.viaPhone ? 1 : 0, viaName: viaNameOf(r, acctUser)
       });
     };
@@ -1214,9 +1295,9 @@
       out.push({
         id: 'nc-' + m.id + '-' + (c.at || 0) + '-' + hashStr(String(c.by || '') + '|' + String(c.text || '')),
         kind: 'reply', toMe: toViewer(c),
-        actor: actorOf(c, acctUser), byId: acctIdOf(acctUser),
+        actor: actorOf(c, acctUser), byId: acctIdOf(acctUser, c),
         at: Number(c.at) || Date.now(), snippet: m.text, quote: c.text || '', postId: m.id,
-        label: labelFor('reply', acctUser, !m.by, c),
+        label: labelFor('reply', acctUser, !m.by, c, m),
         viaPhone: c.viaPhone ? 1 : 0, viaName: viaNameOf(c, acctUser)
       });
     };
@@ -1258,11 +1339,13 @@
     momentsSorted().forEach((m) => {
       if (!m) return;
       if (m.viaPhone && !m.by && m.viaSender === 'contact') {
+        const senderCid = String(m.viaSenderId || '');
         out.push({
           id: 'np-' + m.id, kind: 'post', toMe: false,
           actor: userN, byId: '', at: Number(m.at) || Date.now(),
           snippet: m.text, quote: '', postId: m.id,
-          label: '用手机发了一条动态', viaPhone: 1, viaName: contactN
+          label: '用手机发了一条动态', viaPhone: 1,
+          viaName: contactNameById(senderCid, m.viaSenderName || legacyContactName())
         });
       }
       (Array.isArray(m.likes) ? m.likes : []).forEach((l) => {
@@ -1421,6 +1504,11 @@
     if (!c) return '联系人';
     if (itemAccountIsUser(c)) return dataUserName();
     if (POV) return dataContactName();
+    const byId = String(c.byId || '');
+    if (byId) {
+      const nm = contactNameById(byId, '');
+      if (nm) return nm;
+    }
     return String(c.by || '').trim() || dataContactName();
   }
   function commentTargetText(c, all) {
@@ -1493,11 +1581,11 @@
     return p;
   }
 
-  /* 老截图没存状态快照时，退回当前「我」的状态 / 心情 */
-  function liveMeStatus() {
+  /* 老截图没存状态快照时，退回这位联系人对应的「我」的状态 / 心情 */
+  function liveMeStatus(cid) {
     const all = readStore('yanio.status.state.v1') || {};
     const SS = window.Y && window.Y.statusState;
-    const me = SS ? SS.state(all, SS.activeId(), 'me', false) : (all && all.me && typeof all.me === 'object' ? all.me : {});
+    const me = SS ? SS.state(all, cid || SS.activeId(), 'me', false) : (all && all.me && typeof all.me === 'object' ? all.me : {});
     const chat = me.chat && String(me.chat.text || '').trim() ? me.chat : null;
     const mood = me.mood && String(me.mood.text || '').trim() ? me.mood : null;
     return {
@@ -1507,17 +1595,48 @@
       meMoodText: mood ? String(mood.text).slice(0, 8) : ''
     };
   }
-  function liveShotLook(how) {
-    const st = readStore('yanio.chat.style.v1') || {};
-    const d = readStore('yanio.chat.v1') || {};
-    const p = d.profile || {};
+  /* 某条截图属于哪位联系人：新数据带 contactId / look.contactId；旧数据看所属动态 byId */
+  function shotCidOf(shot, fallbackCid) {
+    return String((shot && (shot.contactId || (shot.look && shot.look.contactId))) || fallbackCid || '');
+  }
+  /* 截图快照是否可信：新截图带 contactId；旧截图没有 contactId，当时是按当前主联系人取的，
+     身份字段不可信，要按所属动态的联系人现场解析。 */
+  function shotLookOwned(look, cid) {
+    if (!look || typeof look !== 'object') return false;
+    const lc = look.contactId ? String(look.contactId) : '';
+    if (lc) return !cid || lc === String(cid);
+    return false;
+  }
+  /* 一次渲染内的身份 / 现场外观缓存：时间线里多张截图卡共用，别反复解析外观与聊天档案 */
+  let shotRenderCache = null;
+  function resetShotRenderCache() {
+    shotRenderCache = { ident: Object.create(null), live: Object.create(null) };
+  }
+  function liveShotLook(how, cidArg) {
+    const cid = String(cidArg || '');
+    const cacheKey = (how || 'chat') + '|' + cid;
+    if (shotRenderCache && shotRenderCache.live[cacheKey]) return shotRenderCache.live[cacheKey];
+    /* 每位联系人的聊天外观独立存 byContact.<cid>，不能都读顶层（默认联系人 ta 的） */
+    const stAll = readStore('yanio.chat.style.v1') || {};
+    let st = stAll;
+    if (cid && cid !== 'ta') {
+      const b = stAll.byContact && typeof stAll.byContact === 'object' ? stAll.byContact[cid] : null;
+      st = (b && typeof b === 'object') ? b : {};
+    }
+    let p = {};
+    try {
+      const C = contactsApi();
+      let d = cid && C && typeof C.chatDoc === 'function' ? C.chatDoc(cid) : null;
+      if (!d) d = readStore('yanio.chat.v1') || {};
+      p = d.profile || {};
+    } catch (e) { p = {}; }
     const list = Array.isArray(st.bgList) ? st.bgList : [];
     const i = Number(st.bgIdx);
     const sys = readStore('yanio.system.v1') || {};
     /* 旧截图没留 look 时，卡片顶栏仍是「用户」（按来源场景取原始身份，POV 下不能拿联系人名） */
-    const sv = shotIdentView(how || 'chat');
+    const sv = shotIdentView(how || 'chat', cid);
     const meName = (sv && sv.me) || (POV ? IDENT.peer : IDENT.me) || pickMeName(p.me, st.me);
-    return Object.assign(liveMeStatus(), {
+    const out = Object.assign(liveMeStatus(cid), {
       bgRef: i >= 0 && i < list.length ? String(list[i] || '') : '',
       bgX: st.bgX, bgY: st.bgY, bgScale: st.bgScale, fit: st.fit,
       bubbleOn: !!st.bubbleOn,
@@ -1533,6 +1652,8 @@
       night: !!(sys && sys.night && sys.night.on),
       meHandle: customHandle()
     });
+    if (shotRenderCache) shotRenderCache.live[cacheKey] = out;
+    return out;
   }
   /* 我的昵称：默认的「用户」不算改过，优先用形象页 / 通讯录里的名字 */
   function pickMeName(a, b) {
@@ -1608,14 +1729,19 @@
   function shotSceneCtx(how) {
     return how === 'sms' ? 'sms' : how === 'dm' ? 'moments' : 'chat';
   }
-  function shotIdentView(how) {
+  function shotIdentView(how, cid) {
+    const key = shotSceneCtx(how) + '|' + String(cid || '');
+    if (shotRenderCache && key in shotRenderCache.ident) return shotRenderCache.ident[key];
+    let v = null;
     try {
       const ID = identApi();
-      return ID && ID.get ? ID.get(shotSceneCtx(how)) : null;
-    } catch (e) { return null; }
+      v = ID && ID.get ? ID.get(shotSceneCtx(how), cid || undefined) : null;
+    } catch (e) { v = null; }
+    if (shotRenderCache) shotRenderCache.ident[key] = v;
+    return v;
   }
-  function shotAvaPair(how, look) {
-    const v = shotIdentView(how);
+  function shotAvaPair(how, look, cid) {
+    const v = shotIdentView(how, cid);
     const live = v
       ? { me: String(v.meAvatar || ''), peer: String(v.peerAvatar || '') }
       /* 身份库暂不可用：退回首屏缓存的 IDENT（POV 下已对调，翻回来） */
@@ -1623,7 +1749,7 @@
         me: String((POV ? IDENT.peerAva : IDENT.meAva) || ''),
         peer: String((POV ? IDENT.meAva : IDENT.peerAva) || '')
       };
-    if (!look || typeof look !== 'object') return live;
+    if (!look || typeof look !== 'object' || !shotLookOwned(look, cid)) return live;
     const own = function (k) { return Object.prototype.hasOwnProperty.call(look, k); };
     /* 新截图存了头像快照；旧截图没有这两个字段才退回当前身份 */
     return {
@@ -1690,8 +1816,8 @@
   }
   function shotMsgImgHtml(ref, alt) {
     const src = shotBgSrc(ref);
-    if (src) return '<img src="' + esc(src) + '" alt="' + esc(alt || '') + '">';
-    return '<img data-shot-img="' + esc(ref) + '" alt="' + esc(alt || '') + '">';
+    if (src) return '<img src="' + esc(src) + '" alt="' + esc(alt || '') + '" loading="lazy" decoding="async">';
+    return '<img data-shot-img="' + esc(ref) + '" alt="' + esc(alt || '') + '" loading="lazy" decoding="async">';
   }
   function shotLinkOf(m) {
     if (m && m.link && typeof m.link === 'object' && m.link.url) return m.link;
@@ -1806,38 +1932,51 @@
       (mood ? '<span class="x-shot-st-mood">' + esc((look.meMoodEmoji || '') + ' ' + mood) + '</span>' : '') +
     '</span>';
   }
-  function shotHtml(shot, fallbackLook, viewId) {
+  function shotHtml(shot, fallbackLook, viewId, postCid) {
     if (!shot || !Array.isArray(shot.msgs) || !shot.msgs.length) return '';
     const how = shot.source === 'sms' ? 'sms' : shot.source === 'dm' ? 'dm' : 'chat';
-    const look = (shot.look && typeof shot.look === 'object') ? shot.look
-      : (fallbackLook && typeof fallbackLook === 'object' ? fallbackLook : liveShotLook(how));
+    const cid = shotCidOf(shot, postCid);
+    const baseLook = (shot.look && typeof shot.look === 'object') ? shot.look
+      : (fallbackLook && typeof fallbackLook === 'object' ? fallbackLook : null);
+    /* 新截图（带 contactId）直接用当时快照；旧截图没有 contactId，名字 / 头像 / 状态
+       可能取了主联系人，改按这条动态所属联系人现场解析。live 只在需要时读，
+       避免每张卡都解析一遍聊天档案与外观。 */
+    const trusted = !!(baseLook && shotLookOwned(baseLook, cid));
+    let live = null;
+    function getLive() { return live || (live = liveShotLook(how, cid)); }
+    /* 旧截图保留原有壁纸 / 气泡风格（默认联系人），但身份字段用现场身份；
+       旧的多联系人截图连外观也可能是主联系人的，整块用该联系人的现场外观。 */
+    const styleLook = trusted ? baseLook
+      : (baseLook && cid && cid !== 'ta' ? getLive() : (baseLook || getLive()));
+    const idLook = trusted ? baseLook : getLive();
     const cls = 'xshot-' + (++shotSeq);
-    const bgSrc = how === 'chat' ? shotBgSrc(look.bgRef) : '';
-    const sv = shotIdentView(how);
+    const bgSrc = how === 'chat' ? shotBgSrc(styleLook.bgRef) : '';
+    const sv = shotIdentView(how, cid);
     const rawMe = (sv && sv.me) || (POV ? IDENT.peer : IDENT.me) || '用户';
-    const meName = String(look.meName || liveShotLook(how).meName || rawMe);
-    const fam = String(look.fontFamily || '').replace(/["\\<>]/g, '');
+    const meName = String((trusted ? baseLook.meName : '') || idLook.meName || rawMe);
+    const fam = String(styleLook.fontFamily || '').replace(/["\\<>]/g, '');
     const screenStyle = how === 'chat' && fam ? 'font-family:"' + fam + '",var(--sans);' : '';
     const ts = Number(shot.at) || Date.now();
     const dateLabel = dayOnly(ts) + ' ' + H.hm(ts);
-    const ava = shotAvaPair(how, look);
-    const peerName = String(look.peerName || (sv && sv.peer) || (POV ? IDENT.me : IDENT.peer) || '联系人');
+    const ava = trusted ? shotAvaPair(how, idLook, cid)
+      : { me: String(idLook.meAvatar || ''), peer: String(idLook.peerAvatar || '') };
+    const peerName = String((trusted ? baseLook.peerName : '') || idLook.peerName || (sv && sv.peer) || (POV ? IDENT.me : IDENT.peer) || '联系人');
     const names = { me: meName, peer: peerName };
-    const rows = shot.msgs.map(function (m) { return shotMsgHtml(m, look, ava, names, how); }).join('');
-    const custom = how === 'chat' ? shotCustomCss(cls, look) : '';
-    const head = how === 'chat' ? shotStatusHtml(look)
-      : how === 'dm' ? '<span class="x-shot-peer-status"><span class="x-shot-handle">' + esc('@' + (String(look.meHandle || '').trim() || meName)) + '</span></span>'
+    const rows = shot.msgs.map(function (m) { return shotMsgHtml(m, styleLook, ava, names, how); }).join('');
+    const custom = how === 'chat' ? shotCustomCss(cls, styleLook) : '';
+    const head = how === 'chat' ? shotStatusHtml(idLook)
+      : how === 'dm' ? '<span class="x-shot-peer-status"><span class="x-shot-handle">' + esc('@' + (String(idLook.meHandle || '').trim() || meName)) + '</span></span>'
       : '';
-    return '<div class="x-shot src-' + how + (how === 'chat' && look.night ? ' night' : '') + ' ' + cls + '"' + (viewId ? ' data-shotview="' + esc(viewId) + '"' : '') + '>' +
+    return '<div class="x-shot src-' + how + (how === 'chat' && styleLook.night ? ' night' : '') + ' ' + cls + '"' + (viewId ? ' data-shotview="' + esc(viewId) + '"' : '') + '>' +
       '<div class="x-shot-screen' + (bgSrc ? ' has-bg' : '') + '"' +
         (screenStyle ? ' style="' + esc(screenStyle) + '"' : '') +
-        ' data-shot-bg="' + esc(look.bgRef || '') + '"' +
-        (look.fontFile && how === 'chat' ? ' data-shot-font="' + esc(look.fontFile) + '" data-shot-cls="' + cls + '"' : '') + '>' +
+        ' data-shot-bg="' + esc(styleLook.bgRef || '') + '"' +
+        (styleLook.fontFile && how === 'chat' ? ' data-shot-font="' + esc(styleLook.fontFile) + '" data-shot-cls="' + cls + '"' : '') + '>' +
         (custom ? '<style>' + custom + '</style>' : '') +
-        '<div class="x-shot-wall" style="' + esc(shotBgStyle(look)) + '"></div>' +
+        '<div class="x-shot-wall" style="' + esc(shotBgStyle(styleLook)) + '"></div>' +
         '<div class="x-shot-topbar">' +
           '<span></span>' +
-          '<span class="x-shot-peer">' + (how === 'sms' ? '' : shotAvaHtml('me', look, null, ava)) +
+          '<span class="x-shot-peer">' + (how === 'sms' ? '' : shotAvaHtml('me', styleLook, null, ava)) +
             '<span class="x-shot-peerwrap"><b class="x-shot-peer-name">' + esc(meName) + '</b>' +
             head + '</span>' +
           '</span>' +
@@ -1931,9 +2070,10 @@
     if (!list.length) return '';
     const firstLook = list[0] && list[0].look && typeof list[0].look === 'object' ? list[0].look : null;
     const pid = String(m.id || '');
-    if (list.length === 1) return shotHtml(list[0], firstLook, pid + '|0');
+    const cid = String(m.byId || '');
+    if (list.length === 1) return shotHtml(list[0], firstLook, pid + '|0', cid);
     return '<div class="x-shots">' + list.map(function (s, i) {
-      return shotHtml(s, firstLook, pid + '|' + i);
+      return shotHtml(s, firstLook, pid + '|' + i, cid);
     }).join('') + '</div>';
   }
   function postPhotosHtml(m) {
@@ -1946,16 +2086,20 @@
       if (seen[s]) return;
       seen[s] = 1;
       const u = H.photoSrc({ src: s });
-      if (u && urls.indexOf(u) < 0) urls.push(u);
+      if (u) { if (!urls.some(function (x) { return x.u === u; })) urls.push({ u: u }); return; }
+      /* 媒体库还没加载到的 mref：留 data-mref 给媒体库就绪后原地补上，不用整页重画 */
+      if (String(s).indexOf('mref:') === 0) urls.push({ ref: s });
     });
     if (!urls.length) return '';
+    const imgTag = function (x) {
+      if (x.u) return '<img src="' + esc(x.u) + '" alt="" loading="lazy" decoding="async">';
+      return '<img data-mref="' + esc(x.ref) + '" alt="" loading="lazy" decoding="async">';
+    };
     if (urls.length === 1) {
-      return '<div class="x-post-photo' + (m.snow ? ' snow' : '') + '"><img src="' + esc(urls[0]) + '" alt="" loading="lazy" decoding="async"></div>';
+      return '<div class="x-post-photo' + (m.snow ? ' snow' : '') + '">' + imgTag(urls[0]) + '</div>';
     }
     const cols = urls.length >= 3 ? ' cols3' : '';
-    return '<div class="x-post-photos' + cols + '">' + urls.map(function (u) {
-      return '<img src="' + esc(u) + '" alt="" loading="lazy" decoding="async">';
-    }).join('') + '</div>';
+    return '<div class="x-post-photos' + cols + '">' + urls.map(imgTag).join('') + '</div>';
   }
   /* 联系人撤回（隐藏 / 删除）的动态占位：点「查看原文」展开仍留在本机的原帖 */
   function recallPostHtml(m) {
@@ -2168,7 +2312,7 @@
         : n.kind === 'post' ? IC.plus : IC.repost;
       const label = n.label || (n.toMe ? '回复了你的评论' : (n.self ? (selfLabels[n.kind] || labels[n.kind]) : labels[n.kind]));
       return '<button class="x-notif" type="button" data-xnotif="' + esc(n.id) + '">' +
-        '<span class="x-notif-ava x-userlink" data-xuser="' + esc(n.actor) + '" data-xuid="' + esc(n.byId || '') + '"><img src="' + avatarFor(n.actor) + '" alt=""><i class="' + n.kind + '">' + glyph + '</i></span>' +
+        '<span class="x-notif-ava x-userlink" data-xuser="' + esc(n.actor) + '" data-xuid="' + esc(n.byId || '') + '"><img src="' + avatarFor(n.actor, n.byId || '') + '" alt=""><i class="' + n.kind + '">' + glyph + '</i></span>' +
         '<span class="x-notif-main">' +
           '<span class="x-notif-text"><b class="x-userlink" data-xuser="' + esc(n.actor) + '" data-xuid="' + esc(n.byId || '') + '">' + esc(n.actor) + '</b> ' + label +
             (n.kind === 'reply' ? '「' + esc(n.quote) + '」' : '') +
@@ -2192,7 +2336,7 @@
     const preview = last && last.kind === 'image' ? '[图片]' : last && last.kind === 'gif' ? '[GIF]' : lc ? window.Y.links.meta(lc).title : (last ? (last.text || msgPreview(last)) : '');
     const at = dmLastAt(t);
     return [
-      nm || '', handleFor(nm || '', POV ? '' : t.id), preview || '',
+      nm || '', handleFor(nm || '', POV ? '' : threadCid(t)), preview || '',
       dayLabel(at), RK.dayLabel ? RK.dayLabel(at) : '',
       (POV ? '' : (t.id || ''))
     ];
@@ -2215,10 +2359,11 @@
           ? msgPreview(last)
           : lc ? window.Y.links.meta(lc).title : (last ? (last.text || msgPreview(last)) : '还没有消息');
     const hi = v => parsed ? RK.highlight(v || '', parsed) : esc(v || '');
+    const cid = POV ? '' : threadCid(t);
     return '<button class="x-dm-row" type="button" data-xdm="' + esc(t.id) + '">' +
-      '<span class="x-ava x-userlink" data-xuser="' + esc(nm) + '" data-xuid="' + esc(POV ? '' : (t.id || '')) + '"><img src="' + avatarFor(nm || '?') + '" alt=""></span>' +
+      '<span class="x-ava x-userlink" data-xuser="' + esc(nm) + '" data-xuid="' + esc(cid) + '"><img src="' + avatarFor(nm || '?', cid) + '" alt=""></span>' +
       '<span class="x-dm-main">' +
-        '<span class="x-dm-top"><b>' + hi(nm || '联系人') + '</b><span class="x-badge">' + IC.verified + '</span><span>' + hi(handleFor(nm || '', POV ? '' : t.id)) + '</span>' +
+        '<span class="x-dm-top"><b>' + hi(nm || '联系人') + '</b><span class="x-badge">' + IC.verified + '</span><span>' + hi(handleFor(nm || '', cid)) + '</span>' +
           '<time>' + esc(last ? ago(last.at) : '') + '</time></span>' +
         '<span class="x-dm-last">' + hi(preview) + '</span>' +
       '</span>' +
@@ -2894,18 +3039,30 @@
       return String(m.by) === String(name);
     });
   }
-  function threadForUser(name) {
+  function threadForUser(name, id) {
     const nm = String(name || '');
     if (POV && (nm === IDENT.peer || IDENT.peerAlias.indexOf(nm) >= 0)) {
       return threadOf(primaryThreadId()) || null;
     }
     if (!POV) {
+      /* 有联系人 id 时优先按 id 对会话：同名联系人不会串到别人的私信 */
+      const bareId = id ? String(id).replace(/^(?:sms|dm)-/, '') : '';
+      if (bareId) {
+        const byId = threadOf('dm-' + bareId);
+        if (byId) return byId;
+      }
       const hit = dmThreads().filter(t => String(t.name || '') === nm)[0];
       if (hit) return hit;
     }
     /* 通讯录昵称和联系人昵称可能不同，指向同一个人 */
     if (IDENT.peerAlias.indexOf(String(name)) >= 0) return threadOf(primaryThreadId()) || null;
     return null;
+  }
+  /* 私信会话对应的裸联系人 id（dm-<id>） */
+  function threadCid(t) {
+    const s = String((t && t.id) || '');
+    const m = /^(?:sms|dm)-(.+)$/.exec(s);
+    return m ? m[1] : String((t && t.contactId) || '');
   }
   function openUser(name, id, from) {
     const nm = String(name || '').trim();
@@ -2922,7 +3079,7 @@
       return;
     }
     userName = nm;
-    userId = id || '';
+    userId = id ? String(id).replace(/^(?:sms|dm)-/, '') : '';
     userFrom = from && from !== 'user' && from !== 'me' && from !== 'settings' ? from : 'home';
     page = 'user';
     dmId = null;
@@ -2944,7 +3101,7 @@
     const followers = 20 + (hashStr(nm + '|f') % 240);
     const follows = 6 + (hashStr(nm + '|g') % 19);
     const onFollow = following.has(nm);
-    const thread = threadForUser(nm);
+    const thread = threadForUser(nm, userId);
     const bio = USER_BIOS[hashStr('bio|' + nm) % USER_BIOS.length];
     /* 通讯录里的任一联系人都能在这里改资料（联系人视角下对面是用户，不改） */
     const targetCid = POV ? '' : (contactIdByNameOrId(nm, userId) || '');
@@ -2957,7 +3114,7 @@
         '<span class="x-prof-ava"><img src="' + avatarFor(nm, targetCid) + '" alt=""></span>' +
         '<div class="x-prof-actions">' +
           (isContact ? '<button class="x-prof-btn" type="button" data-xedituser>编辑资料</button>' : '') +
-          (thread ? '<button class="x-prof-btn" type="button" data-xusermsg="' + esc(nm) + '">发私信</button>' : '') +
+          (thread ? '<button class="x-prof-btn" type="button" data-xusermsg="' + esc(nm) + '" data-xuid="' + esc(userId) + '">发私信</button>' : '') +
           '<button class="x-prof-btn' + (onFollow ? ' on' : '') + '" type="button" data-xuserfollow="' + esc(nm) + '">' + (onFollow ? '已关注' : '关注') + '</button>' +
         '</div>' +
         '<div class="x-prof-name">' + esc(nm) + '<span class="x-badge">' + IC.verified + '</span></div>' +
@@ -3291,11 +3448,12 @@
     if (page === 'dm' && dmId) {
       const t = threadOf(dmId);
       const nm = t ? dmPeerName(t) : '私信';
-      const hd = t ? handleFor(nm, POV ? '' : t.id) : '';
+      const dmCid = t && !POV ? threadCid(t) : '';
+      const hd = t ? handleFor(nm, dmCid) : '';
       return '<header class="x-top x-top-dm">' +
         '<button class="x-hbtn x-back" type="button" data-xdm-back aria-label="返回私信">' + IC.chev + '</button>' +
-        '<span class="x-dm-head-ava x-userlink" data-xuser="' + esc(nm) + '" data-xuid="' + esc(t && !POV ? t.id : '') + '"><img src="' + esc(avatarFor(nm, t && !POV ? t.id : '')) + '" alt=""></span>' +
-        '<span class="x-dm-head-main"><b class="x-userlink" data-xuser="' + esc(nm) + '" data-xuid="' + esc(t && !POV ? t.id : '') + '">' + esc(nm) + '<span class="x-badge">' + IC.verified + '</span></b>' +
+        '<span class="x-dm-head-ava x-userlink" data-xuser="' + esc(nm) + '" data-xuid="' + esc(dmCid) + '"><img src="' + esc(avatarFor(nm, dmCid)) + '" alt=""></span>' +
+        '<span class="x-dm-head-main"><b class="x-userlink" data-xuser="' + esc(nm) + '" data-xuid="' + esc(dmCid) + '">' + esc(nm) + '<span class="x-badge">' + IC.verified + '</span></b>' +
           '<small>' + esc(hd) + '</small></span>' +
         (!POV && contactsApi() && contactsApi().list && contactsApi().list().length > 1
           ? '<button class="x-hbtn x-dm-switch" type="button" data-xdm-switch aria-label="切换联系人" title="切换联系人">' + (IC.swap || IC.chev) + '</button>'
@@ -4183,7 +4341,7 @@
         : '';
       return '<div class="x-lightbox x-shotview">' +
         '<div class="x-lightbox-top"><button class="x-lightbox-x" type="button" data-xlb-close aria-label="关闭">' + IC.close + '</button></div>' +
-        '<div class="x-shotview-box">' + shotHtml(shot, fl) + '</div>' + nav + '</div>';
+        '<div class="x-shotview-box">' + shotHtml(shot, fl, null, post && post.byId) + '</div>' + nav + '</div>';
     }
     const p = profilePhotos().filter(x => x.id === lightbox)[0];
     if (!p) return '';
@@ -4275,6 +4433,7 @@
   /* ---------------- 渲染 ---------------- */
   function render() {
     if (!bodyEl || !bodyEl.isConnected || H.current !== 'moments' || (H.panel && H.panel.hidden)) return;
+    resetShotRenderCache();
     if (xRecordOverlay && !xRecordOverlay.hidden) closeXOverlay();
     /* 正看着时间线 / 通知页 / 私信：把对应未读就地收掉（桌面角标随即归零） */
     if (momentsOnScreen()) {
@@ -4309,6 +4468,10 @@
     dmHoldBottom = dmOpen && !suppressDmHold;
     bodyEl.onclick = onClick;
     wire();
+    try {
+      const M = window.Y && window.Y.store && window.Y.store.media;
+      if (M && M.hydrate) M.hydrate(bodyEl);
+    } catch (e) {}
     paintShotAssets();
     paintDmStickers();
     hydrateDmQuoteImgs(bodyEl);
@@ -4539,7 +4702,7 @@
     if (e.target.closest('[data-xmeback]')) { const p = meBack || 'home'; meBack = ''; page = p; render(); return; }
     const uMsg = e.target.closest('[data-xusermsg]');
     if (uMsg) {
-      const t = threadForUser(uMsg.dataset.xusermsg);
+      const t = threadForUser(uMsg.dataset.xusermsg, uMsg.dataset.xuid || (page === 'user' ? userId : ''));
       if (t) { page = 'dm'; dmId = t.id; readThreads.add(t.id); saveUI(); setDmContactByThread(t.id); render(); }
       else H.toast('还没有和 TA 的私信');
       return;
@@ -5272,9 +5435,16 @@
     if (next) next.scrollTop = top;
   });
 
-  /* 设置里换头像 / 昵称：动态开着就原地重画，保留滚动位置 */
-  function identityChanged() {
+  /* 设置里换头像 / 昵称：动态开着就原地重画，保留滚动位置。
+     聊天消息写入 / 已读水位等也会触发 storage，但身份没变时不要整页重画（手机端会明显卡顿）。 */
+  function identitySig() {
+    if (!IDENT) return '';
+    return [IDENT.me, IDENT.peer, (IDENT.peerAlias || []).join(','), IDENT.meAva, IDENT.peerAva].join('\u0001');
+  }
+  function identityChanged(force) {
+    const prev = identitySig();
     IDENT = loadIdentity();
+    if (!force && identitySig() === prev) return;
     if (!momentsOnScreen() || sheetOpen || lightbox) return;
     closeMenu();
     const sc = $('#x-scroll', bodyEl);
@@ -5283,9 +5453,9 @@
     const next = $('#x-scroll', bodyEl);
     if (next) next.scrollTop = top;
   }
-  window.addEventListener('yanio:identity', identityChanged);
+  window.addEventListener('yanio:identity', function () { identityChanged(false); });
   window.addEventListener('storage', function (e) {
-    if (e && (e.key === 'yanio.chat.style.v1' || e.key === 'yanio.chat.v1' || e.key === UI_KEY)) identityChanged();
+    if (e && (e.key === 'yanio.chat.style.v1' || e.key === 'yanio.chat.v1' || e.key === UI_KEY)) identityChanged(false);
   });
   let mediaRefreshTimer = 0;
   window.addEventListener('yanio-media-loaded', function () {
@@ -5293,7 +5463,22 @@
     if (mediaRefreshTimer) return;
     mediaRefreshTimer = setTimeout(function () {
       mediaRefreshTimer = 0;
-      if (momentsOnScreen() && !sheetOpen && !lightbox) identityChanged();
+      if (!momentsOnScreen() || sheetOpen || lightbox) return;
+      /* 先把已加载的媒体补进现有 DOM，只有确实需要换头像 / 封面时才整页重画 */
+      let needsRender = false;
+      try {
+        const imgs = bodyEl ? bodyEl.querySelectorAll('img') : [];
+        for (let i = 0; i < imgs.length; i++) {
+          if (!imgs[i].getAttribute('src') && !imgs[i].hasAttribute('data-mref') && !imgs[i].hasAttribute('data-shot-img')) { needsRender = true; break; }
+        }
+      } catch (e) {}
+      try {
+        const M = window.Y && window.Y.store && window.Y.store.media;
+        if (M && M.hydrate && bodyEl) M.hydrate(bodyEl);
+      } catch (e) {}
+      paintShotAssets();
+      paintDmStickers();
+      if (needsRender) identityChanged(true);
     }, 120);
   });
 

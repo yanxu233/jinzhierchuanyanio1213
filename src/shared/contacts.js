@@ -469,14 +469,23 @@
     });
     try {
       const ddz = readJSON('yanio.ddz.v1', null);
-      if (ddz && ddz.room && Array.isArray(ddz.room.seats)) {
+      if (ddz && typeof ddz === 'object') {
         let dirty = false;
-        ddz.room.seats = ddz.room.seats.map(function (s) {
-          if (s && s.kind === 'contact' && String(s.contactId || '') === id) { dirty = true; return null; }
-          return s;
-        });
+        let seatsDirty = false;
+        if (ddz.room && Array.isArray(ddz.room.seats)) {
+          ddz.room.seats = ddz.room.seats.map(function (s) {
+            if (s && s.kind === 'contact' && String(s.contactId || '') === id) { seatsDirty = true; dirty = true; return null; }
+            return s;
+          });
+        }
+        if (seatsDirty && ddz.room && Array.isArray(ddz.room.log)) {
+          ddz.room.log.push({ at: Date.now(), text: '联系人已删除，座位已空出。' });
+        }
+        if (ddz.favor && typeof ddz.favor === 'object' && Object.prototype.hasOwnProperty.call(ddz.favor, id)) {
+          delete ddz.favor[id];
+          dirty = true;
+        }
         if (dirty) {
-          if (Array.isArray(ddz.room.log)) ddz.room.log.push({ at: Date.now(), text: '联系人已删除，座位已空出。' });
           writeJSON('yanio.ddz.v1', ddz);
           fireStorage('yanio.ddz.v1', JSON.stringify(ddz));
         }
@@ -547,6 +556,26 @@
             return !(c && (String(c.contactId || '') === id || (!c.contactId && names.indexOf(String(c.name || '')) >= 0)));
           });
           if (home.calls.length !== before) changed = true;
+        }
+        /* 桌面小组件里按联系人存的字段（桌面头像 / 今日留言指定 / 重抽计数）一起清掉，
+           否则引用到的 mref 图会被判定仍在使用、一直留在媒体库 */
+        const wdg = home.widgets;
+        if (wdg && typeof wdg === 'object') {
+          if (wdg.wall && wdg.wall.peerBy && typeof wdg.wall.peerBy === 'object' && Object.prototype.hasOwnProperty.call(wdg.wall.peerBy, id)) {
+            collectMrefs(wdg.wall.peerBy[id], removedRefs);
+            delete wdg.wall.peerBy[id];
+            changed = true;
+          }
+          if (wdg.noteReroll && wdg.noteReroll.by && typeof wdg.noteReroll.by === 'object' && Object.prototype.hasOwnProperty.call(wdg.noteReroll.by, id)) {
+            delete wdg.noteReroll.by[id];
+            changed = true;
+          }
+          if (wdg.noteBy === id) { wdg.noteBy = ''; changed = true; }
+          if (wdg.noteRandom && typeof wdg.noteRandom === 'object' && wdg.noteRandom.id === id) {
+            wdg.noteRandom.id = '';
+            wdg.noteRandom.date = '';
+            changed = true;
+          }
         }
         if (changed) {
           writeJSON('yanio.glass.home.v1', home);
@@ -675,10 +704,13 @@
     if (!next || typeof next !== 'object') next = seedDoc(target);
     next = ensureDocShape(next, target);
     if (!next.profile.name || defaultPeer(next.profile.name)) next.profile.name = nameOf(target, 'chat');
-    const raw = writeJSONRaw(CHAT_KEY, next);
-    /* 3) 切换当前联系人 */
+    /* 3) 先切换当前联系人并落盘，再写聊天档案：
+       其它窗口 / 聊天 iframe 会依次收到 KEY、CHAT_KEY 的同步广播；
+       若反过来先写 CHAT_KEY，子页面会先按旧 activeId 解析身份再渲染，
+       出现「聊天记录已是新联系人、顶栏昵称和头像仍是上一位」的中间态。 */
     r.activeId = id;
     saveReg();
+    const raw = writeJSONRaw(CHAT_KEY, next);
     /* 同文档的 storage 监听不需要补（会重复触发 contacts-changed）；
        其它标签页 / iframe 由 idb-storage 的写入广播同步。
        样式按 profile.id 分联系人读取，内存里同一份 STYLE_KEY 不需要重播。 */

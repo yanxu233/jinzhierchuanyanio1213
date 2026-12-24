@@ -237,11 +237,35 @@
     });
     (Array.isArray(home.moments) ? home.moments : []).forEach(function (m) {
       if (!m) return;
-      const at = favAtOf(m);
-      if (!at) return;
-      const cid = m.byId || fallbackCid;
-      const cname = m.by ? nameOf(m.byId, m.by) : nameOf(cid, fallbackName);
-      take(cid || 'ta', cname, '[动态] ' + String(m.text || (m.shot ? '截图' : '动态')).slice(0, 80), at);
+      const text = '[动态] ' + String(m.text || (m.shot ? '截图' : '动态')).slice(0, 80);
+      const favTime = function (v, atAny) {
+        return v === true ? (Number(atAny) || 0) : (Number(v) || 0);
+      };
+      if (m.by) {
+        const at = favTime(m.taSelfFav, m.at) || favTime(m.taFav, m.at);
+        if (!at) return;
+        const cid = m.byId ? String(m.byId) : fallbackCid;
+        take(cid || 'ta', nameOf(cid, m.by || fallbackName), text, at);
+        return;
+      }
+      /* 我的动态被不同联系人各自收藏：taFavByContact 按联系人分开取，
+         默认联系人兼容旧 taFav 单字段，不能再一律算到当前联系人头上。 */
+      const map = m.taFavByContact && typeof m.taFavByContact === 'object' ? m.taFavByContact : null;
+      let got = false;
+      if (map) {
+        Object.keys(map).forEach(function (cid) {
+          const at = favTime(map[cid], m.at);
+          if (!at) return;
+          got = true;
+          take(cid || 'ta', nameOf(cid, fallbackName), text, at);
+        });
+      }
+      const legacy = favTime(m.taFav, m.at);
+      if (legacy && !(map && map.ta)) {
+        got = true;
+        take('ta', nameOf('ta', fallbackName), text, legacy);
+      }
+      if (!got) return;
     });
     return Array.from(groups.values()).sort(function (a, b) { return b.at - a.at; });
   }

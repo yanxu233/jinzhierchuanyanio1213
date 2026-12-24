@@ -281,14 +281,29 @@
     };
   }
 
+  /* 今日留言字卡池缓存：素材库 / 联系人不变时，60s 刷新与 focus / storage 事件不再反复
+     把所有分类池合并、去重、洗牌；素材更新 / 切联系人时 bump 清空。 */
+  let noteRev = 0;
+  const bookCache = new Map();
+  const dailyCache = new Map();
+  function bumpNoteCache() {
+    noteRev++;
+    bookCache.clear();
+    dailyCache.clear();
+  }
+
   function bookTexts(paths, cid) {
     const M = window.Y && window.Y.materials;
     if (!M || !M.pool) return [];
+    if (M.invalidate) { try { M.invalidate(); } catch (e) {} }
+    const id = cid || noteSource().id;
+    const list = Array.isArray(paths) ? paths : [paths];
+    const key = noteRev + '|' + id + '|' + list.join(',');
+    const hit = bookCache.get(key);
+    if (hit) return hit;
     const out = [];
     try {
-      if (M.invalidate) M.invalidate();
-      const id = cid || noteSource().id;
-      (Array.isArray(paths) ? paths : [paths]).forEach(function (path) {
+      list.forEach(function (path) {
         M.pool(id, path).forEach(function (x) {
           const t = x && (x.text || x.title || x.name);
           if (!t) return;
@@ -299,11 +314,13 @@
       });
     } catch (e) {}
     const seen = {};
-    return out.filter(function (t) {
+    const clean = out.filter(function (t) {
       if (seen[t]) return false;
       seen[t] = 1;
       return true;
     });
+    bookCache.set(key, clean);
+    return clean;
   }
 
   /* 稳定伪随机：同一种子同一 k 恒返回同一个数，跨天换种子才会变 */
@@ -354,20 +371,26 @@
   }
 
   function dailyNotes(cid) {
+    const now = new Date();
+    const r = rerollState(cid);
+    const seed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate()
+      + (r.n || 0) * 97 + contactSeed(cid);
+    const ckey = noteRev + '|' + String(cid || '') + '|' + seed;
+    const hit = dailyCache.get(ckey);
+    if (hit) return hit;
     let pool = bookTexts(['import.主字卡'], cid);
     if (!pool.length) {
       const M = window.Y && window.Y.materials;
       const cats = M && M.categories ? M.categories('chat') : [];
       pool = bookTexts(cats.map(function (c) { return c.path; }), cid);
     }
-    const now = new Date();
-    const r = rerollState(cid);
-    const seed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate()
-      + (r.n || 0) * 97 + contactSeed(cid);
     /* 条数也由种子决定：2~5 张，当天重抽前不变 */
     const count = 2 + Math.floor(seededRnd(seed, 9) * 4);
-    if (pool.length) return pickDaily(pool, Math.min(count, pool.length), seed);
-    return pickDaily(NOTES, Math.min(count, NOTES.length), seed);
+    const out = pool.length
+      ? pickDaily(pool, Math.min(count, pool.length), seed)
+      : pickDaily(NOTES, Math.min(count, NOTES.length), seed);
+    dailyCache.set(ckey, out);
+    return out;
   }
 
   /* 动态昵称：按「动态及私信」这一套身份读，改完写回并收进该场景昵称库 */
@@ -499,7 +522,8 @@
         return /[。！？…~～”」』.]$/.test(s) ? s : s + '。';
       }).join('');
       const postSig = body + '\u0001' + src.name + '\u0001' + (src.hasMany ? '1' : '0');
-      if (quote.dataset.postSig === postSig && oldNote) { syncQuote(); return; }
+      /* 内容没变（60s / focus 刷新）不重写 DOM、也不立刻强制量高度；resize 时另有 syncQuote */
+      if (quote.dataset.postSig === postSig && oldNote) return;
       quote.dataset.postSig = postSig;
       quote.innerHTML = '<span class="post-note-wrap">' +
           '<span class="post-note">' + esc('“' + body + '”') + '</span>' +
@@ -516,7 +540,7 @@
         nextNote.scrollTop = nextNote.textContent === oldText ? oldTop : 0;
         nextNote.addEventListener('scroll', syncQuote, { passive: true });
       }
-      syncQuote();
+      /* 只留下一帧量一次；刚写完 innerHTML 就同步量会触发一次整页强制排版 */
       requestAnimationFrame(syncQuote);
     }
   }
@@ -1108,7 +1132,8 @@
   }
   H.widgets = { refresh: refresh, setWall: setWall, openWallSheet: openWallSheet, wallInfo: wallInfo };
 
-  refresh();
+  /* 首帧先让开屏层 / 其它模块把 DOM 挂完，下一帧再画，避免启动阶段多次强制排版 */
+  requestAnimationFrame(refresh);
   window.addEventListener('resize', syncQuote);
   bootWeather();
   /* 桌面隐藏时不做 60s 整页重绘；切回可见 / 聚焦时由 focus 与下方事件补刷 */
@@ -1122,10 +1147,11 @@
     }
   });
   /* 素材库（今日留言）在 IndexedDB 读进内存 / 字卡改动后重画一次 */
-  window.addEventListener('yanio-material-ready', function () { paintPost(); }, { once: true });
-  window.addEventListener('yanio-materials-updated', function () { paintPost(); });
+  window.addEventListener('yanio-material-ready', function () { bumpNoteCache(); paintPost(); }, { once: true });
+  window.addEventListener('yanio-materials-updated', function () { bumpNoteCache(); paintPost(); });
   ['yanio:contacts-changed', 'yanio:contact-switched', 'yanio:identity'].forEach(function (name) {
     window.addEventListener(name, function () {
+      bumpNoteCache();
       paintWall();
       paintPost();
       try { window.dispatchEvent(new CustomEvent('yanio:widgets')); } catch (e) {}

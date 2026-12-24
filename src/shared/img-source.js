@@ -312,6 +312,7 @@
     close: close,
     deliver: deliver,
     isImage: isImage,
+    fixMime: fixMime,
     isCoarse: isCoarse,
     isImgInput: isImgInput
   };

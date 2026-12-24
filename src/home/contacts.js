@@ -26,24 +26,24 @@
   }
   /* 按场景取身份：sms = 通讯录（短信），moments = 动态及私信。
      三套身份 / 库由 Y.store.identity 统一解析（设置里可切独立库或共用池）。 */
-  function identView(ctx) {
+  function identView(ctx, cid) {
     try {
-      if (window.Y && Y.store && Y.store.identity) return Y.store.identity.get(ctx || 'sms');
+      if (window.Y && Y.store && Y.store.identity) return Y.store.identity.get(ctx || 'sms', cid || undefined);
     } catch (e) {}
     return null;
   }
   function contactsApi() {
-    try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; }
+    try { return window.Y && Y.contacts ? window.Y.contacts : null; } catch (e) { return null; }
   }
   function profile(ctx, cid) {
     const C = contactsApi();
-    const v = identView(ctx || 'sms');
-    /* 身份层 / 通讯录都可用时不必解析整份聊天记录；只有老数据缺身份时才回退读 profile */
-    const p = (!v && !C) ? ((chatData() || {}).profile || {}) : {};
     const wantCtx = String(ctx || '');
     let ctxId = '';
     if (C && C.contextId && (wantCtx === 'sms' || wantCtx === 'dm' || wantCtx === 'moments')) ctxId = C.contextId(wantCtx);
-    let id = String(cid || ctxId || (C && C.activeId ? C.activeId() : '') || p.id || 'ta');
+    let id = String(cid || ctxId || (C && C.activeId ? C.activeId() : '') || 'ta');
+    const v = identView(ctx || 'sms', id);
+    /* 身份层 / 通讯录都可用时不必解析整份聊天记录；只有老数据缺身份时才回退读 profile */
+    const p = (!v && !C) ? ((chatData() || {}).profile || {}) : {};
     let entry = C ? C.get(id) : null;
     if (!entry && C) { entry = C.active(); if (entry) id = entry.id; }
     const me = String((v && v.me) || p.me || '').trim() || '用户';
@@ -270,10 +270,25 @@
       return true;
     } catch (e) { return false; }
   }
+  /* 偷拿手机定时每秒检查一次：配置只读，按 yanio.reply.v1 原始串缓存，
+     避免每个联系人每秒都重新 JSON.parse + 全量归一化回复设置 */
+  let stealCfgCache = null;
   function stealRootCfg(cid) {
     try {
       const R = window.Y && window.Y.reply;
-      return (R && R.load ? R.load(cid) : null);
+      if (!R || !R.load) return null;
+      let raw = '';
+      try { raw = localStorage.getItem('yanio.reply.v1') || ''; } catch (e) { raw = ''; }
+      if (!stealCfgCache || stealCfgCache.raw !== raw) stealCfgCache = { raw: raw, byCid: Object.create(null) };
+      let key = cid;
+      if (key == null || key === '') {
+        try { key = (window.Y && Y.contacts && Y.contacts.activeId) ? (Y.contacts.activeId() || 'ta') : 'ta'; } catch (e) { key = 'ta'; }
+      }
+      key = String(key);
+      if (!Object.prototype.hasOwnProperty.call(stealCfgCache.byCid, key)) {
+        stealCfgCache.byCid[key] = R.load(cid);
+      }
+      return stealCfgCache.byCid[key];
     } catch (e) { return null; }
   }
   function lastStealAt(cid) {

@@ -871,6 +871,35 @@
     return (Math.round(n * 1000) / 1000) + ' ' + U.TIME_LABELS[unit];
   };
 
+  /* 兼容旧 Safari（iOS < 16）/ 旧 WebView：没有 HTMLFormElement.requestSubmit。
+     这些设备上按键盘「发送 / 前往」若只调 requestSubmit 会直接抛错，
+     用户输入被拦截却什么也没发出去；统一走这里，没有 requestSubmit 就
+     手动派发一个 submit 事件，仍会进表单上的 submit 监听并 preventDefault。 */
+  U.submitForm = function (form) {
+    if (!form) return false;
+    if (typeof form.requestSubmit === 'function') {
+      try { form.requestSubmit(); return true; } catch (e) {}
+    }
+    if (typeof form.dispatchEvent !== 'function') return false;
+    let ev = null;
+    try {
+      if (typeof Event === 'function') ev = new Event('submit', { bubbles: true, cancelable: true });
+    } catch (e) {}
+    if (!ev) {
+      try {
+        ev = document.createEvent('Event');
+        ev.initEvent('submit', true, true);
+      } catch (e) {
+        try {
+          ev = document.createEvent('HTMLEvents');
+          ev.initEvent('submit', true, true);
+        } catch (e2) { ev = null; }
+      }
+    }
+    if (!ev) return false;
+    try { form.dispatchEvent(ev); return true; } catch (e) { return false; }
+  };
+
   /* ---------- 时间单位分段控件（秒 / 分钟 / 小时） ----------
      视觉是三段纸感胶囊；底下保留原生 select（沿用各页原来的 data-*-unit 属性），
      这样现有 change 处理器和「改完值后再回写单位」的同步逻辑都不用改。 */

@@ -45,6 +45,10 @@
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{height:100%}
 html{background:#f0f0f0}
+/* 隐藏在桌面后面的预热 iframe：暂停全部 CSS 动画（含伪元素），掀开视图时父页移除该 class 再继续 */
+html.yanio-view-idle,html.yanio-view-idle *,html.yanio-view-idle *::before,html.yanio-view-idle *::after{
+  animation-play-state:paused!important;
+}
 body{
   margin:0;
   color:var(--ink);

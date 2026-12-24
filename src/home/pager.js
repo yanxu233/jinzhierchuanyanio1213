@@ -1,5 +1,5 @@
 /* yanio · 桌面：多页横向分页
-   第一页常用应用，第二页「问心 / 雪迹 / 触碰 / 心跳」，第三页斗地主。支持左右滑动与底部圆点切换；
+   第一页常用应用，第二页「问心 / 雪迹 / 触碰 / 心跳」，第三页查岗 / 斗地主 / 大富翁。支持左右滑动与底部圆点切换；
    拖动时轨道跟手实时位移（能翻到一半看到下一页），松手按距离 / 速度吸附回弹。
    分页容器 #apps 保留原 id（装修 / 角标 / 路由仍按 [data-app] 查询）。 */
 (function () {
@@ -326,8 +326,8 @@
     if (rowsRaf) return;
     rowsRaf = requestAnimationFrame(function () { rowsRaf = 0; syncRows(); });
   }
-  syncRows();
-  requestAnimationFrame(syncRows);
+  /* 启动阶段各脚本还在挂 DOM，先排到下一帧统一对齐一次；原先同步量 + 再 rAF 量两次强制排版 */
+  scheduleRows();
   window.addEventListener('load', scheduleRows);
   window.addEventListener('resize', scheduleRows);
   window.addEventListener('orientationchange', scheduleRows);

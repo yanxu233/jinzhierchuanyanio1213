@@ -7,6 +7,8 @@
 :root{--kb:0px}
 
 @media (hover:none),(pointer:coarse){
+  /* 真机实时毛玻璃最吃帧：触屏一律退回半透明底，滚动 / 切页不再逐帧重算模糊 */
+  *,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
   html,body{overscroll-behavior:none}
   body{touch-action:manipulation}
   /* iOS 对字号 < 16px 的输入框会在聚焦时放大整页。
@@ -28,7 +30,8 @@
   .snow{display:none}
 }
 
-/* 键盘弹起：输入栏抬到键盘上方，消息区同步让出这块高度 */
+/* 键盘让位：顶层 .view-frame 已按 --kb 缩到键盘上方，iframe 内 --kb 通常为 0；
+   这里保留兜底，只在顶层未让位的旧内核上再抬输入栏，绝不叠两份。 */
 .composer-wrap{bottom:var(--kb,0px)}
 .chat{padding-bottom:calc(106px + var(--safe-b, env(safe-area-inset-bottom, 0px)) + var(--kb,0px))}
 

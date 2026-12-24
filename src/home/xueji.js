@@ -603,14 +603,36 @@
     }
     return out;
   }
-  function loadFor(cid) {
+  /* 与 touch 同一套原始串缓存：角标 5s 一拍 / 定时补算 / 切联系人反复读同一份雪迹存档时
+     不再重复 JSON.parse + normalize 整份作品与事件。写入后同步换缓存。 */
+  let normCache = null;
+  function readSnowRaw() {
+    try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; }
+  }
+  function parseSnowDoc(raw) {
+    if (!raw) return null;
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (!raw || typeof raw !== 'object') return normalize(null);
-      if (cid === 'ta') return normalize(raw);
-      const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
-      return normalize(map && map[cid] ? map[cid] : null);
-    } catch (e) { return normalize(null); }
+      const doc = JSON.parse(raw);
+      return doc && typeof doc === 'object' ? doc : null;
+    } catch (e) { return null; }
+  }
+  function loadFor(cid) {
+    const id = String(cid || 'ta');
+    const raw = readSnowRaw();
+    if (!normCache || normCache.raw !== raw) {
+      normCache = { raw: raw, doc: parseSnowDoc(raw), byCid: Object.create(null) };
+    }
+    if (Object.prototype.hasOwnProperty.call(normCache.byCid, id)) return normCache.byCid[id];
+    let data;
+    const doc = normCache.doc;
+    if (!doc) data = normalize(null);
+    else if (id === 'ta') data = normalize(doc);
+    else {
+      const map = doc.byContact && typeof doc.byContact === 'object' ? doc.byContact : null;
+      data = normalize(map && map[id] ? map[id] : null);
+    }
+    normCache.byCid[id] = data;
+    return data;
   }
   let dataCid = activeCid();
   let DATA = loadFor(dataCid);
@@ -652,11 +674,13 @@
   function save() {
     try {
       const cid = dataCid;
+      const curRaw = readSnowRaw();
       let doc = {};
-      try {
-        const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-        if (raw && typeof raw === 'object') doc = raw;
-      } catch (e) {}
+      if (normCache && normCache.raw === curRaw && normCache.doc) doc = clone(normCache.doc);
+      else {
+        const parsed = parseSnowDoc(curRaw);
+        if (parsed) doc = parsed;
+      }
       const out = clone(DATA);
       delete out.byContact;
       if (cid === 'ta') {
@@ -666,7 +690,16 @@
         if (!doc.byContact || typeof doc.byContact !== 'object') doc.byContact = {};
         doc.byContact[cid] = out;
       }
-      localStorage.setItem(KEY, JSON.stringify(doc));
+      const nextRaw = JSON.stringify(doc);
+      localStorage.setItem(KEY, nextRaw);
+      if (normCache) {
+        normCache.raw = nextRaw;
+        normCache.doc = doc;
+        normCache.byCid[cid] = DATA;
+      } else {
+        normCache = { raw: nextRaw, doc: doc, byCid: Object.create(null) };
+        normCache.byCid[cid] = DATA;
+      }
     } catch (e) {}
     updateBadge();
   }
@@ -1787,7 +1820,9 @@
     if (sys && typeof sys.notify === 'function') {
       try {
         sys.notify('msg', id.peer || '联系人', '留下了一份新的雪迹', {
-          route: 'xueji', dmId: work.id,
+          route: 'xueji',
+          contactId: targetCid,
+          dmId: work.id,
           action: function () {
             try {
               if (targetCid && window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== String(targetCid)) {
@@ -2000,15 +2035,13 @@
     if (!Array.isArray(H.S.moments)) H.S.moments = [];
     const contact = who === 'contact';
     const idn = identity();
+    const postCid = String(dataCid || activeCid() || 'ta');
     const text = String(caption || '雪迹').slice(0, 160);
     const post = { id: uid('m'), text: text, at: Date.now(), snow: 1, snowWorkId: work && work.id || '' };
     if (ref) post.photo = ref;
     if (contact) {
       post.by = idn.peer || '联系人';
-      try {
-        const cid = dataCid || activeCid();
-        post.byId = String(cid);
-      } catch (e) {}
+      post.byId = postCid;
     }
     H.S.moments.unshift(post);
     if (typeof H.save === 'function') H.save();
@@ -2016,7 +2049,11 @@
     if (contact) {
       const sys = window.Y && window.Y.system;
       if (sys && typeof sys.notify === 'function') {
-        try { sys.notify('social', post.by, '发了新动态：' + text.slice(0, 60), { action: openMomentsForSnow }); } catch (e) {}
+        try {
+          sys.notify('social', post.by, '发了新动态：' + text.slice(0, 60), {
+            action: openMomentsForSnow, contactId: post.byId, route: 'moments'
+          });
+        } catch (e) {}
       }
     } else if (H.social && typeof H.social.onMyPost === 'function') {
       try { H.social.onMyPost(post); } catch (e) {}
@@ -2494,7 +2531,7 @@
     try {
       var sc = window.Y && window.Y.statusConfig;
       if (sc && typeof sc.notifyChange === 'function') {
-        sc.notifyChange('', '把你的状态改成了：' + cp[0] + ' · ' + mp[0] + mp[1], now);
+        sc.notifyChange('', '把你的状态改成了：' + cp[0] + ' · ' + mp[0] + mp[1], now, cid);
       }
     } catch (e) {}
   }

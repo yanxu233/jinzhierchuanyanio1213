@@ -96,8 +96,7 @@
   /* 桌面【设置 → 形象】改的是同一份昵称 / 头像：嵌在桌面 iframe 里时，
      父页写入 localStorage 会在本页触发 storage，收起来也能即时换掉。
      外观键变化时把壁纸 / 气泡 / 栏位 / 自定义 CSS 也一起重刷，预览 iframe 靠这条路径跟随。 */
-  window.addEventListener('storage', function(e){
-    if(!e || (e.key !== KEY && e.key !== CHAT_KEY)) return;
+  function refreshIdentityAll(){
     st = load();
     applyNames();
     applyAvatars();
@@ -108,7 +107,21 @@
     syncBubbleUI();
     applyReceipts();
     applyLayout();
+  }
+  window.addEventListener('storage', function(e){
+    if(!e || (e.key !== KEY && e.key !== CHAT_KEY)) return;
+    refreshIdentityAll();
   });
+  /* 多联系人切换 / 改名 / 换头像：通讯录注册表同步与聊天档案同步的先后顺序
+     不同浏览器 / iframe 可能反过来，统一收到后重读一次，别让顶栏停在旧名片上。 */
+  function onContactsEvent(e){
+    const d = e && e.detail || {};
+    if(e && e.type === 'yanio:contacts-changed' && (d.reason === 'chat' || d.reason === 'add')) return;
+    try { refreshIdentityAll(); } catch(err) {}
+  }
+  window.addEventListener('yanio:contact-switched', onContactsEvent);
+  window.addEventListener('yanio:contacts-changed', onContactsEvent);
+  window.addEventListener('yanio:identity', onContactsEvent);
   /* 旧壁纸迁进 IndexedDB / 媒体库加载完：bgList 里的 mref 这时才解析得出地址 */
   function onMediaSync(){
     st = load();

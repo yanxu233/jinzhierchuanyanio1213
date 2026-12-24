@@ -185,6 +185,22 @@
       key = String(key);
       return keyRevs.has(key) ? keyRevs.get(key) : 0;
     },
+    /* 原生 localStorage 里的写前日志（临时副本）占用：只做诊断展示，不暴露业务键 */
+    walStats: function () {
+      var count = 0, bytes = 0;
+      if (nativeLS) {
+        try {
+          for (var i = 0; i < nativeLS.length; i++) {
+            var k = nativeLS.key(i);
+            if (k && k.indexOf(WAL_PREFIX) === 0) {
+              count++;
+              bytes += (k.length + (nativeLS.getItem(k) || '').length) * 2;
+            }
+          }
+        } catch (e) {}
+      }
+      return { count: count, bytes: bytes };
+    },
     flush: function () {
       if (mode !== 'idb') return Promise.resolve(mode === 'native');
       return new Promise(function (resolve) {

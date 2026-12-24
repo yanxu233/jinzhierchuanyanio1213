@@ -74,6 +74,8 @@
   }
   async function storeImageFile(file, prefix) {
     if (!file) return '';
+    const YI = window.YanioImgSource;
+    if (YI && YI.fixMime) file = YI.fixMime(file);
     const U = window.Y && window.Y.util;
     let data = '';
     try {
@@ -95,8 +97,12 @@
     const out = [];
     const list = Array.prototype.slice.call(files || []);
     for (let i = 0; i < list.length && out.length < max; i++) {
-      const f = list[i];
-      if (!f || (f.type && f.type.indexOf('image/') !== 0)) continue;
+      let f = list[i];
+      if (!f) continue;
+      const YI = window.YanioImgSource;
+      if (YI && YI.fixMime) f = YI.fixMime(f);
+      if (String(f.type || '').toLowerCase().indexOf('image/') !== 0 &&
+          !/\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|apng|svg|tiff?)$/i.test(String(f.name || ''))) continue;
       const ref = await storeImageFile(f, prefix);
       if (ref && out.indexOf(ref) < 0) out.push(ref);
     }

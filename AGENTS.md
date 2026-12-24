@@ -49,6 +49,7 @@ tools/release.py           自动发版（末位 +1 涨号、构建号顺延、�
 tools/stamp.py            把三份入口资源 ?v= 更新为文件内容哈希（改完资源先跑）
 tools/cachebust.py        内容哈希计算 / 入口缓存串盖章共用函数
 tools/test-ddz.js          斗地主纯规则单测（node tools/test-ddz.js）
+tools/test-monopoly.js     大富翁纯规则单测（node tools/test-monopoly.js）
 tools/test-core.js          字卡 / 接龙 / 多联系人核心纯逻辑单测（node tools/test-core.js）
 .github/workflows/check.yml  推送即跑的同一套检查
 _legacy/                   旧版与拆分前快照（不参与运行，不要引用；不进仓库）
@@ -69,7 +70,7 @@ _legacy/                   旧版与拆分前快照（不参与运行，不要�
 1. **只改自己名下的文件。** 要改别人的文件，先在 `docs/collab-log.md` 登记，并说明原因。
 2. **`src/shared/*` 由主线统一改。** 其他线只读；需要新增/修改共享 API 时先在日志里提。
 3. **不改存储键与数据结构。** 见下方「数据键」；改了会让老用户数据丢失。
-4. **不改加载顺序。** 三个入口 HTML 里的 `<script>`/`<link>` 顺序是有依赖的（见 FILEMAP「加载顺序」）。首屏不用的桌面应用脚本可标 `data-idb-defer data-idb-lazy="<key>"` 交给底部加载器按需加载（目前 wenxin / browser / ddz（含 ddz-rules）/ cards / settings / camera）；不能把首屏渲染、后台定时器或其它模块启动时依赖的脚本标成懒加载；`decor.js` 启动要落已保存的主题，暂留首屏。
+4. **不改加载顺序。** 三个入口 HTML 里的 `<script>`/`<link>` 顺序是有依赖的（见 FILEMAP「加载顺序」）。首屏不用的桌面应用脚本可标 `data-idb-defer data-idb-lazy="<key>"` 交给底部加载器按需加载（目前 wenxin / browser / ddz（含 ddz-rules）/ monopoly（含 monopoly-rules）/ cards / settings / camera）；不能把首屏渲染、后台定时器或其它模块启动时依赖的脚本标成懒加载；`decor.js` 启动要落已保存的主题，暂留首屏。
 5. **新增功能的标准动作**：新建功能文件 → 在 `FILEMAP.md` 登记 → 在对应入口 HTML 加 `<script>`/`<link>` →（手机应用）在文件末尾调用 `Y.phoneApps.register('key', {...})`。
 6. **改 DOM id/class 前先 grep。** 聊天/手机/桌面之间有跨文件查询（`#chat`、`.msg`、`#phone-layer` 等）。
 7. **不引第三方依赖、不引构建；只允许两条联网：天气小组件（Open-Meteo 实时天气 / 城市搜索）与 MiniMax 语音（你自己填 Key 后，浏览器直连官方 t2a_v2 合成；不填就完全不发请求）。** 纯前端 classic script。
@@ -119,11 +120,12 @@ _legacy/                   旧版与拆分前快照（不参与运行，不要�
 | `yanio.touch.v1` | 触碰（`settings` 联系人主动开关 / 主动冷却 `activeCool` + `activeCoolUnit` / 主动触发概率 `activePct`（%，默认 100）/ 同意我的申请概率 `acceptPct` / 先申请再碰概率 `requestPct` / 「让 TA 碰碰我」按钮间隔 `manualCool` + `manualCoolUnit`（0=不限；单位可选秒 / 分钟 / 小时）/ 成功概率 `manualPct`（%）/ 回复留言概率 `replyPct`（%）/ 联系人申请动作数区间 `reqMin`/`reqMax` 与直接触碰动作数区间 `touchMin`/`touchMax`（均 1～5，默认 1/3；待回应联系申请最多同时 8 份）/ 字卡来源 `cards.{preset,custom}`；`records` 触碰与申请记录：`kind(touch/request)`、`from(contact/user)`、`action`（首个动作，兼容旧记录）、`actions`（多个动作 id 数组）、`actionSnaps`（自行添加动作的模板快照，删卡后旧记录仍可显示）、`backfill`（离线补算标记）、`card`、`cardSource`、`status(done/pending/accepted/rejected)`、`at/decidedAt/due`、`read`、`reply`、`cardThread`（留言卡多轮回复线程：`from(user/contact/note)`、`text`、`at`、`unread`、`replyDue`；旧 `userReply/taReply` 自动迁移；联系人回复与「TA 这次没回复」未读计入角标）；`state.lastActiveAt` 主动冷却 / `lastManualAt` 按钮冷却；多联系人各自独立存 `byContact.<charId>`） |
 | `yanio.contacts.v1` | 多联系人注册表（`activeId` 聊天页当前联系人；`activeByCtx.{sms,dm}` 短信页 / 动态私信页各自选中的联系人，缺省跟随 `activeId`；`list[]` 每位 `{id,name,number,createdAt,names:{sms,moments},avatar?}`；`nextNumber`；`stealTimerAt` 共用偷拿定时冷却；其余联系人聊天档案存 `yanio.chat.v1.archive.<id>`） |
 | `yanio.ddz.v1` | 桌面第三页斗地主（`sound` 音效开关默认开；`vol` 斗地主独立音效音量 0–100 默认 70；`music` 背景音乐开关默认关；`autoChat` 赛后自动发聊天开关默认关；`favor` 按联系人 id 记互动好感（±1）；`speed` AI 速度 fast/normal/slow，`level` AI 难度 easy/normal/hard；`stats.{games,wins,losses,streak,best,beans,ldGames,ldWins,fmGames,fmWins,bestMult}`（欢乐豆初始 1000）；`history[]` 最近 50 局回看（`at/code/names/landlord/winner/userWin/mult/spring/delta/beans/after/moves[]`，每步可带 `left[3]` 剩余张数）；`room.{code,createdAt,seats[2],log,game}` 当前房间：`seats` 每席 `{kind:'contact',contactId,name,state:pending/accepted/rejected,due,invitedAt}` 或 `{kind:'ai',name}`；`game` 牌局 `{phase:bid/double/play/over,turn,bidTurn,bidStart,bidCaller,bidReRobDone,bids[3],doubles[3](true/false/'super'),doubleTurn,landlord,bottom,hands[3],acts[3],last,passes,mult,played[],playCount[3],moves[],spring,delta,beans,auto,afterLine,winner,userWin,settled,note,log}`（叫地主/抢地主/反抢/加倍/超级加倍/春天反春/炸弹倍数/豆子结算/托管）；退出重进续房续局） |
+| `yanio.monopoly.v1` | 桌面第三页大富翁（`sound` 音效开关默认开；`stats.{games,wins,losses,bestWorth,streak,bestStreak}`；`history[]` 最近 20 局 `{at,code,winnerName,userWin,turns,userWorth,players:[{name,worth}]}`；`room.{code,createdAt,seats[3],log,game}` 当前房间：`seats` 每席 `{kind:'contact',contactId,name,state:pending/accepted/rejected,due,invitedAt}` 或 `{kind:'ai',name}`，最多 4 人同桌（我 + 3 位）；`game` 对局 `{phase:play/over,players[2..4] 每项 {seat,name,isUser,contactId,color,cash,pos,jail,bankrupt},owners{<格>:玩家索引},levels{<格>:0..3},turnIndex,turnCount,dice[2],rollAt,pending:null|{type:'buy'/'upgrade',player:0,tile},log[],winner,userWin,startedAt,endedAt,settled}`；20 格 6×6 外圈棋盘 / 10 块颜色组地产 + 2 座车站 / 买地升级收租 / 所得税 / 免费停车 / 巡警入狱暂停一回合 / 机会与命运随机事件；联系人的买地、升级、抽卡等操作全部只用随机数，不做策略判断；退出重进续房续局） |
 | IndexedDB `yanio-state` | 全站键值数据（表内所有 `yanio.*` 键，object store `kv`）；启动迁移旧 localStorage 并清空原生 localStorage；多标签/iframe 通过 BroadcastChannel 同步；写入按批次事务（durability: strict），不可用/失败退回 localStorage |
 | IndexedDB `yanio-media` | 导入的图片二进制 |
 | IndexedDB `yanio-materials` | 大字卡库/素材库兜底（内容与 `yanio.materials.v1.<charId>` 同构） |
 | IndexedDB `yanio-chat` | 聊天记录兜底（`yanio.chat.v1` 写不进 localStorage 时整份存这里，键 `doc`；键名与数据结构不变，可写时仍走 localStorage） |
-| IndexedDB `yanio-voice` | MiniMax 合成语音持久缓存（store `cache`：同句同音色同参数直接重播、不重复扣额度；最多 80 条 / 约 18MB，超出先丢最旧；新记录存二进制 `buf` + `mime` + 实际 `model` + `text`（朗读内容，下载文件名）+ `played`/`playedAt`（播放真正开始时标记，预取未播为 false），旧 dataURL `data` 记录继续可读；命中更新 `__index` 的 LRU 时间；`__index` 存条数、大小与已播放标记；控制中心 MiniMax 页可查看 / 批量下载已播放或全部（单条直接下 MP3，多条打 ZIP，文件名即朗读内容）/ 清空；存储页可查看占用并单独清除语音缓存；清空全部数据一并清掉） |
+| IndexedDB `yanio-voice` | MiniMax 合成语音持久缓存（store `cache`：同句同音色同参数直接重播、不重复扣额度；最多 80 条 / 约 18MB，超出优先丢未播放的预取（未播放最多 20 条 / 7 天过期），再按最久未用丢已播放；新记录存二进制 `buf` + `mime` + 实际 `model` + `text`（朗读内容，下载文件名）+ `played`/`playedAt`（播放真正开始时标记，预取未播为 false），旧 dataURL `data` 记录继续可读；命中更新 `__index` 的 LRU 时间；`__index` 存条数、大小与已播放标记；控制中心 MiniMax 页可查看 / 批量下载已播放或全部（单条直接下 MP3，多条打 ZIP，文件名即朗读内容）/ 清空；存储页可查看占用并单独清除未播放/全部语音缓存；清空全部数据一并清掉） |
 
 ### 临时键（可丢弃，丢了不影响数据）
 

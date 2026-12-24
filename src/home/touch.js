@@ -229,24 +229,41 @@
     Object.keys(present).forEach(function (g) { if (out.indexOf(g) < 0) out.push(g); });
     return out;
   }
+  const ACTION_BY_ID = {};
+  ACTIONS.forEach(function (a) { ACTION_BY_ID[a.id] = a; });
+  /* 自行添加动作字卡按联系人 id 缓存：每次抽卡 / 渲染都遍历 M.imported 会让
+     素材库缓存来回切换（public ↔ 当前联系人），大库时整份反复解析深拷贝很卡 */
+  let touchItemsCache = {};
+  function touchActItems(id) {
+    id = id || materialId();
+    let c = touchItemsCache[id];
+    if (c) return c;
+    const M = Y.materials;
+    let list = [];
+    if (M && typeof M.imported === 'function') {
+      try { list = M.imported(id, TOUCH_ACT_PATH) || []; } catch (e) { list = []; }
+    }
+    const map = {};
+    list.forEach(function (it) {
+      const key = validCardText(cardTextOf(it));
+      if (key && !Object.prototype.hasOwnProperty.call(map, key)) map[key] = it;
+    });
+    c = { list: list, map: map };
+    touchItemsCache[id] = c;
+    return c;
+  }
   function findCustomItem(text) {
     const M = Y.materials;
     if (!M || typeof M.imported !== 'function') return null;
     const target = validCardText(text);
     if (!target) return null;
-    try {
-      const list = M.imported(materialId(), TOUCH_ACT_PATH) || [];
-      for (let i = 0; i < list.length; i++) {
-        if (validCardText(cardTextOf(list[i])) === target) return list[i];
-      }
-    } catch (e) {}
-    return null;
+    const map = touchActItems(materialId()).map;
+    return Object.prototype.hasOwnProperty.call(map, target) ? map[target] : null;
   }
   function actionOf(id) {
     const key = String(id == null ? '' : id);
-    for (let i = 0; i < ACTIONS.length; i++) {
-      if (ACTIONS[i].id !== key) continue;
-      const base = ACTIONS[i];
+    const base = ACTION_BY_ID[key];
+    if (base) {
       const it = findCustomItem(base.label);
       if (it && !touchActionDisabled(it)) {
         const ov = customActionFromItem(it, base);
@@ -366,18 +383,21 @@
     if (M && typeof M.builtin === 'function') {
       try { builtinLib = M.builtin(TOUCH_ACT_PATH) || []; } catch (e) { builtinLib = []; }
     }
+    const libById = {}, libByLabel = {};
+    builtinLib.forEach(function (it) {
+      if (!it) return;
+      const txt = cardTextOf(it);
+      if (it.actionId && !libById[it.actionId]) libById[it.actionId] = it;
+      if (txt && !libByLabel[txt]) libByLabel[txt] = it;
+    });
     ACTIONS.forEach(function (a) {
-      let libItem = null;
-      for (let i = 0; i < builtinLib.length; i++) {
-        const it = builtinLib[i];
-        if (it && ((it.actionId && it.actionId === a.id) || cardTextOf(it) === a.label)) { libItem = it; break; }
-      }
+      const libItem = libById[a.id] || libByLabel[a.label] || null;
       const enabled = libItem ? !touchActionDisabled(libItem, 'preset') : true;
       out.push(Object.assign({}, a, { enabled: enabled, from: 'preset', group: actionGroupOf(a.id) }));
     });
     if (M && typeof M.imported === 'function') {
       let added = [];
-      try { added = M.imported(materialId(), TOUCH_ACT_PATH) || []; } catch (e) { added = []; }
+      try { added = touchActItems(materialId()).list; } catch (e) { added = []; }
       const seen = {};
       added.forEach(function (it) {
         const text = validCardText(cardTextOf(it));
@@ -437,7 +457,7 @@
       const t = validCardText(raw.slice(2));
       return t ? 't:' + t : '';
     }
-    for (let i = 0; i < ACTIONS.length; i++) if (ACTIONS[i].id === raw) return raw;
+    if (ACTION_BY_ID[raw]) return raw;
     return actionOf(raw).id;
   }
   function actionsOf(r) {
@@ -584,8 +604,8 @@
         rawActs.forEach(function (x) {
           const key = String(x == null ? '' : x).trim();
           if (!key) return;
-          const a = actionOf(key);
-          if (a && acts.indexOf(a.id) < 0) acts.push(a.id);
+          const aid = canonicalActionId(key);
+          if (aid && acts.indexOf(aid) < 0) acts.push(aid);
         });
         if (!acts.length) acts.push(ACTIONS[0].id);
         const card = String(r.card == null ? (r.text || '') : r.card).trim().slice(0, 180);
@@ -640,14 +660,35 @@
   }
 
   /* ---------------- 数据读写 ---------------- */
-  function loadDataFor(cid) {
+  let normCache = null;
+  function readTouchRaw() {
+    try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; }
+  }
+  function parseTouchDoc(raw) {
+    if (!raw) return null;
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (!raw || typeof raw !== 'object') return defaults();
-      if (cid === 'ta') return normalize(raw);
-      const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
-      return normalize(map && map[cid] ? map[cid] : null);
-    } catch (e) { return defaults(); }
+      const doc = JSON.parse(raw);
+      return doc && typeof doc === 'object' ? doc : null;
+    } catch (e) { return null; }
+  }
+  /* 同一份原始串只解析 / normalize 一次：定时补算每 12 秒会遍历每个联系人，
+     原来每次都整份 JSON.parse 再把最多 300 条记录逐条 actionOf（会反复读素材库） */
+  function loadDataFor(cid) {
+    const raw = readTouchRaw();
+    if (!normCache || normCache.raw !== raw) {
+      normCache = { raw: raw, doc: parseTouchDoc(raw), byCid: Object.create(null) };
+    }
+    if (Object.prototype.hasOwnProperty.call(normCache.byCid, cid)) return normCache.byCid[cid];
+    let data;
+    const doc = normCache.doc;
+    if (!doc) data = defaults();
+    else if (cid === 'ta') data = normalize(doc);
+    else {
+      const map = doc.byContact && typeof doc.byContact === 'object' ? doc.byContact : null;
+      data = normalize(map && map[cid] ? map[cid] : null);
+    }
+    normCache.byCid[cid] = data;
+    return data;
   }
   let dataCid = activeCid();
   let DATA = loadDataFor(dataCid);
@@ -671,11 +712,14 @@
   function save() {
     try {
       const cid = dataCid;
+      const curRaw = readTouchRaw();
       let doc = {};
-      try {
-        const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-        if (raw && typeof raw === 'object') doc = raw;
-      } catch (e) {}
+      if (normCache && normCache.raw === curRaw && normCache.doc) {
+        doc = JSON.parse(JSON.stringify(normCache.doc));
+      } else {
+        const parsed = parseTouchDoc(curRaw);
+        if (parsed) doc = parsed;
+      }
       const out = JSON.parse(JSON.stringify(DATA));
       delete out.byContact;
       if (cid === 'ta') {
@@ -685,8 +729,15 @@
         if (!doc.byContact || typeof doc.byContact !== 'object') doc.byContact = {};
         doc.byContact[cid] = out;
       }
-      if (Y.store && Y.store.saveRaw) { Y.store.saveRaw(KEY, doc); return; }
-      localStorage.setItem(KEY, JSON.stringify(doc));
+      const nextRaw = JSON.stringify(doc);
+      let ok = true;
+      if (Y.store && Y.store.saveRaw) ok = Y.store.saveRaw(KEY, nextRaw) !== false;
+      else localStorage.setItem(KEY, nextRaw);
+      if (ok) {
+        if (!normCache) normCache = { raw: nextRaw, doc: doc, byCid: Object.create(null) };
+        else { normCache.raw = nextRaw; normCache.doc = doc; }
+        normCache.byCid[cid] = DATA;
+      }
     } catch (e) {}
   }
   function trimRecords() {
@@ -724,11 +775,13 @@
     actionCache = null;
     actionMapCache = null;
     libCache = { preset: null, custom: null };
+    touchItemsCache = {};
   }
   function invalidateLibCache() {
     libCache = { preset: null, custom: null };
     actionCache = null;
     actionMapCache = null;
+    touchItemsCache = {};
   }
   function materialId() {
     return dataCid || activeCid() || 'ta';
@@ -779,6 +832,19 @@
     };
     identityCid = cid;
     return identityCache;
+  }
+  function identitySig(idn) {
+    idn = idn || identity();
+    return String(idn.me || '') + '\u0001' + String(idn.peer || '') + '\u0001' +
+      String(idn.meAv || '') + '\u0001' + String(idn.peerAv || '');
+  }
+  /* 改名 / 头像等事件只在当前联系人身份真的变了才重绘，避免每次聊天落盘都卡一下 */
+  function refreshIdentityIfChanged() {
+    const cid = dataCid || activeCid();
+    const prev = identityCache && identityCid === cid ? identitySig(identityCache) : '';
+    invalidateIdentity();
+    const next = identitySig(identity());
+    if (prev !== next) refreshIfVisible();
   }
   function defaultAvaSvg() {
     try {
@@ -959,16 +1025,27 @@
     });
     return n;
   }
+  let badgeHost = null;
+  let badgeEl = null;
   function updateBadge() {
-    const appEl = document.querySelector('.app[data-app="touch"], .dock-app[data-app="touch"]');
-    if (!appEl) return;
-    const host = appEl.querySelector('.app-ic') || appEl;
-    let b = host.querySelector('.app-badge');
-    if (!b) { b = document.createElement('b'); b.className = 'app-badge'; b.hidden = true; host.appendChild(b); }
+    if (!badgeHost || !badgeHost.isConnected) {
+      const appEl = document.querySelector('.app[data-app="touch"], .dock-app[data-app="touch"]');
+      if (!appEl) { badgeHost = null; badgeEl = null; return; }
+      badgeHost = appEl.querySelector('.app-ic') || appEl;
+      badgeEl = badgeHost.querySelector('.app-badge');
+      if (!badgeEl) {
+        badgeEl = document.createElement('b');
+        badgeEl.className = 'app-badge';
+        badgeEl.hidden = true;
+        badgeHost.appendChild(badgeEl);
+      }
+    }
     const activeData = (dataCid === activeCid()) ? DATA : loadDataFor(activeCid());
     const n = badgeCount(activeData);
-    b.hidden = n === 0;
-    b.textContent = n === 0 ? '' : (n > 99 ? '99+' : String(n));
+    const hide = n === 0;
+    const text = hide ? '' : (n > 99 ? '99+' : String(n));
+    if (badgeEl.hidden !== hide) badgeEl.hidden = hide;
+    if (badgeEl.textContent !== text) badgeEl.textContent = text;
   }
   function isVisible() {
     if (!H.panel || H.panel.hidden || H.current !== 'touch' || document.hidden) return false;
@@ -1005,6 +1082,7 @@
       try {
         sys.notify('msg', idn.peer || '联系人', String(body || '').slice(0, 160), {
           route: 'touch',
+          contactId: targetCid,
           dmId: rec.id,
           action: function () {
             try {
@@ -1141,9 +1219,12 @@
     if (!btn) return;
     const hint = btn.querySelector('em');
     const left = manualCooldownLeft(Date.now());
-    if (hint) hint.textContent = manualHintText();
-    btn.classList.toggle('cooling', left > 0);
-    btn.setAttribute('aria-disabled', left > 0 ? 'true' : 'false');
+    const cooling = left > 0;
+    const hintText = manualHintText();
+    if (hint && hint.textContent !== hintText) hint.textContent = hintText;
+    if (btn.classList.contains('cooling') !== cooling) btn.classList.toggle('cooling', cooling);
+    const dis = cooling ? 'true' : 'false';
+    if (btn.getAttribute('aria-disabled') !== dis) btn.setAttribute('aria-disabled', dis);
   }
   /* 主页面「让 TA 碰碰我」：按用户设置的间隔与随机概率触发 */
   function contactTouchNow() {
@@ -1180,7 +1261,7 @@
   }
   const lastActiveTickAt = {};
   function activeTick() {
-    if (!DATA.settings.activeOn) return;
+    if (!DATA.settings.activeOn) return false;
     const now = Date.now();
     const tickCid = dataCid || activeCid();
     const liveTick = (lastActiveTickAt[tickCid] || 0) > 0;
@@ -1190,14 +1271,14 @@
     const actions = enabledActions();
     if (!actions.length) {
       if (liveTick) DATA.state.lastActiveAt = now;
-      return;
+      return false;
     }
     const pendingInN = DATA.records.filter(function (r) {
       return r.kind === 'request' && r.from === 'contact' && r.status === 'pending';
     }).length;
     if (pendingInN >= MAX_PENDING_IN) {
       DATA.state.lastActiveAt = now;
-      return;
+      return false;
     }
     const last = Number(DATA.state.lastActiveAt) || 0;
     if (last && now - last >= cool) {
@@ -1227,21 +1308,20 @@
         save();
         updateBadge();
         if (latest) notifyContact(latest);
-        refreshIfVisible();
-        return;
+        return true;
       }
     }
-    if (now - last < cool) return;
+    if (now - last < cool) return false;
     DATA.state.lastActiveAt = now;
     const hit = activePct >= 100 ? true : (activePct <= 0 ? false : Math.random() * 100 < activePct);
-    if (!hit) { save(); return; }
+    if (!hit) { save(); return false; }
     const isReq = Math.random() * 100 < clampNum(DATA.settings.requestPct, 45, 0, 100);
     const rec = createContactRecord(isReq, now, actions);
-    if (!rec) return;
+    if (!rec) return false;
     save();
     updateBadge();
     notifyContact(rec);
-    refreshIfVisible();
+    return true;
   }
   function schedulePendingTimers() {
     const now = Date.now();
@@ -1275,7 +1355,6 @@
     save();
     notifyList.forEach(function (r) { notifyDecision(r); });
     updateBadge();
-    refreshIfVisible();
     if (!notifyList.length) schedulePendingTimers();
     return true;
   }
@@ -1360,29 +1439,50 @@
         if (H.toast) H.toast('TA 这次没回复');
       }
     });
-    refreshIfVisible();
     return true;
   }
-  function processDecisionsFor(cid) { return withContactData(cid, processDecisions); }
-  function processCardRepliesFor(cid) { return withContactData(cid, processCardReplies); }
-  function activeTickFor(cid) { return withContactData(cid, activeTick); }
+  function processDecisionsFor(cid) {
+    const changed = withContactData(cid, processDecisions);
+    if (changed) refreshIfVisible();
+    return changed;
+  }
+  function processCardRepliesFor(cid) {
+    const changed = withContactData(cid, processCardReplies);
+    if (changed) refreshIfVisible();
+    return changed;
+  }
+  function activeTickFor(cid) {
+    const changed = withContactData(cid, activeTick);
+    if (changed) refreshIfVisible();
+    return changed;
+  }
   function scheduleAllTimers() {
     allContactIds().forEach(function (cid) {
       try { withContactData(cid, function () { schedulePendingTimers(); scheduleCardReplyTimers(); }); } catch (e) {}
     });
   }
   function tickAllContacts() {
+    const active = activeCid();
+    let changedAny = false;
+    let changedActive = false;
     allContactIds().forEach(function (cid) {
       try {
         withContactData(cid, function () {
-          try { processDecisions(); } catch (e) {}
-          try { processCardReplies(); } catch (e) {}
-          try { activeTick(); } catch (e) {}
+          let changed = false;
+          try { if (processDecisions()) changed = true; } catch (e) {}
+          try { if (processCardReplies()) changed = true; } catch (e) {}
+          try { if (activeTick()) changed = true; } catch (e) {}
+          if (changed) {
+            changedAny = true;
+            if (cid === active) changedActive = true;
+          }
         });
       } catch (e) {}
     });
-    updateBadge();
-    refreshIfVisible();
+    /* 定时补算没有新记录 / 回应时不再整页重绘：以前每 12 秒无脑 innerHTML
+       会把正在滚动 / 点按的页面重建一次，手机上是肉眼可见的周期性卡顿 */
+    if (changedAny) updateBadge();
+    if (changedActive) refreshIfVisible();
   }
 
   function decideIncoming(id, status) {
@@ -1524,7 +1624,8 @@
       viewer: null, newId: '', stageId: '', cardFilter: 'all',
       cardGroup: 'all', sheetActGroup: '常用',
       pendingId: '', pendingReply: '', recReply: '', outOpen: false, live: null,
-      tlLimit: 8, tlState: RK.createState(), recState: RK.createState()
+      tlLimit: 8, recLimit: 60, recStateKey: '',
+      tlState: RK.createState(), recState: RK.createState()
     };
   }
   function clearLiveTimers() {
@@ -1925,6 +2026,8 @@
   function refreshTouchLists() {
     if (!ui || !appRoot) return;
     if (ui.screen === 'records') {
+      const key = String(ui.recState.query || '') + '|' + String(ui.recState.from || '') + '|' + String(ui.recState.to || '');
+      if (key !== ui.recStateKey) { ui.recStateKey = key; ui.recLimit = 60; }
       const list = recordsFilteredList();
       const box = appRoot.querySelector('#tc-rec-list');
       if (box) box.innerHTML = recordsListHtml(list, identity());
@@ -2444,9 +2547,15 @@
     if (!list.length) {
       return '<div class="tc-empty">' + (RK.stateHasFilter(ui.recState) || ui.filter !== 'all' ? '没有找到匹配的记录。' : '这里还没有记录。') + '</div>';
     }
+    /* 记录页一次只画最近 60 条（最多 300 条全画会在手机上明显拖慢进出与搜索），
+       其余用「显示更早」按钮继续展开，搜索 / 筛选仍覆盖全部记录 */
+    const REC_PAGE = 60;
+    const limit = Math.max(20, Number(ui.recLimit) || REC_PAGE);
+    const shown = list.length > limit ? list.slice(0, limit) : list;
+    const rest = list.length - shown.length;
     const parsed = RK.parseQuery(ui.recState.query);
-    const groups = RK.groups(list, { ts: function (r) { return r.at; }, state: ui.recState });
-    return RK.groupsHtml(groups, {
+    const groups = RK.groups(shown, { ts: function (r) { return r.at; }, state: ui.recState });
+    let html = RK.groupsHtml(groups, {
       state: ui.recState,
       dayItemsClass: 'tc-list',
       renderItem: function (r) {
@@ -2454,6 +2563,10 @@
         return h;
       }
     });
+    if (rest > 0) {
+      html += '<button type="button" class="tc-tl-more" data-tc-rec-more>显示更早的 ' + Math.min(REC_PAGE, rest) + ' 条 · 还有 ' + rest + ' 条</button>';
+    }
+    return html;
   }
   function recordsHtml() {
     const idn = identity();
@@ -2791,18 +2904,23 @@
     nodes.forEach(function (el) {
       if (!el) return;
       if (open) {
-        el.setAttribute('aria-hidden', 'true');
-        if ('inert' in el) el.inert = true;
+        if (el.getAttribute('aria-hidden') !== 'true') el.setAttribute('aria-hidden', 'true');
+        if ('inert' in el && !el.inert) el.inert = true;
       } else {
-        el.removeAttribute('aria-hidden');
-        if ('inert' in el) el.inert = false;
+        if (el.hasAttribute('aria-hidden')) el.removeAttribute('aria-hidden');
+        if ('inert' in el && el.inert) el.inert = false;
       }
     });
   }
+  let lastOverlayHtml = null;
   function renderOverlay() {
     const host = appRoot && appRoot.querySelector('#tc-overlay');
-    if (!host) return;
-    host.innerHTML = liveOverlayHtml() + actionViewerHtml() + sheetHtml();
+    if (!host) { lastOverlayHtml = null; return; }
+    const html = liveOverlayHtml() + actionViewerHtml() + sheetHtml();
+    if (html !== lastOverlayHtml) {
+      host.innerHTML = html;
+      lastOverlayHtml = html;
+    }
     syncModalA11y();
   }
 
@@ -2837,6 +2955,7 @@
     else if (ui.screen === 'cards') body = cardsHtml();
     else body = homeHtml();
     appRoot.innerHTML = '<div class="tc-main">' + contactBarHtml('tc-cid') + body + '</div>' + navHtml() + '<div id="tc-overlay"></div>';
+    lastOverlayHtml = null;
     if (ui && (ui.screen === 'home' || ui.screen === 'records') && RK.bind) {
       RK.bind(appRoot, {
         state: ui.screen === 'records' ? ui.recState : ui.tlState,
@@ -2943,6 +3062,8 @@
         ui.tlState = RK.createState();
         ui.recState = RK.createState();
         ui.tlLimit = 8;
+        ui.recLimit = 60;
+        ui.recStateKey = '';
         ui.cardFilter = 'all';
         ui.cardGroup = 'all';
       }
@@ -2987,6 +3108,10 @@
         ui.viewer = null;
         ui.live = null;
         ui.screen = el.dataset.tcnav;
+        if (ui.screen === 'records') {
+          ui.recLimit = 60;
+          ui.recStateKey = String(ui.recState.query || '') + '|' + String(ui.recState.from || '') + '|' + String(ui.recState.to || '');
+        }
         renderApp();
         return;
       }
@@ -3076,6 +3201,11 @@
       if ((el = t.closest('[data-tc-touchnow]'))) { contactTouchNow(); return; }
       if ((el = t.closest('[data-tc-tl-more]'))) {
         ui.tlLimit = Math.max(8, Number(ui.tlLimit) || 8) + 8;
+        renderApp({ keepScroll: true });
+        return;
+      }
+      if ((el = t.closest('[data-tc-rec-more]'))) {
+        ui.recLimit = Math.max(60, Number(ui.recLimit) || 60) + 60;
         renderApp({ keepScroll: true });
         return;
       }
@@ -3177,6 +3307,8 @@
       if ((el = t.closest('[data-tc-reject]'))) { decideIncoming(el.dataset.tcReject, 'rejected'); return; }
       if ((el = t.closest('[data-tc-filter]'))) {
         ui.filter = el.dataset.tcFilter;
+        ui.recLimit = 60;
+        ui.recStateKey = String(ui.recState.query || '') + '|' + String(ui.recState.from || '') + '|' + String(ui.recState.to || '');
         renderApp();
         return;
       }
@@ -3366,7 +3498,11 @@
     openFromNotice: function (id) { openRecord(id); },
     data: function () { return DATA; },
     pool: function (source) { return poolCards(source || 'all'); },
-    checkActive: activeTick
+    checkActive: function () {
+      const changed = activeTick();
+      if (changed) refreshIfVisible();
+      return changed;
+    }
   };
 
   /* 面板关闭或切去别的应用时，把触碰弹层加在共享返回栏上的 inert 清掉 */
@@ -3419,8 +3555,7 @@
     window.addEventListener('yanio-material-ready', invalidateLibCache);
     ['yanio:identity', 'yanio-media-ready', 'yanio-chat-hydrated'].forEach(function (name) {
       window.addEventListener(name, function () {
-        invalidateIdentity();
-        refreshIfVisible();
+        refreshIdentityIfChanged();
       });
     });
     window.addEventListener('storage', function (e) {
@@ -3443,8 +3578,7 @@
           try { if (Y.materials && Y.materials.invalidate) Y.materials.invalidate(); } catch (err) {}
           refreshIfVisible();
         } else if (e.key === 'yanio.chat.v1' || e.key === 'yanio.chat.style.v1' || e.key === 'yanio.x.ui.v1') {
-          invalidateIdentity();
-          refreshIfVisible();
+          refreshIdentityIfChanged();
         }
         return;
       }
