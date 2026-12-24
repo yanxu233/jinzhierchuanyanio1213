@@ -734,7 +734,8 @@
     sparkle: '<svg class="x-ic x-fill" viewBox="0 0 24 24"><path d="M12 2.6l1.9 5.6 5.7 1.9-5.7 1.9L12 17.6l-1.9-5.6L4.4 10l5.7-1.9z"/><path d="M18.6 16.2l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8 2.2-.8z"/></svg>',
     cal: '<svg class="x-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17"/></svg>',
     globe: '<svg class="x-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2M12 3.4c2.5 2.4 2.5 14.8 0 17.2M12 3.4c-2.5 2.4-2.5 14.8 0 17.2"/></svg>',
-    lock: '<svg class="x-ic" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.2 10.5V7.8a3.8 3.8 0 0 1 7.6 0v2.7"/></svg>'
+    lock: '<svg class="x-ic" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.2 10.5V7.8a3.8 3.8 0 0 1 7.6 0v2.7"/></svg>',
+    call: '<svg class="x-ic x-fill" viewBox="0 0 24 24"><path d="M6.2 3.8l3.1 3.1-1.6 3c1.4 3 3.3 4.9 6.4 6.4l3-1.6 3.1 3.1-2.2 2.8c-6.2.8-12.6-5.6-13.4-11.8z"/></svg>'
   };
 
   /* ---------------- 内置 GIF（动画 SVG，真发送不联网） ---------------- */
@@ -807,9 +808,71 @@
      一条动态又整页重画一次（600 条实测 800ms）；分页后首屏只画 30 条，
      点「显示更多」一页一页补。换页 / 换标签回到首屏。 */
   const LIST_PAGE = 30;
+  /* 首屏只同步铺前 10 条，其余 20 条分帧补上；配合 .x-item 的 content-visibility，
+     打开动态 / 切页不再一次解析+布局整页 30 条。 */
+  const FEED_FIRST = 10;
+  const FEED_CHUNK = 10;
+  let renderGen = 0;
+  const feedJobs = Object.create(null);
   const listShown = Object.create(null);
   function shownOf(key) { return listShown[key] || LIST_PAGE; }
   function resetLists() { Object.keys(listShown).forEach(k => { delete listShown[k]; }); }
+  function cancelFeedJobs() {
+    Object.keys(feedJobs).forEach(function (k) { clearTimeout(feedJobs[k]); delete feedJobs[k]; });
+  }
+  function feedListFor(key) {
+    if (key === 'likes') return momentsSorted().filter(m => viewerLiked(m));
+    if (key === 'bookmarks') return momentsSorted().filter(m => saved.has(m.id));
+    if (key === 'home') return homeList();
+    return null;
+  }
+  function feedDrawnIn(sc) {
+    const drawn = Object.create(null);
+    let n = 0;
+    sc.querySelectorAll('article.x-item[data-post], article.x-item[data-recall-item]').forEach(function (el) {
+      const id = el.dataset.post || el.dataset.recallItem || '';
+      if (id) { drawn[id] = 1; n++; }
+    });
+    return { map: drawn, n: n };
+  }
+  function hydrateFeedNew() {
+    try {
+      const M = window.Y && window.Y.store && window.Y.store.media;
+      if (M && M.hydrate) M.hydrate(bodyEl);
+    } catch (e) {}
+    paintShotAssets();
+    paintDmStickers();
+    hydrateDmQuoteImgs(bodyEl);
+  }
+  function scheduleFeedFill(key, target, gen) {
+    if (feedJobs[key]) { clearTimeout(feedJobs[key]); delete feedJobs[key]; }
+    const run = function () {
+      delete feedJobs[key];
+      if (gen !== renderGen || !bodyEl || !bodyEl.isConnected || H.current !== 'moments' || (H.panel && H.panel.hidden)) return;
+      const sc = $('#x-scroll', bodyEl);
+      const tail = sc && sc.querySelector('[data-xfeed-tail="' + key + '"]');
+      const list = sc ? feedListFor(key) : null;
+      if (!sc || !tail || !list) return;
+      const got = feedDrawnIn(sc);
+      const pending = list.filter(function (m) { return m && !got.map[m.id]; });
+      const want = Math.max(0, Math.min(target, list.length) - got.n);
+      const take = pending.slice(0, Math.min(FEED_CHUNK, want));
+      let drawnN = got.n;
+      if (take.length) {
+        tail.insertAdjacentHTML('beforebegin', take.map(postHtml).join(''));
+        drawnN += take.length;
+        listShown[key] = Math.max(shownOf(key), drawnN);
+        hydrateFeedNew();
+      }
+      const more = sc.querySelector('[data-xmorelist="' + key + '"]');
+      if (more) {
+        if (list.length <= drawnN) more.remove();
+        else more.textContent = '显示更多（还有 ' + Math.max(0, list.length - Math.max(shownOf(key), drawnN)) + ' 条）';
+      }
+      if (drawnN < Math.min(target, list.length)) feedJobs[key] = setTimeout(run, 0);
+    };
+    feedJobs[key] = setTimeout(run, 0);
+  }
   function moreListHtml(key, total) {
     const shown = shownOf(key);
     if (total <= shown) return '';
@@ -818,7 +881,12 @@
   }
   function pagedPosts(list, key) {
     const shown = shownOf(key);
-    return list.slice(0, shown).map(postHtml).join('') + moreListHtml(key, list.length);
+    const first = Math.min(shown, FEED_FIRST);
+    const html = list.slice(0, first).map(postHtml).join('') +
+      '<i class="x-feed-tail" data-xfeed-tail="' + esc(key) + '" hidden></i>' +
+      moreListHtml(key, list.length);
+    if (shown > first) scheduleFeedFill(key, shown, renderGen);
+    return html;
   }
   const dmRead = Object.create(null);
   const liked = new Set(), reposted = new Set(), saved = new Set();
@@ -3458,6 +3526,7 @@
         (!POV && contactsApi() && contactsApi().list && contactsApi().list().length > 1
           ? '<button class="x-hbtn x-dm-switch" type="button" data-xdm-switch aria-label="切换联系人" title="切换联系人">' + (IC.swap || IC.chev) + '</button>'
           : '') +
+        (POV ? '' : '<button class="x-hbtn x-dm-call" type="button" data-xdm-call aria-label="语音通话" title="语音通话">' + IC.call + '</button>') +
         '<button class="x-hbtn" type="button" data-xdm-search aria-label="搜索私信记录" title="搜索私信记录">' + IC.search + '</button>' +
         (POV ? '' : '<button class="x-hbtn" type="button" data-xpoke aria-label="让 TA 主动发一条" title="让 TA 主动发一条">' + IC.sparkle + '</button>') +
       '</header>';
@@ -4433,6 +4502,8 @@
   /* ---------------- 渲染 ---------------- */
   function render() {
     if (!bodyEl || !bodyEl.isConnected || H.current !== 'moments' || (H.panel && H.panel.hidden)) return;
+    renderGen++;
+    cancelFeedJobs();
     resetShotRenderCache();
     if (xRecordOverlay && !xRecordOverlay.hidden) closeXOverlay();
     /* 正看着时间线 / 通知页 / 私信：把对应未读就地收掉（桌面角标随即归零） */
@@ -4496,6 +4567,36 @@
     suppressDmHold = false;
     const next = bodyEl && $('#x-scroll', bodyEl);
     if (next) next.scrollTop = top;
+  }
+
+  /* 发帖 / 回复弹层单独挂载：开关弹层、切可见范围、选图只重建弹层，不再重画整条时间线 */
+  function sheetShell() {
+    return bodyEl ? bodyEl.querySelector('.x-shell') : null;
+  }
+  function syncSheetFab() {
+    const shell = sheetShell();
+    if (!shell) return;
+    const fab = shell.querySelector('.x-fab');
+    if (fab) fab.hidden = !!sheetOpen;
+  }
+  function refreshSheetDom(focusTa) {
+    const shell = sheetShell();
+    if (!shell) { if (sheetOpen) render(); return; }
+    const old = shell.querySelector('.x-sheet');
+    if (old) old.remove();
+    if (!sheetOpen) { syncSheetFab(); return; }
+    shell.insertAdjacentHTML('beforeend', sheetHtml());
+    syncSheetFab();
+    const box = shell.querySelector('.x-sheet');
+    if (box) bindSheetEl(box);
+    const ta = box && box.querySelector('#x-sheet-ta');
+    if (focusTa && ta) {
+      try {
+        ta.focus();
+        const n = ta.value.length;
+        ta.setSelectionRange(n, n);
+      } catch (e) {}
+    }
   }
 
   function pageHtml() {
@@ -4627,9 +4728,7 @@
     } else if (kind === 'reply') {
       replyCtx = { postId: id };
       sheetOpen = true;
-      renderKeepScroll();
-      const ta = $('#x-sheet-ta', bodyEl);
-      if (ta) ta.focus();
+      refreshSheetDom(true);
     } else if (kind === 'share') {
       copyText(m.text);
     }
@@ -4649,9 +4748,7 @@
       quote: String(c.text || '').slice(0, 48)
     };
     sheetOpen = true;
-    renderKeepScroll();
-    const ta = $('#x-sheet-ta', bodyEl);
-    if (ta) ta.focus();
+    refreshSheetDom(true);
   }
 
   function openNotif(id) {
@@ -4668,12 +4765,39 @@
     } else render();
   }
 
+  /* 只重画单条帖子：展开评论 / 展开撤回原文时不再重建整页时间线 */
+  function repaintPost(id) {
+    if (!bodyEl || id == null) return false;
+    const m = (H.S.moments || []).filter(x => x && String(x.id || '') === String(id))[0];
+    if (!m) return false;
+    const list = bodyEl.querySelectorAll('article.x-item');
+    let art = null;
+    for (let i = 0; i < list.length; i++) {
+      const el = list[i];
+      if ((el.dataset.post || el.dataset.recallItem || '') === String(id)) { art = el; break; }
+    }
+    if (!art || !art.parentNode) return false;
+    const box = document.createElement('div');
+    box.innerHTML = postHtml(m);
+    const next = box.firstElementChild;
+    if (!next) return false;
+    art.parentNode.replaceChild(next, art);
+    try {
+      const M = window.Y && window.Y.store && window.Y.store.media;
+      if (M && M.hydrate) M.hydrate(next);
+    } catch (e) {}
+    paintShotAssets();
+    paintDmStickers();
+    hydrateDmQuoteImgs(next);
+    return true;
+  }
+
   function onClick(e) {
     const moreCmt = e.target.closest('[data-xcmt-more]');
     if (moreCmt) {
       const mid = moreCmt.dataset.xcmtMore;
       if (cmtOpen.has(mid)) cmtOpen.delete(mid); else cmtOpen.add(mid);
-      renderKeepScroll();
+      if (!repaintPost(mid)) renderKeepScroll();
       return;
     }
     const recallBtn = e.target.closest('[data-xrecall]');
@@ -4681,16 +4805,30 @@
       const rid = recallBtn.dataset.xrecall;
       if (!rid) return;
       if (recallOpen.has(rid)) recallOpen.delete(rid); else recallOpen.add(rid);
-      renderKeepScroll();
+      if (!repaintPost(rid)) renderKeepScroll();
       return;
     }
     if (e.target.closest('[data-xdrafts]')) { povDraftsOpen = !povDraftsOpen; renderKeepScroll(); return; }
     if (e.target.closest('[data-xdraft-close]')) { povDraftsOpen = false; renderKeepScroll(); return; }
     if (e.target.closest('[data-xexit]')) { H.closePanel(); return; }
-    /* 时间线「显示更多」：只加一页，位置留在原地，不整页跳回顶部 */
+    /* 时间线「显示更多」：只把下一页插到按钮前，不再整页重建（100 条存档时点一次
+       原来要重画整个 x-shell，主线程卡近 1 秒） */
     const moreList = e.target.closest('[data-xmorelist]');
     if (moreList) {
       const key = moreList.dataset.xmorelist;
+      const sc = $('#x-scroll', bodyEl);
+      const list = sc ? feedListFor(key) : null;
+      const tail = sc ? sc.querySelector('[data-xfeed-tail="' + key + '"]') : null;
+      if (sc && list && tail) {
+        const got = feedDrawnIn(sc);
+        const base = Math.max(shownOf(key), got.n);
+        const target = base + LIST_PAGE;
+        listShown[key] = target;
+        if (list.length <= target) moreList.remove();
+        else moreList.textContent = '显示更多（还有 ' + (list.length - target) + ' 条）';
+        scheduleFeedFill(key, target, renderGen);
+        return;
+      }
       listShown[key] = shownOf(key) + LIST_PAGE;
       renderKeepScroll();
       return;
@@ -4790,6 +4928,17 @@
     if (e.target.closest('[data-xbm-back]')) { page = 'settings'; render(); return; }
     const dm = e.target.closest('[data-xdm]');
     if (dm) { dmId = dm.dataset.xdm; dmQuote = null; readThreads.add(dmId); saveUI(); setDmContactByThread(dmId); render(); return; }
+    if (e.target.closest('[data-xdm-call]')) {
+      if (POV) return;
+      const dt = threadOf(dmId);
+      if (!dt) return;
+      const dcid = threadCid(dt) || contactId() || 'ta';
+      const dname = dmPeerName(dt) || '联系人';
+      const api = window.YanioDecoCall;
+      if (api && typeof api.start === 'function') api.start({ ctx: 'dm', cid: dcid, name: dname });
+      else if (H.toast) H.toast('通话功能还没准备好');
+      return;
+    }
     if (e.target.closest('[data-xdm-back]')) { if (stkOpen) saveStkPos(); dmId = null; dmQuote = null; stkOpen = false; gifOpen = false; render(); return; }
     if (e.target.closest('[data-xdm-switch]')) {
       const C = contactsApi();
@@ -4983,25 +5132,22 @@
     const visBtn = e.target.closest('[data-xvis]');
     if (visBtn) {
       composeVis = visBtn.dataset.xvis === 'contacts' ? 'contacts' : 'all';
-      render();
-      const ta = $('#x-sheet-ta', bodyEl);
-      if (ta) { ta.focus(); try { const n = ta.value.length; ta.setSelectionRange(n, n); } catch (err) {} }
+      refreshSheetDom(true);
       return;
     }
-    if (e.target.closest('[data-xfab]')) { sheetOpen = true; replyCtx = null; composeVis = null; composePhoto = ''; render(); return; }
+    if (e.target.closest('[data-xfab]')) { sheetOpen = true; replyCtx = null; composeVis = null; composePhoto = ''; refreshSheetDom(true); return; }
     if (e.target.closest('[data-xreply-cancel]')) {
       replyCtx = null;
-      render();
-      setTimeout(function () { const ta = $('#x-sheet-ta', bodyEl); if (ta) ta.focus(); }, 0);
+      refreshSheetDom(true);
       return;
     }
     if (e.target.closest('[data-xsheet-imgdel]')) {
       composePhoto = '';
-      render();
+      refreshSheetDom(true);
       return;
     }
-    if (e.target.closest('[data-xsheet-close]')) { sheetOpen = false; replyCtx = null; composePhoto = ''; render(); return; }
-    if (e.target.classList && e.target.classList.contains('x-sheet')) { sheetOpen = false; replyCtx = null; composePhoto = ''; render(); return; }
+    if (e.target.closest('[data-xsheet-close]')) { sheetOpen = false; replyCtx = null; composePhoto = ''; refreshSheetDom(false); return; }
+    if (e.target.classList && e.target.classList.contains('x-sheet')) { sheetOpen = false; replyCtx = null; composePhoto = ''; refreshSheetDom(false); return; }
     if (e.target.closest('[data-xsheet-post]')) {
       const ta = $('#x-sheet-ta', bodyEl);
       publish(ta ? ta.value : '');
@@ -5052,6 +5198,53 @@
     if (more) { toggleMenu(more); return; }
     const act = e.target.closest('[data-xact]');
     if (act) { closeMenu(); handleAct(act); }
+  }
+
+  function bindSheetEl(scope) {
+    if (!scope || scope.__yanioSheetWired) return;
+    scope.__yanioSheetWired = 1;
+    const sfile = scope.querySelector('#x-sheet-file');
+    if (sfile) {
+      sfile.addEventListener('change', function () {
+        const f = sfile.files && sfile.files[0];
+        sfile.value = '';
+        if (!f) return;
+        if (f.size > 25e6) { H.toast('图片太大了，请选 25MB 以内的'); return; }
+        const draftNow = scope.querySelector('#x-sheet-ta');
+        if (draftNow) draft = draftNow.value;
+        shrinkImage(f, function (dataUrl) {
+          if (!dataUrl) return;
+          const M = window.Y && window.Y.store && window.Y.store.media;
+          const apply = function (ref) {
+            composePhoto = ref || dataUrl;
+            refreshSheetDom(true);
+          };
+          if (M && M.put && M.isRef) {
+            const name = 'moment-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+            M.put(name, dataUrl, true).then(function (ref) { apply(M.isRef(ref) ? ref : dataUrl); }, function () { apply(dataUrl); });
+          } else apply(dataUrl);
+        });
+      });
+    }
+    const ta = scope.querySelector('#x-sheet-ta');
+    if (ta) {
+      const btn = scope.querySelector('#x-sheet-post');
+      const cnt = scope.querySelector('#x-sheet-count');
+      function sync() {
+        const n = ta.value.length;
+        draft = ta.value;
+        if (btn) btn.disabled = !(ta.value.trim() || composePhoto);
+        if (cnt) {
+          cnt.textContent = n > 180 ? n + '/220' : '';
+          cnt.classList.toggle('near', n > 180);
+        }
+      }
+      ta.addEventListener('input', sync);
+      ta.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); publish(ta.value); }
+      });
+      sync();
+    }
   }
 
   function wire() {
@@ -5162,48 +5355,8 @@
         });
       });
     }
-    const sfile = $('#x-sheet-file', bodyEl);
-    if (sfile) {
-      sfile.addEventListener('change', function () {
-        const f = sfile.files && sfile.files[0];
-        sfile.value = '';
-        if (!f) return;
-        if (f.size > 25e6) { H.toast('图片太大了，请选 25MB 以内的'); return; }
-        const draftNow = $('#x-sheet-ta', bodyEl);
-        if (draftNow) draft = draftNow.value;
-        shrinkImage(f, function (dataUrl) {
-          if (!dataUrl) return;
-          const M = window.Y && window.Y.store && window.Y.store.media;
-          const apply = function (ref) {
-            composePhoto = ref || dataUrl;
-            render();
-          };
-          if (M && M.put && M.isRef) {
-            const name = 'moment-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-            M.put(name, dataUrl, true).then(function (ref) { apply(M.isRef(ref) ? ref : dataUrl); }, function () { apply(dataUrl); });
-          } else apply(dataUrl);
-        });
-      });
-    }
-    const ta = $('#x-sheet-ta', bodyEl);
-    if (ta) {
-      const btn = $('#x-sheet-post', bodyEl);
-      const cnt = $('#x-sheet-count', bodyEl);
-      function sync() {
-        const n = ta.value.length;
-        draft = ta.value;
-        if (btn) btn.disabled = !(ta.value.trim() || composePhoto);
-        if (cnt) {
-          cnt.textContent = n > 180 ? n + '/220' : '';
-          cnt.classList.toggle('near', n > 180);
-        }
-      }
-      ta.addEventListener('input', sync);
-      ta.addEventListener('keydown', function (e) {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); publish(ta.value); }
-      });
-      sync();
-    }
+    const sheetNode = bodyEl.querySelector('.x-sheet');
+    if (sheetNode) bindSheetEl(sheetNode);
     /* 编辑资料：换头像 / 换背景图 */
     const af = $('#x-edit-ava-file', bodyEl);
     if (af) {
@@ -5334,7 +5487,7 @@
       sheetOpen = false;
       replyCtx = null;
       composePhoto = '';
-      renderKeepScroll();
+      refreshSheetDom(false);
     } else if (lightbox) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -5422,17 +5575,26 @@
     return true;
   }
 
-  /* 联系人发动态 / 点赞 / 评论：动态开着就就地刷新，保留滚动位置 */
+  /* 联系人发动态 / 点赞 / 评论：动态开着就就地刷新，保留滚动位置；
+     短时间连续事件（发帖 + 自评 + 点赞…）合并成一次重画 */
+  let socialRenderTimer = 0;
   window.addEventListener('yanio:social', function () {
     if (!momentsOnScreen()) return;
     if (sheetOpen || lightbox) { updateDmBadge(); return; }
     if (page === 'dm') { updateDmBadge(); return; }
-    closeMenu();
-    const sc = $('#x-scroll', bodyEl);
-    const top = sc ? sc.scrollTop : 0;
-    render();
-    const next = $('#x-scroll', bodyEl);
-    if (next) next.scrollTop = top;
+    if (socialRenderTimer) return;
+    socialRenderTimer = setTimeout(function () {
+      socialRenderTimer = 0;
+      if (!momentsOnScreen()) return;
+      if (sheetOpen || lightbox) { updateDmBadge(); return; }
+      if (page === 'dm') { updateDmBadge(); return; }
+      closeMenu();
+      const sc = $('#x-scroll', bodyEl);
+      const top = sc ? sc.scrollTop : 0;
+      render();
+      const next = $('#x-scroll', bodyEl);
+      if (next) next.scrollTop = top;
+    }, 120);
   });
 
   /* 设置里换头像 / 昵称：动态开着就原地重画，保留滚动位置。

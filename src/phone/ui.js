@@ -80,9 +80,16 @@
     return '<span class="ps-batt"><i style="width:' + U.clamp(Number(b) || 0, 0, 100) + '%"></i></span>';
   }
   const WIFI = '<svg viewBox="0 0 16 12" aria-hidden="true"><path d="M1.2 4.2a10.8 10.8 0 0 1 13.6 0M3.9 7a6.8 6.8 0 0 1 8.2 0M6.7 9.7a2.9 2.9 0 0 1 2.6 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.2" r=".9" fill="currentColor"/></svg>';
-  const SIGNAL = '<svg viewBox="0 0 18 12" aria-hidden="true"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="4.6" y="5" width="3" height="7" rx="1" fill="currentColor"/><rect x="9.2" y="2.8" width="3" height="9.2" rx="1" fill="currentColor"/><rect x="13.8" y=".8" width="3" height="11.2" rx="1" fill="currentColor"/></svg>';
+  function signalHtml(level) {
+    const n = U.clamp(Math.round(Number(level) || 1), 1, 4);
+    const bars = [[0, 7, 5], [4.6, 5, 7], [9.2, 2.8, 9.2], [13.8, 0.8, 11.2]];
+    return '<svg class="ps-signal" viewBox="0 0 18 12" aria-hidden="true">' +
+      bars.map(function (b, i) {
+        return '<rect x="' + b[0] + '" y="' + b[1] + '" width="3" height="' + b[2] + '" rx="1" fill="currentColor" opacity="' + (i < n ? '1' : '.22') + '"/>';
+      }).join('') + '</svg>';
+  }
 
-  /* 主页态：左上是 yanio 字标，右上只剩 Wi-Fi / 电量 / 数字，和主页一致；
+  /* 主页态：左上是 yanio 字标，右上显示信号 / Wi-Fi / 电量 / 数字；
      锁屏态不再重复显示状态栏时刻（大时钟已经够了）。 */
   function statusBar(mode) {
     const d = data();
@@ -96,7 +103,7 @@
         : lock ? '<span class="ps-brand ps-lockmark">yanio</span>'
         : '<span class="ps-time">' + U.clock() + '</span>') +
       '<span class="ps-icons">' +
-      (home ? '' : SIGNAL) +
+      signalHtml(d.signal) +
       WIFI +
       batteryHtml(d.battery) +
       (home ? '<span class="ps-num">' + U.clamp(Number(d.battery) || 0, 0, 100) + '</span>' : '') +
@@ -172,7 +179,7 @@
     if (!C || !id) return;
     try { if (id !== C.activeId()) C.switchTo(id); } catch (e) {}
     try { if (Y.chat && Y.chat.reload) Y.chat.reload(); } catch (e) {}
-    try { PD.reload(Y.chat.profile()); } catch (e) {}
+    try { PD.reload(Y.chat.profile()); PD.rollStatus(); } catch (e) {}
     UIX.choosing = false;
     UIX.unlocked = false;
     UIX.app = '';
@@ -520,6 +527,7 @@
   function openPhone() {
     const p = Y.chat.profile();
     PD.ensure(p);
+    PD.rollStatus();
     UIX.open = true;
     UIX.unlocked = false;
     UIX.app = '';

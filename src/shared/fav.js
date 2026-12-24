@@ -26,19 +26,49 @@
     if (!isFinite(v)) v = def;
     return Math.max(lo, Math.min(hi, Math.round(v)));
   }
-  function cfg(cid) {
-    let raw = {};
+  /* 收藏定时扫描会按消息 / 动态反复问配置（一次扫描可能几百次），不能每次都走
+     Y.reply.load（整份 JSON.parse + 全字段归一化）；直接按原始串缓存 fav 段，写入后自动失效。 */
+  const REPLY_KEY = 'yanio.reply.v1';
+  let favCfgCache = null;
+  function activeContactId() {
     try {
-      const r = window.Y && window.Y.reply && window.Y.reply.load ? window.Y.reply.load(cid) : null;
-      raw = (r && r.fav && typeof r.fav === 'object') ? r.fav : {};
-    } catch (e) { raw = {}; }
-    return {
-      on: raw.on == null ? DEFAULTS.on : !!raw.on,
-      msgMinePct: num(raw.msgMinePct, DEFAULTS.msgMinePct, 0, 100),
-      msgSelfPct: num(raw.msgSelfPct, DEFAULTS.msgSelfPct, 0, 100),
-      postMinePct: num(raw.postMinePct, DEFAULTS.postMinePct, 0, 100),
-      postSelfPct: num(raw.postSelfPct, DEFAULTS.postSelfPct, 0, 100)
-    };
+      if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
+    } catch (e) {}
+    try {
+      if (window.Home && window.Home.contacts && window.Home.contacts.activeId) return String(window.Home.contacts.activeId() || 'ta');
+    } catch (e) {}
+    return 'ta';
+  }
+  function cfg(cid) {
+    try {
+      const id = String(cid || activeContactId() || 'ta');
+      let raw = '';
+      try { raw = localStorage.getItem(REPLY_KEY) || ''; } catch (e) { raw = ''; }
+      if (!favCfgCache || favCfgCache.raw !== raw) favCfgCache = { raw: raw, byCid: Object.create(null) };
+      if (Object.prototype.hasOwnProperty.call(favCfgCache.byCid, id)) return favCfgCache.byCid[id];
+      let doc = null;
+      if (raw) { try { doc = JSON.parse(raw); } catch (e) { doc = null; } }
+      let src = doc;
+      if (id !== 'ta') {
+        const map = doc && doc.byContact && typeof doc.byContact === 'object' ? doc.byContact : null;
+        src = map && map[id] ? map[id] : null;
+      }
+      const rawFav = (src && src.fav && typeof src.fav === 'object') ? src.fav : {};
+      const out = {
+        on: rawFav.on == null ? DEFAULTS.on : !!rawFav.on,
+        msgMinePct: num(rawFav.msgMinePct, DEFAULTS.msgMinePct, 0, 100),
+        msgSelfPct: num(rawFav.msgSelfPct, DEFAULTS.msgSelfPct, 0, 100),
+        postMinePct: num(rawFav.postMinePct, DEFAULTS.postMinePct, 0, 100),
+        postSelfPct: num(rawFav.postSelfPct, DEFAULTS.postSelfPct, 0, 100)
+      };
+      favCfgCache.byCid[id] = out;
+      return out;
+    } catch (e) {
+      return {
+        on: DEFAULTS.on, msgMinePct: DEFAULTS.msgMinePct, msgSelfPct: DEFAULTS.msgSelfPct,
+        postMinePct: DEFAULTS.postMinePct, postSelfPct: DEFAULTS.postSelfPct
+      };
+    }
   }
 
   function hash32(str) {

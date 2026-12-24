@@ -600,10 +600,21 @@
   /* ---------- 存取 ---------- */
   let cache = null;
   let cacheId = '';
+  /* 池子结果缓存：启动留言 / 动态 / 字卡库 / 触碰等会反复按分类调用 pool，
+     每次重新拼对象 + 过滤内置表很贵；素材或开关写入时清空。 */
+  const poolCache = new Map();
+  /* 按素材库 id 分别缓存：原来只有一个槽位，多联系人或「公用 + 专属」池
+     交替读取时每次都从存储重新克隆整份素材库。 */
+  const docCache = new Map();
 
   M.load = function (id) {
-    if (cache && cacheId === id) return cache;
-    let raw = S.materials(id);
+    const key = String(id == null || id === '' ? 'ta' : id);
+    if (docCache.has(key)) {
+      cache = docCache.get(key);
+      cacheId = key;
+      return cache;
+    }
+    let raw = S.materials(key);
     /* S.materials 在 IndexedDB 兜底时返回内存对象，这里克隆一份再改：
        保存失败回滚 / invalidate 之后不会被改到未保存的缓存 */
     if (raw) { try { raw = JSON.parse(JSON.stringify(raw)); } catch (e) { raw = null; } }
@@ -641,24 +652,31 @@
       delete cache.text['import.字卡'];
       dirty = true;
     }
-    cacheId = id;
-    if (dirty) M.save(id);
+    cacheId = key;
+    docCache.set(key, cache);
+    if (dirty) M.save(key);
     return cache;
   };
 
   M.save = function (id) {
-    if (!cache) return false;
-    return S.saveMaterials(id, cache);
+    const key = String(id == null || id === '' ? (cacheId || 'ta') : id);
+    const doc = docCache.get(key) || cache;
+    if (!doc) return false;
+    poolCache.clear();
+    return S.saveMaterials(key, doc);
   };
 
   /* 批量导入等需要如实知道落盘结果的场景用异步版：
      localStorage 写不下会自动落 IndexedDB，等写完再返回 true/false。 */
   M.saveAsync = function (id) {
-    if (!cache) return Promise.resolve(false);
-    return S.saveMaterialsAsync(id, cache);
+    const key = String(id == null || id === '' ? (cacheId || 'ta') : id);
+    const doc = docCache.get(key) || cache;
+    if (!doc) return Promise.resolve(false);
+    poolCache.clear();
+    return S.saveMaterialsAsync(key, doc);
   };
 
-  M.invalidate = function () { cache = null; cacheId = ''; };
+  M.invalidate = function () { cache = null; cacheId = ''; docCache.clear(); poolCache.clear(); };
 
   /* IDB 素材读进内存 / 别的视图改了素材库：丢掉本页缓存，下次 M.load 重读 */
   window.addEventListener('yanio-material-ready', function () { M.invalidate(); });
@@ -675,13 +693,18 @@
     return cur;
   }
 
+  const builtinCache = new Map();
   M.builtin = function (path) {
+    const hit = builtinCache.get(path);
+    if (hit) return hit.slice();
     const v = getDef(path);
     if (!Array.isArray(v)) return null;
-    return v.filter((x) => {
+    const out = v.filter((x) => {
       const t = typeof x === 'string' ? x : (x && (x.text || x.title || x.name));
       return !isLegacyDrop(t);
     });
+    builtinCache.set(path, out);
+    return out.slice();
   };
 
   /* 问心接龙题的内置词库：直接读 DEF['接龙']，不经过字卡库开关 / 自行添加。
@@ -859,6 +882,9 @@
   }
   M.pool = function (id, path, book) {
     id = id || 'ta';
+    const ck = id + '\u0001' + path + '\u0001' + (book || '');
+    const hit = poolCache.get(ck);
+    if (hit) return hit.slice();
     const pub = M.load(M.PUBLIC_ID);
     const own = id === M.PUBLIC_ID ? null : M.load(id);
     const out = [];
@@ -894,11 +920,13 @@
         });
       }
     }
-    return out.filter((x) => {
+    const clean = out.filter((x) => {
       if (!x || !(x.text || x.title || x.name)) return false;
       if (isLegacyDrop(x.text || x.title || x.name)) return false;
       return true;
     });
+    poolCache.set(ck, clean);
+    return clean.slice();
   };
 
   M.images = function (id) {

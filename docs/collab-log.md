@@ -1,3 +1,29 @@
+- 2026-12-24 发版 0.3.35 (20261224b)：阅读与指南针上线、挂机通话/全局字体、浏览器/通知/性能优化；公告按序字卡口径改逐条详细，0.3.34 与 50 版历史一并重写；改 version/notice/notice-history/三入口/AGENTS；check-site/单测绿
+- 2026-12-24 浏览器优化：返回栈/关面板续看、分享后触发回复、键盘避让、加载失败兜底、B站封面/UP/简介、搜索单删、最近浏览/稍后再看、一起看选渠道、配图与长备注；改 browser/sms/chat core/relay/home-host/css/AGENTS；check-site/test-core 绿
+- 2026-12-24 阅读 UI 重做：沉浸阅读隐藏外层面板栏、极简顶栏/点中间显隐工具/左右点击与滑动翻页/下拉回书架/可拖进度条/页边未读纸条/一起看头像堆叠；书架轻量顶部+正在读进度环+封面多变体+阅读时长；设置分页+实时预览+字体/主题卡片；目录/书签/笔记三分段+笔记卡片；一起看联系人状态卡与纸页边注；新增羊皮纸主题；改 reading 面板/样式与 AGENTS/FILEMAP；check-site/单测/无头实测绿。
+- 2026-12-24 指南针：移除页面外部项目名；新增模拟参数卡（自动换位间隔小时、到时换位概率、触碰彩蛋 / 方向无法判断 / 就在身边概率，按联系人存 `cfg`），主卡摘要同步显示设置值；改 home/compass.js、compass.css、AGENTS、FILEMAP；check-site/无头 Chrome 绿。
+- 2026-12-24 通知加固：页面 Notification 兜底透传 cid，chat 系统通知深链带 cid；改 control.js（stamp）；check-site 绿。
+- 2026-12-24 通知/保活优化：多联系人通知点击/已读/清理带 cid 并按联系人分桶计数，SW 按联系人写已读，手机首次开保活自动用 auto 并记住手动选择；改 control/sw/index；check-site/单测绿。
+- 2026-12-24 阅读与装修补全：备份 ZIP/JSON 含阅读书库、阅读字体、全局字体并可还原；存储页显示占用并可单独清除阅读书库/全局字体；阅读新增全书搜索高亮、书签笔记与导出、一起看同意率/主动消息/回复概率/间隔设置、可选同步书里消息到聊天、系统通知；字体支持 TTC 首款与 30MB、全局字体覆盖大富翁界面；EPUB 保留安全样式、图片预算提高；改 store/storage/reading/decor/global-font/css/docs；check-site/单测/无头实测绿。
+- 2026-12-24 装修新增全局字体：风格页上传/选择/移除 TTF·OTF·WOFF·WOFF2（元数据 `yanio.decor.v1.font`、二进制 IndexedDB `yanio-decor`），经 shared/global-font.js 应用到桌面/面板/聊天/手机界面；阅读器完全隔离（重置面板字体变量、正文只走 `--rd-font`），不做“应用到阅读器”开关；改 decor/global-font/reading/css、三入口、store、AGENTS/FILEMAP；单测/check-site/无头绿。
+- 2026-12-24 指南针优化与美化：TA 方位/磁北页签；缓存存储解析与 SVG 刻度、局部更新按钮/开关/时间线/繁忙态、切磁北停自动计时；重做表盘（高亮方向、外弧、光环、头像指针）、联系人头像胶囊、双按钮操作、时间线竖轴与自动换位状态；改 home/compass.js、css/home/compass.css；check-site/无头 Chrome 绿。
+- 2026-12-24 阅读字体改本地上传：移除内置字体选项，设置里可上传/切换/删除 TTF·OTF·WOFF·WOFF2（存 `yanio-reading` fonts 仓库），仅作用于阅读正文、回书架/关面板卸载；顺带修复字体库清空升级与 EPUB 图片懒加载分页跳动；改 reading 规则/面板/样式、store、AGENTS/FILEMAP；单测/check-site/无头字体验证与全流程绿。
+- 2026-12-24 大富翁二轮：快速模式/点击跳过动画、结算发聊天+自动发聊天、模拟调平衡（初始3000/过路500/租金×6/升级60%）；改 monopoly 规则/面板/css、新增 simulate 脚本；检查/单测/无头绿。
+- 2026-12-24 性能五轮：收藏聚合跳过非收藏项、动态社交事件合并刷新、心跳模型复用、预热聊天收藏/状态定时器暂停；改 favorites/moments/heartbeat/chat{favorites,status}；回归/单测/check-site绿。
+- 2026-12-24 性能四轮：收藏聚合与统计按存储版本缓存、启动公告改开屏层淡出后铺开、先预热聊天就绪再启手机；改 favorites/data/notice/index；单测/无头/check-site绿。
+- 2026-12-24 指南针新增模拟「TA 方位」页签（默认）：8 方向指针/距离感/感知强度、感知一下、问 TA 一声发聊天、自动换位（时间与概率可调）、位置时间线、多联系人切换；存 `yanio.compass.v1`，保留磁北页签；改 home/compass.js、compass.css、AGENTS、FILEMAP、storage；check-site/无头 Chrome 绿。
+- 2026-12-24 性能三轮：动态首屏分片渲染 + x-item content-visibility、长面板卡片 content-visibility、查岗开关原地更新；改 moments/checkin-ui/panel/moments.css；单测/无头回归/check-site绿。
+- 2026-12-24 查手机联系人桌面：电量与信号每次打开手机/切换联系人都随机重掷，桌面状态栏同步显示信号格数；改 src/phone/data.js、ui.js 与三入口哈希；check-site 绿。
+- 2026-12-24 第三页新增阅读：本地导入 TXT/MD/HTML/EPUB/PDF、分页阅读/目录/书签/主题字号、邀请联系人一起看（同意/婉拒）与书里概率消息；改 index/core/compass.css/store，新增 reading 规则/面板/css/单测，登记 yanio.reading.v1 与 yanio-reading；check-site/单测绿。
+- 2026-12-24 存储优化二：旧内联图/语音自动迁mref（状态键+素材库），降低旧迁移与压缩门槛，启动后台自动分批压大图；超3MB GIF转静态图并提示；瘦身接入；改 store/core/social/storage；单测/无头Chrome绿，check-site仅卡并行reading键。
+- 2026-12-24 聊天/短信/私信加装饰挂机通话（同时多条、只计时挂断、不接底栏通话）；新增 shared/deco-call.js+css，改 index、views/chat、chat/core、sms、moments 与样式，登记 yanio.deco-call.v1；无头实测绿。
+- 2026-12-24 大富翁优化：破产前卖地筹钱、棋子逐格移动+落地提示、点地块看租金/回合内升级变卖；改 monopoly 规则/面板/css 与单测；check-site/单测/无头实测绿。
+- 2026-12-24 性能二轮：聊天后台同步不再逐条扫DOM、动态显示更多追加渲染、评论/撤回单帖重绘、发帖弹层独立挂载、素材字卡池与文档缓存；改 chat/core、moments、favorites、materials；回归/单测绿。
+- 2026-12-24 桌面第三页新增指南针：真实方向传感器（含权限申请 / 平滑旋转）与无传感器手动拨盘；改 index/core/pager，新增 home/compass.js 与 css/home/compass.css，登记 FILEMAP；check-site 绿。
+- 2026-12-24 恢复通讯录充话费入口（列表话费卡片 + 联系人详情话费行），0.3.30 误随通话页余额一并删掉；改 home/calls.js、三入口哈希；check-site 绿。
+- 2026-12-24 三站更新公告补全屏幕/键盘问题：yanio 改 version.json（notes＋history）与 notice.js，序字卡改 changelog.js＋重生成 head 并同步 dist/www，言字卡改 update-data.js 并 assemble 出包；均写明 iOS 主屏 PWA 上拉抽搐、输入栏看不见/闪屏与自适应修法，未抬版号。
+- 2026-12-24 键盘让位复核补强：offsetTop 彻底解耦、交错帧首帧确认防假 --kb、手机宽度 body 首帧顶对齐防闪屏；改 shared/mobile.js、css/home/mobile.css、tools/test-keyboard.js；40/0 与全套自检绿。
+- 2026-12-24 性能优化：隐藏视图/离屏开动画暂停改合成层、真机关玻璃模糊、启动排版收敛、收藏/偷拿/雪迹/查岗/通知体检缓存；改 index、views、page2/mobile.css、widgets/pager/mobile/xueji/checkin/contacts/fav/control；4x空闲303→14ms/4s、启动长任务1125→477ms，单测/检查/无头绿。
 - 2026-12-24 发版 0.3.34 (20261224a)：大富翁、浏览器分享转发、真机键盘、多联系人、存储与性能优化；改 version/notice/三入口及累计改动；检查与单测绿。
 - 2026-12-24 存储优化：媒体内联阈值降2k、hold压缩；语音缓存优先淘汰未播放并可单清未播放；存储页/诊断补离线缓存·旧库·WAL·会话与清理；删联系人清小组件/斗地主残留；改 store/idb-storage/control/storage/contacts；检查/单测/Chrome绿。
 - 2026-12-24 第三页新增大富翁：开房拉联系人、20 格买地升级收租、联系人行动全随机；改 index/core/pager，新增 monopoly 规则/面板/css 与单测，登记 yanio.monopoly.v1；check-site/单测绿。

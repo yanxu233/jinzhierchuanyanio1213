@@ -37,9 +37,9 @@ window.addEventListener('error', function(e){
 </script>
 <link rel="stylesheet" href="../../src/css/chat/base.css?v=691af87e2a">
 <link rel="stylesheet" href="../../src/css/chat/shell.css?v=25fa7dab4e">
-<link rel="stylesheet" href="../../src/css/chat/topbar.css?v=6374a667d8">
+<link rel="stylesheet" href="../../src/css/chat/topbar.css?v=a687a1c671">
 <link rel="stylesheet" href="../../src/css/chat/poke.css?v=5e7e51b878">
-<link rel="stylesheet" href="../../src/css/chat/messages.css?v=7263d8056a">
+<link rel="stylesheet" href="../../src/css/chat/messages.css?v=4c40ee9281">
 <link rel="stylesheet" href="../../src/css/chat/composer.css?v=242dca7fc3">
 <link rel="stylesheet" href="../../src/css/chat/menus.css?v=3c4633e7a2">
 <link rel="stylesheet" href="../../src/css/chat/settings.css?v=3f41ba7664">
@@ -47,10 +47,10 @@ window.addEventListener('error', function(e){
 <link rel="stylesheet" href="../../src/css/chat/actions.css?v=4c7c78ace0">
 <link rel="stylesheet" href="../../src/css/chat/voice.css?v=4b41d0cb31">
 <link rel="stylesheet" href="../../src/css/chat/stickers.css?v=1784c2185e">
-<link rel="stylesheet" href="../../src/css/chat/pov.css?v=8466ac9a3b">
+<link rel="stylesheet" href="../../src/css/chat/pov.css?v=aa6c21da2f">
 <link rel="stylesheet" href="../../src/css/shared/recordkit.css?v=7219606bef">
 <link rel="stylesheet" href="../../src/css/chat/mobile.css?v=9d5b339cc4">
-<link rel="stylesheet" href="../../src/css/chat/night.css?v=e2d3ca84f1">
+<link rel="stylesheet" href="../../src/css/chat/night.css?v=be866299cb">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night；父页切开关走 storage / postMessage */
 (function(){
@@ -178,6 +178,9 @@ window.addEventListener('error', function(e){
         <div class="peer-name">联系人</div>
         <div class="peer-status" id="status" role="button" tabindex="0" aria-label="查看联系人状态" title="查看状态详情"><i class="st-dot tone-online"></i><span>在线</span> <span class="st-mood"><span class="st-emoji">😊</span><span class="st-mood-text">开心</span></span></div>
       </div>
+      <button class="peer-call" id="chatCallBtn" type="button" aria-label="语音通话" title="语音通话">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8l3.1 3.1-1.6 3c1.4 3 3.3 4.9 6.4 6.4l3-1.6 3.1 3.1-2.2 2.8c-6.2.8-12.6-5.6-13.4-11.8z"/></svg>
+      </button>
     </div>
 
     <div class="top-actions">
@@ -575,18 +578,19 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=cd4f9ca90e"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=9e90adb1ea"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/linkcard.js?v=a5c6aa9052"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/store.js?v=0d1873d963"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/store.js?v=e2143a703e"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/global-font.js?v=ed8475b1d0"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/contacts.js?v=e50260fdbd"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-state.js?v=9ba5cdede6"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/reply.js?v=d7b738c848"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=c074d138cd"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=61867729ac"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-config.js?v=edaa06053c"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/materials.js?v=2b359e7943"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=30bba8379e"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/materials.js?v=35f9ea3709"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=e82928daa0"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/contact-switch.js?v=3cdcfcfaee"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/status.js?v=e160792e57"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/status.js?v=ef4da08c3e"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/poke.js?v=e55d1ecaf7"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/favorites.js?v=77f6ac79c3"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/favorites.js?v=b240d454f0"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/actions.js?v=c59e47aea4"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/voice.js?v=4657df5ae2"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/settings.js?v=160fb26645"></script>

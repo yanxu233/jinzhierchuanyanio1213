@@ -1129,6 +1129,19 @@
                 '<small class="contact-me-hint">点左侧头像可更换 · 通讯录（短信）这一套里我的名字</small>' +
               '</div>' +
             '</div>' +
+            '<div class="contact-sec">话费</div>' +
+            '<div class="credit-list">' +
+              '<div class="credit-row">' +
+                '<span class="credit-row-main"><b>我的话费</b><small>¥0.50 / 分钟 · 按秒扣费</small></span>' +
+                '<b class="credit-num" data-credit-val="me">' + yuan(creditOf('me')) + '</b>' +
+                '<button class="credit-btn" type="button" data-recharge="me">充值</button>' +
+              '</div>' +
+              '<div class="credit-row">' +
+                '<span class="credit-row-main"><b class="credit-name">' + esc(active.name) + '的话费</b><small>通话时双方同时扣费</small></span>' +
+                '<b class="credit-num" data-credit-val="ta">' + yuan(creditOf('ta')) + '</b>' +
+                '<button class="credit-btn" type="button" data-recharge="ta">充值</button>' +
+              '</div>' +
+            '</div>' +
             '<div class="contact-sec">联系人' + (!POV && list.length > 1 ? ' · ' + list.length + ' 位' : '') + '</div>' +
             '<div class="contact-list">' + rows + addHtml + '</div>' +
             '<p class="calls-foot">点联系人查看名片、改通讯录昵称或设为当前；聊天 / 短信 / 私信 / 查手机都会跟着当前联系人切换。</p>' +
@@ -1155,6 +1168,7 @@
               '<input class="contact-line-input" id="contact-sms-name" type="search" maxlength="16" value="' + esc(sel.name) + '" placeholder="联系人" aria-label="通讯录昵称" enterkeyhint="done">' +
             '</label>' +
             '<div class="contact-line"><span>手机</span><b>' + esc(sel.number) + '</b></div>' +
+            '<div class="contact-line"><span>话费</span><span class="contact-credit-end"><b class="credit-num" data-credit-val="ta" data-credit-cid="' + esc(sel.id) + '">' + yuan(creditOf('ta', sel.id)) + '</b><button class="credit-btn" type="button" data-recharge="ta" data-recharge-cid="' + esc(sel.id) + '">充值</button></span></div>' +
           '</div>' +
           (C && !POV
             ? '<div class="contact-acts">' +

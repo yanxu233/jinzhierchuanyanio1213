@@ -99,6 +99,9 @@ html.night .msg-quote .mq-pic.sticker,html.night .rc-quote .mq-pic.sticker{backg
 html.night .bubble.voice{background:linear-gradient(150deg,rgba(46,49,58,.96),rgba(34,36,43,.9))}
 html.night .bubble.card{background:linear-gradient(158deg,rgba(46,49,58,.96),rgba(30,32,38,.94));color:#ece9e1}
 html.night .bubble.card .card-quote{color:rgba(236,233,225,.6)}
+html.night .bubble.card .card-desc{color:rgba(236,233,225,.55)}
+html.night .bubble.card .card-by{color:rgba(236,233,225,.4)}
+html.night .bubble.card .card-pic{background:rgba(255,255,255,.06)}
 html.night .chat .typing .bubble{background:rgba(38,40,48,.96)}
 html.night .chat .typing .bubble span{background:rgba(236,233,225,.42)}
 /* 头像块：白天是亮玻璃，深色档换成暗玻璃（自定义头像图是内联 background-image，不会被这里盖掉） */

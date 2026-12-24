@@ -140,3 +140,10 @@
   margin:0 0 12px;color:var(--ink-3);font-size:12px;letter-spacing:.05em;
 }
 .text-back svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* 长面板里的卡片：屏外部分跳过布局与绘制，打开 / 滚动时不再一次算完整页 */
+.panel[data-app="settings"] .rp-card,
+.panel[data-app="checkin"] .ck-card,
+.panel[data-app="heartbeat"] .hb-card{
+  content-visibility:auto;
+  contain-intrinsic-size:auto 240px;
+}

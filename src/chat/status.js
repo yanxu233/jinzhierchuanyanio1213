@@ -1054,8 +1054,9 @@
     }
   }, true);
 
-  /* 到期自动换一次；未到期不动（预览里不换，避免看到状态自己跳） */
+  /* 到期自动换一次；未到期不动（预览里不换，避免看到状态自己跳）；藏在后台预热时不跑 */
   if(!PREVIEW) setInterval(function(){
+    if(document.documentElement.classList.contains('yanio-view-idle')) return;
     if(status && status.classList.contains('st-typing')) return;
     var all = readJSON(STATE_KEY, {});
     var cur = all && stateOf(all, CONTACT_ID, false);
@@ -1066,6 +1067,9 @@
   }, 30000);
   if(!PREVIEW) document.addEventListener('visibilitychange', function(){
     if(!document.hidden) render();
+  });
+  if(!PREVIEW) window.addEventListener('message', function(e){
+    if(e && e.data === 'yanio:shown'){ try { render(); } catch(err) {} }
   });
 
   /* 梦角每回一条消息后，按设置里的概率直接换我的状态 / 申请我换 */

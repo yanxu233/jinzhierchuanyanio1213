@@ -135,18 +135,18 @@
     try { M.boot(); } catch(e){}
     const jobs = [];
     S.photos.forEach(p => {
-      if(p && /^data:image\//.test(String(p.src || '')) && String(p.src).length > 16000) jobs.push({ obj: p, key: 'src', name: 'photo-' + p.id });
+      if(p && /^data:image\//.test(String(p.src || '')) && String(p.src).length > 2000) jobs.push({ obj: p, key: 'src', name: 'photo-' + p.id });
     });
     const wall = S.widgets && S.widgets.wall;
     if(wall){
       ['me', 'peer'].forEach(side => {
         const v = String(wall[side] || '');
-        if(/^data:image\//.test(v) && v.length > 16000) jobs.push({ obj: wall, key: side, name: 'wall-' + side + '-' + Date.now() });
+        if(/^data:image\//.test(v) && v.length > 2000) jobs.push({ obj: wall, key: side, name: 'wall-' + side + '-' + Date.now() });
       });
       if(wall.peerBy && typeof wall.peerBy === 'object'){
         Object.keys(wall.peerBy).forEach(cid => {
           const v = String(wall.peerBy[cid] || '');
-          if(/^data:image\//.test(v) && v.length > 16000) jobs.push({ obj: wall.peerBy, key: cid, name: 'wall-peer-' + cid + '-' + Date.now() });
+          if(/^data:image\//.test(v) && v.length > 2000) jobs.push({ obj: wall.peerBy, key: cid, name: 'wall-peer-' + cid + '-' + Date.now() });
         });
       }
     }
@@ -191,9 +191,9 @@
   }
 
   const apps = {};
-  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', cards: '字卡库', settings: '设置', camera: '相机' };
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', cards: '字卡库', settings: '设置', camera: '相机' };
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
-  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
+  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
   let lazyOpening = '';
   function lazyPlan(id){
     const L = window.YanioLazy;

@@ -310,26 +310,56 @@
     return Math.max(1, Number(v) || def) * 60e3;
   }
   function stealCoolMs(s) { return timeMs(s && s.cool, s && s.coolUnit, 20); }
+  /* 定时偷拿每秒检查一次：计时戳只存在聊天存档 meta 里，不能为了读一个数字每秒解析整份
+     1~2MB 聊天记录（大存档时会周期性卡住所有页面）。首次从原始串里抠出数字后记在内存，
+     markStealTimerAt 写入时同步更新；跨标签页收到 storage 时清掉重读。 */
+  const stealTimerMemo = Object.create(null);
+  function chatStorageKeyOf(cid) {
+    const id = String(cid || activeCid());
+    let active = 'ta';
+    try {
+      const C = contactsApi();
+      if (C && C.activeId) active = String(C.activeId() || 'ta');
+    } catch (e) {}
+    return id === active ? 'yanio.chat.v1' : 'yanio.chat.v1.archive.' + id;
+  }
+  window.addEventListener('storage', function (e) {
+    const k = e && e.key ? String(e.key) : '';
+    if (k === 'yanio.chat.v1' || k.indexOf('yanio.chat.v1.archive.') === 0) {
+      Object.keys(stealTimerMemo).forEach(function (x) { delete stealTimerMemo[x]; });
+    }
+  });
   function lastStealTimerAt(cid) {
     const id = cid || activeCid();
-    const d = chatDocFor(id);
-    const v = Number(d && d.meta && d.meta.lastStealTimerAt) || 0;
-    if (v) return v;
+    if (Object.prototype.hasOwnProperty.call(stealTimerMemo, id)) return stealTimerMemo[id];
+    let v = 0;
+    try {
+      const raw = localStorage.getItem(chatStorageKeyOf(id)) || '';
+      if (raw) {
+        const m = /"lastStealTimerAt"\s*:\s*(\d+)/.exec(raw);
+        if (m) v = Number(m[1]) || 0;
+      }
+    } catch (e) {}
+    if (v > 0) { stealTimerMemo[id] = v; return v; }
     /* 兼容旧版：默认联系人读注册表里的全局计时 */
     if (id === activeCid() || id === 'ta') {
       const C = contactsApi();
-      if (C && C.stealTimerAt) return C.stealTimerAt();
+      if (C && C.stealTimerAt) {
+        const old = Number(C.stealTimerAt()) || 0;
+        if (old > 0) { stealTimerMemo[id] = old; return old; }
+      }
     }
     return 0;
   }
   function markStealTimerAt(cid, ts) {
     try {
       const id = cid || activeCid();
+      const val = Number(ts) || Date.now();
       const d = chatDocFor(id);
       if (!d) return;
       d.meta = d.meta || {};
-      d.meta.lastStealTimerAt = Number(ts) || Date.now();
-      saveChatDocFor(id, d);
+      d.meta.lastStealTimerAt = val;
+      if (saveChatDocFor(id, d)) stealTimerMemo[id] = val;
     } catch (e) {}
   }
   function pctOf(v, def) {

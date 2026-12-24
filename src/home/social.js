@@ -1828,7 +1828,7 @@
       };
       /* 截图 SVG 可能带壁纸，体积很大：超过小图阈值就进 IndexedDB，只把 mref 留在列表里，
          别让截图把 localStorage 顶满，连带设置 / 头像都写不进去 */
-      if (M && M.put && M.isRef && src.length > 16000) {
+      if (M && M.put && M.isRef && src.length > 2000) {
         const name = 'phone-shot-' + (Date.now() + idx).toString(36) + '-' + Math.random().toString(36).slice(2, 6);
         let stored = src;
         try {
@@ -2098,7 +2098,7 @@
           for (let i = 0; i < list.length; i++) {
             const it = list[i];
             const src = it && it.src ? String(it.src) : '';
-            if (!/^data:image\//i.test(src) || src.length <= 16000) continue;
+            if (!/^data:image\//i.test(src) || src.length <= 2000) continue;
             try {
               const name = 'card-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
               const ref = await media.put(name, src, true);

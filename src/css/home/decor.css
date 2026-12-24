@@ -483,6 +483,31 @@
   font-size:11px;font-weight:500;
 }
 .dc-inline{display:flex;gap:6px;flex:none}
+/* 全局字体列表（装修 → 风格） */
+.dc-font-box{padding:6px 8px;background:#fff}
+.dc-font-list{display:flex;flex-direction:column;gap:5px}
+.dc-font-row{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  width:100%;min-height:36px;padding:0 9px;box-sizing:border-box;
+  border:1px solid rgba(38,36,31,.08);border-radius:10px;
+  background:rgba(38,36,31,.025);color:rgba(38,36,31,.62);
+  font:500 11.5px/1.4 var(--sans,inherit);text-align:left;
+}
+button.dc-font-row{cursor:pointer;-webkit-appearance:none;appearance:none}
+.dc-font-row.on{background:rgba(38,36,31,.075);color:#26241f;border-color:rgba(38,36,31,.26);font-weight:600}
+.dc-font-name{
+  flex:1;min-width:0;min-height:34px;padding:0;border:0;background:transparent;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  color:inherit;font:inherit;text-align:left;cursor:pointer;
+  -webkit-appearance:none;appearance:none;
+}
+.dc-font-name em{flex:none;font-style:normal;font-size:9.5px;font-weight:400;color:rgba(38,36,31,.4)}
+.dc-font-del{
+  flex:none;width:24px;height:24px;border-radius:50%;
+  border:1px solid rgba(38,36,31,.12);background:transparent;color:rgba(38,36,31,.42);
+  font-size:14px;line-height:1;cursor:pointer;display:grid;place-items:center;
+  -webkit-appearance:none;appearance:none;
+}
 
 /* 药丸开关（底栏文字等布尔项） */
 .dc-toggle{

@@ -4,6 +4,7 @@
 body.pov-ta #moreBtn,
 body.pov-ta #chatMenu,
 body.pov-ta #typing,
+body.pov-ta #chatCallBtn,
 body.pov-ta #status{display:none !important}
 
 /* 顶栏：显示梦女的名字和状态 */

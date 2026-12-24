@@ -286,6 +286,7 @@ self.addEventListener('message', function (event) {
   if (data.type === 'yanio:notify-clear') {
     var route = String(data.route || '');
     var dmId = String(data.dmId || '');
+    var cid = String(data.cid || '');
     var before = Math.max(0, Number(data.before) || 0);
     event.waitUntil(Promise.resolve().then(function () {
       return self.registration.getNotifications();
@@ -294,6 +295,7 @@ self.addEventListener('message', function (event) {
         var nd = (n && n.data) || {};
         if (route && String(nd.route || '') !== route) return null;
         if (dmId && String(nd.dmId || '') !== dmId) return null;
+        if (cid && String(nd.cid || '') !== cid) return null;
         if (before > 0) {
           var at = Number(nd.at) || Number(n && n.timestamp) || 0;
           if (at > before) return null;
@@ -314,6 +316,7 @@ self.addEventListener('message', function (event) {
         var nd = (n && n.data) || {};
         var route = String(nd.route || '');
         var dmId = String(nd.dmId || '');
+        var cid = String(nd.cid || '');
         var at = Number(nd.at) || Number(n && n.timestamp) || 0;
         if (!route || !at) return null;
         var readAt = 0;
@@ -321,6 +324,8 @@ self.addEventListener('message', function (event) {
           var m = marks[i] || {};
           if (String(m.route || '') !== route) continue;
           if (route === 'dm' && String(m.dmId || '') !== dmId) continue;
+          /* 聊天 / 短信按联系人配水位：每条通知只跟自己那一位比，不拿别人的水位误清 */
+          if (route !== 'dm' && String(m.cid || '') !== cid) continue;
           var v = Number(m.readAt) || 0;
           if (v > readAt) readAt = v;
         }
@@ -359,9 +364,10 @@ self.addEventListener('message', function (event) {
 /* ---------- 通知点击 ---------- */
 /* 「标记已读」在站内没有窗口时由 SW 直接写 IndexedDB 的已读水位（yanio.x.ui.v1），
    不再为了标已读把整页拉起来；站内有窗口时只发消息、不抢焦点。 */
-function swMarkRead(route, dmId, at) {
+function swMarkRead(route, dmId, at, cid) {
   route = String(route || '');
   dmId = String(dmId || '');
+  cid = String(cid || '');
   var ts = Math.max(0, Number(at) || Date.now());
   if (route !== 'chat' && route !== 'sms' && route !== 'dm') return Promise.resolve(false);
   return new Promise(function (resolve) {
@@ -386,9 +392,20 @@ function swMarkRead(route, dmId, at) {
             var ui = {};
             try { ui = JSON.parse(String(g.result || '{}')) || {}; } catch (e) { ui = {}; }
             if (typeof ui !== 'object' || Array.isArray(ui)) ui = {};
-            if (route === 'chat') ui.chatReadAt = Math.max(Number(ui.chatReadAt) || 0, ts);
-            else if (route === 'sms') ui.smsReadAt = Math.max(Number(ui.smsReadAt) || 0, ts);
-            else if (route === 'dm' && dmId) {
+            /* 多联系人：带 cid 时只推进这一位的独立水位（chatReadBy / smsReadBy），
+               不动全局旧水位，免得把别的联系人的未读也一起抹掉；没带 cid 的老通知才写旧全局水位 */
+            if (route === 'chat' || route === 'sms') {
+              var mapKey = route === 'sms' ? 'smsReadBy' : 'chatReadBy';
+              if (cid) {
+                var map = (ui[mapKey] && typeof ui[mapKey] === 'object' && !Array.isArray(ui[mapKey])) ? ui[mapKey] : {};
+                map[cid] = Math.max(Number(map[cid]) || 0, ts);
+                ui[mapKey] = map;
+              } else if (route === 'chat') {
+                ui.chatReadAt = Math.max(Number(ui.chatReadAt) || 0, ts);
+              } else {
+                ui.smsReadAt = Math.max(Number(ui.smsReadAt) || 0, ts);
+              }
+            } else if (route === 'dm' && dmId) {
               var dmRead = (ui.dmRead && typeof ui.dmRead === 'object' && !Array.isArray(ui.dmRead)) ? ui.dmRead : {};
               dmRead[dmId] = Math.max(Number(dmRead[dmId]) || 0, ts);
               ui.dmRead = dmRead;
@@ -403,9 +420,10 @@ function swMarkRead(route, dmId, at) {
     } catch (e) { resolve(false); }
   });
 }
-function swCloseConvNotifications(route, dmId, before) {
+function swCloseConvNotifications(route, dmId, before, cid) {
   route = String(route || '');
   dmId = String(dmId || '');
+  cid = String(cid || '');
   var cap = Math.max(0, Number(before) || 0);
   return Promise.resolve().then(function () {
     return self.registration.getNotifications();
@@ -414,6 +432,7 @@ function swCloseConvNotifications(route, dmId, before) {
       var nd = (n && n.data) || {};
       if (route && String(nd.route || '') !== route) return null;
       if (route === 'dm' && dmId && String(nd.dmId || '') !== dmId) return null;
+      if (cid && String(nd.cid || '') !== cid) return null;
       if (cap > 0) {
         var at = Number(nd.at) || 0;
         if (at > cap) return null;
@@ -450,6 +469,7 @@ self.addEventListener('notificationclick', function (event) {
   var data = (note && note.data) || {};
   var route = String(data.route || '');
   var dmId = String(data.dmId || '');
+  var cid = String(data.cid || '');
   var action = String(event.action || '');
   var markOnly = action === 'read';
   try { note.close(); } catch (e) {}
@@ -461,13 +481,13 @@ self.addEventListener('notificationclick', function (event) {
         var client = pickTopClient(list);
         if (client) {
           try {
-            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, action: action });
+            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, cid: cid, action: action });
           } catch (e) {}
           return null;
         }
         var now = Date.now();
-        return swMarkRead(route, dmId, now).then(function () {
-          return swCloseConvNotifications(route, dmId, now);
+        return swMarkRead(route, dmId, now, cid).then(function () {
+          return swCloseConvNotifications(route, dmId, now, cid);
         });
       });
     }
@@ -476,14 +496,15 @@ self.addEventListener('notificationclick', function (event) {
       if (client) {
         return Promise.resolve(client.focus()).catch(function () {}).then(function () {
           try {
-            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, action: action });
+            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, cid: cid, action: action });
           } catch (e) {}
         });
       }
-      /* 站内没有顶层窗口：新开一页，把来源路由 / 动作带在 hash 里交给 index.html 认 */
-      if ((!route || route === 'chat') && !action) return self.clients.openWindow('./#chat');
+      /* 站内没有顶层窗口：新开一页，把来源路由 / 联系人 / 动作带在 hash 里交给 index.html 认 */
+      if ((!route || route === 'chat') && !cid && !action) return self.clients.openWindow('./#chat');
       var hash = '#notify=' + encodeURIComponent(route || 'chat') +
         (dmId ? '&dm=' + encodeURIComponent(dmId) : '') +
+        (cid ? '&cid=' + encodeURIComponent(cid) : '') +
         (action ? '&action=' + encodeURIComponent(action) : '');
       return self.clients.openWindow('./' + hash);
     });
@@ -500,6 +521,7 @@ self.addEventListener('notificationclose', function (event) {
     type: 'yanio:notify-closed',
     route: route,
     dmId: String(data.dmId || ''),
+    cid: String(data.cid || ''),
     at: Number(data.at) || 0,
     tag: (note && note.tag) || ''
   };

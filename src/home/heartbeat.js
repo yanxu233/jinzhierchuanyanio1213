@@ -824,8 +824,9 @@
   function render(opts) {
     opts = opts || {};
     if (!appRoot || !appRoot.isConnected) return;
-    const m = buildHeartModel();
-    const s = buildSenseModel();
+    /* 切页签 / 定时校验后刷新复用已有模型；只有数据变了才重算 */
+    let m = opts.m, s = opts.s;
+    if (!m || !s) { m = buildHeartModel(); s = buildSenseModel(); }
     hbCache.m = m; hbCache.s = s;
     const scrollTop = H.panelBody ? H.panelBody.scrollTop : 0;
     appRoot.innerHTML = headerHtml() + tabsHtml(activeTab, m, s) +
@@ -856,7 +857,7 @@
       const next = b.getAttribute('data-hb-tab');
       if (!next || next === activeTab) return;
       activeTab = next;
-      render();
+      render({ m: hbCache.m, s: hbCache.s });
       if (H.panelBody) H.panelBody.scrollTop = 0;
     });
   }
@@ -873,7 +874,7 @@
     if (!visible()) return;
     const m = buildHeartModel();
     const s = buildSenseModel();
-    if (sigOf(m, s) !== lastSig) render({ keepScroll: true });
+    if (sigOf(m, s) !== lastSig) render({ keepScroll: true, m: m, s: s });
   }
   function debouncedRefresh() {
     clearTimeout(dbTimer);

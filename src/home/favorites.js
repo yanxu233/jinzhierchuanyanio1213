@@ -17,7 +17,41 @@
   let favState = RK.createState();
   let favFlat = [];
 
+  /* 收藏聚合结果缓存：每次打开都遍历所有聊天 / 短信 / 私信 / 动态很贵；
+     按存储键版本号判有没有变，数据没变就直接复用上一次的聚合结果。 */
+  let favDataCache = null;
+  function favKeyRev(key) {
+    try {
+      const S = window.YanioStorage;
+      if (S && typeof S.rev === 'function') {
+        const r = S.rev(key);
+        if (r != null) return r;
+      }
+    } catch (e) {}
+    let raw = '';
+    try { raw = localStorage.getItem(key) || ''; } catch (e) { raw = ''; }
+    return raw.length + ':' + raw.slice(0, 24) + ':' + raw.slice(-32);
+  }
+  function favDataSig() {
+    const parts = [favKeyRev(HOME_KEY), favKeyRev(CHAT_KEY), favKeyRev('yanio.contacts.v1')];
+    try {
+      if (window.Y && Y.contacts && Y.contacts.list) {
+        (Y.contacts.list() || []).forEach(function (c) {
+          if (c && c.id) parts.push(c.id + ':' + favKeyRev('yanio.chat.v1.archive.' + c.id));
+        });
+      }
+    } catch (e) {}
+    return parts.join('|');
+  }
+
   function chatStore(){
+    try {
+      /* 走 store 的解析缓存：大聊天记录打开收藏 / 筛选时不再重新 JSON.parse */
+      if (window.Y && Y.store && typeof Y.store.chat === 'function') {
+        const d = Y.store.chat();
+        if (d && typeof d === 'object') return d;
+      }
+    } catch (e) {}
     try { return JSON.parse(localStorage.getItem(CHAT_KEY)); } catch(e){ return null; }
   }
   function chatSave(d, cid, isRoot){
@@ -111,6 +145,11 @@
     function pushMsg(m, store, source, thread, idx, cname, cid){
       if(!m) return;
       const senderUser = m.from === 'me';
+      const favAtUser = Number(m.fav) || 0;
+      const favAtTaMine = senderUser ? (Number(m.taFav) || 0) : 0;
+      const favAtTaSelf = !senderUser ? (Number(m.taSelfFav) || Number(m.taFav) || 0) : 0;
+      /* 收藏页只展示有收藏标记的消息：普通消息不建对象，大存档下省掉几百次分配 / 排序 */
+      if (!favAtUser && !favAtTaMine && !favAtTaSelf) return;
       items.push({
         type: 'msg', store: store, source: source,
         ref: m, thread: thread, idx: idx,
@@ -118,9 +157,9 @@
         senderUser: senderUser, viaPhone: !!m.viaPhone,
         at: Number(m.at) || 0,
         text: msgText(m),
-        favAtUser: Number(m.fav) || 0,
-        favAtTaMine: senderUser ? (Number(m.taFav) || 0) : 0,
-        favAtTaSelf: !senderUser ? (Number(m.taSelfFav) || Number(m.taFav) || 0) : 0,
+        favAtUser: favAtUser,
+        favAtTaMine: favAtTaMine,
+        favAtTaSelf: favAtTaSelf,
         byUser: m.taFavBy === 'me' || m.taSelfFavBy === 'me'
       });
     }
@@ -152,6 +191,10 @@
         if (map && map[activeCid]) favMineVal = Number(map[activeCid]) || 0;
         else if (activeCid !== 'ta') favMineVal = 0;
       }
+      const favAtUser = Number(m.fav) || 0;
+      const favAtTaMine = !contactOwn ? favMineVal : 0;
+      const favAtTaSelf = contactOwn ? (Number(m.taSelfFav) || Number(m.taFav) || 0) : 0;
+      if (!favAtUser && !favAtTaMine && !favAtTaSelf) return;
       items.push({
         type: 'post', store: 'moment', source: '动态',
         contactName: m.by ? contactNameOf(m.byId, m.by || n.taName) : (POV && activeCid ? contactNameOf(activeCid, n.taName) : n.taName),
@@ -161,9 +204,9 @@
         viaPhone: !!m.viaPhone,
         viaSender: m.viaSender || '',
         text: postText(m),
-        favAtUser: Number(m.fav) || 0,
-        favAtTaMine: !contactOwn ? favMineVal : 0,
-        favAtTaSelf: contactOwn ? (Number(m.taSelfFav) || Number(m.taFav) || 0) : 0,
+        favAtUser: favAtUser,
+        favAtTaMine: favAtTaMine,
+        favAtTaSelf: favAtTaSelf,
         byUser: m.taFavBy === 'me' || m.taSelfFavBy === 'me'
       });
     });
@@ -260,6 +303,8 @@
   }
 
   function favGroupsData(){
+    const sig = favDataSig();
+    if (favDataCache && favDataCache.sig === sig) return favDataCache.data;
     const home = readHome();
     const docs = allChatDocs();
     if (!docs.length) docs.push({ doc: {}, cid: '', root: true });
@@ -285,7 +330,9 @@
     ] : [
       { key: 'g-fav-user', no: '01', title: '我收藏的', list: myItems, mode: 'user', empty: '还没有我收藏的消息。<br>在聊天 / 短信 / 私信里长按一条消息，或在动态里点星就会出现在这里。' }
     ];
-    return { nm: nm, groups: groups };
+    const data = { nm: nm, groups: groups };
+    favDataCache = { sig: sig, data: data };
+    return data;
   }
   function favFields(it, mode, nm){
     const favAt = favAtOf(it, mode) || it.at || 0;

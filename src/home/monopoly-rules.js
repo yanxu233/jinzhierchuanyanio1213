@@ -7,12 +7,13 @@
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
 
-  const START_CASH = 6000;
-  const PASS_GO = 1500;
-  const TAX = 300;
+  const START_CASH = 3000;
+  const PASS_GO = 500;
+  const TAX = 500;
+  const RENT_SCALE = 6;
   const MAX_LEVEL = 3;
   const MAX_PLAYERS = 4;
-  const BOT = { buyPct: 0.72, upgradePct: 0.55 };
+  const BOT = { buyPct: 0.72, upgradePct: 0.60 };
 
   const GROUP_COLORS = {
     A: '#c97d63',
@@ -171,23 +172,74 @@
   function levelOf(game, tileIdx) {
     return clampNum(game.levels && game.levels[tileIdx], 0, MAX_LEVEL, 0);
   }
+  function stationRent(count) {
+    const n = Math.max(0, Math.trunc(Number(count) || 0));
+    return n >= 2 ? 1600 : (n >= 1 ? 700 : 0);
+  }
+  function rentForLevel(game, tileIdx, level) {
+    const tile = tileAt(tileIdx);
+    if (!tile || !isBuyable(tile)) return 0;
+    if (tile.type === 'station') {
+      const owner = game && game.owners ? game.owners[tileIdx] : undefined;
+      if (owner == null) return 0;
+      const count = stationTiles().filter(function (t) { return game.owners[t.i] === owner; }).length;
+      return stationRent(count);
+    }
+    const lvl = clampNum(level, 0, MAX_LEVEL, 0);
+    let rent = tile.baseRent * LEVEL_MULT[lvl] * RENT_SCALE;
+    const owner = game && game.owners ? game.owners[tileIdx] : undefined;
+    if (owner != null && ownsGroup(game, owner, tile.group)) rent *= 1.5;
+    return Math.round(rent / 10) * 10;
+  }
   function rentOf(game, tileIdx) {
     const tile = tileAt(tileIdx);
     if (!tile || !isBuyable(tile)) return 0;
     const owner = game.owners && game.owners[tileIdx];
     if (owner == null) return 0;
-    if (tile.type === 'station') {
-      const count = stationTiles().filter(function (t) { return game.owners[t.i] === owner; }).length;
-      return count >= 2 ? 750 : (count >= 1 ? 350 : 0);
-    }
-    const lvl = levelOf(game, tileIdx);
-    let rent = tile.baseRent * LEVEL_MULT[lvl];
-    if (ownsGroup(game, owner, tile.group)) rent *= 1.5;
-    return Math.round(rent / 10) * 10;
+    return rentForLevel(game, tileIdx, levelOf(game, tileIdx));
   }
   function upgradeCost(tileIdx) {
     const tile = tileAt(tileIdx);
     return tile && tile.type === 'prop' ? tile.upgrade : 0;
+  }
+  function sellQuote(game, tileIdx) {
+    const tile = tileAt(tileIdx);
+    if (!tile || !isBuyable(tile)) return 0;
+    if (!game || !game.owners || game.owners[tileIdx] == null) return 0;
+    const invested = Math.max(0, Number(tile.price) || 0) + levelOf(game, tileIdx) * Math.max(0, Number(tile.upgrade) || 0);
+    return Math.round(invested * 0.6 / 10) * 10;
+  }
+  function sellProperty(game, playerIdx, tileIdx) {
+    const p = game && game.players && game.players[playerIdx];
+    const tile = tileAt(tileIdx);
+    if (!p || p.bankrupt || !tile || !isBuyable(tile)) return 0;
+    if (!game.owners || game.owners[tileIdx] !== playerIdx) return 0;
+    const amount = sellQuote(game, tileIdx);
+    if (amount <= 0) return 0;
+    delete game.owners[tileIdx];
+    if (game.levels) delete game.levels[tileIdx];
+    p.cash += amount;
+    log(game, p.name + ' 变卖了「' + tile.name + '」，回收 ' + amount + ' 元（60%）。');
+    return amount;
+  }
+  /* 自动筹钱：随机变卖地产直到现金够用或没有地产（联系人保持全随机；用户只在被动收款事件缺钱时兜底） */
+  function autoRaise(game, playerIdx, minCash, rng) {
+    const p = game && game.players && game.players[playerIdx];
+    const out = { sold: [], raised: 0 };
+    if (!p || p.bankrupt) return out;
+    const target = Math.max(0, Math.round(Number(minCash) || 0));
+    while (p.cash < target && !p.bankrupt && game.phase !== 'over') {
+      const owned = Object.keys(game.owners || {}).map(Number).filter(function (i) {
+        return game.owners[i] === playerIdx;
+      }).sort(function (a, b) { return a - b; });
+      if (!owned.length) break;
+      const idx = owned[Math.floor(rngValue(rng) * owned.length)];
+      const amount = sellProperty(game, playerIdx, idx);
+      if (!amount) break;
+      out.sold.push(idx);
+      out.raised += amount;
+    }
+    return out;
   }
   function netWorth(game, playerIdx) {
     const p = game.players && game.players[playerIdx];
@@ -327,17 +379,44 @@
     { id: 'treat', type: 'treat', amount: 150, title: '请大家喝奶茶', text: '请大家喝奶茶，每人 150 元。' }
   ];
 
-  function applyEvent(game, playerIdx, rng) {
+  function drawEvent(rng) {
+    return EVENTS[Math.floor(rngValue(rng) * EVENTS.length)] || null;
+  }
+  function eventById(id) {
+    const key = String(id || '');
+    for (let i = 0; i < EVENTS.length; i++) if (EVENTS[i].id === key) return EVENTS[i];
+    return null;
+  }
+  /* 这个事件需要当前玩家先拿出的现金总额（用于用户筹钱判断） */
+  function eventRequired(game, playerIdx, ev) {
+    const p = game && game.players && game.players[playerIdx];
+    if (!p || !ev) return 0;
+    if (ev.type === 'cash' && Number(ev.amount) < 0) return Math.abs(Number(ev.amount));
+    if (ev.type === 'treat') {
+      let others = 0;
+      game.players.forEach(function (x, i) {
+        if (i !== playerIdx && x && !x.bankrupt) others++;
+      });
+      return Math.max(0, Number(ev.amount) || 0) * others;
+    }
+    return 0;
+  }
+  function applyEventDef(game, playerIdx, ev, opts) {
+    opts = opts || {};
+    const rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
     const p = game.players && game.players[playerIdx];
-    if (!p || p.bankrupt) return null;
-    const ev = EVENTS[Math.floor(rngValue(rng) * EVENTS.length)];
-    if (!ev) return null;
+    if (!p || p.bankrupt || !ev) return { applied: false, deferred: false, ev: ev || null };
+    const need = eventRequired(game, playerIdx, ev);
+    if (opts.deferUser && p.isUser && need > p.cash) {
+      return { applied: false, deferred: true, ev: ev, need: need };
+    }
     if (ev.type === 'cash') {
       if (ev.amount > 0) {
         p.cash += ev.amount;
         log(game, '抽到「' + ev.title + '」：' + ev.text);
       } else {
         log(game, '抽到「' + ev.title + '」：' + ev.text);
+        if (!p.isUser && p.cash < -ev.amount) autoRaise(game, playerIdx, -ev.amount, rng);
         const paid = charge(game, playerIdx, -ev.amount, null);
         if (paid < -ev.amount) log(game, p.name + ' 钱不够，只付了 ' + paid + ' 元。');
       }
@@ -354,15 +433,24 @@
       log(game, '抽到「' + ev.title + '」：' + ev.text);
       game.players.forEach(function (other, i) {
         if (i === playerIdx || other.bankrupt || game.phase === 'over') return;
+        if (other.cash < ev.amount) autoRaise(game, i, ev.amount, rng);
         charge(game, i, ev.amount, playerIdx);
       });
     } else if (ev.type === 'treat') {
       log(game, '抽到「' + ev.title + '」：' + ev.text);
+      if (!p.isUser && p.cash < need) autoRaise(game, playerIdx, need, rng);
       game.players.forEach(function (other, i) {
         if (i === playerIdx || other.bankrupt || game.phase === 'over' || p.bankrupt) return;
         charge(game, playerIdx, ev.amount, i);
       });
     }
+    return { applied: true, deferred: false, ev: ev };
+  }
+  function applyEvent(game, playerIdx, rng, opts) {
+    const fn = typeof rng === 'function' ? rng : Math.random;
+    const ev = drawEvent(fn);
+    if (!ev) return null;
+    applyEventDef(game, playerIdx, ev, Object.assign({}, opts || {}, { rng: fn }));
     return ev;
   }
 
@@ -413,6 +501,7 @@
     START_CASH: START_CASH,
     PASS_GO: PASS_GO,
     TAX: TAX,
+    RENT_SCALE: RENT_SCALE,
     MAX_LEVEL: MAX_LEVEL,
     MAX_PLAYERS: MAX_PLAYERS,
     BOT: BOT,
@@ -428,13 +517,22 @@
     currentPlayer: currentPlayer,
     ownsGroup: ownsGroup,
     levelOf: levelOf,
+    stationRent: stationRent,
+    rentForLevel: rentForLevel,
     rentOf: rentOf,
     upgradeCost: upgradeCost,
+    sellQuote: sellQuote,
+    sellProperty: sellProperty,
+    autoRaise: autoRaise,
     netWorth: netWorth,
     decisionFor: decisionFor,
     charge: charge,
     buyProperty: buyProperty,
     upgradeProperty: upgradeProperty,
+    drawEvent: drawEvent,
+    eventById: eventById,
+    eventRequired: eventRequired,
+    applyEventDef: applyEventDef,
     applyEvent: applyEvent,
     botWantsBuy: botWantsBuy,
     botWantsUpgrade: botWantsUpgrade,

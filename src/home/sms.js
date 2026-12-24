@@ -25,6 +25,16 @@
     if (H.contact) return H.contact('sms');
     return { id: 'ta', name: '联系人', me: '用户', digits: '520', number: '520' };
   }
+  /* 装饰挂机通话：和底栏「通话」分开，只挂一条不扣费不占麦的装饰通话 */
+  function startDecoCall() {
+    const c = contact();
+    const api = window.YanioDecoCall;
+    if (!api || typeof api.start !== 'function') {
+      if (H.toast) H.toast('通话功能还没准备好');
+      return;
+    }
+    api.start({ ctx: 'sms', cid: (c && c.id) || 'ta', name: (c && c.name) || '联系人' });
+  }
   function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
   function contactList() {
     const C = contactsApi();
@@ -305,6 +315,8 @@
   }
   /* 动态私信也取同一套字卡（传渠道让大表情概率各自听对应回复设置） */
   H.smsCardFor = function (channel, cid) { return cardFor(channel || 'sms', cid); };
+  /* 站内浏览器分享到短信后按正常发消息的节奏回复（不依赖短信页是否已打开） */
+  H.smsReplyTo = function (thread, text) { replyTo(String(text || '[消息]'), thread); };
   /* 拍一拍念法：按该分组绑定 / 当前渠道回复设置解析档位（与聊天 pokeCfgFor 同口径） */
   function pokeFormatFor(key, conf) {
     const p = (conf && conf.poke) || {};
@@ -804,6 +816,8 @@
     const titleEl = document.getElementById('panel-title');
     const psmsTop = document.querySelector('.psms-top');
     const searchBtnHTML = '<button class="rk-inline-search-btn sms-search-btn" id="sms-search-btn" type="button" aria-label="搜索短信" title="搜索短信"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="m15.6 15.6 4.3 4.3"/></svg></button>';
+    const callBtnHTML = POV ? '' :
+      '<button class="sms-call-btn" type="button" data-sms-call aria-label="语音通话" title="语音通话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8l3.1 3.1-1.6 3c1.4 3 3.3 4.9 6.4 6.4l3-1.6 3.1 3.1-2.2 2.8c-6.2.8-12.6-5.6-13.4-11.8z"/></svg></button>';
     const canSwitch = !POV && contactList().length > 1;
     const switchBtnHTML = canSwitch
       ? '<button class="sms-contact-switch" type="button" data-sms-switch aria-label="切换联系人" title="切换联系人"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5 15.5 12 9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
@@ -813,11 +827,16 @@
         '<span class="sms-nav">' +
           '<span class="sms-nav-name">' + esc(c.name) + '</span>' +
           switchBtnHTML +
-        '</span>' + searchBtnHTML;
+        '</span>' + callBtnHTML + searchBtnHTML;
       const swBtn = titleEl.querySelector('[data-sms-switch]');
       if (swBtn) swBtn.addEventListener('click', function (e) {
         e.preventDefault(); e.stopPropagation();
         openContactSwitch(swBtn);
+      });
+      const callBtn = titleEl.querySelector('[data-sms-call]');
+      if (callBtn) callBtn.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        startDecoCall();
       });
     } else if (psmsTop) {
       const oldBtn = psmsTop.querySelector('.sms-search-btn');

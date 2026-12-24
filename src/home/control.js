@@ -223,6 +223,8 @@
     out.keep.ms = num(o.keep.ms, 0, 0, 9e15) || 0;
     out.keep.custom = str(o.keep.custom, '');
     out.keep.mode = (o.keep.mode === 'bg' || o.keep.mode === 'auto') ? o.keep.mode : 'mix';
+    /* modeSet：用户手动选过策略；没选过时手机端首次开启自动用推荐的 auto（锁屏更稳） */
+    out.keep.modeSet = o.keep.modeSet === true;
     out.keep.vol = num(o.keep.vol, DEF.keep.vol, 0, 100);
 
     /* 老档没有 migrated：旧版后台通知默认关且此前并不可用，升级后一次性改成默认开；
@@ -1713,6 +1715,12 @@
   function keepToggle(on) {
     S.keep.on = !!on;
     S.keep.at = on ? Date.now() : 0;
+    /* 手机端从没手动选过策略就首次开启：直接用推荐的「自动」，否则混音模式在锁屏后容易
+       被系统挂起、后台通知也就弹不出来（选过 mix/bg 的人按自己的来） */
+    if (on && isPhoneUA() && !S.keep.modeSet && S.keep.mode === 'mix') {
+      S.keep.mode = 'auto';
+      logKeepEvent('手机首次开启保活 · 自动切到推荐策略 auto');
+    }
     /* 每次手动打开都重新计时；关掉后清空，重新打开不会把上一次的时间带过来 */
     kaMs = 0; kaSavedMs = 0; kaBeatAt = 0; kaSaveAt = 0;
     kaBreakAlive();
@@ -2433,19 +2441,25 @@
     if (Notification.permission !== 'granted') return '待授权';
     return swReg && swReg.active ? '已就绪' : '准备中';
   }
-  /* 通知动作「标记已读」：只推已读水位并收通知，不跳页面 */
-  function markRouteRead(route, dmId) {
+  /* 通知动作「标记已读」：只推已读水位并收通知，不跳页面。
+     带 cid 时只标记那一位联系人（聊天 / 短信），不带才沿用当前会话 / 全部联系人。 */
+  function markRouteRead(route, dmId, cid) {
     const at = Date.now();
-    if (route === 'chat') bumpRead('chat', '', at);
-    else if (route === 'sms') {
-      /* 短信系统通知按会话合并成一条，点「标记已读」把各联系人的短信未读一起收掉 */
-      const C = contactsLink();
-      if (C && C.markRead && C.list) {
+    const C = contactsLink();
+    cid = String(cid || '');
+    if (route === 'chat') {
+      if (cid && C && typeof C.markRead === 'function') {
+        try { C.markRead('chat', cid, at); } catch (e) { bumpRead('chat', '', at); }
+      } else bumpRead('chat', '', at);
+    } else if (route === 'sms') {
+      if (cid && C && typeof C.markRead === 'function') {
+        try { C.markRead('sms', cid, at); } catch (e) {}
+      } else if (C && C.markRead && C.list) {
+        /* 无 cid 的老通知：短信系统通知按会话合并成一条，把各联系人的短信未读一起收掉 */
         try { C.list().forEach(function (c) { if (c && c.id) C.markRead('sms', c.id, at); }); } catch (e) { bumpRead('sms', '', at); }
       } else bumpRead('sms', '', at);
-    }
-    else if (route === 'dm' && dmId) bumpRead('dm', dmId, at);
-    clearSystemNotify(route, dmId, at);
+    } else if (route === 'dm' && dmId) bumpRead('dm', dmId, at);
+    clearSystemNotify(route, dmId, at, cid);
     try { window.dispatchEvent(new CustomEvent('yanio:badges')); } catch (e) {}
   }
   /* 通知动作「回复」：打开对应会话后把输入框聚焦（聊天是同源 iframe，等视图就绪后重试） */
@@ -2491,12 +2505,13 @@
   }
   /* 系统通知点进来：按来源落到对应页面（聊天通知进聊天、短信进短信、
      动态进动态、动态私信进那一条私信）。action=read 只标记已读，action=reply 打开后聚焦输入框。 */
-  function routeNotify(route, dmId, action) {
+  function routeNotify(route, dmId, action, cid) {
     route = String(route || 'chat');
     dmId = String(dmId || '');
     action = String(action || '');
+    cid = String(cid || '');
     if (action === 'read') {
-      markRouteRead(route, dmId);
+      markRouteRead(route, dmId, cid);
       hideBanner();
       return;
     }
@@ -2507,10 +2522,14 @@
       try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
       return;
     }
-    clearSystemNotify(route, dmId, Date.now());
+    clearSystemNotify(route, dmId, Date.now(), cid);
     hideBanner();
     if (action === 'reply') focusReplyInput(route, dmId);
+    const C = contactsLink();
     if (route === 'chat') {
+      if (cid && C && typeof C.switchTo === 'function') {
+        try { if (String(C.activeId ? C.activeId() : '') !== cid) C.switchTo(cid); } catch (e) {}
+      }
       if (window.YanioShell) window.YanioShell.open('chat');
       return;
     }
@@ -2520,6 +2539,9 @@
     }
     try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
     if (route === 'sms') {
+      if (cid && C && typeof C.setContextId === 'function') {
+        try { C.setContextId('sms', cid); } catch (e) {}
+      }
       if (H.current !== 'sms' && typeof H.openApp === 'function') H.openApp('sms');
       return;
     }
@@ -2545,10 +2567,10 @@
   }
   /* 通知点击统一走公开入口：雪迹 / 触碰会在 YanioControl.routeNotify 外包一层路由，
      内部直接调本地 routeNotify 会绕过包装。 */
-  function dispatchNotifyRoute(route, dmId, action) {
+  function dispatchNotifyRoute(route, dmId, action, cid) {
     const ctl = window.YanioControl;
-    if (ctl && typeof ctl.routeNotify === 'function') return ctl.routeNotify(route, dmId, action);
-    return routeNotify(route, dmId, action);
+    if (ctl && typeof ctl.routeNotify === 'function') return ctl.routeNotify(route, dmId, action, cid);
+    return routeNotify(route, dmId, action, cid);
   }
   /* ---------- 同一会话系统通知合并 + 清理 ---------- */
   /* 聊天 / 短信 / 私信各自固定一个 tag：新消息原地替换旧通知（renotify 仍会再提醒），
@@ -2597,18 +2619,23 @@
     tail.then(function () { if (notifyQueues[key] === tail) delete notifyQueues[key]; });
     return next;
   }
-  function notifyConvInfo(route, dmId) {
+  function notifyConvInfo(route, dmId, cid) {
     route = String(route || '');
     dmId = String(dmId || '');
+    cid = String(cid || '');
     if (route !== 'chat' && route !== 'sms' && route !== 'dm') return null;
     if (route === 'dm' && !dmId) return null;
+    /* 聊天 / 短信按联系人分会话：不同联系人的系统通知不合并、也不互相清掉；
+       点击 / 标记已读时靠 cid 落到那一位，而不是「此刻活跃的那本」 */
+    const perContact = !!(cid && (route === 'chat' || route === 'sms'));
     return {
-      key: route + '|' + dmId,
+      key: route + '|' + dmId + (perContact ? '|' + cid : ''),
       route: route,
       dmId: route === 'dm' ? dmId : '',
+      cid: perContact ? cid : '',
       tag: route === 'dm'
         ? ('yanio-msg-dm-' + encodeURIComponent(dmId).slice(0, 60))
-        : ('yanio-msg-' + route)
+        : ('yanio-msg-' + route + (perContact ? '-' + encodeURIComponent(cid).slice(0, 40) : ''))
     };
   }
   function notifyConvPeek(info, now) {
@@ -2621,16 +2648,17 @@
   function notifyConvCommit(info, at, now, count) {
     if (!info) return;
     notifyConvs[info.key] = {
-      key: info.key, route: info.route, dmId: info.dmId, tag: info.tag,
+      key: info.key, route: info.route, dmId: info.dmId, cid: info.cid || '', tag: info.tag,
       count: Math.max(1, Number(count) || 1), at: at, lastAt: now
     };
     syncSummaryNotify(200);
   }
-  function swClearNotify(route, dmId, before) {
+  function swClearNotify(route, dmId, before, cid) {
     const msg = {
       type: 'yanio:notify-clear',
       route: String(route || ''),
       dmId: String(dmId || ''),
+      cid: String(cid || ''),
       before: Math.max(0, Math.floor(Number(before) || 0))
     };
     const post = function (reg) {
@@ -2640,20 +2668,22 @@
     if (swPromise) { swPromise.then(post, function () {}); return; }
     if (window.isSecureContext && 'serviceWorker' in navigator) ensureSW().then(post, function () {});
   }
-  function clearSystemNotify(route, dmId, before) {
+  function clearSystemNotify(route, dmId, before, cid) {
     route = String(route || '');
     dmId = String(dmId || '');
+    cid = String(cid || '');
     const cap = Math.max(0, Math.floor(Number(before) || 0));
     Object.keys(notifyConvs).forEach(function (key) {
       const rec = notifyConvs[key];
       if (!rec) return;
       if (route && rec.route !== route) return;
       if (route === 'dm' && dmId && rec.dmId !== dmId) return;
+      if (cid && rec.cid && rec.cid !== cid) return;
       /* 带时间水位时不误删水位之后的新通知记录 */
       if (cap > 0 && Number(rec.at) > cap) return;
       delete notifyConvs[key];
     });
-    swClearNotify(route, dmId, cap);
+    swClearNotify(route, dmId, cap, cid);
     syncSummaryNotify(120);
   }
   /* ---------- 多会话汇总通知：隐藏期间 2 个以上会话有未读时补一条汇总（静音，点开回桌面） ---------- */
@@ -2682,8 +2712,9 @@
             const at = Number(nd.at) || 0;
             if (at && Date.now() - at > NOTIFY_MERGE_MS) return;
             const dmId = String(nd.dmId || '');
-            const key = route + '|' + dmId;
-            if (!activeMap[key]) activeMap[key] = { route: route, dmId: dmId, at: at };
+            const cid = String(nd.cid || '');
+            const key = route + '|' + dmId + (cid ? '|' + cid : '');
+            if (!activeMap[key]) activeMap[key] = { route: route, dmId: dmId, cid: cid, at: at };
             else activeMap[key].at = Math.max(activeMap[key].at, at);
           });
           const active = Object.keys(activeMap).map(function (k) { return activeMap[k]; });
@@ -2924,12 +2955,20 @@
   function notifyReadMarks() {
     const ui = uiDoc();
     const list = [
-      { route: 'chat', dmId: '', readAt: Number(ui.chatReadAt) || 0 },
-      { route: 'sms', dmId: '', readAt: Number(ui.smsReadAt) || 0 }
+      { route: 'chat', dmId: '', cid: '', readAt: Number(ui.chatReadAt) || 0 },
+      { route: 'sms', dmId: '', cid: '', readAt: Number(ui.smsReadAt) || 0 }
     ];
+    const chatBy = ui.chatReadBy && typeof ui.chatReadBy === 'object' ? ui.chatReadBy : {};
+    Object.keys(chatBy).forEach(function (id) {
+      list.push({ route: 'chat', dmId: '', cid: String(id), readAt: Number(chatBy[id]) || 0 });
+    });
+    const smsBy = ui.smsReadBy && typeof ui.smsReadBy === 'object' ? ui.smsReadBy : {};
+    Object.keys(smsBy).forEach(function (id) {
+      list.push({ route: 'sms', dmId: '', cid: String(id), readAt: Number(smsBy[id]) || 0 });
+    });
     const dm = ui.dmRead && typeof ui.dmRead === 'object' ? ui.dmRead : {};
     Object.keys(dm).forEach(function (id) {
-      list.push({ route: 'dm', dmId: String(id), readAt: Number(dm[id]) || 0 });
+      list.push({ route: 'dm', dmId: String(id), cid: '', readAt: Number(dm[id]) || 0 });
     });
     return list;
   }
@@ -2940,18 +2979,28 @@
   /* 扫描已读水位：本地记录 + SW 通知栏里的同会话通知，用户在前台读过了就关掉。
      刷新 / 重开后面内存记录会清空，所以还要把已读水位发给 SW 按 data.at 扫一遍。 */
   function sweepReadNotify(force) {
+    const C = contactsLink();
     Object.keys(notifyConvs).forEach(function (key) {
       const rec = notifyConvs[key];
       if (!rec) return;
       let read = false;
       let mark = 0;
-      if (rec.route === 'chat') { mark = readMark('chat', ''); read = mark > 0 && rec.at <= mark; }
-      else if (rec.route === 'sms') { mark = readMark('sms', ''); read = mark > 0 && rec.at <= mark; }
-      else if (rec.route === 'dm') { mark = readMark('dm', rec.dmId); read = mark > 0 && rec.at <= mark; }
-      if (read) clearSystemNotify(rec.route, rec.dmId, mark);
+      if (rec.route === 'chat') {
+        if (rec.cid && C && typeof C.readAt === 'function') mark = Number(C.readAt('chat', rec.cid)) || 0;
+        if (!mark) mark = readMark('chat', '');
+        read = mark > 0 && rec.at <= mark;
+      } else if (rec.route === 'sms') {
+        if (rec.cid && C && typeof C.readAt === 'function') mark = Number(C.readAt('sms', rec.cid)) || 0;
+        if (!mark) mark = readMark('sms', '');
+        read = mark > 0 && rec.at <= mark;
+      } else if (rec.route === 'dm') {
+        mark = readMark('dm', rec.dmId);
+        read = mark > 0 && rec.at <= mark;
+      }
+      if (read) clearSystemNotify(rec.route, rec.dmId, mark, rec.cid);
     });
     const marks = notifyReadMarks();
-    const sig = marks.map(function (m) { return m.route + ':' + m.dmId + ':' + m.readAt; }).join('|');
+    const sig = marks.map(function (m) { return m.route + ':' + m.dmId + ':' + m.cid + ':' + m.readAt; }).join('|');
     if (!force && sig === notifyReadSig) return;
     if (!swReg || !swReg.active) return;
     notifyReadSig = sig;
@@ -3013,7 +3062,7 @@
     if (!prof.supportsSilent) return 'system';
     return pageCanPlayEvent(kind, route) ? 'page+silent' : 'system';
   }
-  function pageNotify(title, body, tag, route, dmId, silent, iconUrl, stampedAt) {
+  function pageNotify(title, body, tag, route, dmId, silent, iconUrl, stampedAt, cid) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return false;
     const base = { body: body, tag: tag || 'yanio-msg' };
     /* 旧 WebView 可能连 icon / badge / timestamp / silent 都不吃：逐级减字段直到只剩正文 tag */
@@ -3029,7 +3078,7 @@
         n.onclick = function () {
           try { window.focus(); } catch (e) {}
           try { n.close(); } catch (e) {}
-          dispatchNotifyRoute(route, dmId);
+          dispatchNotifyRoute(route, dmId, '', cid);
         };
         return true;
       } catch (e) {}
@@ -3149,8 +3198,9 @@
     opts = opts || {};
     const route = String(opts.route || 'chat');
     const dmId = String(opts.dmId || '');
+    const cid = String(opts.cid || opts.contactId || '');
     const baseTag = tag || 'yanio-msg';
-    const conv = baseTag === 'yanio-msg' ? notifyConvInfo(route, dmId) : null;
+    const conv = baseTag === 'yanio-msg' ? notifyConvInfo(route, dmId, cid) : null;
     if (!conv || opts.force || opts.immediate) return systemNotifySend(title, body, tag, opts);
     return notifyCoalescePush(conv.key, title, body, tag, opts);
   }
@@ -3210,13 +3260,14 @@
     if (!checkValid()) return Promise.resolve(false);
     const route = String(opts.route || 'chat');
     const dmId = String(opts.dmId || '');
+    const cid = String(opts.cid || opts.contactId || '');
     const baseTag = tag || 'yanio-msg';
     const now = Date.now();
     const stampedAt = Number(opts.at) || now;
     let showTitle = notifyTimeTitle(notifyTitle(title, opts.kind, route), stampedAt);
     if (showTitle.length > prof.titleMax) showTitle = showTitle.slice(0, prof.titleMax - 1) + '…';
-    /* 聊天 / 短信 / 私信同会话合并到固定 tag（不支持的浏览器按条唯一 tag，读后按 route 统一清理） */
-    const conv = baseTag === 'yanio-msg' ? notifyConvInfo(route, dmId) : null;
+    /* 聊天 / 短信 / 私信同会话（同联系人）合并到固定 tag（不支持的浏览器按条唯一 tag，读后按 route 统一清理） */
+    const conv = baseTag === 'yanio-msg' ? notifyConvInfo(route, dmId, cid) : null;
     const addCount = Math.max(1, Math.floor(Number(opts.count) || 1));
     const rawBody = String(body || '收到一条新消息').slice(0, Math.max(60, prof.bodyMax));
     const ava = resolveAvaSrc(opts.avatar);
@@ -3247,8 +3298,10 @@
         timestamp: stampedAt,
         silent: silentBase,
         data: {
-          url: route === 'chat' ? './#chat' : ('./#notify=' + encodeURIComponent(route)),
-          route: route, dmId: dmId, at: stampedAt, count: total, conv: conv ? 1 : 0
+          url: (route === 'chat' && !cid) ? './#chat' : ('./#notify=' + encodeURIComponent(route) +
+            (dmId ? '&dm=' + encodeURIComponent(dmId) : '') +
+            (cid ? '&cid=' + encodeURIComponent(cid) : '')),
+          route: route, dmId: dmId, cid: cid, at: stampedAt, count: total, conv: conv ? 1 : 0
         }
       };
       if (prof.chromiumEngine) {
@@ -3285,7 +3338,7 @@
         return !!ok;
       };
       if (!reg || typeof reg.showNotification !== 'function') {
-        return Promise.resolve(checkValid() ? pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp) : false).then(function (ok) {
+        return Promise.resolve(checkValid() ? pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp, cid) : false).then(function (ok) {
           if (ok) via = '页面 Notification 兜底';
           return done(ok);
         });
@@ -3322,7 +3375,7 @@
               return show(tiny).then(function (ok5) {
                 if (ok5) { via = '极简字段'; return true; }
                 if (!checkValid()) return false;
-                const pg = pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp);
+                const pg = pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp, cid);
                 if (pg) via = '页面 Notification 兜底';
                 return pg;
               });
@@ -3347,6 +3400,7 @@
                 const nd = (n.data && typeof n.data === 'object') ? n.data : {};
                 if (String(nd.route || '') !== route) continue;
                 if (route === 'dm' && String(nd.dmId || '') !== dmId) continue;
+                if (conv && conv.cid && String(nd.cid || '') && String(nd.cid) !== conv.cid) continue;
                 if (Number(nd.at) === stampedAt) return true;
               }
               return false;
@@ -3375,6 +3429,8 @@
                   const nd = (n.data && typeof n.data === 'object') ? n.data : {};
                   if (String(nd.route || '') !== conv.route) return;
                   if (conv.route === 'dm' && String(nd.dmId || '') !== conv.dmId) return;
+                  /* 按联系人分开计数：另一位联系人的短信 / 聊天通知不算进这一位的条数 */
+                  if (conv.cid && String(nd.cid || '') && String(nd.cid) !== conv.cid) return;
                   /* 不支持固定 tag 的平台：记下旧通知，等新通知成功弹出后再关掉，避免同会话堆叠 */
                   if (!prof.supportsFixedTag) staleNotes.push(n);
                   const at = Number(nd.at) || 0;
@@ -3406,19 +3462,21 @@
         const d = e.data;
         if (!d) return;
         if (d.type === 'yanio:notify-click') {
-          dispatchNotifyRoute(d.route, d.dmId, d.action);
+          dispatchNotifyRoute(d.route, d.dmId, d.action, d.cid);
           return;
         }
         /* 用户手动划掉 / 关闭了系统通知：清掉本地同会话计数并刷新汇总，下一条重新从 1 开始数 */
         if (d.type === 'yanio:notify-closed') {
           const route = String(d.route || '');
           const dmId = String(d.dmId || '');
+          const cid = String(d.cid || '');
           const at = Number(d.at) || 0;
           if (!route || route === 'home') return;
           Object.keys(notifyConvs).forEach(function (key) {
             const rec = notifyConvs[key];
             if (!rec || rec.route !== route) return;
             if (route === 'dm' && dmId && rec.dmId !== dmId) return;
+            if (cid && rec.cid && rec.cid !== cid) return;
             if (at > 0 && Number(rec.at) > at) return;
             delete notifyConvs[key];
           });
@@ -5885,6 +5943,9 @@
     if (e.target && e.target.tagName === 'IFRAME') bindFrameTap(e.target);
   }, true);
 
+  /* 1s 一拍只做真正需要秒级的焦点轮询 / 已读同步；通知体检会重算 UA 与多项权限，
+     没必要每秒跑，降到 10 秒一次（状态变化处另有即时刷新）。 */
+  let notifyChipTick = 0;
   setInterval(function () {
     tickFocusBg();
     if (openOn) {
@@ -5896,7 +5957,10 @@
       refreshOpenTiles();
     }
     sweepReadNotify();
-    refreshHomeNotifyChip();
+    if (++notifyChipTick >= 10) {
+      notifyChipTick = 0;
+      refreshHomeNotifyChip();
+    }
   }, 1000);
   setInterval(dndTick, 30000);
   setTimeout(dndTick, 800);
@@ -5948,7 +6012,7 @@
     if (S.notify.banner) showBanner(titleText, body, bannerAct, icon, opts && (opts.thumb || opts.image || opts.img), ava);
     systemNotify(title, body, 'yanio-' + (kind || 'event'), {
       call: kind === 'call', route: route, dmId: opts && opts.dmId, kind: kind, avatar: ava,
-      at: stamp, valid: opts && opts.valid,
+      at: stamp, valid: opts && opts.valid, contactId: cid || undefined,
       pageSound: soundMode === 'page+silent',
       count: opts && opts.count
     });
@@ -6161,6 +6225,7 @@
         syncSys(root);
         if (path.indexOf('night.') === 0) applyNight();
         if (path === 'keep.mode') {
+          S.keep.modeSet = true;
           if (S.keep.on) kaSync();
           toast(v === 'bg'
             ? '已切到后台优先：锁屏更稳，但会暂停其他 App 的声音'
@@ -6609,6 +6674,7 @@
       }
       if (act === 'keep-adapt') {
         S.keep.mode = prof.keepModeRecommended;
+        S.keep.modeSet = true;
         saveNow();
         if (S.keep.on) kaSync();
         paintGrid();
@@ -7677,8 +7743,8 @@
     settings: function () { return S; },
     banner: showBanner,
     routeNotify: routeNotify,
-    clearNotify: function (route, dmId, before) {
-      clearSystemNotify(route, dmId, before == null ? Date.now() : before);
+    clearNotify: function (route, dmId, before, cid) {
+      clearSystemNotify(route, dmId, before == null ? Date.now() : before, cid);
     }
   };
 })();

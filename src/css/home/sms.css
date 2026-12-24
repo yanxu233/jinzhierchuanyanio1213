@@ -44,6 +44,20 @@
 .panel[data-app="sms"] .panel-bar .sms-search-btn:active{
   background:rgba(0,122,255,.08);transform:translateY(-50%) scale(.94);
 }
+/* 顶栏通话键：短信里的装饰挂机通话（不接底栏「通话」那套） */
+.panel[data-app="sms"] .panel-bar .sms-call-btn{
+  position:absolute;top:50%;right:48px;transform:translateY(-50%);z-index:15;
+  width:38px;height:38px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;background:none;box-shadow:none;color:#007aff;cursor:pointer;
+}
+.panel[data-app="sms"] .panel-bar .sms-call-btn svg{width:20px;height:20px;fill:currentColor;display:block}
+.panel[data-app="sms"] .panel-bar .sms-call-btn:active{
+  background:rgba(0,122,255,.08);transform:translateY(-50%) scale(.94);
+}
+@media (max-width:380px){
+  .panel[data-app="sms"] .sms-nav-name{max-width:calc(100vw - 200px)}
+}
+html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
 .panel[data-app="sms"] .panel-body{
   padding:0;overflow:hidden;display:flex;background:#fff;
 }

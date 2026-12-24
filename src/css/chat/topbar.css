@@ -357,3 +357,18 @@ html.night .peer-switch-menu button.on{background:rgba(255,255,255,.1)}
   font-style:normal;text-align:center;letter-spacing:0;
 }
 html.night .peer-switch-menu .pc-unread{background:#d9786b}
+
+/* 顶栏语音通话键：聊天里的装饰挂机通话（不接底栏「通话」那套） */
+.peer-call{
+  flex:none;width:26px;height:26px;margin:0 -4px 0 -1px;padding:0;
+  border-radius:50%;display:grid;place-items:center;cursor:pointer;
+  color:#2f8f5b;background:rgba(47,143,91,.1);
+  border:1px solid rgba(47,143,91,.14);
+  transition:background .15s ease,transform .12s ease;
+}
+.peer-call[hidden]{display:none}
+.peer-call svg{width:14px;height:14px;fill:currentColor;display:block}
+.peer-call:active{transform:scale(.92);background:rgba(47,143,91,.18)}
+@media (hover:hover) and (pointer:fine){.peer-call:hover{background:rgba(47,143,91,.17)}}
+html.night .peer-call{color:#6fd798;background:rgba(111,215,152,.12);border-color:rgba(111,215,152,.16)}
+html.night .peer-call:active{background:rgba(111,215,152,.2)}

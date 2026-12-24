@@ -44,7 +44,8 @@
     share: '<path d="M12 15.2V4.4"/><path d="M8.5 7.6 12 4.1l3.5 3.5"/><path d="M5.6 13.4v5.4h12.8v-5.4"/>',
     clock: '<circle cx="12" cy="12" r="8.4"/><path d="M12 7.6V12l3 1.9"/>',
     search: '<circle cx="11" cy="11" r="6.2"/><path d="m15.6 15.6 4.3 4.3"/>',
-    play: '<path d="M8 5.5v13l11-6.5-11-6.5Z"/>'
+    play: '<path d="M8 5.5v13l11-6.5-11-6.5Z"/>',
+    star: '<path d="m12 4.2 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.6l-4.8 2.5.9-5.4-3.9-3.8 5.4-.8L12 4.2Z"/>'
   };
   function icon(name) {
     return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" ' +
@@ -247,6 +248,59 @@
     try { localStorage.setItem(WATCH_UI_KEY, JSON.stringify(next)); } catch (e) {}
     try { sessionStorage.removeItem(WATCH_UI_KEY); } catch (e) {}
     return next;
+  }
+  function pageSnapshot(page) {
+    const url = String((page && page.url) || '').trim();
+    if (!/^https?:\/\//i.test(url)) return null;
+    const tag = pageShareTag(page);
+    return {
+      url: url,
+      title: pageTitleOf(page) || hostOf(url),
+      host: hostOf(url),
+      kind: tag.tag,
+      pic: String((page && page.pic) || '').replace(/^http:/i, 'https:'),
+      by: String((page && page.by) || '').trim().slice(0, 40),
+      desc: String((page && page.desc) || '').trim().slice(0, 200),
+      at: Date.now()
+    };
+  }
+  function webHistoryList() {
+    const ui = readWatchUi();
+    return Array.isArray(ui.webHist)
+      ? ui.webHist.filter(function (x) { return x && /^https?:\/\//i.test(String(x.url || '')); })
+      : [];
+  }
+  function webSavedList() {
+    const ui = readWatchUi();
+    return Array.isArray(ui.webSaved)
+      ? ui.webSaved.filter(function (x) { return x && /^https?:\/\//i.test(String(x.url || '')); })
+      : [];
+  }
+  function recordWebVisit(page) {
+    if (POV) return;
+    const snap = pageSnapshot(page);
+    if (!snap || isSearchUrl(snap.url)) return;
+    const list = webHistoryList().filter(function (x) { return x.url !== snap.url; });
+    list.unshift(snap);
+    saveWatchUi({ webHist: list.slice(0, 30) });
+  }
+  function isWebSaved(url) {
+    const u = String(url || '');
+    return webSavedList().some(function (x) { return x.url === u; });
+  }
+  function toggleWebSaved(page) {
+    const snap = pageSnapshot(page);
+    if (!snap) return false;
+    const list = webSavedList().slice();
+    const idx = list.findIndex(function (x) { return x.url === snap.url; });
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      saveWatchUi({ webSaved: list });
+      return false;
+    }
+    list.unshift(snap);
+    saveWatchUi({ webSaved: list.slice(0, 50) });
+    return true;
   }
   const WATCH_REPLY_FALLBACK = {
     pace: { min: 1, max: 40, bubbles: 2 },
@@ -608,6 +662,7 @@
   /* ---------------- 分享 ---------------- */
   /* 聊天 / 短信 / 私信里的链接卡点过来：先记下网址，面板一打开就直接开它 */
   let pendingUrl = '';
+  let browserNav = null;
   let shareLastChannel = 'chat';
   let shareLastCid = '';
   function readChat() {
@@ -694,7 +749,7 @@
     if (title) bits.push(title);
     if (note) bits.push(note);
     bits.push(url);
-    return bits.filter(Boolean).join(' ').slice(0, 600);
+    return bits.filter(Boolean).join(' ').slice(0, 900);
   }
   function ensureShareThread(cid, channel) {
     if (channel === 'dm') {
@@ -703,6 +758,109 @@
       return H.ensureContactThread(cid);
     }
     return null;
+  }
+  function replyTextOfMsgs(list) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      if (!m) continue;
+      if (m.kind === 'image') return m.text || '[图片]';
+      if (m.kind === 'voice') return '[语音]';
+      if (m.kind === 'emoji') return m.text || '[表情]';
+      if (m.text) return String(m.text);
+    }
+    return '[消息]';
+  }
+  function fallbackCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ta.setSelectionRange(0, ta.value.length); } catch (e) {}
+      const ok = !!(document.execCommand && document.execCommand('copy'));
+      ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+  function copyLinkText(text) {
+    const s = String(text || '');
+    if (!s) return;
+    const done = function (ok) { if (H.toast) H.toast(ok ? '已复制链接' : '复制失败，请手动复制'); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(s).then(function () { done(true); }, function () { done(fallbackCopy(s)); });
+        return;
+      }
+    } catch (e) {}
+    done(fallbackCopy(s));
+  }
+  function compressShareImage(file, cb) {
+    const reader = new FileReader();
+    reader.onload = function () {
+      const raw = String(reader.result || '');
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const iw = img.width || 1, ih = img.height || 1;
+          const max = 1280;
+          const scale = Math.min(1, max / Math.max(iw, ih));
+          const w = Math.max(1, Math.round(iw * scale)), h = Math.max(1, Math.round(ih * scale));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d');
+          if (!ctx) { cb(raw); return; }
+          ctx.drawImage(img, 0, 0, w, h);
+          let out = '';
+          try { out = cv.toDataURL('image/jpeg', 0.82); } catch (e) { out = raw; }
+          cb(out || raw);
+        } catch (e) { cb(raw); }
+      };
+      img.onerror = function () { if (H.toast) H.toast('这张图片打不开，换一张 JPG / PNG 试试'); cb(''); };
+      img.src = raw;
+    };
+    reader.onerror = function () { if (H.toast) H.toast('读取图片失败'); cb(''); };
+    reader.readAsDataURL(file);
+  }
+  function storeShareImage(dataUrl, cb) {
+    const id = 'share-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    try {
+      const media = window.Y && Y.store && Y.store.media;
+      if (media && media.put) {
+        Promise.resolve(media.ready).then(function () { return media.put(id, dataUrl); })
+          .then(function (ref) { cb(ref || dataUrl); }, function () { cb(dataUrl); });
+        return;
+      }
+    } catch (e) {}
+    cb(dataUrl);
+  }
+  /* 短信 / 私信落库：保存后按正常发消息的链路触发回复与社交/转发钩子 */
+  function deliverToThread(channel, cid, msgs, opts) {
+    opts = opts || {};
+    const t = ensureShareThread(cid, channel);
+    if (!t) return { ok: false, reason: 'no-thread' };
+    if (!Array.isArray(t.msgs)) t.msgs = [];
+    const list = (Array.isArray(msgs) ? msgs : [msgs]).filter(Boolean);
+    list.forEach(function (m) { t.msgs.push(m); });
+    let ok = false;
+    try { ok = (typeof H.save === 'function') ? (H.save() !== false) : true; } catch (e) { ok = false; }
+    if (!ok) return { ok: false, reason: 'save' };
+    try { window.dispatchEvent(new CustomEvent('yanio:contacts-changed', { detail: { id: t.id, name: t.name } })); } catch (e) {}
+    if (!POV && opts.reply !== false) {
+      const text = String(opts.replyText || replyTextOfMsgs(list));
+      const cid2 = cid || activeContactId();
+      try { if (H.social && H.social.onUserMessage) H.social.onUserMessage(channel, list[list.length - 1], t.msgs, cid2); } catch (e) {}
+      try { if (H.relay && H.relay.autoSms) H.relay.autoSms(channel === 'dm' ? '私信' : '短信', text, cid2); } catch (e) {}
+      if (channel === 'dm') {
+        if (typeof H.contactReply === 'function') { try { H.contactReply(t, text, {}); } catch (e) {} }
+      } else if (typeof H.smsReplyTo === 'function') {
+        try { H.smsReplyTo(t, text); } catch (e) {}
+      }
+    }
+    return { ok: true, thread: t };
   }
   function sendShare(page, opts) {
     if (typeof opts === 'string') opts = { note: opts };
@@ -713,11 +871,12 @@
     if (list.length && !list.some(function (c) { return c.id === cid; })) cid = list[0].id;
     const url = String((page && page.url) || '').trim();
     if (!url) { H.toast('这个页面没有可发送的链接'); return false; }
-    const title = String(opts.title || pageTitleOf(page)).replace(/\s+/g, ' ').trim().slice(0, 80) || hostOf(url) || '网页';
-    const note = String(opts.note || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const title = String(opts.title || pageTitleOf(page)).replace(/\s+/g, ' ').trim().slice(0, 120) || hostOf(url) || '网页';
+    const note = String(opts.note || '').replace(/\s+/g, ' ').trim().slice(0, 160);
     const at = Date.now();
     const tag = pageShareTag(page);
     const who = shareContactName(cid, channel);
+    const extraImg = String(opts.image || '').trim();
     if (channel === 'chat') {
       const C = contactsApi();
       const active = activeContactId();
@@ -733,20 +892,39 @@
       if (!Array.isArray(d.messages)) d.messages = [];
       if (!d.profile) d.profile = { id: cid, name: who, me: '用户', status: 'yanio · 在线', avatarImg: '', signature: '' };
       if (!d.meta) d.meta = { used: {}, lastReplyAt: 0, statusAt: Date.now() };
+      const from = POV ? 'ta' : 'me';
+      if (extraImg) {
+        d.messages.push({
+          id: 'webimg-' + at.toString(36) + Math.random().toString(36).slice(2, 6),
+          from: from,
+          viaPhone: POV ? 1 : undefined,
+          kind: 'image',
+          img: extraImg,
+          text: '图片',
+          at: at - 1,
+          fav: false,
+          taFav: 0
+        });
+      }
+      const card = {
+        label: tag.label,
+        no: '',
+        quote: title,
+        foot: hostOf(url),
+        seal: tag.seal,
+        note: note || ''
+      };
+      if (page.by) card.by = String(page.by).slice(0, 40);
+      if (page.desc) card.desc = String(page.desc).slice(0, 200);
+      const cover = String(page.pic || '').trim();
+      if (cover && page.kind !== 'pov') card.pic = cover;
       d.messages.push({
         id: 'web-' + at.toString(36) + Math.random().toString(36).slice(2, 6),
-        from: POV ? 'ta' : 'me',
+        from: from,
         viaPhone: POV ? 1 : undefined,
         kind: 'card',
         text: title + (note ? ' · ' + note : ''),
-        card: {
-          label: tag.label,
-          no: '',
-          quote: title,
-          foot: hostOf(url),
-          seal: tag.seal,
-          note: note || ''
-        },
+        card: card,
         url: url,
         at: at,
         fav: false,
@@ -763,21 +941,29 @@
       return true;
     }
     /* 短信 / 动态私信：和手动转发同一份会话结构，网址交给链接卡渲染 */
-    const t = ensureShareThread(cid, channel);
-    if (!t) { H.toast('还没建立和 ' + who + ' 的' + (channel === 'dm' ? '私信' : '短信') + '会话'); return false; }
-    if (!Array.isArray(t.msgs)) t.msgs = [];
+    const from = POV ? 'them' : 'me';
+    const msgs = [];
+    const attach = extraImg || ((page.kind === 'bili' && page.pic) ? String(page.pic) : '');
+    if (attach) {
+      const im = { from: from, kind: 'image', img: attach, text: title || '图片', at: at - 1 };
+      if (POV) im.viaPhone = 1;
+      msgs.push(im);
+    }
     const msg = {
-      from: POV ? 'them' : 'me',
+      from: from,
       kind: 'text',
       text: shareThreadText(title, note, url),
       at: at
     };
     if (POV) msg.viaPhone = 1;
-    t.msgs.push(msg);
-    let ok = false;
-    try { ok = (typeof H.save === 'function') ? (H.save() !== false) : true; } catch (e) { ok = false; }
-    if (!ok) { H.toast('这次没发出去，请稍后再试'); return false; }
-    try { window.dispatchEvent(new CustomEvent('yanio:contacts-changed', { detail: { id: t.id, name: t.name } })); } catch (e) {}
+    msgs.push(msg);
+    const res = deliverToThread(channel, cid, msgs, { replyText: shareThreadText(title, note, url) });
+    if (!res.ok) {
+      H.toast(res.reason === 'no-thread'
+        ? ('还没建立和 ' + who + ' 的' + (channel === 'dm' ? '私信' : '短信') + '会话')
+        : '这次没发出去，请稍后再试');
+      return false;
+    }
     H.toast('已发给 ' + who + ' · 发到' + (channel === 'dm' ? '私信' : '短信'));
     return true;
   }
@@ -827,6 +1013,11 @@
     const titleDefault = pageTitleOf(page) || hostOf(page.url) || '网页';
     const url = String(page.url || '');
     const multi = list.length > 1;
+    const cover = (page.kind !== 'pov' && page.pic) ? String(page.pic) : '';
+    const by = String(page.by || '').trim();
+    const desc = String(page.desc || '').trim();
+    let attach = null;
+    let attachBusy = false;
 
     const layer = document.createElement('div');
     layer.className = 'share-layer';
@@ -843,10 +1034,17 @@
         '<div id="share-contacts"></div>' +
         '<div class="share-card">' +
           '<span class="share-card-tag">' + esc(tag.tag) + '</span>' +
-          '<input class="share-card-title" id="share-title" type="search" maxlength="80" value="' + esc(titleDefault) + '" placeholder="标题（可修改）" autocomplete="off">' +
+          (cover ? '<span class="share-card-cover"><img src="' + esc(cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.style.display=\'none\'"></span>' : '') +
+          '<input class="share-card-title" id="share-title" type="search" maxlength="120" value="' + esc(titleDefault) + '" placeholder="标题（可修改）" autocomplete="off" enterkeyhint="next">' +
           '<span class="share-card-url">' + esc(shortUrl(url)) + '</span>' +
+          (by ? '<span class="share-card-by">' + esc(by) + '</span>' : '') +
+          (desc ? '<span class="share-card-desc">' + esc(desc) + '</span>' : '') +
         '</div>' +
-        '<label class="share-note"><input id="share-note" type="search" maxlength="80" placeholder="加一句话（可选）" autocomplete="off"></label>' +
+        '<label class="share-note"><input id="share-note" type="search" maxlength="160" placeholder="加一句话（可选）" autocomplete="off" enterkeyhint="send"></label>' +
+        '<div class="share-attach">' +
+          '<label class="share-attach-btn">＋ 配图（可选）<input id="share-file" type="file" accept="image/*" hidden aria-label="选择配图"></label>' +
+          '<span class="share-attach-prev" id="share-prev"></span>' +
+        '</div>' +
         '<div class="share-actions">' +
           '<button type="button" class="ghost" data-share-cancel>取消</button>' +
           '<button type="button" class="primary" data-share-send>发送</button>' +
@@ -857,7 +1055,22 @@
     const contactsEl = layer.querySelector('#share-contacts');
     const titleInput = layer.querySelector('#share-title');
     const noteInput = layer.querySelector('#share-note');
+    const fileInput = layer.querySelector('#share-file');
+    const prevEl = layer.querySelector('#share-prev');
 
+    function paintAttach() {
+      if (!prevEl) return;
+      if (attachBusy) {
+        prevEl.innerHTML = '<span class="share-attach-tip">正在处理图片…</span>';
+        return;
+      }
+      if (!attach) { prevEl.innerHTML = ''; return; }
+      prevEl.innerHTML = '<span class="share-attach-chip">' +
+        '<img src="' + esc(attach.preview) + '" alt="">' +
+        '<span>' + esc(attach.name || '配图') + '</span>' +
+        '<button type="button" class="share-attach-rm" data-share-rmimg aria-label="移除配图">×</button>' +
+      '</span>';
+    }
     function paint() {
       if (whoEl) whoEl.textContent = '发给 ' + shareContactName(cid, channel);
       layer.querySelectorAll('[data-share-ch]').forEach(function (b) {
@@ -872,15 +1085,34 @@
       }
     }
     paint();
+    paintAttach();
 
     function doSend() {
-      const title = titleInput.value.replace(/\s+/g, ' ').trim().slice(0, 80) || titleDefault;
-      const note = noteInput.value.replace(/\s+/g, ' ').trim().slice(0, 80);
-      if (sendShare(page, { title: title, note: note, channel: channel, cid: cid })) {
+      if (attachBusy) { H.toast('图片还在处理中，稍等一下'); return; }
+      const title = titleInput.value.replace(/\s+/g, ' ').trim().slice(0, 120) || titleDefault;
+      const note = noteInput.value.replace(/\s+/g, ' ').trim().slice(0, 160);
+      if (sendShare(page, { title: title, note: note, channel: channel, cid: cid, image: attach ? attach.ref : '' })) {
         shareLastChannel = channel;
         shareLastCid = cid;
         close();
       }
+    }
+    if (fileInput) {
+      fileInput.addEventListener('change', function () {
+        const f = fileInput.files && fileInput.files[0];
+        fileInput.value = '';
+        if (!f) return;
+        attachBusy = true;
+        paintAttach();
+        compressShareImage(f, function (dataUrl) {
+          if (!dataUrl) { attachBusy = false; paintAttach(); return; }
+          storeShareImage(dataUrl, function (ref) {
+            attach = { ref: ref, preview: dataUrl, name: f.name || '配图' };
+            attachBusy = false;
+            paintAttach();
+          });
+        });
+      });
     }
     layer.addEventListener('click', function (e) {
       const cbtn = e.target && e.target.closest ? e.target.closest('[data-share-cid]') : null;
@@ -892,11 +1124,20 @@
         paint();
         return;
       }
+      if (e.target && e.target.closest && e.target.closest('[data-share-rmimg]')) {
+        e.preventDefault();
+        attach = null;
+        paintAttach();
+        return;
+      }
       if (e.target && e.target.closest && e.target.closest('[data-share-cancel]')) { close(); return; }
       if (e.target && e.target.closest && e.target.closest('[data-share-send]')) { doSend(); return; }
     });
     noteInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doSend(); } });
     titleInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); noteInput.focus(); } });
+    if (!IS_MOBILE) {
+      setTimeout(function () { try { if (noteInput.isConnected) noteInput.focus(); } catch (e) {} }, 80);
+    }
   }
   /* 一起看消息转发：先选联系人与渠道（聊天 / 短信 / 动态私信） */
   function openTargetSheet(opts) {
@@ -977,6 +1218,37 @@
     const out = $('#b-out', el), q = $('#b-q', el), heroEl = $('#b-hero', el);
     const browserState = RK.createState();
     function showHero(on) { if (heroEl) heroEl.hidden = !on; }
+    if (!browserNav) browserNav = { stack: [], view: null };
+    function backLabel() { return browserNav.stack.length ? '返回' : '搜索记录'; }
+    function pushNav(view) {
+      if (browserNav.view) browserNav.stack.push(browserNav.view);
+      if (browserNav.stack.length > 24) browserNav.stack = browserNav.stack.slice(-24);
+      browserNav.view = view;
+    }
+    function renderView(view) {
+      if (!view || view.kind === 'history') { renderHistoryRoot(); return; }
+      if (view.kind === 'page') { renderPage(view.st); return; }
+      if (view.kind === 'bili') { renderBiliPage(view.idObj); return; }
+      if (view.kind === 'watch') { renderWatch(view.info || null, view.idObj); return; }
+      if (view.kind === 'povRecord') { renderPovRecord(view.rec); return; }
+      renderHistoryRoot();
+    }
+    function goBack() {
+      watchStop();
+      const prev = browserNav.stack.pop();
+      if (prev) { browserNav.view = prev; renderView(prev); }
+      else { browserNav.view = { kind: 'history' }; renderHistoryRoot(); }
+    }
+    function goHistoryRoot() {
+      watchStop();
+      browserNav.stack = [];
+      browserNav.view = { kind: 'history' };
+      renderHistoryRoot();
+    }
+    function openPovRecord(rec) { pushNav({ kind: 'povRecord', rec: rec }); renderPovRecord(rec); }
+    function openBili(idObj) { pushNav({ kind: 'bili', idObj: idObj }); renderBiliPage(idObj); }
+    function watch(info, idObj) { pushNav({ kind: 'watch', info: info || null, idObj: idObj }); renderWatch(info, idObj); }
+    function page(st) { pushNav({ kind: 'page', st: st }); renderPage(st); }
 
     function userHistRows(list, parsed) {
       if (!list.length) {
@@ -987,6 +1259,7 @@
         return '<div class="rp-card hist-row">' +
           '<button class="hist-main" type="button" data-q="' + esc(s) + '">' + icon('clock') + '<span>' + hi + '</span></button>' +
           '<button class="hist-share" type="button" data-share-q="' + esc(s) + '" aria-label="把这条发给 TA" title="发给 TA">' + icon('share') + '</button>' +
+          '<button class="hist-del" type="button" data-del-q="' + esc(s) + '" aria-label="删除这条搜索记录" title="删除">×</button>' +
         '</div>';
       }).join('') + '</div>';
     }
@@ -999,6 +1272,15 @@
         const v = b.dataset.shareQ;
         const url = targetOf(v);
         shareSheet({ q: v, url: url, search: isSearchUrl(url) });
+      }));
+      out.querySelectorAll('[data-del-q]').forEach(b => b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const v = b.dataset.delQ;
+        H.S.searches = (H.S.searches || []).filter(function (x) { return x !== v; });
+        H.save();
+        renderUserHist();
+        if (H.toast) H.toast('已删除这条搜索记录');
       }));
     }
     function renderUserHist() {
@@ -1015,8 +1297,131 @@
       }
       const cnt = out.querySelector('.pg-browser [data-rk-count]');
       if (cnt) cnt.textContent = RK.countText(filtered.length, list.length, RK.stateHasFilter(browserState));
+      const gt = out.querySelector('#b-search-gt');
+      if (gt) gt.innerHTML = '<span>01</span>搜索记录' + (list.length ? ' · ' + list.length : '');
     }
-    function history() {
+    function bindSaveButton(btn, page) {
+      if (!btn) return;
+      const sync = function () {
+        const on = isWebSaved(page && page.url);
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.title = on ? '已加入稍后再看' : '加入稍后再看';
+        btn.setAttribute('aria-label', btn.title);
+      };
+      sync();
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const on = toggleWebSaved(page);
+        sync();
+        if (H.toast) H.toast(on ? '已加入稍后再看' : '已移出稍后再看');
+      });
+    }
+    function webItemFind(url) {
+      const all = webHistoryList().concat(webSavedList());
+      for (let i = 0; i < all.length; i++) if (all[i].url === url) return all[i];
+      return null;
+    }
+    function webRowItemHtml(e, saved) {
+      const key = String(e.url || '');
+      const pic = String(e.pic || '').replace(/^http:/i, 'https:');
+      const when = e.at ? (watchDayText(e.at) + ' ' + watchHms(e.at).slice(0, 5)) : '';
+      const meta = [e.by || '', hostOf(key), saved ? '' : when].filter(Boolean).join(' · ');
+      return '<div class="web-hist-row' + (saved ? ' saved' : '') + '">' +
+        '<button class="web-hist-main" type="button" data-web-open="' + esc(key) + '">' +
+          (pic ? '<span class="web-hist-thumb"><img src="' + esc(pic) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>' : '') +
+          '<span class="web-hist-info"><b>' + esc(e.title || hostOf(key)) + '</b>' +
+            '<em>' + esc(meta) + '</em></span>' +
+        '</button>' +
+        '<button class="watch-hist-share" type="button" data-web-share="' + esc(key) + '" aria-label="发给联系人" title="发给联系人">' + icon('share') + '</button>' +
+        '<button class="watch-hist-share' + (saved ? ' on' : '') + '" type="button" data-web-save="' + esc(key) + '" aria-label="' + (saved ? '移出稍后再看' : '加入稍后再看') + '" title="' + (saved ? '移出稍后再看' : '稍后再看') + '">' + icon('star') + '</button>' +
+        '<button class="watch-hist-x" type="button" data-web-del="' + esc(key) + '" data-web-saved="' + (saved ? '1' : '') + '" aria-label="删除" title="删除">×</button>' +
+      '</div>';
+    }
+    function bindWebRows(box) {
+      if (!box) return;
+      box.querySelectorAll('[data-web-open]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          const url = b.getAttribute('data-web-open') || '';
+          const item = webItemFind(url);
+          const title = item && item.title ? item.title : (hostOf(url) || '网页');
+          if (item && item.kind === 'B站视频') {
+            const bid = biliId(url);
+            if (bid) { openBili(bid); return; }
+          }
+          page({
+            q: title, title: title, url: url, search: false,
+            kind: (item && item.kind === 'B站视频') ? 'bili' : '',
+            pic: (item && item.pic) || '', by: (item && item.by) || '', desc: (item && item.desc) || ''
+          });
+        });
+      });
+      box.querySelectorAll('[data-web-share]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const url = b.getAttribute('data-web-share') || '';
+          const item = webItemFind(url);
+          if (!item) return;
+          shareSheet({
+            q: item.title, title: item.title, url: item.url, search: false,
+            kind: item.kind === 'B站视频' ? 'bili' : '',
+            pic: item.pic || '', by: item.by || '', desc: item.desc || ''
+          });
+        });
+      });
+      box.querySelectorAll('[data-web-save]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const url = b.getAttribute('data-web-save') || '';
+          const item = webItemFind(url);
+          if (!item) return;
+          const on = toggleWebSaved(item);
+          renderWebSections();
+          if (H.toast) H.toast(on ? '已加入稍后再看' : '已移出稍后再看');
+        });
+      });
+      box.querySelectorAll('[data-web-del]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const url = b.getAttribute('data-web-del') || '';
+          const fromSaved = b.getAttribute('data-web-saved') === '1';
+          if (fromSaved) {
+            saveWatchUi({ webSaved: webSavedList().filter(function (x) { return x.url !== url; }) });
+          } else {
+            saveWatchUi({ webHist: webHistoryList().filter(function (x) { return x.url !== url; }) });
+          }
+          renderWebSections();
+          if (H.toast) H.toast(fromSaved ? '已移出稍后再看' : '已删除这条浏览记录');
+        });
+      });
+    }
+    function renderWebSections() {
+      const box = out.querySelector('#b-web-sections');
+      if (!box) return;
+      if (POV) { box.innerHTML = ''; return; }
+      const hist = webHistoryList();
+      const saved = webSavedList();
+      let html = '';
+      if (saved.length) {
+        html += '<div class="rp-group web-saved-group">' +
+          '<h4 class="rp-gt"><span>书签</span>稍后再看' + ' · ' + saved.length + '</h4>' +
+          '<div class="web-hist-list">' + saved.map(function (e) { return webRowItemHtml(e, true); }).join('') + '</div>' +
+        '</div>';
+      }
+      if (hist.length) {
+        html += '<div class="rp-group web-recent-group">' +
+          '<h4 class="rp-gt"><span>最近</span>最近浏览' + ' · ' + hist.length + '</h4>' +
+          '<div class="web-hist-list">' + hist.map(function (e) { return webRowItemHtml(e, false); }).join('') + '</div>' +
+        '</div>';
+      }
+      box.innerHTML = html;
+      bindWebRows(box);
+    }
+    function renderHistoryRoot() {
       watchStop();
       showHero(true);
       if (POV && H.povBrowserList) { renderPovHistory(); return; }
@@ -1072,8 +1477,9 @@
       out.innerHTML =
         biliChipsHtml +
         watchHistHtml +
+        '<div id="b-web-sections"></div>' +
         '<div class="rp-group">' +
-          '<h4 class="rp-gt"><span>01</span>搜索记录' + (list.length ? ' · ' + list.length : '') + '</h4>' +
+          '<h4 class="rp-gt" id="b-search-gt"><span>01</span>搜索记录' + (list.length ? ' · ' + list.length : '') + '</h4>' +
           RK.barHtml({
             id: 'b-hist-q',
             state: browserState,
@@ -1112,7 +1518,7 @@
           patch.key = ''; patch.bvid = ''; patch.aid = ''; patch.title = ''; patch.pic = ''; patch.at = 0; patch.startAt = 0;
         }
         saveWatchUi(patch);
-        history();
+        renderHistoryRoot();
       };
       out.querySelectorAll('[data-wh-open]').forEach(function (b) {
         b.addEventListener('click', function () { whOpen(b.dataset.whOpen || ''); });
@@ -1144,7 +1550,7 @@
       if (whClear) whClear.addEventListener('click', function () {
         const run = function () {
           saveWatchUi({ history: [], key: '', bvid: '', aid: '', title: '', pic: '', at: 0, startAt: 0 });
-          history();
+          renderHistoryRoot();
           if (H.toast) H.toast('已清空观看记录');
         };
         if (H.confirm) H.confirm('清空观看记录', '只清空「最近一起看」列表和续看入口，不影响聊天记录与搜索记录。继续？', '清空').then(function (ok) { if (ok) run(); });
@@ -1166,6 +1572,7 @@
         if (!kw) { q.focus(); if (H.toast) H.toast('输入关键词后点「搜 B 站」'); return; }
         biliSearch(kw);
       });
+      renderWebSections();
       bindUserHistRows();
       if (RK.bind) RK.bind(out, { state: browserState, onChange: renderUserHist });
     }
@@ -1261,7 +1668,7 @@
       return [rows[start], rows[(start + 2) % rows.length], rows[(start + 4) % rows.length]].filter(Boolean);
     }
 
-    function openPovRecord(rec) {
+    function renderPovRecord(rec) {
       watchStop();
       showHero(false);
       const U = window.Y && window.Y.util;
@@ -1269,7 +1676,7 @@
       const picked = povResults(rec.q || '');
       out.innerHTML =
         '<div class="web-top">' +
-          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>搜索记录</span></button>' +
+          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>' + esc(backLabel()) + '</span></button>' +
           '<span class="web-host">' + esc(rec.cat || '网页') + '</span>' +
           '<div class="web-tools">' +
             '<button class="web-share" id="b-share" type="button">' + icon('share') + '<span>分享</span></button>' +
@@ -1287,7 +1694,7 @@
           '<p class="web-note">这是联系人当时看到的页面摘要，留在手机浏览器记录里 · 不联网</p>' +
         '</div>';
       const back = $('#b-back', out);
-      if (back) back.addEventListener('click', history);
+      if (back) back.addEventListener('click', goBack);
       const sh = $('#b-share', out);
       if (sh) sh.addEventListener('click', function () { shareSheet(povSharePage(rec)); });
     }
@@ -1301,7 +1708,7 @@
         if (rec) openPovRecord(rec);
         return;
       }
-      H.S.searches = [v].concat(H.S.searches.filter(x => x !== v)).slice(0, 8);
+      H.S.searches = [v].concat(H.S.searches.filter(x => x !== v)).slice(0, 20);
       H.save();
       /* B 站：链接 / BV 号直接看官方播放器；「b站 关键词」走 B 站搜索页 */
       const bili = biliId(v);
@@ -1324,16 +1731,16 @@
       });
     }
 
-    function openBili(idObj) {
+    function renderBiliPage(idObj) {
       const req = ++biliReq;
       showHero(false);
       out.innerHTML =
         '<div class="web-top">' +
-          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>搜索记录</span></button>' +
+          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>' + esc(backLabel()) + '</span></button>' +
           '<span class="web-host">bilibili.com</span><span></span>' +
         '</div>' +
         '<div class="bili"><p class="bili-wait">正在读取视频信息…</p></div>';
-      $('#b-back', out).addEventListener('click', history);
+      $('#b-back', out).addEventListener('click', goBack);
       biliFetchCached(idObj, function (info) {
         /* 用户已经离开这个等待页 / 开了另一个视频：迟到的回调不能盖回当前页面 */
         if (req !== biliReq || !out.isConnected || !out.querySelector('.bili-wait')) return;
@@ -1350,8 +1757,10 @@
       const openUrl = bvid ? (BILI_OPEN + bvid) : (BILI_OPEN + 'av' + idObj.aid);
       const cover = info && info.pic ? String(info.pic).replace(/^http:/i, 'https:') : '';
       const owner = info && info.owner ? info.owner.name : '';
+      const desc = info && info.desc ? String(info.desc).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
       const stat = (info && info.stat) || {};
-      current = { q: title, title: title, url: url, search: false, kind: 'bili' };
+      current = { q: title, title: title, url: url, search: false, kind: 'bili', pic: cover, by: owner, desc: desc };
+      recordWebVisit(current);
 
       const meta = [owner,
         stat.view != null ? fmtNum(stat.view) + ' 播放' : '',
@@ -1360,9 +1769,10 @@
 
       out.innerHTML =
         '<div class="web-top">' +
-          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>搜索记录</span></button>' +
+          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>' + esc(backLabel()) + '</span></button>' +
           '<span class="web-host" title="' + esc(url) + '">bilibili.com</span>' +
           '<div class="web-tools">' +
+            '<button class="web-icon web-save" id="b-save" type="button" aria-label="加入稍后再看" title="加入稍后再看">' + icon('star') + '</button>' +
             '<a class="web-icon" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer" aria-label="在 B 站打开" title="新标签">' + icon('open') + '</a>' +
             '<button class="web-share" id="b-share" type="button">' + icon('share') + '<span>发给 TA</span></button>' +
           '</div>' +
@@ -1380,17 +1790,18 @@
             '<button id="bili-share" type="button">' + icon('share') + '<span>发给 TA</span></button>' +
             '<a href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">在 B 站打开</a>' +
           '</div>' +
-          '<p class="bili-note">官方播放器嵌入 · 内容版权归 UP 主与 B 站，分享只发原链接</p>' +
+          '<p class="bili-note">官方播放器嵌入 · 内容版权归 UP 主与 B 站，分享会带上标题、封面与链接</p>' +
         '</div>';
 
-      $('#b-back', out).addEventListener('click', history);
+      $('#b-back', out).addEventListener('click', goBack);
+      bindSaveButton($('#b-save', out), current);
       $('#b-share', out).addEventListener('click', () => shareSheet(current));
       $('#bili-share', out).addEventListener('click', () => shareSheet(current));
       $('#bili-watch', out).addEventListener('click', () => watch(info, idObj));
     }
 
     /* ---- 一起看：站内播放 + 联系人弹幕 + 聊天 ---- */
-    function watch(info, idObj) {
+    function renderWatch(info, idObj) {
       watchStop();
       showHero(false);
       const bvid = (info && info.bvid) || idObj.bvid || '';
@@ -1449,8 +1860,12 @@
       let dataSaver = !!(savedUi && savedUi.dataSaver);
       let dmOnly = !!(savedUi && savedUi.dmOnly);
       let landBarOpen = !(savedUi && savedUi.landBar === false);
+      let sendChannel = (savedUi && (savedUi.sendChannel === 'sms' || savedUi.sendChannel === 'dm')) ? savedUi.sendChannel : 'chat';
       let watchEpoch = 0;
-      current = { q: title, title: title, url: url, search: false, kind: 'bili' };
+      const watchOwner = (watchInfo && watchInfo.owner && watchInfo.owner.name) || '';
+      const watchDesc = (watchInfo && watchInfo.desc) ? String(watchInfo.desc).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+      current = { q: title, title: title, url: url, search: false, kind: 'bili', pic: coverPic, by: watchOwner, desc: watchDesc };
+      recordWebVisit(current);
       function effectiveWatchQn() {
         let qn = watchQn;
         if (dataSaver && qn > 64) {
@@ -1508,6 +1923,7 @@
           dmCfg: dmCfg,
           dataSaver: dataSaver,
           dmOnly: dmOnly,
+          sendChannel: sendChannel,
           landBar: landBarOpen,
           history: hist.slice(0, 15),
           at: Date.now()
@@ -1526,9 +1942,10 @@
 
       out.innerHTML =
         '<div class="web-top watch-top">' +
-          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>视频</span></button>' +
+          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>' + esc(backLabel()) + '</span></button>' +
           '<span class="web-host" title="' + esc(url) + '">' + esc(title) + '</span>' +
           '<div class="web-tools">' +
+            '<button class="web-icon web-save" id="b-save" type="button" aria-label="加入稍后再看" title="加入稍后再看">' + icon('star') + '</button>' +
             '<button class="web-icon" id="b-watch-search" type="button" aria-label="搜索 B 站视频" title="搜 B 站视频">' + icon('search') + '</button>' +
             '<button class="web-icon" id="b-share" type="button" aria-label="把这条发给 TA">' + icon('share') + '</button>' +
           '</div>' +
@@ -1560,7 +1977,8 @@
             '<a class="watch-open" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">在 B 站</a>' +
           '</div>' +
           '<div class="watch-chat">' +
-            '<div class="wc-head"><b class="wc-peer" id="wc-peer">' + esc(who) + '</b><span>边看边聊 · 发的话也会进聊天记录</span>' +
+            '<div class="wc-head"><b class="wc-peer" id="wc-peer">' + esc(who) + '</b><span id="wc-sub">边看边聊 · 发的话也会进聊天记录</span>' +
+              '<button class="wc-new wc-channel" id="wc-channel" type="button" title="切换发送渠道：聊天 / 短信 / 动态私信">发到聊天</button>' +
               '<button class="wc-new wc-dmonly" id="wc-dmonly" type="button" title="只发飘屏弹幕，不进聊天记录也不触发回复">仅弹幕</button>' +
               '<button class="wc-new" id="wc-new" type="button" title="开始新的一场一起看" aria-label="开始新的一场一起看">新一场</button>' +
               '<button class="wc-scope" id="wc-scope" type="button">本次</button></div>' +
@@ -1619,6 +2037,8 @@
       const pagesBtn = $('#watch-pages', out);
       const nextPageBtn = $('#watch-nextp', out);
       const settingsBtn = $('#watch-settings', out);
+      const chanBtn = $('#wc-channel', out);
+      const wcSubEl = $('#wc-sub', out);
       const dmOnlyBtn = $('#wc-dmonly', out);
       const collapseBtn = $('#wl-collapse', out);
       const landHandleBtn = $('#watch-land-handle', out);
@@ -1723,7 +2143,7 @@
       }
 
       function showTyping(on) {
-        if (wlInput) wlInput.placeholder = on ? (who + ' 正在输入…') : (dmOnly ? '发弹幕，不进聊天…' : ('和 ' + who + ' 说句话…'));
+        if (wlInput) wlInput.placeholder = on ? (who + ' 正在输入…') : watchInputPh(true);
         if (!typingEl) return;
         typingEl.hidden = !on;
         if (on) {
@@ -1879,7 +2299,9 @@
         const finish = function (ref) {
           if (epoch !== watchEpoch || !document.querySelector('#watch')) return;
           lastMineText = '语音';
-          const m = pushMsg('me', { kind: 'voice', dur: dur, audio: ref, text: '语音' });
+          const payload = { kind: 'voice', dur: dur, audio: ref, text: '语音' };
+          if (sendChannel !== 'chat') { sendViaChannel(payload); return; }
+          const m = pushMsg('me', payload);
           scheduleTaReply('语音', m && m.id);
           watchToast('语音已发送');
         };
@@ -3005,6 +3427,77 @@
         drainReplies();
       }
 
+      function sendChannelName(ch) {
+        return ch === 'dm' ? '动态私信' : ch === 'sms' ? '短信' : '聊天';
+      }
+      function watchInputPh(land) {
+        if (sendChannel === 'chat') {
+          if (dmOnly) return land ? '发弹幕，不进聊天…' : '发一条弹幕（不进聊天）…';
+          return land ? ('和 ' + who + ' 说句话…') : '说点什么…';
+        }
+        if (dmOnly) return land ? '发弹幕…' : '发一条弹幕…';
+        return '发到' + sendChannelName(sendChannel) + '…';
+      }
+      function paintSendChannel() {
+        if (chanBtn) {
+          chanBtn.textContent = '发到' + (sendChannel === 'dm' ? '私信' : sendChannel === 'sms' ? '短信' : '聊天');
+          chanBtn.classList.toggle('on', sendChannel !== 'chat');
+          chanBtn.title = '当前发送到' + sendChannelName(sendChannel) + '，点一下切换';
+        }
+        if (wcSubEl) {
+          wcSubEl.textContent = sendChannel === 'chat'
+            ? '边看边聊 · 发的话也会进聊天记录'
+            : '边看边聊 · 现在发到' + sendChannelName(sendChannel) + '（' + who + '）';
+        }
+        if (wcInput) wcInput.placeholder = watchInputPh(false);
+        if (wlInput && (!typingEl || typingEl.hidden)) wlInput.placeholder = watchInputPh(true);
+      }
+      function cycleSendChannel() {
+        sendChannel = sendChannel === 'chat' ? 'sms' : sendChannel === 'sms' ? 'dm' : 'chat';
+        saveUi();
+        paintSendChannel();
+        watchToast(sendChannel === 'chat' ? '发到聊天' : ('发到' + sendChannelName(sendChannel)));
+      }
+      function channelItemToThreadMsg(item) {
+        const m = {
+          from: 'me',
+          kind: item.kind || 'text',
+          text: String(item.text == null ? '' : item.text),
+          at: Date.now()
+        };
+        const ref = String(item.img || item.src || '').trim();
+        if (ref) m.img = ref;
+        if (item.sticker) m.sticker = 1;
+        if (item.big) m.big = 1;
+        if (item.dur) m.dur = item.dur;
+        if (item.audio) m.audio = item.audio;
+        if (item.pokeFmt) m.pokeFmt = item.pokeFmt;
+        if (item.pokeTpl) m.pokeTpl = item.pokeTpl;
+        if (item.quote) {
+          const q = item.quote;
+          m.quote = { from: q.from === 'me' ? 'me' : 'them', text: String(q.text || '') };
+          if (q.img) m.quote.img = q.img;
+          if (q.kind) m.quote.kind = q.kind;
+          if (q.sticker) m.quote.sticker = 1;
+        }
+        return m;
+      }
+      function sendViaChannel(item) {
+        if (sendChannel === 'chat') return null;
+        const msg = channelItemToThreadMsg(item);
+        const cid = activeContactId();
+        const res = deliverToThread(sendChannel, cid, [msg], {
+          replyText: item.text || (item.kind === 'image' ? '[图片]' : item.kind === 'voice' ? '[语音]' : item.kind === 'emoji' ? '[表情]' : '[消息]')
+        });
+        if (!res.ok) {
+          watchToast(res.reason === 'no-thread'
+            ? ('还没建立和 ' + who + ' 的' + (sendChannel === 'dm' ? '私信' : '短信') + '会话')
+            : '这次没发出去，请稍后再试');
+          return false;
+        }
+        watchToast('已发到' + sendChannelName(sendChannel) + '（' + who + '）');
+        return true;
+      }
       function submitMyText(raw) {
         const text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
         if (!text) return false;
@@ -3019,6 +3512,7 @@
           payload.quote = pendingQuote;
           clearPendingQuote();
         }
+        if (sendChannel !== 'chat') return sendViaChannel(payload);
         const m = pushMsg('me', payload);
         scheduleTaReply(text, m && m.id);
         return true;
@@ -3032,7 +3526,7 @@
         const inp = wlInput;
         if (!inp || !submitMyText(inp.value)) { if (inp) inp.focus(); return; }
         inp.value = '';
-        if (!dmOnly) watchToast('已发送');
+        if (!dmOnly && sendChannel === 'chat') watchToast('已发送');
       }
 
       /* ---- 表情包：和聊天 / 短信共用字卡库的颜文字 / emoji / 表情包 / 图片 ---- */
@@ -3592,19 +4086,19 @@
       }
       function sendStkItem(it) {
         if (!it) return;
-        let m = null;
+        let payload = null;
         if (it.src) {
           const isSticker = it.catKind === 'sticker' || it.kind === 'sticker';
           lastMineText = '表情';
-          m = pushMsg('me', { kind: 'image', img: it.src, text: it.text || '表情包', sticker: isSticker ? 1 : 0 });
+          payload = { kind: 'image', img: it.src, text: it.text || '表情包', sticker: isSticker ? 1 : 0 };
         } else {
           const txt = String(it.text || '').trim();
           if (!txt) return;
           const isEmoji = it.catKind === 'emoji' || it.catKind === 'sticker' || it.kind === 'emoji' || it.kind === 'sticker';
           let big = readStkBig();
           lastMineText = isEmoji ? '表情' : txt;
-          if (isEmoji) m = pushMsg('me', big ? { kind: 'emoji', text: txt, big: 1 } : { kind: 'emoji', text: txt });
-          else m = pushMsg('me', { kind: 'text', text: txt });
+          if (isEmoji) payload = big ? { kind: 'emoji', text: txt, big: 1 } : { kind: 'emoji', text: txt };
+          else payload = { kind: 'text', text: txt };
         }
         if (!readStkAutoClose()) {
           saveCatPos();
@@ -3612,6 +4106,8 @@
         } else {
           closeStk();
         }
+        if (sendChannel !== 'chat') { sendViaChannel(payload); return; }
+        const m = pushMsg('me', payload);
         scheduleTaReply(lastMineText, m && m.id);
       }
       function sendPoke(action, fmt, tpl) {
@@ -3619,6 +4115,7 @@
         const item = { kind: 'poke', text: String(action || '').trim(), pokeFmt: f };
         if (f === 'tpl' && tpl) item.pokeTpl = String(tpl).slice(0, 120);
         lastMineText = item.text || '拍了拍你';
+        if (sendChannel !== 'chat') { sendViaChannel(item); return; }
         const m = pushMsg('me', item);
         scheduleTaReply(lastMineText, m && m.id);
       }
@@ -3801,10 +4298,12 @@
       paintMultiBar();
       applyDmCfg();
       paintDmOnlyBtn();
+      paintSendChannel();
       paintPagesButtons();
       paintLandBar();
       renderMsgs();
-      $('#b-back', out).addEventListener('click', function () { watchStop(); paintBili(info, idObj); });
+      $('#b-back', out).addEventListener('click', goBack);
+      bindSaveButton($('#b-save', out), current);
       $('#b-share', out).addEventListener('click', function () { shareSheet(current); });
       const wSearchBtn = $('#b-watch-search', out);
       if (wSearchBtn) wSearchBtn.addEventListener('click', function () {
@@ -3878,8 +4377,9 @@
         saveUi();
         paintDmOnlyBtn();
         syncWatchSettingsUI();
-        watchToast(dmOnly ? '现在只发弹幕，不进聊天也不触发回复' : '恢复正常聊天发送');
+        watchToast(dmOnly ? '现在只发弹幕，不进聊天也不触发回复' : '恢复正常发送');
       });
+      if (chanBtn) chanBtn.addEventListener('click', cycleSendChannel);
       if (collapseBtn) collapseBtn.addEventListener('click', function () {
         if (recState || pendingRec) { watchToast('先处理录音再收起'); return; }
         landBarOpen = false;
@@ -4050,9 +4550,9 @@
           dmOnlyBtn.setAttribute('aria-pressed', dmOnly ? 'true' : 'false');
           dmOnlyBtn.title = dmOnly ? '当前发送只飘屏，不进聊天、不触发回复' : '点一下切换为只发弹幕';
         }
-        if (wcInput) wcInput.placeholder = dmOnly ? '发一条弹幕（不进聊天）…' : '说点什么…';
+        if (wcInput) wcInput.placeholder = watchInputPh(false);
         if (wlInput && typingEl && typingEl.hidden) {
-          wlInput.placeholder = dmOnly ? '发弹幕，不进聊天…' : ('和 ' + who + ' 说句话…');
+          wlInput.placeholder = watchInputPh(true);
         }
       }
       function paintLandBar() {
@@ -4086,7 +4586,9 @@
         p = Math.max(1, Number(p) || 1);
         if (p === watchPage) return;
         if (pendingRec || recState) { watchToast('先处理录音再换集'); return; }
-        watch(watchInfo, { bvid: bvid, aid: aid, page: p });
+        const nextId = { bvid: bvid, aid: aid, page: p };
+        browserNav.view = { kind: 'watch', info: watchInfo, idObj: nextId };
+        renderWatch(watchInfo, nextId);
       }
       function applyDmCfg() {
         const w = document.querySelector('#watch');
@@ -4285,7 +4787,10 @@
           current.title = t;
           current.q = t;
           title = t;
-          if (got.pic) coverPic = String(got.pic).replace(/^http:/i, 'https:');
+          if (got.pic) { coverPic = String(got.pic).replace(/^http:/i, 'https:'); current.pic = coverPic; }
+          if (got.owner && got.owner.name) current.by = String(got.owner.name);
+          if (got.desc) current.desc = String(got.desc).replace(/\s+/g, ' ').trim().slice(0, 200);
+          recordWebVisit(current);
           if (Number(got.duration)) duration = Number(got.duration);
           if (Array.isArray(got.pages) && got.pages.length) watchPages = got.pages.slice();
           paintPagesButtons();
@@ -4304,17 +4809,19 @@
       watchStops.push(function () { clearInterval(wd); });
     }
 
-    function page(st) {
+    function renderPage(st) {
       watchStop();
       showHero(false);
+      recordWebVisit(st);
       const biliHost = /(^|\.)bilibili\.com$/i.test(hostOf(st.url)) || /(^|\.)b23\.tv$/i.test(hostOf(st.url));
       const biliDesktopWarn = biliHost && !isMobileBrowser() && !st.forceMobile;
       out.innerHTML =
         '<div class="web-top">' +
-          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>搜索记录</span></button>' +
+          '<button class="web-back" id="b-back" type="button">' + icon('back') + '<span>' + esc(backLabel()) + '</span></button>' +
           '<span class="web-host" title="' + esc(st.url) + '">' + esc(hostOf(st.url)) + '</span>' +
           '<div class="web-tools">' +
             (biliHost ? '<button class="web-share bili-home-btn" id="b-bili-home" type="button" aria-label="回到 B 站首页">B 站首页</button>' : '') +
+            '<button class="web-icon web-save" id="b-save" type="button" aria-label="加入稍后再看" title="加入稍后再看">' + icon('star') + '</button>' +
             '<button class="web-icon" id="b-reload" type="button" aria-label="重新载入" title="重新载入">' + icon('reload') + '</button>' +
             '<a class="web-icon" href="' + esc(st.url) + '" target="_blank" rel="noopener noreferrer" aria-label="在新标签打开" title="新标签">' + icon('open') + '</a>' +
             '<button class="web-share" id="b-share" type="button" aria-label="把这条发给 TA">' + icon('share') + '<span>发给 TA</span></button>' +
@@ -4328,19 +4835,41 @@
           '<div class="web-screen">' +
             '<div class="web-load" id="b-load"><i class="web-spin"></i><b>正在打开网页…</b></div>' +
             /* 不给 allow-downloads：不少分享页（如 xhslink.com）在移动端会直接拉 APK，沙箱里下载会被浏览器拦掉，只留页面本身 */
-            '<iframe class="web-frame" id="b-frame" src="' + esc(st.url) + '" title="' + esc(st.q) + '" loading="eager" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-presentation"></iframe>' +
+            '<iframe class="web-frame" id="b-frame" src="' + esc(st.url) + '" title="' + esc(st.q || st.title || hostOf(st.url)) + '" loading="eager" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-presentation"></iframe>' +
+            '<div class="web-fail" id="b-fail" hidden>' +
+              '<b>这个页面没能嵌进站内</b>' +
+              '<p>网站可能禁止被嵌套，或者网络太慢。</p>' +
+              '<div class="web-fail-acts">' +
+                '<button type="button" id="b-fail-tab">新标签打开</button>' +
+                '<button type="button" id="b-fail-copy">复制链接</button>' +
+                '<button type="button" id="b-fail-retry">重试</button>' +
+              '</div>' +
+            '</div>' +
             '<button class="web-float-close" id="b-float-close" type="button" aria-label="关闭网页" title="关闭网页，回到搜索记录">×</button>' +
           '</div>' +
           '<p class="web-note">' + esc(st.note || '结果直接开在站内 · 个别网站不允许被嵌进来，打不开时点右上角「新标签」') + '</p>' +
         '</div>';
 
-      const frame = $('#b-frame', out), load = $('#b-load', out);
+      const frame = $('#b-frame', out), load = $('#b-load', out), fail = $('#b-fail', out);
       let hidden = false;
-      function loaded() { if (hidden) return; hidden = true; load.classList.add('gone'); }
+      let failTimer = 0;
+      function loaded() {
+        if (hidden) return;
+        hidden = true;
+        clearTimeout(failTimer);
+        if (load) load.classList.add('gone');
+        if (fail) fail.hidden = true;
+      }
+      function showFail() {
+        if (hidden || !frame.isConnected) return;
+        if (load) load.classList.add('gone');
+        if (fail) fail.hidden = false;
+      }
       frame.addEventListener('load', () => setTimeout(loaded, 200));
-      setTimeout(loaded, 9000);
+      failTimer = setTimeout(showFail, 9000);
 
-      $('#b-back', out).addEventListener('click', history);
+      $('#b-back', out).addEventListener('click', goBack);
+      bindSaveButton($('#b-save', out), st);
       const biliHomeBtn = $('#b-bili-home', out);
       if (biliHomeBtn) biliHomeBtn.addEventListener('click', function () {
         if (!isMobileBrowser()) { biliMobileUaHelp('https://m.bilibili.com/'); return; }
@@ -4350,14 +4879,26 @@
       if (biliUaTab) biliUaTab.addEventListener('click', function () {
         try { window.open(biliHost ? 'https://m.bilibili.com/' : 'https://m.bilibili.com/', '_blank', 'noopener,noreferrer'); } catch (e) {}
       });
-      $('#b-reload', out).addEventListener('click', () => {
+      function reloadPage() {
         hidden = false;
-        load.classList.remove('gone');
+        clearTimeout(failTimer);
+        if (load) load.classList.remove('gone');
+        if (fail) fail.hidden = true;
+        failTimer = setTimeout(showFail, 9000);
         frame.src = st.url;
+      }
+      $('#b-reload', out).addEventListener('click', reloadPage);
+      const failTab = $('#b-fail-tab', out);
+      if (failTab) failTab.addEventListener('click', function () {
+        try { window.open(st.url, '_blank', 'noopener,noreferrer'); } catch (e) {}
       });
+      const failCopy = $('#b-fail-copy', out);
+      if (failCopy) failCopy.addEventListener('click', function () { copyLinkText(st.url); });
+      const failRetry = $('#b-fail-retry', out);
+      if (failRetry) failRetry.addEventListener('click', reloadPage);
       $('#b-share', out).addEventListener('click', () => shareSheet(st));
       const floatClose = $('#b-float-close', out);
-      if (floatClose) floatClose.addEventListener('click', history);
+      if (floatClose) floatClose.addEventListener('click', goBack);
     }
 
     $('#b-go', el).addEventListener('click', () => search());
@@ -4376,10 +4917,13 @@
     if (pendingUrl) {
       const u = pendingUrl;
       pendingUrl = '';
+      browserNav = { stack: [], view: { kind: 'history' } };
       q.value = u;
       search(u);
+    } else if (browserNav.view && browserNav.view.kind !== 'history') {
+      renderView(browserNav.view);
     } else {
-      history();
+      goHistoryRoot();
     }
   }
 
@@ -4387,6 +4931,7 @@
   H.openUrl = function (url) {
     const u = String(url || '').trim();
     if (!/^https?:\/\//i.test(u)) return;
+    browserNav = null;
     pendingUrl = u;
     H.openApp('browser');
   };

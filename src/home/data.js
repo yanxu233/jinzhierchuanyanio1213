@@ -18,6 +18,38 @@
   ];
 
   let cache = null;
+  let cacheSig = '';
+  /* 统计结果按存储版本缓存：重复打开 / 切页签不重新遍历全部消息；数据或日期变了自动重算。 */
+  function statsKeyRev(key) {
+    try {
+      const S = window.YanioStorage;
+      if (S && typeof S.rev === 'function') {
+        const r = S.rev(key);
+        if (r != null) return r;
+      }
+    } catch (e) {}
+    let raw = '';
+    try { raw = localStorage.getItem(key) || ''; } catch (e) { raw = ''; }
+    return raw.length + ':' + raw.slice(0, 24) + ':' + raw.slice(-32);
+  }
+  function statsSig() {
+    const parts = [dateKey(Date.now()), statsKeyRev('yanio.glass.home.v1'), statsKeyRev('yanio.chat.v1'), statsKeyRev('yanio.contacts.v1')];
+    try {
+      if (window.Y && Y.contacts && Y.contacts.list) {
+        (Y.contacts.list() || []).forEach(function (c) {
+          if (c && c.id) parts.push(c.id + ':' + statsKeyRev('yanio.chat.v1.archive.' + c.id));
+        });
+      }
+    } catch (e) {}
+    return parts.join('|');
+  }
+  function statsFor(force) {
+    const sig = statsSig();
+    if (!force && cache && cacheSig === sig) return cache;
+    cache = compute();
+    cacheSig = sig;
+    return cache;
+  }
   let tab = 'overview';
   let cardSide = 'ta';
   let allDaysOpen = false;
@@ -749,7 +781,7 @@
   }
 
   function refreshStatsPanel(root) {
-    const s = cache || (cache = compute());
+    const s = statsFor();
     if (tab === 'favs') {
       const body = root.querySelector('#st-favs-body');
       if (body) body.innerHTML = favsBodyHtml(s);
@@ -794,7 +826,7 @@
   }
 
   function paint(el) {
-    const s = cache || (cache = compute());
+    const s = statsFor();
     let root = el.querySelector('.pg-stats');
     if (!root) {
       el.innerHTML = '';
@@ -852,7 +884,7 @@
         return;
       }
       if (e.target.closest('[data-st-again]')) {
-        cache = null;
+        statsFor(true);
         paint(el);
         H.toast('统计已刷新');
         return;
@@ -864,7 +896,6 @@
   }
 
   function buildStats(el) {
-    cache = null;
     allDaysOpen = false;
     paint(el);
   }

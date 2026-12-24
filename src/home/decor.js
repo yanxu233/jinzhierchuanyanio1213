@@ -38,6 +38,9 @@
        size 为空＝与上方宫格同款 58px，有值＝按百分比缩放（走 --dock-scale）。 */
     dock: { label: false, frame: true, tile: true, size: '', v2: false, v3: false },
     icons: {},
+    /* 全局字体：font.id 为当前选中的上传字体（空＝系统默认），font.list 存元数据；二进制在 IndexedDB `yanio-decor`。
+       全局字体只作用于界面 UI，阅读器正文完全隔离。 */
+    font: { id: '', list: [] },
     /* 图标排列：p1 / p2 为两页宫格顺序，dock 为底栏四枚；旧档为空时沿用 HTML 默认顺序。
        只存 app key（data-app），图标图片与桌面数据不动。 */
     layout: { p1: [], p2: [], dock: [] }
@@ -136,6 +139,16 @@
     }
     cur[keys[keys.length - 1]] = v;
   }
+  function fontSizeText(bytes) {
+    const n = Math.max(0, Number(bytes) || 0);
+    if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+  function fontLabel(id) {
+    if (!id) return '系统默认';
+    const hit = (D.font.list || []).filter(function (f) { return f.id === id; })[0];
+    return hit ? hit.name : '系统默认';
+  }
   function media() {
     return (Y.store && Y.store.media) || null;
   }
@@ -221,6 +234,22 @@
         if (typeof src.icons[k] === 'string' && src.icons[k]) d.icons[k] = src.icons[k];
       });
     }
+    d.font = { id: '', list: [] };
+    const sf = src.font && typeof src.font === 'object' ? src.font : {};
+    const seenFont = {};
+    (Array.isArray(sf.list) ? sf.list : []).forEach(function (x) {
+      if (!x || !/^[A-Za-z0-9_-]{1,40}$/.test(String(x.id || ''))) return;
+      const id = String(x.id);
+      if (seenFont[id]) return;
+      seenFont[id] = 1;
+      d.font.list.push({
+        id: id,
+        name: String(x.name || '自定义字体').slice(0, 30) || '自定义字体',
+        size: Math.max(0, Number(x.size) || 0),
+        addedAt: Number(x.addedAt) || Date.now()
+      });
+    });
+    if (sf.id && seenFont[String(sf.id)]) d.font.id = String(sf.id);
     d.layout = normalizeLayout(src.layout && typeof src.layout === 'object' ? src.layout : null);
     return d;
   }
@@ -908,7 +937,26 @@
   };
 
   PANES.style = function () {
-    return '<div class="dc-kicker">桌面文字</div>' +
+    const curFid = D.font.id || '';
+    const fontRows = '<div class="dc-font-list">' +
+      '<button type="button" class="dc-font-row' + (!curFid ? ' on' : '') + '" data-dc-font-use=""><span class="dc-font-name">系统默认<em>不加载自定义字体</em></span></button>' +
+      (D.font.list || []).map(function (f) {
+        return '<span class="dc-font-row' + (curFid === f.id ? ' on' : '') + '">' +
+          '<button type="button" class="dc-font-name" data-dc-font-use="' + esc(f.id) + '">' + esc(f.name) + '<em>' + esc(fontSizeText(f.size)) + '</em></button>' +
+          '<button type="button" class="dc-font-del" data-dc-font-del="' + esc(f.id) + '" aria-label="移除字体">×</button>' +
+        '</span>';
+      }).join('') +
+    '</div>';
+    return '<div class="dc-kicker">全局字体</div>' +
+      '<div class="dc-group">' +
+        '<div class="dc-row static">' +
+          '<span class="dc-txt">界面字体<em>' + esc(fontLabel(curFid)) + ' · 桌面 / 面板 / 聊天 / 手机界面统一使用</em></span>' +
+          '<button class="dc-btn mini" type="button" data-dc-font-up>上传字体</button>' +
+        '</div>' +
+        '<div class="dc-font-box">' + fontRows + '</div>' +
+      '</div>' +
+      '<p class="dc-note">全局字体只作用于界面 UI（桌面 / 面板 / 聊天 / 手机），不会进入阅读器正文；阅读器仍使用系统默认或阅读里单独上传的字体。字体只存在本机。</p>' +
+      '<div class="dc-kicker">桌面文字</div>' +
       '<div class="dc-group">' +
         '<div class="dc-row static">' +
           '<span class="dc-txt">图标名字与状态<em>深色壁纸建议换成纸白</em></span>' +
@@ -1294,6 +1342,96 @@
     }
   }
 
+  /* ---------------- 全局字体：上传 / 选择 / 移除 ---------------- */
+  let fontInput = null;
+  function ensureFontInput() {
+    if (fontInput && fontInput.parentNode) return fontInput;
+    fontInput = document.createElement('input');
+    fontInput.type = 'file';
+    fontInput.accept = '.ttf,.otf,.woff,.woff2,.ttc,font/ttf,font/otf,font/woff,font/woff2,font/collection';
+    fontInput.className = 'x-file-off';
+    fontInput.setAttribute('tabindex', '-1');
+    fontInput.setAttribute('aria-hidden', 'true');
+    fontInput.addEventListener('change', function () {
+      const f = (fontInput.files || [])[0];
+      fontInput.value = '';
+      if (f) handleFontFile(f);
+    });
+    home.appendChild(fontInput);
+    return fontInput;
+  }
+  function refreshGlobalFont() {
+    try {
+      if (window.YanioGlobalFont && typeof window.YanioGlobalFont.refresh === 'function') window.YanioGlobalFont.refresh();
+    } catch (e) {}
+  }
+  async function handleFontFile(file) {
+    const name = String(file && file.name || '');
+    const m = /\.([a-z0-9]+)$/i.exec(name);
+    const ext = m ? m[1].toLowerCase() : '';
+    if (['ttf', 'otf', 'woff', 'woff2', 'ttc'].indexOf(ext) < 0) {
+      H.toast('请上传 TTF / OTF / WOFF / WOFF2 / TTC 字体');
+      return;
+    }
+    if (file.size > 30 * 1024 * 1024) { H.toast('字体太大，最多 30MB'); return; }
+    if (!window.YanioGlobalFont || typeof FontFace === 'undefined') {
+      H.toast('当前浏览器不支持自定义全局字体');
+      return;
+    }
+    H.toast('正在读取字体…');
+    try {
+      const buf = await window.YanioGlobalFont.readFontFile(file, 30 * 1024 * 1024);
+      const id = 'gf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      let test = null;
+      try { test = new FontFace('YanioGlobalCheck_' + id, buf); } catch (e) { throw new Error('bad font'); }
+      await test.load();
+      const ok = await window.YanioGlobalFont.putFont(id, buf);
+      if (!ok) throw new Error('store failed');
+      let baseName = name.replace(/\.[^.]+$/, '').replace(/[_\s]+/g, ' ').trim().slice(0, 26) || '自定义字体';
+      let label = baseName;
+      let seq = 2;
+      while ((D.font.list || []).some(function (f) { return f.name === label; })) {
+        label = baseName + ' (' + (seq++) + ')';
+      }
+      D.font.list.push({
+        id: id,
+        name: label,
+        size: Math.max(0, Number(file.size) || 0),
+        addedAt: Date.now()
+      });
+      D.font.id = id;
+      writeNow();
+      refreshGlobalFont();
+      if (sheet) paintPane();
+      H.toast('已上传并应用全局字体，仅作用于界面');
+    } catch (e) {
+      H.toast(e && e.message ? e.message : '字体文件读不出来，换一个 TTF / OTF / WOFF 再试', 3000);
+    }
+  }
+  function useGlobalFont(id) {
+    const fid = String(id || '');
+    if (fid && !(D.font.list || []).some(function (f) { return f.id === fid; })) return;
+    D.font.id = fid;
+    writeNow();
+    refreshGlobalFont();
+    if (sheet) paintPane();
+    H.toast(fid ? ('已应用全局字体 · ' + fontLabel(fid)) : '已恢复系统默认字体');
+  }
+  function removeGlobalFont(id) {
+    const fid = String(id || '');
+    if (!fid) return;
+    const wasActive = D.font.id === fid;
+    D.font.list = (D.font.list || []).filter(function (f) { return f.id !== fid; });
+    if (wasActive) D.font.id = '';
+    writeNow();
+    if (window.YanioGlobalFont) {
+      try { window.YanioGlobalFont.removeFont(fid); } catch (e) {}
+      if (wasActive) refreshGlobalFont();
+    }
+    if (sheet) paintPane();
+    H.toast('已移除全局字体');
+  }
+
   function bindSheet(el) {
     el.addEventListener('click', function (e) {
       if (onStepClick(e)) return;
@@ -1303,6 +1441,17 @@
 
       const preset = e.target.closest('[data-dc-preset]');
       if (preset) { setPreset(preset.dataset.dcPreset); return; }
+
+      if (e.target.closest('[data-dc-font-up]')) {
+        const inp = ensureFontInput();
+        inp.value = '';
+        inp.click();
+        return;
+      }
+      const fontUse = e.target.closest('[data-dc-font-use]');
+      if (fontUse) { useGlobalFont(fontUse.dataset.dcFontUse || ''); return; }
+      const fontDel = e.target.closest('[data-dc-font-del]');
+      if (fontDel) { removeGlobalFont(fontDel.dataset.dcFontDel || ''); return; }
 
       if (e.target.closest('[data-dc-wall-up]')) { askFile('wall'); return; }
       if (e.target.closest('[data-dc-wall-reset]')) {
@@ -1474,8 +1623,10 @@
       Object.keys(D.icons).forEach(function (k) { refs.push(D.icons[k]); });
       refs.forEach(dropMedia);
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      if (window.YanioGlobalFont) { try { window.YanioGlobalFont.clearAll(); } catch (e) {} }
       try { localStorage.removeItem(HOME_KEY); } catch (e) {}
       D = normalize(null);
+      refreshGlobalFont();
       applyAll();
       closeMini();
       if (sheet) { paintAllPanes(); setTab('wall', ''); }
@@ -1971,6 +2122,7 @@
     if (w && w.quiet) w.quiet(writeNow); else writeNow();
   });
   ensureFileInput();
+  ensureFontInput();
   applyAll();
   /* 盯住三张桌面卡片的 DOM 变化，让打开中的预览跟着真实内容走 */
   try {

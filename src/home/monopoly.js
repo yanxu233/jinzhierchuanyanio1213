@@ -23,9 +23,12 @@
   let DB = null;
   const UI = {
     root: null, inviteOpen: false, inviteSel: {}, confirm: '',
-    lockHeld: false, readonly: false, releaseLock: null, lastRollAt: 0
+    lockHeld: false, readonly: false, releaseLock: null, lastRollAt: 0,
+    tileDetail: null, raiseOpen: true, bankruptConfirm: false,
+    animating: false, animUntil: 0, animFast: false, lastMoveSeq: 0
   };
   let timers = [];
+  let animTimers = [];
   let gen = 0;
   let lockWatch = null;
 
@@ -40,6 +43,9 @@
     const d = new Date(Number(ts) || Date.now());
     return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
+  function prefersReducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
   function genCode() { return String(100000 + Math.floor(Math.random() * 900000)); }
 
   /* ---------------- 存储 ---------------- */
@@ -47,6 +53,8 @@
     return {
       v: 1,
       sound: true,
+      fast: false,
+      autoChat: false,
       stats: { games: 0, wins: 0, losses: 0, bestWorth: 0, streak: 0, bestStreak: 0 },
       history: [],
       room: null
@@ -89,12 +97,35 @@
       phase: raw.phase, players: players, owners: {}, levels: {},
       turnIndex: 0, turnCount: Math.max(0, Math.trunc(Number(raw.turnCount) || 0)),
       dice: null, rollAt: Number(raw.rollAt) || 0, pending: null,
+      move: null, lastLanding: null,
+      afterLine: typeof raw.afterLine === 'string' ? raw.afterLine.slice(0, 120) : '',
+      afterCid: String(raw.afterCid || ''),
       log: Array.isArray(raw.log) ? raw.log.slice(-60).map(String).filter(Boolean) : [],
       winner: null, userWin: undefined,
       startedAt: Number(raw.startedAt) || Date.now(),
       endedAt: raw.endedAt ? Number(raw.endedAt) : null,
       settled: !!raw.settled
     };
+    if (raw.move && typeof raw.move === 'object') {
+      const mv = {
+        seq: Math.max(0, Math.trunc(Number(raw.move.seq) || 0)),
+        player: Math.trunc(Number(raw.move.player)),
+        from: ((Math.trunc(Number(raw.move.from) || 0) % R.BOARD.length) + R.BOARD.length) % R.BOARD.length,
+        to: ((Math.trunc(Number(raw.move.to) || 0) % R.BOARD.length) + R.BOARD.length) % R.BOARD.length,
+        steps: Math.max(0, Math.min(12, Math.trunc(Number(raw.move.steps) || 0)))
+      };
+      if (mv.seq > 0 && mv.player >= 0 && mv.player < players.length) game.move = mv;
+    }
+    if (raw.lastLanding && typeof raw.lastLanding === 'object') {
+      const ll = raw.lastLanding;
+      const seq = Math.max(0, Math.trunc(Number(ll.seq) || 0));
+      const pi = Math.trunc(Number(ll.player));
+      const tileIdx = ((Math.trunc(Number(ll.tile) || 0) % R.BOARD.length) + R.BOARD.length) % R.BOARD.length;
+      const text = String(ll.text || '').slice(0, 180);
+      if (seq > 0 && pi >= 0 && pi < players.length && text) {
+        game.lastLanding = { seq: seq, player: pi, tile: tileIdx, text: text, tone: ['good', 'bad', 'info'].indexOf(ll.tone) >= 0 ? ll.tone : 'info' };
+      }
+    }
     if (Array.isArray(raw.dice) && raw.dice.length === 2) {
       game.dice = raw.dice.map(function (v) { return Math.max(1, Math.min(6, Math.trunc(Number(v)) || 1)); });
     }
@@ -122,10 +153,27 @@
     }
     game.turnIndex = ti;
     if (raw.pending && typeof raw.pending === 'object' && game.phase === 'play') {
-      const pi = Number(raw.pending.player), pt = Number(raw.pending.tile);
-      if (pi === 0 && players[0] && !players[0].bankrupt && pt >= 0 && pt < R.BOARD.length &&
-          ['buy', 'upgrade'].indexOf(raw.pending.type) >= 0) {
-        game.pending = { type: raw.pending.type, player: 0, tile: pt };
+      const pi = Number(raw.pending.player);
+      const ptRaw = raw.pending.tile;
+      const pt = (ptRaw == null || ptRaw === '') ? NaN : Number(ptRaw);
+      if (pi === 0 && players[0] && !players[0].bankrupt) {
+        if (raw.pending.type === 'raise') {
+          const total = Math.max(0, Math.round(Number(raw.pending.total) || 0));
+          const toNum = Number(raw.pending.to);
+          const to = (Number.isInteger(toNum) && toNum >= 0 && toNum < players.length && toNum !== 0) ? toNum : null;
+          const reason = ['rent', 'tax', 'event'].indexOf(raw.pending.reason) >= 0 ? raw.pending.reason : 'rent';
+          const tileIdx = (pt >= 0 && pt < R.BOARD.length) ? pt : null;
+          let eventId = '';
+          if (reason === 'event') {
+            const ev = R.eventById(raw.pending.eventId);
+            eventId = ev ? ev.id : '';
+          }
+          if (total > 0 && (reason !== 'event' || eventId)) {
+            game.pending = { type: 'raise', player: 0, total: total, to: to, reason: reason, tile: tileIdx, eventId: eventId };
+          }
+        } else if (pt >= 0 && pt < R.BOARD.length && ['buy', 'upgrade'].indexOf(raw.pending.type) >= 0) {
+          game.pending = { type: raw.pending.type, player: 0, tile: pt };
+        }
       }
     }
     if (raw.winner != null) {
@@ -181,6 +229,8 @@
     const out = defaultData();
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
+    out.fast = !!v.fast;
+    out.autoChat = !!v.autoChat;
     const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
     out.stats = {
       games: Math.max(0, Math.trunc(Number(st.games) || 0)),
@@ -408,6 +458,111 @@
   function playerAvatar(p) {
     return p && p.isUser ? myAvatar() : (p && p.contactId ? contactAvatar(p.contactId) : '');
   }
+  function fastMode() { return !!(DB && DB.fast); }
+  function inviteDelay() { return fastMode() ? randInt(600, 1200) : randInt(1200, 2500); }
+  function pickContactLine(cid, fallback, maxLen) {
+    if (!cid) return fallback || '';
+    try {
+      const M = Y.materials;
+      if (M && typeof M.pool === 'function') {
+        const paths = ['import.主字卡', 'reply.通用'];
+        for (let pi = 0; pi < paths.length; pi++) {
+          let list = [];
+          try { list = M.pool(cid, paths[pi]) || []; } catch (e) { list = []; }
+          const texts = list.filter(function (x) {
+            if (!x) return false;
+            const t = String(x.text || x.title || x.name || '').trim();
+            return t && !x.src && t.length >= 2 && t.length <= (maxLen || 36);
+          }).map(function (x) { return String(x.text || x.title || x.name).trim(); });
+          if (texts.length) return texts[Math.floor(Math.random() * texts.length)];
+        }
+      }
+    } catch (e) {}
+    return fallback || '';
+  }
+  function pushLineToChat(cid, line) {
+    if (!cid || !line) return false;
+    let ok = false;
+    let docSaved = null;
+    let keyUsed = '';
+    try {
+      const C = Y.contacts;
+      if (C && C.chatDoc && C.saveChatDoc) {
+        const doc = C.chatDoc(cid);
+        if (doc) {
+          if (!Array.isArray(doc.messages)) doc.messages = [];
+          doc.messages.push({
+            id: 'mp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+            from: 'ta', kind: 'text', text: line, at: Date.now(), viaMonopoly: 1
+          });
+          ok = C.saveChatDoc(cid, doc) !== false;
+          docSaved = doc;
+          keyUsed = (C.activeId && C.activeId() === cid) ? 'yanio.chat.v1' : ('yanio.chat.v1.archive.' + cid);
+        }
+      }
+    } catch (e) { ok = false; }
+    if (ok && docSaved) {
+      try {
+        const cf = document.getElementById('chat-frame');
+        if (cf && cf.contentWindow) {
+          cf.contentWindow.dispatchEvent(new StorageEvent('storage', { key: keyUsed, newValue: JSON.stringify(docSaved) }));
+        }
+      } catch (e) {}
+    }
+    return ok;
+  }
+  function chatContactsForGame(g) {
+    const seen = {};
+    const out = [];
+    (g && g.players || []).forEach(function (p) {
+      if (!p || p.isUser || !p.contactId || seen[p.contactId]) return;
+      seen[p.contactId] = 1;
+      out.push({ id: p.contactId, name: contactName(p.contactId, p.name) });
+    });
+    return out;
+  }
+  function fallbackAfterLine(userWin, contactWon, contactBankrupt) {
+    if (contactBankrupt) return pick(['我居然破产了……下次一定要留点现金。', '这次算你狠，我回去研究一下路线。']);
+    if (contactWon) return pick(['这局我收租收到手软，承让啦。', '手气在我这边，下次再来？', '地契我先替你保管着～']);
+    if (userWin) return pick(['这局算你厉害，下一把我先把车站买下来。', '被你赢走了，下次可别让我踩到你的地。', '手气不错嘛，再来一局？']);
+    return pick(['刚才那局大富翁，差点就被你翻盘了。', '下次我要把整条街都买下来。']);
+  }
+  function buildChatReport(g, cid, line) {
+    const winner = g.winner != null ? g.players[g.winner] : null;
+    const cp = g.players.find(function (p) { return p && !p.isUser && p.contactId === cid; });
+    const cpIdx = cp ? g.players.indexOf(cp) : -1;
+    const theirWorth = cpIdx >= 0 ? R.netWorth(g, cpIdx) : 0;
+    const userWorth = R.netWorth(g, 0);
+    const r = room();
+    const base = '大富翁战报 · 房间 #' + (r ? r.code : '') + ' · ' +
+      (winner ? winner.name + ' 获胜' : '对局结束') + ' · ' + (g.turnCount || 0) + ' 回合。我 ' +
+      money(theirWorth) + '，你 ' + money(userWorth) + '。';
+    return base + ' ' + (line || '下次再来一局～');
+  }
+  function sendResultToChat(silent) {
+    const r = room();
+    const g = r && r.game;
+    if (!g || g.phase !== 'over') return false;
+    const targets = chatContactsForGame(g);
+    if (!targets.length) {
+      if (!silent) toast('房间里没有联系人，发不了聊天');
+      return false;
+    }
+    let okCount = 0;
+    targets.forEach(function (c) {
+      const cp = g.players.find(function (p) { return p && !p.isUser && p.contactId === c.id; });
+      const contactWon = !!(cp && g.winner != null && g.players[g.winner] === cp);
+      let line = (c.id === g.afterCid && g.afterLine) ? g.afterLine : '';
+      if (!line) line = pickContactLine(c.id, '', 40) || fallbackAfterLine(!!g.userWin, contactWon, !!(cp && cp.bankrupt));
+      if (pushLineToChat(c.id, buildChatReport(g, c.id, line))) okCount++;
+    });
+    if (!silent) {
+      if (okCount === 1) toast('已发到和' + targets[0].name + '的聊天');
+      else if (okCount > 1) toast('已发到 ' + okCount + ' 位联系人的聊天');
+      else toast('发送失败，稍后再试');
+    }
+    return okCount > 0;
+  }
 
   /* ---------------- 房间 / 邀请 ---------------- */
   function room() { return load().room; }
@@ -477,7 +632,7 @@
     const now = Date.now();
     r.seats[slot] = {
       kind: 'contact', contactId: String(cid), name: name,
-      state: 'pending', invitedAt: now, due: now + randInt(1200, 2500)
+      state: 'pending', invitedAt: now, due: now + inviteDelay()
     };
     pushRoomLog(r, '已向 ' + name + ' 发出邀请，等待回应…');
     save();
@@ -508,7 +663,7 @@
     const now = Date.now();
     s.state = 'pending';
     s.invitedAt = now;
-    s.due = now + randInt(1200, 2500);
+    s.due = now + inviteDelay();
     pushRoomLog(r, '再次邀请 ' + name + '，等待回应…');
     save();
     toast('已重新邀请 ' + name);
@@ -568,7 +723,7 @@
     for (let i = 0; i < ROOM_SEATS; i++) {
       const s = r.seats[i];
       if (!s || s.kind !== 'contact' || s.state !== 'pending') continue;
-      if (!s.due) s.due = now + 1800;
+      if (!s.due) s.due = now + (fastMode() ? 900 : 1800);
       if (s.due <= now && resolveSeat(r, s)) changed = true;
     }
     return changed;
@@ -599,6 +754,14 @@
     });
     r.game = R.createGame(opponents, { userName: myName(), now: Date.now(), rng: Math.random });
     pushRoomLog(r, '新对局开始：你 + ' + ready.length + ' 位对手。');
+    clearAnimTimers();
+    UI.animating = false;
+    UI.animUntil = 0;
+    UI.animFast = false;
+    UI.tileDetail = null;
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
+    UI.lastMoveSeq = 0;
     UI.lastRollAt = r.game.rollAt || 0;
     save();
     sfx('open');
@@ -629,8 +792,19 @@
     if (!Array.isArray(d.history)) d.history = [];
     d.history.push(entry);
     if (d.history.length > 20) d.history = d.history.slice(-20);
+    const targets = chatContactsForGame(g);
+    const primaryCid = targets.length ? targets[0].id : '';
+    const primaryP = primaryCid ? g.players.find(function (p) { return p && !p.isUser && p.contactId === primaryCid; }) : null;
+    const contactWon = !!(primaryP && winner === primaryP);
+    let afterLine = primaryCid ? pickContactLine(primaryCid, '', 40) : '';
+    if (!afterLine) afterLine = fallbackAfterLine(won, contactWon, !!(primaryP && primaryP.bankrupt));
+    g.afterCid = primaryCid;
+    g.afterLine = afterLine;
     pushRoomLog(r, '对局结束：' + (winner ? winner.name : '') + ' 获胜（' + g.turnCount + ' 回合）。');
     save();
+    if (d.autoChat && targets.length) {
+      try { if (sendResultToChat(true)) toast('赛果已自动发到聊天'); } catch (e) {}
+    }
     return true;
   }
   function buildReport(r, g) {
@@ -664,6 +838,58 @@
   }
 
   /* ---------------- 对局行动 ---------------- */
+  function logLines(g, from) { return (g.log || []).slice(from); }
+  function summarizeLines(lines) {
+    const has = function (re) {
+      for (let i = 0; i < lines.length; i++) if (re.test(lines[i])) return lines[i];
+      return '';
+    };
+    let hit = has(/抽到「/);
+    if (hit) return hit;
+    hit = has(/买下了/); if (hit) return hit;
+    hit = has(/升级|升到 \d+ 级/); if (hit) return hit;
+    hit = has(/租金/); if (hit) return hit;
+    hit = has(/所得税/); if (hit) return hit;
+    hit = has(/被巡警带去监狱/); if (hit) return hit;
+    hit = has(/等你决定/); if (hit) return hit;
+    hit = has(/现金不足|余额不足|没买成/); if (hit) return hit;
+    hit = has(/变卖了/); if (hit) return hit;
+    hit = has(/随机决定/); if (hit) return hit;
+    hit = has(/路过监狱|停车场|正好停在起点|回到自己的|休息|车站不升级|满级/); if (hit) return hit;
+    const rest = lines.filter(function (l) { return !/掷出/.test(l); });
+    return rest.length ? rest[rest.length - 1] : '';
+  }
+  function toneOfLines(lines) {
+    const s = lines.join('\n');
+    if (/破产|付不起|租金|所得税|现金不足|余额不足|请客吃饭|修修补补|喝奶茶|被巡警带去监狱|变卖了/.test(s)) return 'bad';
+    if (/买下了|升级|红包|稿费|意外之财|领取|收租日|正好停在起点|集齐/.test(s)) return 'good';
+    return 'info';
+  }
+  function finishLanding(g, logStart, playerIdx, tileIdx) {
+    const lines = logLines(g, logStart);
+    const text = summarizeLines(lines);
+    g.lastLanding = {
+      seq: g.move && g.move.seq ? g.move.seq : 0,
+      player: playerIdx,
+      tile: tileIdx,
+      text: text || R.tileName(tileIdx),
+      tone: toneOfLines(lines)
+    };
+  }
+  function setPendingRaise(g, opts) {
+    g.pending = {
+      type: 'raise', player: 0,
+      total: Math.max(0, Math.round(Number(opts.total) || 0)),
+      to: opts.to == null ? null : opts.to,
+      reason: opts.reason || 'rent',
+      tile: opts.tile == null ? null : opts.tile,
+      eventId: opts.eventId || ''
+    };
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
+    UI.tileDetail = null;
+  }
+
   function resolveLanding(g, pIdx, isBot) {
     const p = g.players[pIdx];
     if (!p || p.bankrupt || g.phase === 'over') return;
@@ -717,13 +943,40 @@
       }
       const rent = R.rentOf(g, tile.i);
       const ownerName = g.players[owner] ? g.players[owner].name : '对方';
+      R.log(g, who + ' 停在 ' + ownerName + ' 的「' + tile.name + '」，需付租金 ' + rent + ' 元。');
+      if (p.cash < rent) {
+        if (isBot) {
+          R.autoRaise(g, pIdx, rent, Math.random);
+          const paid = R.charge(g, pIdx, rent, owner);
+          R.log(g, who + ' 支付了 ' + paid + ' / ' + rent + ' 元租金。');
+          sfx('pay');
+        } else {
+          setPendingRaise(g, { total: rent, to: owner, reason: 'rent', tile: tile.i });
+          R.log(g, '现金不足，请变卖地产筹钱（还差 ' + (rent - p.cash) + ' 元）。');
+          sfx('click');
+        }
+        return;
+      }
       const paid = R.charge(g, pIdx, rent, owner);
-      R.log(g, who + ' 停在 ' + ownerName + ' 的「' + tile.name + '」，支付租金 ' + paid + ' / ' + rent + ' 元。');
+      R.log(g, who + ' 支付租金 ' + paid + ' / ' + rent + ' 元。');
       sfx('pay');
       return;
     }
     if (tile.type === 'tax') {
       R.log(g, who + ' 交所得税 ' + R.TAX + ' 元。');
+      if (p.cash < R.TAX) {
+        if (isBot) {
+          R.autoRaise(g, pIdx, R.TAX, Math.random);
+          const paid = R.charge(g, pIdx, R.TAX, null);
+          if (paid < R.TAX) R.log(g, who + ' 余额不足，只付了 ' + paid + ' 元。');
+          sfx('pay');
+        } else {
+          setPendingRaise(g, { total: R.TAX, to: null, reason: 'tax', tile: tile.i });
+          R.log(g, '现金不足，请变卖地产筹钱（还差 ' + (R.TAX - p.cash) + ' 元）。');
+          sfx('click');
+        }
+        return;
+      }
       const paid = R.charge(g, pIdx, R.TAX, null);
       if (paid < R.TAX) R.log(g, who + ' 余额不足，只付了 ' + paid + ' 元。');
       sfx('pay');
@@ -731,7 +984,20 @@
     }
     if (tile.type === 'chance' || tile.type === 'fate') {
       R.log(g, who + ' 抽了一张' + (tile.type === 'chance' ? '机会' : '命运') + '卡。');
-      R.applyEvent(g, pIdx, Math.random);
+      if (!isBot) {
+        const ev = R.drawEvent(Math.random);
+        if (!ev) return;
+        const need = R.eventRequired(g, 0, ev);
+        if (need > p.cash) {
+          setPendingRaise(g, { total: need, to: null, reason: 'event', eventId: ev.id, tile: null });
+          R.log(g, '抽到「' + ev.title + '」：需要支付 ' + need + ' 元，现金不足，请变卖地产筹钱（还差 ' + (need - p.cash) + ' 元）。');
+          sfx('click');
+          return;
+        }
+        R.applyEventDef(g, 0, ev, { rng: Math.random });
+      } else {
+        R.applyEvent(g, pIdx, Math.random);
+      }
       sfx('event');
       return;
     }
@@ -756,16 +1022,20 @@
     if (!g || g.phase !== 'play' || g.pending) return;
     const p = R.currentPlayer(g);
     if (!p || !p.isUser || p.jail > 0) return;
+    const startPos = p.pos;
     const dice = R.rollDice(Math.random);
     g.dice = dice;
     g.rollAt = Date.now();
     const steps = dice[0] + dice[1];
     const moved = R.moveBy(p.pos, steps);
     p.pos = moved.pos;
+    g.move = { seq: (g.move && g.move.seq ? g.move.seq : 0) + 1, player: 0, from: startPos, to: moved.pos, steps: steps };
     R.log(g, '你 掷出 ' + dice[0] + ' + ' + dice[1] + ' = ' + steps + (moved.passedStart ? '，经过起点 +' + R.PASS_GO + ' 元。' : '。'));
     if (moved.passedStart) p.cash += R.PASS_GO;
     sfx('dice');
+    const landingStart = g.log.length;
     resolveLanding(g, 0, false);
+    finishLanding(g, landingStart, 0, p.pos);
     if (g.phase !== 'over' && !g.pending) R.endTurn(g);
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
     save();
@@ -777,16 +1047,20 @@
     const idx = g.turnIndex;
     const p = g.players[idx];
     if (!p || p.isUser || p.bankrupt) return;
+    const startPos = p.pos;
     const dice = R.rollDice(Math.random);
     g.dice = dice;
     g.rollAt = Date.now();
     const steps = dice[0] + dice[1];
     const moved = R.moveBy(p.pos, steps);
     p.pos = moved.pos;
+    g.move = { seq: (g.move && g.move.seq ? g.move.seq : 0) + 1, player: idx, from: startPos, to: moved.pos, steps: steps };
     R.log(g, p.name + ' 掷出 ' + dice[0] + ' + ' + dice[1] + ' = ' + steps + (moved.passedStart ? '，经过起点 +' + R.PASS_GO + ' 元。' : '。'));
     if (moved.passedStart) p.cash += R.PASS_GO;
     sfx('dice');
+    const landingStart = g.log.length;
     resolveLanding(g, idx, true);
+    finishLanding(g, landingStart, idx, p.pos);
     if (g.phase !== 'over' && !g.pending) R.endTurn(g);
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
   }
@@ -795,7 +1069,7 @@
     const g = r && r.game;
     if (!g || g.phase !== 'play' || !g.pending) return;
     const pd = g.pending;
-    if (!pd || pd.player !== 0) return;
+    if (!pd || pd.player !== 0 || (pd.type !== 'buy' && pd.type !== 'upgrade')) return;
     const p = g.players[0];
     const tile = R.tileAt(pd.tile);
     if (!tile) { g.pending = null; return; }
@@ -817,15 +1091,156 @@
       }
     }
     g.pending = null;
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
     if (g.phase !== 'over') R.endTurn(g);
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
     save();
+  }
+  function userSellWhilePending(tileIdx) {
+    const r = room();
+    const g = r && r.game;
+    const pd = g && g.pending;
+    if (!g || !pd || pd.type !== 'raise' || pd.player !== 0) return false;
+    const tile = R.tileAt(tileIdx);
+    if (!tile || g.owners[tileIdx] !== 0) { toast('现在不能变卖这块地'); return false; }
+    const amount = R.sellProperty(g, 0, tileIdx);
+    if (!amount) { toast('现在不能变卖这块地'); return false; }
+    UI.bankruptConfirm = false;
+    toast('变卖「' + tile.name + '」回收 ' + money(amount));
+    sfx('buy');
+    save();
+    return true;
+  }
+  function userPayRaise() {
+    const r = room();
+    const g = r && r.game;
+    const pd = g && g.pending;
+    if (!g || !pd || pd.type !== 'raise' || pd.player !== 0) return false;
+    const p = g.players[0];
+    if (!p || p.cash < pd.total) {
+      toast('还差 ' + money(Math.max(0, pd.total - (p ? p.cash : 0))) + '，继续变卖地产筹钱吧');
+      sfx('click');
+      return false;
+    }
+    const reason = pd.reason;
+    const total = pd.total;
+    const to = pd.to;
+    const eventId = pd.eventId;
+    g.pending = null;
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
+    if (reason === 'event') {
+      const ev = R.eventById(eventId);
+      if (!ev) { R.log(g, '事件已失效，直接结束本次支付。'); }
+      else {
+        const start = (g.log || []).length;
+        R.applyEventDef(g, 0, ev, { rng: Math.random });
+        if (g.move && g.lastLanding && g.lastLanding.seq === g.move.seq) {
+          const lines = g.log.slice(start);
+          const text = summarizeLines(lines);
+          if (text) g.lastLanding = { seq: g.move.seq, player: 0, tile: p.pos, text: text, tone: toneOfLines(lines) };
+        }
+        const lines = g.log.slice(start);
+        const sum = summarizeLines(lines);
+        if (sum) toast(sum);
+      }
+      sfx('event');
+    } else {
+      const paid = R.charge(g, 0, total, to);
+      R.log(g, '你凑齐了现金，支付 ' + paid + ' / ' + total + ' 元' + (reason === 'tax' ? '所得税' : '租金') + '。');
+      sfx('pay');
+    }
+    if (g.phase !== 'over') R.endTurn(g);
+    if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
+    save();
+    return true;
+  }
+  function userDeclareBankrupt() {
+    const r = room();
+    const g = r && r.game;
+    const pd = g && g.pending;
+    if (!g || !pd || pd.type !== 'raise' || pd.player !== 0) return false;
+    const p = g.players[0];
+    if (p && p.cash >= pd.total) { toast('现金已经够了，直接支付就好'); UI.bankruptConfirm = false; return false; }
+    const reason = pd.reason, total = pd.total, to = pd.to, eventId = pd.eventId;
+    g.pending = null;
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
+    R.log(g, '你决定不再筹钱，宣告破产。');
+    if (reason === 'event') {
+      const ev = R.eventById(eventId);
+      if (ev) R.applyEventDef(g, 0, ev, { rng: Math.random });
+      else if (p) { p.bankrupt = true; p.cash = 0; p.jail = 0; R.checkOver(g); }
+    } else {
+      R.charge(g, 0, total, to);
+    }
+    if (g.phase !== 'over') R.endTurn(g);
+    if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
+    else sfx('pay');
+    save();
+    return true;
+  }
+  function userUpgradeFromSheet(tileIdx) {
+    const r = room();
+    const g = r && r.game;
+    if (!g || g.phase !== 'play') return false;
+    if (g.pending) { toast('先处理当前的筹钱或买地选择'); return false; }
+    const p = R.currentPlayer(g);
+    if (!p || !p.isUser) { toast('只能在自己的回合升级地产'); return false; }
+    const tile = R.tileAt(tileIdx);
+    if (!tile || tile.type !== 'prop' || g.owners[tileIdx] !== 0) { toast('只能升级自己的地产'); return false; }
+    if (R.upgradeProperty(g, 0, tileIdx)) {
+      toast('「' + tile.name + '」升级成功');
+      sfx('upgrade');
+      save();
+      return true;
+    }
+    toast(p.cash < tile.upgrade ? '现金不足，还差 ' + money(tile.upgrade - p.cash) : '已经是满级了');
+    sfx('click');
+    return false;
+  }
+  function userSellFromSheet(tileIdx) {
+    const r = room();
+    const g = r && r.game;
+    if (!g || g.phase !== 'play') return false;
+    if (g.pending) {
+      if (g.pending.type === 'raise') return userSellWhilePending(tileIdx);
+      toast('先处理当前选择，再变卖地产');
+      return false;
+    }
+    const p = R.currentPlayer(g);
+    if (!p || !p.isUser) { toast('只能在自己的回合变卖地产'); return false; }
+    const tile = R.tileAt(tileIdx);
+    if (!tile || g.owners[tileIdx] !== 0) { toast('只能变卖自己的地产'); return false; }
+    const amount = R.sellProperty(g, 0, tileIdx);
+    if (!amount) { toast('现在不能变卖这块地'); return false; }
+    UI.tileDetail = null;
+    UI.bankruptConfirm = false;
+    toast('变卖「' + tile.name + '」回收 ' + money(amount));
+    sfx('buy');
+    save();
+    return true;
   }
 
   /* ---------------- 定时器 / 多标签互斥 ---------------- */
   function clearTimers() {
     timers.forEach(function (t) { clearTimeout(t); });
     timers = [];
+  }
+  function clearAnimTimers() {
+    animTimers.forEach(function (t) { clearTimeout(t); });
+    animTimers = [];
+  }
+  function animLater(ms, fn) {
+    const my = gen;
+    const id = setTimeout(function () {
+      animTimers = animTimers.filter(function (x) { return x !== id; });
+      if (my !== gen || !isActive()) return;
+      fn();
+    }, Math.max(30, ms));
+    animTimers.push(id);
+    return id;
   }
   function later(ms, fn) {
     const my = gen;
@@ -885,6 +1300,15 @@
   function schedule() {
     clearTimers();
     if (!isActive() || !UI.lockHeld || UI.readonly) return;
+    if (UI.animating) {
+      later(Math.max(90, UI.animUntil - Date.now() + 90), function () {
+        if (!isActive()) return;
+        UI.animating = false;
+        UI.animUntil = 0;
+        renderRoot();
+      });
+      return;
+    }
     const r = room();
     if (!r) return;
     if (!r.game) {
@@ -918,7 +1342,7 @@
     }
     if (g.pending) return;
     if (!p.isUser) {
-      later(850 + Math.random() * 550, function () {
+      later(fastMode() ? (200 + Math.random() * 100) : (850 + Math.random() * 550), function () {
         if (!isActive()) return;
         botTurn();
         save();
@@ -938,6 +1362,10 @@
     else if (!(sys.vol > 0)) label = '系统音量为0';
     return '<button class="mp-sound-btn' + (audible ? ' on' : ' off') + '" type="button" data-mp-sound aria-pressed="' + (local ? 'true' : 'false') + '" aria-label="' + (local ? '关闭大富翁音效' : '开启大富翁音效') + '"><span>♪</span><em>' + label + '</em></button>';
   }
+  function fastBtnHtml() {
+    const on = fastMode();
+    return '<button class="mp-sound-btn mp-fast-btn' + (on ? ' on' : ' off') + '" type="button" data-mp-fast aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭快速模式' : '开启快速模式') + '" title="' + (on ? '快速模式：机器人更快、动画更短' : '标准节奏') + '"><span>»</span><em>' + (on ? '快速' : '标准') + '</em></button>';
+  }
   function statBox(label, value) {
     return '<div class="mp-stat"><span>' + label + '</span><b>' + value + '</b></div>';
   }
@@ -954,7 +1382,7 @@
       const ava = playerAvatar(p);
       const on = idx === g.turnIndex && g.phase !== 'over';
       const tstyle = '--pc:' + esc(p.color || '#c45b4d') + (ava ? ';background-image:url(\'' + esc(ava) + '\')' : '');
-      return '<span class="mp-token' + (on ? ' on' : '') + (ava ? ' has-img' : '') + '" style="' + tstyle + '" title="' + esc(p.name) + '">' + (ava ? '' : esc((p.name || '?').slice(0, 1))) + '</span>';
+      return '<span class="mp-token' + (on ? ' on' : '') + (ava ? ' has-img' : '') + '" data-mp-token="' + idx + '" style="' + tstyle + '" title="' + esc(p.name) + '">' + (ava ? '' : esc((p.name || '?').slice(0, 1))) + '</span>';
     }).join('');
     if (tokens) cls.push('has-tokens');
     let style = 'grid-row:' + pos[0] + ';grid-column:' + pos[1];
@@ -975,7 +1403,17 @@
     }
     if (owner != null) inner += '<span class="mp-owner-dot" aria-hidden="true"></span>';
     if (tokens) inner += '<span class="mp-tokens">' + tokens + '</span>';
-    return '<div class="' + cls.join(' ') + '" style="' + style + '" title="' + esc(tile.name) + '">' + inner + '</div>';
+    let aria = tile.name;
+    if (R.isBuyable(tile)) {
+      aria += '，价格 ' + tile.price + ' 元';
+      if (owner != null && g.players[owner]) {
+        aria += '，拥有者 ' + g.players[owner].name;
+        if (tile.type === 'prop') aria += '，等级 ' + lv + '，当前租金 ' + R.rentOf(g, tile.i) + ' 元';
+      } else {
+        aria += '，尚未售出';
+      }
+    }
+    return '<button type="button" class="' + cls.join(' ') + '" data-mp-tile="' + tile.i + '" style="' + style + '" title="' + esc(aria) + '" aria-label="' + esc(aria) + '">' + inner + '</button>';
   }
 
   function renderCenter(r, g, fresh) {
@@ -988,10 +1426,12 @@
         '<b class="mp-res-title">' + (win ? '你赢了' : '你输了') + '</b>' +
         '<span class="mp-res-sub">' + (winner ? esc(winner.name) + ' 获胜' : '对局结束') + ' · ' + (g.turnCount || 0) + ' 回合</span>' +
         '<span class="mp-res-cash">你的总资产 ' + money(R.netWorth(g, 0)) + '</span>' +
+        (g.afterLine ? '<span class="mp-res-say">“' + esc(g.afterLine) + '”</span>' : '') +
         '<div class="mp-res-actions">' +
           '<button class="mp-btn primary sm" type="button" data-mp-again>再来一局</button>' +
           '<button class="mp-btn sm" type="button" data-mp-back-room>回房间</button>' +
           '<button class="mp-btn sm ghost" type="button" data-mp-copy>复制战报</button>' +
+          '<button class="mp-btn sm ghost" type="button" data-mp-send-chat>发到聊天</button>' +
         '</div>' +
       '</div>';
     }
@@ -1001,7 +1441,11 @@
     if (pending && isMe) {
       const tile = R.tileAt(pending.tile);
       const lvl = R.levelOf(g, pending.tile);
-      if (tile && pending.type === 'buy') {
+      if (pending.type === 'raise') {
+        const short = Math.max(0, pending.total - p.cash);
+        body = '<div class="mp-prompt">现金不足，需要先筹钱<small>需付 ' + money(pending.total) + ' · 还差 ' + money(short) + '</small></div>' +
+          '<div class="mp-actions"><button class="mp-btn primary sm" type="button" data-mp-raise-open>打开筹钱</button></div>';
+      } else if (tile && pending.type === 'buy') {
         body = '<div class="mp-prompt">买下「' + esc(tile.name) + '」？<small>价格 ' + money(tile.price) + ' · 余 ' + money(p.cash) + '</small></div>' +
           '<div class="mp-actions"><button class="mp-btn primary sm" type="button" data-mp-buy>买下</button><button class="mp-btn sm ghost" type="button" data-mp-skip>不买</button></div>';
       } else if (tile) {
@@ -1055,6 +1499,166 @@
     '</section>';
   }
 
+  function tileSpecialDesc(tile) {
+    if (!tile) return '';
+    if (tile.type === 'start') return '经过起点领取 ¥1500，正好停在起点额外领取 ¥300。';
+    if (tile.type === 'jail') return '路过监狱只是探监，不会被关。';
+    if (tile.type === 'parking') return '免费停车场，停下来休息一下。';
+    if (tile.type === 'chance') return '抽一张机会卡，事件等概率随机。';
+    if (tile.type === 'fate') return '抽一张命运卡，事件等概率随机。';
+    if (tile.type === 'tax') return '停在所得税格需要缴纳 ¥300。';
+    if (tile.type === 'police') return '踩到巡警会被带去监狱，下回合暂停一次行动。';
+    return '';
+  }
+  function tileTypeName(tile) {
+    if (!tile) return '';
+    if (tile.type === 'prop') return '地产';
+    if (tile.type === 'station') return '车站';
+    if (tile.type === 'start') return '起点';
+    if (tile.type === 'jail') return '监狱';
+    if (tile.type === 'parking') return '免费停车';
+    if (tile.type === 'chance') return '机会';
+    if (tile.type === 'fate') return '命运';
+    if (tile.type === 'tax') return '所得税';
+    if (tile.type === 'police') return '巡警';
+    return '格子';
+  }
+  function tileSheetHtml(g, idx) {
+    const tile = R.tileAt(idx);
+    if (!tile) return '';
+    const owner = g.owners[idx];
+    const ownerP = owner != null ? g.players[owner] : null;
+    const lv = R.levelOf(g, idx);
+    const cur = R.currentPlayer(g);
+    const myTurn = !!(cur && cur.isUser && g.phase === 'play' && !g.pending);
+    const p = g.players[0];
+    let tag = '<span class="mp-sheet-tag">' + esc(tileTypeName(tile)) + '</span>';
+    if (tile.type === 'prop') {
+      tag = '<span class="mp-sheet-tag"><i class="mp-gdot" style="background:' + R.GROUP_COLORS[tile.group] + '"></i>' + esc(tile.group) + ' 组</span>';
+    }
+    let body = '';
+    if (tile.type === 'prop') {
+      const groupOwned = owner != null && R.ownsGroup(g, owner, tile.group);
+      body += ownerP ?
+        '<div class="mp-sheet-owner">' + avatarHtml(ownerP.name, playerAvatar(ownerP), 'sm') +
+          '<div class="mp-sheet-owner-main"><b>' + esc(ownerP.name) + '</b><small>' +
+            (owner === 0 ? '你的地产' : '对手地产') + ' · 等级 ' + lv + ' / ' + R.MAX_LEVEL +
+            (groupOwned ? ' · 已集齐同组 ×1.5' : '') + '</small></div></div>' :
+        '<div class="mp-sheet-owner"><div class="mp-sheet-owner-main"><b>尚未售出</b><small>价格 ' + money(tile.price) + ' · 落在这一格时可以买下</small></div></div>';
+      body += '<div class="mp-rent-table">';
+      const labels = ['初始', '1 级', '2 级', '3 级'];
+      for (let l = 0; l <= R.MAX_LEVEL; l++) {
+        const isCur = owner != null && l === lv;
+        body += '<div class="mp-rent-row' + (isCur ? ' cur' : '') + '"><span>' + labels[l] + (isCur ? ' · 当前' : '') + '</span><b>' + money(R.rentForLevel(g, idx, l)) + '</b></div>';
+      }
+      body += '</div>';
+      if (groupOwned) body += '<p class="mp-sheet-note">同组两块地都属于 ' + esc(ownerP ? ownerP.name : '同一人') + '，租金已按 ×1.5 计算。</p>';
+      const mates = R.groupTiles(tile.group).filter(function (t) { return t.i !== idx; });
+      if (mates.length) {
+        body += '<p class="mp-sheet-note">同组：' + mates.map(function (t) {
+          const o = g.owners[t.i];
+          const n = o != null && g.players[o] ? g.players[o].name : '未售出';
+          return esc(t.name) + '（' + esc(n) + '）';
+        }).join(' · ') + '</p>';
+      }
+    } else if (tile.type === 'station') {
+      body += ownerP ?
+        '<div class="mp-sheet-owner">' + avatarHtml(ownerP.name, playerAvatar(ownerP), 'sm') +
+          '<div class="mp-sheet-owner-main"><b>' + esc(ownerP.name) + '</b><small>' +
+            (owner === 0 ? '你的车站' : '对手车站') + ' · 车站不升级</small></div></div>' :
+        '<div class="mp-sheet-owner"><div class="mp-sheet-owner-main"><b>尚未售出</b><small>价格 ' + money(tile.price) + ' · 车站不升级</small></div></div>';
+      const count = owner != null ? R.stationTiles().filter(function (t) { return g.owners[t.i] === owner; }).length : 0;
+      body += '<div class="mp-rent-table">' +
+        '<div class="mp-rent-row' + (count === 1 ? ' cur' : '') + '"><span>拥有 1 座车站</span><b>' + money(R.stationRent(1)) + '</b></div>' +
+        '<div class="mp-rent-row' + (count >= 2 ? ' cur' : '') + '"><span>集齐 2 座车站</span><b>' + money(R.stationRent(2)) + '</b></div>' +
+      '</div>';
+    } else {
+      body += '<p class="mp-tip mp-sheet-special">' + esc(tileSpecialDesc(tile)) + '</p>';
+    }
+    let actions = '';
+    if (owner === 0 && ownerP) {
+      if (tile.type === 'prop' && lv < R.MAX_LEVEL) {
+        const cost = tile.upgrade;
+        const enough = !!(p && p.cash >= cost);
+        const dis = !myTurn || !enough;
+        actions += '<button class="mp-btn primary sm" type="button" data-mp-tile-upgrade="' + idx + '"' + (dis ? ' disabled' : '') + '>升级到 ' + (lv + 1) + ' 级 · ' + money(cost) + '</button>';
+        if (!myTurn) actions += '<p class="mp-sheet-hint">轮到你时可以在自己的回合升级。</p>';
+        else if (!enough) actions += '<p class="mp-sheet-hint">现金不足，还差 ' + money(cost - (p ? p.cash : 0)) + '。</p>';
+      } else if (tile.type === 'prop') {
+        actions += '<p class="mp-sheet-hint">已经是满级，不能再升级。</p>';
+      }
+      if (myTurn) {
+        actions += '<button class="mp-btn sm ghost danger" type="button" data-mp-tile-sell="' + idx + '">变卖地产 · 回收 ' + money(R.sellQuote(g, idx)) + '</button>';
+      } else if (!g.pending) {
+        actions += '<p class="mp-sheet-hint">变卖和升级都需要在自己的回合操作。</p>';
+      }
+    } else if (owner == null && R.isBuyable(tile)) {
+      actions += '<p class="mp-sheet-hint">落在这一格后，你可以选择买下（' + money(tile.price) + '）。</p>';
+    }
+    return '<div class="mp-sheet-head"><b class="mp-sheet-title">' + esc(tile.name) + '</b>' +
+      '<button class="mp-sheet-close" type="button" data-mp-tile-close aria-label="关闭地块详情">×</button></div>' +
+      '<div class="mp-sheet-meta">' + tag + '</div>' +
+      body +
+      (actions ? '<div class="mp-sheet-actions">' + actions + '</div>' : '');
+  }
+  function tileModalHtml(g) {
+    if (UI.tileDetail == null) return '';
+    const idx = Number(UI.tileDetail);
+    if (!(idx >= 0 && idx < R.BOARD.length)) return '';
+    return '<div class="mp-invite-mask mp-sheet-mask" data-mp-tile-mask role="dialog" aria-modal="true" aria-label="地块详情">' +
+      '<div class="mp-invite-sheet mp-sheet" data-mp-tile-sheet="' + idx + '">' + tileSheetHtml(g, idx) + '</div></div>';
+  }
+  function raiseTitle(g, pd) {
+    if (pd.reason === 'tax') return '支付所得税';
+    if (pd.reason === 'event') {
+      const ev = R.eventById(pd.eventId);
+      return ev ? '事件 · ' + ev.title : '支付事件费用';
+    }
+    return '支付租金';
+  }
+  function raiseSheetHtml(g) {
+    const pd = g.pending;
+    if (!pd || pd.type !== 'raise' || pd.player !== 0) return '';
+    const p = g.players[0];
+    const total = pd.total;
+    const cash = p ? p.cash : 0;
+    const short = Math.max(0, total - cash);
+    const owned = Object.keys(g.owners || {}).map(Number).filter(function (i) { return g.owners[i] === 0; }).sort(function (a, b) { return a - b; });
+    const rows = owned.length ? owned.map(function (i) {
+      const t = R.tileAt(i);
+      if (!t) return '';
+      const lv = R.levelOf(g, i);
+      return '<div class="mp-raise-row">' +
+        '<div class="mp-raise-info"><b>' + esc(t.name) + '</b><small>' + esc(t.type === 'station' ? '车站' : '等级 ' + lv) + ' · 已投入 ' + money(t.price + lv * t.upgrade) + '</small></div>' +
+        '<button class="mp-btn sm primary" type="button" data-mp-raise-sell="' + i + '">变卖 ' + money(R.sellQuote(g, i)) + '</button>' +
+      '</div>';
+    }).join('') : '<div class="mp-raise-empty">没有可变卖的地产了，只能宣布破产。</div>';
+    const enough = cash >= total;
+    return '<div class="mp-sheet-head"><b class="mp-sheet-title">筹钱 · ' + esc(raiseTitle(g, pd)) + '</b>' +
+      '<button class="mp-sheet-close" type="button" data-mp-raise-close aria-label="收起筹钱面板">×</button></div>' +
+      '<div class="mp-raise-status">' +
+        '<div class="mp-raise-stat"><span>需要支付</span><b>' + money(total) + '</b></div>' +
+        '<div class="mp-raise-stat' + (enough ? ' ok' : ' warn') + '"><span>现有现金</span><b>' + money(cash) + '</b></div>' +
+        '<div class="mp-raise-stat' + (enough ? ' ok' : ' warn') + '"><span>' + (enough ? '已筹齐' : '还差') + '</span><b>' + (enough ? '可以支付' : money(short)) + '</b></div>' +
+      '</div>' +
+      '<p class="mp-tip">变卖地产按已投入金额的 60% 回收，地块回到未售出状态；可以先卖一部分，筹够再支付。</p>' +
+      '<div class="mp-raise-list">' + rows + '</div>' +
+      '<div class="mp-raise-actions">' +
+        '<button class="mp-btn primary" type="button" data-mp-raise-pay' + (enough ? '' : ' disabled') + '>' + (pd.reason === 'event' ? '支付并结算' : '支付 ' + money(total)) + '</button>' +
+        '<button class="mp-btn ghost danger" type="button" data-mp-raise-bankrupt' + (enough ? ' disabled' : '') + '>宣布破产</button>' +
+      '</div>' +
+      (UI.bankruptConfirm ? '<div class="mp-raise-confirm"><span>确定放弃筹钱并宣告破产？本局会直接结束。</span>' +
+        '<button class="mp-op-btn" type="button" data-mp-bankrupt-cancel>再想想</button>' +
+        '<button class="mp-op-btn danger" type="button" data-mp-bankrupt-confirm>确定破产</button></div>' : '') +
+      '<p class="mp-sheet-hint">联系人缺钱时会随机变卖地产筹钱，仍然保持全随机。</p>';
+  }
+  function raiseModalHtml(g) {
+    const pd = g.pending;
+    if (!pd || pd.type !== 'raise' || pd.player !== 0 || !UI.raiseOpen) return '';
+    return '<div class="mp-invite-mask mp-sheet-mask" data-mp-raise-mask role="dialog" aria-modal="true" aria-label="筹钱">' +
+      '<div class="mp-invite-sheet mp-sheet" data-mp-raise-sheet>' + raiseSheetHtml(g) + '</div></div>';
+  }
+
   function renderGame(r) {
     const g = r.game;
     const fresh = !!(g.rollAt && g.rollAt !== UI.lastRollAt);
@@ -1066,7 +1670,7 @@
     return '<div class="mp mp-game">' +
       '<div class="mp-game-top">' +
         '<span class="mp-roomcode">房间 #' + esc(r.code) + '</span>' +
-        '<span class="mp-game-top-right">' + soundBtnHtml() +
+        '<span class="mp-game-top-right">' + soundBtnHtml() + fastBtnHtml() +
           '<button class="mp-op-btn" type="button" data-mp-end>结束本局</button></span>' +
       '</div>' +
       confirm +
@@ -1076,6 +1680,8 @@
       '</div></div>' +
       renderPlayers(g) +
       renderLog(g) +
+      raiseModalHtml(g) +
+      tileModalHtml(g) +
     '</div>';
   }
 
@@ -1176,7 +1782,7 @@
     return '<div class="mp mp-room">' +
       '<section class="mp-panel mp-room-card">' +
         '<div class="mp-room-head"><div><span class="mp-kicker">我的房间</span><b class="mp-room-code">#' + esc(r.code) + '</b></div>' +
-          '<span class="mp-room-side">' + soundBtnHtml() + '<span class="mp-room-count">' + ready + ' / 4 人</span></span></div>' +
+          '<span class="mp-room-side">' + soundBtnHtml() + fastBtnHtml() + '<span class="mp-room-count">' + ready + ' / 4 人</span></span></div>' +
         '<div class="mp-seat me">' +
           '<div class="mp-seat-top">' + avatarHtml(myName(), myAvatar(), 'md') +
             '<div class="mp-seat-main"><span class="mp-seat-no">1 号位</span><b>' + esc(myName()) + '</b></div>' +
@@ -1209,7 +1815,8 @@
         '<h2>大富翁</h2>' +
         '<p>掷骰子、买地、升级、收租；开房间拉通讯录联系人，最多 4 人同桌。</p>' +
         '<div class="mp-hero-art" aria-hidden="true"><span class="mp-art-tile">地</span><span class="mp-art-die d1">⚄</span><span class="mp-art-die d2">⚂</span></div>' +
-        '<div class="mp-hero-actions"><button class="mp-btn primary big" type="button" data-mp-create>开房间</button>' + soundBtnHtml() + '</div>' +
+        '<span class="mp-hero-actions"><button class="mp-btn primary big" type="button" data-mp-create>开房间</button>' +
+          '<span class="mp-hero-toggles">' + soundBtnHtml() + fastBtnHtml() + '</span></span>' +
       '</section>' +
       '<section class="mp-panel">' +
         '<div class="mp-stats">' +
@@ -1220,6 +1827,7 @@
         '<span class="mp-kicker">随机规则</span>' +
         '<p class="mp-tip">联系人的操作完全由随机数决定：买地 ' + Math.round(R.BOT.buyPct * 100) + '%、升级 ' + Math.round(R.BOT.upgradePct * 100) + '%、抽卡等概率；不做策略判断，也不看余额规划。</p>' +
         '<div class="mp-chips"><span>买地 ' + Math.round(R.BOT.buyPct * 100) + '%</span><span>升级 ' + Math.round(R.BOT.upgradePct * 100) + '%</span><span>抽卡等概率</span><span>行动全随机</span></div>' +
+        '<div class="mp-prefs"><button class="mp-pref' + (d.autoChat ? ' on' : '') + '" type="button" data-mp-autochat>赛后自动发聊天：' + (d.autoChat ? '开' : '关') + '</button></div>' +
       '</section>' +
       '<section class="mp-panel">' +
         '<span class="mp-kicker">最近战绩</span>' + histHtml +
@@ -1228,12 +1836,120 @@
     '</div>';
   }
 
+  function finishMoveAnim(move) {
+    UI.animating = false;
+    UI.animUntil = 0;
+    UI.animFast = false;
+    if (UI.root) {
+      const gameEl = UI.root.querySelector('.mp-game');
+      if (gameEl) gameEl.classList.remove('mp-animating');
+      const layer = UI.root.querySelector('.mp-move-layer');
+      if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
+      const tok = UI.root.querySelector('.mp-token[data-mp-token="' + move.player + '"]');
+      if (tok) tok.style.visibility = '';
+      const dest = UI.root.querySelector('.mp-tile[data-mp-tile="' + move.to + '"]');
+      if (dest) {
+        dest.classList.add('arrive');
+        setTimeout(function () { if (dest && dest.classList.contains('arrive')) dest.classList.remove('arrive'); }, 1200);
+      }
+    }
+    const g2 = load().room && load().room.game;
+    if (g2 && g2.lastLanding && g2.lastLanding.seq === move.seq && g2.lastLanding.text) {
+      try { if (typeof H.toast === 'function') H.toast(g2.lastLanding.text, 2600); } catch (e) {}
+    }
+    schedule();
+  }
+  /* 移动动画中点击棋盘或任意按钮：立刻跳到落点并给出结果提示 */
+  function skipMoveAnim() {
+    if (!UI.animating) return;
+    clearAnimTimers();
+    const g = load().room && load().room.game;
+    const move = g && g.move;
+    if (move && UI.lastMoveSeq === move.seq) {
+      finishMoveAnim(move);
+      return;
+    }
+    UI.animating = false;
+    UI.animUntil = 0;
+    UI.animFast = false;
+    if (UI.root) {
+      const gameEl = UI.root.querySelector('.mp-game');
+      if (gameEl) gameEl.classList.remove('mp-animating');
+      renderRoot();
+    }
+  }
+  function runMoveAnim(g, move) {
+    const root = UI.root;
+    if (!root) { UI.animating = false; return; }
+    const board = root.querySelector('.mp-board');
+    const fromEl = board && board.querySelector('[data-mp-tile="' + move.from + '"]');
+    const toEl = board && board.querySelector('[data-mp-tile="' + move.to + '"]');
+    if (!board || !fromEl || !toEl || !move.steps) { finishMoveAnim(move); return; }
+    const p = g.players[move.player];
+    const ava = playerAvatar(p);
+    const layer = document.createElement('div');
+    layer.className = 'mp-move-layer';
+    const float = document.createElement('span');
+    float.className = 'mp-token mp-token-float' + (ava ? ' has-img' : '');
+    float.style.setProperty('--pc', p && p.color ? p.color : '#c45b4d');
+    if (ava) float.style.backgroundImage = 'url("' + String(ava).replace(/"/g, '%22') + '")';
+    else float.textContent = (p && p.name || '?').slice(0, 1);
+    layer.appendChild(float);
+    board.appendChild(layer);
+    const real = board.querySelector('.mp-token[data-mp-token="' + move.player + '"]');
+    if (real) real.style.visibility = 'hidden';
+    function centerOf(idx) {
+      const el = board.querySelector('[data-mp-tile="' + idx + '"]');
+      if (!el) return null;
+      const br = board.getBoundingClientRect(), er = el.getBoundingClientRect();
+      return { x: er.left + er.width / 2 - br.left, y: er.top + er.height / 2 - br.top };
+    }
+    const path = [move.from];
+    let cur = move.from;
+    const steps = Math.max(1, Math.min(12, Number(move.steps) || 1));
+    for (let s = 1; s <= steps; s++) { cur = (cur + 1) % R.BOARD.length; path.push(cur); }
+    if (path[path.length - 1] !== move.to) path.push(move.to);
+    const fast = !!UI.animFast;
+    const lead = fast ? 45 : 110;
+    const tail = fast ? 50 : 110;
+    const per = Math.max(fast ? 22 : 45, Math.min(fast ? 45 : 100, Math.floor((UI.animUntil - Date.now() - lead - tail) / Math.max(1, path.length))));
+    const c0 = centerOf(path[0]);
+    if (c0) {
+      float.style.transform = 'translate(' + (c0.x - 9) + 'px,' + (c0.y - 9) + 'px)';
+      float.style.opacity = '1';
+    }
+    let i = 1;
+    function next() {
+      if (!isActive() || !UI.animating) { clearAnimTimers(); return; }
+      if (i >= path.length) {
+        animLater(tail, function () { finishMoveAnim(move); });
+        return;
+      }
+      const c = centerOf(path[i]);
+      if (c) float.style.transform = 'translate(' + (c.x - 9) + 'px,' + (c.y - 9) + 'px)';
+      i++;
+      animLater(per, next);
+    }
+    animLater(lead, next);
+  }
+
   function renderRoot() {
     load();
     settleIfNeeded();
     if (!UI.root || !isActive()) return;
     if (tickInvites()) save();
+    clearAnimTimers();
+    UI.animating = false;
+    UI.animUntil = 0;
+    UI.animFast = false;
     const r = DB.room;
+    const g = r && r.game;
+    let freshMove = null;
+    if (g && g.move && g.move.seq && g.move.seq !== UI.lastMoveSeq) {
+      UI.lastMoveSeq = g.move.seq;
+      freshMove = g.move;
+      UI.tileDetail = null;
+    }
     const oldMp = UI.root.querySelector('.mp');
     const oldScroll = oldMp ? oldMp.scrollTop : 0;
     const oldSheet = UI.root.querySelector('.mp-invite-sheet');
@@ -1243,13 +1959,52 @@
     if (newMp) newMp.scrollTop = oldScroll;
     const ns = UI.root.querySelector('.mp-invite-sheet');
     if (ns) ns.scrollTop = sheetScroll;
+    if (freshMove) {
+      const skip = prefersReducedMotion() || !!(g.pending && g.pending.type === 'raise');
+      if (skip) {
+        if (g.lastLanding && g.lastLanding.seq === g.move.seq && g.lastLanding.text) {
+          try { if (typeof H.toast === 'function') H.toast(g.lastLanding.text, 2600); } catch (e) {}
+        }
+      } else {
+        const steps = Math.max(1, Math.min(12, Number(freshMove.steps) || 1));
+        const fast = fastMode();
+        UI.animating = true;
+        UI.animFast = fast;
+        UI.animUntil = Date.now() + (fast ? (60 + steps * 38) : (190 + steps * 80));
+        const gameEl = UI.root.querySelector('.mp-game');
+        if (gameEl) gameEl.classList.add('mp-animating');
+        requestAnimationFrame(function () { if (isActive() && UI.animating) runMoveAnim(g, freshMove); });
+      }
+    }
     schedule();
   }
 
   /* ---------------- 点击处理 ---------------- */
+  function resetGameUi() {
+    clearAnimTimers();
+    UI.animating = false;
+    UI.animUntil = 0;
+    UI.animFast = false;
+    UI.tileDetail = null;
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
+    UI.confirm = '';
+  }
   function onRootClick(e) {
-    if (e.target && e.target.matches && e.target.matches('[data-mp-invite-mask]')) {
-      UI.inviteOpen = false; UI.inviteSel = {}; renderRoot(); return;
+    if (e.target && e.target.matches) {
+      if (e.target.matches('[data-mp-invite-mask]')) {
+        UI.inviteOpen = false; UI.inviteSel = {}; renderRoot(); return;
+      }
+      if (e.target.matches('[data-mp-tile-mask]')) {
+        UI.tileDetail = null; renderRoot(); return;
+      }
+      if (e.target.matches('[data-mp-raise-mask]')) {
+        UI.raiseOpen = false; UI.bankruptConfirm = false; renderRoot(); return;
+      }
+    }
+    if (UI.animating && e.target && e.target.closest && e.target.closest('.mp-game')) {
+      const exempt = e.target.closest('[data-mp-sound],[data-mp-fast],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
+      if (!exempt) { skipMoveAnim(); return; }
     }
     const b = e.target && e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
@@ -1261,11 +2016,40 @@
       renderRoot();
       return;
     }
+    if (ds.mpFast != null) {
+      DB.fast = !DB.fast;
+      save();
+      toast(DB.fast ? '快速模式已开：机器人更快、动画更短' : '已切回标准节奏');
+      sfx('click');
+      renderRoot();
+      return;
+    }
+    if (ds.mpAutochat != null) {
+      DB.autoChat = !DB.autoChat;
+      save();
+      toast(DB.autoChat ? '赛后会发到联系人的聊天' : '已关闭赛后自动发聊天');
+      sfx('click');
+      renderRoot();
+      return;
+    }
     if (ds.mpCopy != null) { copyReport(); return; }
+    if (ds.mpSendChat != null) { sendResultToChat(false); return; }
     if (UI.readonly) { toast('另一个窗口正在操作大富翁，本窗口只读'); return; }
+    if (UI.animating) return;
+    if (ds.mpTile != null) { UI.tileDetail = Number(ds.mpTile); sfx('click'); renderRoot(); return; }
+    if (ds.mpTileClose != null) { UI.tileDetail = null; sfx('click'); renderRoot(); return; }
+    if (ds.mpTileUpgrade != null) { userUpgradeFromSheet(Number(ds.mpTileUpgrade)); renderRoot(); return; }
+    if (ds.mpTileSell != null) { userSellFromSheet(Number(ds.mpTileSell)); renderRoot(); return; }
+    if (ds.mpRaiseOpen != null) { UI.raiseOpen = true; UI.bankruptConfirm = false; sfx('click'); renderRoot(); return; }
+    if (ds.mpRaiseClose != null) { UI.raiseOpen = false; UI.bankruptConfirm = false; sfx('click'); renderRoot(); return; }
+    if (ds.mpRaiseSell != null) { userSellWhilePending(Number(ds.mpRaiseSell)); renderRoot(); return; }
+    if (ds.mpRaisePay != null) { userPayRaise(); renderRoot(); return; }
+    if (ds.mpRaiseBankrupt != null) { UI.bankruptConfirm = true; renderRoot(); return; }
+    if (ds.mpBankruptCancel != null) { UI.bankruptConfirm = false; sfx('click'); renderRoot(); return; }
+    if (ds.mpBankruptConfirm != null) { userDeclareBankrupt(); renderRoot(); return; }
     if (ds.mpCreate != null) {
       createRoom(); UI.inviteOpen = false; UI.inviteSel = {}; UI.confirm = '';
-      sfx('open'); renderRoot(); return;
+      resetGameUi(); sfx('open'); renderRoot(); return;
     }
     if (ds.mpInviteOpen != null) { UI.inviteOpen = true; UI.inviteSel = {}; renderRoot(); return; }
     if (ds.mpInviteClose != null) { UI.inviteOpen = false; UI.inviteSel = {}; renderRoot(); return; }
@@ -1305,6 +2089,7 @@
     if (ds.mpDissolve != null) { UI.confirm = 'close'; renderRoot(); return; }
     if (ds.mpDissolveConfirm != null) {
       dissolveRoom(); UI.confirm = ''; UI.inviteOpen = false; UI.inviteSel = {};
+      resetGameUi(); UI.lastMoveSeq = 0;
       renderRoot(); toast('房间已关闭'); return;
     }
     if (ds.mpConfirmCancel != null) { UI.confirm = ''; renderRoot(); return; }
@@ -1312,7 +2097,7 @@
     if (ds.mpEndConfirm != null) {
       const r = room();
       if (r) { r.game = null; pushRoomLog(r, '本局被结束，未计入战绩。'); save(); }
-      UI.confirm = '';
+      resetGameUi(); UI.lastMoveSeq = 0;
       renderRoot(); toast('已结束本局'); return;
     }
     if (ds.mpRoll != null) { userRoll(); renderRoot(); return; }
@@ -1330,7 +2115,7 @@
     if (ds.mpBackRoom != null) {
       const r = room();
       if (r && r.game) { r.game = null; save(); }
-      UI.confirm = '';
+      resetGameUi(); UI.lastMoveSeq = 0;
       renderRoot(); return;
     }
   }
@@ -1339,6 +2124,7 @@
   function build(root) {
     gen++;
     clearTimers();
+    clearAnimTimers();
     DB = null;
     load();
     UI.root = root;
@@ -1349,6 +2135,14 @@
     UI.lockHeld = false;
     UI.readonly = false;
     UI.releaseLock = null;
+    UI.tileDetail = null;
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
+    UI.animating = false;
+    UI.animUntil = 0;
+    UI.animFast = false;
+    const g0 = DB.room && DB.room.game;
+    UI.lastMoveSeq = (g0 && g0.move && g0.move.seq) || 0;
     root.onclick = onRootClick;
     if (tickInvites()) save();
     startLockWatch();
@@ -1363,12 +2157,20 @@
   window.addEventListener('yanio:panel-close', function () {
     gen++;
     clearTimers();
+    clearAnimTimers();
     stopLockWatch();
     dropLock();
     UI.root = null;
     UI.inviteOpen = false;
     UI.inviteSel = {};
     UI.confirm = '';
+    UI.tileDetail = null;
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
+    UI.animating = false;
+    UI.animUntil = 0;
+    UI.animFast = false;
+    UI.lastMoveSeq = 0;
   });
   window.addEventListener('pagehide', function () { stopLockWatch(); dropLock(); });
   window.addEventListener('storage', function (e) {

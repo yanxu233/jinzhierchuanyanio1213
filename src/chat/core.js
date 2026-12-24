@@ -1101,10 +1101,16 @@
     } else if(item.kind === 'card'){
       const c = item.card || {};
       const note = c.note ? '<div class="card-note">' + escHtml(c.note) + '</div>' : '';
+      const pic = (c.pic && /^https?:\/\//i.test(String(c.pic)))
+        ? '<div class="card-pic"><img src="' + escHtml(c.pic) + '" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async" onerror="this.parentNode.style.display=\'none\'"></div>' : '';
+      const desc = c.desc ? '<div class="card-desc">' + escHtml(c.desc) + '</div>' : '';
+      const by = c.by ? '<div class="card-by">' + escHtml(c.by) + '</div>' : '';
       const body =
         '<div class="card-top"><span class="card-label">' + escHtml(c.label || '随机字卡 · 抽取') + '</span>' +
           '<span class="card-no">' + escHtml(c.no || '') + '</span></div>' +
-        '<div class="card-quote">' + escHtml(c.quote || item.text || '').replace(/\n/g, '<br>') + '</div>' + note +
+        pic +
+        '<div class="card-quote">' + escHtml(c.quote || item.text || '').replace(/\n/g, '<br>') + '</div>' +
+        desc + by + note +
         '<div class="card-foot"><span>' + escHtml(c.foot || '') + '</span>' +
           '<span class="card-seal" aria-hidden="true">' + escHtml(c.seal || '言') + '</span></div>';
       /* 浏览器分享来的网页：整张卡就是链接，点开在站内浏览器打开 */
@@ -3155,6 +3161,34 @@
   /* favorites.js 等后续脚本会给示例消息补 data-at，等这一轮脚本跑完再排一次 */
   setTimeout(applyChatStyle, 0);
 
+  /* ---------- 语音通话：装饰挂机通话（只发请求给桌面顶层，不接底栏通话） ---------- */
+  (function initDecoCall(){
+    const callBtn = document.getElementById('chatCallBtn');
+    if(!callBtn) return;
+    if(POV || PREVIEW){ callBtn.hidden = true; return; }
+    callBtn.addEventListener('click', function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      let cid = '';
+      try { cid = currentChatCid(); } catch(err) { cid = ''; }
+      if(!cid) cid = 'ta';
+      let cname = '';
+      try {
+        const C = window.Y && window.Y.contacts;
+        if(C && typeof C.name === 'function') cname = C.name(cid, 'chat');
+      } catch(err) {}
+      if(!cname) cname = chatNames().peer;
+      const info = { type: 'yanio:deco-call', action: 'start', ctx: 'chat', cid: cid, name: cname || '联系人' };
+      try {
+        if(window.parent && window.parent !== window){
+          window.parent.postMessage(info, '*');
+          return;
+        }
+      } catch(err) {}
+      if(window.YanioDecoCall && typeof window.YanioDecoCall.start === 'function') window.YanioDecoCall.start(info);
+    });
+  })();
+
   moreBtn.addEventListener('click', function(e){
     if(PREVIEW) return;
     e.stopPropagation();
@@ -3268,13 +3302,20 @@
       rl.classList.add('no-anim');
       el.parentNode.replaceChild(rl, el);
     });
+    /* 先一次性收齐已画出的消息 id：以前每条消息都 isDrawn() 调一次 querySelectorAll，
+       存档几百条时一次同步要扫几百遍整棵 DOM，后台来一条消息就能把其它页面卡住 */
+    var drawnIds = Object.create(null);
+    Array.prototype.forEach.call(chat.querySelectorAll('article.msg[data-mid], .sys-line.poke[data-mid], .sys-line.recall[data-mid], .sys-line.quiet[data-mid]'), function(el){
+      var id = el.dataset.mid;
+      if(id) drawnIds[id] = 1;
+    });
     /* 当前已加载区间的第一条：比它更早的消息属于「上滑加载更早消息」的旧页，
        不能因为一次 storage / 广播同步就被补进 DOM，否则时间轴里会突然冒出旧消息 */
     var anchor = (chatList && loadFrom < chatList.length) ? chatList[loadFrom] : null;
     var anchorId = anchor ? anchor.id : '';
     var anchorAt = anchor ? msgAt(anchor) : 0;
     all.forEach(function(m){
-      if(isDrawn(m.id)) return;
+      if(drawnIds[m.id]) return;
       var t = msgAt(m);
       if(loadFrom > 0 && anchorAt && t < anchorAt) return;
       var el = m.recalled ? recallLineEl(m) : msgEl(m);
@@ -3283,6 +3324,7 @@
       if(m.recalled) el.classList.add('no-anim');
       else stampEl(el, m);
       insertByTime(el, t);
+      drawnIds[m.id] = 1;
       added = true;
     });
     /* 同步 chatList 并保持已加载区间锚在同一条消息上，后续 loadOlder 不重不漏 */
@@ -3313,8 +3355,21 @@
     e.preventDefault();
     releaseBarrier();
   });
+  /* 桌面把聊天 iframe 藏在后面预热时：新消息先记一笔，掀开时一次性同步，
+     不在后台每来一条消息就扫一遍聊天 DOM */
+  var pendingSync = false;
+  function parentViewHidden(){
+    try {
+      var fe = window.frameElement;
+      if(!fe || fe.id !== 'chat-frame') return false;
+      var vc = window.parent.document.getElementById('view-chat');
+      return !!(vc && vc.hidden);
+    } catch(e) { return false; }
+  }
   window.addEventListener('storage', function(e){
-    if(e.key === CHAT_KEY) syncNewMessages();
+    if(e.key !== CHAT_KEY) return;
+    if(parentViewHidden()){ pendingSync = true; return; }
+    syncNewMessages();
   });
   window.addEventListener('yanio:contact-switched', function(){
     try {
@@ -3337,6 +3392,10 @@
   /* 从桌面重新掀开聊天时回到底部，新分享的网页卡不会停在输入框后面 */
   window.addEventListener('message', function(e){
     if(e && e.data === 'yanio:shown'){
+      if(pendingSync){
+        pendingSync = false;
+        try { syncNewMessages(); } catch(err) {}
+      }
       applyTypingPhase();
       setTimeout(function(){ scrollBottom(false); applyTypingPhase(); }, 30);
       return;

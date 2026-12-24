@@ -16,7 +16,8 @@
     'yanio.chat.names.v2': '昵称迁移标记',
     'yanio.materials.migrated.v1': '字卡迁移标记',
     'yanio.camera.v1': '相机合照贴纸',
-    'yanio.decor.v1': '桌面装修',
+    'yanio.decor.v1': '桌面装修（含全局字体列表）',
+    'yanio.reading.v1': '阅读（书架 / 进度 / 书签 / 书里消息）',
     'yanio.prefs.v1': '偏好',
     'yanio.system.v1': '控制中心设置',
     'yanio.reply.v1': '回复设置',
@@ -36,6 +37,7 @@
     'yanio.wenxin.v1': '问心互动室记录',
     'yanio.snow.v1': '雪迹记录',
     'yanio.touch.v1': '触碰记录',
+    'yanio.compass.v1': '指南针 · TA 方位',
     'yanio.backup.v1': '备份记录'
   };
 
@@ -151,6 +153,97 @@
     if (n < 1024) return n + ' B';
     if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
     return (n / 1024 / 1024).toFixed(2) + ' MB';
+  }
+
+  /* ---------- 阅读书库 / 全局字体 占用统计与清理 ---------- */
+  function openStatsDb(name, version, stores) {
+    return new Promise(function (resolve) {
+      if (!window.indexedDB) return resolve(null);
+      let req;
+      try { req = indexedDB.open(name, version); } catch (e) { return resolve(null); }
+      req.onupgradeneeded = function () {
+        try {
+          const db = req.result;
+          (stores || []).forEach(function (st) {
+            if (!db.objectStoreNames.contains(st)) db.createObjectStore(st);
+          });
+        } catch (e) {}
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { resolve(null); };
+      req.onblocked = function () { resolve(null); };
+    });
+  }
+  function extraValueBytes(v) {
+    if (v instanceof ArrayBuffer) return v.byteLength;
+    if (ArrayBuffer.isView(v)) return v.byteLength;
+    if (typeof v === 'string') return v.length * 2;
+    try { return JSON.stringify(v).length * 2; } catch (e) { return 0; }
+  }
+  function countStore(db, storeName) {
+    return new Promise(function (resolve) {
+      if (!db || !db.objectStoreNames.contains(storeName)) return resolve({ count: 0, bytes: 0 });
+      let count = 0, bytes = 0;
+      try {
+        const rq = db.transaction(storeName, 'readonly').objectStore(storeName).openCursor();
+        rq.onsuccess = function () {
+          const cur = rq.result;
+          if (!cur) { resolve({ count: count, bytes: bytes }); return; }
+          count++;
+          bytes += extraValueBytes(cur.key) + extraValueBytes(cur.value);
+          cur.continue();
+        };
+        rq.onerror = function () { resolve({ count: count, bytes: bytes }); };
+      } catch (e) { resolve({ count: count, bytes: bytes }); }
+    });
+  }
+  async function readingStorageStats() {
+    const db = await openStatsDb('yanio-reading', 2, ['books', 'fonts']);
+    if (!db) return { ok: false, books: 0, fonts: 0, bytes: 0 };
+    try {
+      const b = await countStore(db, 'books');
+      const f = await countStore(db, 'fonts');
+      return { ok: true, books: b.count, fonts: f.count, bytes: b.bytes + f.bytes };
+    } finally { try { db.close(); } catch (e) {} }
+  }
+  async function decorFontStorageStats() {
+    const db = await openStatsDb('yanio-decor', 1, ['fonts']);
+    if (!db) return { ok: false, count: 0, bytes: 0 };
+    try {
+      const r = await countStore(db, 'fonts');
+      return { ok: true, count: r.count, bytes: r.bytes };
+    } finally { try { db.close(); } catch (e) {} }
+  }
+  function clearExtraDb(name, version, stores) {
+    return openStatsDb(name, version, stores).then(function (db) {
+      if (!db) return false;
+      return new Promise(function (resolve) {
+        try {
+          const names = (stores || []).filter(function (st) { return db.objectStoreNames.contains(st); });
+          if (!names.length) { try { db.close(); } catch (e) {} resolve(true); return; }
+          const tx = db.transaction(names, 'readwrite');
+          names.forEach(function (st) { tx.objectStore(st).clear(); });
+          tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(true); };
+          tx.onerror = function () { try { db.close(); } catch (e) {} resolve(false); };
+          tx.onabort = function () { try { db.close(); } catch (e) {} resolve(false); };
+        } catch (e) { try { db.close(); } catch (e2) {} resolve(false); }
+      });
+    }).catch(function () { return false; });
+  }
+  function fireStorageKey(key, newValue) {
+    try {
+      let ev = null;
+      try {
+        ev = new StorageEvent('storage', { key: key, newValue: newValue == null ? null : String(newValue), oldValue: null, storageArea: localStorage, url: location.href });
+      } catch (e) { ev = null; }
+      if (!ev) {
+        ev = document.createEvent('Event');
+        ev.initEvent('storage', false, false);
+        ev.key = key;
+        ev.newValue = newValue == null ? null : String(newValue);
+      }
+      window.dispatchEvent(ev);
+    } catch (e) {}
   }
 
   function localStats() {
@@ -461,6 +554,8 @@
             '<div class="rp-line"><span class="rp-k">字卡库兜底（IndexedDB）</span><b id="d-matidb">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">导入的图片（IndexedDB）</span><b id="d-idb">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">MiniMax 语音缓存（IndexedDB）</span><b id="d-voice">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">阅读书库（IndexedDB）</span><b id="d-reading">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">全局字体（IndexedDB）</span><b id="d-decorfont">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">离线缓存（Service Worker）</span><b id="d-cache">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">旧版聊天库（IndexedDB）</span><b id="d-legacy">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">写入保护日志（临时）</span><b id="d-wal">…</b></div>' +
@@ -489,7 +584,7 @@
               '</label>' +
             '</div>' +
             '<div class="rp-hint" id="d-import-note" hidden></div>' +
-          '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材与导入的图片；新版导出为 ZIP（媒体按二进制打包，更省内存），也兼容导入旧版 JSON 备份。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
+          '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材、导入的图片、阅读书库与字体、装修全局字体；新版导出为 ZIP（媒体和字体按二进制打包，更省内存），也兼容导入旧版 JSON 备份（旧备份不含书库与字体）。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
         '</div>' +
 
         '<div class="rp-group">' +
@@ -498,10 +593,12 @@
             '<button class="id-btn" id="d-voice-clear-unplayed" type="button">清除未播放语音</button>' +
             '<button class="id-btn" id="d-voice-clear" type="button">清除语音缓存</button>' +
             '<button class="id-btn" id="d-cache-clear" type="button">清理旧版离线缓存</button>' +
+            '<button class="id-btn" id="d-reading-clear" type="button">清除阅读书库</button>' +
+            '<button class="id-btn" id="d-decorfont-clear" type="button">清除全局字体</button>' +
             '<button class="id-btn" id="d-reset" type="button">清空主页数据</button>' +
             '<button class="id-btn danger" id="d-wipe" type="button">清空所有数据</button>' +
           '</div>' +
-          '<p class="rp-hint">「清除未播放语音」只删自动预取但没点播过的缓存，已播放的保留；「清除语音缓存」删掉全部 MiniMax 朗读语音，下次朗读重新合成，不影响字卡库里的语音字卡和聊天记录；「清理旧版离线缓存」只删每个路径的旧版本，保留当前版本；「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
+          '<p class="rp-hint">「清除未播放语音」只删自动预取但没点播过的缓存，已播放的保留；「清除语音缓存」删掉全部 MiniMax 朗读语音，下次朗读重新合成，不影响字卡库里的语音字卡和聊天记录；「清理旧版离线缓存」只删每个路径的旧版本，保留当前版本；「清除阅读书库」删掉书架、阅读进度、书签、书里消息和阅读字体；「清除全局字体」只删装修上传的全局字体并回系统默认，不动壁纸 / 图标 / 颜色；「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
         '</div>' +
       '</div>';
 
@@ -511,6 +608,8 @@
       const list = $('#d-list', el);
       const idb = $('#d-idb', el);
       const voice = $('#d-voice', el);
+      const readingEl = $('#d-reading', el);
+      const decorFontEl = $('#d-decorfont', el);
       const cacheEl = $('#d-cache', el);
       const legacyEl = $('#d-legacy', el);
       const walEl = $('#d-wal', el);
@@ -568,6 +667,18 @@
         } catch (e) { voice.textContent = '读不到'; }
       }
 
+      if (readingEl) {
+        try {
+          const rs = await readingStorageStats();
+          readingEl.textContent = !rs.ok ? '读不到' : (!rs.books && !rs.fonts ? '还没有书或字体' : (fmt(rs.bytes) + ' · ' + rs.books + ' 本书 · ' + rs.fonts + ' 个字体'));
+        } catch (e) { readingEl.textContent = '读不到'; }
+      }
+      if (decorFontEl) {
+        try {
+          const ds = await decorFontStorageStats();
+          decorFontEl.textContent = !ds.ok ? '读不到' : (ds.count ? (fmt(ds.bytes) + ' · ' + ds.count + ' 个字体') : '还没有全局字体');
+        } catch (e) { decorFontEl.textContent = '读不到'; }
+      }
       if (cacheEl) {
         try {
           const oc = await offlineCacheStats();
@@ -613,10 +724,10 @@
       H.toast('已刷新');
     });
 
-    /* ---------- 存储瘦身：清旧键 → 清孤儿图片 → 压缩大图 → 清旧版离线缓存 ---------- */
+    /* ---------- 存储瘦身：清旧键 → 迁旧内联图 → 清孤儿图片 → 压缩大图 → 清旧版离线缓存 ---------- */
     $('#d-slim', el).addEventListener('click', async function () {
       if (!(await H.confirm('存储瘦身',
-        '会做四件事：\n\n1. 清掉旧版本 / 同账号其它页面遗留的非 yanio.* 键\n2. 删除没有任何聊天、动态、字卡、相册引用的图片和截图\n3. 把仍在使用的大图重新压缩为 WebP（最长边 1080，清晰度略降）\n4. 删掉离线缓存里每个路径的旧版本（当前版本保留）\n\n聊天记录、字卡文字和设置不会被删。第一次在大存储上可能要十几秒，期间别关页面。',
+        '会做五件事：\n\n1. 清掉旧版本 / 同账号其它页面遗留的非 yanio.* 键\n2. 把旧版本留在文字数据 / 字卡库里的 base64 图片与语音搬进媒体库（改成 mref）\n3. 删除没有任何聊天、动态、字卡、相册引用的图片和截图\n4. 把仍在使用的大图重新压缩为 WebP（最长边 1080，清晰度略降）；超过 3MB 的 GIF 只保留第一帧\n5. 删掉离线缓存里每个路径的旧版本（当前版本保留）\n\n聊天记录正文、字卡文字和设置不会被删。第一次在大存储上可能要十几秒，期间别关页面。',
         '开始瘦身'))) return;
       const btn = $('#d-slim', el);
       const note = $('#d-slim-note', el);
@@ -639,6 +750,20 @@
           try { localStorage.removeItem(k); } catch (e) {}
         });
       } catch (e) {}
+      let leg = { ok: false, migrated: 0, savedBytes: 0 };
+      try {
+        btn.textContent = '正在迁移旧内联图片…';
+        if (note) note.textContent = '正在迁移旧版留在文字数据 / 字卡库里的图片与语音…';
+        if (S.media && typeof S.media.migrateLegacyInline === 'function') {
+          leg = await S.media.migrateLegacyInline({
+            onProgress: function (done, total) {
+              if (note && (done === 1 || done === total || done % 5 === 0)) {
+                note.textContent = '正在检查旧数据 ' + done + ' / ' + total + ' 个键…';
+              }
+            }
+          });
+        }
+      } catch (e) {}
       let orph = { ok: false, removed: 0, removedBytes: 0 };
       if (note) note.textContent = '正在扫描没有被引用的图片…';
       try { orph = await S.media.cleanOrphans(); } catch (e) {}
@@ -646,7 +771,7 @@
       try {
         btn.textContent = '正在压缩大图…';
         cmp = await S.media.compress({
-          minChars: 120000, maxSide: 1080, quality: 0.78,
+          minChars: 48000, maxSide: 1080, quality: 0.78,
           onProgress: function (done, total) {
             btn.textContent = '压缩大图 ' + done + '/' + total + '…';
             if (note && (done === 1 || done === total || done % 5 === 0)) {
@@ -661,9 +786,10 @@
         if (note) note.textContent = '正在清理旧版离线缓存…';
         oc = await pruneOfflineCache();
       } catch (e) {}
-      const freed = foreignBytes + (orph.removedBytes || 0) + (cmp.savedBytes || 0) + (oc.bytes || 0);
+      const freed = foreignBytes + (leg.savedBytes || 0) + (orph.removedBytes || 0) + (cmp.savedBytes || 0) + (oc.bytes || 0);
       const report = '已释放约 ' + fmt(freed) +
         '：旧键 ' + foreignCount + ' 项（' + fmt(foreignBytes) + '）' +
+        ' · 旧内联图 / 语音 ' + (leg.migrated || 0) + ' 处（' + fmt(leg.savedBytes || 0) + '）' +
         ' · 无用图片 ' + (orph.removed || 0) + ' 张（' + fmt(orph.removedBytes || 0) + '）' +
         ' · 压缩 ' + (cmp.compressed || 0) + '/' + (cmp.candidates || 0) + ' 张（' + fmt(cmp.savedBytes || 0) + '）' +
         ' · 旧版离线缓存 ' + (oc.removed || 0) + ' 项（' + fmt(oc.bytes || 0) + '）';
@@ -879,6 +1005,58 @@
         if (!ok) throw new Error('clear failed');
         H.toast('语音缓存已清除');
         paintStorage();
+      } catch (e) {
+        H.toast('清除失败，再试一次');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    });
+
+    /* ---------- 清除阅读书库 ---------- */
+    $('#d-reading-clear', el).addEventListener('click', async function () {
+      if (!(await H.confirm('清除阅读书库', '会删除书架上的所有书、阅读进度、书签、书里消息、一起看邀请和阅读里上传的字体。\n\n不影响聊天、桌面和其它数据。', '清除'))) return;
+      const btn = $('#d-reading-clear', el);
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '正在清除…';
+      try {
+        const ok = await clearExtraDb('yanio-reading', 2, ['books', 'fonts']);
+        if (!ok) throw new Error('clear failed');
+        try { localStorage.removeItem('yanio.reading.v1'); } catch (e) {}
+        H.toast('阅读书库已清除');
+        await paintStorage();
+      } catch (e) {
+        H.toast('清除失败，再试一次');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    });
+
+    /* ---------- 清除全局字体 ---------- */
+    $('#d-decorfont-clear', el).addEventListener('click', async function () {
+      if (!(await H.confirm('清除全局字体', '会删除装修里上传的全局字体并恢复系统默认，不影响壁纸、图标、文字颜色等其它装修。', '清除'))) return;
+      const btn = $('#d-decorfont-clear', el);
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '正在清除…';
+      try {
+        const ok = await clearExtraDb('yanio-decor', 1, ['fonts']);
+        if (!ok) throw new Error('clear failed');
+        let raw = null;
+        try {
+          const cur = JSON.parse(localStorage.getItem('yanio.decor.v1') || 'null');
+          if (cur && typeof cur === 'object') {
+            cur.font = { id: '', list: [] };
+            raw = JSON.stringify(cur);
+            localStorage.setItem('yanio.decor.v1', raw);
+          }
+        } catch (e) {}
+        fireStorageKey('yanio.decor.v1', raw);
+        try { if (window.YanioGlobalFont && window.YanioGlobalFont.refresh) window.YanioGlobalFont.refresh(); } catch (e) {}
+        H.toast('全局字体已清除');
+        await paintStorage();
       } catch (e) {
         H.toast('清除失败，再试一次');
       } finally {

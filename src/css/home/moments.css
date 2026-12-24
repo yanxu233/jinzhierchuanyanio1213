@@ -262,6 +262,9 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
   padding:12px 16px;
   border-bottom:1px solid var(--x-line);
   transition:background .15s ease;
+  /* 屏外帖子跳过布局与绘制（滚动靠近时浏览器再补算），长列表打开 / 滚动更轻 */
+  content-visibility:auto;
+  contain-intrinsic-size:auto 180px;
 }
 .x-item:hover{background:var(--x-hover)}
 .x-item.x-flash{background:rgba(29,155,240,.1);transition:none}
@@ -1021,6 +1024,8 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
   30%{opacity:1;transform:translateY(-2px)}
 }
 .x-hbtn[data-xpoke]{color:var(--x-blue)}
+/* 私信顶栏通话键：装饰挂机通话（不接底栏「通话」那套） */
+.x-hbtn[data-xdm-call]{color:var(--x-repost)}
 .x-top-dm{gap:8px}
 .x-dm-head-ava{
   width:30px;height:30px;flex:none;border-radius:50%;

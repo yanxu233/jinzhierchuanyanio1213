@@ -198,7 +198,8 @@
       createdAt: now,
       lastGenDay: U.todayKey(),
       lastOpen: now - 26 * 60000,
-      battery: 58 + (U.hash(profile.id + 'b') % 34),
+      battery: U.randInt(20, 96),
+      signal: U.randInt(1, 4),
       wall: 1,
       theme: 'light',
       phoneName: profile.name + '的手机',
@@ -340,6 +341,14 @@
     return toast || null;
   }
 
+  /* 每次查看手机重新掷电量和信号，避免每个联系人永远固定同一组数值 */
+  function rollStatus() {
+    if (!D) return;
+    D.battery = U.randInt(20, 96);
+    D.signal = U.randInt(1, 4);
+    save();
+  }
+
   function onUnlock() {
     const today = U.todayKey();
     D.peeks++;
@@ -476,6 +485,8 @@
         save();
       }
       D.whispers.sort((a, b) => (b.at || 0) - (a.at || 0));
+      if (typeof D.battery !== 'number') D.battery = U.randInt(20, 96);
+      if (!(D.signal >= 1 && D.signal <= 4)) D.signal = U.randInt(1, 4);
       dailyRefresh();
     }
     return D;
@@ -504,6 +515,7 @@
     return P.ensure(profile || curProfile || Y.chat.profile());
   };
   P.onUnlock = onUnlock;
+  P.rollStatus = rollStatus;
   P.maybeDiscover = maybeDiscover;
   P.isFavorite = isFavorite;
   P.toggleFavorite = toggleFavorite;

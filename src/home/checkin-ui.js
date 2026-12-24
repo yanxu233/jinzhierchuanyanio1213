@@ -868,29 +868,94 @@
     paint();
   }
 
-  function toggleRelay(path) {
+  /* 开关原地更新：只改被点的开关（及它后面那块概率区的灰显），不再整页重画查岗设置 */
+  function applySwitchUi(btn, on) {
+    if (!btn) return false;
+    btn.classList.toggle('on', !!on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    const row = btn.closest ? btn.closest('.ck-swrow') : null;
+    if (row) {
+      row.classList.toggle('is-off', !on);
+      const badge = row.querySelector('.ck-onoff');
+      if (badge) {
+        badge.classList.toggle('on', !!on);
+        badge.classList.toggle('off', !on);
+        badge.textContent = on ? '已开启' : '已关闭';
+      }
+    }
+    return true;
+  }
+  function applyCardProb(btn, on, emOn, emOff) {
+    const card = btn && btn.closest ? btn.closest('.ck-card') : null;
+    const prob = card && card.querySelector('.ck-prob');
+    if (!prob) return;
+    prob.classList.toggle('is-off', !on);
+    const em = prob.querySelector('.ck-prob-head em');
+    if (em && emOn && emOff) em.textContent = on ? emOn : emOff;
+  }
+  function toggleRelay(path, btn) {
     const id = curCid();
     const o = relayLoad(id);
-    set(o, path, !get(o, path));
+    const next = !get(o, path);
+    set(o, path, next);
     relaySave(o, id);
+    if (path === 'check.multiPending' || path === 'fwd.chat' || path === 'fwd.sms') {
+      if (applySwitchUi(btn, next)) return;
+    } else if (path === 'check.auto') {
+      if (applySwitchUi(btn, next)) {
+        applyCardProb(btn, next, '只有「自动查岗」打开时才生效', '「自动查岗」已关闭，下面数值暂不生效');
+        return;
+      }
+    } else if (path === 'fwd.on') {
+      if (applySwitchUi(btn, next)) {
+        applyCardProb(btn, next, '每次你在对应页面发言时按概率转发一次。', '总开关已关闭，下面数值暂不生效。');
+        return;
+      }
+    }
     paint();
   }
-  function toggleReply(path) {
+  function toggleReply(path, btn) {
     const id = curCid();
     const r = replyLoad(id);
-    set(r, path, !get(r, path));
+    const next = !get(r, path);
+    set(r, path, next);
     replySave(r, id);
+    if (path === 'steal.on') {
+      if (applySwitchUi(btn, next)) {
+        applyCardProb(btn, next, '按概率与冷却触发；冷却中不会连续偷拿。', '总开关已关闭，下面数值暂不生效。');
+        return;
+      }
+    } else if (path === 'steal.timerOn') {
+      if (applySwitchUi(btn, next)) { applyCardProb(btn, next); return; }
+    } else if (path === 'fav.on') {
+      if (applySwitchUi(btn, next)) {
+        applyCardProb(btn, next, '按内容是谁发的分开算；概率越高越常收藏。', '总开关已关闭，下面数值暂不生效。');
+        return;
+      }
+    } else if (/^steal\.(cards|mine|fwd|like|comment|repost|post)$/.test(path)) {
+      if (applySwitchUi(btn, next)) return;
+    }
     paint();
   }
-  function toggleStatus(path) {
+  function toggleStatus(path, btn) {
     const id = curCid();
     const c = statusLoad(id);
-    c[path] = !c[path];
+    const next = !c[path];
+    c[path] = next;
     statusSave(c, id);
+    if (path === 'enabled') {
+      if (applySwitchUi(btn, next)) {
+        applyCardProb(btn, next, '每次机会出现时掷一次，命中的概率越高越常换。', '总开关已关闭，下面数值暂不生效。');
+        return;
+      }
+    }
     paint();
   }
-  function toggleCommonSwitch(key) {
-    setCommon(curCid(), key, !commonVal(curCid(), key));
+  function toggleCommonSwitch(key, btn) {
+    const id = curCid();
+    const next = !commonVal(id, key);
+    setCommon(id, key, next);
+    if (key === 'syncReply' && applySwitchUi(btn, next)) return;
     paint();
   }
   function toggleLink(key) {
@@ -1203,10 +1268,10 @@
     if ((el = t.closest('[data-ck-mode]'))) { setMode(el.dataset.ckMode); return; }
     if ((el = t.closest('[data-ck-rec-mode]'))) { state.recTab = el.dataset.ckRecMode === 'snow' ? 'snow' : 'text'; paint(); return; }
     if ((el = t.closest('[data-ck-act]'))) { handleAct(el.dataset.ckAct); return; }
-    if ((el = t.closest('[data-ck-relay-sw]'))) { toggleRelay(el.dataset.ckRelaySw); return; }
-    if ((el = t.closest('[data-ck-reply-sw]'))) { toggleReply(el.dataset.ckReplySw); return; }
-    if ((el = t.closest('[data-ck-status-sw]'))) { toggleStatus(el.dataset.ckStatusSw); return; }
-    if ((el = t.closest('[data-ck-common-sw]'))) { toggleCommonSwitch(el.dataset.ckCommonSw); return; }
+    if ((el = t.closest('[data-ck-relay-sw]'))) { toggleRelay(el.dataset.ckRelaySw, el); return; }
+    if ((el = t.closest('[data-ck-reply-sw]'))) { toggleReply(el.dataset.ckReplySw, el); return; }
+    if ((el = t.closest('[data-ck-status-sw]'))) { toggleStatus(el.dataset.ckStatusSw, el); return; }
+    if ((el = t.closest('[data-ck-common-sw]'))) { toggleCommonSwitch(el.dataset.ckCommonSw, el); return; }
     if ((el = t.closest('[data-ck-link]'))) { toggleLink(el.dataset.ckLink); return; }
   }
 

@@ -48,10 +48,10 @@ console.log('买地 / 升级 / 租金');
 const g = newGame(1);
 ok('买下棉花糖铺扣款并登记', R.buyProperty(g, 0, 1) && g.players[0].cash === R.START_CASH - 600 && g.owners[1] === 0 && g.levels[1] === 0);
 ok('已被买下的地不能再买', !R.buyProperty(g, 1, 1));
-ok('未集齐同组时按基础租金', R.rentOf(g, 1) === 80);
+ok('未集齐同组时按基础租金', R.rentOf(g, 1) === 480);
 R.buyProperty(g, 0, 3);
-ok('集齐 A 组后租金 ×1.5', R.rentOf(g, 1) === 120 && R.ownsGroup(g, 0, 'A'));
-ok('升级扣费并提升租金', R.upgradeProperty(g, 0, 1) && g.levels[1] === 1 && R.rentOf(g, 1) === 240);
+ok('集齐 A 组后租金 ×1.5', R.rentOf(g, 1) === 720 && R.ownsGroup(g, 0, 'A'));
+ok('升级扣费并提升租金', R.upgradeProperty(g, 0, 1) && g.levels[1] === 1 && R.rentOf(g, 1) === 1440);
 R.upgradeProperty(g, 0, 1);
 R.upgradeProperty(g, 0, 1);
 ok('最高 3 级且不能继续升', g.levels[1] === R.MAX_LEVEL && !R.upgradeProperty(g, 0, 1));
@@ -72,9 +72,9 @@ ok('decisionFor 只在钱够时给出买地/升级选项', (() => {
 console.log('车站');
 const gs = newGame(1);
 R.buyProperty(gs, 0, 9);
-ok('一座车站租金 350', R.rentOf(gs, 9) === 350);
+ok('一座车站租金 700', R.rentOf(gs, 9) === 700);
 R.buyProperty(gs, 0, 16);
-ok('两座车站租金 750', R.rentOf(gs, 16) === 750);
+ok('两座车站租金 1600', R.rentOf(gs, 16) === 1600);
 
 console.log('扣款 / 破产 / 结算');
 const gc = newGame(1);
@@ -108,7 +108,7 @@ ok('生日红包 +600', ge.players[0].cash === R.START_CASH + 1100);
 const gh = newGame(1);
 gh.players[0].pos = 7;
 R.applyEvent(gh, 0, seq([5 / 9 + 0.01]));
-ok('顺路回家：回起点并领 1500', gh.players[0].pos === 0 && gh.players[0].cash === R.START_CASH + R.PASS_GO);
+ok('顺路回家：回起点并领过路费', gh.players[0].pos === 0 && gh.players[0].cash === R.START_CASH + R.PASS_GO);
 const gr = newGame(1);
 gr.players[0].pos = 18;
 R.applyEvent(gr, 0, seq([6 / 9 + 0.01]));
@@ -122,7 +122,7 @@ ok('请喝奶茶：每人扣 150', gtr.players[0].cash === R.START_CASH - 300 &&
 
 console.log('联系人随机行动（只看随机数，不评估策略）');
 ok('买地阈值 72%', R.BOT.buyPct === 0.72 && R.botWantsBuy(() => 0.71) && !R.botWantsBuy(() => 0.73));
-ok('升级阈值 55%', R.BOT.upgradePct === 0.55 && R.botWantsUpgrade(() => 0.54) && !R.botWantsUpgrade(() => 0.56));
+ok('升级阈值 60%', R.BOT.upgradePct === 0.60 && R.botWantsUpgrade(() => 0.59) && !R.botWantsUpgrade(() => 0.61));
 ok('固定 rng 输出决定随机选择', (() => {
   let calls = 0;
   R.botWantsBuy(() => { calls++; return 0.1; });
@@ -140,6 +140,70 @@ gj.players[0].jail = 1;
 gj.turnIndex = 0;
 const jr = R.beginTurn(gj);
 ok('监狱自动暂停一回合并切到下一位', jr.skipped && gj.players[0].jail === 0 && gj.turnIndex === 1 && gj.log.some(x => x.includes('暂停行动')));
+
+console.log('地块详情 / 逐级租金');
+const grent = newGame(1);
+ok('平衡参数：初始 3000 / 过路费 500 / 所得税 500 / 租金 ×6', R.START_CASH === 3000 && R.PASS_GO === 500 && R.TAX === 500 && R.RENT_SCALE === 6);
+ok('未售出时显示基础租金，售出后集齐同组 ×1.5', R.rentForLevel(grent, 1, 0) === 480 && (() => {
+  R.buyProperty(grent, 0, 1);
+  const single = R.rentForLevel(grent, 1, 0) === 480;
+  R.buyProperty(grent, 0, 3);
+  return single && R.rentForLevel(grent, 1, 0) === 720 && R.rentForLevel(grent, 1, 1) === 1440 && R.rentForLevel(grent, 1, 3) === 3460;
+})());
+ok('车站租金表 0 / 700 / 1600', R.stationRent(0) === 0 && R.stationRent(1) === 700 && R.stationRent(2) === 1600);
+
+console.log('卖地筹钱');
+const gsell = newGame(1);
+R.buyProperty(gsell, 0, 1);
+R.upgradeProperty(gsell, 0, 1);
+const beforeSell = gsell.players[0].cash;
+const quote = R.sellQuote(gsell, 1);
+const got = R.sellProperty(gsell, 0, 1);
+ok('变卖按已投入 60% 回收并清空归属与等级', quote === 520 && got === 520 && gsell.players[0].cash === beforeSell + 520 && gsell.owners[1] === undefined && gsell.levels[1] === undefined);
+ok('不能重复变卖或不卖别人的地', R.sellProperty(gsell, 0, 1) === 0 && R.sellProperty(gsell, 1, 3) === 0);
+const gst = newGame(1);
+R.buyProperty(gst, 0, 9);
+ok('车站变卖回收 60%', R.sellQuote(gst, 9) === 600 && R.sellProperty(gst, 0, 9) === 600);
+
+const ga = newGame(1);
+R.buyProperty(ga, 0, 1);
+R.buyProperty(ga, 0, 3);
+ga.players[0].cash = 500;
+const rise = R.autoRaise(ga, 0, 1200, seq([0]));
+ok('自动筹钱随机变卖直到够用', rise.sold.length === 2 && rise.raised === 780 && ga.players[0].cash === 1280 && Object.keys(ga.owners).length === 0);
+const ga2 = newGame(1);
+ga2.players[0].cash = 100;
+const rise2 = R.autoRaise(ga2, 0, 500, seq([0]));
+ok('没有地产可卖时停止筹钱', rise2.sold.length === 0 && rise2.raised === 0 && ga2.players[0].cash === 100);
+const ga3 = newGame(1);
+R.buyProperty(ga3, 0, 1);
+R.buyProperty(ga3, 0, 3);
+ga3.players[0].cash = 100;
+const rise3 = R.autoRaise(ga3, 0, 200, seq([0.99]));
+ok('固定随机数选择最后一块地', rise3.sold.length === 1 && rise3.sold[0] === 3 && ga3.owners[1] === 0 && ga3.owners[3] === undefined);
+
+console.log('筹钱事件');
+const gev = newGame(2);
+ok('事件需付款金额：负现金 / 请奶茶按人数', R.eventRequired(gev, 0, R.eventById('dinner')) === 300 && R.eventRequired(gev, 0, R.eventById('treat')) === 300 && R.eventRequired(gev, 0, R.eventById('found')) === 0);
+const gd = newGame(1);
+gd.players[0].cash = 100;
+const dry = R.applyEventDef(gd, 0, R.eventById('dinner'), { deferUser: true });
+ok('玩家缺钱时可延迟结算事件', dry.deferred && !dry.applied && dry.need === 300 && gd.players[0].cash === 100 && !gd.players[0].bankrupt);
+const gbot = newGame(1);
+R.buyProperty(gbot, 1, 1);
+gbot.players[1].cash = 50;
+R.applyEventDef(gbot, 1, R.eventById('dinner'), { rng: seq([0]) });
+ok('联系人缺钱自动随机卖地付款', !gbot.players[1].bankrupt && gbot.owners[1] === undefined && gbot.players[1].cash === 110);
+const gub = newGame(1);
+R.buyProperty(gub, 0, 1);
+gub.players[0].cash = 100;
+R.applyEventDef(gub, 0, R.eventById('dinner'));
+ok('玩家放弃筹钱时事件直接导致破产', gub.players[0].bankrupt && gub.phase === 'over' && gub.owners[1] === undefined);
+const gcol = newGame(1);
+R.buyProperty(gcol, 0, 1);
+gcol.players[0].cash = 50;
+R.applyEventDef(gcol, 1, R.eventById('collect'), { rng: seq([0]) });
+ok('收款事件里玩家缺钱也会自动卖地兜底', !gcol.players[0].bankrupt && gcol.players[0].cash === 210 && gcol.players[1].cash === R.START_CASH + 200);
 
 if (failed) {
   console.log('\n失败 ' + failed + ' 项');
