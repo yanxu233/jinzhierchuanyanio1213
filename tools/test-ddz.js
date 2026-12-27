@@ -53,6 +53,20 @@ ok('包含炸弹/王炸/飞机/顺子/连对', ['bomb', 'rocket', 'plane', 'stra
 ok('手牌强度：强牌 > 弱牌', R.handStrength([C(17), C(16), ...many(15), ...many(14)]) > R.handStrength([C(3), C(4), C(5), C(6), C(7)]));
 ok('牌型结构评分：整顺优于散牌', R.shapeScore([C(3), C(4), C(5), C(6), C(7)], {}) > R.shapeScore([C(3), C(7), C(10), C(14), C(17)], {}));
 
+console.log('边界规则');
+ok('连对不能包含 2', !R.analyze([C(13, 0), C(13, 1), C(14, 0), C(14, 1), C(15, 0), C(15, 1)]));
+ok('飞机不能包含 2', !R.analyze([C(14, 0), C(14, 1), C(14, 2), C(15, 0), C(15, 1), C(15, 2)]));
+ok('四带二识别', (R.analyze([...many(5), C(7), C(8)]) || {}).type === 'four_two_single');
+ok('四带二不能多带一张', !R.analyze([...many(5), C(7), C(8), C(9)]));
+ok('炸弹压四带二', R.beats(R.analyze(many(6)), R.analyze([...many(5), C(7), C(8)])));
+ok('四带二不能压炸弹', !R.beats(R.analyze([...many(5), C(7), C(8)]), R.analyze(many(6))));
+ok('同牌型需同长度比较', !R.beats(R.analyze([...many(4), C(5)]), R.analyze([...many(3), C(6)])));
+ok('顺子长度相同才比较大小', R.beats(R.analyze([C(4), C(5), C(6), C(7), C(8)]), R.analyze([C(3), C(4), C(5), C(6), C(7)])));
+ok('飞机带单压小飞机带单', R.beats(R.analyze([...many(4).slice(0, 3), ...many(5).slice(0, 3), C(8), C(9)]), R.analyze([...many(3).slice(0, 3), ...many(4).slice(0, 3), C(8), C(9)])));
+const lockG = { turn: 0, last: { seat: 1, cards: [C(15)], combo: R.analyze([C(15)]) } };
+ok('管不上时合法候选为空', R.legalMoves([C(3), C(4)], lockG).length === 0);
+ok('管得上时合法候选非空', R.legalMoves([C(16), C(17)], lockG).length > 0);
+
 if (failed) {
   console.log('\n失败 ' + failed + ' 项');
   process.exit(1);

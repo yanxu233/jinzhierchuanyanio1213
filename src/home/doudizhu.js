@@ -30,6 +30,18 @@
     { id: 'flower', emoji: '🌹', label: '送花', act: '给 {name} 送了一束花', reply: '这束花我收下啦。', giveAct: '给你送了一束花', give: '这束花送你。', sound: 'sparkle', thrown: false },
     { id: 'applaud', emoji: '👏', label: '鼓掌', act: '给 {name} 鼓了鼓掌', reply: '别夸了，快出牌。', giveAct: '给你鼓了鼓掌', give: '打得不错，鼓个掌！', sound: 'clap', thrown: false }
   ];
+  /* 经典斗地主快捷语音 */
+  const QUICK_PHRASES = [
+    '快点吧，我等到花儿都谢了！',
+    '你的牌打得也太好了！',
+    '不要走，决战到天亮！',
+    '和你合作真是太愉快了！',
+    '给阿姨倒一杯卡布奇诺！',
+    '你是GG还是MM？'
+  ];
+  const TURN_SEC = { bid: 15, double: 15, play: 20 };
+  const SORT_MODES = ['desc', 'asc', 'suit'];
+  const SORT_LABEL = { desc: '大→小', asc: '小→大', suit: '按花色' };
 
   function toast(msg) {
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); else if (U.toast) U.toast(msg); } catch (e) {}
@@ -273,6 +285,13 @@
         noise(0.16, { filter: 'bandpass', freq: 2500, vol: 0.11 });
         tone(520, 0.14, { type: 'triangle', to: 230, vol: 0.07 });
         break;
+      case 'warn':
+        tone(880, 0.09, { type: 'triangle', vol: 0.08 });
+        tone(1120, 0.11, { type: 'triangle', vol: 0.075, at: 0.11 });
+        break;
+      case 'tick':
+        tone(940, 0.045, { type: 'sine', vol: 0.03 });
+        break;
     }
   }
   /* ---------------- 持久数据 ---------------- */
@@ -351,6 +370,12 @@
     }
     return null;
   }
+  function normRules(x) {
+    const o = x && typeof x === 'object' ? x : {};
+    const base = [1, 2, 3].indexOf(Number(o.base)) >= 0 ? Number(o.base) : 1;
+    const cap = [0, 8, 16, 32, 64].indexOf(Number(o.cap)) >= 0 ? Number(o.cap) : 0;
+    return { base: base, cap: cap };
+  }
   function normGame(g) {
     if (!g || typeof g !== 'object' || ['bid', 'double', 'play', 'over'].indexOf(g.phase) < 0) return null;
     if (!Array.isArray(g.hands) || g.hands.length !== 3) return null;
@@ -414,6 +439,9 @@
       winner: seatOk(g.winner) ? g.winner : null,
       userWin: typeof g.userWin === 'boolean' ? g.userWin : undefined,
       settled: !!g.settled,
+      ming: Array.isArray(g.ming) && g.ming.length === 3 ? g.ming.map(Boolean) : [false, false, false],
+      base: [1, 2, 3].indexOf(Number(g.base)) >= 0 ? Number(g.base) : 1,
+      cap: [0, 8, 16, 32, 64].indexOf(Number(g.cap)) >= 0 ? Number(g.cap) : 0,
       note: String(g.note || ''),
       log: Array.isArray(g.log) ? g.log.slice(-8).map(String) : []
     };
@@ -455,6 +483,7 @@
         code: String(r.code || genCode()).replace(/[^0-9A-Za-z]/g, '').slice(0, 8) || genCode(),
         createdAt: Number(r.createdAt) || Date.now(),
         seats: [null, null],
+        rules: normRules(r.rules),
         log: Array.isArray(r.log) ? r.log.slice(-12) : [],
         game: null
       };
@@ -661,6 +690,7 @@
     const d = load();
     d.room = {
       code: genCode(), createdAt: Date.now(), seats: [null, null],
+      rules: { base: 1, cap: 0 },
       log: [{ at: Date.now(), text: '房间已创建，邀请联系人加入吧。' }], game: null
     };
     save();
@@ -830,7 +860,8 @@
       landlord: null, bids: [null, null, null], doubles: [null, null, null], doubleTurn: bidStart,
       bottom: bottom, hands: hands, acts: [null, null, null], last: null, passes: 0, mult: 1,
       played: [], playCount: [0, 0, 0], moves: [], spring: '', delta: 0, beans: 0, auto: false, afterLine: '',
-      winner: null, userWin: undefined, settled: false,
+      winner: null, userWin: undefined, settled: false, ming: [false, false, false],
+      base: 1, cap: 0,
       note: bidStart === 0 ? '叫地主：轮到你决定' : '叫地主阶段，等待其他玩家…', log: []
     };
   }
@@ -838,7 +869,11 @@
     const r = room();
     if (!r || !roomReady(r)) { toast('还差两位同意加入的联系人（或叫路人补位）'); return false; }
     const g = freshGame();
+    const rules = normRules(r.rules);
+    g.base = rules.base;
+    g.cap = rules.cap;
     g.log.push('发牌完成，开始叫地主');
+    if (rules.base > 1 || rules.cap > 0) g.log.push('房间规则：底分 ×' + rules.base + (rules.cap ? ' · 封顶 ×' + rules.cap : ''));
     r.game = g;
     UI.dealAnim = true;
     UI.lastMoveKey = '';
@@ -882,6 +917,22 @@
     g.log = (g.log || []).slice(-8);
     g.log.push(g.note);
   }
+  function flashSay(place, text) {
+    if (!UI.root || !isActive()) return;
+    try { sayBubble(text, place); } catch (e) {}
+  }
+  function doMing(g, place) {
+    g.ming = Array.isArray(g.ming) && g.ming.length === 3 ? g.ming : [false, false, false];
+    if (g.ming[place]) return;
+    g.ming[place] = true;
+    g.mult = Math.max(1, Number(g.mult) || 1) * 2;
+    g.log = (g.log || []).slice(-8);
+    g.log.push(playerName(place) + ' 明牌！倍数 ×2');
+    g.note = playerName(place) + ' 明牌，倍数翻倍';
+    sfx('rob');
+    callout('明牌！', place);
+    flashSay(place, '明牌！×2');
+  }
   function doDouble(g, place, mode) {
     g.doubles = g.doubles || [null, null, null];
     const isSuper = mode === 'super';
@@ -892,6 +943,7 @@
     g.log.push(playerName(place) + (isSuper ? ' 超级加倍' : (yes ? ' 加倍' : ' 不加倍')));
     sfx(yes ? 'double' : 'pass');
     callout(isSuper ? '超级加倍！' : (yes ? '加倍！' : '不加倍。'), place);
+    flashSay(place, isSuper ? '超级加倍！×4' : (yes ? '加倍！×2' : '不加倍'));
     const order = [g.landlord, (g.landlord + 1) % 3, (g.landlord + 2) % 3];
     let next = -1;
     for (let i = 0; i < 3; i++) {
@@ -906,9 +958,12 @@
     const r = room();
     const g = r && r.game;
     if (!g || g.phase !== 'double' || g.doubleTurn !== place || g.doubles[place] != null) return;
-    const score = handStrength(g.hands[place]);
+    const score = handStrength(g.hands[place]) + Math.max(0, shapeScore(g.hands[place], {})) * 0.12;
     const lv = aiLevel();
     const adj = lv === 'easy' ? 0.8 : (lv === 'hard' ? -0.5 : 0);
+    if (g.landlord === place && !(g.ming && g.ming[place]) && score > (lv === 'hard' ? 5.4 : 6.0) && Math.random() < (lv === 'easy' ? 0.06 : (lv === 'hard' ? 0.3 : 0.18))) {
+      doMing(g, place);
+    }
     const yes = score + 1.0 > (place === g.landlord ? 3.4 : 3.0) + Math.random() * 1.8 + adj;
     let mode = yes ? 'double' : 'no';
     if (lv === 'hard' && score + 0.4 > (place === g.landlord ? 5.2 : 4.8) + Math.random() * 1.6) mode = 'super';
@@ -918,9 +973,10 @@
   function doBid(g, place, action) {
     action = ['call', 'pass', 'rob', 'norb'].indexOf(action) >= 0 ? action : 'pass';
     g.bids[place] = action;
+    const isRerob = action === 'rob' && !!g.bidReRobDone;
     let word = '不叫';
     if (action === 'call') word = '叫地主';
-    else if (action === 'rob') word = '抢地主';
+    else if (action === 'rob') word = isRerob ? '反抢' : '抢地主';
     else if (action === 'norb') word = '不抢';
     else if (g.bidCaller != null) word = '不抢';
     g.log = (g.log || []).slice(-8);
@@ -929,10 +985,12 @@
       g.bidCaller = place;
       if (action === 'rob') g.mult = Math.max(1, Number(g.mult) || 1) * 2;
       sfx(action === 'rob' ? 'rob' : 'bid');
-      callout(action === 'rob' ? '抢地主！' : '叫地主！', place);
+      callout(isRerob ? '反抢！' : (action === 'rob' ? '抢地主！' : '叫地主！'), place);
+      flashSay(place, isRerob ? '反抢！×2' : (action === 'rob' ? '抢地主！×2' : '叫地主！'));
     } else {
       sfx('pass');
       callout(action === 'norb' || g.bidCaller != null ? '不抢！' : '不叫！', place);
+      flashSay(place, action === 'norb' || g.bidCaller != null ? '不抢' : '不叫');
     }
     let next = -1;
     for (let k = 1; k <= 3; k++) {
@@ -975,7 +1033,7 @@
     const r = room();
     const g = r && r.game;
     if (!g || g.phase !== 'bid' || g.bidTurn !== place || g.bids[place] != null) return;
-    const score = handStrength(g.hands[place]);
+    const score = handStrength(g.hands[place]) + Math.max(0, shapeScore(g.hands[place], {})) * 0.12;
     const lv = aiLevel();
     const adj = lv === 'easy' ? 0.9 : (lv === 'hard' ? -0.6 : 0);
     if (g.bidCaller == null) {
@@ -1006,7 +1064,11 @@
         }
       }
     }
-    const score = Math.max(1, Number(g.mult) || 1);
+    const base = [1, 2, 3].indexOf(Number(g.base)) >= 0 ? Number(g.base) : 1;
+    const cap = [0, 8, 16, 32, 64].indexOf(Number(g.cap)) >= 0 ? Number(g.cap) : 0;
+    let score = Math.max(1, Number(g.mult) || 1);
+    if (cap > 0) score = Math.min(score, cap);
+    score *= base;
     const delta = (g.landlord === 0) ? (userWin ? score * 2 : -score * 2) : (userWin ? score : -score);
     g.delta = delta;
     g.note = (userWin ? '你赢了！' : '你输了') + (g.spring ? '（' + g.spring + '）' : '');
@@ -1090,6 +1152,13 @@
     g.log.push(playerName(place) + ' 出了 ' + move.combo.label);
     g.note = playerName(place) + ' 出了 ' + move.combo.label;
     if (!nextHand.length) { finishGame(g, place); return true; }
+    if (place !== 0 && ((nextHand.length === 1 && hand.length > 1) || (nextHand.length === 2 && hand.length > 2))) {
+      sfx('warn');
+      callout(nextHand.length === 1 ? '报单！' : '报双！', place);
+      g.log = (g.log || []).slice(-8);
+      g.log.push(playerName(place) + (nextHand.length === 1 ? ' 报单！' : ' 报双！'));
+      g.note += nextHand.length === 1 ? ' · 报单！' : ' · 报双！';
+    }
     g.turn = (place + 1) % 3;
     return true;
   }
@@ -1145,12 +1214,14 @@
     if (lv === 'easy' && moves.length > 3 && Math.random() < 0.16) {
       return moves[Math.floor(Math.random() * moves.length)];
     }
-    let minOpp = 17;
+    let minOpp = 17, mateLeft = 17;
     for (let seat = 0; seat < 3; seat++) {
-      if (seat === place || sameTeam(g, seat, place)) continue;
-      minOpp = Math.min(minOpp, (g.hands[seat] || []).length);
+      if (seat === place) continue;
+      if (sameTeam(g, seat, place)) mateLeft = Math.min(mateLeft, (g.hands[seat] || []).length);
+      else minOpp = Math.min(minOpp, (g.hands[seat] || []).length);
     }
     const danger = minOpp <= (lv === 'hard' ? 3 : 2);
+    const feedMate = mateLeft <= 2 && g.landlord !== place;
     let best = null, bestScore = -Infinity;
     for (let i = 0; i < moves.length; i++) {
       const m = moves[i];
@@ -1161,6 +1232,11 @@
       if (c.type === 'straight' || c.type === 'pair_straight' || c.type === 'plane' || c.type === 'plane_single' || c.type === 'plane_pair') sc += 8;
       if (c.type === 'triple_single' || c.type === 'triple_pair' || c.type === 'four_two_single' || c.type === 'four_two_pair') sc += 4;
       if (c.type === 'bomb' || c.type === 'rocket') sc -= 800;
+      if (feedMate) {
+        if (c.type === 'single' || c.type === 'pair') sc += 14 - c.main * 1.4;
+        if (c.type === 'bomb' || c.type === 'rocket') sc -= 200;
+        if (c.type === 'single' && c.main >= 15) sc -= 24;
+      }
       if (c.type === 'single') {
         if (c.main >= 16) sc -= 10;
         if (isTopSingle(g, place, c.main)) sc += 8;
@@ -1201,11 +1277,18 @@
       const next = (place + 1) % 3;
       const nextIsOpp = !sameTeam(g, next, place);
       const nextDanger = nextIsOpp && g.hands[next] && g.hands[next].length <= 1;
-      normal.sort(function (a, b) {
-        if (nextDanger && a.combo.main !== b.combo.main) return b.combo.main - a.combo.main;
-        if (a.combo.main !== b.combo.main) return a.combo.main - b.combo.main;
-        return b.cards.length - a.cards.length;
-      });
+      const cntB = {};
+      hand.forEach(function (c) { cntB[c.r] = (cntB[c.r] || 0) + 1; });
+      const scoreBeat = function (m) {
+        const ids = {};
+        m.cards.forEach(function (x) { ids[x.id] = 1; });
+        const rest = hand.filter(function (x) { return !ids[x.id]; });
+        let sc = -m.combo.main * 1.4 + m.cards.length * 2.2;
+        sc += shapeScore(rest, cntB) * (lvN === 'hard' ? 0.85 : (lvN === 'normal' ? 0.45 : 0.15));
+        if (nextDanger) sc += m.combo.main * 1.1;
+        return sc;
+      };
+      normal.sort(function (a, b) { return scoreBeat(b) - scoreBeat(a); });
       return normal[0];
     }
     const bombs = moves.filter(function (m) { return m.combo.type === 'bomb' || m.combo.type === 'rocket'; });
@@ -1239,7 +1322,7 @@
     if (g.last && g.last.seat !== place) {
       const teammate = sameTeam(g, g.last.seat, place);
       if (teammate) {
-        /* 队友出牌一般不压；除非自己能一把出完 */
+        /* 队友出牌一般不压；除非自己能一把出完；队友快走完时也不抢牌权 */
         choice = moves.find(function (m) { return m.cards.length === hand.length; }) || null;
         if (!choice) { applyPass(g, place); return; }
       } else {
@@ -1275,12 +1358,13 @@
   }
 
   /* ---------------- 界面：状态 ---------------- */
-  const UI = { root: null, sel: {}, hintIdx: undefined, inviteOpen: false, inviteSel: {}, confirm: '', giftOpen: false, target: 1, histIdx: -1, histStep: 0, counterOpen: false, lastMoveKey: '', dealAnim: false, suppressClick: false, giftLastAt: 0, contactGiftAt: 0, aiGiftLastAt: 0, lockHeld: false, readonly: false, releaseLock: null };
+  const UI = { root: null, sel: {}, hintIdx: undefined, inviteOpen: false, inviteSel: {}, confirm: '', giftOpen: false, target: 1, histIdx: -1, histStep: 0, counterOpen: false, lastMoveKey: '', dealAnim: false, suppressClick: false, giftLastAt: 0, contactGiftAt: 0, aiGiftLastAt: 0, lockHeld: false, readonly: false, releaseLock: null, sortMode: 'desc', turnKey: '', turnAt: 0, tickTimer: null, quickOpen: false };
   let timers = [];
   let gen = 0;
   function clearTimers() {
     timers.forEach(function (t) { clearTimeout(t); });
     timers = [];
+    if (UI.tickTimer) { clearInterval(UI.tickTimer); UI.tickTimer = null; }
   }
   function later(ms, fn) {
     const my = gen;
@@ -1408,6 +1492,104 @@
       });
     }
     if (g.phase === 'play') contactGiftTick(g);
+    armTurnTimer(g);
+  }
+  /* 你的回合真实倒计时：叫地主 / 加倍 15 秒，出牌 20 秒，最后 5 秒滴答提示，超时自动处理 */
+  function userDecision(g) {
+    if (!g) return false;
+    if (g.phase === 'bid') return Number(g.bidTurn) === 0 && (!g.bids || g.bids[0] == null) && !g.auto;
+    if (g.phase === 'double') return Number(g.turn) === 0 && (!g.doubles || g.doubles[0] == null) && !g.auto;
+    if (g.phase === 'play') return Number(g.turn) === 0 && !g.auto;
+    return false;
+  }
+  function turnKeyOf(g) {
+    if (!g || !userDecision(g)) return '';
+    if (g.phase === 'bid') {
+      return 'bid:' + (g.bidStart || 0) + ':' + (g.bids || []).map(function (x) { return x || '-'; }).join(',') + ':' + (g.bidReRobDone ? 1 : 0);
+    }
+    if (g.phase === 'double') {
+      return 'double:' + (g.landlord == null ? '-' : g.landlord) + ':' + (g.doubles || []).map(function (x) { return x == null ? '-' : x; }).join(',');
+    }
+    if (g.phase === 'play') {
+      const lastKey = g.last ? (g.last.seat + ':' + (g.last.cards || []).map(function (c) { return c.id; }).join(',')) : '-';
+      return 'play:' + (g.moves ? g.moves.length : 0) + ':' + (g.passes || 0) + ':' + lastKey + ':' + (g.hands && g.hands[0] ? g.hands[0].length : 0);
+    }
+    return '';
+  }
+  function armTurnTimer(g) {
+    const key = turnKeyOf(g);
+    const now = Date.now();
+    if (UI.tickTimer) { clearInterval(UI.tickTimer); UI.tickTimer = null; }
+    if (!key) { UI.turnKey = ''; UI.turnAt = 0; UI.tickSec = 0; return; }
+    const total = (TURN_SEC[g.phase] || 20) * 1000;
+    if (UI.turnKey !== key || !UI.turnAt) { UI.turnKey = key; UI.turnAt = now + total; UI.tickSec = 0; }
+    const paint = function () {
+      if (!isActive()) return;
+      const line = UI.root && UI.root.querySelector('.ddz-turnline.live');
+      if (!line) return;
+      const remain = Math.max(0, UI.turnAt - Date.now());
+      const bar = line.querySelector('i');
+      if (bar) bar.style.transform = 'scaleX(' + (total ? Math.max(0, Math.min(1, remain / total)) : 0).toFixed(3) + ')';
+      const sec = line.querySelector('.ddz-turn-sec');
+      if (sec) sec.textContent = Math.max(0, Math.ceil(remain / 1000)) + 's';
+      line.classList.toggle('warn', remain > 0 && remain <= 5000);
+      const secInt = Math.ceil(remain / 1000);
+      if (remain > 0 && remain <= 5000 && secInt !== UI.tickSec) { UI.tickSec = secInt; sfx('tick'); }
+    };
+    paint();
+    UI.tickTimer = setInterval(function () {
+      if (!isActive() || !UI.turnKey) {
+        if (UI.tickTimer) { clearInterval(UI.tickTimer); UI.tickTimer = null; }
+        return;
+      }
+      paint();
+      if (UI.turnAt && Date.now() >= UI.turnAt) {
+        if (UI.tickTimer) { clearInterval(UI.tickTimer); UI.tickTimer = null; }
+        turnTimeout();
+      }
+    }, 200);
+    later(Math.max(40, UI.turnAt - now + 15), function () {
+      if (!isActive()) return;
+      const r = room(); const g1 = r && r.game;
+      if (!g1 || turnKeyOf(g1) !== key) return;
+      turnTimeout();
+    });
+  }
+  function turnTimeout() {
+    if (!isActive() || UI.readonly) return;
+    const r = room();
+    const g = r && r.game;
+    if (!g) return;
+    const key = turnKeyOf(g);
+    if (!key || key !== UI.turnKey) return;
+    const phase = g.phase;
+    UI.turnKey = ''; UI.turnAt = 0;
+    if (phase === 'bid') {
+      userBid(false);
+      toast('超时了，自动不叫');
+    } else if (phase === 'double') {
+      userDouble('no');
+      toast('超时了，自动不加倍');
+    } else if (phase === 'play') {
+      if (g.last && g.last.seat !== 0) {
+        userPass();
+        toast('超时了，自动不出');
+      } else {
+        const hand = g.hands[0] || [];
+        const moves = legalMoves(hand, g);
+        if (moves.length) {
+          moves.sort(function (a, b) { return a.cards.length - b.cards.length || a.combo.main - b.combo.main; });
+          UI.sel = {};
+          moves[0].cards.forEach(function (c) { UI.sel[c.id] = 1; });
+          userPlay();
+          toast('超时了，自动出了一手牌');
+        } else {
+          userPass();
+          toast('超时了，自动不出');
+        }
+      }
+    }
+    renderRoot();
   }
   /* 联系人（仅通讯录里的人，路人不会）在对局中随机主动互动，比如倒茶 / 卡布奇诺 */
   function contactSeatPlaces() {
@@ -1467,6 +1649,14 @@
     doDouble(g, 0, mode);
     save();
   }
+  function userMing() {
+    const r = room();
+    const g = r && r.game;
+    if (!g || g.phase !== 'double' || g.landlord !== 0 || !g.doubles || g.doubles[0] != null) return;
+    if (g.ming && g.ming[0]) return;
+    doMing(g, 0);
+    save();
+  }
   function userPlay() {
     const r = room();
     const g = r && r.game;
@@ -1499,7 +1689,7 @@
     if (!g || g.phase !== 'play' || g.turn !== 0) return;
     const hand = g.hands[0] || [];
     const moves = legalMoves(hand, g);
-    if (!moves.length) { toast('没有能管上的牌，点「不出」吧'); return; }
+    if (!moves.length) { toast('没有能管上的牌，点「要不起」吧'); return; }
     moves.sort(function (a, b) {
       const ab = (a.combo.type === 'bomb' || a.combo.type === 'rocket') ? 1 : 0;
       const bb = (b.combo.type === 'bomb' || b.combo.type === 'rocket') ? 1 : 0;
@@ -1513,6 +1703,38 @@
     UI.sel = {};
     moves[idx].cards.forEach(function (c) { UI.sel[c.id] = 1; });
     sfx('select');
+  }
+  function sayBubble(text, place) {
+    const panel = H.panel || document.getElementById('panel');
+    const root = UI.root;
+    if (!panel || !root || !text) return null;
+    const el = place === 0 ? root.querySelector('.ddz-me-who .ddz-ava') :
+      root.querySelector('.ddz-opp-card[data-ddz-seat="' + place + '"]');
+    const pr = panel.getBoundingClientRect();
+    const er = el ? el.getBoundingClientRect() : null;
+    const tx = (er ? er.left + er.width / 2 : pr.left + pr.width / 2) - pr.left;
+    const ty = (er ? er.top + er.height / 2 : pr.top + pr.height / 2) - pr.top;
+    const layer = document.createElement('div');
+    layer.className = 'ddz-fx-layer';
+    layer.innerHTML = '<span class="ddz-fx-say" style="left:' + Math.max(82, Math.min(pr.width - 82, tx)) + 'px;top:' + Math.max(64, ty - 58) + 'px">' + esc(text) + '</span>';
+    panel.appendChild(layer);
+    setTimeout(function () { if (layer.parentNode) layer.parentNode.removeChild(layer); }, 1900);
+    return layer;
+  }
+  function playQuickPhrase(i) {
+    const text = QUICK_PHRASES[i];
+    if (!text) return;
+    const r = load().room;
+    const g = r && r.game;
+    if (!g || g.phase !== 'play') return;
+    g.log = (g.log || []).slice(-8);
+    g.log.push('你：' + text);
+    save();
+    UI.quickOpen = false;
+    renderRoot();
+    sayBubble(text, 0);
+    sfx('reply');
+    if (!voiceSay(text)) announce(text);
   }
 
   /* ---------------- 界面：渲染 ---------------- */
@@ -1735,6 +1957,11 @@
           '</div>' +
         '</div>' +
         '<div class="ddz-seats">' + seats + '</div>' +
+        (!r.game ? '<div class="ddz-rules-row">' +
+          '<span class="ddz-rules-tip">房间规则</span>' +
+          '<button class="ddz-rule-pill" type="button" data-ddz-rule-base>底分 ×' + ((r.rules && r.rules.base) || 1) + '</button>' +
+          '<button class="ddz-rule-pill" type="button" data-ddz-rule-cap>封顶 ' + ((r.rules && r.rules.cap) ? '×' + r.rules.cap : '不限') + '</button>' +
+        '</div>' : '') +
         '<div class="ddz-room-actions">' +
           (UI.confirm === 'close'
             ? '<div class="ddz-confirm on-paper"><span>关闭房间？房间里的座位与动态都会清空</span><button class="ddz-op-btn" type="button" data-ddz-confirm-cancel>取消</button><button class="ddz-op-btn danger" type="button" data-ddz-dissolve-confirm>确定关闭</button></div>'
@@ -1769,7 +1996,10 @@
     return '<div class="ddz-opp-card' + ((g.phase !== 'over' && g.turn === place) ? ' turn' : '') + (g.phase === 'play' ? ' ddz-opp-click' : '') + '" data-ddz-seat="' + place + '"' + (g.phase === 'play' ? ' title="点一下跟他互动"' : '') + '>' +
       '<div class="ddz-opp-head">' + avatarHtml(name, ava, 'md') +
         '<div class="ddz-opp-main"><b>' + esc(name) + '</b>' +
-          '<small>' + (role ? '<em class="ddz-role ' + (place === g.landlord ? 'lord' : 'farm') + '">' + role + '</em> · ' : '') + '剩 ' + count + ' 张</small></div>' +
+          '<small>' + (role ? '<em class="ddz-role ' + (place === g.landlord ? 'lord' : 'farm') + '">' + role + '</em> · ' : '') +
+            (g.ming && g.ming[place - 1] ? '<em class="ddz-ming-tag">明牌</em> · ' : '') +
+            (count > 0 && count <= 2 ? '<em class="ddz-leftwarn' + (count === 1 ? ' one' : '') + '">' + (count === 1 ? '报单' : '报双') + '</em> · ' : '') +
+            '剩 ' + count + ' 张</small></div>' +
       '</div>' +
       '<div class="ddz-opp-act">' + thinking + actHtml + '</div>' +
     '</div>';
@@ -1792,9 +2022,22 @@
     }
     return '<div class="ddz-game-ops">' +
       (g.phase === 'play' ? '<button class="ddz-op-btn' + (UI.giftOpen ? ' on' : '') + '" type="button" data-ddz-interact>' + (UI.giftOpen ? '收起互动' : '互动') + '</button>' : '') +
+      (g.phase === 'play' ? '<button class="ddz-op-btn' + (UI.quickOpen ? ' on' : '') + '" type="button" data-ddz-quick-toggle>' + (UI.quickOpen ? '收起快捷语' : '快捷语') + '</button>' : '') +
+      (g.phase === 'over' ? '' : '<button class="ddz-op-btn" type="button" data-ddz-sort>理牌：' + SORT_LABEL[UI.sortMode || 'desc'] + '</button>') +
       (g.phase === 'over' ? '' : '<button class="ddz-op-btn' + (g.auto ? ' on' : '') + '" type="button" data-ddz-auto>' + (g.auto ? '取消托管' : '托管') + '</button>') +
       (g.phase === 'over' ? '' : '<button class="ddz-op-btn" type="button" data-ddz-end-game>结束对局</button>') +
       '<button class="ddz-op-btn danger" type="button" data-ddz-dissolve>关闭房间</button>' +
+    '</div>';
+  }
+  function quickPanelHtml() {
+    if (!UI.quickOpen || !room() || !room().game || room().game.phase !== 'play') return '';
+    return '<div class="ddz-quick-panel">' +
+      '<div class="ddz-quick-head"><b>快捷语</b><span>点一句发出去</span></div>' +
+      '<div class="ddz-quick-list">' +
+        QUICK_PHRASES.map(function (text, i) {
+          return '<button class="ddz-quick-item" type="button" data-ddz-quick="' + i + '">' + esc(text) + '</button>';
+        }).join('') +
+      '</div>' +
     '</div>';
   }
   function giftPanelHtml() {
@@ -1923,9 +2166,23 @@
     }
     playContactToMeFx(fromSeat, item, { say: '还你一个！', sound: 'return', shake: true, thrown: true });
   }
+  function displayHandSort(cards) {
+    const arr = (cards || []).slice();
+    const mode = UI.sortMode || 'desc';
+    if (mode === 'asc') arr.sort(function (a, b) { return a.r - b.r || a.s - b.s; });
+    else if (mode === 'suit') {
+      arr.sort(function (a, b) {
+        const sa = a.r >= 16 ? 4 : (a.s || 0);
+        const sb = b.r >= 16 ? 4 : (b.s || 0);
+        if (sa !== sb) return sa - sb;
+        return b.r - a.r;
+      });
+    } else arr.sort(function (a, b) { return b.r - a.r || a.s - b.s; });
+    return arr;
+  }
   function renderGame(r) {
     const g = r.game;
-    const hand = sortHand((g.hands[0] || []).slice());
+    const hand = displayHandSort(g.hands[0] || []);
     const sel = {};
     hand.forEach(function (c) { if (UI.sel && UI.sel[c.id]) sel[c.id] = 1; });
     UI.sel = sel;
@@ -1946,19 +2203,29 @@
       }
     } else if (g.phase === 'double') {
       if (g.turn === 0) {
-        actions = '<div class="ddz-bid-hint">要加倍吗？当前倍数 ×' + (g.mult || 1) + '</div>' +
+        const canMing = g.landlord === 0 && !(g.ming && g.ming[0]);
+        actions = '<div class="ddz-bid-hint">要加倍吗？当前倍数 ×' + (g.mult || 1) +
+          (g.ming && g.ming[0] ? ' · 已明牌' : '') + '</div>' +
           '<button class="ddz-btn primary" type="button" data-ddz-double="no">不加倍</button>' +
           '<button class="ddz-btn primary gold" type="button" data-ddz-double="yes">加倍</button>' +
-          '<button class="ddz-btn primary gold" type="button" data-ddz-double="super">超级加倍</button>';
+          '<button class="ddz-btn primary gold" type="button" data-ddz-double="super">超级加倍</button>' +
+          (canMing ? '<button class="ddz-btn" type="button" data-ddz-ming>明牌 ×2</button>' : '');
       } else {
         actions = '<div class="ddz-wait"><span class="ddz-think">' + esc(playerName(g.turn)) + ' 考虑加倍<i></i><i></i><i></i></span></div>';
       }
     } else if (g.phase === 'play') {
       if (g.turn === 0) {
         const canPass = !!(g.last && g.last.seat !== 0);
-        actions = '<button class="ddz-btn" type="button" data-ddz-pass' + (canPass ? '' : ' disabled') + '>不出</button>' +
-          '<button class="ddz-btn" type="button" data-ddz-hint>提示</button>' +
-          '<button class="ddz-btn primary" type="button" data-ddz-play>出牌</button>';
+        const canBeat = canPass && legalMoves(g.hands[0] || [], g).length > 0;
+        if (canPass && !canBeat) {
+          actions = '<button class="ddz-btn primary gold" type="button" data-ddz-pass>要不起</button>' +
+            '<button class="ddz-btn" type="button" data-ddz-hint disabled>提示</button>' +
+            '<button class="ddz-btn primary" type="button" data-ddz-play disabled>出牌</button>';
+        } else {
+          actions = '<button class="ddz-btn" type="button" data-ddz-pass' + (canPass ? '' : ' disabled') + '>不出</button>' +
+            '<button class="ddz-btn" type="button" data-ddz-hint>提示</button>' +
+            '<button class="ddz-btn primary" type="button" data-ddz-play>出牌</button>';
+        }
       } else {
         actions = '<div class="ddz-wait"><span class="ddz-think">' + esc(playerName(g.turn)) + ' 思考中<i></i><i></i><i></i></span></div>';
       }
@@ -1968,10 +2235,23 @@
       const wrole = g.winner != null ? playerRole(g, g.winner) : '';
       const delta = Number(g.delta) || 0;
       const beansNow = g.beans ? g.beans : (load().stats.beans == null ? 1000 : load().stats.beans);
+      const remainRows = [1, 2, 0].map(function (place) {
+        const left = g.hands && g.hands[place] ? g.hands[place].length : 0;
+        if (!left) return '';
+        const cards = displayHandSort(g.hands[place] || []);
+        return '<div class="ddz-result-remain-row"><b>' + esc(playerName(place)) + '（' + esc(playerRole(g, place)) + '）剩 ' + left + ' 张</b>' +
+          '<div class="ddz-result-remain-cards">' + cards.map(function (c) { return cardHtml(c, { mini: true }); }).join('') + '</div></div>';
+      }).join('');
+      const baseScore = [1, 2, 3].indexOf(Number(g.base)) >= 0 ? Number(g.base) : 1;
+      const capScore = [0, 8, 16, 32, 64].indexOf(Number(g.cap)) >= 0 ? Number(g.cap) : 0;
       actions = '<div class="ddz-result ' + (win ? 'win' : 'lose') + '">' +
         '<b>' + (win ? '这一局你赢了' : '这一局你输了') + '</b>' +
-        '<span>' + esc(wname) + '（' + esc(wrole) + '）先出完 · 倍数 ×' + g.mult + (g.spring ? ' · ' + esc(g.spring) : '') + '</span>' +
+        '<span>' + esc(wname) + '（' + esc(wrole) + '）先出完 · 倍数 ×' + g.mult +
+          (g.spring ? ' · ' + esc(g.spring) : '') +
+          (baseScore > 1 ? ' · 底分 ×' + baseScore : '') +
+          (capScore ? ' · 封顶 ×' + capScore : '') + '</span>' +
         '<span class="ddz-result-beans">欢乐豆 ' + (delta > 0 ? '+' : '') + delta + ' · 现有 ' + beansNow + ' 豆</span>' +
+        (remainRows ? '<details class="ddz-result-remain"><summary>看剩余手牌</summary>' + remainRows + '</details>' : '') +
         (g.afterLine ? '<span class="ddz-result-say">“' + esc(g.afterLine) + '”</span>' : '') +
         '<div class="ddz-result-actions">' +
           '<button class="ddz-btn primary" type="button" data-ddz-again>再来一局</button>' +
@@ -2008,9 +2288,10 @@
       '<span class="ddz-last-k">上一手 · ' + esc(playerName(g.last.seat)) + ' · ' + esc(g.last.combo.label) + '</span>' +
       '<div class="ddz-last-cards">' + g.last.cards.map(function (c) { return cardHtml(c, { mini: true }); }).join('') + '</div>' +
       '</div>' : '';
-    const turnBar = (g.phase === 'bid' || g.phase === 'double' || g.phase === 'play') && g.turn === 0 ?
-      '<div class="ddz-turnline" aria-hidden="true"><i></i></div>' : '';
+    const turnBar = userDecision(g) ?
+      '<div class="ddz-turnline live" aria-hidden="true"><i></i><span class="ddz-turn-sec">' + (TURN_SEC[g.phase] || 20) + 's</span></div>' : '';
     const autoBadge = g.auto ? ' <em class="ddz-auto-tag">托管中</em>' : '';
+    const mingBadge = (g.ming && g.ming[0]) ? ' <em class="ddz-ming-tag">明牌</em>' : '';
     return '<div class="ddz ddz-game' + (waiting ? ' waiting' : '') + (bombLast ? ' bomb-fx' : '') + '">' +
       '<div class="ddz-game-top">' +
         '<span class="ddz-roomcode">房间 #' + esc(r.code) + '</span>' +
@@ -2018,6 +2299,7 @@
       '</div>' +
       gameOpsHtml(g) +
       giftPanelHtml() +
+      quickPanelHtml() +
       counterHtml(g) +
       '<div class="ddz-table">' +
         '<div class="ddz-opps">' + oppSeatHtml(g, 1) + oppSeatHtml(g, 2) + '</div>' +
@@ -2030,9 +2312,9 @@
       '<div class="ddz-me">' +
         '<div class="ddz-me-head">' +
           '<span class="ddz-me-who">' + avatarHtml(myName(), myAvatar(), 'md') +
-            '<span class="ddz-me-name">我' + (g.landlord != null ? ' <em class="ddz-role ' + (g.landlord === 0 ? 'lord' : 'farm') + '">' + playerRole(g, 0) + '</em>' : '') + autoBadge + '</span>' +
+            '<span class="ddz-me-name">我' + (g.landlord != null ? ' <em class="ddz-role ' + (g.landlord === 0 ? 'lord' : 'farm') + '">' + playerRole(g, 0) + '</em>' : '') + mingBadge + autoBadge + '</span>' +
           '</span>' +
-          '<b class="ddz-me-count"><span class="ddz-me-left">剩 ' + hand.length + ' 张</span><span class="ddz-sel-label"' + (selCombo ? '' : ' hidden') + '>' + (selCombo ? esc(selCombo.label) : '') + '</span></b></div>' +
+          '<b class="ddz-me-count"><span class="ddz-me-left">' + (hand.length > 0 && hand.length <= 2 ? '<em class="ddz-leftwarn' + (hand.length === 1 ? ' one' : '') + '">' + (hand.length === 1 ? '报单' : '报双') + '</em> ' : '') + '剩 ' + hand.length + ' 张</span><span class="ddz-sel-label"' + (selCombo ? '' : ' hidden') + '>' + (selCombo ? esc(selCombo.label) : '') + '</span></b></div>' +
         '<div class="ddz-hand">' + handHtml + '</div>' +
       '</div>' +
       turnBar +
@@ -2230,7 +2512,32 @@
     }
     if (ds.ddzInteract != null) {
       UI.giftOpen = !UI.giftOpen;
+      UI.quickOpen = false;
       UI.confirm = '';
+      renderRoot();
+      return;
+    }
+    if (ds.ddzQuickToggle != null) {
+      UI.quickOpen = !UI.quickOpen;
+      UI.giftOpen = false;
+      UI.confirm = '';
+      renderRoot();
+      return;
+    }
+    if (ds.ddzQuick != null) {
+      playQuickPhrase(Number(ds.ddzQuick));
+      return;
+    }
+    if (ds.ddzSort != null) {
+      const i = SORT_MODES.indexOf(UI.sortMode || 'desc');
+      UI.sortMode = SORT_MODES[(i + 1) % SORT_MODES.length];
+      sfx('select');
+      toast('理牌：' + SORT_LABEL[UI.sortMode]);
+      renderRoot();
+      return;
+    }
+    if (ds.ddzMing != null) {
+      userMing();
       renderRoot();
       return;
     }
@@ -2447,6 +2754,24 @@
       renderRoot();
       return;
     }
+    if (ds.ddzRuleBase != null || ds.ddzRuleCap != null) {
+      const r0 = room();
+      if (!r0 || r0.game) return;
+      r0.rules = normRules(r0.rules);
+      if (ds.ddzRuleBase != null) {
+        const vals = [1, 2, 3];
+        r0.rules.base = vals[(vals.indexOf(r0.rules.base) + 1) % vals.length];
+        toast('房间底分：×' + r0.rules.base);
+      } else {
+        const caps = [0, 8, 16, 32, 64];
+        r0.rules.cap = caps[(caps.indexOf(r0.rules.cap) + 1) % caps.length];
+        toast('封顶倍数：' + (r0.rules.cap ? '×' + r0.rules.cap : '不限'));
+      }
+      sfx('select');
+      save();
+      renderRoot();
+      return;
+    }
     if (ds.ddzBid) {
       userBid(ds.ddzBid === 'yes');
       UI.sel = {};
@@ -2553,6 +2878,10 @@
     UI.dealAnim = false;
     UI.suppressClick = false;
     UI.lastCardTap = null;
+    UI.quickOpen = false;
+    UI.turnKey = '';
+    UI.turnAt = 0;
+    UI.tickSec = 0;
     root.onclick = function (e) {
       const seq = sfxTick;
       onRootClick(e);

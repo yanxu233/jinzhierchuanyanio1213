@@ -2116,10 +2116,13 @@
     if (!m) return;
     if (!chatOpen) {
       book.unread = (Number(book.unread) || 0) + 1;
-      if (alive() && UI.view === 'reader' && UI.bookId === book.id) {
+      const inReader = alive() && UI.view === 'reader' && UI.bookId === book.id;
+      if (inReader) {
         toast(name + '：' + String(text).slice(0, 80), 2800);
       }
-      if (document.hidden) {
+      /* 正在读这本书时用页内 toast；其余情况（包括在桌面 / 别的应用里）统一走通知层，
+         桌面横幅与后台系统通知由 control.js 自己判断，不能只在 document.hidden 时才发 */
+      if (!inReader || document.hidden) {
         try {
           const sys = Y.system;
           if (sys && typeof sys.notify === 'function') {

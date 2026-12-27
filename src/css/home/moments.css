@@ -1124,6 +1124,20 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
   background:var(--x-blue);color:#fff;
 }
 .x-dm-send .x-ic{width:19px;height:19px}
+.x-dm-tool.on{color:var(--x-blue)}
+.x-dm-hold{
+  display:none;flex:1;min-width:0;height:40px;
+  align-items:center;justify-content:center;
+  border-radius:999px;border:1px solid var(--x-line);
+  background:var(--x-chip);color:var(--x-text);
+  font-family:var(--sans);font-size:14px;font-weight:600;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.x-dm-hold.rec,.x-dm-hold:active{border-color:var(--x-blue);color:var(--x-blue);background:var(--x-press)}
+.x-dm-form.voice-on #x-dm-input{display:none}
+.x-dm-form.voice-on .x-dm-send{display:none}
+.x-dm-form.voice-on .x-dm-hold{display:flex}
 
 /* ---- 个人主页 ---- */
 .x-prof-banner{height:118px;overflow:hidden;background:var(--x-ava)}

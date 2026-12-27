@@ -242,6 +242,10 @@
     let groupModalOv = null;
     let groupPickOv = null;
     let searchTimer = 0;
+    /* 长按单张自行添加字卡进入批量管理并勾选该张 */
+    let cardPress = null;
+    let cardPressSuppress = false;
+    let cardPressSuppressTimer = 0;
     /* 折叠 / 分组筛选 / 分批显示：只是界面状态，不落存储 */
     const folded = {};
     const groupFilter = {};
@@ -783,7 +787,7 @@
       const action = switchHtml(!off, 'data-libsc="' + esc(c.id) + '" data-kind="' + kind + '"', off ? '启用这张字卡' : '关闭这张字卡') +
         editBtn +
         (added ? '<button class="st-del" type="button" data-delstatus="' + esc(c.id) + '" data-kind="' + kind + '" aria-label="删除这张字卡">×</button>' : '');
-      return '<div class="rp-card lib-card st-card' + (off ? ' off' : '') + '">' + chk + lead +
+      return '<div class="rp-card lib-card st-card' + (off ? ' off' : '') + '" data-bkey="' + esc(bkey) + '">' + chk + lead +
         '<p>' + esc(c.text) + '</p>' + weightUi + action + '</div>';
     }
 
@@ -1008,7 +1012,7 @@
       const quietTa = qd && qd.ta && qd.ta !== qd.me
         ? '<span class="lib-quiet-ta">联系人手机：' + esc(qd.ta) + '</span>'
         : '';
-      return '<div class="rp-card lib-card' + (off ? ' off' : '') + '">' + chk + thumb +
+      return '<div class="rp-card lib-card' + (off ? ' off' : '') + '" data-bkey="' + esc(bkey) + '">' + chk + thumb +
         (group ? '<span class="st-badge lib-group">' + esc(group) + '</span>' : '') + voiceBadge + quietBadge +
         '<p>' + esc(qd ? qd.me : text) + quietTa + '</p>' + action + '</div>';
     }
@@ -3668,7 +3672,84 @@
     }
 
     /* ---------------- 事件 ---------------- */
+    function clearCardPress(){
+      if(cardPress && cardPress.timer) clearTimeout(cardPress.timer);
+      cardPress = null;
+    }
+    function releaseCardPressSuppress(){
+      if(!cardPressSuppress) return;
+      if(cardPressSuppressTimer) clearTimeout(cardPressSuppressTimer);
+      cardPressSuppressTimer = setTimeout(function(){
+        cardPressSuppressTimer = 0;
+        cardPressSuppress = false;
+      }, 450);
+    }
+    function enterCardBatch(bkey){
+      if(!bkey || src !== 'added') return;
+      clearCardPress();
+      cardPressSuppress = true;
+      try { if(navigator.vibrate) navigator.vibrate(8); } catch(err) {}
+      batchOn = true;
+      batchSel = {};
+      batchSel[bkey] = 1;
+      draw();
+    }
+    function isCardPressTarget(e){
+      if(!e || !e.target || !e.target.closest) return null;
+      const card = e.target.closest('.lib-card[data-bkey]');
+      if(!card) return null;
+      if(e.target.closest('button, input, select, textarea, a, label')) return null;
+      return card;
+    }
+    wrap.addEventListener('pointerdown', function(e){
+      /* 新手势开始：上一发长按留下的 click 屏蔽作废，避免吞掉下一次点击 */
+      if(cardPressSuppress){
+        cardPressSuppress = false;
+        if(cardPressSuppressTimer){ clearTimeout(cardPressSuppressTimer); cardPressSuppressTimer = 0; }
+      }
+      if(e.button && e.button !== 0) return;
+      if(batchOn || src !== 'added' || committing) return;
+      const card = isCardPressTarget(e);
+      if(!card) return;
+      const bkey = card.dataset.bkey || '';
+      if(!bkey) return;
+      clearCardPress();
+      cardPress = {
+        x: e.clientX, y: e.clientY, key: bkey,
+        timer: setTimeout(function(){
+          const press = cardPress;
+          cardPress = null;
+          if(!press) return;
+          enterCardBatch(press.key);
+        }, 480)
+      };
+    }, { passive: true });
+    wrap.addEventListener('pointermove', function(e){
+      if(!cardPress) return;
+      if(Math.abs(e.clientX - cardPress.x) > 9 || Math.abs(e.clientY - cardPress.y) > 9) clearCardPress();
+    }, { passive: true });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function(ev){
+      wrap.addEventListener(ev, function(){
+        clearCardPress();
+        releaseCardPressSuppress();
+      }, { passive: true });
+    });
+    wrap.addEventListener('contextmenu', function(e){
+      if(src !== 'added') return;
+      const card = isCardPressTarget(e);
+      if(!card) return;
+      e.preventDefault();
+      if(batchOn) return;
+      enterCardBatch(card.dataset.bkey || '');
+    });
     wrap.addEventListener('click', function(e){
+      if(cardPressSuppress){
+        cardPressSuppress = false;
+        if(cardPressSuppressTimer){ clearTimeout(cardPressSuppressTimer); cardPressSuppressTimer = 0; }
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       /* 弹层蒙版：点空白处关闭（导入进行中不允许关） */
       if(e.target.classList && e.target.classList.contains('lib-modal')){
         if(e.target === groupModalOv){ gmPath = ''; hideGroupModal(); draw(); return; }

@@ -738,6 +738,7 @@
     gif: '<svg class="x-ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8.2 10.2H6.8a1.3 1.3 0 0 0-1.3 1.3v1.3a1.3 1.3 0 0 0 1.3 1.3h1.4v-1.6H7.4"/><path d="M11 10v4M13.5 14v-4h2.2M13.5 12h1.8"/></svg>',
     poll: '<svg class="x-ic" viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-7"/></svg>',
     emoji: '<svg class="x-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg>',
+    voice: '<svg class="x-ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3M8.5 21h7"/></svg>',
     poke: '<svg class="x-ic" viewBox="0 0 24 24"><path d="M9 12.5V6.2a1.15 1.15 0 0 1 2.3 0v4.6M11.3 10.8V4.6a1.15 1.15 0 0 1 2.3 0v6.2M13.6 11V6.4a1.15 1.15 0 0 1 2.3 0v5.4"/><path d="M15.9 10.5a1.15 1.15 0 0 1 2.3 0v4.9c0 3.2-2.1 5.4-5.3 5.4h-1.2c-1.9 0-3-.8-4-2.4l-2.4-3.8a1.2 1.2 0 0 1 2-1.3L9 16"/></svg>',
     schedule: '<svg class="x-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17"/><path d="M12 13v3l2 1.2"/></svg>',
     plus: '<svg class="x-ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
@@ -794,6 +795,7 @@
   const dmTyping = Object.create(null);
   let composeVis = null, composePhoto = '';
   let dmFwdMenu = null, dmFwdPress = null, dmBubbleBound = false, dmVoiceAudio = null, dmSelectCtl = null;
+  let dmVoiceOn = false, dmRec = null;
   let povDraftsOpen = false;
   let dmQuery = '', gifOpen = false;
   let dmListState = RK.createState();
@@ -3150,6 +3152,158 @@
       if (p && p.catch) p.catch(function () {});
     } catch (e) {}
   }
+  /* 按住说话：真实录音（MediaRecorder），音频写进媒体库（mref） */
+  function dmHoldMedia(dataUrl, prefix) {
+    const s = String(dataUrl || '');
+    if (!s || s.indexOf('data:') !== 0) return s;
+    try {
+      const m = window.Y && window.Y.store && window.Y.store.media;
+      if (m && typeof m.hold === 'function') {
+        const r = String(m.hold(s, prefix || 'dm-voice') || '');
+        if (r) return r;
+      }
+    } catch (e) {}
+    return s;
+  }
+  function dmBlobToDataURL(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) return resolve('');
+      const r = new FileReader();
+      r.onload = function () { resolve(String(r.result || '')); };
+      r.onerror = function () { resolve(''); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function dmPickAudioMime() {
+    if (typeof window.MediaRecorder === 'undefined' || !window.MediaRecorder.isTypeSupported) return '';
+    const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    for (let i = 0; i < list.length; i++) {
+      try { if (window.MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) {}
+    }
+    return '';
+  }
+  function dmStopStream(stream) {
+    if (!stream) return;
+    try { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
+  }
+  function dmMicErrorText(err) {
+    const name = (err && err.name) || '';
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError')
+      return '麦克风权限被拒绝，请在浏览器允许麦克风后重试';
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError')
+      return '没有找到可用的麦克风';
+    if (name === 'NotReadableError' || name === 'TrackStartError')
+      return '麦克风被其它应用占用，请稍后再试';
+    return '无法打开麦克风，请检查浏览器权限';
+  }
+  function dmRecSupportError() {
+    if (window.isSecureContext === false) return '当前页面不是安全连接，无法录音（请用 HTTPS 或 localhost 打开）';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined')
+      return '这个浏览器不支持录音';
+    return '';
+  }
+  function dmStartRec(e, hold) {
+    if (dmRec) return;
+    const bad = dmRecSupportError();
+    if (bad) { if (H.toast) H.toast(bad); return; }
+    const t = threadOf(dmId);
+    if (!t) return;
+    const st = {
+      tid: t.id, hold: hold, y: e ? Number(e.clientY) || 0 : 0,
+      recStartAt: 0, stream: null, recorder: null, chunks: [], timer: 0,
+      cancelSlide: false, onMove: null, onUp: null, onCancel: null
+    };
+    dmRec = st;
+    if (hold) { hold.classList.add('rec'); hold.textContent = '正在准备…'; }
+    const onMove = function (ev) {
+      if (dmRec !== st) return;
+      const dy = (Number(ev.clientY) || 0) - st.y;
+      const cancel = dy < -56;
+      if (cancel !== st.cancelSlide) {
+        st.cancelSlide = cancel;
+        if (hold) hold.textContent = cancel ? '松开 取消' : '松开 发送';
+      }
+    };
+    const onUp = function (ev) {
+      if (dmRec !== st) return;
+      if (ev && ev.preventDefault) ev.preventDefault();
+      dmFinishRec(true);
+    };
+    const onCancel = function () { if (dmRec === st) dmFinishRec(false); };
+    st.onMove = onMove; st.onUp = onUp; st.onCancel = onCancel;
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    st.timer = setInterval(function () {
+      if (dmRec !== st) return;
+      if (st.recStartAt && (Date.now() - st.recStartAt) / 1000 >= 60) dmFinishRec(false);
+    }, 120);
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (dmRec !== st) { dmStopStream(stream); return; }
+      st.stream = stream;
+      if (st.cancelSlide) { dmFinishRec(false); return; }
+      try {
+        const mime = dmPickAudioMime();
+        const rec = mime
+          ? new window.MediaRecorder(stream, { mimeType: mime })
+          : new window.MediaRecorder(stream);
+        rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) st.chunks.push(ev.data); };
+        rec.start();
+        st.recorder = rec;
+        st.recStartAt = Date.now();
+        if (hold) hold.textContent = st.cancelSlide ? '松开 取消' : '松开 发送';
+      } catch (err) {
+        dmFinishRec(false);
+        if (H.toast) H.toast('录音没有启动成功，请重试');
+      }
+    }, function (err) {
+      if (dmRec !== st) return;
+      dmFinishRec(false);
+      if (H.toast) H.toast(dmMicErrorText(err));
+    });
+  }
+  function dmFinishRec(commit) {
+    const st = dmRec;
+    if (!st) return;
+    dmRec = null;
+    if (st.timer) { clearInterval(st.timer); st.timer = 0; }
+    window.removeEventListener('pointermove', st.onMove);
+    window.removeEventListener('pointerup', st.onUp);
+    window.removeEventListener('pointercancel', st.onCancel);
+    if (st.hold) { st.hold.classList.remove('rec'); st.hold.textContent = '按住 说话'; }
+    const dur = st.recStartAt ? (Date.now() - st.recStartAt) / 1000 : 0;
+    const activeRec = st.recorder && st.recorder.state !== 'inactive' ? st.recorder : null;
+    const cancel = !commit || st.cancelSlide;
+    if (cancel || dur < 0.6 || !activeRec) {
+      if (activeRec) { try { activeRec.onstop = null; activeRec.stop(); } catch (e) {} }
+      dmStopStream(st.stream);
+      if (!cancel && !activeRec) { if (H.toast) H.toast('正在打开麦克风，请按住说话再松开'); }
+      else if (!cancel && dur < 0.6) { if (H.toast) H.toast('按住说话，松开发送'); }
+      return;
+    }
+    const sec = Math.min(60, Math.max(1, Math.round(dur)));
+    const tid = st.tid;
+    const stopped = new Promise(function (resolve) {
+      activeRec.onstop = function () {
+        const chunks = st.chunks.slice();
+        const mime = activeRec.mimeType || 'audio/webm';
+        dmStopStream(st.stream);
+        resolve(chunks.length ? new Blob(chunks, { type: mime }) : null);
+      };
+      try { activeRec.stop(); } catch (e) { dmStopStream(st.stream); resolve(null); }
+    });
+    stopped.then(function (blob) {
+      if (!blob || !blob.size) { if (H.toast) H.toast('没录到声音，请重试'); return; }
+      return dmBlobToDataURL(blob).then(function (data) {
+        if (!data) { if (H.toast) H.toast('语音保存失败，请重试'); return; }
+        const ref = dmHoldMedia(data, 'dm-voice');
+        if (!ref) { if (H.toast) H.toast('语音保存失败，请重试'); return; }
+        const t = threadOf(tid);
+        if (!t) return;
+        sendDmVoice(t, sec, ref);
+      });
+    });
+  }
   function bindDmBubbles() {
     if (dmBubbleBound || !bodyEl) return;
     dmBubbleBound = true;
@@ -3177,6 +3331,13 @@
       if (e.button) return;
       if (dmSelectCtl && dmSelectCtl.active()) return;
       if (H.current !== 'moments' || page !== 'dm' || !dmId) return;
+      const hold = e.target.closest && e.target.closest('[data-xdm-hold]');
+      if (hold) {
+        e.preventDefault();
+        try { if (hold.setPointerCapture && e.pointerId != null) hold.setPointerCapture(e.pointerId); } catch (err) {}
+        dmStartRec(e, hold);
+        return;
+      }
       const bub = e.target.closest('.x-dm-bubble, .x-dm-bigemoji');
       if (!bub || bub.classList.contains('x-dm-typing')) return;
       cancel();
@@ -4498,6 +4659,42 @@
     }
   }
 
+  function sendDmVoice(t, sec, audio) {
+    if (t && t.id) { const cur = threadOf(t.id); if (cur) t = cur; }
+    audio = String(audio || '').trim();
+    if (!t || !audio) return;
+    markDmActive(t.id);
+    const at = Date.now();
+    const m = {
+      from: POV ? 'them' : 'me',
+      kind: 'voice',
+      dur: Math.max(1, Math.min(60, Math.round(Number(sec) || 1))),
+      audio: audio,
+      text: '语音',
+      at: at
+    };
+    if (POV) m.viaPhone = 1;
+    t.msgs.push(m);
+    H.saveFields(['sms']);
+    if (page === 'dm' && dmId === t.id) {
+      if (stkOpen) closeStk();
+      gifOpen = false;
+      refreshDmBody(t, false, true);
+    }
+    scheduleDmRead(t, at);
+    if (!POV) {
+      const cid = contactsApi() && contactsApi().contactFromThreadId ? (contactsApi().contactFromThreadId(t.id) || {}).id : contactId();
+      if (H.relay && H.relay.autoSms) {
+        try { H.relay.autoSms('私信', { kind: 'voice', dur: m.dur, audio: m.audio, text: '语音' }, cid); } catch (e) {}
+      }
+      if (isPrimaryThread(t) && typeof H.contactReply === 'function') {
+        H.contactReply(t, '语音', {
+          onTyping: function (on) { setDmTyping(t.id, on); }
+        });
+      }
+    }
+  }
+
   function dmFormHtml() {
     const t = threadOf(dmId);
     const ph = t ? '发消息给 ' + dmPeerName(t) : '开始一条新消息';
@@ -4518,14 +4715,16 @@
         '<span class="x-dm-quote-t">' + esc(dmQuote.text || '') + '</span>' +
         '<button type="button" class="x-dm-quote-x" data-xdm-qclear aria-label="取消引用">' + IC.close + '</button></div>';
     }
-    return qbar + '<form class="x-dm-form" id="x-dm-form" autocomplete="off">' +
+    return qbar + '<form class="x-dm-form' + (dmVoiceOn ? ' voice-on' : '') + '" id="x-dm-form" autocomplete="off">' +
       '<span class="x-dm-tools">' +
         '<button class="x-dm-tool" type="button" data-xdm-image aria-label="发送图片">' + IC.image + '</button>' +
         '<button class="x-dm-tool" type="button" data-xdm-gif aria-label="发送 GIF">' + IC.gif + '</button>' +
         '<button class="x-dm-tool" type="button" data-xdm-poke aria-label="拍一拍" title="拍一拍">' + IC.poke + '</button>' +
         '<button class="x-dm-tool" type="button" data-xdm-emoji aria-label="表情" aria-haspopup="dialog" aria-expanded="' + (stkOpen ? 'true' : 'false') + '">' + IC.emoji + '</button>' +
+        '<button class="x-dm-tool' + (dmVoiceOn ? ' on' : '') + '" type="button" data-xdm-voice aria-label="' + (dmVoiceOn ? '切换到键盘' : '语音输入') + '" aria-pressed="' + (dmVoiceOn ? 'true' : 'false') + '" title="' + (dmVoiceOn ? '切换到键盘' : '按住说话') + '">' + IC.voice + '</button>' +
       '</span>' +
       '<input id="x-dm-input" type="search" maxlength="300" placeholder="' + esc(ph) + '">' +
+      '<button class="x-dm-hold" type="button" data-xdm-hold aria-label="按住说话">按住 说话</button>' +
       '<input type="file" id="x-dm-file" accept="image/*" class="x-file-off" tabindex="-1" aria-hidden="true">' +
       '<button class="x-dm-send" type="submit" aria-label="发送">' + IC.send + '</button></form>';
   }
@@ -4834,6 +5033,8 @@
   function go(p) {
     page = p;
     dmId = null;
+    dmVoiceOn = false;
+    if (dmRec) dmFinishRec(false);
     if (stkOpen) saveStkPos();
     stkOpen = false;
     gifOpen = false;
@@ -5158,7 +5359,7 @@
       else if (H.toast) H.toast('通话功能还没准备好');
       return;
     }
-    if (e.target.closest('[data-xdm-back]')) { if (stkOpen) saveStkPos(); dmId = null; dmQuote = null; stkOpen = false; gifOpen = false; render(); return; }
+    if (e.target.closest('[data-xdm-back]')) { if (dmRec) dmFinishRec(false); dmVoiceOn = false; if (stkOpen) saveStkPos(); dmId = null; dmQuote = null; stkOpen = false; gifOpen = false; render(); return; }
     if (e.target.closest('[data-xdm-switch]')) {
       const C = contactsApi();
       if (!C) return;
@@ -5178,6 +5379,7 @@
         if (!ok) return;
         try { if (typeof H.ensureDmThread === 'function') H.ensureDmThread(id); } catch (err) {}
         IDENT = loadIdentity();
+        if (dmRec) dmFinishRec(false); dmVoiceOn = false;
         page = 'dm'; dmId = 'dm-' + id; markDmActive(dmId); dmQuote = null; stkOpen = false; gifOpen = false;
         readThreads.add(dmId); saveUI(); render();
       });
@@ -5264,6 +5466,21 @@
       return;
     }
     if (e.target.closest('[data-xdm-qclear]')) { dmQuote = null; renderKeepScroll(); return; }
+    if (e.target.closest('[data-xdm-voice]')) {
+      if (dmRec) dmFinishRec(false);
+      if (stkOpen) closeStk();
+      if (gifOpen) gifOpen = false;
+      const oldInp = $('#x-dm-input', bodyEl);
+      const keep = oldInp ? oldInp.value : '';
+      dmVoiceOn = !dmVoiceOn;
+      render();
+      const nextInp = $('#x-dm-input', bodyEl);
+      if (nextInp) {
+        nextInp.value = keep;
+        if (!dmVoiceOn) { try { nextInp.focus(); } catch (err) {} }
+      }
+      return;
+    }
     if (e.target.closest('[data-xdm-emoji]')) {
       if (stkOpen) closeStk();
       else openStk();
@@ -5678,6 +5895,7 @@
     userFrom = 'home';
     meBack = '';
     dmId = null;
+    dmVoiceOn = false;
     searchQ = '';
     stkOpen = false;
     gifOpen = false;
@@ -5960,6 +6178,7 @@
       t = threadOf(key);
     }
     page = 'dm';
+    dmVoiceOn = false;
     if (t) {
       dmId = t.id;
       markDmActive(t.id);
@@ -5987,5 +6206,5 @@
   };
 
   H.register('moments', { title: '动态', theme: 'x', build: buildMoments });
-  window.addEventListener('yanio:panel-close', function () { try { closeXOverlay(); } catch (e) {} });
+  window.addEventListener('yanio:panel-close', function () { if (dmRec) dmFinishRec(false); dmVoiceOn = false; try { closeXOverlay(); } catch (e) {} });
 })();

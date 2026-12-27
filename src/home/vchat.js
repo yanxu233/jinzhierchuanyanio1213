@@ -4844,8 +4844,10 @@
           id: uid('p'), cid: 'me', text: cap, imgs: [], at: at,
           likes: [], liked: false, comments: []
         };
-        if (DB.profile.statusId) post.statusId = DB.profile.statusId;
-        if (s) post.statusText = s;
+        if (DB.profile.statusId && DB.profile.statusId !== 'custom') {
+          post.statusId = DB.profile.statusId;
+          if (s) post.statusText = s;
+        }
         DB.posts.unshift(post);
         rec.postId = post.id;
         UI.momentSeenAt = Math.max(Number(UI.momentSeenAt) || 0, at);

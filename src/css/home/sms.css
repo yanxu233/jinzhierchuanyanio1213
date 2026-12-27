@@ -705,6 +705,27 @@ html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
   width:17px;height:17px;fill:none;stroke:currentColor;
   stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;
 }
+/* 语音模式：输入框换成「按住 说话」，右侧给回键盘的出口 */
+.sms-hold{
+  display:none;flex:1;min-width:0;height:36px;
+  align-items:center;justify-content:center;
+  border-radius:18px;border:1px solid rgba(60,60,67,.14);
+  background:#fff;color:#007aff;font:inherit;font-size:15px;font-weight:600;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.sms-hold.rec{background:#e8f3ff;border-color:rgba(0,122,255,.4);animation:smsVoicePulse 1.1s ease-in-out infinite}
+@keyframes smsVoicePulse{50%{box-shadow:0 0 0 5px rgba(0,122,255,.1)}}
+.sms-kb{
+  display:none;height:32px;flex:none;padding:0 9px;
+  align-items:center;justify-content:center;
+  border-radius:999px;background:#e9e9eb;color:#3a3a3c;
+  font:inherit;font-size:12px;font-weight:600;
+}
+.sms-compose.voice-on .sms-input{display:none}
+.sms-compose.voice-on .sms-send{display:none}
+.sms-compose.voice-on .sms-hold{display:flex}
+.sms-compose.voice-on .sms-kb{display:flex}
 
 /* ---------------- 空状态 ---------------- */
 .sms-empty{
@@ -1856,6 +1877,9 @@ html.night .sms-plus-item{color:#f1f1ee}
 html.night .sms-plus-ic{background:#2c2d30;color:#c8ccd4}
 html.night .sms-plus-item:active .sms-plus-ic{background:#3a3b3f}
 html.night .sms-plus-item em{color:rgba(235,235,245,.72)}
+html.night .sms-hold{background:#2c2c2e;border-color:rgba(255,255,255,.12);color:#0a84ff}
+html.night .sms-hold.rec{background:#16324d;border-color:rgba(10,132,255,.5)}
+html.night .sms-kb{background:#2c2c2e;color:#c8ccd4}
 html.night .sms-transfer-card{background:#2c2c2e;color:#f1f1ee;box-shadow:inset 0 0 0 1px rgba(255,159,10,.3)}
 html.night .sms-transfer-card.accepted{background:#262628;color:rgba(235,235,245,.7)}
 html.night .sms-dlg-box{background:#1c1c1e;color:#f1f1ee}

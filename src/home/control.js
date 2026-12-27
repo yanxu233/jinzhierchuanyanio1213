@@ -3198,6 +3198,18 @@
     return Date.now() - lastFocusedAt > 1500;
   }
   function bgActive() { syncVis(); return visHidden || unfocusedBg(); }
+  /* 失焦只算「后台」的前提是系统通知真的能接棒：权限没给 / 后台通知关着 / 环境不支持时，
+     页面明明还看得见，横幅必须照常弹，否则两边都落空（用户看到的就是「消息不弹了」）。 */
+  function systemNotifyCanTakeOver() {
+    if (!S.notify || S.notify.on === false) return false;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+    try { if (deviceHardBlock(deviceProfile())) return false; } catch (e) {}
+    return true;
+  }
+  /* 页面可见但失焦：只有系统通知确认能发时才收起横幅；发不了就继续画在页面里 */
+  function bannerHiddenByBlur() {
+    return unfocusedBg() && systemNotifyCanTakeOver();
+  }
   function tickFocusBg() {
     if (document.hidden) { wasUnfocusedBg = false; return; }
     if (pageHasFocus()) lastFocusedAt = Date.now();
@@ -3720,7 +3732,7 @@
     if (!bannerQueue.length) { bannerPaintQueue(); return; }
     setTimeout(function () {
       if (seq !== bannerAdvanceSeq) return;
-      if (document.hidden || unfocusedBg() || bannerVisible()) return;
+      if (document.hidden || bannerHiddenByBlur() || bannerVisible()) return;
       const next = bannerQueue.shift();
       if (next) presentBanner(next);
     }, 380);
@@ -3805,7 +3817,7 @@
   function presentBanner(item) {
     item = item || {};
     const el = ensureBannerEl();
-    if (!el || document.hidden || unfocusedBg()) return;
+    if (!el || document.hidden || bannerHiddenByBlur()) return false;
     bannerAdvanceSeq++;
     bannerAction = typeof item.action === 'function' ? item.action : null;
     bannerSeq++;
@@ -3824,10 +3836,11 @@
     bannerResetTimer();
     bannerTimerRemain = Math.max(2000, (Number(S.notify.dur) || 6) * 1000);
     bannerRunTimer();
+    return true;
   }
   function showBanner(name, text, action, kind, thumbRef, avaSrc) {
-    /* 页面在后台（含桌面窗口失焦）时不画横幅：那一刻交给系统通知，回来也不会补一条旧横幅 */
-    if (document.hidden || unfocusedBg()) return;
+    /* 页面在后台（含桌面窗口失焦且系统通知能接棒）时不画横幅；否则仍画在页面里 */
+    if (document.hidden || bannerHiddenByBlur()) return false;
     const item = {
       name: name || 'TA',
       text: text || '发来一条消息',
@@ -3850,9 +3863,9 @@
         bannerQueue.push(item);
       }
       bannerPaintQueue();
-      return;
+      return true;
     }
-    presentBanner(item);
+    return presentBanner(item);
   }
   window.addEventListener('resize', function () { if (bannerEl && !bannerEl.hidden) placeBanner(); });
 
@@ -4120,15 +4133,14 @@
       return;
     }
     if (stale) return;
-    if (hiddenNow) {
-      noteBgIncoming(freshTa.length);
-      if (S.notify.msg === false) notifySuppress('消息类后台通知已关闭', '', false);
-    }
+    if (hiddenNow && S.notify.msg === false) notifySuppress('消息类后台通知已关闭', '', false);
     const chatCid = String((d.profile && d.profile.id) || '');
     const name = String((d.profile && d.profile.name) || '').trim() || peerName();
     const ava = peerAvatar('chat', chatCid || undefined);
     const title = notifyTitle(name, 'msg', 'chat');
-    if (S.notify.msg !== false && S.notify.banner) showBanner(title, msgText(last), null, 'msg', msgImageRef(last), ava);
+    let bannerShown = false;
+    if (S.notify.msg !== false && S.notify.banner) bannerShown = !!showBanner(title, msgText(last), null, 'msg', msgImageRef(last), ava);
+    if (hiddenNow && !bannerShown) noteBgIncoming(freshTa.length);
     if (S.notify.msg !== false) {
       const np = systemNotify(name, msgText(last), 'yanio-msg', {
         route: 'chat', kind: 'msg', avatar: ava, contactId: chatCid || undefined, at: msgAt,
@@ -4188,9 +4200,8 @@
       return;
     }
     if (stale) return;
-    if (hiddenNow) noteBgIncoming(1);
     if (S.notify.msg === false) {
-      if (hiddenNow) notifySuppress('消息类后台通知已关闭', '', false);
+      if (hiddenNow) { noteBgIncoming(1); notifySuppress('消息类后台通知已关闭', '', false); }
       return;
     }
     const cid = String(d.contactId || threadContactId(id) || '');
@@ -4214,7 +4225,8 @@
         };
     const ava = isSms ? peerAvatar('sms', cid || undefined) : peerAvatar('moments', cid || undefined);
     const title = notifyTitle(name, kind, kind);
-    if (S.notify.banner) showBanner(title, text, action, isSms ? 'sms' : 'social', thumb, ava);
+    const bannerShown = S.notify.banner ? !!showBanner(title, text, action, isSms ? 'sms' : 'social', thumb, ava) : false;
+    if (hiddenNow && !bannerShown) noteBgIncoming(1);
     const np = systemNotify(name, text, 'yanio-msg', {
       route: isSms ? 'sms' : 'dm', dmId: isSms ? '' : id, kind: kind, avatar: ava, contactId: cid || undefined, at: msgAt,
       pageSound: soundMode === 'page+silent',
@@ -4288,11 +4300,10 @@
     if (!stale && soundMode !== 'system' && !(d.localApp && box === 'qchat' && !hiddenNow)) playEvent(soundKey);
     if (dndActive()) return false;
     if (stale) return false;
-    if (hiddenNow) {
-      noteBgIncoming(1);
-      if (S.notify.msg === false) notifySuppress('消息类后台通知已关闭', '', false);
+    if (S.notify.msg === false) {
+      if (hiddenNow) { noteBgIncoming(1); notifySuppress('消息类后台通知已关闭', '', false); }
+      return false;
     }
-    if (S.notify.msg === false) return false;
     const name = chatBoxPeerName(cid, d.name);
     const text = contactMsgText({
       kind: kind, text: d.text, img: d.img, sticker: d.sticker,
@@ -4316,7 +4327,8 @@
         else if (H.current !== box && typeof H.openApp === 'function') H.openApp(box);
       } catch (e) {}
     };
-    if (S.notify.banner) showBanner(title, text, action, 'msg', thumb, ava);
+    const bannerShown = S.notify.banner ? !!showBanner(title, text, action, 'msg', thumb, ava) : false;
+    if (hiddenNow && !bannerShown) noteBgIncoming(1);
     const np = systemNotify(name, text, 'yanio-msg', {
       route: route, kind: 'msg', avatar: ava, contactId: cid, at: msgAt, count: 1,
       pageSound: soundMode === 'page+silent'

@@ -99,6 +99,7 @@
     loading: false,
     seeking: false,
     importing: false,
+    importState: null,
     plImporting: false,
     ncmImporting: false,
     ncmBusy: '',
@@ -2735,48 +2736,142 @@
       try { a.src = url; } catch (e) { fin(0); }
     });
   }
-  function addLocalTracks(files) {
-    const list = Array.prototype.slice.call(files || []).filter(function (f) {
-      if (!f) return false;
-      const name = String(f.name || '');
-      return /^audio\//i.test(f.type || '') || /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba|webm)$/i.test(name);
+  const AUDIO_EXT_RE = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba|webm|wma|aiff|aif|amr|mka|m4b|mp4)$/i;
+  function isAudioFile(f) {
+    if (!f) return false;
+    const name = String(f.name || '');
+    return /^audio\//i.test(f.type || '') || AUDIO_EXT_RE.test(name);
+  }
+  function paintImportBar() {
+    if (!UI.root) return;
+    const bar = UI.root.querySelector('#mu-importbar');
+    if (!bar) return;
+    const st = UI.importState;
+    if (!st) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const txt = UI.root.querySelector('#mu-imp-text');
+    const fill = UI.root.querySelector('#mu-imp-fill');
+    const cur = Math.min((st.completed || 0) + 1, st.total || 1);
+    const name = String(st.name || '');
+    if (txt) {
+      txt.textContent = (st.total > 1 ? '正在批量导入 ' + cur + '/' + st.total : '正在导入') +
+        (name ? ' · ' + name : '') + (st.fail ? '（' + st.fail + ' 首失败）' : '');
+    }
+    if (fill) fill.style.width = Math.max(0, Math.min(100, Math.round(((st.completed || 0) / Math.max(1, st.total || 1)) * 100))) + '%';
+  }
+  function collectEntryFiles(entry, out, limit) {
+    return new Promise(function (resolve) {
+      if (!entry || out.length >= limit) return resolve();
+      if (entry.isFile) {
+        entry.file(function (f) { if (out.length < limit) out.push(f); resolve(); }, function () { resolve(); });
+        return;
+      }
+      if (!entry.isDirectory || typeof entry.createReader !== 'function') return resolve();
+      const reader = entry.createReader();
+      const readBatch = function () {
+        if (out.length >= limit) return resolve();
+        reader.readEntries(function (ents) {
+          if (!ents || !ents.length) return resolve();
+          let idx = 0;
+          const next = function () {
+            if (idx >= ents.length || out.length >= limit) return readBatch();
+            collectEntryFiles(ents[idx++], out, limit).then(next, next);
+          };
+          next();
+        }, function () { resolve(); });
+      };
+      readBatch();
     });
-    if (!list.length) { toast('没有找到可导入的音频文件'); return; }
+  }
+  /* 拖入的可能是多个文件或整个文件夹；在事件回调里同步取 entry，之后异步递归读取 */
+  function filesFromDrop(dt) {
+    const out = [];
+    const entries = [];
+    const items = dt && dt.items ? Array.prototype.slice.call(dt.items) : [];
+    items.forEach(function (it) {
+      if (!it || it.kind !== 'file') return;
+      const get = it.webkitGetAsEntry || it.getAsEntry;
+      if (typeof get === 'function') {
+        try { const en = get.call(it); if (en) { entries.push(en); return; } } catch (e) {}
+      }
+      try { const f = it.getAsFile(); if (f) out.push(f); } catch (e) {}
+    });
+    if (!entries.length) {
+      if (out.length) return Promise.resolve(out);
+      return Promise.resolve(dt && dt.files ? Array.prototype.slice.call(dt.files) : []);
+    }
+    return entries.reduce(function (p, en) {
+      return p.then(function () { return collectEntryFiles(en, out, 600); });
+    }, Promise.resolve()).then(function () { return out; });
+  }
+  function addLocalTracks(files) {
+    const all = Array.prototype.slice.call(files || []).filter(Boolean);
+    const list = all.filter(isAudioFile);
+    if (!list.length) {
+      toast(all.length ? '没有找到可导入的音频文件（已忽略 ' + all.length + ' 个非音频文件）' : '没有找到可导入的音频文件');
+      return;
+    }
     if (UI.importing) { toast('正在导入，稍等一下'); return; }
+    const skipped = all.length - list.length;
     UI.importing = true;
+    UI.importState = { total: list.length, completed: 0, ok: 0, fail: 0, name: '' };
+    paintImportBar();
     let done = 0, okCount = 0, failCount = 0;
     const finish = function () {
       UI.importing = false;
-      if (alive()) render();
-      if (okCount) toast('已导入 ' + okCount + ' 首本机音频' + (failCount ? '，' + failCount + ' 首失败' : ''), 2400);
-      else if (failCount) toast('导入失败，音频可能太大或浏览器存储不可用', 2600);
+      UI.importState = null;
+      saveNow();
+      paintImportBar();
+      try { if (alive()) render(); } catch (e) {}
+      if (okCount) {
+        let msg = '已批量导入 ' + okCount + ' 首本机音频';
+        if (failCount) msg += '，' + failCount + ' 首失败';
+        if (skipped) msg += '，忽略 ' + skipped + ' 个非音频文件';
+        toast(msg, 2600);
+      } else if (failCount) {
+        toast('导入失败，音频可能太大或浏览器存储不可用' + (skipped ? '（另忽略 ' + skipped + ' 个非音频文件）' : ''), 2800);
+      } else if (skipped) {
+        toast('没有找到可导入的音频文件（已忽略 ' + skipped + ' 个非音频文件）');
+      }
     };
     const nextFile = function () {
       if (done >= list.length) { finish(); return; }
       const file = list[done++];
       if (!file) { nextFile(); return; }
+      if (UI.importState) UI.importState.name = String(file.name || '');
+      paintImportBar();
       if (file.size > MAX_AUDIO) {
         failCount++;
+        if (UI.importState) { UI.importState.fail = failCount; UI.importState.completed = done; }
+        paintImportBar();
         toast('《' + file.name + '》超过 48MB，已跳过');
         nextFile();
         return;
       }
       const id = uid('ml');
       const title = String(file.name || '未命名').replace(/\.[A-Za-z0-9]{1,8}$/, '').replace(/_/g, ' ').trim().slice(0, 120) || '未命名';
-      probeDuration(file).then(function (dur) {
-        return idbPut(STORE_AUDIO, id, file).then(function (res) {
-          if (res == null) throw new Error('idb');
-          const tr = normTrack({
-            id: id, source: 'local', title: title, artist: '本机导入', album: '本机曲库',
-            dur: dur || 0, size: file.size || 0, mime: file.type || 'audio/mpeg',
-            addedAt: Date.now(), fav: false, cover: ''
+      Promise.resolve().then(function () {
+        return probeDuration(file).then(function (dur) {
+          return idbPut(STORE_AUDIO, id, file).then(function (res) {
+            if (res == null) throw new Error('idb');
+            const tr = normTrack({
+              id: id, source: 'local', title: title, artist: '本机导入', album: '本机曲库',
+              dur: dur || 0, size: file.size || 0, mime: file.type || 'audio/mpeg',
+              addedAt: Date.now(), fav: false, cover: ''
+            });
+            DB.tracks.push(tr);
+            okCount++;
+            if (UI.importState) UI.importState.ok = okCount;
+            saveSoon();
           });
-          DB.tracks.push(tr);
-          okCount++;
-          saveSoon();
         });
-      }).catch(function () { failCount++; }).then(function () {
-        if (alive()) render();
+      }).catch(function () {
+        failCount++;
+        if (UI.importState) UI.importState.fail = failCount;
+      }).then(function () {
+        if (UI.importState) UI.importState.completed = done;
+        paintImportBar();
+        try { if (alive()) render(); } catch (e) {}
         nextFile();
       });
     };
@@ -3161,7 +3256,8 @@
       return '<div class="mu-empty"><span class="mu-empty-ic">' + ico('library') + '</span><b>曲库还是空的</b><em>去「发现」搜歌，或添加网易云歌曲 ID / 歌单链接；本机音频也能直接导入</em>' +
         '<div class="mu-empty-acts"><button type="button" class="mu-btn primary sm" data-mu-tab="find">去发现搜歌</button>' +
         '<button type="button" class="mu-btn ghost sm" data-mu="open-add">添加歌曲</button>' +
-        '<button type="button" class="mu-btn ghost sm" data-mu="pick-local">导入本机</button></div></div>';
+        '<button type="button" class="mu-btn ghost sm" data-mu="pick-local">批量导入本机</button>' +
+        '<button type="button" class="mu-btn ghost sm" data-mu="pick-local-dir">导入文件夹</button></div></div>';
     }
     return list.map(function (t) { return trackRowHtml(t, UI.libFilter === 'recent' ? 'recent' : 'lib'); }).join('');
   }
@@ -3298,7 +3394,8 @@
           '<div class="mu-empty mu-empty-h"><span class="mu-empty-ic">' + ico('note') + '</span>' +
           '<div class="mu-empty-body"><b>曲库还是空的</b><em>搜一首歌，或者从上面的榜单开始；也可以粘贴网易云链接、导入本机音频。</em>' +
           '<div class="mu-empty-acts"><button type="button" class="mu-btn primary sm" data-mu="open-add">' + ico('plus') + '添加歌曲</button>' +
-          '<button type="button" class="mu-btn ghost sm" data-mu="pick-local">导入本机音频</button></div></div></div></section>' : '') +
+          '<button type="button" class="mu-btn ghost sm" data-mu="pick-local">批量导入本机音频</button>' +
+          '<button type="button" class="mu-btn ghost sm" data-mu="pick-local-dir">导入文件夹</button></div></div></div></section>' : '') +
         daily +
         (active ? '' : '<p class="mu-disclaimer">非官方 · 第三方公开接口，仅供个人学习试听 · 音乐版权归网易云及版权方所有</p>') +
       '</div>' +
@@ -3483,7 +3580,11 @@
         defs.map(function (d) { return '<button type="button" class="mu-chip-btn' + (UI.libFilter === d[0] ? ' on' : '') + '" data-mu="lib-filter" data-v="' + d[0] + '">' + d[1] + '</button>'; }).join('') +
         (hasNcm ? '<button type="button" class="mu-chip-btn mu-vip-drop" data-mu="vip-drop" title="检测并移除曲库里的会员 / 无法免费播放的歌曲">' + (UI.vipScanning ? '检测中…' : '移除会员音乐') + '</button>' : '') +
       '</div>' : '') +
-      '<div class="mu-drop" id="mu-drop" hidden><b>把本机音频拖到这里</b><em>只存在这台设备</em></div>' +
+      (hasAny ? '<div class="mu-lib-import">' +
+        '<button type="button" class="mu-btn ghost sm" data-mu="pick-local">' + ico('plus') + '批量导入本机音频</button>' +
+        '<button type="button" class="mu-btn ghost sm" data-mu="pick-local-dir">导入文件夹</button>' +
+      '</div>' : '') +
+      '<div class="mu-drop" id="mu-drop" hidden><b>把本机音频 / 文件夹拖到这里</b><em>可多选或拖入整个文件夹 · 只存在这台设备</em></div>' +
       '<div class="mu-list" id="mu-lib-list">' + libListHtml() + '</div>' +
       '</div>';
   }
@@ -4117,7 +4218,8 @@
             '<div class="mu-empty-acts">' +
               '<button type="button" class="mu-btn primary sm" data-mu-tab="find">去发现搜歌</button>' +
               '<button type="button" class="mu-btn ghost sm" data-mu="open-add">添加歌曲</button>' +
-              '<button type="button" class="mu-btn ghost sm" data-mu="pick-local">导入本机</button>' +
+              '<button type="button" class="mu-btn ghost sm" data-mu="pick-local">批量导入本机</button>' +
+              '<button type="button" class="mu-btn ghost sm" data-mu="pick-local-dir">导入文件夹</button>' +
             '</div>' +
           '</section>'
         : '<section class="mu-card mu-me-pulse">' +
@@ -4171,7 +4273,7 @@
         '<div class="mu-edit-body">' +
           '<label class="mu-field"><span>粘贴内容</span><textarea id="mu-add-text" rows="8" maxlength="8000" placeholder="歌曲 ID：2064961530&#10;歌曲链接：https://music.163.com/song?id=186016&#10;歌单链接：https://music.163.com/playlist?id=3778678&#10;播客节目：https://music.163.com/#/program?id=1367665101&#10;电台主页：https://music.163.com/#/djradio?id=336355127">' + esc(UI.addText || '') + '</textarea></label>' +
           '<label class="mu-vip-opt"><input type="checkbox" id="mu-add-dropvip"' + (UI.addDropVip ? ' checked' : '') + '><span><b>移除会员音乐</b><em>导入时检测并跳过会员 / 付费 / 无法免费播放的歌曲（歌曲多时会逐首检测，稍慢）</em></span></label>' +
-          '<div class="mu-edit-lrc-tools"><button type="button" class="mu-btn ghost sm" data-mu="pick-local">选择本机音频…</button><span>也可以导入自己的 MP3 / WAV 等</span></div>' +
+          '<div class="mu-edit-lrc-tools mu-local-tools"><button type="button" class="mu-btn ghost sm" data-mu="pick-local">批量选择本机音频…</button><button type="button" class="mu-btn ghost sm" data-mu="pick-local-dir">导入文件夹…</button><span>可一次选多首，支持 MP3 / WAV / FLAC / M4A 等</span></div>' +
           '<p class="mu-card-note" id="mu-add-progress">非官方，第三方公开接口，仅供个人学习 / 试听；音乐版权归网易云及版权方所有。播放只走网易云官方免费外链，会员 / 付费歌曲无法播放，请去官方网易云收听。播客 / 电台节目详情需要在设置里填 NeteaseCloudMusicApi 地址与 MUSIC_U 后解析。</p>' +
           '<div class="mu-edit-acts"><button type="button" class="mu-btn ghost" data-mu="modal-close">取消</button><button type="button" class="mu-btn primary" data-mu="add-submit">导入</button></div>' +
         '</div></div>';
@@ -4942,6 +5044,13 @@
         if (inp) { inp.value = ''; inp.click(); }
         return;
       }
+      case 'pick-local-dir': {
+        UI.modal = null;
+        renderModal();
+        const inp = UI.root.querySelector('#mu-dir');
+        if (inp) { inp.value = ''; inp.click(); }
+        return;
+      }
       case 'add-submit': {
         const ta = UI.root.querySelector('#mu-add-text');
         const txt = ta ? String(ta.value || '') : '';
@@ -5341,7 +5450,7 @@
   function onAppChange(e) {
     const t = e.target;
     if (!t) return;
-    if (t.id === 'mu-file') { addLocalTracks(t.files); return; }
+    if (t.id === 'mu-file' || t.id === 'mu-dir') { addLocalTracks(t.files); return; }
     if (t.id === 'mu-add-dropvip') { UI.addDropVip = !!t.checked; return; }
     if (t.id === 'mu-cover-file') { applyCoverFile(t.files && t.files[0]); return; }
     if (t.id === 'mu-profile-avatar-file') { applyProfileImageFile('avatar', t.files && t.files[0]); return; }
@@ -5418,12 +5527,14 @@
       }
     });
     app.addEventListener('drop', function (e) {
-      if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+      if (!e.dataTransfer) return;
+      const hasFiles = (e.dataTransfer.files && e.dataTransfer.files.length) || (e.dataTransfer.items && e.dataTransfer.items.length);
+      if (!hasFiles) return;
       e.preventDefault();
       UI.dragDepth = 0;
       const d = app.querySelector('#mu-drop');
       if (d) { d.classList.remove('over'); d.hidden = true; }
-      addLocalTracks(e.dataTransfer.files);
+      filesFromDrop(e.dataTransfer).then(function (files) { addLocalTracks(files); });
     });
   }
   function onKeyDown(e) {
@@ -5522,7 +5633,11 @@
         '</nav>' +
       '</div>' +
       '<div class="mu-modal" id="mu-modal" hidden></div>' +
-      '<input type="file" id="mu-file" accept="audio/*" multiple hidden>' +
+      '<div class="mu-importbar" id="mu-importbar" role="status" aria-live="polite" hidden>' +
+        '<span id="mu-imp-text"></span><i aria-hidden="true"><b id="mu-imp-fill"></b></i>' +
+      '</div>' +
+      '<input type="file" id="mu-file" accept="audio/*,.mp3,.m4a,.wav,.flac,.aac,.ogg,.oga,.opus,.weba,.webm,.wma,.aiff,.aif,.amr,.mka,.m4b,.mp4" multiple hidden>' +
+      '<input type="file" id="mu-dir" webkitdirectory multiple hidden>' +
       '<input type="file" id="mu-cover-file" accept="image/*" hidden>' +
       '<input type="file" id="mu-profile-avatar-file" accept="image/*" hidden>' +
       '<input type="file" id="mu-profile-banner-file" accept="image/*" hidden>' +

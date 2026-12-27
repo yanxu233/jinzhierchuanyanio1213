@@ -52,8 +52,10 @@
   let SMS_LOOK = loadSmsLook();
   let smsLookApplier = null;
   let smsDecorCloser = null;
+  let smsVoiceCloser = null;
   window.addEventListener('yanio:panel-close', function () {
     if (smsDecorCloser) { try { smsDecorCloser(); } catch (e) {} }
+    if (smsVoiceCloser) { try { smsVoiceCloser(); } catch (e) {} }
   });
   function saveSmsLook(patch, repaint) {
     SMS_LOOK = normalizeSmsLook(Object.assign({}, SMS_LOOK, patch || {}));
@@ -71,10 +73,11 @@
     '<path d="M15.9 10.5a1.15 1.15 0 0 1 2.3 0v4.9c0 3.2-2.1 5.4-5.3 5.4h-1.2c-1.9 0-3-.8-4-2.4l-2.4-3.8a1.2 1.2 0 0 1 2-1.3L9 16"/>' +
     '</svg>';
 
-  /* 短信输入栏「+」快捷面板：和 qchat 同一组 11 项 */
+  /* 短信输入栏「+」快捷面板：12 项（含真实语音） */
   const SMS_PLUS_IC = {
     album: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3.2"/><circle cx="9" cy="10" r="1.6"/><path d="m5.6 16.6 4.2-4.1 3 2.6 2.7-2.2 2.9 3.7"/></svg>',
     camera: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.2h3.2l1.3-2h7l1.3 2H20a1.5 1.5 0 0 1 1.5 1.5v8.8A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V9.7A1.5 1.5 0 0 1 4 8.2Z"/><circle cx="12" cy="13.8" r="3.2"/></svg>',
+    voice: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3M8.5 21h7"/></svg>',
     packet: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="5" width="15" height="15" rx="2.6"/><path d="M4.5 8.5c2.3 2 4.8 3 7.5 3s5.2-1 7.5-3"/><circle cx="12" cy="12.5" r="2.4"/></svg>',
     transfer: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M8.7 9.2 12 6.6l3.3 2.6M12 6.8v10M8.6 12.6h6.8M8.6 15.2h6.8"/></svg>',
     poke: POKE_IC,
@@ -88,6 +91,7 @@
   const SMS_PLUS_ITEMS = [
     { key: 'image', label: '相册', ic: SMS_PLUS_IC.album },
     { key: 'camera', label: '拍摄', ic: SMS_PLUS_IC.camera },
+    { key: 'voice', label: '语音', ic: SMS_PLUS_IC.voice },
     { key: 'packet', label: '红包', ic: SMS_PLUS_IC.packet },
     { key: 'transfer', label: '转账', ic: SMS_PLUS_IC.transfer },
     { key: 'poke', label: '拍一拍', ic: SMS_PLUS_IC.poke },
@@ -834,6 +838,44 @@
   /* 当前打开的这一页；换页后旧的 log 会脱离文档，后台回话仍然写进数据 */
   let active = null;
   let smsVoiceAudio = null;
+  /* 按住说话：真实录音（MediaRecorder），音频写进媒体库（mref） */
+  function smsBlobToDataURL(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) return resolve('');
+      const r = new FileReader();
+      r.onload = function () { resolve(String(r.result || '')); };
+      r.onerror = function () { resolve(''); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function smsPickAudioMime() {
+    if (typeof window.MediaRecorder === 'undefined' || !window.MediaRecorder.isTypeSupported) return '';
+    const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    for (let i = 0; i < list.length; i++) {
+      try { if (window.MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) {}
+    }
+    return '';
+  }
+  function smsStopStream(stream) {
+    if (!stream) return;
+    try { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
+  }
+  function smsMicErrorText(err) {
+    const name = (err && err.name) || '';
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError')
+      return '麦克风权限被拒绝，请在浏览器允许麦克风后重试';
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError')
+      return '没有找到可用的麦克风';
+    if (name === 'NotReadableError' || name === 'TrackStartError')
+      return '麦克风被其它应用占用，请稍后再试';
+    return '无法打开麦克风，请检查浏览器权限';
+  }
+  function smsRecSupportError() {
+    if (window.isSecureContext === false) return '当前页面不是安全连接，无法录音（请用 HTTPS 或 localhost 打开）';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined')
+      return '这个浏览器不支持录音';
+    return '';
+  }
   function playSmsVoice(audioRaw) {
     let src = String(audioRaw || '');
     if (!src) return;
@@ -1678,6 +1720,8 @@
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>' +
           '</button>' +
           '<input class="sms-input" id="sms-text" type="search" maxlength="200" enterkeyhint="send" placeholder="iMessage">' +
+          '<button class="sms-hold" id="sms-hold" type="button" aria-label="按住说话">按住 说话</button>' +
+          '<button class="sms-kb" id="sms-kb" type="button" aria-label="切换键盘">键盘</button>' +
           '<button class="sms-send" type="submit" aria-label="发送" disabled>' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18.5V6.4M6.5 11.8 12 6.3l5.5 5.5"/></svg>' +
           '</button>' +
@@ -2032,6 +2076,8 @@
     const typing = $('#sms-typing', el);
     const form = $('#sms-form', el);
     const input = $('#sms-text', el);
+    const voiceHold = $('#sms-hold', el);
+    const voiceKb = $('#sms-kb', el);
     const send = form.querySelector('.sms-send');
     const sheet = $('#sms-emojis', el);
     const packsEl = $('#se-packs', el);
@@ -3685,6 +3731,167 @@
         settleMoneyMsg(th.id, msg, kind);
       }
     }
+    let smsVoiceOn = false;
+    let smsVoiceRec = null;
+    function setSmsVoiceMode(on) {
+      on = !!on;
+      if (on === smsVoiceOn) return;
+      if (!on) finishSmsVoice(false);
+      smsVoiceOn = on;
+      form.classList.toggle('voice-on', smsVoiceOn);
+      if (smsVoiceOn) {
+        if (sheet && !sheet.hidden) openEmoji(false);
+        if (plusPanel && !plusPanel.hidden) hidePlus();
+        try { input.blur(); } catch (e) {}
+      } else {
+        syncSend();
+        try { input.focus(); } catch (e) {}
+      }
+    }
+    function startSmsVoice(e) {
+      if (smsVoiceRec) return;
+      const bad = smsRecSupportError();
+      if (bad) { if (H.toast) H.toast(bad); return; }
+      const st = {
+        cid: contact().id,
+        y: e ? Number(e.clientY) || 0 : 0,
+        recStartAt: 0, stream: null, recorder: null, chunks: [], timer: 0, cancelSlide: false
+      };
+      smsVoiceRec = st;
+      if (voiceHold) {
+        voiceHold.classList.add('rec');
+        voiceHold.textContent = '正在准备…';
+      }
+      st.timer = setInterval(function () {
+        if (smsVoiceRec !== st) return;
+        if (st.recStartAt && (Date.now() - st.recStartAt) / 1000 >= 60) finishSmsVoice(false);
+      }, 120);
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        if (smsVoiceRec !== st) { smsStopStream(stream); return; }
+        st.stream = stream;
+        if (st.cancelSlide) { finishSmsVoice(false); return; }
+        try {
+          const mime = smsPickAudioMime();
+          const rec = mime
+            ? new window.MediaRecorder(stream, { mimeType: mime })
+            : new window.MediaRecorder(stream);
+          rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) st.chunks.push(ev.data); };
+          rec.start();
+          st.recorder = rec;
+          st.recStartAt = Date.now();
+          if (voiceHold) voiceHold.textContent = st.cancelSlide ? '松开 取消' : '松开 发送';
+        } catch (err) {
+          finishSmsVoice(false);
+          if (H.toast) H.toast('录音没有启动成功，请重试');
+        }
+      }, function (err) {
+        if (smsVoiceRec !== st) return;
+        finishSmsVoice(false);
+        if (H.toast) H.toast(smsMicErrorText(err));
+      });
+    }
+    function sendSmsVoice(dur, ref) {
+      ref = String(ref || '').trim();
+      if (!ref) return;
+      const th = liveT();
+      const msg = {
+        from: POV ? 'them' : 'me',
+        kind: 'voice',
+        dur: Math.max(1, Math.min(60, Math.round(dur))),
+        audio: ref,
+        text: '语音',
+        at: Date.now()
+      };
+      if (POV) msg.viaPhone = 1;
+      if (pendingQuote) {
+        msg.quote = { from: pendingQuote.from, text: pendingQuote.text };
+        if (pendingQuote.viaPhone) msg.quote.viaPhone = 1;
+        if (pendingQuote.fwdVia) msg.quote.fwdVia = pendingQuote.fwdVia;
+      }
+      th.msgs.push(msg);
+      clearQuote();
+      H.saveFields(['sms']);
+      if (!POV) playSmsSendSound();
+      if (!POV && H.social && H.social.onUserMessage) {
+        try { H.social.onUserMessage('sms', msg, th.msgs, contact().id); } catch (e) {}
+      }
+      if (active) active.forceBottom = true;
+      paintActive();
+      if (!POV) {
+        markSmsActive(contact().id);
+        if (H.relay && H.relay.autoSms) {
+          try { H.relay.autoSms('短信', { kind: 'voice', dur: msg.dur, audio: msg.audio, text: '语音' }, contact().id); } catch (e) {}
+        }
+        replyTo('语音', th);
+      }
+    }
+    function finishSmsVoice(commit) {
+      const st = smsVoiceRec;
+      if (!st) return;
+      smsVoiceRec = null;
+      if (st.timer) { clearInterval(st.timer); st.timer = 0; }
+      if (voiceHold) {
+        voiceHold.classList.remove('rec');
+        voiceHold.textContent = '按住 说话';
+      }
+      const dur = st.recStartAt ? (Date.now() - st.recStartAt) / 1000 : 0;
+      const activeRec = st.recorder && st.recorder.state !== 'inactive' ? st.recorder : null;
+      const cancel = !commit || st.cancelSlide;
+      if (cancel || dur < 0.6 || !activeRec) {
+        if (activeRec) { try { activeRec.onstop = null; activeRec.stop(); } catch (e) {} }
+        smsStopStream(st.stream);
+        if (!cancel && !activeRec) { if (H.toast) H.toast('正在打开麦克风，请按住说话再松开'); }
+        else if (!cancel && dur < 0.6) { if (H.toast) H.toast('按住说话，松开发送'); }
+        return;
+      }
+      const sec = Math.min(60, Math.max(1, Math.round(dur)));
+      const cid = st.cid;
+      const stopped = new Promise(function (resolve) {
+        activeRec.onstop = function () {
+          const chunks = st.chunks.slice();
+          const mime = activeRec.mimeType || 'audio/webm';
+          smsStopStream(st.stream);
+          resolve(chunks.length ? new Blob(chunks, { type: mime }) : null);
+        };
+        try { activeRec.stop(); } catch (e) { smsStopStream(st.stream); resolve(null); }
+      });
+      stopped.then(function (blob) {
+        if (!blob || !blob.size) { if (H.toast) H.toast('没录到声音，请重试'); return; }
+        return smsBlobToDataURL(blob).then(function (data) {
+          if (!data) { if (H.toast) H.toast('语音保存失败，请重试'); return; }
+          const ref = smsHoldMedia(data, 'sms-voice');
+          if (!ref) { if (H.toast) H.toast('语音保存失败，请重试'); return; }
+          if (!el.isConnected || contact().id !== cid) return;
+          sendSmsVoice(sec, ref);
+        });
+      });
+    }
+    if (voiceHold) {
+      voiceHold.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        try { if (voiceHold.setPointerCapture && e.pointerId != null) voiceHold.setPointerCapture(e.pointerId); } catch (err) {}
+        startSmsVoice(e);
+      });
+      voiceHold.addEventListener('pointermove', function (e) {
+        if (!smsVoiceRec) return;
+        const dy = (Number(e.clientY) || 0) - smsVoiceRec.y;
+        const cancel = dy < -56;
+        if (cancel !== smsVoiceRec.cancelSlide) {
+          smsVoiceRec.cancelSlide = cancel;
+          voiceHold.textContent = cancel ? '松开 取消' : '松开 发送';
+        }
+      });
+      voiceHold.addEventListener('pointerup', function (e) {
+        if (!smsVoiceRec) return;
+        e.preventDefault();
+        finishSmsVoice(true);
+      });
+      voiceHold.addEventListener('pointercancel', function () { if (smsVoiceRec) finishSmsVoice(false); });
+      voiceHold.addEventListener('contextmenu', function (e) { if (smsVoiceRec) e.preventDefault(); });
+    }
+    if (voiceKb) voiceKb.addEventListener('click', function () { setSmsVoiceMode(false); });
+    smsVoiceCloser = function () { finishSmsVoice(false); };
     function sendImageFile(file) {
       if (!file) return;
       smsCompressFile(file, 1280, 0.82).then(function (dataUrl) {
@@ -3736,6 +3943,11 @@
       e.preventDefault();
       const act = b.dataset.smsPlus;
       hidePlus();
+      if (act === 'voice') {
+        setSmsVoiceMode(true);
+        return;
+      }
+      if (smsVoiceOn) setSmsVoiceMode(false);
       if (act === 'image' || act === 'camera') {
         const inp = act === 'camera' ? camInp : fileInp;
         if (!inp) return;
@@ -3838,6 +4050,7 @@
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (smsVoiceOn) return;
       const v = input.value.trim();
       if (!v) return;
       if (!sheet.hidden) openEmoji(false);

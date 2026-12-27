@@ -80,6 +80,7 @@
 .pg-cards .lib-card{
   display:flex;align-items:center;gap:10px;
   margin-top:0;padding:12px 14px;animation:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
 }
 .lib-card p{
   flex:1;min-width:0;margin:0;

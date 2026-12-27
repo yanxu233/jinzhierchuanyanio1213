@@ -1298,3 +1298,89 @@ body.night .p3-path i:nth-child(3),body.night .p3-path i:nth-child(5){background
   .p3-brief .p3-title em{font-size:9px}
   .p3-apps{row-gap:6px;margin-top:10px}
 }
+
+/* ============ 更像斗地主：真实倒计时 / 报单报双 / 明牌 / 快捷语 / 结算剩余手牌 / 房间规则 ============ */
+#panel[data-app="ddz"] .ddz-turnline{position:relative;height:5px}
+#panel[data-app="ddz"] .ddz-turnline.live i{animation:none;transition:transform .18s linear;transform-origin:0 50%}
+#panel[data-app="ddz"] .ddz-turn-sec{
+  position:absolute;right:2px;top:-16px;font-size:10px;font-weight:700;
+  color:rgba(255,250,235,.72);font-variant-numeric:tabular-nums;line-height:1;
+}
+#panel[data-app="ddz"] .ddz-turnline.warn i{background:linear-gradient(90deg,#ffb08f,#e0573c)}
+#panel[data-app="ddz"] .ddz-turnline.warn .ddz-turn-sec{color:#ffb39d}
+#panel[data-app="ddz"] .ddz-leftwarn{
+  display:inline-block;font-style:normal;font-size:9.5px;font-weight:800;line-height:1.5;
+  padding:1px 6px;border-radius:999px;letter-spacing:.04em;vertical-align:middle;
+  background:linear-gradient(180deg,#ff8f6f,#d84a2f);color:#fffaf4;
+  box-shadow:0 3px 8px -4px rgba(216,74,47,.75);
+}
+#panel[data-app="ddz"] .ddz-leftwarn.one{animation:ddz-warnpulse 1s ease-in-out infinite}
+@keyframes ddz-warnpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+#panel[data-app="ddz"] .ddz-ming-tag{
+  display:inline-block;font-style:normal;font-size:9.5px;font-weight:800;line-height:1.5;
+  padding:1px 6px;border-radius:6px;letter-spacing:.04em;vertical-align:middle;
+  background:linear-gradient(180deg,#9fd8ff,#4d9be0);color:#0c2a44;
+}
+#panel[data-app="ddz"] .ddz-quick-panel{
+  padding:10px 10px 9px;border-radius:16px;
+  background:rgba(6,30,22,.62);border:1px solid rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+  display:flex;flex-direction:column;gap:7px;
+}
+#panel[data-app="ddz"] .ddz-quick-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#panel[data-app="ddz"] .ddz-quick-head b{font-size:11.5px;color:#f8f4e8}
+#panel[data-app="ddz"] .ddz-quick-head span{font-size:10px;color:rgba(255,250,235,.58)}
+#panel[data-app="ddz"] .ddz-quick-list{display:flex;flex-direction:column;gap:5px}
+#panel[data-app="ddz"] .ddz-quick-item{
+  min-height:34px;padding:5px 11px;border-radius:11px;text-align:left;
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.075);
+  color:#f8f4e8;font-size:11.5px;font-weight:600;line-height:1.4;
+  touch-action:manipulation;transition:transform .12s ease,background .12s ease;
+}
+#panel[data-app="ddz"] .ddz-quick-item:active{transform:scale(.98);background:rgba(255,255,255,.15)}
+#panel[data-app="ddz"] .ddz-result-remain{
+  width:100%;max-width:300px;margin-top:2px;padding:6px 9px;border-radius:11px;
+  background:rgba(38,36,31,.06);border:1px solid rgba(38,36,31,.09);
+  font-size:11px;color:rgba(38,36,31,.68);text-align:left;
+}
+#panel[data-app="ddz"] .ddz-result-remain summary{cursor:pointer;font-weight:700;list-style:none}
+#panel[data-app="ddz"] .ddz-result-remain summary::-webkit-details-marker{display:none}
+#panel[data-app="ddz"] .ddz-result-remain summary::before{content:'▸ '}
+#panel[data-app="ddz"] .ddz-result-remain[open] summary::before{content:'▾ '}
+#panel[data-app="ddz"] .ddz-result-remain-row{margin-top:6px;display:flex;flex-direction:column;gap:4px}
+#panel[data-app="ddz"] .ddz-result-remain-row b{font-size:10.5px;font-weight:700}
+#panel[data-app="ddz"] .ddz-result-remain-cards{display:flex;flex-wrap:wrap;gap:2px}
+#panel[data-app="ddz"] .ddz-result-remain-cards .ddz-card.mini{width:20px;height:27px}
+#panel[data-app="ddz"] .ddz-result-remain-cards .ddz-card.mini .ddz-cr{font-size:9.5px}
+#panel[data-app="ddz"] .ddz-result-remain-cards .ddz-card.mini .ddz-cs{font-size:8px}
+body.night #panel[data-app="ddz"] .ddz-result-remain{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:rgba(236,233,225,.72)}
+#panel[data-app="ddz"] .ddz-rules-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 2px}
+#panel[data-app="ddz"] .ddz-rules-tip{font-size:10.5px;color:rgba(38,36,31,.5)}
+#panel[data-app="ddz"] .ddz-rule-pill{
+  min-height:28px;padding:0 10px;border-radius:999px;font-size:10.5px;font-weight:700;
+  border:1px solid rgba(38,36,31,.13);background:#fffdf9;color:#413b31;
+  touch-action:manipulation;cursor:pointer;
+}
+#panel[data-app="ddz"] .ddz-rule-pill:active{transform:scale(.96)}
+body.night #panel[data-app="ddz"] .ddz-rules-tip{color:rgba(236,233,225,.55)}
+body.night #panel[data-app="ddz"] .ddz-rule-pill{border-color:rgba(236,233,225,.14);background:rgba(255,255,255,.06);color:rgba(236,233,225,.8)}
+#panel[data-app="ddz"] .ddz-game.bomb-fx::after{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(circle at 50% 42%,rgba(255,224,150,.45),rgba(255,180,90,0) 62%);
+  animation:ddz-blast .55s ease-out forwards;
+}
+@keyframes ddz-blast{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
+body:not(.night) #panel[data-app="ddz"] .ddz-turn-sec{color:rgba(38,36,31,.55)}
+body:not(.night) #panel[data-app="ddz"] .ddz-turnline.warn .ddz-turn-sec{color:#b33a25}
+body:not(.night) #panel[data-app="ddz"] .ddz-turnline.warn i{background:linear-gradient(90deg,#ff9b7f,#d2462c)}
+body:not(.night) #panel[data-app="ddz"] .ddz-quick-panel{
+  background:linear-gradient(160deg,rgba(255,255,255,.95),rgba(246,242,234,.9));
+  border-color:rgba(38,36,31,.08);
+  box-shadow:0 8px 18px -16px rgba(38,36,31,.35),inset 0 1px 0 #fff;
+}
+body:not(.night) #panel[data-app="ddz"] .ddz-quick-head b{color:#3a352c}
+body:not(.night) #panel[data-app="ddz"] .ddz-quick-head span{color:rgba(38,36,31,.5)}
+body:not(.night) #panel[data-app="ddz"] .ddz-quick-item{
+  border-color:rgba(38,36,31,.1);background:rgba(255,255,255,.74);color:rgba(38,36,31,.78);
+}
+body:not(.night) #panel[data-app="ddz"] .ddz-quick-item:active{background:rgba(38,36,31,.07)}
