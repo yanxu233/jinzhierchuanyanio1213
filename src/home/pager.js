@@ -296,19 +296,6 @@
     const cs = getComputedStyle(el);
     return cs.display !== 'none' && cs.visibility !== 'hidden';
   }
-  function alignPair(topEl, bottomEl, target, gap) {
-    if (topEl) topEl.style.minHeight = '';
-    if (bottomEl) bottomEl.style.minHeight = '';
-    const topH = elShown(topEl) ? topEl.getBoundingClientRect().height : 0;
-    const botH = elShown(bottomEl) ? bottomEl.getBoundingClientRect().height : 0;
-    /* 两张卡都在时才凑到第一页顶部总高；卸载掉一张后保持自然高度，不把剩下的一张单独拉长 */
-    if (!(topH > 0 && botH > 0)) return;
-    const extra = target - topH - botH - gap;
-    if (extra <= 0.5) return;
-    const add = extra / 2;
-    topEl.style.minHeight = (topH + add).toFixed(2) + 'px';
-    bottomEl.style.minHeight = (botH + add).toFixed(2) + 'px';
-  }
   /* 第二 / 四页：两个方格保持正方形，上方通栏卡补足剩余高度（两页第一张卡统一到同一高度） */
   function alignTopWithSquares(topEl, squaresEl, target, gap) {
     if (topEl) topEl.style.minHeight = '';
@@ -337,7 +324,7 @@
     const p4Gap = p4Page ? (parseFloat(getComputedStyle(p4Page).rowGap) || 0) : 0;
     alignTopWithSquares(sunEl, p4SquaresEl, target, p4Gap);
     const p3Gap = p3WidgetsEl ? (parseFloat(getComputedStyle(p3WidgetsEl).marginTop) || 0) : 0;
-    alignPair(xprofEl, p3WidgetsEl, target, p3Gap);
+    alignTopWithSquares(xprofEl, p3WidgetsEl, target, p3Gap);
     alignVertical();
   }
   /* 高屏底部留白比顶部多：把四页内容一起往下挪到上下留白相近，宫格仍保持同一水平线。

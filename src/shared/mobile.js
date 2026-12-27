@@ -285,8 +285,12 @@
 
     var visShrink = focused ? Math.max(0, restViewBottom - viewBottom) : 0;
     var layoutShrink = focused ? Math.max(0, restLayoutH - layoutH) : 0;
+    /* 键盘级高度变化才计入：焦点落在 iframe 时 activeElement 一直是 <iframe>，
+       地址栏 / 底部工具栏显隐只缩几十像素，若也当成键盘就会写出一截 --kb，
+       让聊天视图底部空出来露出桌面底栏。120px 以下的一律视为浏览器 UI 变化。 */
+    var kbShrink = focused && visShrink > 120;
     /* 唯一补偿量：浏览器自己让出的扣掉，只补剩下的那一截 */
-    var px = Math.max(0, Math.round(visShrink - layoutShrink));
+    var px = kbShrink ? Math.max(0, Math.round(visShrink - layoutShrink)) : 0;
     if (!isFinite(px)) px = 0;
     /* 输入法候选条 / 工具栏也会计入差值；键盘最多占四分之三屏 */
     px = Math.min(px, Math.round((restLayoutH || layoutH) * 0.75));
@@ -312,7 +316,7 @@
 
     /* 键盘是否真的占着屏幕：两种内核都看「可视区比静止时矮了多少」，
        而不是看 --kb 是否为正（resizes-content 下 --kb 恒为 0）。 */
-    var openNow = !!(focused && visShrink > 120 || parentKbOpen);
+    var openNow = !!(kbShrink || parentKbOpen);
     var openChanged = openNow !== kbOpen;
     if (openChanged) {
       kbOpen = openNow;

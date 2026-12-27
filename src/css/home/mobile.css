@@ -45,7 +45,10 @@
 @media (max-width:519px){body{place-items:start center}}
 html.kb-open body{place-items:start center}
 html.kb-open .home{height:calc(100vh - var(--kb,0px));height:calc(100dvh - var(--kb,0px))}
-.view-frame{bottom:var(--kb,0px)}
+/* 聊天 / 查手机视图只有确认键盘占屏（html.kb-open）时才让出 --kb；
+   地址栏 / 工具栏显隐、旧缓存残留的 --kb 都不能把视图底部空出来露出桌面底栏。 */
+.view-frame{bottom:0}
+html.kb-open .view-frame{bottom:var(--kb,0px)}
 
 /* 键盘弹起时收起底部页签（触碰 / 问心 / 雪迹 / 动态 / 通话）：
    不然它们会被顶到键盘上方占掉一截，压住正在看的页面和输入框。

@@ -294,7 +294,8 @@ console.log('\n[6] 桌面小组件输入栏: 键盘期 .home 收进可视区');
   ok('body 键盘期顶对齐', /html\.kb-open body\{place-items:start center\}/.test(css));
   ok('.home 键盘期减 --kb', /html\.kb-open \.home\{height:calc\(100vh - var\(--kb,0px\)\);height:calc\(100dvh - var\(--kb,0px\)\)\}/.test(css));
   ok('.panel 不再单独扣 --kb（避免双重让位）', !/\.panel\{[^}]*--kb/.test(css));
-  ok('.view-frame 自己让出 --kb', /\.view-frame\{bottom:var\(--kb,0px\)\}/.test(css));
+  ok('.view-frame 默认贴底（不让 --kb 漏出桌面）', /\.view-frame\{bottom:0\}/.test(css));
+  ok('.view-frame 只在确认键盘占屏时让出 --kb', /html\.kb-open \.view-frame\{bottom:var\(--kb,0px\)\}/.test(css));
   ok('不再出现 --vv-top', !/--vv-top/.test(css));
 
   /* resizes-visual 下：rest=894，可视下缘=320，--kb=574，.home=894-574=320 */
@@ -379,6 +380,27 @@ console.log('\n[8.5] 布局口与可视区差一个地址栏高度时，键盘�
   e2.state.vvH = 880;
   e2.resize();
   ok('收起键盘后 --kb 归 0', e2.kb() === '0px', e2.kb());
+}
+
+/* ---------- 8.6 焦点在 iframe 时地址栏 / 工具栏显隐不得误判成键盘 ---------- */
+console.log('\n[8.6] 焦点在 iframe 时地址栏缩 70px 不算键盘（不露出桌面底栏）');
+{
+  const e = makeEnv();
+  /* 点进聊天 iframe 后，顶层 activeElement 是 <iframe>（focusLike 为真） */
+  e.document.activeElement = { tagName: 'IFRAME' };
+  e.state.vvH = 824;   /* 地址栏 / 底部工具栏占 70px，没有键盘 */
+  e.resize();
+  ok('70px 浏览器 UI 收缩不写 --kb', e.kb() === '0px', e.kb());
+  ok('不置 kb-open（.view-frame 不会让出底部）', !e.state.classes.has('kb-open'));
+  ok('不向 iframe 广播假的 padding', !e.state.broadcasts.some(d => d.pad > 0));
+
+  /* 同一焦点状态下真正弹键盘：仍然照常补键盘高度 */
+  e.state.vvH = 524;
+  e.resize();
+  e.tick();
+  e.resize();
+  ok('真实键盘 370px 仍补 --kb', e.kb() === '370px', e.kb());
+  ok('真实键盘仍置 kb-open', e.state.classes.has('kb-open'));
 }
 
 /* ---------- 9. 文本输入统一 search：兜住动态生成的 text / password ---------- */

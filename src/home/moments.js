@@ -1569,18 +1569,35 @@
   function commentMine(c) {
     if (!c) return false;
     const isUser = itemAccountIsUser(c);
-    return POV ? !isUser : isUser;
+    if (!POV) return isUser;
+    if (isUser) return false;
+    /* 联系人手机视角：只有当前机主的评论算「我」，
+       其他联系人的评论要按 byId 区分，不能全归到当前联系人 */
+    const cid = contactId() || '';
+    const rawId = String(c.byId || '').replace(/^(?:sms|dm)-/, '');
+    if (rawId) return rawId === cid;
+    return String(c.by || '').trim() === meName();
   }
   function commentName(c) {
     if (!c) return '联系人';
     if (itemAccountIsUser(c)) return dataUserName();
-    if (POV) return dataContactName();
-    const byId = String(c.byId || '');
+    const byId = String(c.byId || '').replace(/^(?:sms|dm)-/, '');
     if (byId) {
       const nm = contactNameById(byId, '');
       if (nm) return nm;
     }
-    return String(c.by || '').trim() || dataContactName();
+    const by = String(c.by || '').trim();
+    if (POV) {
+      if (by) {
+        if (by === IDENT.peer || IDENT.peerAlias.indexOf(by) >= 0) return dataUserName();
+        if (by === meName()) return dataContactName();
+        const hit = contactIdByNameOrId(by, '');
+        if (hit) return contactNameById(hit, by);
+        return by;
+      }
+      return dataContactName();
+    }
+    return by || dataContactName();
   }
   function commentTargetText(c, all) {
     if (!c) return '';

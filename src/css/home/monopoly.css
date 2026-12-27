@@ -42,6 +42,10 @@ body.night #panel[data-app="monopoly"]::before{opacity:.018}
   font-family:var(--sans,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif);
   -webkit-overflow-scrolling:touch;scrollbar-width:none;
 }
+/* .mp 是纵向 flex 滚动容器：直接子项必须保持自身高度。
+   否则带 overflow:hidden 的 .mp-hero 在内容超高（矮屏 / 大字体 / 不同机型）时
+   会作为 flex 子项被压缩，把底部「开房间」那一排按钮裁掉。 */
+.mp > *{flex:0 0 auto}
 .mp::-webkit-scrollbar{width:0;height:0;display:none}
 body.night .mp{
   --mp-ink:#ece9e1;

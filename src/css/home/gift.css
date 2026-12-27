@@ -322,6 +322,8 @@
 .gfs-chip-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gfs-chip.on{background:#2b2a25;border-color:#2b2a25;color:#fbfaf6}
 .gfs-chip.on .gfs-chip-ava{border-color:rgba(255,255,255,.25)}
+.gfs-boxpicks{gap:6px}
+.gfs-boxchip{justify-content:center;min-width:66px;height:34px;padding:0 14px;font-weight:500}
 .gfs-paybar{
   display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;border-radius:15px;
   background:rgba(255,255,255,.66);border:1px solid rgba(38,36,31,.06);

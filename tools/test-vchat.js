@@ -2,6 +2,8 @@
 /* vchat 纯规则单测：node tools/test-vchat.js（不依赖浏览器 / 第三方包） */
 'use strict';
 const V = require('../src/home/vchat.js');
+const VST = require('../src/shared/vchat-status.js');
+ok('vchat 状态预设来自共享列表', VST.list().length >= 30 && VST.find('coffee', '') && VST.find('coffee', '').label === '喝咖啡' && VST.find('', '摸鱼').id === 'slack');
 let failed = 0;
 function ok(name, cond) {
   if (cond) { console.log('  ✓ ' + name); return; }
@@ -188,6 +190,19 @@ const nl = V.normalize({ profile: { name: 'A', avatar: 'data:image/png;base64,xx
 ok('外观与头像归一', nl.look.dark === 'on' && nl.look.fontScale === 1.3 && nl.look.chatBg === '' && Object.keys(nl.look.chatBgBy).join(',') === 'ta' && !('momentsSeenAt' in nl.look) && nl.profile.avatar.indexOf('data:image/') === 0);
 const nl2 = V.normalize({ look: { dark: 'x', fontScale: 'bad', chatBg: 'data:image/png;base64,aa' } }, []);
 ok('外观坏值回落', nl2.look.dark === 'auto' && nl2.look.fontScale === 1 && nl2.look.chatBg.indexOf('data:image/') === 0);
+
+console.log('朋友圈发布设置与草稿');
+const ext = V.normalize({ posts: [{ id: 'e1', cid: 'me', text: 'hello', at: 1, loc: ' 在家 ', remind: ['ta', 'ghost', 'ta'], vis: 'only', visIds: ['ta', 'ghost'] }] }, ['ta']);
+ok('动态保留位置/提醒/可见范围', ext.posts[0].loc === '在家' && ext.posts[0].remind.join(',') === 'ta' && ext.posts[0].vis === 'only' && ext.posts[0].visIds.join(',') === 'ta');
+const ext2 = V.normalize({ posts: [{ id: 'e2', cid: 'me', text: 'x', at: 1, vis: 'exclude', visIds: ['ghost'] }] }, ['ta']);
+ok('可见范围过滤陌生人且无效回落公开', !ext2.posts[0].vis && !ext2.posts[0].visIds);
+const ext3 = V.normalize({ posts: [{ id: 'e3', cid: 'me', text: 'x', at: 1, vis: 'private' }] }, ['ta']);
+ok('私密动态保留可见范围', ext3.posts[0].vis === 'private' && !ext3.posts[0].visIds);
+const df = V.normalize({ postDraft: { text: '草稿', imgs: ['data:image/png;base64,aa', 'bad'], loc: '公司', remind: ['ta', 'ghost'], vis: 'exclude', visIds: ['ta'], at: 5 } }, ['ta']);
+ok('草稿归一保留文字图片与设置', df.postDraft && df.postDraft.text === '草稿' && df.postDraft.imgs.length === 1 && df.postDraft.loc === '公司' && df.postDraft.remind.join(',') === 'ta' && df.postDraft.vis === 'exclude' && df.postDraft.visIds.join(',') === 'ta');
+ok('空草稿丢弃', !V.normalize({ postDraft: { text: '  ', imgs: [] } }, []).postDraft);
+ok('草稿可见范围非法回落公开', V.normalize({ postDraft: { text: 'x', vis: 'bad', visIds: ['ta'] } }, ['ta']).postDraft.vis === 'public');
+ok('blankState 带空草稿位', V.blankState().postDraft === null);
 
 console.log(failed ? 'vchat 规则单测失败 ' + failed + ' 项' : 'vchat 规则单测全部通过');
 process.exit(failed ? 1 : 0);

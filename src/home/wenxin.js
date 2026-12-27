@@ -3555,7 +3555,11 @@
       const root = drawAnswerFrame(el, s, step);
       if (step.kind === 'contact') await playContact(root, el, s, step, token);
       else if (step.kind === 'batch') await playBatch(root, el, s, step, token);
-      else if (step.kind === 'relayContact') await playRelayContact(root, el, s, step, token);
+      else if (step.kind === 'relayContact') {
+        /* 接龙断链时停在原地等用户点「换一张 / 回互动室」，不能原地重绘死循环 */
+        const done = await playRelayContact(root, el, s, step, token);
+        if (done === false) return;
+      }
       if (token !== runToken) return;
       if (!root.isConnected || root !== activeRoot) return;
     }
@@ -3788,7 +3792,7 @@
     const behavior = chooseBehavior(s, q, pid);
     const res = drawRelayCard(s, q, behavior, false);
     const body = root.querySelector('[data-wx-stagebody]');
-    if (!body) return;
+    if (!body) return true;
     if (!res || !res.ok) {
       const need = res && res.need ? res.need : '';
       body.innerHTML = '<div class="wx-relay-broken">' +
@@ -3813,7 +3817,8 @@
       });
       const backBtn = body.querySelector('[data-wx-relay-back]');
       if (backBtn) backBtn.addEventListener('click', function () { cancelRun(); showRoom(el); });
-      return;
+      /* 交回控制权：等用户点「换一张」后再由 startAnswer 继续，避免 runAnswer 立即重入 */
+      return false;
     }
     body.innerHTML = '<div class="wx-thinking wx-th-relay"><div class="wx-deck" aria-hidden="true"><i></i><i></i><i class="wx-deck-top"></i></div><em>' + esc(thinkingLabel(q, behavior)) + '</em></div>';
     const ok = await sleepAlive(thinkDuration(behavior), token, root);
@@ -3822,6 +3827,7 @@
     const p = findParticipant(s, pid);
     pushRelayEntry(s, q, pid, p.name, res.text, behavior, false);
     await sleepAlive(reduceMotion() ? 80 : 520, token, root);
+    return true;
   }
 
   /* ---------------- 用户先作答 / 用户投票 / 用户接龙 ---------------- */

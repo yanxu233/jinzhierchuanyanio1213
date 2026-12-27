@@ -290,6 +290,13 @@ const gauc = newGame(1);
 ok('buyProperty 支持折扣价', R.buyProperty(gauc, 0, 1, 480) && gauc.players[0].cash === R.START_CASH - 480 && gauc.owners[1] === 0);
 ok('折扣价不够时买不了', (() => { const t = newGame(1); t.players[0].cash = 400; return !R.buyProperty(t, 0, 1, 480) && t.owners[1] === undefined; })());
 
+console.log('布局回归');
+const fs = require('fs');
+const path = require('path');
+const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'css', 'home', 'monopoly.css'), 'utf8');
+ok('.mp 是纵向滚动容器且直接子项不压缩（.mp-hero 不会裁掉开房间按钮）',
+  /\.mp\{[\s\S]*?display:flex;flex-direction:column[\s\S]*?\}/.test(css) && /\.mp > \*\{flex:0 0 auto\}/.test(css));
+
 if (failed) {
   console.log('\n失败 ' + failed + ' 项');
   process.exit(1);

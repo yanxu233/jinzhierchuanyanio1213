@@ -994,11 +994,6 @@
     { text: '在路上', emoji: '🚶', statusId: 'trip' },
     { text: '有点想你', emoji: '💭', statusId: 'happy' }
   ];
-  const STATUS_TONE_MAP = {
-    online: 'energy', justnow: 'happy', connecting: 'energy', busy: 'busy', dnd: 'dnd',
-    away: 'daze', later: 'slack', rest: 'sleep', invisible: 'zen', offline: 'zen'
-  };
-  const STATUS_ICON_IDS = ['happy', 'energy', 'coffee', 'slack', 'music', 'cat', 'game', 'sleep', 'sunny', 'wave', 'trip', 'eat', 'study', 'work'];
   function pickWeightedStatus(list) {
     const pool = (list || []).filter(function (x) { return x && x.text && Number(x.weight == null ? 1 : x.weight) > 0; });
     if (!pool.length) return null;
@@ -1012,46 +1007,33 @@
   }
   function pickVchatStatus(id, used) {
     const M = window.Y && window.Y.materials;
+    const VS = window.Y && window.Y.vchatStatus;
     const usedSet = {};
     (used || []).forEach(function (t) { const s = String(t || '').replace(/\s+/g, ' ').trim(); if (s) usedSet[s] = 1; });
     const pools = [];
+    /* 微信状态：从 vchat「设个状态」里的预设随机抽（真实配对好的图标 + 名称） */
+    if (VS && typeof VS.list === 'function') {
+      const presets = [];
+      try {
+        VS.list().forEach(function (it) {
+          if (!it || !it.label) return;
+          presets.push({ text: it.label, emoji: '', statusId: it.id, weight: 1 });
+        });
+      } catch (e) {}
+      if (presets.length) pools.push({ share: 65, list: presets });
+    }
+    /* 像发布朋友圈一样从字卡库取文案（聊天字卡 / 动态字卡），命中预设名称时按名称配图标 */
     if (M && typeof M.pool === 'function') {
-      const mood = [];
-      try {
-        (M.pool(id, 'status.心情') || []).forEach(function (c) {
-          const text = String(c && (c.text || c.title || c.name) || '').replace(/\s+/g, ' ').trim().slice(0, 20);
-          if (!text) return;
-          mood.push({
-            text: text,
-            emoji: String(c && c.emoji || '').trim().slice(0, 8),
-            statusId: '', weight: Math.max(1, Math.min(100, Number(c && c.weight) || 5))
-          });
-        });
-      } catch (e) {}
-      if (mood.length) pools.push({ share: 45, list: mood });
-      const chat = [];
-      try {
-        (M.pool(id, 'status.聊天状态') || []).forEach(function (c) {
-          const text = String(c && (c.text || c.title || c.name) || '').replace(/\s+/g, ' ').trim().slice(0, 20);
-          if (!text) return;
-          const tone = String(c && c.tone || 'online');
-          chat.push({
-            text: text, emoji: '',
-            statusId: STATUS_TONE_MAP[tone] || 'happy',
-            weight: Math.max(1, Math.min(100, Number(c && c.weight) || 5))
-          });
-        });
-      } catch (e) {}
-      if (chat.length) pools.push({ share: 20, list: chat });
       const shorts = [];
       const seen = {};
       poolText(id, chatCardPaths().concat(MOMENT_PATHS), 20).forEach(function (t) {
         const s = String(t || '').replace(/\s+/g, ' ').trim();
         if (!s || s.length > 20 || seen[s]) return;
         seen[s] = 1;
+        const def = VS && typeof VS.find === 'function' ? VS.find('', s) : null;
         shorts.push({
           text: s, emoji: '',
-          statusId: STATUS_ICON_IDS[Math.floor(Math.random() * STATUS_ICON_IDS.length)],
+          statusId: def ? def.id : '',
           weight: 1
         });
       });

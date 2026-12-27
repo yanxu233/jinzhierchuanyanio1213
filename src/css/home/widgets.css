@@ -105,7 +105,7 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
 /* ---------------- 照片墙下方两个正方形小组件 ---------------- */
 .home-widgets{
   flex:none;margin-top:clamp(12px,2.2vh,18px);
-  display:grid;grid-template-columns:1fr 1fr;gap:12px;
+  display:grid;grid-template-columns:1fr 1fr;gap:10px;
 }
 .w-card{
   position:relative;width:100%;aspect-ratio:1/1;overflow:hidden;
@@ -358,10 +358,5 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
   .p1-apps{row-gap:6px;margin-top:10px}
   .apps-page .p2-lower{margin-top:10px}
   .home-dots{padding-top:4px}
-}
-/* 窄屏手机可能更宽（正方形小组件跟着变高），竖向不能因此顶出几像素滚动：
-   只在矮屏且不矮于整页滚动档时给小组件高度设上限 */
-@media (min-height:641px) and (max-height:820px), (min-width:520px) and (min-height:703px) and (max-height:882px){
-  .w-card{max-height:23vh}
 }
   

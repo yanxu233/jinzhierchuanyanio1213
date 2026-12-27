@@ -318,10 +318,29 @@
     }, 190);
   }
   function onSheetKey(e) {
-    if (e.key === 'Escape' && qsheet) {
+    if (!qsheet) return;
+    if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       closeSheet();
+      return;
+    }
+    if (e.key === 'Enter' && !e.isComposing) {
+      var t = e.target;
+      if (!t || !t.hasAttribute) return;
+      if (t.hasAttribute('data-cq-stext')) {
+        e.preventDefault();
+        sendSnowFromSheet();
+      } else if (t.hasAttribute('data-cq-gnote')) {
+        e.preventDefault();
+        sendGiftFromSheet(qsheet.host.querySelector('[data-cq-gsend]'));
+      } else if (t.hasAttribute('data-cq-wq')) {
+        e.preventDefault();
+        sendWenxinFromSheet();
+      } else if (t.hasAttribute('data-cq-tnote')) {
+        e.preventDefault();
+        sendTouchFromSheet();
+      }
     }
   }
   function sheetHead(title, sub) {
@@ -358,7 +377,7 @@
     host.className = 'cq-pop';
     host.innerHTML =
       '<div class="cq-mask" data-cq-close></div>' +
-      '<section class="cq-panel" role="dialog" aria-modal="true" aria-label="' + esc(APP_NAME[app] || '') + '">' +
+      '<section class="cq-panel" role="dialog" aria-modal="true" aria-label="' + esc(APP_NAME[app] || '') + '" tabindex="-1">' +
         '<header class="cq-head">' +
           '<button type="button" class="cq-x" data-cq-close aria-label="关闭">×</button>' +
           '<div class="cq-htext"><b class="cq-title"></b><span class="cq-sub"></span></div>' +
@@ -375,7 +394,12 @@
     document.addEventListener('keydown', onSheetKey, true);
     host.addEventListener('click', onSheetClick);
     host.addEventListener('input', onSheetInput);
-    requestAnimationFrame(function () { if (qsheet && qsheet.host === host) host.classList.add('show'); });
+    requestAnimationFrame(function () {
+      if (qsheet && qsheet.host === host) {
+        host.classList.add('show');
+        try { host.querySelector('.cq-panel').focus({ preventScroll: true }); } catch (e) {}
+      }
+    });
     if (app === 'gift') loadGiftSheet();
     else if (app === 'music') renderMusicSheet();
     else if (app === 'xueji') renderSnowSheet();
@@ -390,18 +414,19 @@
 
   /* ---------- 礼物 ---------- */
   function loadGiftSheet() {
+    var myHost = qsheet.host;
     sheetHead('送一份礼物', '给 ' + qsheet.name + ' 挑一件');
     sheetBody('<div class="cq-loading">正在打开商城…</div>');
     sheetFoot('');
     ensureApp('gift').then(function (ok) {
-      if (!qsheet || qsheet.app !== 'gift') return;
+      if (!qsheet || qsheet.host !== myHost) return;
       var G = window.YanioGift;
       if (!ok || !G || typeof G.quickData !== 'function') {
         sheetBody('<div class="cq-empty"><b>商城没加载成功</b><span>刷新页面后再试一次。</span></div>');
         return;
       }
       var data = G.quickData();
-      qsheet.state = { data: data, cat: '全部', q: '', selected: null, note: '', error: '' };
+      qsheet.state = { data: data, cat: '全部', q: '', selected: null, note: '', error: '', limit: 60 };
       renderGiftSheet();
     });
   }
@@ -421,7 +446,8 @@
     if (!list.length) {
       return '<div class="cq-empty"><b>没有找到合适的礼物</b><span>换个关键词，或切到别的分类看看。</span></div>';
     }
-    var shown = list.slice(0, 60);
+    var limit = Math.max(60, Number(st.limit) || 60);
+    var shown = list.slice(0, limit);
     return shown.map(function (g) {
       var img = g.img && /^data:image\//i.test(g.img) ? '<img alt="" src="' + esc(g.img) + '">' : esc(g.emoji || '🎁');
       return '<button type="button" class="cq-gcard" data-cq-gopen="' + esc(g.id) + '" aria-label="' + esc(g.name + ' ' + moneyFen(g.fen)) + '">' +
@@ -429,7 +455,9 @@
         '<b>' + esc(g.name) + '</b>' +
         '<em>' + esc((g.fen ? moneyFen(g.fen) : '免费')) + '</em>' +
       '</button>';
-    }).join('') + (list.length > 60 ? '<p class="cq-more">还有 ' + (list.length - 60) + ' 件，搜索或换个分类看看</p>' : '');
+    }).join('') + (list.length > limit
+      ? '<button type="button" class="cq-more-btn" data-cq-gmore>显示更多（还有 ' + (list.length - limit) + ' 件）</button>'
+      : '');
   }
   function paintGiftGrid() {
     if (!qsheet) return;
@@ -468,7 +496,7 @@
         '<label class="cq-search">' + SEARCH_SVG +
           '<input data-cq-gsearch type="search" maxlength="40" placeholder="搜礼物 / 分类 / 心愿…" value="' + esc(st.q || '') + '" autocomplete="off">' +
         '</label>' +
-        '<div class="cq-chips">' + cats.map(function (c) {
+        '<div class="cq-chips cq-scroll">' + cats.map(function (c) {
           return '<button type="button" class="cq-chip' + (c === st.cat ? ' on' : '') + '" data-cq-gcat="' + esc(c) + '">' + esc(c) + '</button>';
         }).join('') + '</div>' +
         '<div class="cq-ggrid" id="cq-ggrid">' + giftGridHtml() + '</div>'
@@ -644,7 +672,8 @@
     var chips = snowSuggestions();
     sheetBody(
       '<div class="cq-snow">' +
-        '<label class="cq-field"><span>写在雪地上的话</span>' +
+        '<label class="cq-field">' +
+          '<span class="cq-field-top"><em>写在雪地上的话</em><i id="cq-scount">0/30</i></span>' +
           '<input class="cq-snowinput" data-cq-stext type="text" maxlength="30" placeholder="写一句想对 ' + esc(qsheet.name) + ' 说的话…" autocomplete="off">' +
         '</label>' +
         '<p class="cq-hint">最多 30 个字，会保存成一张雪迹作品并直接发到当前聊天。</p>' +
@@ -953,7 +982,7 @@
   function onSheetClick(e) {
     if (!qsheet) return;
     var t = e.target.closest ? e.target.closest(
-      '[data-cq-close],[data-cq-full],[data-cq-gcat],[data-cq-gopen],[data-cq-gback],[data-cq-gsend],' +
+      '[data-cq-close],[data-cq-full],[data-cq-gcat],[data-cq-gopen],[data-cq-gback],[data-cq-gsend],[data-cq-gmore],' +
       '[data-cq-mshare],[data-cq-schip],[data-cq-ssend],[data-cq-wuse],[data-cq-wtype],[data-cq-wsend],' +
       '[data-cq-tgroup],[data-cq-tact],[data-cq-tsend]'
     ) : null;
@@ -973,6 +1002,13 @@
     if (t.hasAttribute('data-cq-gcat')) {
       e.preventDefault();
       qsheet.state.cat = t.getAttribute('data-cq-gcat') || '全部';
+      qsheet.state.limit = 60;
+      paintGiftGrid();
+      return;
+    }
+    if (t.hasAttribute('data-cq-gmore')) {
+      e.preventDefault();
+      qsheet.state.limit = Math.max(60, Number(qsheet.state.limit) || 60) + 60;
       paintGiftGrid();
       return;
     }
@@ -1011,6 +1047,8 @@
       if (inp) {
         inp.value = txt;
         qsheet.state.text = txt;
+        var sc2 = qsheet.host.querySelector('#cq-scount');
+        if (sc2) sc2.textContent = String(txt.length) + '/30';
         try { inp.focus(); } catch (err) {}
       }
       qsheet.host.querySelectorAll('[data-cq-schip]').forEach(function (b) {
@@ -1070,6 +1108,7 @@
     if (!t || !t.hasAttribute) return;
     if (t.hasAttribute('data-cq-gsearch')) {
       qsheet.state.q = t.value || '';
+      qsheet.state.limit = 60;
       paintGiftGrid();
     } else if (t.hasAttribute('data-cq-gnote')) {
       qsheet.state.note = t.value || '';
@@ -1078,6 +1117,8 @@
       paintMusicList();
     } else if (t.hasAttribute('data-cq-stext')) {
       qsheet.state.text = t.value || '';
+      var sc = qsheet.host.querySelector('#cq-scount');
+      if (sc) sc.textContent = String((qsheet.state.text || '').length) + '/30';
       qsheet.host.querySelectorAll('[data-cq-schip]').forEach(function (b) { b.classList.remove('on'); });
     } else if (t.hasAttribute('data-cq-wq')) {
       qsheet.state.q = t.value || '';

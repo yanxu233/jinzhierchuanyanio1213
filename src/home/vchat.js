@@ -122,59 +122,27 @@
     person: '<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20c.5-3.8 2.9-6 6.5-6s6 2.2 6.5 6"/>',
     poke: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 11V5.8a1.5 1.5 0 0 1 3 0V10"/><path d="M12.2 9.8a1.4 1.4 0 0 1 2.8 0v1.4"/><path d="M15 11a1.4 1.4 0 0 1 2.8 0v2.8c0 3.6-2.2 5.8-5.6 5.8h-1.1c-1.9 0-3.4-.9-4.5-2.6l-2.4-3.9a1.5 1.5 0 0 1 2.4-1.7l1.6 1.5"/></svg>'
   };
-  const STATUS_GROUPS = [
-    { title: '心情想法', items: [
-      { id: 'happy', label: '美滋滋', ic: 'smile' },
-      { id: 'broken', label: '裂开', ic: 'broken' },
-      { id: 'lucky', label: '求锦鲤', ic: 'fish' },
-      { id: 'sunny', label: '等天晴', ic: 'sun' },
-      { id: 'tired', label: '疲惫', ic: 'battery' },
-      { id: 'daze', label: '发呆', ic: 'daze' },
-      { id: 'rush', label: '冲', ic: 'bolt' },
-      { id: 'emo', label: 'emo', ic: 'sad' },
-      { id: 'wander', label: '胡思乱想', ic: 'cloud' },
-      { id: 'energy', label: '元气满满', ic: 'sparkle' },
-      { id: 'bot', label: 'bot', ic: 'robot' }
-    ] },
-    { title: '工作学习', items: [
-      { id: 'work', label: '搬砖', ic: 'briefcase' },
-      { id: 'study', label: '沉迷学习', ic: 'book' },
-      { id: 'busy', label: '忙', ic: 'clock' },
-      { id: 'slack', label: '摸鱼', ic: 'fish' },
-      { id: 'trip', label: '出差', ic: 'plane' },
-      { id: 'gohome', label: '飞奔回家', ic: 'home' },
-      { id: 'dnd', label: '勿扰模式', ic: 'moon' }
-    ] },
-    { title: '活动', items: [
-      { id: 'wave', label: '浪', ic: 'wave' },
-      { id: 'checkin', label: '打卡', ic: 'check' },
-      { id: 'sport', label: '运动', ic: 'run' },
-      { id: 'coffee', label: '喝咖啡', ic: 'coffee' },
-      { id: 'milktea', label: '喝奶茶', ic: 'drink' },
-      { id: 'eat', label: '干饭', ic: 'bowl' },
-      { id: 'selfie', label: '自拍', ic: 'camera' }
-    ] },
-    { title: '休息', items: [
-      { id: 'zen', label: '闭关', ic: 'zen' },
-      { id: 'stay', label: '宅', ic: 'home' },
-      { id: 'sleep', label: '睡觉', ic: 'moon' },
-      { id: 'cat', label: '吸猫', ic: 'cat' },
-      { id: 'dog', label: '遛狗', ic: 'paw' },
-      { id: 'game', label: '玩游戏', ic: 'game' },
-      { id: 'music', label: '听歌', ic: 'headphones' }
-    ] },
-    { title: '更多', items: [
-      { id: 'unknown', label: '未知', ic: 'person' }
-    ] }
-  ];
+  const VST = (typeof window !== 'undefined' && window.Y && window.Y.vchatStatus) ||
+    (typeof require === 'function' ? (function () { try { return require('../shared/vchat-status.js'); } catch (e) { return null; } })() : null);
+  const STATUS_GROUPS = (VST && Array.isArray(VST.GROUPS)) ? VST.GROUPS : [];
   function statusIcon(ic) {
     return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (STATUS_ICONS[ic] || STATUS_ICONS.smile) + '</svg>';
   }
   function findStatusDef(id, label) {
-    for (let i = 0; i < STATUS_GROUPS.length; i++) {
-      const items = STATUS_GROUPS[i].items;
-      for (let j = 0; j < items.length; j++) {
-        if ((id && items[j].id === id) || (!id && label && items[j].label === label)) return items[j];
+    if (id) {
+      for (let i = 0; i < STATUS_GROUPS.length; i++) {
+        const items = STATUS_GROUPS[i].items;
+        for (let j = 0; j < items.length; j++) {
+          if (items[j].id === id) return items[j];
+        }
+      }
+    }
+    if (label) {
+      for (let i = 0; i < STATUS_GROUPS.length; i++) {
+        const items = STATUS_GROUPS[i].items;
+        for (let j = 0; j < items.length; j++) {
+          if (items[j].label === label) return items[j];
+        }
       }
     }
     return null;
@@ -358,10 +326,20 @@
     }
     return activeStatusOfDoc(DB, cid, Date.now());
   }
+  /* 只显示这条状态真实带的图标/emoji（字卡 emoji、选中的预设 id、或文本恰好匹配预设名称），没有就不显示，不套默认笑脸 */
+  function statusVisual(s) {
+    if (!s) return null;
+    const emoji = String(s.emoji || '').trim();
+    if (emoji) return { kind: 'emoji', value: emoji };
+    const def = findStatusDef(String(s.statusId || ''), String(s.text || ''));
+    if (def) return { kind: 'icon', ic: def.ic };
+    return null;
+  }
   function statusEmojiOrIcon(s) {
-    if (s && s.emoji) return '<span class="vc-st-emoji" aria-hidden="true">' + esc(s.emoji) + '</span>';
-    const def = findStatusDef(s && s.statusId || '', s && s.text || '');
-    return '<span class="vc-st-ic" aria-hidden="true">' + statusIcon(def ? def.ic : 'happy') + '</span>';
+    const v = statusVisual(s);
+    if (!v) return '';
+    if (v.kind === 'emoji') return '<span class="vc-st-emoji" aria-hidden="true">' + esc(v.value) + '</span>';
+    return '<span class="vc-st-ic" aria-hidden="true">' + statusIcon(v.ic) + '</span>';
   }
   function statusIsActive(rec, cid) {
     if (!rec) return false;
@@ -429,9 +407,35 @@
       payUnread: 0,
       settings: { enterSend: true, days3: true },
       look: { dark: 'auto', fontScale: 1, chatBg: '', chatBgBy: {} },
+      postDraft: null,
       seededAt: Date.now()
     };
   }
+
+  function blankCompose() {
+    return { text: '', imgs: [], loc: '', remind: [], vis: 'public', visIds: [] };
+  }
+  function normCompose(raw) {
+    const c = (raw && typeof raw === 'object') ? raw : {};
+    return {
+      text: String(c.text == null ? '' : c.text).slice(0, 280),
+      imgs: Array.isArray(c.imgs) ? c.imgs.filter(function (x) {
+        return typeof x === 'string' && /^(data:image\/|mref:)/i.test(x);
+      }).slice(0, 9) : [],
+      loc: String(c.loc == null ? '' : c.loc).replace(/\s+/g, ' ').trim().slice(0, 40),
+      remind: Array.isArray(c.remind) ? c.remind.map(String).filter(Boolean).slice(0, 10) : [],
+      vis: ['private', 'only', 'exclude'].indexOf(c.vis) >= 0 ? c.vis : 'public',
+      visIds: Array.isArray(c.visIds) ? c.visIds.map(String).filter(Boolean).slice(0, 100) : []
+    };
+  }
+  function composeVisLabel(comp) {
+    const c = comp || {};
+    if (c.vis === 'private') return '私密';
+    if (c.vis === 'only') return '部分可见';
+    if (c.vis === 'exclude') return '不给谁看';
+    return '公开';
+  }
+  const LOCATIONS = ['在家', '公司', '学校', '咖啡馆', '餐厅', '商场', '公园', '车站', '旅行途中'];
 
   function normMessageBase(m) {
     if (!m || typeof m !== 'object') return null;
@@ -746,6 +750,23 @@
       } else if (p.shot) post.shot = 1;
       if (p.snow) post.snow = 1;
       if (p.snowWorkId) post.snowWorkId = String(p.snowWorkId).slice(0, 60);
+      const loc = String(p.loc == null ? '' : p.loc).replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (loc) post.loc = loc;
+      const remind = Array.isArray(p.remind) ? p.remind.map(String).filter(function (x, i, arr) {
+        return x && known(x) && arr.indexOf(x) === i;
+      }).slice(0, 10) : [];
+      if (remind.length) post.remind = remind;
+      const vis = ['private', 'only', 'exclude'].indexOf(p.vis) >= 0 ? p.vis : '';
+      if (vis === 'private') post.vis = 'private';
+      else if (vis === 'only' || vis === 'exclude') {
+        const visIds = Array.isArray(p.visIds) ? p.visIds.map(String).filter(function (x, i, arr) {
+          return x && known(x) && arr.indexOf(x) === i;
+        }).slice(0, 100) : [];
+        if (visIds.length) {
+          post.vis = vis;
+          post.visIds = visIds;
+        }
+      }
       return post;
     });
 
@@ -793,6 +814,28 @@
       });
     }
     out.look.chatBgBy = bgBy;
+    function cleanDraft(d) {
+      if (!d || typeof d !== 'object') return null;
+      const text = String(d.text == null ? '' : d.text).slice(0, 280);
+      const imgs = Array.isArray(d.imgs) ? d.imgs.filter(function (x) {
+        return typeof x === 'string' && /^(data:image\/|mref:)/i.test(x);
+      }).slice(0, 9) : [];
+      if (!text.trim() && !imgs.length) return null;
+      const loc = String(d.loc == null ? '' : d.loc).replace(/\s+/g, ' ').trim().slice(0, 40);
+      const remind = Array.isArray(d.remind) ? d.remind.map(String).filter(function (x, i, arr) {
+        return x && known(x) && arr.indexOf(x) === i;
+      }).slice(0, 10) : [];
+      let vis = ['private', 'only', 'exclude'].indexOf(d.vis) >= 0 ? d.vis : 'public';
+      let visIds = (vis === 'only' || vis === 'exclude') && Array.isArray(d.visIds)
+        ? d.visIds.map(String).filter(function (x, i, arr) {
+            return x && known(x) && arr.indexOf(x) === i;
+          }).slice(0, 100)
+        : [];
+      if ((vis === 'only' || vis === 'exclude') && !visIds.length) { vis = 'public'; visIds = []; }
+      return { text: text, imgs: imgs, loc: loc, remind: remind, vis: vis, visIds: visIds, at: Number(d.at) || Date.now() };
+    }
+    const pd = cleanDraft(out.postDraft);
+    if (pd) out.postDraft = pd; else delete out.postDraft;
     return out;
   }
 
@@ -1013,12 +1056,12 @@
     previewList: [], previewIdx: 0, pvStart: null, pvSwipedAt: 0,
     expandedPosts: {}, commentFor: '', commentReply: null, commentDraft: '', commentFocus: false,
     momentSeenAt: 0, newPosts: 0,
-    compose: { text: '', imgs: [] },
+    compose: blankCompose(), composeDrag: null, locQuery: '', visPickType: '', visPickIds: [],
     statusBusy: false,
     lastView: '', prevView: '', navAnim: '',
     recentEmojis: [], lastAvaTap: null,
     ep: { tab: 'emoji', src: 'all', group: 'all', flat: [], scroll: {}, cats: null, _cid: '' },
-    camOpen: false, camShot: '', camFacing: 'environment', camError: '',
+    camOpen: false, camShot: '', camFacing: 'environment', camError: '', camMode: 'chat',
     bgScope: 'global',
     modal: null,
     pending: {}, timers: []
@@ -1036,7 +1079,10 @@
         '<button type="button" class="vc-top-backtext vc-top-backicon" data-vc="back" aria-label="返回">' + ICO.back + '</button>' +
         '<div class="vc-top-center">' +
           '<span class="vc-top-name">' + nameHtml +
-            (st ? '<button type="button" class="vc-top-status" data-vc="open-status" data-cid="' + esc(UI.cid) + '" aria-label="查看状态：' + esc(st.text) + '">' + statusEmojiOrIcon(st) + '</button>' : '') +
+            (st ? (function () {
+              const vis = statusEmojiOrIcon(st);
+              return '<button type="button" class="vc-top-status' + (vis ? '' : ' vc-top-status-text') + '" data-vc="open-status" data-cid="' + esc(UI.cid) + '" aria-label="查看状态：' + esc(st.text) + '">' + (vis || esc(st.text)) + '</button>';
+            })() : '') +
             '</span>' +
           '<span class="vc-top-sub" data-vc-typing' + (UI.pending[UI.cid] ? '' : ' hidden') + '>对方正在输入…</span>' +
         '</div>' +
@@ -1285,9 +1331,9 @@
   }
 
   function meTemplate() {
-    const stDef = DB.profile.status ? findStatusDef(DB.profile.statusId, DB.profile.status) : null;
+    const meStVis = DB.profile.status ? statusEmojiOrIcon({ text: DB.profile.status, statusId: DB.profile.statusId }) : '';
     const status = DB.profile.status
-      ? '<span class="vc-status-pill on">' + (stDef ? '<span class="vc-pill-ic" aria-hidden="true">' + statusIcon(stDef.ic) + '</span>' : '') + esc(DB.profile.status) + '</span>'
+      ? '<span class="vc-status-pill on">' + (meStVis ? '<span class="vc-pill-ic" aria-hidden="true">' + meStVis + '</span>' : '') + esc(DB.profile.status) + '</span>'
       : '<span class="vc-status-pill"><b>＋</b> 状态</span>';
     return '<div class="vc-body vc-me-body">' +
       '<div class="vc-me-head">' +
@@ -1323,10 +1369,10 @@
   function statusTemplate() {
     const curId = DB.profile.statusId || '';
     const curLabel = DB.profile.status || '';
-    const curDef = curLabel ? findStatusDef(curId, curLabel) : null;
+    const curVis = curLabel ? statusEmojiOrIcon({ text: curLabel, statusId: curId, emoji: '' }) : '';
     const current = curLabel
       ? '<div class="vc-status-current">' +
-          '<span class="vc-sp-ic" aria-hidden="true">' + (curDef ? statusIcon(curDef.ic) : ICO.face) + '</span>' +
+          (curVis ? '<span class="vc-sp-ic" aria-hidden="true">' + curVis + '</span>' : '') +
           '<b>' + esc(curLabel) + '</b>' +
           '<button type="button" data-vc="status-clear">清除状态</button>' +
         '</div>'
@@ -1513,6 +1559,10 @@
             '<span class="vc-pop-ico">' + ICO.comment + '</span><span>评论</span></button>' +
         '</div>'
       : '';
+    const visLabel = p.vis === 'private' ? '仅自己可见' : p.vis === 'only' ? '部分可见' : p.vis === 'exclude' ? '不给谁看' : '';
+    const locHtml = p.loc
+      ? '<div class="vc-post-loc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6.5-5.7 6.5-11a6.5 6.5 0 1 0-13 0C5.5 15.3 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/></svg><span>' + esc(p.loc) + '</span></div>'
+      : '';
     return '<article class="vc-post" data-pid="' + esc(p.id) + '">' +
       '<button type="button" class="vc-post-ava-btn" data-vc="open-author" data-cid="' + esc(p.cid) + '" aria-label="查看 ' + esc(who.name || '联系人') + ' 的朋友圈">' + avatarHtml(who, 'post-ava') + '</button>' +
       '<div class="vc-post-main">' +
@@ -1521,8 +1571,10 @@
         unfold +
         shotsHtml +
         grid +
+        locHtml +
         '<div class="vc-post-meta">' +
           '<span class="vc-post-time"><em>' + esc(postTimeLabel(p.at)) + '</em>' +
+            (visLabel ? '<span class="vc-post-vis">' + esc(visLabel) + '</span>' : '') +
             (p.cid === 'me' ? '<button type="button" class="vc-post-del" data-vc="delete-post" data-pid="' + esc(p.id) + '">删除</button>' : '') +
           '</span>' +
           '<span class="vc-post-more-wrap">' +
@@ -1566,6 +1618,19 @@
     const fresh = UI.newPosts > 0
       ? '<button type="button" class="vc-new-posts" data-vc="refresh-moments">有 ' + UI.newPosts + ' 条新动态</button>'
       : '';
+    const draft = DB.postDraft;
+    const draftPreview = draft ? String(draft.text || '').replace(/\s+/g, ' ').trim() : '';
+    const draftCount = draft && Array.isArray(draft.imgs) ? draft.imgs.length : 0;
+    const draftHtml = draft
+      ? '<div class="vc-draft-row">' +
+          '<button type="button" class="vc-draft-main" data-vc="draft-open">' +
+            '<span class="vc-draft-badge">草稿</span>' +
+            '<span class="vc-draft-text">' + esc(draftPreview || (draftCount ? '图片草稿' : '未发表的朋友圈')) + '</span>' +
+            (draftCount ? '<span class="vc-draft-count">' + draftCount + ' 张图片</span>' : '') +
+          '</button>' +
+          '<button type="button" class="vc-draft-del" data-vc="draft-discard" aria-label="删除草稿">' + ICO.trash + '</button>' +
+        '</div>'
+      : '';
     return '<div class="vc-body vc-moments">' + fresh +
       '<div class="vc-moment-head">' +
         coverHtml() +
@@ -1575,6 +1640,7 @@
         '</div>' +
       '</div>' +
       '<div class="vc-moment-signrow">' + sign + '</div>' +
+      draftHtml +
       (posts.length ? posts.map(postHtml).join('')
         : '<div class="vc-empty vc-empty-tall"><b>还没有动态</b><span>点右上角相机写一条。</span></div>') +
       (DB.settings.days3 ? '<div class="vc-foot-note">仅展示最近三天的朋友圈</div>' : '') +
@@ -1611,8 +1677,9 @@
     if (tab === 'status') {
       const rows = hist.map(function (rec) {
         const active = statusIsActive(rec, cid);
+        const recVis = statusEmojiOrIcon(rec);
         return '<button type="button" class="vc-st-log-item' + (active ? ' is-active' : '') + '" data-vc="open-status" data-cid="' + esc(cid) + '" data-sid="' + esc(rec.id) + '">' +
-          '<span class="vc-st-log-ic">' + statusEmojiOrIcon(rec) + '</span>' +
+          (recVis ? '<span class="vc-st-log-ic">' + recVis + '</span>' : '') +
           '<span class="vc-st-log-main"><b>' + esc(rec.text) + '</b><small>' + esc(postTimeLabel(rec.at)) + ' · ' + (active ? '生效中' : '已结束') + '</small></span>' +
           '<span class="vc-chev">' + ICO.chev + '</span>' +
         '</button>';
@@ -2584,25 +2651,41 @@
       return '<div class="vc-modal-head"><b>' + title + '</b><button type="button" class="vc-modal-x" data-vc="modal-close" aria-label="关闭">' + ICO.close + '</button></div>';
     };
     if (m.type === 'new-post') {
-      const comp = UI.compose || { text: '', imgs: [] };
+      const comp = UI.compose || blankCompose();
+      if (!Array.isArray(comp.remind)) comp.remind = [];
+      if (!Array.isArray(comp.visIds)) comp.visIds = [];
       const imgs = Array.isArray(comp.imgs) ? comp.imgs : [];
       const canPub = String(comp.text || '').trim().length > 0 || imgs.length > 0;
       const cells = imgs.map(function (src, i) {
-        return '<span class="vc-compose-img"><img src="' + esc(src) + '" alt="">' +
+        const tag = postImgTag(src) || '<img src="' + esc(src) + '" alt="">';
+        return '<span class="vc-compose-img" data-idx="' + i + '" title="按住拖动排序">' + tag +
           '<button type="button" class="vc-compose-del" data-vc="compose-del" data-i="' + i + '" aria-label="移除图片">' + ICO.close + '</button></span>';
       }).join('');
       const add = imgs.length < 9
         ? '<button type="button" class="vc-compose-add" data-vc="compose-add" aria-label="添加图片">' + ICO.plusSmall + '</button>'
         : '';
+      const remindNames = comp.remind.map(function (id) {
+        const c = findContact(id);
+        return c ? c.name : '';
+      }).filter(Boolean);
+      const remindText = !remindNames.length ? '' : (remindNames.length <= 2
+        ? remindNames.join('、')
+        : remindNames.slice(0, 2).join('、') + ' 等' + remindNames.length + '人');
+      const locText = String(comp.loc || '').trim();
+      const visText = composeVisLabel(comp);
       inner = '<div class="vc-compose-head">' +
-          '<button type="button" class="vc-compose-cancel" data-vc="modal-close">取消</button>' +
+          '<button type="button" class="vc-compose-cancel" data-vc="compose-cancel">取消</button>' +
           '<b class="vc-compose-title">发表朋友圈</b>' +
           '<button type="button" class="vc-compose-pub" id="vc-compose-pub" data-vc="post-publish"' + (canPub ? '' : ' disabled') + '>发表</button>' +
         '</div>' +
         '<div class="vc-compose-body">' +
-          '<textarea id="vc-post-text" class="vc-post-input" rows="6" maxlength="280" placeholder="这一刻的想法…" aria-label="动态内容">' + esc(comp.text || '') + '</textarea>' +
+          '<textarea id="vc-post-text" class="vc-post-input" rows="1" maxlength="280" placeholder="这一刻的想法..." aria-label="动态内容">' + esc(comp.text || '') + '</textarea>' +
           '<div class="vc-compose-grid">' + cells + add + '</div>' +
-          '<p class="vc-compose-hint">最多 9 张图片 · 仅保存在本机</p>' +
+          '<div class="vc-compose-opts">' +
+            '<button type="button" class="vc-compose-opt" data-vc="compose-opt" data-opt="location"><span>所在位置</span><span class="vc-compose-opt-r">' + (locText ? '<em>' + esc(locText) + '</em>' : '') + ICO.chev + '</span></button>' +
+            '<button type="button" class="vc-compose-opt" data-vc="compose-opt" data-opt="remind"><span>提醒谁看</span><span class="vc-compose-opt-r">' + (remindText ? '<em>' + esc(remindText) + '</em>' : '') + ICO.chev + '</span></button>' +
+            '<button type="button" class="vc-compose-opt" data-vc="compose-opt" data-opt="vis"><span>谁可以看</span><span class="vc-compose-opt-r"><em>' + esc(visText) + '</em>' + ICO.chev + '</span></button>' +
+          '</div>' +
         '</div>';
     } else if (m.type === 'packet') {
       inner = head('发红包') +
@@ -2795,7 +2878,105 @@
       '</div>';
   }
 
+  function pickerContactsHtml(action, selected) {
+    const ids = Array.isArray(selected) ? selected.map(String) : [];
+    if (!CONTACTS.length) return '<div class="vc-picker-empty">通讯录里还没有联系人</div>';
+    return CONTACTS.map(function (c) {
+      const on = ids.indexOf(String(c.id)) >= 0;
+      return '<button type="button" class="vc-picker-item vc-pick-contact' + (on ? ' on' : '') + '" data-vc="' + action + '" data-cid="' + esc(c.id) + '">' +
+        avatarHtml(c, 'pick-ava') +
+        '<span class="vc-pick-name">' + esc(c.name) + '</span>' +
+        '<span class="vc-pick-check" aria-hidden="true">' + (on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : '') + '</span>' +
+      '</button>';
+    }).join('');
+  }
   function sheetHtml() {
+    if (UI.sheet === 'compose-photo') {
+      return '<div class="vc-sheet vc-sheet-over" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel">' +
+          '<button type="button" class="vc-sheet-btn" data-vc="compose-photo-camera">拍摄</button>' +
+          '<button type="button" class="vc-sheet-btn" data-vc="compose-photo-album">从手机相册选择</button>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
+      '</div>';
+    }
+    if (UI.sheet === 'compose-cancel') {
+      return '<div class="vc-sheet vc-sheet-over" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel">' +
+          '<button type="button" class="vc-sheet-btn" data-vc="compose-cancel-save">保存草稿</button>' +
+          '<button type="button" class="vc-sheet-btn danger" data-vc="compose-cancel-drop">不保存</button>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">继续编辑</button>' +
+      '</div>';
+    }
+    if (UI.sheet === 'compose-loc') {
+      const q = String(UI.locQuery || '');
+      const qTrim = q.replace(/\s+/g, ' ').trim();
+      return '<div class="vc-sheet vc-sheet-over vc-picker-sheet" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel vc-picker-panel">' +
+          '<div class="vc-picker-head"><b>所在位置</b></div>' +
+          '<div class="vc-picker-search">' + ICO.search +
+            '<input id="vc-loc-input" type="search" data-vc-loc-input value="' + esc(q) + '" placeholder="搜索或输入位置" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="搜索或输入位置">' +
+          '</div>' +
+          '<button type="button" class="vc-picker-custom" data-vc="compose-loc-custom"' + (qTrim ? '' : ' hidden') + '>使用「' + esc(qTrim) + '」</button>' +
+          '<div class="vc-picker-list">' +
+            LOCATIONS.map(function (x) {
+              return '<button type="button" class="vc-picker-item" data-vc="compose-loc-use" data-loc="' + esc(x) + '"><span>' + esc(x) + '</span></button>';
+            }).join('') +
+          '</div>' +
+          '<button type="button" class="vc-picker-item vc-picker-clear" data-vc="compose-loc-use" data-loc="">不显示位置</button>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
+      '</div>';
+    }
+    if (UI.sheet === 'compose-remind') {
+      const comp = UI.compose || blankCompose();
+      const ids = Array.isArray(comp.remind) ? comp.remind : [];
+      return '<div class="vc-sheet vc-sheet-over vc-picker-sheet" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel vc-picker-panel">' +
+          '<div class="vc-picker-head"><b>提醒谁看</b><span>最多提醒 10 位朋友</span></div>' +
+          '<div class="vc-picker-list">' + pickerContactsHtml('compose-remind-toggle', ids) + '</div>' +
+          '<button type="button" class="vc-sheet-btn vc-picker-done" data-vc="close-sheet">完成' + (ids.length ? '（' + ids.length + '）' : '') + '</button>' +
+        '</div>' +
+      '</div>';
+    }
+    if (UI.sheet === 'compose-vis') {
+      const comp = UI.compose || blankCompose();
+      const cur = comp.vis || 'public';
+      const opts = [
+        { v: 'public', label: '公开', desc: '所有人可见' },
+        { v: 'private', label: '私密', desc: '仅自己可见' },
+        { v: 'only', label: '部分可见', desc: '选中的朋友可以看' },
+        { v: 'exclude', label: '不给谁看', desc: '选中的朋友不能看' }
+      ];
+      return '<div class="vc-sheet vc-sheet-over vc-picker-sheet" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel vc-picker-panel">' +
+          '<div class="vc-picker-head"><b>谁可以看</b></div>' +
+          '<div class="vc-picker-list">' + opts.map(function (o) {
+            const on = cur === o.v;
+            return '<button type="button" class="vc-picker-item vc-vis-item' + (on ? ' on' : '') + '" data-vc="compose-vis-pick" data-vis="' + o.v + '">' +
+              '<span class="vc-pick-main"><b>' + o.label + '</b><small>' + o.desc + '</small></span>' +
+              '<span class="vc-pick-check" aria-hidden="true">' + (on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : '') + '</span>' +
+            '</button>';
+          }).join('') + '</div>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
+      '</div>';
+    }
+    if (UI.sheet === 'compose-vis-contacts') {
+      const type = UI.visPickType === 'exclude' ? 'exclude' : 'only';
+      const ids = Array.isArray(UI.visPickIds) ? UI.visPickIds : [];
+      const title = type === 'exclude' ? '不给谁看' : '部分可见';
+      const sub = type === 'exclude' ? '选中的朋友不能看' : '选中的朋友可以看';
+      return '<div class="vc-sheet vc-sheet-over vc-picker-sheet" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel vc-picker-panel">' +
+          '<div class="vc-picker-head"><b>' + title + '</b><span>' + sub + '</span></div>' +
+          '<div class="vc-picker-list">' + pickerContactsHtml('compose-vis-contact-toggle', ids) + '</div>' +
+          '<button type="button" class="vc-sheet-btn vc-picker-done" data-vc="compose-vis-done">完成' + (ids.length ? '（' + ids.length + '）' : '') + '</button>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="compose-vis-back">返回</button>' +
+      '</div>';
+    }
     if (UI.sheet === 'chat') {
       const card = DB.cards && DB.cards[UI.cid];
       return '<div class="vc-sheet" data-vc="sheet-mask">' +
@@ -2833,10 +3014,11 @@
       const timeLine = rec.at
         ? (postTimeLabel(rec.at) + ' · ' + (active ? '生效中' : '已结束'))
         : '当前状态';
+      const recVis = statusEmojiOrIcon(rec);
       return '<div class="vc-sheet vc-status-sheet" data-vc="sheet-mask">' +
         '<div class="vc-sheet-panel">' +
           '<div class="vc-status-detail">' +
-            '<span class="vc-status-detail-ic">' + statusEmojiOrIcon(rec) + '</span>' +
+            (recVis ? '<span class="vc-status-detail-ic">' + recVis + '</span>' : '') +
             '<b>' + esc(rec.text) + '</b>' +
             '<small>' + esc(whoName) + ' · ' + esc(timeLine) + '</small>' +
             '<em>' + (active ? '朋友 24 小时内可见' : '状态记录') + '</em>' +
@@ -2871,6 +3053,7 @@
   let vcCamStream = null;
   function cameraHtml() {
     if (!UI.camOpen) return '';
+    const momentCam = UI.camMode === 'moment';
     const shot = UI.camShot || '';
     const err = UI.camError || '';
     const topRight = shot || err
@@ -2879,12 +3062,12 @@
     let body;
     if (shot) {
       body = '<div class="vc-cam-preview"><img src="' + esc(shot) + '" alt="拍摄预览"></div>' +
-        '<div class="vc-cam-actions"><button type="button" class="vc-cam-act" data-vc="cam-retake">重拍</button><button type="button" class="vc-cam-act primary" data-vc="cam-send">发送</button></div>';
+        '<div class="vc-cam-actions"><button type="button" class="vc-cam-act" data-vc="cam-retake">重拍</button><button type="button" class="vc-cam-act primary" data-vc="cam-send">' + (momentCam ? '使用' : '发送') + '</button></div>';
     } else if (err) {
       body = '<div class="vc-cam-view vc-cam-error">' +
           '<span class="vc-cam-err-ic" aria-hidden="true">' + ICO.camera + '</span>' +
           '<b>' + esc(err) + '</b>' +
-          '<p>可以重新尝试打开相机，或直接从相册选一张图片发送。</p>' +
+          '<p>' + (momentCam ? '可以重新尝试打开相机，或直接从相册选一张图片添加。' : '可以重新尝试打开相机，或直接从相册选一张图片发送。') + '</p>' +
         '</div>' +
         '<div class="vc-cam-actions">' +
           '<button type="button" class="vc-cam-act" data-vc="cam-retry">重试</button>' +
@@ -2961,6 +3144,14 @@
       el.style.height = 'auto';
       const h = Math.min(88, Math.max(22, el.scrollHeight || 22));
       el.style.height = h + 'px';
+    } catch (e) {}
+  }
+
+  function autoGrowCompose(el) {
+    if (!el) return;
+    try {
+      el.style.height = 'auto';
+      el.style.height = Math.max(118, el.scrollHeight || 118) + 'px';
     } catch (e) {}
   }
 
@@ -3129,6 +3320,8 @@
     }
     const inp2 = UI.root.querySelector('[data-vc-input]');
     if (inp2) autoGrow(inp2);
+    const ct2 = UI.root.querySelector('#vc-post-text');
+    if (ct2) autoGrowCompose(ct2);
     if (UI.commentFocus) {
       UI.commentFocus = false;
       const ci = UI.root.querySelector('#vc-comment-input');
@@ -3692,10 +3885,15 @@
     };
     vcGum({ video: { facingMode: want }, audio: false }, 8000).then(onOk).catch(onErr);
   }
-  function openCamera() {
-    if (UI.view !== 'chat' || !UI.cid) return;
+  function openCamera(mode) {
+    const momentCam = mode === 'moment';
+    if (momentCam) {
+      if (!UI.modal || UI.modal.type !== 'new-post') return;
+    } else if (UI.view !== 'chat' || !UI.cid) return;
     UI.panel = '';
     UI.plusMenu = false;
+    UI.sheet = '';
+    UI.camMode = momentCam ? 'moment' : 'chat';
     UI.camOpen = true;
     UI.camShot = '';
     UI.camError = '';
@@ -3708,6 +3906,7 @@
     UI.camOpen = false;
     UI.camShot = '';
     UI.camError = '';
+    UI.camMode = 'chat';
     if (UI.root) paint();
   }
   function vcTakeShot() {
@@ -3731,9 +3930,27 @@
     paint();
   }
   function vcSendShot() {
-    const cid = UI.cid;
-    if (!cid || !UI.camShot) return;
+    if (!UI.camShot) return;
     const shot = UI.camShot;
+    if (UI.camMode === 'moment') {
+      vcStopCam();
+      UI.camOpen = false;
+      UI.camShot = '';
+      UI.camMode = 'chat';
+      const comp = UI.compose || (UI.compose = blankCompose());
+      if (!Array.isArray(comp.imgs)) comp.imgs = [];
+      if (comp.imgs.length >= 9) {
+        safeToast('最多只能添加 9 张图片');
+        paint();
+        return;
+      }
+      comp.imgs.push(shot);
+      UI.sheet = '';
+      paint();
+      return;
+    }
+    const cid = UI.cid;
+    if (!cid) return;
     vcStopCam();
     UI.camOpen = false;
     UI.camShot = '';
@@ -3795,7 +4012,7 @@
       const files = Array.prototype.slice.call(input.files || []);
       try { input.value = ''; } catch (err) {}
       if (!files.length) return;
-      const comp = UI.compose || (UI.compose = { text: '', imgs: [] });
+      const comp = UI.compose || (UI.compose = blankCompose());
       if (!Array.isArray(comp.imgs)) comp.imgs = [];
       const remain = 9 - comp.imgs.length;
       const take = files.slice(0, Math.max(0, remain)).filter(function (f) {
@@ -4071,15 +4288,80 @@
       safeToast('已删除');
     });
   }
+  function syncComposeFromUi() {
+    if (!UI.compose) UI.compose = blankCompose();
+    const ta = UI.root && UI.root.querySelector('#vc-post-text');
+    if (ta) UI.compose.text = String(ta.value || '');
+    return UI.compose;
+  }
+  function composeDirty() {
+    const c = syncComposeFromUi();
+    return String(c.text || '').trim().length > 0 || (Array.isArray(c.imgs) && c.imgs.length > 0);
+  }
+  function resetComposeUi() {
+    UI.compose = blankCompose();
+    UI.sheet = '';
+    UI.locQuery = '';
+    UI.visPickType = '';
+    UI.visPickIds = [];
+    UI.camMode = 'chat';
+  }
+  function requestComposeCancel() {
+    if (!composeDirty()) {
+      resetComposeUi();
+      UI.modal = null;
+      paint();
+      return;
+    }
+    UI.sheet = 'compose-cancel';
+    paint();
+  }
+  function saveComposeDraft() {
+    const c = syncComposeFromUi();
+    const imgs = Array.isArray(c.imgs) ? c.imgs.slice(0, 9).map(function (s) { return vcHoldMedia(s, 'moment'); }) : [];
+    DB.postDraft = {
+      text: String(c.text || '').slice(0, 280),
+      imgs: imgs,
+      loc: String(c.loc || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+      remind: Array.isArray(c.remind) ? c.remind.slice(0, 10) : [],
+      vis: ['private', 'only', 'exclude'].indexOf(c.vis) >= 0 ? c.vis : 'public',
+      visIds: Array.isArray(c.visIds) ? c.visIds.slice(0, 100) : [],
+      at: Date.now()
+    };
+    resetComposeUi();
+    UI.modal = null;
+    saveNow();
+    paint();
+    safeToast('已保存到草稿');
+  }
+  function dropCompose() {
+    resetComposeUi();
+    UI.modal = null;
+    paint();
+  }
+  function openDraft() {
+    const d = DB.postDraft;
+    if (!d) return;
+    UI.compose = normCompose(d);
+    UI.locQuery = '';
+    UI.visPickType = '';
+    UI.visPickIds = [];
+    openModal({ type: 'new-post' });
+  }
   function newPost() {
-    UI.compose = { text: '', imgs: [] };
+    resetComposeUi();
     openModal({ type: 'new-post' });
   }
   function publishPost() {
     if (!UI.root) return;
     const ta = UI.root.querySelector('#vc-post-text');
-    const comp = UI.compose || { text: '', imgs: [] };
-    const text = String(ta ? ta.value : (comp.text || '')).replace(/\s+/g, ' ').trim().slice(0, 280);
+    const comp = syncComposeFromUi();
+    const text = String(ta ? ta.value : (comp.text || ''))
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/ *\n */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim().slice(0, 280);
     const imgs = Array.isArray(comp.imgs) ? comp.imgs.slice(0, 9).map(function (s) { return vcHoldMedia(s, 'moment'); }) : [];
     if (!text && !imgs.length) {
       safeToast('写点什么或加张图片吧');
@@ -4088,17 +4370,31 @@
     }
     const from = UI.view;
     const post = { id: uid('p'), cid: 'me', text: text, imgs: imgs, at: Date.now(), likes: [], liked: false, comments: [] };
+    const loc = String(comp.loc || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (loc) post.loc = loc;
+    const remind = Array.isArray(comp.remind) ? comp.remind.filter(function (id) { return !!findContact(id); }).slice(0, 10) : [];
+    if (remind.length) post.remind = remind;
+    const vis = ['private', 'only', 'exclude'].indexOf(comp.vis) >= 0 ? comp.vis : '';
+    if (vis) {
+      const visIds = (vis === 'only' || vis === 'exclude') && Array.isArray(comp.visIds)
+        ? comp.visIds.filter(function (id) { return !!findContact(id); }).slice(0, 100) : [];
+      if (vis === 'private' || visIds.length) {
+        post.vis = vis;
+        if (visIds.length) post.visIds = visIds;
+      }
+    }
     DB.posts.unshift(post);
+    DB.postDraft = null;
     saveNow();
     try {
       if (H && H.social && typeof H.social.onMyVchatPost === 'function') H.social.onMyVchatPost(post);
     } catch (e) {}
+    resetComposeUi();
     UI.modal = null;
-    UI.compose = { text: '', imgs: [] };
     UI.momentSeenAt = postNewestAt();
     UI.newPosts = 0;
     if (UI.view === from) paint({ scrollBody: 0 });
-    safeToast('已发布');
+    safeToast(remind.length ? '已发布，已提醒 ' + remind.length + ' 位朋友' : '已发布');
   }
   function openStatusPage() {
     if (!UI.root || UI.view === 'status') return;
@@ -4911,6 +5207,24 @@
         UI.modal = null;
         paint();
         return;
+      case 'compose-cancel':
+        requestComposeCancel();
+        return;
+      case 'compose-cancel-save':
+        saveComposeDraft();
+        return;
+      case 'compose-cancel-drop':
+        dropCompose();
+        return;
+      case 'draft-open':
+        openDraft();
+        return;
+      case 'draft-discard':
+        DB.postDraft = null;
+        saveNow();
+        paint();
+        safeToast('已删除草稿');
+        return;
       case 'peer-avatar-pick': {
         if (!UI.modal || UI.modal.type !== 'contact-edit') return;
         const pName = UI.root.querySelector('#vc-peer-name');
@@ -5011,16 +5325,110 @@
         previewStep(Number(el.getAttribute('data-step')) || 1);
         return;
       case 'compose-add': {
-        const f = UI.root.querySelector('[data-vc-post-imgs]');
+        syncComposeFromUi();
+        if (UI.compose && Array.isArray(UI.compose.imgs) && UI.compose.imgs.length >= 9) {
+          safeToast('最多只能添加 9 张图片');
+          return;
+        }
+        UI.sheet = 'compose-photo';
+        paint();
+        return;
+      }
+      case 'compose-photo-camera':
+        openCamera('moment');
+        return;
+      case 'compose-photo-album': {
+        syncComposeFromUi();
+        UI.sheet = '';
+        paint();
+        const f = UI.root && UI.root.querySelector('[data-vc-post-imgs]');
         if (f) { try { f.value = ''; } catch (err) {} f.click(); }
         return;
       }
+      case 'compose-loc-use': {
+        syncComposeFromUi();
+        if (!UI.compose) UI.compose = blankCompose();
+        UI.compose.loc = String(el.getAttribute('data-loc') || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        UI.locQuery = '';
+        UI.sheet = '';
+        paint();
+        return;
+      }
+      case 'compose-loc-custom': {
+        syncComposeFromUi();
+        const inp = UI.root && UI.root.querySelector('[data-vc-loc-input]');
+        const v = String(inp ? inp.value : UI.locQuery || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (!v) { safeToast('输入一个位置名称'); return; }
+        if (!UI.compose) UI.compose = blankCompose();
+        UI.compose.loc = v;
+        UI.locQuery = '';
+        UI.sheet = '';
+        paint();
+        return;
+      }
+      case 'compose-remind-toggle': {
+        if (!UI.compose) UI.compose = blankCompose();
+        if (!Array.isArray(UI.compose.remind)) UI.compose.remind = [];
+        const cid = String(el.getAttribute('data-cid') || '');
+        if (!cid || !findContact(cid)) return;
+        const i = UI.compose.remind.indexOf(cid);
+        if (i >= 0) UI.compose.remind.splice(i, 1);
+        else if (UI.compose.remind.length >= 10) { safeToast('最多提醒 10 位朋友'); return; }
+        else UI.compose.remind.push(cid);
+        paint();
+        return;
+      }
+      case 'compose-vis-pick': {
+        syncComposeFromUi();
+        if (!UI.compose) UI.compose = blankCompose();
+        const v = el.getAttribute('data-vis');
+        if (v === 'public' || v === 'private') {
+          UI.compose.vis = v;
+          UI.compose.visIds = [];
+          UI.visPickType = '';
+          UI.visPickIds = [];
+          UI.sheet = '';
+          paint();
+          return;
+        }
+        if (v === 'only' || v === 'exclude') {
+          UI.visPickType = v;
+          UI.visPickIds = (UI.compose.vis === v && Array.isArray(UI.compose.visIds)) ? UI.compose.visIds.slice() : [];
+          UI.sheet = 'compose-vis-contacts';
+          paint();
+        }
+        return;
+      }
+      case 'compose-vis-contact-toggle': {
+        const cid = String(el.getAttribute('data-cid') || '');
+        if (!cid || !findContact(cid)) return;
+        if (!Array.isArray(UI.visPickIds)) UI.visPickIds = [];
+        const i = UI.visPickIds.indexOf(cid);
+        if (i >= 0) UI.visPickIds.splice(i, 1);
+        else UI.visPickIds.push(cid);
+        paint();
+        return;
+      }
+      case 'compose-vis-done': {
+        if (!UI.compose) UI.compose = blankCompose();
+        if (!Array.isArray(UI.visPickIds) || !UI.visPickIds.length) { safeToast('请选择联系人'); return; }
+        UI.compose.vis = UI.visPickType === 'exclude' ? 'exclude' : 'only';
+        UI.compose.visIds = UI.visPickIds.slice();
+        UI.visPickType = '';
+        UI.visPickIds = [];
+        UI.sheet = '';
+        paint();
+        return;
+      }
+      case 'compose-vis-back':
+        UI.sheet = 'compose-vis';
+        paint();
+        return;
       case 'compose-del': {
         const idx = Number(el.getAttribute('data-i'));
         if (UI.compose && Array.isArray(UI.compose.imgs) && idx >= 0) {
+          syncComposeFromUi();
           UI.compose.imgs.splice(idx, 1);
-          const ta = UI.root.querySelector('#vc-post-text');
-          if (ta) UI.compose.text = ta.value || UI.compose.text || '';
           paint();
           const inp = UI.root.querySelector('#vc-post-text');
           if (inp && !isCoarse()) { try { inp.focus({ preventScroll: true }); } catch (e) {} }
@@ -5074,6 +5482,15 @@
       case 'new-post':
         newPost();
         return;
+      case 'compose-opt': {
+        syncComposeFromUi();
+        const opt = el.getAttribute('data-opt');
+        if (opt === 'location') { UI.locQuery = ''; UI.sheet = 'compose-loc'; }
+        else if (opt === 'remind') { UI.sheet = 'compose-remind'; }
+        else { UI.sheet = 'compose-vis'; }
+        paint();
+        return;
+      }
       case 'set-status':
         openStatusPage();
         return;
@@ -5186,12 +5603,14 @@
         vcStartCam();
         return;
       case 'cam-pick-file': {
+        const momentCam = UI.camMode === 'moment';
         UI.camOpen = false;
         UI.camError = '';
         UI.camShot = '';
+        UI.camMode = 'chat';
         vcStopCam();
         paint();
-        const inp = UI.root && UI.root.querySelector('[data-vc-camera]');
+        const inp = UI.root && UI.root.querySelector(momentCam ? '[data-vc-post-imgs]' : '[data-vc-camera]');
         if (inp) { try { inp.value = ''; } catch (e) {} inp.click(); }
         return;
       }
@@ -5260,10 +5679,21 @@
     }
     if (t.matches('#vc-post-text')) {
       if (UI.compose) UI.compose.text = t.value || '';
+      autoGrowCompose(t);
       const pub = UI.root && UI.root.querySelector('#vc-compose-pub');
       if (pub) {
         const has = String(t.value || '').trim().length > 0 || (UI.compose && Array.isArray(UI.compose.imgs) && UI.compose.imgs.length > 0);
         pub.disabled = !has;
+      }
+      return;
+    }
+    if (t.matches('[data-vc-loc-input]')) {
+      UI.locQuery = t.value || '';
+      const cb = UI.root && UI.root.querySelector('[data-vc="compose-loc-custom"]');
+      if (cb) {
+        const q = String(t.value || '').replace(/\s+/g, ' ').trim();
+        cb.hidden = !q;
+        cb.textContent = '使用「' + q + '」';
       }
       return;
     }
@@ -5296,6 +5726,18 @@
   function onPointerDown(e) {
     const t = e.target;
     if (!t || !t.closest || !UI.root) return;
+    if (UI.modal && UI.modal.type === 'new-post' && !UI.sheet && !UI.camOpen) {
+      const cell = t.closest('.vc-compose-img');
+      if (cell && !t.closest('.vc-compose-del') && cell.parentNode) {
+        UI.composeDrag = {
+          el: cell, grid: cell.parentNode,
+          x: Number(e.clientX) || 0, y: Number(e.clientY) || 0,
+          pointerId: e.pointerId, moved: false, changed: false
+        };
+        try { if (cell.setPointerCapture && e.pointerId != null) cell.setPointerCapture(e.pointerId); } catch (err) {}
+        return;
+      }
+    }
     const pvOpen = !!UI.preview || (Array.isArray(UI.previewList) && UI.previewList.length > 0);
     if (pvOpen) {
       if (t.closest('.vc-preview-layer') && !t.closest('[data-vc="preview-step"]') && !t.closest('.vc-preview-close')) {
@@ -5311,6 +5753,46 @@
     UI.holdEl = hold;
     hold.classList.add('rec');
     try { if (hold.setPointerCapture) hold.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  function onPointerMove(e) {
+    const d = UI.composeDrag;
+    if (!d || !d.el || !d.el.isConnected) return;
+    const x = Number(e.clientX) || 0;
+    const y = Number(e.clientY) || 0;
+    if (!d.moved) {
+      if (Math.abs(x - d.x) < 6 && Math.abs(y - d.y) < 6) return;
+      d.moved = true;
+      d.el.classList.add('is-dragging');
+    }
+    if (e.cancelable) e.preventDefault();
+    const hit = document.elementFromPoint(x, y);
+    const over = hit && hit.closest ? hit.closest('.vc-compose-img') : null;
+    if (!over || over === d.el || over.parentNode !== d.grid) return;
+    const r = over.getBoundingClientRect();
+    const after = x > r.left + r.width / 2;
+    if (after) d.grid.insertBefore(d.el, over.nextSibling);
+    else d.grid.insertBefore(d.el, over);
+    d.changed = true;
+  }
+  function endComposeDrag(apply) {
+    const d = UI.composeDrag;
+    if (!d) return;
+    UI.composeDrag = null;
+    if (d.el && d.el.classList) d.el.classList.remove('is-dragging');
+    if (!apply || !d.moved) return;
+    if (!d.changed || !d.grid || !d.grid.isConnected) return;
+    const cells = Array.prototype.slice.call(d.grid.querySelectorAll('.vc-compose-img'));
+    const order = cells.map(function (x) { return Number(x.getAttribute('data-idx')); });
+    const comp = UI.compose;
+    if (!comp || !Array.isArray(comp.imgs) || order.length !== comp.imgs.length) return;
+    for (let i = 0; i < order.length; i++) {
+      if (!(order[i] >= 0 && order[i] < comp.imgs.length)) return;
+    }
+    const next = order.map(function (i) { return comp.imgs[i]; });
+    comp.imgs.length = 0;
+    Array.prototype.push.apply(comp.imgs, next);
+    paint();
+    safeToast('图片顺序已调整');
   }
   function releaseHold(send) {
     if (!UI.holdStart) return;
@@ -5328,6 +5810,10 @@
     scheduleReply(UI.cid);
   }
   function onPointerUp(e) {
+    if (UI.composeDrag) {
+      endComposeDrag(true);
+      return;
+    }
     if (UI.pvStart) {
       const s = UI.pvStart;
       UI.pvStart = null;
@@ -5341,7 +5827,7 @@
     }
     releaseHold(true);
   }
-  function onPointerCancel() { UI.pvStart = null; releaseHold(false); }
+  function onPointerCancel() { endComposeDrag(false); UI.pvStart = null; releaseHold(false); }
 
   function onKeyDown(e) {
     const t = e.target;
@@ -5349,6 +5835,14 @@
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && DB && DB.settings.enterSend) {
         e.preventDefault();
         sendText();
+      }
+      return;
+    }
+    if (t && t.matches && t.matches('[data-vc-loc-input]')) {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        const cb = UI.root && UI.root.querySelector('[data-vc="compose-loc-custom"]');
+        if (cb) cb.click();
       }
       return;
     }
@@ -5367,14 +5861,18 @@
     }
     if (e.key === 'Escape') {
       if (UI.chatSearch && UI.view === 'chats') { UI.chatSearch = false; UI.search = ''; paint({ scrollBody: 0 }); e.preventDefault(); return; }
-      if (UI.modal) { UI.modal = null; paint(); e.preventDefault(); return; }
+      if (UI.camOpen) { closeCamera(); e.preventDefault(); return; }
       if (UI.sheet) { UI.sheet = ''; paint(); e.preventDefault(); return; }
+      if (UI.modal) {
+        if (UI.modal.type === 'new-post') requestComposeCancel();
+        else { UI.modal = null; paint(); }
+        e.preventDefault(); return;
+      }
       if (pvOpen) { closePreview(); e.preventDefault(); return; }
       if (UI.plusMenu) { UI.plusMenu = false; paint(); e.preventDefault(); return; }
       if (UI.postMenu) { UI.postMenu = ''; paint(); e.preventDefault(); return; }
       if (UI.commentFor) { UI.commentFor = ''; UI.commentReply = null; UI.commentDraft = ''; paint(); e.preventDefault(); return; }
-      if (UI.camOpen) { closeCamera(); e.preventDefault(); return; }
-      if (UI.view === 'chat' && UI.panel) { UI.panel = ''; paint(); e.preventDefault(); return; }
+      if (UI.view === 'chat' && UI.panel) { UI.panel = ''; paint(); e.preventDefault(); }
       if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) < 0) { goBack(); e.preventDefault(); }
     }
   }
@@ -5400,6 +5898,7 @@
       UI.root.onchange = null;
       UI.root.onkeydown = null;
       UI.root.onpointerdown = null;
+      UI.root.onpointermove = null;
       UI.root.onpointerup = null;
       UI.root.onpointercancel = null;
     }
@@ -5408,7 +5907,8 @@
     UI.voiceMode = false;
     UI.expandStack = '';
     UI.chatSearch = false;
-    UI.compose = { text: '', imgs: [] };
+    UI.compose = blankCompose();
+    UI.composeDrag = null;
     UI.statusBusy = false;
     UI.root = null;
     UI.app = null;
@@ -5510,7 +6010,8 @@
     UI.holdEl = null;
     UI.expandStack = '';
     UI.chatSearch = false;
-    UI.compose = { text: '', imgs: [] };
+    UI.compose = blankCompose();
+    UI.composeDrag = null;
     UI.statusBusy = false;
     UI.prevView = '';
     UI.lastView = '';
@@ -5535,6 +6036,7 @@
     root.onchange = onChange;
     root.onkeydown = onKeyDown;
     root.onpointerdown = onPointerDown;
+    root.onpointermove = onPointerMove;
     root.onpointerup = onPointerUp;
     root.onpointercancel = onPointerCancel;
     root.addEventListener('scroll', onRootScroll, true);

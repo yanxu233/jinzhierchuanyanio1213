@@ -725,7 +725,7 @@
   /* ---------------- UI 状态 ---------------- */
   let rootEl = null;
   let state = {
-    tab: 'shop', lastTab: 'shop', q: '', cat: '全部', limit: PAGE_SIZE, cid: '', fromBox: '',
+    tab: 'shop', lastTab: 'shop', q: '', cat: '全部', limit: PAGE_SIZE, cid: '', fromBox: '', box: 'chat',
     giftId: '', note: '', recordFilter: 'all',
     draft: { name: '', emoji: '🎁', cat: CATS[0], price: '', wish: '' },
     formImg: ''
@@ -856,13 +856,19 @@
               '</button>';
             }).join('') + '</div></div>'
           : '<p class="gfs-hint">桌面通讯录里还没有联系人，先去添加一位再来送礼物吧。</p>') +
+        '<div class="gfs-sec"><span class="gfs-sec-k">发到哪个聊天框</span><div class="gfs-picks gfs-boxpicks">' +
+          BOX_KEYS.map(function (b) {
+            const on = normalizeBox(state.box) === b;
+            return '<button type="button" class="gfs-chip gfs-boxchip' + (on ? ' on' : '') + '" data-gf-box="' + b + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + esc(BOX_LABEL[b]) + '</button>';
+          }).join('') +
+        '</div></div>' +
         '<label class="gfs-field"><span>写给 TA 的话</span><textarea id="gfs-note" rows="3" maxlength="120" placeholder="写一句想对 TA 说的话">' + esc(noteVal) + '</textarea></label>' +
         '<div class="gfs-paybar">' +
           '<span class="gfs-pay-item"><em>我的余额</em><b>' + esc(money(DB.wallet.me)) + '</b></span>' +
           '<span class="gfs-pay-item right"><em>' + (g.fen ? '送出后剩余' : '这份礼物') + '</em><b>' + (g.fen ? esc(money(Math.max(0, DB.wallet.me - g.fen))) : '免费') + '</b></span>' +
         '</div>' +
         '<button type="button" class="gfs-primary" data-gf="send"' + (!contacts.length ? ' disabled' : '') + '>送出礼物</button>' +
-        '<p class="gfs-hint center">送出后礼物会同步到 vchat 聊天；TA 会在片刻后收下并回一句，金额仅作本机模拟，不会产生真实扣款。</p>' +
+        '<p class="gfs-hint center" id="gfs-send-hint">送出后会发到「' + esc(BOX_LABEL[normalizeBox(state.box)]) + '」并记入礼物册；TA 会在片刻后收下并回一句，金额仅作本机模拟，不会产生真实扣款。</p>' +
       '</div>';
   }
 
@@ -940,23 +946,52 @@
         : '<div class="gfs-empty"><b>礼物册还是空的</b><span>去商城挑一件礼物送给联系人，送出的与收到的都会留在这里。</span></div>');
   }
 
-  const BOX_LABEL = { vchat: 'VChat', qchat: 'qchat', chat: '聊天' };
-  function boxDeliverText(box, cid, g) {
-    if (!box || !g || !H.chatBox || typeof H.chatBox.deliver !== 'function') return false;
-    const text = '[礼物] ' + g.name + (g.wish ? ' · ' + g.wish : '');
-    try {
-      return !!H.chatBox.deliver(box, cid, { text: text, from: 'me', at: Date.now() }, { from: 'me' });
-    } catch (e) { return false; }
+  const BOX_LABEL = { chat: '聊天', vchat: 'vchat', qchat: 'qchat', sms: '短信' };
+  const BOX_KEYS = ['chat', 'vchat', 'qchat', 'sms'];
+  function normalizeBox(box) {
+    const b = String(box || '');
+    return BOX_KEYS.indexOf(b) >= 0 ? b : 'chat';
+  }
+  function giftMsgText(g, note) {
+    const plain = String(note || '').trim();
+    return '🎁 送你一份礼物：' + g.name + (plain && plain !== g.wish ? ' · ' + plain : '');
+  }
+  function deliverViaChatBox(box, cid, payload) {
+    if (!H.chatBox || typeof H.chatBox.deliver !== 'function') return false;
+    try { return !!H.chatBox.deliver(box, cid, payload, { from: 'me' }); } catch (e) { return false; }
+  }
+  function deliverGift(box, cid, rec, g, note) {
+    box = normalizeBox(box);
+    if (box === 'vchat') return appendVchatGift(rec);
+    if (box === 'chat') {
+      const gf = {
+        gid: g.id, name: g.name, emoji: g.emoji || '🎁', fen: g.fen || 0,
+        cat: g.cat || '', wish: g.wish || '', note: String(note || '').trim() || g.wish || '一份小礼物',
+        recordId: rec.id
+      };
+      if (typeof rec.img === 'string' && /^data:image\//i.test(rec.img) && rec.img.length <= 400000) gf.img = rec.img;
+      return deliverViaChatBox('chat', cid, {
+        text: '[礼物] ' + g.name, at: rec.at,
+        extra: { kind: 'gift', gift: gf }
+      });
+    }
+    return deliverViaChatBox(box, cid, { text: giftMsgText(g, note), at: rec.at });
   }
   function returnToBox(box, cid) {
+    const b = normalizeBox(box);
+    const id = String(cid || activeCid());
     const Q = window.YanioChatQuick;
     if (Q && typeof Q.overlayActive === 'function' && Q.overlayActive()) {
       if (typeof Q.close === 'function') Q.close();
-      return;
-    }
-    const b = BOX_LABEL[box] ? box : 'vchat';
-    const id = String(cid || activeCid());
-    if (b === 'chat') {
+      if (b === 'chat') {
+        try {
+          if (window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== id) Y.contacts.switchTo(id);
+        } catch (e) {}
+        try { if (H.current !== 'chat' && typeof H.openApp === 'function') H.openApp('chat'); } catch (e) {}
+        return;
+      }
+      if (H.current === b) return;
+    } else if (b === 'chat') {
       try {
         if (window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== id) Y.contacts.switchTo(id);
       } catch (e) {}
@@ -1186,27 +1221,29 @@
     save();
     const targetCid = String(state.cid);
     const nm = contactName(targetCid);
-    const fromBox = state.fromBox;
-    if (fromBox === 'vchat') appendVchatGift(rec);
-    else if (fromBox === 'qchat' || fromBox === 'chat') boxDeliverText(fromBox, targetCid, g);
+    const box = normalizeBox(state.box || state.fromBox || 'chat');
+    const delivered = deliverGift(box, targetCid, rec, g, note);
     state.tab = 'records';
     state.lastTab = 'records';
     state.recordFilter = 'all';
     state.giftId = '';
     state.note = '';
-    if (fromBox) {
-      toast('已将「' + g.name + '」送给 ' + nm);
-      returnToBox(fromBox, targetCid);
+    const doneMsg = delivered
+      ? ('已将「' + g.name + '」送给 ' + nm + ' · 已发到' + BOX_LABEL[box])
+      : ('已将「' + g.name + '」送给 ' + nm + '，但消息没发到' + BOX_LABEL[box]);
+    if (state.fromBox) {
+      toast(doneMsg);
+      returnToBox(box, targetCid);
       return;
     }
     paint();
     try { if (H.panelBody) H.panelBody.scrollTop = 0; } catch (e) {}
-    toast('已将「' + g.name + '」送给 ' + nm);
+    toast(doneMsg);
   }
 
   /* ---------------- 交互 ---------------- */
   function onClick(e) {
-    const t = e.target.closest ? e.target.closest('[data-gf-tab],[data-gf-catopen],[data-gf-clear-cat],[data-gf-more],[data-gf-cat],[data-gf-open],[data-gf],[data-gf-del],[data-gf-cid],[data-gf-filter],[data-gf-topup-ok]') : null;
+    const t = e.target.closest ? e.target.closest('[data-gf-tab],[data-gf-catopen],[data-gf-clear-cat],[data-gf-more],[data-gf-cat],[data-gf-open],[data-gf],[data-gf-del],[data-gf-cid],[data-gf-box],[data-gf-filter],[data-gf-topup-ok]') : null;
     if (!t) return;
     if (t.hasAttribute('data-gf-tab')) {
       const tab = t.getAttribute('data-gf-tab');
@@ -1263,6 +1300,20 @@
       state.cid = cid;
       if (rootEl) {
         rootEl.querySelectorAll('[data-gf-cid]').forEach(function (b) { b.classList.toggle('on', b === t); });
+      }
+      return;
+    }
+    const box = t.getAttribute('data-gf-box');
+    if (box && BOX_KEYS.indexOf(box) >= 0) {
+      state.box = box;
+      if (rootEl) {
+        rootEl.querySelectorAll('[data-gf-box]').forEach(function (b) {
+          const on = b === t;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        const hint = rootEl.querySelector('#gfs-send-hint');
+        if (hint) hint.textContent = '送出后会发到「' + BOX_LABEL[box] + '」并记入礼物册；TA 会在片刻后收下并回一句，金额仅作本机模拟，不会产生真实扣款。';
       }
       return;
     }
@@ -1345,11 +1396,11 @@
     if (Date.now() - (Number(t.at) || 0) > 30000) return null;
     try { delete H._giftShopTarget; } catch (e) { H._giftShopTarget = null; }
     const from = String(t.from || '');
-    if (from !== 'vchat' && from !== 'qchat' && from !== 'chat') return null;
+    if (from && BOX_KEYS.indexOf(from) < 0) return null;
     const want = String(t.cid || '');
     if (!want) return null;
     if (!contactsList().some(function (c) { return String(c.id) === want; })) return null;
-    return { cid: want, box: from };
+    return { cid: want, box: normalizeBox(from) };
   }
 
   function build(root) {
@@ -1358,7 +1409,8 @@
     closeCatSheet();
     closeTopup();
     state = {
-      tab: 'shop', lastTab: 'shop', q: '', cat: '全部', limit: PAGE_SIZE, cid: tgt ? tgt.cid : activeCid(), fromBox: tgt ? tgt.box : '',
+      tab: 'shop', lastTab: 'shop', q: '', cat: '全部', limit: PAGE_SIZE, cid: tgt ? tgt.cid : activeCid(),
+      fromBox: tgt ? tgt.box : '', box: tgt ? normalizeBox(tgt.box) : 'chat',
       giftId: '', note: '', recordFilter: 'all',
       draft: DEFAULT_DRAFT(), formImg: ''
     };

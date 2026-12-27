@@ -1,5 +1,5 @@
 /* yanio · 小游戏：2048
-   滑动合并相同数字，合出 2048；纸白方格 + 暖色数字块，支持滑动 / 方向键 / 屏幕方向键与一步撤销。 */
+   滑动合并相同数字，合出 2048；纸白方格 + 暖色数字块，支持滑动 / 方向键与一步撤销。 */
 (function () {
   "use strict";
   const H = window.Home;
@@ -27,12 +27,6 @@
         '<div class="mg-hud">' +
           '<span class="mg-score-wrap">本局 <b id="mg-2048-score">0</b> 分</span>' +
           '<span class="mg-pill" id="mg-2048-hint">滑动 / 方向键</span>' +
-        '</div>' +
-        '<div class="mg-dpad" aria-label="方向键">' +
-          '<button type="button" data-dir="up" aria-label="向上"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>' +
-          '<button type="button" data-dir="left" aria-label="向左"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>' +
-          '<button type="button" data-dir="down" aria-label="向下"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>' +
-          '<button type="button" data-dir="right" aria-label="向右"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>' +
         '</div>' +
         '<div class="mg-actions">' +
           '<button type="button" class="mg-btn" id="mg-2048-undo" disabled>撤销一步</button>' +
@@ -149,9 +143,6 @@
     gridEl.addEventListener('pointercancel', function () { tracking = false; });
 
     gridEl.addEventListener('click', function () {});
-    root.querySelectorAll('.mg-dpad [data-dir]').forEach(function (b) {
-      b.addEventListener('click', function () { move(b.getAttribute('data-dir')); });
-    });
     undoBtn.addEventListener('click', undo);
     restartBtn.addEventListener('click', restart);
     overEl.addEventListener('click', function (e) {

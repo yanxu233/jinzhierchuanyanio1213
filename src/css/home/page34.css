@@ -23,7 +23,7 @@
 .p3-widgets,.p4-widgets{
   flex:none;
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:12px;min-width:0;
+  gap:10px;min-width:0;
 }
 /* 第三页：小组件在应用上方，紧接动态主页卡（间距与第二页卡片行距一致，顶部总高交给 pager.js 对齐） */
 .p3-widgets{margin-top:10px}
@@ -55,7 +55,9 @@
 .p3-mini:active{transform:scale(.98)}
 .p3-mini{
   display:flex;flex-direction:column;justify-content:space-between;gap:6px;
-  min-height:126px;
+  min-height:0;
+  height:var(--sq-h,auto);
+  aspect-ratio:1/1;
 }
 .p3-mini-head,.p4-games-head{
   display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
@@ -137,7 +139,7 @@ body.night .p4-game:active{background:rgba(255,255,255,.09)}
   .p4-page .p4-apps{column-gap:10px;row-gap:10px;margin-top:8px}
   .p3-widgets{margin-top:8px;gap:10px}
   .p4-widgets{margin-top:12px;gap:10px}
-  .p3-mini{min-height:112px;padding:10px 12px 9px}
+  .p3-mini{padding:10px 12px 9px}
   .p4-games{padding:10px 12px 10px}
   .p4-game{min-height:60px}
 }
@@ -146,7 +148,7 @@ body.night .p4-game:active{background:rgba(255,255,255,.09)}
   .p4-page .p4-apps{row-gap:6px;margin-top:2px}
   .p3-widgets{margin-top:8px}
   .p4-widgets{margin-top:9px}
-  .p3-mini{min-height:100px;padding:8px 11px 8px}
+  .p3-mini{padding:8px 11px 8px}
   .p3-heart-spark{height:18px}
   .p3-heart-row b,.p3-snow-count b{font-size:25px}
   .p4-games{padding:8px 11px 8px}
