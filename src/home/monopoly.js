@@ -29,7 +29,7 @@
     tileDetail: null, raiseOpen: true, bankruptConfirm: false,
     zoomOpen: false, zoom: 1.65, zoomFocus: false,
     animating: false, animUntil: 0, animFast: false, lastMoveSeq: 0,
-    playerDetail: null, lastTurnKey: ''
+    playerDetail: null, lastTurnKey: '', chatSentKey: ''
   };
   let timers = [];
   let animTimers = [];
@@ -560,9 +560,12 @@
     const userWorth = R.netWorth(g, 0);
     const r = room();
     const base = '大富翁战报 · 房间 #' + (r ? r.code : '') + ' · ' +
-      (winner ? winner.name + ' 获胜' : '对局结束') + ' · ' + (g.turnCount || 0) + ' 回合。我 ' +
+      (winner ? winner.name + ' 获胜' : '对局结束') + ' · ' + (g.turnCount || 0) + ' 次行动。我 ' +
       money(theirWorth) + '，你 ' + money(userWorth) + '。';
     return base + ' ' + (line || '下次再来一局～');
+  }
+  function resultChatKey(r, g) {
+    return (r ? r.code : '') + '|' + (g && g.endedAt ? g.endedAt : 0) + '|' + (g && g.turnCount ? g.turnCount : 0) + '|' + (g && g.winner != null ? g.winner : -1);
   }
   function sendResultToChat(silent) {
     const r = room();
@@ -573,6 +576,11 @@
       if (!silent) toast('房间里没有联系人，发不了聊天');
       return false;
     }
+    const sentKey = resultChatKey(r, g);
+    if (!silent && UI.chatSentKey === sentKey) {
+      toast('本局战报已经发过聊天啦');
+      return true;
+    }
     let okCount = 0;
     targets.forEach(function (c) {
       const cp = g.players.find(function (p) { return p && !p.isUser && p.contactId === c.id; });
@@ -581,6 +589,7 @@
       if (!line) line = pickContactLine(c.id, '', 40) || fallbackAfterLine(!!g.userWin, contactWon, !!(cp && cp.bankrupt));
       if (pushLineToChat(c.id, buildChatReport(g, c.id, line))) okCount++;
     });
+    if (okCount > 0) UI.chatSentKey = sentKey;
     if (!silent) {
       if (okCount === 1) toast('已发到和' + targets[0].name + '的聊天');
       else if (okCount > 1) toast('已发到 ' + okCount + ' 位联系人的聊天');
@@ -629,7 +638,7 @@
       code: genCode(), createdAt: Date.now(), map: mapId, turnLimit: limit, seats: [null, null, null],
       log: [], game: null
     };
-    pushRoomLog(d.room, '房间已创建，地图：' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）' + (limit ? '，限 ' + limit + ' 回合' : '') + '。');
+    pushRoomLog(d.room, '房间已创建，地图：' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）' + (limit ? '，限 ' + limit + ' 次行动' : '') + '。');
     pushRoomLog(d.room, '拉一位联系人就能开局。');
     save();
     return d.room;
@@ -651,11 +660,11 @@
     const n = Math.max(0, Math.min(999, Math.trunc(Number(limit) || 0)));
     const d = load();
     const r = d.room;
-    if (r && r.game) { toast('对局进行中，先结束本局再改回合上限'); return false; }
+    if (r && r.game) { toast('对局进行中，先结束本局再改行动上限'); return false; }
     d.turnLimit = n;
     if (r) {
       r.turnLimit = n;
-      pushRoomLog(r, n ? '回合上限设为 ' + n + ' 回合（到点按总资产结算）。' : '已取消回合上限。');
+      pushRoomLog(r, n ? '行动上限设为 ' + n + ' 次（到点按总资产结算）。' : '已取消行动上限。');
     }
     save();
     return true;
@@ -811,7 +820,7 @@
     load().map = mapId;
     load().turnLimit = limit;
     r.game = R.createGame(opponents, { userName: myName(), now: Date.now(), rng: Math.random, map: mapId, turnLimit: limit });
-    pushRoomLog(r, '新对局开始：你 + ' + ready.length + ' 位对手 · ' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）' + (limit ? ' · 限 ' + limit + ' 回合' : '') + '。');
+    pushRoomLog(r, '新对局开始：你 + ' + ready.length + ' 位对手 · ' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）' + (limit ? ' · 限 ' + limit + ' 次行动' : '') + '。');
     clearAnimTimers();
     UI.animating = false;
     UI.animUntil = 0;
@@ -862,7 +871,7 @@
     if (!afterLine) afterLine = fallbackAfterLine(won, contactWon, !!(primaryP && primaryP.bankrupt));
     g.afterCid = primaryCid;
     g.afterLine = afterLine;
-    pushRoomLog(r, '对局结束：' + (winner ? winner.name : '') + ' 获胜（' + g.turnCount + ' 回合）。');
+    pushRoomLog(r, '对局结束：' + (winner ? winner.name : '') + ' 获胜（' + g.turnCount + ' 次行动）。');
     save();
     if (d.autoChat && targets.length) {
       try { if (sendResultToChat(true)) toast('赛果已自动发到聊天'); } catch (e) {}
@@ -871,7 +880,7 @@
   }
   function buildReport(r, g) {
     const winner = g.winner != null ? g.players[g.winner] : null;
-    const lines = ['大富翁 · 房间 #' + (r ? r.code : ''), '结果：' + (winner ? winner.name + ' 获胜' : '已结束') + ' · ' + (g.turnCount || 0) + ' 回合'];
+    const lines = ['大富翁 · 房间 #' + (r ? r.code : ''), '结果：' + (winner ? winner.name + ' 获胜' : '已结束') + ' · ' + (g.turnCount || 0) + ' 次行动'];
     g.players.forEach(function (p, i) {
       lines.push((p.isUser ? '我' : p.name) + '：现金 ' + money(p.cash) + ' · 总资产 ' + money(R.netWorth(g, i)) + (p.bankrupt ? ' · 已破产' : ''));
     });
@@ -952,7 +961,16 @@
     UI.tileDetail = null;
   }
 
-  function resolveLanding(g, pIdx, isBot) {
+  function afterEventMove(g, pIdx, isBot, res, depth) {
+    if (!res || !res.applied || res.movedTo == null) return;
+    const p = g.players[pIdx];
+    if (g.move && p) g.move.to = p.pos;
+    if (res.skipLanding || g.phase === 'over' || !p || p.bankrupt) return;
+    if ((depth || 0) >= 4) return;
+    resolveLanding(g, pIdx, isBot, (depth || 0) + 1);
+    if (g.move && g.players[pIdx]) g.move.to = g.players[pIdx].pos;
+  }
+  function resolveLanding(g, pIdx, isBot, depth) {
     const p = g.players[pIdx];
     if (!p || p.bankrupt || g.phase === 'over') return;
     const tile = R.tileAt(p.pos, g);
@@ -1052,9 +1070,9 @@
     }
     if (tile.type === 'chance' || tile.type === 'fate') {
       R.log(g, who + ' 抽了一张' + (tile.type === 'chance' ? '机会' : '命运') + '卡。');
+      const ev = R.drawEvent(Math.random);
+      if (!ev) return;
       if (!isBot) {
-        const ev = R.drawEvent(Math.random);
-        if (!ev) return;
         const need = R.eventRequired(g, 0, ev);
         if (need > p.cash) {
           setPendingRaise(g, { total: need, to: null, reason: 'event', eventId: ev.id, tile: null });
@@ -1062,9 +1080,11 @@
           sfx('click');
           return;
         }
-        R.applyEventDef(g, 0, ev, { rng: Math.random });
+        const res = R.applyEventDef(g, 0, ev, { rng: Math.random });
+        afterEventMove(g, 0, false, res, depth);
       } else {
-        R.applyEvent(g, pIdx, Math.random);
+        const res = R.applyEventDef(g, pIdx, ev, { rng: Math.random });
+        afterEventMove(g, pIdx, true, res, depth);
       }
       sfx('event');
       return;
@@ -1072,6 +1092,7 @@
     if (tile.type === 'police') {
       p.pos = R.jailIndex(g);
       p.jail = 1;
+      if (g.move) g.move.to = p.pos;
       R.log(g, who + ' 被巡警带去监狱，下回合暂停。');
       sfx('jail');
       return;
@@ -1079,8 +1100,8 @@
     if (tile.type === 'jail') { R.log(g, who + ' 只是路过监狱，探望了一下。'); return; }
     if (tile.type === 'parking') { R.log(g, who + ' 在免费停车场歇了一会儿。'); return; }
     if (tile.type === 'start') {
-      p.cash += 300;
-      R.log(g, who + ' 正好停在起点，额外领取 300 元。');
+      p.cash += R.STOP_BONUS;
+      R.log(g, who + ' 正好停在起点，额外领取 ' + R.STOP_BONUS + ' 元。');
       sfx('buy');
     }
   }
@@ -1103,6 +1124,7 @@
     sfx('dice');
     const landingStart = g.log.length;
     resolveLanding(g, 0, false);
+    if (g.move && p.pos !== g.move.to) g.move.to = p.pos;
     finishLanding(g, landingStart, 0, p.pos);
     if (g.phase !== 'over' && !g.pending) R.endTurn(g);
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
@@ -1128,6 +1150,7 @@
     sfx('dice');
     const landingStart = g.log.length;
     resolveLanding(g, idx, true);
+    if (g.move && p.pos !== g.move.to) g.move.to = p.pos;
     finishLanding(g, landingStart, idx, p.pos);
     if (g.phase !== 'over' && !g.pending) R.endTurn(g);
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
@@ -1179,12 +1202,13 @@
     UI.bankruptConfirm = false;
     if (tile && yes) {
       const price = Math.round(tile.price * 0.8 / 10) * 10;
-      let buyer = -1;
+      const buyers = [];
       for (let i = 1; i < g.players.length; i++) {
         const p = g.players[i];
         if (!p || p.bankrupt) continue;
-        if (p.cash >= price && R.botWantsBuy(Math.random)) { buyer = i; break; }
+        if (p.cash >= price && R.botWantsBuy(Math.random)) buyers.push(i);
       }
+      const buyer = buyers.length ? buyers[Math.floor(Math.random() * buyers.length)] : -1;
       if (buyer >= 0 && R.buyProperty(g, buyer, tile.i, price)) {
         R.log(g, '拍卖：' + g.players[buyer].name + ' 以 8 折 ' + price + ' 元拍下了「' + tile.name + '」。');
         toast(g.players[buyer].name + ' 拍下了「' + tile.name + '」');
@@ -1294,7 +1318,8 @@
       if (!ev) { R.log(g, '事件已失效，直接结束本次支付。'); }
       else {
         const start = (g.log || []).length;
-        R.applyEventDef(g, 0, ev, { rng: Math.random });
+        const res = R.applyEventDef(g, 0, ev, { rng: Math.random });
+        afterEventMove(g, 0, false, res, 1);
         if (g.move && g.lastLanding && g.lastLanding.seq === g.move.seq) {
           const lines = g.log.slice(start);
           const text = summarizeLines(lines);
@@ -1310,7 +1335,7 @@
       R.log(g, '你凑齐了现金，支付 ' + paid + ' / ' + total + ' 元' + (reason === 'tax' ? '所得税' : '租金') + '。');
       sfx('pay');
     }
-    if (g.phase !== 'over') R.endTurn(g);
+    if (g.phase !== 'over' && !g.pending) R.endTurn(g);
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
     save();
     return true;
@@ -1565,8 +1590,8 @@
   }
   function limitPickerHtml(current) {
     const cur = Math.max(0, Math.trunc(Number(current) || 0));
-    const opts = [[0, '不限'], [60, '60 回合'], [100, '100 回合']];
-    return '<div class="mp-limit-pick" role="group" aria-label="回合上限">' + opts.map(function (o) {
+    const opts = [[0, '不限'], [60, '60 次（约 15 轮/人）'], [100, '100 次（约 25 轮/人）']];
+    return '<div class="mp-limit-pick" role="group" aria-label="行动上限（按单人行动次数）">' + opts.map(function (o) {
       const on = cur === o[0];
       return '<button class="mp-limit-opt' + (on ? ' on' : '') + '" type="button" data-mp-limit="' + o[0] + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + o[1] + '</button>';
     }).join('') + '</div>';
@@ -1603,7 +1628,7 @@
       inner += '<span class="mp-tmark">' + esc(tile.mark || '') + '</span><b class="mp-tile-name">' + esc(tile.short) + '</b>';
       if (tile.type === 'start') inner += '<small class="mp-tile-price">+' + R.PASS_GO + '</small>';
       else if (tile.type === 'jail') inner += '<small class="mp-tile-sub">探监</small>';
-      else if (tile.type === 'tax') inner += '<small class="mp-tile-price">-300</small>';
+      else if (tile.type === 'tax') inner += '<small class="mp-tile-price">-' + R.TAX + '</small>';
       else if (tile.type === 'police') inner += '<small class="mp-tile-sub">去监狱</small>';
     }
     if (owner != null) inner += '<span class="mp-owner-dot" aria-hidden="true"></span>';
@@ -1630,7 +1655,7 @@
       return '<div class="mp-center mp-result ' + (win ? 'win' : 'lose') + '">' +
         '<span class="mp-res-k">对局结束</span>' +
         '<b class="mp-res-title">' + (win ? '你赢了' : '你输了') + '</b>' +
-        '<span class="mp-res-sub">' + (winner ? esc(winner.name) + ' 获胜' : '对局结束') + ' · ' + (g.turnCount || 0) + ' 回合' + (byLimit ? ' · 按总资产结算' : '') + '</span>' +
+        '<span class="mp-res-sub">' + (winner ? esc(winner.name) + ' 获胜' : '对局结束') + ' · ' + (g.turnCount || 0) + ' 次行动' + (byLimit ? ' · 按总资产结算' : '') + '</span>' +
         '<span class="mp-res-cash">你的总资产 ' + money(R.netWorth(g, 0)) + '</span>' +
         (g.afterLine ? '<span class="mp-res-say">“' + esc(g.afterLine) + '”</span>' : '') +
         '<div class="mp-res-actions">' +
@@ -1638,7 +1663,9 @@
           '<button class="mp-btn sm" type="button" data-mp-change-map>换图再来</button>' +
           '<button class="mp-btn sm" type="button" data-mp-back-room>回房间</button>' +
           '<button class="mp-btn sm ghost" type="button" data-mp-copy>复制战报</button>' +
-          '<button class="mp-btn sm ghost" type="button" data-mp-send-chat>发到聊天</button>' +
+          (chatContactsForGame(g).length ? (UI.chatSentKey === resultChatKey(r, g)
+            ? '<button class="mp-btn sm ghost" type="button" data-mp-send-chat disabled>已发到聊天</button>'
+            : '<button class="mp-btn sm ghost" type="button" data-mp-send-chat>发到聊天</button>') : '') +
         '</div>' +
       '</div>';
     }
@@ -1721,12 +1748,12 @@
 
   function tileSpecialDesc(tile) {
     if (!tile) return '';
-    if (tile.type === 'start') return '经过起点领取 ¥' + R.PASS_GO + '，正好停在起点额外领取 ¥300。';
+    if (tile.type === 'start') return '经过起点领取 ¥' + R.PASS_GO + '，正好停在起点额外领取 ¥' + R.STOP_BONUS + '。';
     if (tile.type === 'jail') return '路过监狱只是探监，不会被关。';
     if (tile.type === 'parking') return '免费停车场，停下来休息一下。';
     if (tile.type === 'chance') return '抽一张机会卡，事件等概率随机。';
     if (tile.type === 'fate') return '抽一张命运卡，事件等概率随机。';
-    if (tile.type === 'tax') return '停在所得税格需要缴纳 ¥300。';
+    if (tile.type === 'tax') return '停在所得税格需要缴纳 ¥' + R.TAX + '。';
     if (tile.type === 'police') return '踩到巡警会被带去监狱，下回合暂停一次行动。';
     return '';
   }
@@ -2002,7 +2029,7 @@
     const botTurn = !!(g.phase === 'play' && curP && !curP.isUser);
     return '<div class="mp mp-game' + (zoom ? ' mp-zoomed' : '') + '">' +
       '<div class="mp-game-top">' +
-        '<span class="mp-roomcode">房间 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + (g.turnLimit ? ' · 限 ' + g.turnLimit + ' 回合' : '') + '</span>' +
+        '<span class="mp-roomcode">房间 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + (g.turnLimit ? ' · 限 ' + g.turnLimit + ' 次行动' : '') + '</span>' +
         '<span class="mp-game-top-right">' + soundBtnHtml() + fastBtnHtml() + autoBtnHtml() +
           (botTurn ? '<button class="mp-op-btn" type="button" data-mp-ff>快进</button>' : '') +
           (g.phase === 'over' ? '' : '<button class="mp-op-btn mp-zoom-btn" type="button" data-mp-zoom aria-label="放大地图" title="放大地图">⤢<span class="mp-zoom-label">放大</span></button>') +
@@ -2123,7 +2150,7 @@
         '</div>' +
         '<div class="mp-seats">' + seats + '</div>' +
         '<div class="mp-room-map"><span class="mp-kicker">选择地图</span>' + mapPickerHtml(r.map || load().map) +
-          '<div class="mp-room-limit"><span class="mp-kicker">回合上限</span>' + limitPickerHtml(r.turnLimit) + '</div>' +
+          '<div class="mp-room-limit"><span class="mp-kicker">行动上限</span>' + limitPickerHtml(r.turnLimit) + '</div>' +
         '</div>' +
         '<div class="mp-room-actions">' + confirm + '</div>' +
       '</section>' +
@@ -2141,7 +2168,7 @@
       return '<div class="mp-hist">' +
         '<span class="mp-hist-res ' + (h.userWin ? 'win' : 'lose') + '">' + (h.userWin ? '胜' : '负') + '</span>' +
         '<div class="mp-hist-main"><b>' + esc(h.winnerName || '对局') + ' 获胜</b>' +
-          '<small>' + esc(dateLabel(h.at)) + ' · 房间 #' + esc(h.code || '') + ' · ' + esc(R.mapOf(h.map).name) + ' · ' + h.turns + ' 回合</small></div>' +
+          '<small>' + esc(dateLabel(h.at)) + ' · 房间 #' + esc(h.code || '') + ' · ' + esc(R.mapOf(h.map).name) + ' · ' + h.turns + ' 次行动</small></div>' +
         '<span class="mp-hist-side">' + money(h.userWorth || 0) + '</span>' +
       '</div>';
     }).join('') : '<p class="mp-tip">还没打完过一局，开个房间试试。</p>';
@@ -2156,7 +2183,7 @@
       '</section>' +
       '<section class="mp-panel mp-map-panel">' +
         '<span class="mp-kicker">选择地图</span>' + mapPickerHtml(d.map) +
-        '<div class="mp-room-limit"><span class="mp-kicker">回合上限</span>' + limitPickerHtml(d.turnLimit) + '</div>' +
+        '<div class="mp-room-limit"><span class="mp-kicker">行动上限</span>' + limitPickerHtml(d.turnLimit) + '</div>' +
       '</section>' +
       '<section class="mp-panel">' +
         '<div class="mp-stats">' +
@@ -2306,6 +2333,7 @@
     const boardLen = R.boardOf(g).length;
     for (let s = 1; s <= steps; s++) { cur = (cur + 1) % boardLen; path.push(cur); }
     if (path[path.length - 1] !== move.to) path.push(move.to);
+    const centers = path.map(function (idx) { return centerOf(idx); });
     const fast = !!UI.animFast;
     const timing = moveTiming(steps, fast);
     const lead = timing.lead;
@@ -2313,7 +2341,7 @@
     const per = timing.per;
     float.style.transitionDuration = Math.max(30, per - 15) + 'ms';
     float.style.transitionTimingFunction = fast ? 'linear' : 'cubic-bezier(.25,.7,.35,1)';
-    const c0 = centerOf(path[0]);
+    const c0 = centers[0];
     if (c0) {
       float.style.transform = 'translate(' + (c0.x - 9) + 'px,' + (c0.y - 9) + 'px)';
       float.style.opacity = '1';
@@ -2336,7 +2364,7 @@
         animLater(tail, function () { finishMoveAnim(move); });
         return;
       }
-      const c = centerOf(path[i]);
+      const c = centers[i];
       if (c) float.style.transform = 'translate(' + (c.x - 9) + 'px,' + (c.y - 9) + 'px)';
       i++;
       animLater(per, next);
@@ -2458,6 +2486,7 @@
     UI.zoomOpen = false;
     UI.zoomFocus = false;
     UI.confirm = '';
+    UI.chatSentKey = '';
   }
   function onRootClick(e) {
     if (e.target && e.target.matches) {
@@ -2481,7 +2510,15 @@
     const b = e.target && e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
     const ds = b.dataset || {};
+    const finishAnimBeforeToggle = function () {
+      if (!UI.animating) return '';
+      const g0 = load().room && load().room.game;
+      const landed = g0 && g0.lastLanding && g0.lastLanding.text ? g0.lastLanding.text : '';
+      if (g0 && g0.move) finishMoveAnim(g0.move);
+      return landed;
+    };
     if (ds.mpSound != null) {
+      finishAnimBeforeToggle();
       DB.sound = !(DB.sound !== false);
       save();
       if (DB.sound) sfx('click');
@@ -2489,9 +2526,11 @@
       return;
     }
     if (ds.mpFast != null) {
+      const landed = finishAnimBeforeToggle();
       DB.fast = !DB.fast;
       save();
-      toast(DB.fast ? '快速模式已开：机器人更快、动画更短' : '已切回标准节奏');
+      const msg = DB.fast ? '快速模式已开：机器人更快、动画更短' : '已切回标准节奏';
+      toast(landed ? landed + ' · ' + msg : msg);
       sfx('click');
       renderRoot();
       return;
@@ -2508,21 +2547,24 @@
     if (ds.mpLimit != null && ds.mpLimit !== '') {
       const limit = Number(ds.mpLimit) || 0;
       if (setTurnLimit(limit)) {
-        toast(limit ? '回合上限：' + limit + ' 回合' : '已取消回合上限');
+        toast(limit ? '行动上限：' + limit + ' 次（按单人行动计）' : '已取消行动上限');
         sfx('click');
       }
       renderRoot();
       return;
     }
     if (ds.mpAuto != null) {
+      const landed = finishAnimBeforeToggle();
       DB.auto = !DB.auto;
       save();
-      toast(DB.auto ? '托管已开：你的回合会自动掷骰和决定' : '已切回手动操作');
+      const msg = DB.auto ? '托管已开：你的回合会自动掷骰和决定' : '已切回手动操作';
+      toast(landed ? landed + ' · ' + msg : msg);
       sfx('click');
       renderRoot();
       return;
     }
     if (ds.mpAutochat != null) {
+      finishAnimBeforeToggle();
       DB.autoChat = !DB.autoChat;
       save();
       toast(DB.autoChat ? '赛后会发到联系人的聊天' : '已关闭赛后自动发聊天');
@@ -2685,6 +2727,7 @@
     UI.animating = false;
     UI.animUntil = 0;
     UI.animFast = false;
+    UI.chatSentKey = '';
     const g0 = DB.room && DB.room.game;
     UI.lastMoveSeq = (g0 && g0.move && g0.move.seq) || 0;
     root.onclick = function (e) {

@@ -9,6 +9,7 @@
 
   const START_CASH = 3000;
   const PASS_GO = 500;
+  const STOP_BONUS = 300;
   const TAX = 500;
   const RENT_SCALE = 6;
   const MAX_LEVEL = 3;
@@ -514,7 +515,7 @@
     { id: 'gift', type: 'cash', amount: 600, title: '生日红包', text: '收到一个生日红包，+600 元。' },
     { id: 'dinner', type: 'cash', amount: -300, title: '请客吃饭', text: '请朋友吃了顿火锅，花了 300 元。' },
     { id: 'repair', type: 'cash', amount: -400, title: '修修补补', text: '手机屏幕摔裂了，维修花了 400 元。' },
-    { id: 'home', type: 'start', amount: 0, title: '顺路回家', text: '顺路回到起点，领取 1500 元。' },
+    { id: 'home', type: 'start', amount: 0, title: '顺路回家', text: '顺路回到起点，领取 ' + (PASS_GO + STOP_BONUS) + ' 元。' },
     { id: 'ride', type: 'step', steps: 3, title: '搭上顺风车', text: '搭上顺风车，前进 3 格。' },
     { id: 'collect', type: 'collect', amount: 200, title: '收租日', text: '向大家各收了 200 元份子钱。' },
     { id: 'treat', type: 'treat', amount: 150, title: '请大家喝奶茶', text: '请大家喝奶茶，每人 150 元。' },
@@ -556,6 +557,7 @@
     if (opts.deferUser && p.isUser && need > p.cash) {
       return { applied: false, deferred: true, ev: ev, need: need };
     }
+    let movedTo = null, movedFrom = null, skipLanding = false;
     if (ev.type === 'cash') {
       if (ev.amount > 0) {
         p.cash += ev.amount;
@@ -567,18 +569,24 @@
         if (paid < -ev.amount) log(game, p.name + ' 钱不够，只付了 ' + paid + ' 元。');
       }
     } else if (ev.type === 'start') {
+      movedFrom = p.pos;
       p.pos = 0;
       p.cash += PASS_GO;
+      movedTo = p.pos;
       log(game, '抽到「' + ev.title + '」：' + ev.text);
     } else if (ev.type === 'step') {
+      movedFrom = p.pos;
       const moved = moveBy(p.pos, ev.steps, game);
       p.pos = moved.pos;
+      movedTo = p.pos;
       if (moved.passedStart) p.cash += PASS_GO;
       log(game, '抽到「' + ev.title + '」：' + ev.text + (moved.passedStart ? '，经过起点 +' + PASS_GO + ' 元。' : ''));
     } else if (ev.type === 'back') {
       const len = boardOf(game).length;
       const steps = Math.max(1, Math.trunc(Number(ev.steps) || 1));
+      movedFrom = p.pos;
       p.pos = ((p.pos - steps) % len + len) % len;
+      movedTo = p.pos;
       log(game, '抽到「' + ev.title + '」：' + ev.text);
     } else if (ev.type === 'goto') {
       const board = boardOf(game);
@@ -593,15 +601,20 @@
       }
       if (dest >= 0) {
         const passed = target === 'station' && dest <= p.pos && p.pos !== dest;
+        movedFrom = p.pos;
         p.pos = dest;
+        movedTo = p.pos;
         if (passed) p.cash += PASS_GO;
         log(game, '抽到「' + ev.title + '」：' + ev.text + (passed ? '，经过起点 +' + PASS_GO + ' 元。' : ''));
       } else {
         log(game, '抽到「' + ev.title + '」：' + ev.text + '（没有可去的目标）');
       }
     } else if (ev.type === 'jail') {
+      movedFrom = p.pos;
       p.pos = jailIndex(game);
       p.jail = 1;
+      movedTo = p.pos;
+      skipLanding = true;
       log(game, '抽到「' + ev.title + '」：' + ev.text);
     } else if (ev.type === 'free') {
       p.freeRent = Math.max(0, Math.trunc(Number(p.freeRent) || 0)) + 1;
@@ -621,7 +634,10 @@
         charge(game, playerIdx, ev.amount, i);
       });
     }
-    return { applied: true, deferred: false, ev: ev };
+    return {
+      applied: true, deferred: false, ev: ev,
+      movedFrom: movedFrom, movedTo: movedTo, skipLanding: skipLanding
+    };
   }
   function applyEvent(game, playerIdx, rng, opts) {
     const fn = typeof rng === 'function' ? rng : Math.random;
@@ -645,7 +661,7 @@
     game.players.forEach(function (p, i) { if (p && !p.bankrupt) active.push(i); });
     let best = active.length ? active[0] : 0;
     active.forEach(function (i) { if (netWorth(game, i) > netWorth(game, best)) best = i; });
-    log(game, '达到回合上限，按总资产结算：' + (game.players[best] ? game.players[best].name : '') + ' 获胜。');
+    log(game, '达到行动上限，按总资产结算：' + (game.players[best] ? game.players[best].name : '') + ' 获胜。');
     return finish(game, best);
   }
 
@@ -691,6 +707,7 @@
     PLAYER_COLORS: PLAYER_COLORS,
     START_CASH: START_CASH,
     PASS_GO: PASS_GO,
+    STOP_BONUS: STOP_BONUS,
     TAX: TAX,
     RENT_SCALE: RENT_SCALE,
     MAX_LEVEL: MAX_LEVEL,

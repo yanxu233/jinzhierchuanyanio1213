@@ -65,6 +65,15 @@
     let streakAt = 0, reshuffles = 0;
     let contrib = { me: 0, ta: 0 };
     let lastBy = 'me';
+    let closed = false;
+    const timers = new Set();
+    function alive() { return !closed && H.current === 'link'; }
+    function later(ms, fn) {
+      const id = setTimeout(function () { timers.delete(id); if (!alive()) return; fn(); }, ms);
+      timers.add(id);
+      return id;
+    }
+    function clearLater() { timers.forEach(function (id) { clearTimeout(id); }); timers.clear(); }
 
     const duo = M.createDuo({
       root: root,
@@ -94,14 +103,15 @@
       },
       onTaTurn: function () { taMove(); }
     });
-    function saveDuo() {
+    function saveDuo(force) {
       if (!duo.active() || over) { M.duoSet('link', null); return; }
-      if (busy) return;
+      if (busy && !force) return;
       const c = duo.contact();
       if (!c) { M.duoSet('link', null); return; }
+      const turn = (force && busy) ? (lastBy === 'ta' ? 'me' : 'ta') : duo.who();
       M.duoSet('link', {
         cid: c.id,
-        turn: duo.who(),
+        turn: turn,
         at: Date.now(),
         state: {
           kinds: kinds.map(function (k) { return (k == null || k < 0) ? -1 : k; }),
@@ -160,7 +170,7 @@
       const f = FACES[k % FACES.length];
       return '<span class="mg-link-slot">' +
         '<button type="button" class="mg-link-tile' + (sel === i ? ' sel' : '') + '" data-lidx="' + i + '" ' +
-        'aria-label="第 ' + (i + 1) + ' 格牌" style="background:linear-gradient(155deg,' + f.a + ',' + f.b + ')">' +
+        'aria-label="第 ' + (i + 1) + ' 格牌" aria-pressed="' + (sel === i ? 'true' : 'false') + '" style="background:linear-gradient(155deg,' + f.a + ',' + f.b + ')">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true">' + f.svg + '</svg></button></span>';
     }
     function renderGrid() {
@@ -197,7 +207,7 @@
       el.setAttribute('pathLength', '100');
       if (color) el.style.stroke = color;
       svg.appendChild(el);
-      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 320);
+      later(320, function () { if (el.parentNode) el.parentNode.removeChild(el); });
     }
     function floatText(txt, a, b) {
       const g = geometry();
@@ -209,7 +219,7 @@
       f.style.left = (((ax + bx) / 2) * (g.cell + g.gap) + g.cell / 2).toFixed(1) + 'px';
       f.style.top = (((ay + by) / 2) * (g.cell + g.gap) + g.cell / 2).toFixed(1) + 'px';
       gridEl.appendChild(f);
-      setTimeout(function () { f.remove(); }, 820);
+      later(820, function () { f.remove(); });
     }
     function finish() {
       if (over) return;
@@ -277,8 +287,8 @@
       if (eb) { eb.classList.remove('sel'); eb.classList.add('bye'); }
       updateHud();
       floatText((chained ? '连对 +' : '+') + (chained ? PAIR_PT + COMBO_PT : PAIR_PT), a, b);
-      setTimeout(function () {
-        if (!root.isConnected || over) return;
+      later(290, function () {
+        if (!alive() || over) return;
         const g = gridEl.querySelector('.mg-link-lines');
         if (g) g.remove();
         if (left <= 0) { renderGrid(); finish(); return; }
@@ -294,7 +304,7 @@
           duo.setTurn(isTa ? 'me' : 'ta');
           saveDuo();
         }
-      }, 290);
+      });
     }
     function taMove() {
       if (over || busy || !duo.active() || duo.who() !== 'ta') return;
@@ -312,11 +322,20 @@
       }
       doMatch(pair.a, pair.b, pair.path, 'ta');
     }
+    function syncSel() {
+      const tiles = gridEl.querySelectorAll('.mg-link-tile');
+      for (let k = 0; k < tiles.length; k++) {
+        const el = tiles[k];
+        const on = Number(el.dataset.lidx) === sel;
+        el.classList.toggle('sel', on);
+        el.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    }
     function tap(i) {
       if (over || busy || kinds[i] == null || kinds[i] < 0) return;
       if (!duo.canPlay()) return;
-      if (sel === i) { sel = null; M.sfx('tap'); renderGrid(); return; }
-      if (sel == null) { sel = i; M.sfx('select'); renderGrid(); return; }
+      if (sel === i) { sel = null; M.sfx('tap'); syncSel(); return; }
+      if (sel == null) { sel = i; M.sfx('select'); syncSel(); return; }
       const a = sel;
       if (kinds[a] === kinds[i]) {
         const path = M.linkFindPath(kinds, ROWS, COLS, a, i);
@@ -324,13 +343,13 @@
       }
       M.sfx('invalid');
       sel = i;
-      renderGrid();
+      syncSel();
       const el = gridEl.querySelector('.mg-link-tile[data-lidx="' + i + '"]');
       if (el) {
         el.classList.remove('no');
         void el.offsetWidth;
         el.classList.add('no');
-        setTimeout(function () { if (el.isConnected) el.classList.remove('no'); }, 320);
+        later(320, function () { if (el.isConnected) el.classList.remove('no'); });
       }
     }
     function restart() {
@@ -367,7 +386,9 @@
       if (e.target && e.target.closest && e.target.closest('#mg-link-again')) return;
     });
     M.onClose(root, function () {
-      saveDuo();
+      closed = true;
+      clearLater();
+      saveDuo(true);
       duo.destroy();
     });
 

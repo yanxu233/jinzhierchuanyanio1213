@@ -238,24 +238,54 @@
     const ar = Math.floor(a / cols) + 1, ac = a % cols + 1;
     const br = Math.floor(b / cols) + 1, bc = b % cols + 1;
     const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-    const best = new Array(R * C).fill(9);
-    const queue = [[ar, ac, -1, 0, [[ar, ac]]]];
-    best[ar * C + ac] = 0;
+    /* 状态必须带到达方向：同一格用更少转折但从另一个方向到达时，不能剪掉后续路径 */
+    const best = new Uint8Array(R * C * 4).fill(9);
+    const queue = [];
     let head = 0;
+    function addState(r, c, dir, turns, parent) {
+      const key = (r * C + c) * 4 + dir;
+      if (turns > 2 || turns >= best[key]) return;
+      best[key] = turns;
+      queue.push({ r: r, c: c, dir: dir, turns: turns, parent: parent });
+    }
+    function pathFrom(start, end, lastIdx) {
+      const cells = [];
+      for (let k = lastIdx; k >= 0; k = queue[k].parent) {
+        const q = queue[k];
+        cells.push([q.r, q.c]);
+      }
+      cells.reverse();
+      cells.unshift([start[0], start[1]]);
+      cells.push([end[0], end[1]]);
+      const pts = [cells[0]];
+      for (let i = 1; i < cells.length - 1; i++) {
+        const p = cells[i - 1], m = cells[i], n = cells[i + 1];
+        if (m[0] - p[0] !== n[0] - m[0] || m[1] - p[1] !== n[1] - m[1]) pts.push(m);
+      }
+      pts.push(cells[cells.length - 1]);
+      return pts;
+    }
+    const startCell = [ar, ac], targetCell = [br, bc];
+    for (let d = 0; d < 4; d++) {
+      const nr = ar + DIRS[d][0], nc = ac + DIRS[d][1];
+      if (nr < 0 || nr >= R || nc < 0 || nc >= C) continue;
+      if (occ[nr * C + nc] && !(nr === br && nc === bc)) continue;
+      if (nr === br && nc === bc) return { turns: 0, pts: pathFrom(startCell, targetCell, -1) };
+      addState(nr, nc, d, 0, -1);
+    }
     while (head < queue.length) {
-      const cur = queue[head++];
-      const r = cur[0], c = cur[1], dir = cur[2], turns = cur[3], path = cur[4];
+      const cur = queue[head];
+      const curIdx = head++;
+      const key = (cur.r * C + cur.c) * 4 + cur.dir;
+      if (best[key] !== cur.turns) continue;
       for (let d = 0; d < 4; d++) {
-        const nr = r + DIRS[d][0], nc = c + DIRS[d][1];
+        const nt = cur.turns + (d === cur.dir ? 0 : 1);
+        if (nt > 2) continue;
+        const nr = cur.r + DIRS[d][0], nc = cur.c + DIRS[d][1];
         if (nr < 0 || nr >= R || nc < 0 || nc >= C) continue;
         if (occ[nr * C + nc] && !(nr === br && nc === bc)) continue;
-        const nt = dir === -1 ? turns : (d === dir ? turns : turns + 1);
-        if (nt > 2) continue;
-        const npath = (dir === -1 || d === dir) ? path : path.concat([[r, c]]);
-        if (nr === br && nc === bc) return { turns: nt, pts: npath.concat([[nr, nc]]) };
-        if (nt >= best[nr * C + nc]) continue;
-        best[nr * C + nc] = nt;
-        queue.push([nr, nc, d, nt, npath]);
+        if (nr === br && nc === bc) return { turns: nt, pts: pathFrom(startCell, targetCell, curIdx) };
+        addState(nr, nc, d, nt, curIdx);
       }
     }
     return null;
@@ -332,6 +362,7 @@
 
   /* ---------------- WebAudio 合成音效（无外部素材，跟随全站音效总开关与音量） ---------------- */
   let AC = null, sfxTick = 0;
+  const noiseCache = {};
   function sysSound() {
     try {
       if (typeof window !== 'undefined' && window.YanioSystem && typeof window.YanioSystem.get === 'function') {
@@ -343,31 +374,21 @@
     } catch (e) {}
     return { on: true, vol: 65 };
   }
-  function sfxAllowed() {
-    const doc = readStats();
-    if (doc.sound === false || !(doc.vol > 0)) return false;
-    const sys = sysSound();
-    return sys.on && sys.vol > 0;
-  }
-  function sfxGain() {
-    const doc = readStats();
-    const sys = sysSound();
-    return clamp((doc.vol / 70) * ((sys.vol || 65) / 65), 0.05, 1.5);
-  }
   function getCtx() {
-    if (!sfxAllowed()) return null;
     try {
       const sys = window.YanioSystem;
       if (sys && typeof sys.audioCtx === 'function') {
         const shared = sys.audioCtx();
-        if (shared) { AC = shared; return shared; }
+        if (shared) AC = shared;
       }
       if (!AC) {
         const Ctor = window.AudioContext || window.webkitAudioContext;
         if (!Ctor) return null;
         AC = new Ctor();
       }
-      if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} }
+      if (AC.state === 'suspended' && typeof AC.resume === 'function') {
+        try { AC.resume(); } catch (e) {}
+      }
       return AC;
     } catch (e) { return null; }
   }
@@ -393,9 +414,17 @@
     try {
       const t = ctx.currentTime + (o.at || 0);
       const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const key = ctx.sampleRate + ':' + len;
+      let buf = noiseCache[key];
+      if (!buf) {
+        buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        if (Object.keys(noiseCache).length > 16) {
+          Object.keys(noiseCache).forEach(function (k) { delete noiseCache[k]; });
+        }
+        noiseCache[key] = buf;
+      }
       const src = ctx.createBufferSource();
       src.buffer = buf;
       const flt = ctx.createBiquadFilter();
@@ -437,11 +466,14 @@
   function sfx(kind, opts) {
     sfxTick++;
     opts = opts || {};
-    if (isSoundOn()) haptic(kind, opts);
-    if (!sfxAllowed()) return;
+    const doc = readStats();
+    const sys = sysSound();
+    const soundOn = doc.sound !== false;
+    if (soundOn) haptic(kind, opts);
+    if (!soundOn || !(doc.vol > 0) || !sys.on || !(sys.vol > 0)) return;
     const ctx = getCtx();
     if (!ctx) return;
-    const G = sfxGain();
+    const G = clamp((doc.vol / 70) * ((sys.vol || 65) / 65), 0.05, 1.5);
     const T = function (f, d, o) {
       o = o || {};
       toneAt(ctx, f, d, { type: o.type, to: o.to, at: o.at, vol: (o.vol == null ? 0.06 : o.vol) * G });
@@ -850,7 +882,7 @@
     const el = opts.el || (root && root.querySelector ? root.querySelector('.mg-duo') : null);
     const state = {
       mode: 'solo', contact: null, turn: 'me', pending: null, rejected: null,
-      timer: 0, taTimer: 0, sheet: null, destroyed: false
+      timer: 0, taTimer: 0, sheet: null, lastFocus: null, destroyed: false
     };
     const acceptPct = opts.acceptPct == null ? 82 : clamp(Number(opts.acceptPct) || 0, 0, 100);
     const taDelay = opts.delayMs == null ? 720 : Math.max(150, Number(opts.delayMs) || 720);
@@ -899,11 +931,28 @@
         '</div>';
       }
     }
-    function closeSheet() {
-      if (state.sheet) { state.sheet.remove(); state.sheet = null; }
+    function closeSheet(restoreFocus) {
+      const sheet = state.sheet;
+      state.sheet = null;
+      if (sheet) sheet.remove();
+      if (restoreFocus !== false) {
+        const f = state.lastFocus;
+        state.lastFocus = null;
+        if (f && typeof f.focus === 'function' && document.contains(f)) {
+          try { f.focus(); } catch (e) {}
+        }
+      }
+    }
+    function sheetFocusables(wrap) {
+      if (!wrap) return [];
+      const list = wrap.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])');
+      return Array.prototype.filter.call(list, function (el) {
+        return !el.disabled && el.getAttribute('aria-hidden') !== 'true';
+      });
     }
     function openSheet() {
-      closeSheet();
+      closeSheet(false);
+      state.lastFocus = document.activeElement;
       const list = contactList();
       let rows;
       if (!list.length) {
@@ -939,9 +988,24 @@
         if (act === 'sheet-close') closeSheet();
         else if (act === 'invite') invite(b.getAttribute('data-cid'));
       });
+      wrap.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); closeSheet(); return; }
+        if (e.key !== 'Tab') return;
+        const items = sheetFocusables(wrap);
+        if (!items.length) { e.preventDefault(); return; }
+        const first = items[0], last = items[items.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !wrap.contains(active)) { e.preventDefault(); try { last.focus(); } catch (err) {} }
+        } else if (active === last) {
+          e.preventDefault(); try { first.focus(); } catch (err) {}
+        }
+      });
       const mount = (root && root.querySelector && root.querySelector('.mg-app')) || root || document.body;
       if (mount && mount.appendChild) mount.appendChild(wrap); else document.body.appendChild(wrap);
       state.sheet = wrap;
+      const focusBtn = wrap.querySelector('[data-duo="invite"]') || wrap.querySelector('button:not([disabled])');
+      if (focusBtn) { try { focusBtn.focus(); } catch (e) {} }
     }
     function resolveInvite() {
       if (state.destroyed || state.mode !== 'pending' || !state.pending) return;
@@ -966,7 +1030,7 @@
       }
     }
     function invite(cid) {
-      closeSheet();
+      closeSheet(false);
       const ci = contactInfo(cid);
       if (!ci.id) return;
       clearTimer(); clearTaTimer();
@@ -1070,7 +1134,7 @@
       openSheet: openSheet,
       destroy: function () {
         state.destroyed = true;
-        clearTimer(); clearTaTimer(); closeSheet();
+        clearTimer(); clearTaTimer(); closeSheet(false);
         if (el) el.removeEventListener('click', onElClick);
       }
     };

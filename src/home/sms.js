@@ -2817,9 +2817,23 @@
       if (added) pushReactRecent(img ? 'i:' + img : 'e:' + emoji);
       H.save();
       if (active && active.log) {
-        const st = active.log.scrollTop;
+        const log = active.log;
+        const st = log.scrollTop;
+        /* 贴纸会给这一行多出 38px 上边距（.sms-row.has-react）：光还原 scrollTop 会让整页
+           被往上顶一截。改成盯住被贴的那条消息，重绘后按它的位移补回 scrollTop，
+           滚在底部时也保持原视野不跳。 */
+        const mIdx = active.msgs ? active.msgs.indexOf(m) : -1;
+        const oldRow = mIdx >= 0 ? log.querySelector('.sms-row[data-i="' + mIdx + '"]') : null;
+        const anchorTop = oldRow ? oldRow.getBoundingClientRect().top : 0;
         paintActive(true);
-        if (active.log) active.log.scrollTop = st;
+        if (!log.isConnected) return;
+        const newRow = oldRow ? log.querySelector('.sms-row[data-i="' + mIdx + '"]') : null;
+        if (newRow) {
+          const delta = newRow.getBoundingClientRect().top - anchorTop;
+          if (delta) log.scrollTop += delta;
+        } else {
+          log.scrollTop = st;
+        }
       }
     }
     function openReactPicker(bub, m) {

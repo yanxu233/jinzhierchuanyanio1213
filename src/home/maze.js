@@ -652,18 +652,27 @@
     }
 
     /* TA 自动走一步：大致沿最短路，多岔路口偶尔往别的通道探头（不立刻回头） */
-    function autoStep(g, pos, target, prev, rand) {
+    function autoStep(g, pos, target, prev, rand, opts) {
       if (!g || !pos || !target) return null;
       if (pos.x === target.x && pos.y === target.y) return null;
       const r = typeof rand === 'function' ? rand : Math.random;
+      const o = opts || {};
       const path = bfs(g, pos.x, pos.y, target.x, target.y);
       if (path.length < 2) return null;
       const next = path[1];
       const nbs = neighbors(g, pos.x, pos.y);
-      if (nbs.length > 2 && r() < 0.14) {
+      if (!o.noWander && nbs.length > 2 && r() < 0.14) {
+        const seen = {};
+        if (Array.isArray(o.recent)) {
+          for (let i = 0; i < o.recent.length; i++) {
+            const p = o.recent[i];
+            if (p) seen[p.x + ',' + p.y] = 1;
+          }
+        }
         const alt = nbs.filter(function (c) {
           if (prev && c.x === prev.x && c.y === prev.y) return false;
-          return !(c.x === next.x && c.y === next.y);
+          if (c.x === next.x && c.y === next.y) return false;
+          return !seen[c.x + ',' + c.y];
         });
         if (alt.length) return alt[Math.floor(r() * alt.length)];
       }
@@ -807,7 +816,8 @@
   const UI = {
     root: null, canvas: null, ctx: null, cssSize: 0, swipe: null,
     inviteOpen: false, confirmDissolve: false, hideAt: 0, idleCheckAt: 0,
-    rulesOpen: false, zoom: 1, panX: 0, panY: 0, zoomKey: '', zoomPending: false, focusKey: ''
+    rulesOpen: false, zoom: 1, panX: 0, panY: 0, zoomKey: '', zoomPending: false, focusKey: '',
+    viewKey: '', modalSig: '', controlsSig: '', lastKeyAt: 0
   };
   let inviteTimer = 0, tickTimer = 0, taTimer = 0, takeoverTimer = 0, retryTimer = 0;
   let lendAskTimer = 0, lendAutoTimer = 0;
@@ -1159,6 +1169,29 @@
     MC.reveal(out, ta.x, ta.y, fog);
     return out;
   }
+  function sanitizeGameStates(g) {
+    if (!g) return g;
+    if (!g.takeover || typeof g.takeover !== 'object') g.takeover = { state: 'none', tries: 0, due: 0, retryAt: 0, acceptedAt: 0 };
+    if (!g.lend || typeof g.lend !== 'object') g.lend = { state: 'none', tries: 0, due: 0, retryAt: 0, acceptedAt: 0 };
+    const over = !!g.over;
+    const taDone = !!(g.ta && g.ta.done);
+    const meDone = !!(g.me && g.me.done);
+    if (over || taDone) {
+      if (g.takeover.state === 'pending') g.takeover.state = 'none';
+      if (taDone && g.takeover.state === 'accepted') g.takeover.state = 'none';
+    }
+    if (over || meDone) {
+      if (g.lend.state === 'asking' || g.lend.state === 'offering') g.lend.state = 'none';
+      if (meDone && g.lend.state === 'accepted') g.lend.state = 'none';
+    }
+    if (g.takeover.state === 'accepted' && g.lend.state === 'accepted') {
+      if ((g.lend.acceptedAt || 0) > (g.takeover.acceptedAt || 0)) g.takeover.state = 'none';
+      else g.lend.state = 'none';
+    }
+    if (g.takeover.state !== 'accepted') g.control = 'me';
+    else if (g.control === 'ta' && taDone) g.control = 'me';
+    return g;
+  }
   function normGame(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const mapId = MC.normalizeMap(raw.map);
@@ -1223,7 +1256,7 @@
     const duration = over ? Math.max(0, Number(raw.duration) || ((endedAt || startedAt) - startedAt)) : 0;
     const limitRaw = Number(raw.limitMs);
     const limitMs = limitRaw > 0 ? limitRaw : Math.max(35000, MC.estimateLimitMs(grid, { me: fixtures.me, ta: fixtures.ta, exit: exit }, keys));
-    return {
+    return sanitizeGameStates({
       map: mapId, style: style, seed: seed, n: n, grid: grid, exit: exit, keys: keys, seen: seen,
       me: me, ta: ta, control: control, takeover: takeover, lend: lend,
       startedAt: startedAt, endedAt: over ? (endedAt || startedAt + duration) : 0,
@@ -1231,7 +1264,7 @@
       lastMoveAt: Number(raw.lastMoveAt) || startedAt,
       lastSeenAt: Number(raw.lastSeenAt) || 0,
       over: over, result: result, settled: !!raw.settled
-    };
+    });
   }
   function normRoom(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -1566,6 +1599,7 @@
         }
       });
     }
+    sanitizeGameStates(g);
     if (g.me.done && g.ta.done) {
       finishWin(d, g);
       clearTakeoverTimer();
@@ -1619,12 +1653,13 @@
     if (!moved) return;
     sfx('step');
     g.lastMoveAt = Date.now();
-    if (!a.done && a.x === g.exit.x && a.y === g.exit.y && !MC.unlocked(g)) {
+    const lockedAtExit = !a.done && a.x === g.exit.x && a.y === g.exit.y && !MC.unlocked(g);
+    save();
+    render();
+    if (lockedAtExit) {
       sfx('locked');
       flashStatus('出口还锁着，先找齐 ' + MC.remainingKeys(g.keys) + ' 把钥匙');
     }
-    save();
-    render();
   }
   function taAutoTick() {
     taTimer = 0;
@@ -1635,7 +1670,7 @@
     if (!g || g.over || g.ta.done || g.takeover.state === 'accepted') return;
     const old = { x: g.ta.x, y: g.ta.y };
     const target = MC.pickTarget(g.grid, old.x, old.y, g.keys, g.exit);
-    const next = MC.autoStep(g.grid, old, target, g.ta.prev, Math.random);
+    const next = MC.autoStep(g.grid, old, target, g.ta.prev, Math.random, { recent: g.ta.trail });
     if (!next) return;
     const beforeSteps = g.ta.steps || 0;
     const moved = stepActor(d, r, g, 'ta', next.x, next.y, { quiet: false });
@@ -1657,7 +1692,7 @@
     if (!g || g.over || g.me.done || !g.lend || g.lend.state !== 'accepted') return;
     const old = { x: g.me.x, y: g.me.y };
     const target = MC.pickTarget(g.grid, old.x, old.y, g.keys, g.exit);
-    const next = MC.autoStep(g.grid, old, target, g.me.prev, Math.random);
+    const next = MC.autoStep(g.grid, old, target, g.me.prev, Math.random, { noWander: true, recent: g.me.trail });
     if (!next) return;
     const moved = stepActor(d, r, g, 'me', next.x, next.y, { quiet: false, byAI: true });
     if (!moved) return;
@@ -1698,7 +1733,9 @@
     const d = load();
     const r = d.room;
     const g = r && r.game;
-    if (!g || g.over || g.takeover.state !== 'pending') return;
+    if (!g) return;
+    sanitizeGameStates(g);
+    if (g.over || g.takeover.state !== 'pending') return;
     if ((g.takeover.due || 0) > Date.now()) return;
     const name = taName(r);
     const isActive = !!(r.seat && r.seat.contactId === activeContactId());
@@ -1779,7 +1816,9 @@
     const d = load();
     const r = d.room;
     const g = r && r.game;
-    if (!g || g.over || !g.lend || g.lend.state !== 'asking') return;
+    if (!g) return;
+    sanitizeGameStates(g);
+    if (g.over || !g.lend || g.lend.state !== 'asking') return;
     if ((g.lend.due || 0) > Date.now()) return;
     const name = taName(r);
     const isActive = !!(r.seat && r.seat.contactId === activeContactId());
@@ -1860,6 +1899,11 @@
         render();
       }
       return;
+    }
+    if (g.lend.state === 'rejected' && now >= (g.lend.retryAt || 0)) {
+      g.lend.state = 'none';
+      g.lend.retryAt = 0;
+      save();
     }
     if (g.lend.state !== 'none' || g.me.done) return;
     if (g.takeover.state === 'accepted' || g.takeover.state === 'pending') return;
@@ -2276,7 +2320,7 @@
       '<span class="mz-zoom-hint">' + (zoom > 1 ? '拖动棋盘查看局部' : '可放大看清格子') + '</span>' +
     '</div>';
   }
-  function gameHtml(d) {
+  function hudHtml(d) {
     const r = d.room;
     const g = r.game;
     const m = MC.mapInfo(g.map);
@@ -2289,22 +2333,30 @@
     const timeMs = over ? g.duration : (g.limitMs ? Math.max(0, g.limitMs - Math.max(0, Date.now() - g.startedAt)) : Math.max(0, Date.now() - g.startedAt));
     const danger = !over && g.limitMs && timeMs <= 20000;
     const seedTag = g.seed ? String(g.seed % 100000).padStart(5, '0') : '-----';
+    return '<section class="mz-panel mz-hud">' +
+      '<div class="mz-hud-top">' +
+        '<div class="mz-hud-map"><span class="mz-kicker">' + esc(si.name) + ' · ' + esc(m.name) + ' · ' + g.n + ' × ' + g.n + '</span>' +
+          '<em>房间 #' + esc(r.code) + ' · 图 #' + seedTag + (totalKeys ? ' · 钥匙 ' + gotKeys + '/' + totalKeys : '') + '</em></div>' +
+        '<div class="mz-hud-right">' +
+          soundBtnHtml('mz-mini-btn', true) +
+          '<button type="button" class="mz-mini-btn" data-mz-rules>玩法</button>' +
+          '<div class="mz-timer' + (danger ? ' danger' : '') + '" id="mz-timer"><span>' + (over ? '用时' : '剩余') + '</span><b id="mz-time">' + MC.fmtTime(timeMs) + '</b></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mz-players">' +
+        playerCardHtml('me', g.me, '我', myAvatar(), g) +
+        playerCardHtml('ta', g.ta, ta, contactAvatar(r.seat.contactId), g) +
+      '</div>' +
+    '</section>';
+  }
+  function gameHtml(d) {
+    const r = d.room;
+    const g = r.game;
+    const ta = taName(r);
+    const totalKeys = Array.isArray(g.keys) ? g.keys.length : 0;
+    const over = g.over;
     return '<div class="mz-view mz-game">' +
-      '<section class="mz-panel mz-hud">' +
-        '<div class="mz-hud-top">' +
-          '<div class="mz-hud-map"><span class="mz-kicker">' + esc(si.name) + ' · ' + esc(m.name) + ' · ' + g.n + ' × ' + g.n + '</span>' +
-            '<em>房间 #' + esc(r.code) + ' · 图 #' + seedTag + (totalKeys ? ' · 钥匙 ' + gotKeys + '/' + totalKeys : '') + '</em></div>' +
-          '<div class="mz-hud-right">' +
-            soundBtnHtml('mz-mini-btn', true) +
-            '<button type="button" class="mz-mini-btn" data-mz-rules>玩法</button>' +
-            '<div class="mz-timer' + (danger ? ' danger' : '') + '" id="mz-timer"><span>' + (over ? '用时' : '剩余') + '</span><b id="mz-time">' + MC.fmtTime(timeMs) + '</b></div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="mz-players">' +
-          playerCardHtml('me', g.me, '我', myAvatar(), g) +
-          playerCardHtml('ta', g.ta, ta, contactAvatar(r.seat.contactId), g) +
-        '</div>' +
-      '</section>' +
+      hudHtml(d) +
       '<div class="mz-board-card">' +
         '<div class="mz-board" id="mz-board">' +
           '<canvas id="mz-canvas" class="mz-canvas" aria-label="迷宫棋盘"></canvas>' +
@@ -2321,6 +2373,57 @@
       '<div class="mz-status" id="mz-status" aria-live="polite">' + esc(statusText(d)) + '</div>' +
       controlsHtml(d) +
     '</div>';
+  }
+  function controlsSig(d) {
+    const r = d.room;
+    const g = r && r.game;
+    if (!g) return '';
+    const now = Date.now();
+    const tRej = !!(g.takeover && g.takeover.state === 'rejected' && now < g.takeover.retryAt);
+    const lRej = !!(g.lend && g.lend.state === 'rejected' && now < (g.lend.retryAt || 0));
+    return [
+      g.over ? 1 : 0, g.result || '', g.takeover && g.takeover.state, tRej ? 1 : 0, g.control || '',
+      g.me && g.me.done ? 1 : 0, g.ta && g.ta.done ? 1 : 0, g.ta && !g.ta.steps ? 0 : 1,
+      g.lend && g.lend.state, lRej ? 1 : 0
+    ].join('|');
+  }
+  function patchGame(d) {
+    const g = d.room && d.room.game;
+    const gameEl = UI.root && UI.root.querySelector('.mz-game');
+    if (!gameEl || !g) return false;
+    const oldHud = gameEl.querySelector('.mz-hud');
+    if (oldHud) oldHud.outerHTML = hudHtml(d);
+    const oldZoom = gameEl.querySelector('.mz-zoom');
+    const nextZoom = zoomHtml(g);
+    if (oldZoom) {
+      if (nextZoom) oldZoom.outerHTML = nextZoom;
+      else oldZoom.remove();
+    } else if (nextZoom) {
+      const legend = gameEl.querySelector('.mz-legend');
+      const boardCard = gameEl.querySelector('.mz-board-card');
+      if (legend) legend.insertAdjacentHTML('beforebegin', nextZoom);
+      else if (boardCard) boardCard.insertAdjacentHTML('beforeend', nextZoom);
+    }
+    const statusEl = gameEl.querySelector('#mz-status');
+    if (statusEl && !flashTimer) {
+      const txt = statusText(d);
+      if (statusEl.textContent !== txt) statusEl.textContent = txt;
+      statusEl.classList.remove('flash');
+    }
+    const sig = controlsSig(d);
+    if (sig !== UI.controlsSig) {
+      UI.controlsSig = sig;
+      const oldCtl = gameEl.querySelector('.mz-controls');
+      if (oldCtl) oldCtl.outerHTML = controlsHtml(d);
+    }
+    const board = gameEl.querySelector('.mz-board');
+    if (board) {
+      const oldRes = board.querySelector('.mz-result');
+      if (g.over) {
+        if (!oldRes) board.insertAdjacentHTML('beforeend', resultHtml(d));
+      } else if (oldRes) oldRes.remove();
+    }
+    return true;
   }
   /* ---------------- 邀请浮层 ---------------- */
   function inviteModalHtml(d) {
@@ -2393,7 +2496,22 @@
       UI.zoomPending = false;
     }
     const inGame = !!g;
-    UI.root.innerHTML = (inGame ? '' : heroHtml(d)) + (inGame ? gameHtml(d) : lobbyHtml(d)) + inviteModalHtml(d) + rulesSheetHtml();
+    const modals = inviteModalHtml(d) + rulesSheetHtml();
+    const viewKey = inGame ? ['game', g.seed, g.n, g.startedAt].join(':') : 'lobby';
+    if (inGame && UI.viewKey === viewKey && UI.modalSig === modals && UI.root.querySelector('.mz-game')) {
+      patchGame(d);
+      if (UI.canvas) {
+        layoutCanvas();
+        syncCanvasFocus(d);
+        draw();
+      }
+      syncTimers();
+      return;
+    }
+    UI.viewKey = viewKey;
+    UI.modalSig = modals;
+    UI.controlsSig = '';
+    UI.root.innerHTML = (inGame ? '' : heroHtml(d)) + (inGame ? gameHtml(d) : lobbyHtml(d)) + modals;
     UI.canvas = UI.root.querySelector('#mz-canvas');
     UI.ctx = UI.canvas ? UI.canvas.getContext('2d') : null;
     if (UI.canvas) bindCanvas();
@@ -2496,11 +2614,14 @@
     const avail = Math.max(190, Math.min(540, Math.floor(Math.min(maxW, maxH))));
     UI.cssSize = avail;
     const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-    canvas.style.width = avail + 'px';
-    canvas.style.height = avail + 'px';
-    canvas.width = Math.round(avail * dpr);
-    canvas.height = Math.round(avail * dpr);
-    if (UI.ctx) UI.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const px = Math.round(avail * dpr);
+    if (canvas.style.width !== avail + 'px') canvas.style.width = avail + 'px';
+    if (canvas.style.height !== avail + 'px') canvas.style.height = avail + 'px';
+    if (canvas.width !== px || canvas.height !== px) {
+      canvas.width = px;
+      canvas.height = px;
+      if (UI.ctx) UI.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
     clampPan();
   }
   function getAvaImg(src) {
@@ -3083,6 +3204,9 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const d = load();
     if (!d.room || !d.room.game) return;
+    const now = Date.now();
+    if (e.repeat && now - (UI.lastKeyAt || 0) < 90) return;
+    UI.lastKeyAt = now;
     e.preventDefault();
     moveActive(dir);
   }
@@ -3122,6 +3246,10 @@
     UI.zoomKey = '';
     UI.zoomPending = false;
     UI.focusKey = '';
+    UI.viewKey = '';
+    UI.modalSig = '';
+    UI.controlsSig = '';
+    UI.lastKeyAt = 0;
     avaCache = { src: '', img: null, ready: false };
   }
   function build(el) {

@@ -409,6 +409,8 @@ body.night .fc-start-green b{color:#a6cfa8}
   animation:fcPulse 1.1s ease-in-out infinite;
   box-shadow:0 0 0 2px #fff,0 0 0 4.5px rgba(38,36,31,.3),0 4px 9px rgba(0,0,0,.26);
 }
+.fc-token.can-move::after{content:"";position:absolute;inset:-12px;border-radius:50%;touch-action:manipulation}
+@media (pointer:coarse){.fc-token.can-move::after{inset:-15px}}
 .fc-token.can-move:active{transform:translate(calc(-50% + var(--ox,0px)),calc(-50% + var(--oy,0px))) scale(.92)}
 .fc-token.is-moved{animation:fcPop .34s cubic-bezier(.22,.82,.3,1)}
 @keyframes fcPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.2)}}

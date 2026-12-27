@@ -242,10 +242,18 @@
     panelBody.scrollTop = 0;
     panelBody.onclick = null;
     panelBody.onpointerdown = null;
-    panelBody.innerHTML = '<div class="panel-loading" style="padding:56px 20px;text-align:center;color:#9a968e;' +
-      'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">正在打开…</div>';
+    panelBody.innerHTML = '';
+    /* 已预热的模块通常 100ms 内就注册完，先不画「正在打开…」避免每次点开闪一下加载；
+       超过 160ms 还没好（冷启动 / 弱网 / 正在下载）再显示加载提示。 */
+    let loadingTimer = setTimeout(function(){
+      loadingTimer = 0;
+      if(lazyOpening !== id || current !== id || panel.hidden) return;
+      panelBody.innerHTML = '<div class="panel-loading" style="padding:56px 20px;text-align:center;color:#9a968e;' +
+        'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">正在打开…</div>';
+    }, 160);
     const L = window.YanioLazy;
     Promise.all(plan.keys.map(function(k){ return L.load(k); })).then(function(){
+      if(loadingTimer){ clearTimeout(loadingTimer); loadingTimer = 0; }
       if(lazyOpening === id) lazyOpening = '';
       if(current !== id || panel.hidden) return;
       if(!apps[id]){
@@ -255,6 +263,7 @@
       }
       openApp(id);
     }, function(){
+      if(loadingTimer){ clearTimeout(loadingTimer); loadingTimer = 0; }
       if(lazyOpening === id) lazyOpening = '';
       if(current !== id || panel.hidden) return;
       panelBody.innerHTML = '<button type="button" class="panel-retry" style="display:block;margin:48px auto;border:0;' +

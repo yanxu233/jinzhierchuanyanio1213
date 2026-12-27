@@ -176,9 +176,9 @@
       bestEl.textContent = M.fmtScore(Math.max(savedBest, score));
     }
     function updateNext() {
-      const f = FRUITS[cur % FRUITS.length];
+      const f = FRUITS[next % FRUITS.length];
       nextDot.style.background = 'radial-gradient(circle at 34% 30%,' + f.c[0] + ',' + f.c[1] + ')';
-      nextName.textContent = FRUITS[next % FRUITS.length].n;
+      nextName.textContent = f.n;
     }
     function radiusOf(tier) { return FRUITS[tier].r * (W / 340); }
 
@@ -294,8 +294,9 @@
             const dx = b.x - a.x, dy = b.y - a.y;
             const rr = radiusOf(a.tier) + radiusOf(b.tier);
             const dist = Math.hypot(dx, dy) || 0.01;
-            if (dist >= rr) continue;
-            if (a.tier === b.tier && a.tier < FRUITS.length - 1 && dist < rr - 1) {
+            const contact = rr + 0.4;
+            if (dist > contact) continue;
+            if (a.tier === b.tier && a.tier < FRUITS.length - 1) {
               a.dead = true; b.dead = true;
               const nt = a.tier + 1;
               const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -309,6 +310,7 @@
               queueSave();
               continue;
             }
+            if (dist >= rr) continue;
             const push = (rr - dist) / 2;
             const nx = dx / dist, ny = dy / dist;
             a.x -= nx * push; a.y -= ny * push;

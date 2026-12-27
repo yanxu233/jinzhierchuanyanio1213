@@ -734,6 +734,7 @@ body.night #panel[data-app="ddz"] .ddz-hero{
   100%{opacity:0;transform:translate(-50%,-4px)}
 }
 #panel[data-app="ddz"] .ddz-opp-card.ddz-hit{animation:ddz-hit .45s ease .5s}
+#panel[data-app="ddz"] .ddz-opp-card.ddz-opp-click:focus-visible{outline:2px solid #c99c4a;outline-offset:2px}
 @keyframes ddz-hit{
   0%,100%{transform:translateX(0)}
   20%{transform:translateX(-5px) rotate(-1deg)}
@@ -952,11 +953,17 @@ body.night .ddz-hist-move.on{background:rgba(199,154,79,.16)}
 @media (prefers-reduced-motion: reduce){
   #panel[data-app="ddz"] .ddz-game.bomb-fx,
   #panel[data-app="ddz"] .ddz-opp-card.ddz-hit,
+  #panel[data-app="ddz"] .ddz-me-who.ddz-hit,
   #panel[data-app="ddz"] .ddz-hand-row .ddz-card.ddz-deal,
   #panel[data-app="ddz"] .ddz-last.fresh .ddz-last-cards .ddz-card.mini,
   #panel[data-app="ddz"] .ddz-turnline i,
+  #panel[data-app="ddz"] .ddz-leftwarn.one,
+  #panel[data-app="ddz"] .ddz-think i,
+  .ddz-invite-sheet,
   .ddz-fx-item,.ddz-fx-splat,.ddz-fx-say{animation:none!important}
+  .ddz-fx-item{opacity:1;transform:translate(calc(-50% + var(--tx)),calc(-50% + var(--ty))) scale(1.25)}
   .ddz-fx-say,.ddz-fx-splat{opacity:1}
+  .ddz-fx-say{transform:translate(-50%,0)}
 }
 
 /* ============ 遗留缺陷修复：局部选择/棋盘回看/超级加倍/横屏/窄屏/回礼 ============ */

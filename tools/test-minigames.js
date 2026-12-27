@@ -78,9 +78,58 @@ console.log('连连看');
   k[0] = 0; k[5] = 0; k[6] = 3; k[9] = 3;
   const p = M.linkFindPath(k, rows, cols, 0, 5);
   ok('拐角/两折以内可连', !!p && p.turns <= 2 && p.pts.length >= 2);
-  const k2 = new Array(rows * cols).fill(0);
-  k2[0] = 1; k2[1] = 2; k2[4] = 2; k2[5] = 1;
-  ok('同牌被围但与外界仍可绕行', !!M.linkFindPath(k2, rows, cols, 0, 5) || M.linkFindPath(k2, rows, cols, 0, 5) === null);
+  const k2 = [1, 2, -1, -1, 2, -1, -1, -1, -1, -1, 1, 2, -1, -1, 2, -1];
+  const p2 = M.linkFindPath(k2, rows, cols, 0, 10);
+  ok('同牌被围但与外界仍可绕行', !!p2 && p2.turns === 2);
+
+  /* 回归：旧实现按格子记转折会剪掉“同格更少转折但方向不同”的后续两折路径 */
+  const k3 = [0, 0, -1, 1, -1, 1, -1, -1, -1, -1, -1, 0, -1, 1, -1, -1];
+  const p3 = M.linkFindPath(k3, rows, cols, 11, 1);
+  ok('同格不同到达方向不误判无解', !!p3 && p3.turns <= 2 && p3.pts.length >= 3);
+
+  function validLinkPath(kinds, rn, cn, a, b, res) {
+    if (!res || res.turns > 2 || !Array.isArray(res.pts) || res.pts.length < 2) return false;
+    const sa = [Math.floor(a / cn) + 1, a % cn + 1];
+    const sb = [Math.floor(b / cn) + 1, b % cn + 1];
+    const pts = res.pts;
+    if (pts[0][0] !== sa[0] || pts[0][1] !== sa[1] || pts[pts.length - 1][0] !== sb[0] || pts[pts.length - 1][1] !== sb[1]) return false;
+    let turns = 0, dir = null;
+    for (let i = 1; i < pts.length; i++) {
+      const dr = pts[i][0] - pts[i - 1][0], dc = pts[i][1] - pts[i - 1][1];
+      if ((dr === 0) === (dc === 0)) return false;
+      const d = dr ? (dr > 0 ? 'd' : 'u') : (dc > 0 ? 'r' : 'l');
+      if (dir && d !== dir) turns++;
+      dir = d;
+      const sr = Math.sign(dr), sc = Math.sign(dc);
+      let r = pts[i - 1][0] + sr, c = pts[i - 1][1] + sc;
+      while (r !== pts[i][0] || c !== pts[i][1]) {
+        if (r < 0 || c < 0 || r > rn + 1 || c > cn + 1) return false;
+        if (r >= 1 && r <= rn && c >= 1 && c <= cn) {
+          const idx = (r - 1) * cn + (c - 1);
+          const isEnd = (r === sa[0] && c === sa[1]) || (r === sb[0] && c === sb[1]);
+          if (!isEnd && kinds[idx] >= 0) return false;
+        }
+        r += sr; c += sc;
+      }
+    }
+    return turns <= 2 && turns === res.turns;
+  }
+  let fz = 20261227;
+  function fr() { fz = (fz * 1664525 + 1013904223) >>> 0; return fz / 4294967296; }
+  let fuzzBad = 0, fuzzFound = 0;
+  for (let t = 0; t < 600; t++) {
+    const rn = 4, cn = 4, board = [];
+    for (let i = 0; i < rn * cn; i++) board.push(fr() < 0.55 ? -1 : (fr() < 0.5 ? 0 : 1));
+    const empty = [];
+    for (let i = 0; i < board.length; i++) if (board[i] < 0) empty.push(i);
+    if (empty.length < 2) continue;
+    const a = empty[Math.floor(fr() * empty.length)], b = empty[Math.floor(fr() * empty.length)];
+    if (a === b) continue;
+    board[a] = 0; board[b] = 0;
+    const res = M.linkFindPath(board, rn, cn, a, b);
+    if (res) { fuzzFound++; if (!validLinkPath(board, rn, cn, a, b, res)) fuzzBad++; }
+  }
+  ok('600 组随机牌面返回路径均合法（找到 ' + fuzzFound + ' 组）', fuzzBad === 0);
 
   const deck = M.newLinkKinds(2, 2, 3, function () { return 0.3; });
   eq('发牌数量与成对', [deck.length, deck.filter(function (v) { return v === deck[0]; }).length % 2], [4, 0]);

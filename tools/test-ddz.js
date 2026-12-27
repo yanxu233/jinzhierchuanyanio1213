@@ -60,7 +60,9 @@ ok('四带二识别', (R.analyze([...many(5), C(7), C(8)]) || {}).type === 'four
 ok('四带二不能多带一张', !R.analyze([...many(5), C(7), C(8), C(9)]));
 ok('炸弹压四带二', R.beats(R.analyze(many(6)), R.analyze([...many(5), C(7), C(8)])));
 ok('四带二不能压炸弹', !R.beats(R.analyze([...many(5), C(7), C(8)]), R.analyze(many(6))));
-ok('同牌型需同长度比较', !R.beats(R.analyze([...many(4), C(5)]), R.analyze([...many(3), C(6)])));
+const ps3 = R.analyze([C(3, 0), C(3, 1), C(4, 0), C(4, 1), C(5, 0), C(5, 1)]);
+const ps4 = R.analyze([C(4, 0), C(4, 1), C(5, 0), C(5, 1), C(6, 0), C(6, 1), C(7, 0), C(7, 1)]);
+ok('同牌型需同长度比较', !!ps3 && !!ps4 && ps3.type === 'pair_straight' && ps4.type === 'pair_straight' && !R.beats(ps4, ps3));
 ok('顺子长度相同才比较大小', R.beats(R.analyze([C(4), C(5), C(6), C(7), C(8)]), R.analyze([C(3), C(4), C(5), C(6), C(7)])));
 ok('飞机带单压小飞机带单', R.beats(R.analyze([...many(4).slice(0, 3), ...many(5).slice(0, 3), C(8), C(9)]), R.analyze([...many(3).slice(0, 3), ...many(4).slice(0, 3), C(8), C(9)])));
 const lockG = { turn: 0, last: { seat: 1, cards: [C(15)], combo: R.analyze([C(15)]) } };

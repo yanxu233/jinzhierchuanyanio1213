@@ -36,9 +36,11 @@
   let inviteTimer = null;
   let inviteSeq = 0;
   let lastViewKey = '';
+  let lockWatch = null;
   const ui = {
     busy: false, rolling: false, spin: 0, lastMove: null, aiPending: false,
-    inviteOpen: false, inviteSel: {}, rulesOpen: false, confirm: ''
+    inviteOpen: false, inviteSel: {}, rulesOpen: false, confirm: '',
+    lockHeld: false, readonly: false, releaseLock: null, modalSig: '', chromeSig: ''
   };
 
   function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
@@ -69,6 +71,62 @@
   }
   function toast(msg) {
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
+  }
+  function isActive() {
+    return !!(H.current === 'flychess' && appRoot && document.contains(appRoot) && H.panel && !H.panel.hidden);
+  }
+  function tryLock(cb) {
+    const has = !!(typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function');
+    if (ui.lockHeld) { if (cb) cb(true); return; }
+    if (!has) { ui.lockHeld = true; ui.readonly = false; if (cb) cb(true); return; }
+    try {
+      navigator.locks.request('yanio-flychess-active', { ifAvailable: true }, function (lock) {
+        if (!lock) {
+          ui.lockHeld = false; ui.readonly = true;
+          if (cb) cb(false);
+          return;
+        }
+        if (!isActive()) { ui.lockHeld = false; ui.readonly = false; return; }
+        ui.lockHeld = true; ui.readonly = false;
+        if (appRoot) render();
+        if (cb) cb(true);
+        return new Promise(function (resolve) {
+          ui.releaseLock = function () {
+            ui.lockHeld = false; ui.readonly = false; ui.releaseLock = null; resolve();
+          };
+        });
+      }).catch(function () { ui.lockHeld = true; ui.readonly = false; if (cb) cb(true); });
+    } catch (e) { ui.lockHeld = true; ui.readonly = false; if (cb) cb(true); }
+  }
+  function dropLock() {
+    if (ui.releaseLock) { const fn = ui.releaseLock; try { fn(); } catch (e) {} }
+    ui.lockHeld = false; ui.readonly = false;
+  }
+  function startLockWatch() {
+    if (lockWatch) return;
+    lockWatch = setInterval(function () {
+      if (!appRoot) return;
+      if (ui.lockHeld && !isActive()) {
+        clearTimers(); clearInviteTimer();
+        ui.busy = false; ui.aiPending = false;
+        dropLock();
+        return;
+      }
+      if (ui.readonly && isActive()) {
+        tryLock(function (ok) { if (ok && isActive()) render(); });
+      }
+    }, 1000);
+  }
+  function stopLockWatch() {
+    if (lockWatch) { clearInterval(lockWatch); lockWatch = null; }
+  }
+  function settleIfNeeded() {
+    const d = load();
+    const g = d.room && d.room.game;
+    if (!g || !g.over || g.settled) return false;
+    settle(d, g);
+    save();
+    return true;
   }
 
   /* ---------------- 存储 ---------------- */
@@ -614,6 +672,7 @@
   }
   function scheduleInvites() {
     clearInviteTimer();
+    if (!ui.lockHeld || ui.readonly) return;
     const my = inviteSeq;
     const d = load();
     const r = d.room;
@@ -647,7 +706,8 @@
   function startGame() {
     const d = load();
     const r = d.room;
-    if (!r || r.game) return false;
+    if (!r || (r.game && !r.game.over)) return false;
+    if (r.game && r.game.over && !r.game.settled) settle(d, r.game);
     if (!readyOpponents(r).length) {
       toast('至少需要 1 位联系人同意，或叫随机路人补位');
       return false;
@@ -707,13 +767,18 @@
     }
   }
   function applyMove(p, planeIdx) {
+    if (ui.readonly) return false;
     const d = load();
     const r = d.room;
     const g = r && r.game;
     if (!g || g.over || g.turn !== p || !g.rolled) return false;
     const res = R.movePlane(g, planeIdx, { now: Date.now() });
     if (!res) return false;
-    ui.lastMove = { p: p, i: planeIdx };
+    if (appRoot) {
+      const oldMoved = appRoot.querySelectorAll('.fc-token.is-moved');
+      for (let k = 0; k < oldMoved.length; k++) oldMoved[k].classList.remove('is-moved');
+    }
+    ui.lastMove = { p: p, i: planeIdx, at: Date.now() };
     ui.busy = false;
     if (res.win) {
       settle(d, g);
@@ -787,6 +852,7 @@
     later(tick, 62);
   }
   function kickAi() {
+    if (!ui.lockHeld || ui.readonly) return;
     const g = currentGame();
     if (!g || g.over || g.turn === 0) {
       ui.aiPending = false;
@@ -854,6 +920,7 @@
     ui.inviteSel = {};
   }
   function backToRoom() {
+    settleIfNeeded();
     const d = load();
     const r = d.room;
     if (!r) return;
@@ -866,6 +933,7 @@
     resetGameUi();
   }
   function endCurrentGame() {
+    settleIfNeeded();
     const d = load();
     const r = d.room;
     if (!r || !r.game) return;
@@ -1070,35 +1138,48 @@
       '<p class="fc-tip center">最多 4 人同桌（你 + 3 位）。空位会在开局时由随机路人自动补上。</p>' +
     '</div>';
   }
-  function boardHtml(g, legalPlanes) {
+  const TOKEN_OFF = [[0, 0], [-0.18, -0.14], [0.18, 0.14], [0, 0.24]];
+  function tokenLayout(g, legalPlanes) {
     const occ = {};
-    let tokens = '';
-    const OFF = [[0, 0], [-4, -3], [4, 3], [0, 5]];
+    const out = [];
     for (let p = 0; p < 4; p++) {
+      const pl = g.players[p] || { id: 'red', planes: [-1, -1, -1, -1] };
       for (let i = 0; i < 4; i++) {
-        const pos = g.players[p].planes[i];
+        const pos = pl.planes[i];
         const pt = planeCenter(g, p, i, pos);
         let ox = 0, oy = 0;
         if (pos >= 0 && pos <= 51) {
           const key = R.trackCell(p, pos);
           const k = occ[key] || 0;
           occ[key] = k + 1;
-          const off = OFF[k % OFF.length];
+          const off = TOKEN_OFF[k % TOKEN_OFF.length];
           ox = off[0]; oy = off[1];
         }
-        const movable = p === 0 && g.turn === 0 && !g.over && g.rolled && !!legalPlanes[i];
-        const moved = ui.lastMove && ui.lastMove.p === p && ui.lastMove.i === i;
-        const cls = 'fc-token fc-token-' + g.players[p].id + (p === 0 ? ' is-user' : '') +
-          (movable ? ' can-move' : '') + (g.turn === p && !g.over ? ' is-turn' : '') + (moved ? ' is-moved' : '');
-        const style = 'left:' + (pt.c / 14 * 100).toFixed(2) + '%;top:' + (pt.r / 14 * 100).toFixed(2) + '%;' +
-          (ox || oy ? '--ox:' + ox + 'px;--oy:' + oy + 'px;' : '');
-        if (movable) {
-          tokens += '<button type="button" class="' + cls + '" style="' + style + '" data-fc-plane="' + i + '" aria-label="移动第 ' + (i + 1) + ' 架飞机">' + PLANE_SVG + '</button>';
-        } else {
-          tokens += '<span class="' + cls + '" style="' + style + '" aria-hidden="true">' + PLANE_SVG + '</span>';
-        }
+        out.push({
+          key: p + '-' + i, p: p, i: i, id: pl.id,
+          left: ((pt.c + ox) / 14 * 100).toFixed(2) + '%',
+          top: ((pt.r + oy) / 14 * 100).toFixed(2) + '%',
+          movable: p === 0 && g.turn === 0 && !g.over && g.rolled && !!legalPlanes[i],
+          isTurn: g.turn === p && !g.over,
+          isUser: p === 0
+        });
       }
     }
+    return out;
+  }
+  function tokenClasses(info) {
+    return 'fc-token fc-token-' + info.id + (info.isUser ? ' is-user' : '') +
+      (info.movable ? ' can-move' : '') + (info.isTurn ? ' is-turn' : '');
+  }
+  function boardHtml(g, legalPlanes) {
+    const lm = ui.lastMove;
+    const recent = lm && (Date.now() - (lm.at || 0) < 420);
+    const tokens = tokenLayout(g, legalPlanes).map(function (info) {
+      const moved = recent && lm.p === info.p && lm.i === info.i;
+      return '<button type="button" class="' + tokenClasses(info) + (moved ? ' is-moved' : '') + '" data-fc-key="' + info.key + '"' +
+        (info.movable ? ' data-fc-plane="' + info.i + '" aria-label="移动第 ' + (info.i + 1) + ' 架飞机"' : ' aria-hidden="true" tabindex="-1"') +
+        ' style="left:' + info.left + ';top:' + info.top + '">' + PLANE_SVG + '</button>';
+    }).join('');
     return '<div class="fc-board-card">' +
       '<div class="fc-board" role="group" aria-label="飞行棋棋盘：红黄蓝绿四方，外圈 52 格">' +
         '<div class="fc-board-deco" aria-hidden="true">' +
@@ -1114,6 +1195,63 @@
         (g.over ? resultHtml(g) : '') +
       '</div>' +
     '</div>';
+  }
+  function syncTokens(g, legalPlanes) {
+    if (!appRoot) return;
+    const host = appRoot.querySelector('.fc-tokens');
+    if (!host) return;
+    const list = tokenLayout(g, legalPlanes);
+    const byKey = {};
+    const nodes = host.querySelectorAll('.fc-token');
+    for (let i = 0; i < nodes.length; i++) {
+      const k = nodes[i].dataset && nodes[i].dataset.fcKey;
+      if (k) byKey[k] = nodes[i];
+    }
+    const lm = ui.lastMove;
+    const recent = lm && (Date.now() - (lm.at || 0) < 420);
+    const wanted = {};
+    list.forEach(function (info) {
+      wanted[info.key] = 1;
+      let el = byKey[info.key];
+      if (!el) {
+        el = document.createElement('button');
+        el.type = 'button';
+        el.dataset.fcKey = info.key;
+        el.innerHTML = PLANE_SVG;
+        host.appendChild(el);
+      }
+      ['fc-token', 'is-user', 'can-move', 'is-turn'].forEach(function (cls) {
+        const want = cls === 'fc-token' || (cls === 'is-user' && info.isUser) || (cls === 'can-move' && info.movable) || (cls === 'is-turn' && info.isTurn);
+        el.classList.toggle(cls, want);
+      });
+      ['yellow', 'blue', 'red', 'green'].forEach(function (id) { el.classList.remove('fc-token-' + id); });
+      el.classList.add('fc-token-' + info.id);
+      if (info.movable) {
+        el.setAttribute('data-fc-plane', info.i);
+        el.setAttribute('aria-label', '移动第 ' + (info.i + 1) + ' 架飞机');
+        el.removeAttribute('aria-hidden');
+        el.tabIndex = 0;
+      } else {
+        el.removeAttribute('data-fc-plane');
+        el.removeAttribute('aria-label');
+        el.setAttribute('aria-hidden', 'true');
+        el.tabIndex = -1;
+      }
+      if (el.style.left !== info.left) el.style.left = info.left;
+      if (el.style.top !== info.top) el.style.top = info.top;
+      const moved = recent && lm.p === info.p && lm.i === info.i;
+      if (moved) {
+        if (!el.classList.contains('is-moved')) {
+          el.classList.add('is-moved');
+          later(function () { if (el && el.isConnected) el.classList.remove('is-moved'); }, 360);
+        }
+      } else if (el.classList.contains('is-moved')) {
+        el.classList.remove('is-moved');
+      }
+    });
+    Object.keys(byKey).forEach(function (k) {
+      if (!wanted[k]) byKey[k].remove();
+    });
   }
   function resultHtml(g) {
     const win = g.winner === 0;
@@ -1144,9 +1282,13 @@
   }
   function hintText(g, moves) {
     if (g.over) return g.winner === 0 ? '你赢了这一局' : (R.playerName(g, g.winner) + ' 赢了这一局');
-    if (g.turn !== 0) return '正在自动走子';
+    if (g.turn !== 0) return R.playerName(g, g.turn) + (g.rolled ? ' 正在选择飞机' : ' 准备掷骰');
     if (g.rolled) return moves.length > 1 ? ('点高亮的飞机走 ' + g.dice + ' 步') : ('自动移动飞机走 ' + g.dice + ' 步');
-    return g.extra ? '可以再摇一次' : '摇出 6 才能起飞';
+    if (g.extra) return '可以再摇一次';
+    const planes = (g.players[0] && g.players[0].planes) || [];
+    const inAir = planes.some(function (p) { return p >= 0 && p < R.GOAL; });
+    if (!inAir) return '摇出 6 才能起飞';
+    return planes.some(function (p) { return p === -1; }) ? '摇骰前进，6 可再起飞或再摇' : '摇骰前进';
   }
   function turnTitle(g) {
     if (g.over) return '本局结束';
@@ -1191,24 +1333,29 @@
         return '<div class="fc-log-row">' + esc(x && x.text != null ? x.text : x) + '</div>';
       }).join('') + '</div></section>';
   }
+  function gameTopHtml(r, g) {
+    return '<div class="fc-game-top">' +
+      '<div class="fc-game-meta"><span class="fc-roomcode">房间 #' + esc(r.code) + '</span><span class="fc-sep">·</span><span>4 人桌</span></div>' +
+      '<div class="fc-game-top-right">' + soundBtnHtml() + fastBtnHtml() +
+        '<button class="fc-op-btn" type="button" data-fc-rules-open>规则</button>' +
+        (g.over ? '' : '<button class="fc-op-btn danger" type="button" data-fc-endgame>结束本局</button>') +
+      '</div>' +
+    '</div>';
+  }
+  function confirmHtml() {
+    return ui.confirm === 'end' ?
+      '<div class="fc-confirm on-paper"><span>结束当前对局？本局不计入战绩</span>' +
+        '<button class="fc-op-btn" type="button" data-fc-confirm-cancel>取消</button>' +
+        '<button class="fc-op-btn danger" type="button" data-fc-endgame-confirm>确定结束</button></div>' : '';
+  }
   function gameHtml(d, r, g) {
     const isUserTurn = g.turn === 0 && !g.over;
     const moves = (g.rolled && isUserTurn) ? R.legalMoves(g, 0, g.dice) : [];
     const legalPlanes = {};
     moves.forEach(function (m) { legalPlanes[m.plane] = 1; });
-    const confirm = ui.confirm === 'end' ?
-      '<div class="fc-confirm on-paper"><span>结束当前对局？本局不计入战绩</span>' +
-        '<button class="fc-op-btn" type="button" data-fc-confirm-cancel>取消</button>' +
-        '<button class="fc-op-btn danger" type="button" data-fc-endgame-confirm>确定结束</button></div>' : '';
     return '<div class="fc-game">' +
-      '<div class="fc-game-top">' +
-        '<div class="fc-game-meta"><span class="fc-roomcode">房间 #' + esc(r.code) + '</span><span class="fc-sep">·</span><span>4 人桌</span></div>' +
-        '<div class="fc-game-top-right">' + soundBtnHtml() + fastBtnHtml() +
-          '<button class="fc-op-btn" type="button" data-fc-rules-open>规则</button>' +
-          (g.over ? '' : '<button class="fc-op-btn danger" type="button" data-fc-endgame>结束本局</button>') +
-        '</div>' +
-      '</div>' +
-      confirm +
+      gameTopHtml(r, g) +
+      confirmHtml() +
       playerCardsHtml(g) +
       boardHtml(g, legalPlanes) +
       controlHtml(g) +
@@ -1264,8 +1411,63 @@
       '</div></div>';
   }
 
+  function chromeSig(r, g) {
+    return [
+      r.code, g.id, g.turn, g.over ? 1 : 0, g.winner, g.rolled ? 1 : 0, g.dice || 0, g.extra ? 1 : 0, g.lastDice || 0,
+      (g.players || []).map(function (p) { return p.finished + ':' + (p.planes || []).join(','); }).join('|'),
+      (g.log || []).slice(-4).map(function (x) { return String(x && x.text != null ? x.text : x); }).join('|'),
+      ui.confirm, ui.busy ? 1 : 0, ui.rolling ? 1 : 0, ui.spin || 0,
+      DB && DB.sound !== false ? 1 : 0, DB && DB.fast ? 1 : 0
+    ].join('§');
+  }
+  function patchGame(r, g) {
+    const gameEl = appRoot && appRoot.querySelector('.fc-game');
+    if (!gameEl) return false;
+    const isUserTurn = g.turn === 0 && !g.over;
+    const moves = (g.rolled && isUserTurn) ? R.legalMoves(g, 0, g.dice) : [];
+    const legalPlanes = {};
+    moves.forEach(function (m) { legalPlanes[m.plane] = 1; });
+    const sig = chromeSig(r, g);
+    if (sig !== ui.chromeSig) {
+      ui.chromeSig = sig;
+      const top = gameEl.querySelector('.fc-game-top');
+      if (top) top.outerHTML = gameTopHtml(r, g);
+      const oldConfirm = gameEl.querySelector('.fc-confirm');
+      const nextConfirm = confirmHtml();
+      if (oldConfirm) {
+        if (nextConfirm) oldConfirm.outerHTML = nextConfirm;
+        else oldConfirm.remove();
+      } else if (nextConfirm) {
+        const players = gameEl.querySelector('.fc-players');
+        if (players) players.insertAdjacentHTML('beforebegin', nextConfirm);
+      }
+      const playersEl = gameEl.querySelector('.fc-players');
+      if (playersEl) playersEl.outerHTML = playerCardsHtml(g);
+      const ctrl = gameEl.querySelector('.fc-control');
+      if (ctrl) ctrl.outerHTML = controlHtml(g);
+      const logEl = gameEl.querySelector('.fc-log-panel');
+      const nextLog = logPanelHtml(g);
+      if (logEl) {
+        if (nextLog) logEl.outerHTML = nextLog;
+        else logEl.remove();
+      } else if (nextLog) {
+        const anchor = gameEl.querySelector('.fc-control') || gameEl.querySelector('.fc-board-card');
+        if (anchor) anchor.insertAdjacentHTML('afterend', nextLog);
+      }
+    }
+    syncTokens(g, legalPlanes);
+    const board = gameEl.querySelector('.fc-board');
+    if (board) {
+      const oldRes = board.querySelector('.fc-result');
+      if (g.over) {
+        if (!oldRes) board.insertAdjacentHTML('beforeend', resultHtml(g));
+      } else if (oldRes) oldRes.remove();
+    }
+    return true;
+  }
   function render() {
     if (!appRoot) return;
+    settleIfNeeded();
     const d = load();
     const r = d.room;
     const g = r && r.game;
@@ -1273,20 +1475,37 @@
     const oldScroll = oldFc ? oldFc.scrollTop : 0;
     const viewKey = !r ? 'lobby' : (g ? 'game:' + g.id : 'room');
     const keepScroll = viewKey === lastViewKey;
+    const modals = inviteModalHtml(r) + rulesModalHtml();
+    if (viewKey.indexOf('game:') === 0 && viewKey === lastViewKey && ui.modalSig === modals && appRoot.querySelector('.fc-game')) {
+      patchGame(r, g);
+      if (oldFc) oldFc.scrollTop = oldScroll;
+      scheduleInvites();
+      kickAi();
+      return;
+    }
     lastViewKey = viewKey;
+    ui.modalSig = modals;
+    ui.chromeSig = '';
     appRoot.innerHTML = '<div class="fc">' +
       (!r ? lobbyHtml(d) : (g ? gameHtml(d, r, g) : roomHtml(d, r))) +
-      inviteModalHtml(r) +
-      rulesModalHtml() +
+      modals +
     '</div>';
     const newFc = appRoot.querySelector('.fc');
     if (newFc) newFc.scrollTop = keepScroll ? oldScroll : 0;
+    if (viewKey.indexOf('game:') === 0) ui.chromeSig = chromeSig(r, g);
     scheduleInvites();
     kickAi();
   }
 
   /* ---------------- 点击处理 ---------------- */
   function onRootClick(e) {
+    if (ui.readonly) {
+      tryLock(function (ok) {
+        if (ok) { toast('已接管牌局'); if (appRoot) render(); }
+        else toast('另一个窗口正在操作飞行棋');
+      });
+      return;
+    }
     const t = e.target;
     if (t && t.matches && t.matches('[data-fc-invite-mask]')) {
       ui.inviteOpen = false; ui.inviteSel = {}; render(); return;
@@ -1377,11 +1596,8 @@
     }
     if (ds.fcRoll != null) { userRoll(); return; }
     if (ds.fcAgain != null) {
-      const r = room();
-      if (r && r.game) {
-        if (startGame()) render();
-        else { ui.confirm = ''; render(); }
-      } else render();
+      if (startGame()) render();
+      else { ui.confirm = ''; render(); }
       return;
     }
     if (ds.fcBackRoom != null) { backToRoom(); render(); return; }
@@ -1393,8 +1609,11 @@
     teardown();
     DB = null;
     load();
+    settleIfNeeded();
     ui.busy = false; ui.rolling = false; ui.aiPending = false; ui.lastMove = null;
     ui.inviteOpen = false; ui.inviteSel = {}; ui.rulesOpen = false; ui.confirm = '';
+    ui.lockHeld = false; ui.readonly = false; ui.releaseLock = null;
+    ui.modalSig = ''; ui.chromeSig = '';
     lastViewKey = '';
     appRoot = el;
     appRoot.innerHTML = '';
@@ -1405,25 +1624,41 @@
       const b = e.target && e.target.closest ? e.target.closest('button') : null;
       if (b && !b.disabled) sfx('click');
     };
+    startLockWatch();
+    tryLock(function (ok) {
+      if (!appRoot) return;
+      if (!ok) toast('另一个窗口正在操作飞行棋，本窗口只读');
+      render();
+    });
     render();
   }
   function teardown() {
     clearTimers();
     clearInviteTimer();
+    stopLockWatch();
+    dropLock();
     if (appRoot) appRoot.onclick = null;
     appRoot = null;
     ui.busy = false; ui.rolling = false; ui.aiPending = false; ui.lastMove = null;
     ui.inviteOpen = false; ui.inviteSel = {}; ui.rulesOpen = false; ui.confirm = '';
+    ui.lockHeld = false; ui.readonly = false; ui.releaseLock = null;
+    ui.modalSig = ''; ui.chromeSig = '';
     lastViewKey = '';
   }
 
   H.register('flychess', { title: '飞行棋', build: build });
   window.addEventListener('yanio:panel-close', teardown);
-  window.addEventListener('pagehide', teardown);
+  window.addEventListener('pagehide', function () { stopLockWatch(); dropLock(); teardown(); });
   window.addEventListener('storage', function (e) {
     if (!e || e.key !== KEY) return;
     DB = null;
     try { load(); } catch (err) {}
-    try { if (appRoot && appRoot.isConnected) render(); } catch (err) {}
+    try {
+      if (appRoot && appRoot.isConnected) {
+        if (ui.readonly || !ui.lockHeld) {
+          tryLock(function (ok) { if (ok && isActive()) render(); });
+        } else render();
+      }
+    } catch (err) {}
   });
 })();

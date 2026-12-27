@@ -137,7 +137,7 @@
       scoreEl.textContent = M.fmtScore(score);
       const shownBest = Math.max(savedBest, score);
       bestEl.textContent = M.fmtScore(shownBest);
-      undoBtn.disabled = duo.active() || !prev;
+      undoBtn.disabled = duo.active() || !prev || over;
       updateHint();
     }
     function updateHint() {
@@ -153,6 +153,7 @@
     }
     function showOver() {
       const maxTile = Math.max.apply(null, grid);
+      undoBtn.disabled = true;
       duo.halt();
       M.duoSet('g2048', null);
       M.sfx('over');
@@ -171,8 +172,14 @@
           M.sendBtnHtml('mg-2048-send', duo) +
         '</div>';
       overEl.hidden = false;
+      overEl.setAttribute('role', 'dialog');
+      overEl.setAttribute('aria-modal', 'true');
+      overEl.setAttribute('aria-label', '2048 结算');
       const again = overEl.querySelector('#mg-2048-again');
-      if (again) again.addEventListener('click', function () { M.sfx('click'); restart(); });
+      if (again) {
+        again.addEventListener('click', function () { M.sfx('click'); restart(); });
+        try { again.focus(); } catch (e) {}
+      }
       const send = overEl.querySelector('#mg-2048-send');
       if (send) send.addEventListener('click', function () {
         const c = duo.contact();
@@ -193,7 +200,7 @@
         if (!M.has2048Move(grid)) { over = true; showOver(); }
         return;
       }
-      prev = duo.active() ? null : { grid: grid.slice(), score: score, contrib: { me: contrib.me, ta: contrib.ta } };
+      prev = duo.active() ? null : { grid: grid.slice(), score: score, seen2048: seen2048, contrib: { me: contrib.me, ta: contrib.ta } };
       grid = res.grid;
       score += res.gain;
       const who = by === 'ta' ? 'ta' : 'me';
@@ -245,9 +252,10 @@
       render();
     }
     function undo() {
-      if (!prev || duo.active()) return;
+      if (!prev || duo.active() || over) return;
       grid = prev.grid.slice();
       score = prev.score;
+      seen2048 = !!prev.seen2048;
       if (prev.contrib) contrib = { me: prev.contrib.me || 0, ta: prev.contrib.ta || 0 };
       prev = null;
       over = false;
@@ -284,6 +292,7 @@
     function onKey(e) {
       if (!root.isConnected) { cleanup(); return; }
       if (H.current !== 'g2048') return;
+      if (!overEl.hidden || document.querySelector('.mg-mask')) return;
       const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
       if (!map[e.key]) return;
       e.preventDefault();

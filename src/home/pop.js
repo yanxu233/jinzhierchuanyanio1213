@@ -65,6 +65,15 @@
     let cellSize = 28;
     let contrib = { me: 0, ta: 0 };
     let lastBy = 'me';
+    let closed = false;
+    const timers = new Set();
+    function alive() { return !closed && H.current === 'pop'; }
+    function later(ms, fn) {
+      const id = setTimeout(function () { timers.delete(id); if (!alive()) return; fn(); }, ms);
+      timers.add(id);
+      return id;
+    }
+    function clearLater() { timers.forEach(function (id) { clearTimeout(id); }); timers.clear(); }
 
     const duo = M.createDuo({
       root: root,
@@ -90,14 +99,15 @@
       },
       onTaTurn: function () { taMove(); }
     });
-    function saveDuo() {
+    function saveDuo(force) {
       if (!duo.active() || over) { M.duoSet('pop', null); return; }
-      if (busy) return;
+      if (busy && !force) return;
       const c = duo.contact();
       if (!c) { M.duoSet('pop', null); return; }
+      const turn = (force && busy) ? (lastBy === 'ta' ? 'me' : 'ta') : duo.who();
       M.duoSet('pop', {
         cid: c.id,
-        turn: duo.who(),
+        turn: turn,
         at: Date.now(),
         state: {
           colors: colorGrid(),
@@ -230,7 +240,7 @@
       f.style.left = cx.toFixed(1) + 'px';
       f.style.top = cy.toFixed(1) + 'px';
       gridEl.appendChild(f);
-      setTimeout(function () { f.remove(); }, 820);
+      later(820, function () { f.remove(); });
     }
     function buildBoard() {
       cells = [];
@@ -309,10 +319,10 @@
       if (lvlScore >= target) {
         busy = true;
         updateHud();
-        setTimeout(function () {
-          if (!root.isConnected || over) return;
+        later(320, function () {
+          if (!alive() || over) return;
           nextLevel(lvl);
-        }, 320);
+        });
       } else {
         updateHud();
         finish();
@@ -335,7 +345,7 @@
           el.classList.remove('no');
           void el.offsetWidth;
           el.classList.add('no');
-          setTimeout(function () { if (el.isConnected) el.classList.remove('no'); }, 320);
+          later(320, function () { if (el.isConnected) el.classList.remove('no'); });
         }
         return;
       }
@@ -363,7 +373,7 @@
           tileEls.delete(cell.id);
           el.classList.add('bye');
           el.style.transform += ' scale(.25)';
-          setTimeout(function () { el.remove(); }, 190);
+          later(190, function () { el.remove(); });
         }
         cells[i] = null;
       });
@@ -371,15 +381,15 @@
       render();
       updateHud();
       floatText('+' + gain, cx, cy);
-      setTimeout(function () {
+      later(170, function () {
         busy = false;
-        if (!root.isConnected || over) return;
+        if (!alive() || over) return;
         if (!M.popGroups(colorGrid(), N).length) { resolveLevel(); return; }
         if (duo.active()) {
           duo.setTurn(isTa ? 'me' : 'ta');
           saveDuo();
         }
-      }, 170);
+      });
     }
     function taMove() {
       if (over || busy || !duo.active() || duo.who() !== 'ta') return;
@@ -437,8 +447,10 @@
     function onResize() { if (root.isConnected && cells.length) render(); }
     window.addEventListener('resize', onResize);
     M.onClose(root, function () {
+      closed = true;
+      clearLater();
       window.removeEventListener('resize', onResize);
-      saveDuo();
+      saveDuo(true);
       duo.destroy();
     });
 

@@ -111,6 +111,11 @@ const gh = newGame(1);
 gh.players[0].pos = 7;
 R.applyEvent(gh, 0, evRng(5));
 ok('顺路回家：回起点并领过路费', gh.players[0].pos === 0 && gh.players[0].cash === R.START_CASH + R.PASS_GO);
+ok('顺路回家文案包含过路费与停靠奖励', R.eventById('home').text.indexOf(String(R.PASS_GO + R.STOP_BONUS)) >= 0);
+const gevMove = newGame(1);
+gevMove.players[0].pos = 18;
+const resMoved = R.applyEventDef(gevMove, 0, R.eventById('ride'));
+ok('事件移动返回起点与终点供落点结算', resMoved.movedFrom === 18 && resMoved.movedTo === 1 && resMoved.skipLanding === false);
 const gr = newGame(1);
 gr.players[0].pos = 18;
 R.applyEvent(gr, 0, evRng(6));
@@ -163,7 +168,7 @@ ok('监狱自动暂停一回合并切到下一位', jr.skipped && gj.players[0].
 
 console.log('地块详情 / 逐级租金');
 const grent = newGame(1);
-ok('平衡参数：初始 3000 / 过路费 500 / 所得税 500 / 租金 ×6', R.START_CASH === 3000 && R.PASS_GO === 500 && R.TAX === 500 && R.RENT_SCALE === 6);
+ok('平衡参数：初始 3000 / 过路费 500 / 停靠起点 300 / 所得税 500 / 租金 ×6', R.START_CASH === 3000 && R.PASS_GO === 500 && R.STOP_BONUS === 300 && R.TAX === 500 && R.RENT_SCALE === 6);
 ok('未售出时显示基础租金，售出后集齐同组 ×1.5', R.rentForLevel(grent, 1, 0) === 480 && (() => {
   R.buyProperty(grent, 0, 1);
   const single = R.rentForLevel(grent, 1, 0) === 480;
@@ -285,7 +290,7 @@ R.buyProperty(glim, 0, 1);
 R.endTurn(glim);
 ok('未到回合上限继续对局', glim.phase === 'play' && glim.turnCount === 1);
 R.endTurn(glim);
-ok('到回合上限按总资产结算', glim.phase === 'over' && glim.winner === 0 && glim.userWin === true && glim.log.some(x => x.includes('回合上限')));
+ok('到行动上限按总资产结算', glim.phase === 'over' && glim.winner === 0 && glim.userWin === true && glim.log.some(x => x.includes('行动上限')));
 const gauc = newGame(1);
 ok('buyProperty 支持折扣价', R.buyProperty(gauc, 0, 1, 480) && gauc.players[0].cash === R.START_CASH - 480 && gauc.owners[1] === 0);
 ok('折扣价不够时买不了', (() => { const t = newGame(1); t.players[0].cash = 400; return !R.buyProperty(t, 0, 1, 480) && t.owners[1] === undefined; })());

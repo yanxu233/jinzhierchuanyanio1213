@@ -127,6 +127,17 @@ ok('出口处自动走返回 null', M.autoStep(grid, { x: 3, y: 3 }, { x: 3, y: 
   const probe = M.autoStep(g, { x: spots.ta.x, y: spots.ta.y }, spots.exit, null, function () { return 0; });
   ok('岔路绕行也只走相邻可走格', !!probe && g[probe.y][probe.x] === 0 && isAdjacent(probe, spots.ta));
 })();
+(function () {
+  const lv = M.makeLevel('large', { seed: 7919 });
+  const trail = [{ x: lv.spots.ta.x, y: lv.spots.ta.y }];
+  let pos = trail[0], prev = null, steps = 0;
+  while ((pos.x !== lv.exit.x || pos.y !== lv.exit.y) && steps < 4000) {
+    const nx = M.autoStep(lv.grid, pos, lv.exit, prev, function () { return 0; }, { recent: trail });
+    if (!nx || lv.grid[nx.y][nx.x] !== 0 || !isAdjacent(pos, nx)) break;
+    prev = pos; pos = nx; trail.push({ x: nx.x, y: nx.y }); steps++;
+  }
+  ok('rand=0 岔路绕行不会死循环', pos.x === lv.exit.x && pos.y === lv.exit.y && steps < 4000);
+})();
 
 console.log('接管判定');
 ok('当前联系人更容易同意接管', M.takeoverChance(true) > M.takeoverChance(false));
