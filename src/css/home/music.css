@@ -2899,9 +2899,12 @@ body.night .mu-dm-together{
 .mu-dt-art{
   position:relative;flex:none;width:54px;height:54px;border-radius:50%;
   display:grid;place-items:center;overflow:hidden;
+  border:0;padding:0;cursor:pointer;-webkit-appearance:none;appearance:none;
   background:conic-gradient(from 30deg,#26241f,#3b3730,#1b1a17,#34312b,#26241f);
   box-shadow:0 12px 22px -14px rgba(20,22,28,.65),inset 0 0 0 1px rgba(255,255,255,.08);
+  transition:transform .14s ease;
 }
+.mu-dt-art:active{transform:scale(.95)}
 .mu-dt-art .mu-dt-cov{
   display:block;width:46px;height:46px;border-radius:50%;overflow:hidden;position:relative;z-index:1;
   box-shadow:0 0 0 2px rgba(16,15,14,.55);
@@ -2917,7 +2920,13 @@ body.night .mu-dm-together{
 body.night .mu-dt-art.is-empty{background:linear-gradient(145deg,#2c2d34,#1f2025);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
 .mu-app.is-playing .mu-dt-art .mu-dt-cov{animation-play-state:running}
 @keyframes muDtSpin{to{transform:rotate(360deg)}}
-.mu-dt-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.mu-dt-main{
+  flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;
+  border:0;padding:0;background:none;text-align:left;cursor:pointer;
+  font:inherit;color:inherit;-webkit-appearance:none;appearance:none;
+  transition:opacity .14s ease;
+}
+.mu-dt-main:active{opacity:.62}
 .mu-dt-kicker{display:inline-flex;align-items:center;gap:5px;font-size:8.5px;font-weight:600;letter-spacing:.09em;color:var(--mu-accent)}
 .mu-dt-eq{display:inline-flex;align-items:flex-end;gap:1.5px;height:9px;flex:none}
 .mu-dt-eq i{
@@ -2977,3 +2986,11 @@ body.night .mu-dt-bar{background:rgba(255,255,255,.1)}
   background:linear-gradient(90deg,var(--mu-accent),var(--mu-accent-deep));
   transition:width .18s linear;
 }
+
+/* 播放页 / 一起听页 ↔ 私信联动 */
+.mu-chip-link{border:0;cursor:pointer;-webkit-appearance:none;appearance:none;font:inherit}
+.mu-chip-link:active{transform:scale(.96)}
+.mu-comp-strip-row{display:flex;align-items:stretch;gap:8px}
+.mu-comp-strip-row .mu-comp-strip{flex:1;min-width:0}
+.mu-comp-strip-dm{flex:none !important;width:auto;gap:5px;padding-left:12px;padding-right:12px;justify-content:center}
+.mu-comp-strip-dm svg{width:14px;height:14px;flex:none}

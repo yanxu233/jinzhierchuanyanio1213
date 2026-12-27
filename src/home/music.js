@@ -3318,7 +3318,8 @@
     if (together) {
       body = '<div class="mu-comp-main">' + avatarHtml(cid, 'mu-ava') +
         '<div class="mu-comp-text"><b>' + esc(name) + ' 在陪你听</b><em>从 ' + esc(hm(DB.together.at)) + ' 开始 · 曲终会按概率接管</em></div></div>' +
-        '<div class="mu-comp-acts"><button type="button" class="mu-btn ghost sm" data-mu="end-together">结束一起听</button></div>';
+        '<div class="mu-comp-acts"><button type="button" class="mu-btn ghost sm" data-mu="together-dm" data-id="' + esc(cid) + '">' + ico('chat') + ' 私信</button>' +
+        '<button type="button" class="mu-btn ghost sm" data-mu="end-together">结束一起听</button></div>';
     } else if (inv && inv.state === 'pending' && inv.by === 'ta') {
       body = '<div class="mu-comp-main">' + avatarHtml(cid, 'mu-ava') +
         '<div class="mu-comp-text"><b>' + esc(name) + ' 邀你一起听' + (inv.trackTitle ? '《' + esc(inv.trackTitle) + '》' : '') + '</b><em>要不要放下手里的事，一起听一会儿？</em></div></div>' +
@@ -3377,6 +3378,13 @@
     else if (inv && inv.state === 'pending' && inv.by === 'me') txt = '已邀请 ' + name + ' 一起听';
     else if (inv && inv.state === 'later') txt = name + ' 说等一会儿';
     else if (inv && inv.state === 'rejected' && inv.by === 'me') txt = name + ' 这次婉拒了';
+    if (together) {
+      return '<div class="mu-comp-strip-row">' +
+        '<button type="button" class="mu-comp-strip" data-mu-tab="together">' +
+          avatarHtml(cid, 'mu-ava sm') + '<span>' + esc(txt) + '</span><em>›</em></button>' +
+        '<button type="button" class="mu-comp-strip mu-comp-strip-dm" data-mu="together-dm" data-id="' + esc(cid) + '">' + ico('chat') + '<span>私信</span></button>' +
+        '</div>';
+    }
     return '<button type="button" class="mu-comp-strip" data-mu-tab="together">' +
       avatarHtml(cid, 'mu-ava sm') + '<span>' + esc(txt) + '</span><em>›</em></button>';
   }
@@ -3411,7 +3419,7 @@
           '<div class="mu-now-chips">' +
             '<span class="mu-chip hot">' + esc(srcLabel) + '</span>' +
             '<span class="mu-chip">' + esc(M.modeLabel(DB.mode)) + '</span>' +
-            (together ? '<span class="mu-chip hot">' + esc(contactName(cid)) + ' 一起听中</span>' : '') +
+            (together ? '<button type="button" class="mu-chip hot mu-chip-link" data-mu="together-dm" data-id="' + esc(cid) + '">' + esc(contactName(cid)) + ' 一起听中 ›</button>' : '') +
           '</div>' +
         '</div>' +
       '</section>' +
@@ -3879,14 +3887,14 @@
     const sub = t ? (t.artist || '未知歌手') : '挑一首歌，和 ' + name + ' 一起听';
     return '<section class="mu-dm-together" id="mu-dm-together" aria-label="一起听状态">' +
       '<div class="mu-dt-row">' +
-        '<span class="mu-dt-art' + (t ? '' : ' is-empty') + '">' +
+        '<button type="button" class="mu-dt-art' + (t ? '' : ' is-empty') + '" data-mu-tab="play" aria-label="打开播放页">' +
           (t ? coverImg(t, 'mu-dt-cov') : ico('headphones')) +
-        '</span>' +
-        '<div class="mu-dt-main">' +
+        '</button>' +
+        '<button type="button" class="mu-dt-main" data-mu-tab="play" aria-label="打开播放页">' +
           '<span class="mu-dt-kicker"><span class="mu-dt-eq" aria-hidden="true"><i></i><i></i><i></i></span>和 ' + esc(name) + ' 一起听</span>' +
           '<b class="mu-dt-title">' + esc(t ? t.title : '一起听') + '</b>' +
           '<span class="mu-dt-artist">' + esc(sub) + '</span>' +
-        '</div>' +
+        '</button>' +
         '<div class="mu-dt-ops">' +
           (t ? '<button type="button" class="mu-dt-play" data-mu="play" aria-label="播放 / 暂停">' + ico('play') + ico('pause') + '</button>' : '') +
           '<button type="button" class="mu-dt-end" data-mu="end-together">结束</button>' +
@@ -4701,6 +4709,12 @@
         dmMarkRead(cid);
         saveSoon();
         render({ scroll: 0 });
+        return;
+      }
+      case 'together-dm': {
+        const cid = validCid(el.getAttribute('data-id') || activeMusicCid());
+        if (UI.modal) { UI.modal = null; renderModal(); }
+        if (setMusicDm(cid)) render({ scroll: 0 });
         return;
       }
       case 'clear-find':

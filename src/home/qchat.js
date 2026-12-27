@@ -1582,12 +1582,14 @@
     if (!box) return;
     const prev = box.scrollTop;
     const pr = Q.normProfile(DB.profile, 'me');
+    const presence = myPresence();
+    const mood = myMood();
     const rows = [
-      { qc: 'me-album', cls: 'y', ic: IC.album, label: '相册' },
-      { qc: 'me-favs', cls: 'b', ic: IC.star, label: '收藏' },
-      { qc: 'me-files', cls: 'b', ic: IC.folder, label: '文件' },
-      { qc: 'me-wallet', cls: 'b', ic: IC.wallet, label: '钱包' },
-      { qc: 'me-look', cls: 'p', ic: IC.shirt, label: '装扮' }
+      { qc: 'me-album', ic: IC.album, label: '相册' },
+      { qc: 'me-favs', ic: IC.star, label: '收藏' },
+      { qc: 'me-files', ic: IC.folder, label: '文件' },
+      { qc: 'me-wallet', ic: IC.wallet, label: '钱包' },
+      { qc: 'me-look', ic: IC.shirt, label: '装扮' }
     ];
     const html =
       '<div class="qc-me-scroll">' +
@@ -1603,21 +1605,21 @@
             '<span class="qc-me-name-wrap">' +
               '<b>' + esc(meName()) + '</b>' +
               '<em>' + esc(pr.sign || '这个人很懒，什么都没写') + '</em>' +
-              '<small class="qc-me-edit-tip">点头像换头像 · 点卡片编辑资料</small>' +
             '</span>' +
             '<i class="qc-me-farrow">' + IC.chevron + '</i>' +
           '</span>' +
         '</button>' +
         '<button type="button" class="qc-me-status" data-qc="open-my-status" aria-label="我的状态">' +
-          '<span class="qc-me-st-ic">' + statusOptIcon(myPresence()) + '</span>' +
-          '<span class="qc-me-st-tx"><b>' + esc(statusLabel(myPresence())) + '</b>' +
-            '<em>' + esc(myMood() ? '正在“' + moodLabel(myMood()) + '”' : presenceHint(myPresence(), false)) + '</em></span>' +
+          '<span class="qc-me-st-ic">' + statusOptIcon(presence) + '</span>' +
+          '<span class="qc-me-st-tx"><b>' + esc(statusLabel(presence)) + '</b>' +
+            '<em>' + esc(mood ? '正在“' + moodLabel(mood) + '”' : presenceHint(presence, false)) + '</em></span>' +
           '<i class="qc-me-farrow">' + IC.chevron + '</i>' +
         '</button>' +
         '<div class="qc-me-list">' +
           rows.map(function (r) {
             return '<button type="button" class="qc-me-frow" data-qc="' + r.qc + '">' +
-              '<span class="qc-me-fic ' + r.cls + '">' + r.ic + '</span><span>' + r.label + '</span><i class="qc-me-farrow">' + IC.chevron + '</i></button>';
+              '<span class="qc-me-fic">' + r.ic + '</span><span class="qc-me-flabel">' + r.label + '</span>' +
+              '<i class="qc-me-farrow">' + IC.chevron + '</i></button>';
           }).join('') +
         '</div>' +
         '<div class="qc-me-about">qchat · 聊天与设置仅保存在本机</div>' +
