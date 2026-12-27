@@ -1,7 +1,7 @@
 /* yanio · 桌面第三页：礼物（小小心意铺）
    - 参考心意集市 / 序字卡商场，但按 yanio 纸白与手作感重新设计：
      分类挑选、搜索、礼物详情写留言送联系人、我的上架、礼物册、余额与充值；
-   - 礼物记录来自本应用，也把 VChat 聊天里已有的礼物消息汇总进礼物册；
+   - 礼物记录来自本应用，也把 vchat 聊天里已有的礼物消息汇总进礼物册；
    - 数据存 yanio.gift.v1（wallet / myGoods / records），不产生真实交易。 */
 (function () {
   "use strict";
@@ -103,6 +103,58 @@
       const raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : null;
     } catch (e) { return null; }
+  }
+  function vchatInstalled() {
+    try { return !(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled('vchat')); } catch (e) { return true; }
+  }
+  function saveVchatDoc(doc) {
+    try {
+      if (window.Y && window.Y.store && typeof window.Y.store.saveRaw === 'function') return window.Y.store.saveRaw(VCHAT_KEY, doc) !== false;
+      localStorage.setItem(VCHAT_KEY, JSON.stringify(doc));
+      return true;
+    } catch (e) { return false; }
+  }
+  /* 把真实礼物同步成 vchat 聊天里的礼物卡片（带礼物名 / 图标 / 价格，旧版只认 note） */
+  function appendVchatGift(rec) {
+    if (!rec || !vchatInstalled()) return false;
+    const cid = String(rec.cid || '');
+    if (!cid) return false;
+    let doc = readJSON(VCHAT_KEY);
+    if (!doc || typeof doc !== 'object') {
+      doc = {
+        v: 3, profile: { name: '我', handle: 'vchat_me', sign: '', status: '', statusId: '', cover: '', avatar: '' },
+        chats: {}, unread: {}, posts: [], cards: {}, paySlips: [], payUnread: 0,
+        settings: { enterSend: true, days3: true },
+        look: { dark: 'auto', fontScale: 1, chatBg: '', chatBgBy: {} }, seededAt: Date.now()
+      };
+    }
+    doc.v = Math.max(Number(doc.v) || 0, 3);
+    if (!doc.chats || typeof doc.chats !== 'object') doc.chats = {};
+    if (!Array.isArray(doc.chats[cid])) doc.chats[cid] = [];
+    const gift = {
+      note: String(rec.note || rec.wish || '一份小礼物').slice(0, 120) || '一份小礼物',
+      name: String(rec.name || '').slice(0, 20),
+      emoji: String(rec.emoji || '🎁').slice(0, 8),
+      fen: Math.max(0, Math.round(Number(rec.fen) || 0)),
+      cat: String(rec.cat || '').slice(0, 8),
+      wish: String(rec.wish || '').slice(0, 60),
+      gid: String(rec.gid || '').slice(0, 40),
+      recordId: String(rec.id || '').slice(0, 40),
+      shop: 1,
+      needReply: 1
+    };
+    if (typeof rec.img === 'string' && /^data:image\//i.test(rec.img) && rec.img.length <= 400000) gift.img = rec.img;
+    const msg = {
+      id: 'g_' + String(rec.id || uid('gfr')),
+      from: 'me', kind: 'gift', text: '', img: '', at: Number(rec.at) || Date.now(), gift: gift
+    };
+    doc.chats[cid].push(msg);
+    if (doc.chats[cid].length > 400) doc.chats[cid].splice(0, doc.chats[cid].length - 400);
+    const ok = saveVchatDoc(doc);
+    if (ok) {
+      try { window.dispatchEvent(new CustomEvent('yanio:vchat-changed', { detail: { key: VCHAT_KEY, at: msg.at } })); } catch (e) {}
+    }
+    return ok;
   }
   function uid(p) { return (p || 'gf') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function round2(n) { const v = Number(n); return isFinite(v) ? Math.round(v * 100) / 100 : 0; }
@@ -260,7 +312,7 @@
   /* ---------------- UI 状态 ---------------- */
   let rootEl = null;
   let state = {
-    tab: 'shop', lastTab: 'shop', q: '', cat: '全部', cid: '',
+    tab: 'shop', lastTab: 'shop', q: '', cat: '全部', cid: '', fromBox: '',
     giftId: '', note: '', recordFilter: 'all',
     draft: { name: '', emoji: '🎁', cat: CATS[0], price: '', wish: '' },
     formImg: ''
@@ -362,7 +414,7 @@
         '<div class="gfs-detail-foot"><span>我的余额 <b>' + esc(money(DB.wallet.me)) + '</b></span>' +
           (g.fen ? '<span>送出后剩余 <b>' + esc(money(Math.max(0, DB.wallet.me - g.fen))) + '</b></span>' : '<span>这份礼物免费</span>') + '</div>' +
         '<button type="button" class="gfs-primary" data-gf="send"' + (!contacts.length ? ' disabled' : '') + '>送出礼物</button>' +
-        '<p class="gfs-hint center">送出后 TA 会在片刻后收下并回一句；金额仅作本机模拟，不会产生真实扣款。</p>' +
+        '<p class="gfs-hint center">送出后礼物会同步到 vchat 聊天；TA 会在片刻后收下并回一句，金额仅作本机模拟，不会产生真实扣款。</p>' +
       '</div>';
   }
 
@@ -375,21 +427,22 @@
       if (!Array.isArray(arr)) return;
       arr.forEach(function (m) {
         if (!m || m.recalled || m.kind !== 'gift' || !m.gift) return;
+        if (m.gift.shop || m.gift.recordId) return;
         out.push({
           id: 'vc|' + cid + '|' + String(m.id || ''),
           cid: cid,
           from: m.from === 'me' ? 'me' : 'ta',
-          name: 'VChat 礼物',
+          name: 'vchat 礼物',
           emoji: '🎁',
           img: '',
           fen: null,
-          cat: 'VChat',
+          cat: 'vchat',
           wish: '',
           note: String(m.gift.note || '一份小礼物').slice(0, 60),
           at: Number(m.at) || 0,
           status: 'done',
           reply: '',
-          source: 'VChat'
+          source: 'vchat'
         });
       });
     });
@@ -397,7 +450,7 @@
   }
   function allRecords() {
     const own = DB.records.map(function (r) {
-      return Object.assign({}, r, { source: r.source === 'vchat' ? 'VChat' : '礼物铺' });
+      return Object.assign({}, r, { source: r.source === 'vchat' ? 'vchat' : '礼物铺' });
     });
     const vc = vchatGifts();
     return own.concat(vc).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
@@ -406,7 +459,7 @@
     const mine = r.from === 'me';
     const who = mine ? ('我 → ' + contactName(r.cid)) : (contactName(r.cid) + ' → 我');
     let status = '';
-    if (r.source === 'VChat') status = mine ? '已送出' : '已收到';
+    if (r.source === 'vchat') status = mine ? '已送出' : '已收到';
     else if (mine) status = r.status === 'opened' ? '已送达' : '正在送出…';
     else status = '已收到';
     const art = r.img && /^data:image\//i.test(r.img) ? '<img alt="" src="' + esc(r.img) + '">' : esc(r.emoji || '🎁');
@@ -427,8 +480,8 @@
     const f = state.recordFilter;
     if (f === 'out') list = list.filter(function (r) { return r.from === 'me'; });
     else if (f === 'in') list = list.filter(function (r) { return r.from !== 'me'; });
-    else if (f === 'vchat') list = list.filter(function (r) { return r.source === 'VChat'; });
-    const filters = [['all', '全部'], ['out', '我送的'], ['in', '收到的'], ['vchat', 'VChat']];
+    else if (f === 'vchat') list = list.filter(function (r) { return r.source === 'vchat'; });
+    const filters = [['all', '全部'], ['out', '我送的'], ['in', '收到的'], ['vchat', 'vchat']];
     return '<div class="gfs-filters" role="group" aria-label="礼物记录筛选">' +
       filters.map(function (x) {
         return '<button type="button" class="gfs-filter' + (f === x[0] ? ' on' : '') + '" data-gf-filter="' + x[0] + '" aria-pressed="' + (f === x[0] ? 'true' : 'false') + '">' + x[1] + '</button>';
@@ -438,8 +491,33 @@
         : '<div class="gfs-empty"><b>礼物册还是空的</b><span>去小心意铺挑一件礼物送给联系人，送出的与收到的都会留在这里。</span></div>');
   }
 
+  const BOX_LABEL = { vchat: 'VChat', qchat: 'qchat', chat: '聊天' };
+  function boxDeliverText(box, cid, g) {
+    if (!box || !g || !H.chatBox || typeof H.chatBox.deliver !== 'function') return false;
+    const text = '[礼物] ' + g.name + (g.wish ? ' · ' + g.wish : '');
+    try {
+      return !!H.chatBox.deliver(box, cid, { text: text, from: 'me', at: Date.now() }, { from: 'me' });
+    } catch (e) { return false; }
+  }
+  function returnToBox(box, cid) {
+    const b = BOX_LABEL[box] ? box : 'vchat';
+    const id = String(cid || activeCid());
+    if (b === 'chat') {
+      try {
+        if (window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== id) Y.contacts.switchTo(id);
+      } catch (e) {}
+      try { if (typeof H.closePanel === 'function') H.closePanel(); } catch (e) {}
+      try { if (typeof H.openApp === 'function') H.openApp('chat'); } catch (e) {}
+      return;
+    }
+    H._hubAccountTarget = { app: b, cid: id, at: Date.now() };
+    if (typeof H.openApp === 'function') H.openApp(b);
+  }
   function topHtml() {
-    return '<div class="gfs-hero">' + H.hero('GIFT SHOP · 小小心意铺', '小小心意铺',
+    const backVc = state.fromBox
+      ? '<button type="button" class="gfs-back-vc" data-gf="back-vchat">‹ 返回 ' + esc(BOX_LABEL[state.fromBox] || '聊天') + ' · 正在送给 ' + esc(contactName(state.cid)) + '</button>'
+      : '';
+    return backVc + '<div class="gfs-hero">' + H.hero('GIFT SHOP · 小小心意铺', '小小心意铺',
       '挑一件小礼物，写一句想说的话送给联系人。金额按真实人民币显示，仅作本机模拟，不产生真实扣款。') + '</div>' +
       '<button type="button" class="gfs-wallet" data-gf="topup">' +
         '<span class="gfs-wallet-k">我的余额</span><b>' + esc(money(DB.wallet.me)) + '</b><em>充值 ›</em>' +
@@ -573,21 +651,31 @@
     }
     DB.wallet.me -= g.fen;
     const now = Date.now();
-    DB.records.unshift({
+    const rec = {
       id: uid('gfr'), cid: String(state.cid), from: 'me', gid: g.id,
       name: g.name, emoji: g.emoji, img: g.img || '', fen: g.fen, cat: g.cat,
       wish: g.wish, note: note, at: now,
       openDue: now + 2600 + Math.random() * 4200,
       status: 'pending', reply: '', source: 'gift'
-    });
+    };
+    DB.records.unshift(rec);
     if (DB.records.length > 240) DB.records.length = 240;
     save();
-    const nm = contactName(state.cid);
+    const targetCid = String(state.cid);
+    const nm = contactName(targetCid);
+    const fromBox = state.fromBox;
+    if (fromBox === 'vchat') appendVchatGift(rec);
+    else if (fromBox === 'qchat' || fromBox === 'chat') boxDeliverText(fromBox, targetCid, g);
     state.tab = 'records';
     state.lastTab = 'records';
     state.recordFilter = 'all';
     state.giftId = '';
     state.note = '';
+    if (fromBox) {
+      toast('已将「' + g.name + '」送给 ' + nm);
+      returnToBox(fromBox, targetCid);
+      return;
+    }
     paint();
     try { if (H.panelBody) H.panelBody.scrollTop = 0; } catch (e) {}
     toast('已将「' + g.name + '」送给 ' + nm);
@@ -648,6 +736,10 @@
     const act = t.getAttribute('data-gf');
     if (!act) return;
     if (act === 'topup') { openTopup(); return; }
+    if (act === 'back-vchat') {
+      returnToBox(state.fromBox, state.cid || activeCid());
+      return;
+    }
     if (act === 'back') { state.tab = state.lastTab || 'shop'; state.giftId = ''; paint(); try { if (H.panelBody) H.panelBody.scrollTop = 0; } catch (err) {} return; }
     if (act === 'add-custom') {
       state.lastTab = 'custom';
@@ -711,10 +803,24 @@
     }
   }
 
+  function consumeGiftTarget() {
+    const t = H && H._giftShopTarget;
+    if (!t || typeof t !== 'object') return null;
+    if (Date.now() - (Number(t.at) || 0) > 30000) return null;
+    try { delete H._giftShopTarget; } catch (e) { H._giftShopTarget = null; }
+    const from = String(t.from || '');
+    if (from !== 'vchat' && from !== 'qchat' && from !== 'chat') return null;
+    const want = String(t.cid || '');
+    if (!want) return null;
+    if (!contactsList().some(function (c) { return String(c.id) === want; })) return null;
+    return { cid: want, box: from };
+  }
+
   function build(root) {
     DB = normalize(readJSON(KEY));
+    const tgt = consumeGiftTarget();
     state = {
-      tab: 'shop', lastTab: 'shop', q: '', cat: '全部', cid: activeCid(),
+      tab: 'shop', lastTab: 'shop', q: '', cat: '全部', cid: tgt ? tgt.cid : activeCid(), fromBox: tgt ? tgt.box : '',
       giftId: '', note: '', recordFilter: 'all',
       draft: DEFAULT_DRAFT(), formImg: ''
     };

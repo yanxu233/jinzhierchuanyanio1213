@@ -534,8 +534,11 @@
     (Array.isArray(src.pending) ? src.pending : []).slice(0, MAX_DM_PENDING).forEach(function (p) {
       if (!p || typeof p !== 'object') return;
       const text = String(p.text || '').trim().slice(0, 300);
-      if (!text) return;
-      out.pending.push({ text: text, at: Number(p.at) || Date.now() });
+      const img = p.img ? String(p.img).slice(0, 300000) : '';
+      if (!text && !img) return;
+      const item = { text: text || '图片', at: Number(p.at) || Date.now() };
+      if (img) item.img = img;
+      out.pending.push(item);
     });
     out.lastAt = Number(src.lastAt) || 0;
     if (!out.lastAt) {
@@ -2281,6 +2284,33 @@
     const pool = ['嗯嗯，我在听', '刚看到消息，怎么啦', '好呀，都听你的', '然后呢，我想继续听', '我正戴着耳机呢', '这首歌很适合现在的气氛', '你说，我听着'];
     return pool[randInt(0, pool.length - 1)];
   }
+  /* 音乐私信回话取字卡库：与短信 / 动态私信同一套卡（文字 / 颜文字 / emoji / 表情包 / 图片），
+     一轮抽多张时尽量不重复；语音卡不走音乐私信（没语音气泡），自动跳过重抽。 */
+  function dmPickCard(cid, text, kind, lastKey) {
+    const fn = H && typeof H.smsCardFor === 'function' ? H.smsCardFor : null;
+    if (fn) {
+      let first = null;
+      for (let tries = 0; tries < 8; tries++) {
+        let card = null;
+        try { card = fn('music', cid); } catch (e) { card = null; }
+        let out = null;
+        if (typeof card === 'string' && card.trim()) out = { text: card.trim() };
+        else if (card && typeof card === 'object') {
+          const t = String(card.text || '').trim();
+          if (card.kind === 'image' && card.src) out = { text: t || '图片', img: String(card.src) };
+          else if (card.kind === 'voice') out = null;
+          else if (t) out = { text: t };
+        }
+        if (!out) continue;
+        if (!first) first = out;
+        const key = out.text + '\u0000' + (out.img || '');
+        if (key !== lastKey) return out;
+      }
+      if (first) return first;
+    }
+    const fb = dmReplyFor(text, kind);
+    return { text: String(fb || '嗯，我在听') };
+  }
   /* 桌面设置 → 回复节奏：音乐私信渠道的等待区间与一轮条数 */
   function dmReplyPace(cid) {
     try {
@@ -2308,14 +2338,14 @@
     }
     const total = 1 + Math.floor(Math.random() * maxB);
     const now = Date.now();
-    let lastText = '';
+    let lastKey = '';
     for (let i = 0; i < total; i++) {
-      let reply = dmReplyFor(text, kind);
-      let guard = 0;
-      while (reply === lastText && guard++ < 4) reply = dmReplyFor(text, kind);
-      lastText = reply;
+      const reply = dmPickCard(cid, text, kind, lastKey);
+      lastKey = reply.text + '\u0000' + (reply.img || '');
       if (th.pending.length >= MAX_DM_PENDING) th.pending.shift();
-      th.pending.push({ text: reply, at: now + wait + i * randInt(400, 900) });
+      const item = { text: reply.text, at: now + wait + i * randInt(400, 900) };
+      if (reply.img) item.img = reply.img;
+      th.pending.push(item);
     }
     saveSoon();
   }
@@ -2372,7 +2402,11 @@
       const due = th.pending.filter(function (p) { return p && now >= (Number(p.at) || 0); });
       if (!due.length) return;
       th.pending = th.pending.filter(function (p) { return p && now < (Number(p.at) || 0); });
-      due.forEach(function (p) { dmPush(cid, { from: 'ta', type: 'text', text: p.text }, { noSave: true }); any = true; });
+      due.forEach(function (p) {
+        if (p.img) dmPush(cid, { from: 'ta', type: 'img', img: p.img, text: p.text || '图片' }, { noSave: true });
+        else dmPush(cid, { from: 'ta', type: 'text', text: p.text }, { noSave: true });
+        any = true;
+      });
       if (isDmOpen(cid) && !openPainted) {
         openPainted = true;
         paintDmThread();
@@ -2984,12 +3018,21 @@
     const backAct = tab === 'play' ? 'play-back' : (inDmThread ? 'dm-back' : 'desktop-back');
     const backLabel = tab === 'play' ? '返回' : (inDmThread ? '返回私信列表' : '返回桌面');
     const left = '<button type="button" class="mu-back" data-mu="' + backAct + '" aria-label="' + backLabel + '">' + ico('back') + '</button>';
+    if (inDmThread) {
+      const cid = UI.dmCid;
+      const listening = !!(DB.together && DB.together.cid === cid) || !!currentTrack();
+      return '<header class="mu-top" id="mu-top">' + left +
+        '<div class="mu-head mu-dm-tophead">' +
+          '<span class="mu-dm-thread-ava">' + avatarHtml(cid, 'mu-ava') + '<i class="mu-dm-online" aria-hidden="true"></i></span>' +
+          '<div class="mu-dm-thread-main"><b class="mu-dm-topname">' + esc(contactName(cid)) + '</b><em>' +
+            (listening ? '<span class="mu-dm-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : '') +
+            '<span class="mu-dm-topstatus">' + esc(dmStatusLine(cid)) + '</span></em></div>' +
+        '</div></header>';
+    }
     let right = '';
     if (tab === 'set') right = '<button type="button" class="mu-import mu-done" data-mu="leave-set">完成</button>';
     else if (tab === 'find' || tab === 'lib') right = '<button type="button" class="mu-import" data-mu="open-add" aria-label="添加网易云音乐">' + ico('plus') + '<span>添加</span></button>';
     else if (tab === 'me') right = '';
-    else if (tab === 'dm') right = '<button type="button" class="mu-top-pill" data-mu="go-set" aria-label="美化私信">' + ico('edit') + '<span>美化</span></button>' +
-      '<button type="button" class="mu-back mu-gear" data-mu="go-set" aria-label="设置">' + ico('gear') + '</button>';
     else right = '<button type="button" class="mu-back mu-gear" data-mu="go-set" aria-label="设置">' + ico('gear') + '</button>';
     return '<header class="mu-top" id="mu-top">' + left +
       '<div class="mu-head"><h2>' + titles[tab] + '</h2></div>' + right + '</header>';
@@ -3573,7 +3616,14 @@
         acts +
       '</div>';
     } else if (m.type === 'img') {
-      inner = '<div class="mu-dm-bubble mu-dm-imgwrap"><img class="mu-dm-img" src="' + esc(m.img || '') + '" alt="' + esc(m.text || '图片') + '" loading="lazy"></div>';
+      let imgRef = String(m.img || '');
+      if (/^mref:/i.test(imgRef)) {
+        try {
+          const med = window.Y && window.Y.store && window.Y.store.media;
+          imgRef = (med && typeof med.src === 'function' && med.src(imgRef)) || '';
+        } catch (e) { imgRef = ''; }
+      }
+      inner = '<div class="mu-dm-bubble mu-dm-imgwrap"><img class="mu-dm-img" src="' + esc(imgRef) + '" alt="' + esc(m.text || '图片') + '" loading="lazy"></div>';
     } else {
       const V = window.YanioVoiceUI;
       const speak = (V && typeof V.btnHTML === 'function' && !mine) || (V && typeof V.btnHTML === 'function' && V.allowMine && V.allowMine() && mine)
@@ -3596,12 +3646,11 @@
       return '<div class="mu-dm-empty">' +
         '<span class="mu-dm-empty-ic">' + ico('chat') + '</span>' +
         '<b>和 ' + esc(contactName(cid)) + ' 说点什么吧</b>' +
-        '<em>' + (t ? '正在听《' + esc(t.title) + '》，分享给 TA，或者直接邀请 TA 一起听。' : '从曲库挑一首歌分享给 TA，或者直接邀请 TA 一起听。') + '</em>' +
+        '<em>' + (t ? '你正在听《' + esc(t.title) + '》，可以从左下角 + 分享给 TA。' : '直接从输入框聊两句，或者点左下角 + 挑首歌分享。') + '</em>' +
         '<div class="mu-dm-empty-acts">' +
           (hasLib
-            ? '<button type="button" class="mu-btn primary sm" data-mu="dm-pick-track">' + ico('library') + '从曲库挑一首</button>'
+            ? '<button type="button" class="mu-btn primary sm" data-mu="dm-pick-track">' + ico('library') + '挑首歌分享</button>'
             : '<button type="button" class="mu-btn primary sm" data-mu="dm-share-track">' + ico('note') + '分享当前歌曲</button>') +
-          '<button type="button" class="mu-btn ghost sm" data-mu="dm-invite">' + ico('headphones') + '邀请一起听</button>' +
         '</div></div>';
     }
     const seenIds = UI.dmSeenCid === String(cid) && UI.dmSeenIds ? UI.dmSeenIds : null;
@@ -3642,14 +3691,19 @@
         '<span class="mu-dm-pick-go">发送</span></button>';
     }).join('');
   }
+  function dmStatusLine(cid) {
+    const together = !!(DB.together && DB.together.cid === cid);
+    const curT = currentTrack();
+    if (together) return curT ? '一起听中 · 《' + curT.title + '》' : '一起听中';
+    return curT ? '正在听《' + curT.title + '》' : '在线';
+  }
   function renderDmThread(cid) {
     const th = dmOf(cid, false) || { messages: [], pending: [], draft: '', unread: 0 };
     const together = !!(DB.together && DB.together.cid === cid);
     const curT = currentTrack();
-    const status = together ? '正在一起听' + (curT ? '《' + curT.title + '》' : '') : (curT ? '在线 · 你正在听《' + curT.title + '》' : '在线 · 耳机已连');
     const tgBar = together
       ? '<div class="mu-dm-together"><span class="mu-dm-together-art">' + (curT ? coverImg(curT, 'mu-dm-together-cov') : ico('headphones')) + '</span>' +
-        '<span class="mu-dm-together-txt"><b>' + esc(curT ? curT.title : '一起听') + '</b></span>' +
+        '<span class="mu-dm-together-txt"><em>正在一起听</em><b>' + esc(curT ? curT.title : '一起听') + '</b></span>' +
         '<button type="button" class="mu-btn ghost sm" data-mu="end-together">结束</button></div>'
       : '';
     const q = UI.dmQuote;
@@ -3659,20 +3713,11 @@
         '<button type="button" class="mu-dm-quote-x" data-mu="dm-quote-cancel" aria-label="取消引用">×</button></div>'
       : '';
     return '<div class="mu-dm-thread" data-cid="' + esc(cid) + '">' +
-      '<div class="mu-dm-thread-head">' +
-        '<span class="mu-dm-thread-ava">' + avatarHtml(cid, 'mu-ava') + '<i class="mu-dm-online" aria-hidden="true"></i></span>' +
-        '<span class="mu-dm-thread-main"><b>' + esc(contactName(cid)) + '</b><em>' + esc(status) + '</em></span>' +
-        '<button type="button" class="mu-dm-head-btn' + (together ? ' on' : '') + '" data-mu="dm-invite">' + ico('headphones') + '<span>' + (together ? '一起听中' : '一起听') + '</span></button>' +
-      '</div>' +
       tgBar +
       '<div class="mu-dm-msgs" id="mu-dm-msgs">' + renderDmMessages(cid) + '</div>' +
-      '<div class="mu-dm-quick">' +
-        '<button type="button" class="mu-dm-chip" data-mu="dm-pick-track">' + ico('library') + '点歌分享</button>' +
-        '<button type="button" class="mu-dm-chip" data-mu="dm-share-track">' + ico('note') + '分享当前</button>' +
-        '<button type="button" class="mu-dm-chip" data-mu="dm-invite">' + ico('headphones') + '邀请一起听</button>' +
-      '</div>' +
       qbar +
       '<div class="mu-dm-compose">' +
+        '<button type="button" class="mu-dm-plus" data-mu="dm-more" aria-label="更多">' + ico('plus') + '</button>' +
         '<input id="mu-dm-input" type="text" maxlength="500" value="' + esc(th.draft || '') + '" placeholder="给 ' + esc(contactName(cid)) + ' 发消息…" autocomplete="off" enterkeyhint="send" aria-label="私信输入框">' +
         '<button type="button" class="mu-dm-send" data-mu="dm-send" aria-label="发送">' + ico('send') + '</button>' +
       '</div>' +
@@ -3698,10 +3743,6 @@
     });
     const totalUnread = dmUnreadTotal();
     return '<div class="mu-dm">' +
-      '<section class="mu-dm-hero">' +
-        '<div class="mu-dm-hero-txt"><h3>把耳机分给 TA</h3><p>分享一首歌，或者直接邀请 TA 一起听。</p></div>' +
-        '<span class="mu-dm-hero-art" aria-hidden="true">' + ico('headphones') + '</span>' +
-      '</section>' +
       '<div class="mu-section-head"><h3>' + (totalUnread ? totalUnread + ' 条未读私信' : '最近私信') + '</h3><span>' + contacts.length + ' 位联系人</span></div>' +
       '<div class="mu-dm-list">' + threads.map(function (x) {
         const name = contactName(x.c.id);
@@ -3717,7 +3758,6 @@
           '</span>' +
         '</button>';
       }).join('') + '</div>' +
-      '<p class="mu-dm-tip">' + ico('spark') + '在私信里邀 TA 一起听，对方答应后会直接进入一起听状态。</p>' +
       '</div>';
   }
 
@@ -3925,6 +3965,20 @@
           '<input id="mu-dm-pick-kw" type="search" value="' + esc(UI.dmPickKw || '') + '" placeholder="搜曲库歌名 / 歌手" maxlength="40" autocomplete="off"></label></div>' +
         '<div class="mu-dm-pick-list" id="mu-dm-pick-list">' + renderDmPickList() + '</div>' +
         '</div>';
+    } else if (m.type === 'dm-more') {
+      const cid = UI.dmCid || selectedCid();
+      const curT = currentTrack();
+      html = '<div class="mu-sheet mu-dm-more-sheet" role="dialog" aria-modal="true" aria-label="更多">' +
+        '<div class="mu-sheet-head"><div><b>分享音乐</b><em>发给 ' + esc(contactName(cid)) + '</em></div>' +
+        '<button type="button" class="mu-icon-btn" data-mu="modal-close" aria-label="关闭">' + ico('close') + '</button></div>' +
+        '<div class="mu-dm-more-grid">' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-share-track">' +
+            '<span class="mu-dm-more-ic">' + ico('note') + '</span><b>分享当前</b><em>' + (curT ? esc(curT.title) : '暂无播放') + '</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-pick-track">' +
+            '<span class="mu-dm-more-ic">' + ico('library') + '</span><b>曲库选歌</b><em>' + DB.tracks.length + ' 首</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-invite">' +
+            '<span class="mu-dm-more-ic">' + ico('headphones') + '</span><b>一起听</b><em>' + esc(contactName(cid)) + '</em></button>' +
+        '</div></div>';
     } else if (m.type === 'profile') {
       const d = UI.profileDraft || { theme: 'mono' };
       const ava = d.avatar || identityMeAvatar();
@@ -4435,10 +4489,16 @@
         UI.dmQuote = null;
         render();
         return;
+      case 'dm-more':
+        UI.modal = { type: 'dm-more' };
+        renderModal();
+        return;
       case 'dm-invite':
+        if (UI.modal && UI.modal.type === 'dm-more') { UI.modal = null; renderModal(); }
         userInviteContact(UI.dmCid || selectedCid());
         return;
       case 'dm-share-track':
+        if (UI.modal && UI.modal.type === 'dm-more') { UI.modal = null; renderModal(); }
         shareTrackToDm();
         return;
       case 'dm-pick-track':

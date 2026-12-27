@@ -803,10 +803,6 @@
     const cid = (contactsApi() && contactsApi().contactFromThreadId && thread && thread.id ? (contactsApi().contactFromThreadId(thread.id) || {}).id : '') || activeCid();
     if (chatPermDenied('reply', 'dm', cid)) return;
     const conf = cfg(cid);
-    /* TA 随机给我的消息贴贴纸（动态私信） */
-    if (String(text || '') !== '拍了拍你' && typeof H.smsAutoReact === 'function') {
-      try { H.smsAutoReact(thread, 'dm', cid, conf); } catch (e) {}
-    }
     const rn = conf.rn || { on: true, pct: 0 };
     const silent = rn.on && !dmLastSilent && Math.random() * 100 < (rn.pct || 0);
     dmLastSilent = silent;

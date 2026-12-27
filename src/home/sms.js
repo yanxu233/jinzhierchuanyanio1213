@@ -11,6 +11,56 @@
      气泡左右 / 发出账号 / 已读口径按联系人视角镜像，数据字段口径不变。 */
   const POV = !!(H && H.pov === 'ta');
 
+  /* 短信装修（只属于短信页，全局一份）：背景图 / 气泡颜色 / 引用样式 / 时间轴。
+     存在独立数据键 yanio.sms.look.v1；背景图走 media 的 mref。 */
+  const SMS_LOOK_KEY = 'yanio.sms.look.v1';
+  const SMS_LOOK_DEF = {
+    bg: '', bgMask: 24,
+    meBg: '', themBg: '',
+    quoteStyle: 'bubble',
+    quoteLabel: false,
+    quoteThumb: true,
+    showTime: true
+  };
+  function normalizeSmsLook(raw) {
+    const o = raw && typeof raw === 'object' ? raw : {};
+    const out = Object.assign({}, SMS_LOOK_DEF);
+    out.bg = typeof o.bg === 'string' ? o.bg.slice(0, 2000000) : '';
+    const mask = Number(o.bgMask);
+    out.bgMask = isFinite(mask) ? Math.max(0, Math.min(80, Math.round(mask))) : SMS_LOOK_DEF.bgMask;
+    const hex = function (v) { return (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ? v.toLowerCase() : ''; };
+    out.meBg = hex(o.meBg);
+    out.themBg = hex(o.themBg);
+    out.quoteStyle = ['bubble', 'line', 'plain'].indexOf(o.quoteStyle) >= 0 ? o.quoteStyle : 'bubble';
+    out.quoteLabel = !!o.quoteLabel;
+    out.quoteThumb = o.quoteThumb !== false;
+    out.showTime = o.showTime !== false;
+    return out;
+  }
+  function loadSmsLook() {
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(SMS_LOOK_KEY) || 'null'); } catch (e) { raw = null; }
+    return normalizeSmsLook(raw);
+  }
+  function smsLookTextColor(hex) {
+    const s = String(hex || '').replace('#', '');
+    if (!/^[0-9a-f]{6}$/i.test(s)) return '#fff';
+    const r = parseInt(s.slice(0, 2), 16), g = parseInt(s.slice(2, 4), 16), b = parseInt(s.slice(4, 6), 16);
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return lum > 0.62 ? '#111' : '#fff';
+  }
+  let SMS_LOOK = loadSmsLook();
+  let smsLookApplier = null;
+  let smsDecorCloser = null;
+  window.addEventListener('yanio:panel-close', function () {
+    if (smsDecorCloser) { try { smsDecorCloser(); } catch (e) {} }
+  });
+  function saveSmsLook(patch, repaint) {
+    SMS_LOOK = normalizeSmsLook(Object.assign({}, SMS_LOOK, patch || {}));
+    try { localStorage.setItem(SMS_LOOK_KEY, JSON.stringify(SMS_LOOK)); } catch (e) {}
+    if (smsLookApplier) { try { smsLookApplier(!!repaint); } catch (e) {} }
+  }
+
   const ENV_IC = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
     '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/>' +
     '<path d="M4.5 7.5 12 13l7.5-5.5"/></svg>';
@@ -161,9 +211,9 @@
       st.savePrefs(p);
     } catch (e) {}
   }
-  /* 随机贴纸回应：TA 按「回复设置 → 余韵 → 随机贴纸回应你的消息」概率，
-     从字卡库 emoji + 短信贴纸里随机挑一枚，贴在我发出的那条消息气泡上。
-     短信 / 动态私信共用（由 replyTo / contactReply 在用户发出消息后调用）。 */
+  /* 随机贴纸回应：TA 按「设置 → 回复 → 余韵 → 随机贴纸回应你的消息」概率，
+     从字卡库「短信贴纸」里随机挑一枚，贴在我发出的那条消息气泡上。
+     只在桌面短信里生效（由 replyTo 在用户发出消息后调用）。 */
   function autoReactPool(cid) {
     const lib = reactLibrary(cid);
     const out = [];
@@ -713,10 +763,19 @@
           : (q.fwdVia === 'contact' ? (a.c.name || '联系人') : (a.c.me || '用户'));
         via = '<i class="sq-via">由 <b>' + esc(real) + '</b> 发送</i>';
       }
+      const qMine = q.from === (POV ? 'them' : 'me');
+      const qWho = qMine ? '你' : (POV ? (a.c.me || '用户') : (a.c.name || '联系人'));
+      const label = SMS_LOOK.quoteLabel ? '<span class="sq-label">引用 ' + esc(qWho) + '</span>' : '';
+      const showPic = SMS_LOOK.quoteThumb;
+      const qText = q.text ? String(q.text).slice(0, 120) : '';
+      const textHtml = qText
+        ? '<span class="sq-text">' + esc(qText) + '</span>'
+        : ((!showPic && q.img) ? '<span class="sq-text">[' + (q.sticker ? '表情包' : '图片') + ']</span>' : '');
       return '<div class="sms-quote-out" role="button" tabindex="0" aria-label="定位到引用的原消息">' +
+        label +
         '<div class="sq-bubble">' +
-          smsQuoteImgHtml(q, false) +
-          (q.text ? '<span class="sq-text">' + esc(String(q.text).slice(0, 120)) + '</span>' : '') +
+          (showPic ? smsQuoteImgHtml(q, false) : '') +
+          textHtml +
           via +
         '</div>' +
       '</div>';
@@ -1304,13 +1363,14 @@
       if (avaBtn) {
         avaBtn.setAttribute('role', 'button');
         avaBtn.setAttribute('tabindex', '0');
-        avaBtn.setAttribute('aria-label', '联系人资料');
+        avaBtn.setAttribute('aria-label', '短信装修');
+        avaBtn.setAttribute('title', '短信装修');
         avaBtn.addEventListener('click', function (e) {
           e.preventDefault(); e.stopPropagation();
-          openProfileCard(avaBtn);
+          openDecorSheet();
         });
         avaBtn.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProfileCard(avaBtn); }
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDecorSheet(); }
         });
       }
     }
@@ -1432,6 +1492,300 @@
     const log = $('#sms-log', el);
     /* 顶部栏「滚动收起」：停在最新消息时是大头像大字；上翻看旧消息时收成单行小头像 */
     const panelEl = el.closest('.panel');
+
+    /* ---------------- 短信装修 ---------------- */
+    const phoneWrap = el.closest ? el.closest('.phone-sms-native') : null;
+    const lookHosts = [];
+    [panelEl, phoneWrap, el, smsRoot].forEach(function (h) {
+      if (h && lookHosts.indexOf(h) < 0) lookHosts.push(h);
+    });
+    const SMS_ME_SWATCHES = ['#0a84ff', '#34c759', '#ff375f', '#af52de', '#ff9500', '#1f2937'];
+    const SMS_THEM_SWATCHES = ['#e5e5ea', '#ffffff', '#ffe4e1', '#e8f0fe', '#e6f4ea', '#2b2f38'];
+    let decorSheet = null;
+    let bgPending = '';
+    function applySmsLookDom() {
+      const L = SMS_LOOK = loadSmsLook();
+      const bgSrc = L.bg ? smsQuoteRefSrc(L.bg) : '';
+      const q = L.quoteStyle || 'bubble';
+      lookHosts.forEach(function (h) {
+        h.classList.toggle('sms-has-bg', !!bgSrc);
+        h.classList.toggle('sms-no-time', !L.showTime);
+        h.classList.toggle('sms-q-bubble', q === 'bubble');
+        h.classList.toggle('sms-q-line', q === 'line');
+        h.classList.toggle('sms-q-plain', q === 'plain');
+        h.classList.toggle('sms-q-nothumb', !L.quoteThumb);
+        if (bgSrc) h.style.setProperty('--sms-bg-img', 'url("' + String(bgSrc).replace(/"/g, '%22') + '")');
+        else h.style.removeProperty('--sms-bg-img');
+        h.style.setProperty('--sms-bg-mask', String(Math.max(0, Math.min(80, Number(L.bgMask) || 0)) / 100));
+        if (L.meBg) {
+          h.style.setProperty('--sms-me-bg', L.meBg);
+          h.style.setProperty('--sms-me-fg', smsLookTextColor(L.meBg));
+        } else {
+          h.style.removeProperty('--sms-me-bg');
+          h.style.removeProperty('--sms-me-fg');
+        }
+        if (L.themBg) {
+          h.style.setProperty('--sms-them-bg', L.themBg);
+          h.style.setProperty('--sms-them-fg', smsLookTextColor(L.themBg));
+        } else {
+          h.style.removeProperty('--sms-them-bg');
+          h.style.removeProperty('--sms-them-fg');
+        }
+      });
+      if (L.bg && !bgSrc && String(L.bg).indexOf('mref:') === 0 && bgPending !== L.bg) {
+        bgPending = L.bg;
+        smsResolveQuoteRef(L.bg, function (src) {
+          if (bgPending === L.bg) bgPending = '';
+          if (!src || SMS_LOOK.bg !== L.bg) return;
+          lookHosts.forEach(function (h) {
+            h.classList.add('sms-has-bg');
+            h.style.setProperty('--sms-bg-img', 'url("' + String(src).replace(/"/g, '%22') + '")');
+          });
+          syncDecorPreview();
+        });
+      }
+    }
+    smsLookApplier = function (repaint) {
+      applySmsLookDom();
+      syncDecorSheet();
+      if (repaint && active && active.log) {
+        const st = active.log.scrollTop;
+        paintActive(true);
+        if (active.log) active.log.scrollTop = st;
+      }
+    };
+    applySmsLookDom();
+    function dropSmsBg(ref) {
+      const s = String(ref || '');
+      if (s.indexOf('mref:smsbg-') !== 0) return;
+      try {
+        const M = window.Y && window.Y.store && window.Y.store.media;
+        if (M && M.remove) M.remove(M.nameFrom ? M.nameFrom(s) : s.slice(5));
+      } catch (e) {}
+    }
+    function decorSheetHtml() {
+      const L = SMS_LOOK;
+      const meVal = L.meBg || '#0a84ff';
+      const themVal = L.themBg || '#e5e5ea';
+      const sw = function (kind, arr, cur) {
+        return arr.map(function (c) {
+          const on = !!(cur && cur.toLowerCase() === c.toLowerCase());
+          return '<button type="button" class="sms-decor-swatch' + (on ? ' on' : '') + '" data-decor-swatch="' + kind + '" data-color="' + c + '" style="--c:' + c + '" aria-label="' + (kind === 'me' ? '我的气泡' : '对方气泡') + ' ' + c + '"></button>';
+        }).join('');
+      };
+      const qseg = [['bubble', '气泡'], ['line', '竖线'], ['plain', '极简']].map(function (x) {
+        return '<button type="button"' + (L.quoteStyle === x[0] ? ' class="on"' : '') + ' data-decor-quote-style="' + x[0] + '">' + x[1] + '</button>';
+      }).join('');
+      const swbtn = function (key, label, on, hint) {
+        return '<button type="button" class="sms-decor-toggle' + (on ? ' on' : '') + '" data-decor-toggle="' + key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+          '<span>' + label + (hint ? '<small>' + hint + '</small>' : '') + '</span><i></i></button>';
+      };
+      return '<div class="sms-decor-sheet" role="dialog" aria-modal="true" aria-label="短信装修">' +
+        '<header class="sms-decor-head"><div><b>短信装修</b><span>背景 · 气泡 · 引用 · 时间轴</span></div>' +
+          '<button type="button" class="sms-decor-x" data-decor-close aria-label="关闭装修">×</button></header>' +
+        '<div class="sms-decor-body">' +
+          '<section class="sms-decor-sec">' +
+            '<h5>01 聊天背景</h5>' +
+            '<div class="sms-decor-bg-prev" data-decor-bg-prev>' + (L.bg ? '' : '<span>还没有背景图</span>') + '</div>' +
+            '<div class="sms-decor-bg-acts">' +
+              '<label class="sms-decor-btn">上传背景图<input type="file" accept="image/*" data-decor-bg-file class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
+              '<button type="button" class="sms-decor-btn soft" data-decor-bg-clear' + (L.bg ? '' : ' disabled') + '>移除背景</button>' +
+            '</div>' +
+            '<label class="sms-decor-range"><span>背景遮罩</span>' +
+              '<input type="range" min="0" max="80" step="4" value="' + L.bgMask + '" data-decor-mask aria-label="背景遮罩">' +
+              '<em data-decor-mask-val>' + L.bgMask + '%</em></label>' +
+          '</section>' +
+          '<section class="sms-decor-sec">' +
+            '<h5>02 气泡颜色</h5>' +
+            '<div class="sms-decor-color-row"><span class="sms-decor-lab">我的气泡</span>' +
+              '<input type="color" value="' + meVal + '" data-decor-color="me" aria-label="我的气泡颜色">' +
+              '<button type="button" class="sms-decor-mini' + (L.meBg ? '' : ' on') + '" data-decor-color-clear="me">默认</button></div>' +
+            '<div class="sms-decor-swatches">' + sw('me', SMS_ME_SWATCHES, L.meBg) + '</div>' +
+            '<div class="sms-decor-color-row"><span class="sms-decor-lab">对方气泡</span>' +
+              '<input type="color" value="' + themVal + '" data-decor-color="them" aria-label="对方气泡颜色">' +
+              '<button type="button" class="sms-decor-mini' + (L.themBg ? '' : ' on') + '" data-decor-color-clear="them">默认</button></div>' +
+            '<div class="sms-decor-swatches">' + sw('them', SMS_THEM_SWATCHES, L.themBg) + '</div>' +
+          '</section>' +
+          '<section class="sms-decor-sec">' +
+            '<h5>03 引用格式</h5>' +
+            '<div class="sms-decor-seg" role="group" aria-label="引用样式">' + qseg + '</div>' +
+            swbtn('quoteLabel', '显示引用署名', L.quoteLabel, '在引用块上方显示「引用 你 / 联系人」') +
+            swbtn('quoteThumb', '显示引用缩略图', L.quoteThumb, '引用图片 / 表情包时带上小缩略图') +
+          '</section>' +
+          '<section class="sms-decor-sec">' +
+            '<h5>04 时间轴</h5>' +
+            swbtn('showTime', '显示时间与日期分隔', L.showTime, '关闭后只保留消息气泡') +
+          '</section>' +
+        '</div>' +
+        '<footer class="sms-decor-foot">' +
+          '<button type="button" class="sms-decor-btn soft" data-decor-reset>恢复默认</button>' +
+          '<button type="button" class="sms-decor-btn primary" data-decor-done>完成</button>' +
+        '</footer>' +
+      '</div>';
+    }
+    function syncDecorPreview() {
+      if (!decorSheet) return;
+      const L = SMS_LOOK;
+      const prev = decorSheet.querySelector('[data-decor-bg-prev]');
+      if (!prev) return;
+      const src = L.bg ? smsQuoteRefSrc(L.bg) : '';
+      if (src) {
+        const a = Math.min(0.55, (Number(L.bgMask) || 0) / 180);
+        prev.style.backgroundImage = 'linear-gradient(rgba(0,0,0,' + a + '),rgba(0,0,0,' + a + ')),url("' + String(src).replace(/"/g, '%22') + '")';
+        prev.textContent = '';
+      } else {
+        prev.style.backgroundImage = '';
+        prev.innerHTML = L.bg ? '<span>正在载入背景…</span>' : '<span>还没有背景图</span>';
+      }
+    }
+    function syncDecorSheet() {
+      if (!decorSheet) return;
+      const L = SMS_LOOK;
+      Array.prototype.forEach.call(decorSheet.querySelectorAll('[data-decor-quote-style]'), function (b) {
+        b.classList.toggle('on', b.dataset.decorQuoteStyle === L.quoteStyle);
+      });
+      Array.prototype.forEach.call(decorSheet.querySelectorAll('[data-decor-toggle]'), function (b) {
+        const on = !!L[b.dataset.decorToggle];
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      ['me', 'them'].forEach(function (kind) {
+        const stored = kind === 'me' ? L.meBg : L.themBg;
+        const val = stored || (kind === 'me' ? '#0a84ff' : '#e5e5ea');
+        const inp = decorSheet.querySelector('[data-decor-color="' + kind + '"]');
+        if (inp && String(inp.value).toLowerCase() !== String(val).toLowerCase()) inp.value = val;
+        Array.prototype.forEach.call(decorSheet.querySelectorAll('[data-decor-swatch="' + kind + '"]'), function (b) {
+          b.classList.toggle('on', !!(stored && stored.toLowerCase() === String(b.dataset.color).toLowerCase()));
+        });
+        const clr = decorSheet.querySelector('[data-decor-color-clear="' + kind + '"]');
+        if (clr) clr.classList.toggle('on', !stored);
+      });
+      const mask = decorSheet.querySelector('[data-decor-mask]');
+      if (mask && Number(mask.value) !== Number(L.bgMask)) mask.value = L.bgMask;
+      const mv = decorSheet.querySelector('[data-decor-mask-val]');
+      if (mv) mv.textContent = L.bgMask + '%';
+      const bgClear = decorSheet.querySelector('[data-decor-bg-clear]');
+      if (bgClear) bgClear.disabled = !L.bg;
+      syncDecorPreview();
+    }
+    function handleDecorBgFile(file) {
+      if (!file) return;
+      if (!(/^image\//i.test(file.type || '') || /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|svg)$/i.test(file.name || ''))) {
+        if (H.toast) H.toast('请选择一张图片');
+        return;
+      }
+      if (file.size > 14 * 1024 * 1024) {
+        if (H.toast) H.toast('图片太大，换一张 14MB 以内的');
+        return;
+      }
+      if (H.toast) H.toast('正在处理背景…');
+      Promise.resolve().then(function () {
+        const U = window.Y && window.Y.util;
+        if (U && U.compressImage) return U.compressImage(file, 1500, 0.84);
+        return new Promise(function (resolve) {
+          const r = new FileReader();
+          r.onload = function () { resolve(String(r.result || '')); };
+          r.onerror = function () { resolve(''); };
+          r.readAsDataURL(file);
+        });
+      }).then(function (data) {
+        if (!data) return '';
+        const media = window.Y && window.Y.store && window.Y.store.media;
+        if (media && media.put) return media.put('smsbg-' + Date.now(), data, true);
+        return data;
+      }).then(function (ref) {
+        if (!ref) { if (H.toast) H.toast('这张图读不出来'); return; }
+        const old = SMS_LOOK.bg;
+        saveSmsLook({ bg: ref });
+        if (old && old !== ref) dropSmsBg(old);
+        if (H.toast) H.toast('短信背景已更换');
+      }).catch(function () {
+        if (H.toast) H.toast('背景图没有换成功，再试一次');
+      });
+    }
+    function onDecorKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeDecorSheet(); }
+    }
+    function closeDecorSheet() {
+      if (decorSheet) { decorSheet.remove(); decorSheet = null; }
+      document.removeEventListener('keydown', onDecorKey, true);
+    }
+    function openDecorSheet() {
+      closeDecorSheet();
+      SMS_LOOK = loadSmsLook();
+      decorSheet = document.createElement('div');
+      decorSheet.className = 'sms-decor-mask';
+      decorSheet.innerHTML = decorSheetHtml();
+      (panelEl || phoneWrap || el).appendChild(decorSheet);
+      decorSheet.addEventListener('click', function (ev) {
+        const t = ev.target;
+        if (t === decorSheet || t.closest('[data-decor-close]') || t.closest('[data-decor-done]')) {
+          ev.preventDefault();
+          closeDecorSheet();
+          return;
+        }
+        const sw = t.closest('[data-decor-swatch]');
+        if (sw) {
+          const isThem = sw.dataset.decorSwatch === 'them';
+          saveSmsLook(isThem ? { themBg: sw.dataset.color } : { meBg: sw.dataset.color });
+          return;
+        }
+        const clearC = t.closest('[data-decor-color-clear]');
+        if (clearC) {
+          saveSmsLook(clearC.dataset.decorColorClear === 'them' ? { themBg: '' } : { meBg: '' });
+          return;
+        }
+        const qbtn = t.closest('[data-decor-quote-style]');
+        if (qbtn) { saveSmsLook({ quoteStyle: qbtn.dataset.decorQuoteStyle }); return; }
+        const tg = t.closest('[data-decor-toggle]');
+        if (tg) {
+          const key = tg.dataset.decorToggle;
+          const next = {};
+          next[key] = !SMS_LOOK[key];
+          saveSmsLook(next, key === 'quoteLabel' || key === 'quoteThumb');
+          return;
+        }
+        if (t.closest('[data-decor-bg-clear]')) {
+          const old = SMS_LOOK.bg;
+          if (!old) return;
+          saveSmsLook({ bg: '' });
+          dropSmsBg(old);
+          if (H.toast) H.toast('已移除短信背景');
+          return;
+        }
+        if (t.closest('[data-decor-reset]')) {
+          const old = SMS_LOOK.bg;
+          saveSmsLook({ bg: '', bgMask: 24, meBg: '', themBg: '', quoteStyle: 'bubble', quoteLabel: false, quoteThumb: true, showTime: true }, true);
+          if (old) dropSmsBg(old);
+          if (H.toast) H.toast('短信装修已恢复默认');
+          return;
+        }
+      });
+      decorSheet.addEventListener('input', function (ev) {
+        const t = ev.target;
+        if (!t || !t.matches) return;
+        if (t.matches('[data-decor-color]')) {
+          const val = String(t.value || '').toLowerCase();
+          if (!/^#[0-9a-f]{6}$/.test(val)) return;
+          saveSmsLook(t.dataset.decorColor === 'them' ? { themBg: val } : { meBg: val });
+          return;
+        }
+        if (t.matches('[data-decor-mask]')) {
+          saveSmsLook({ bgMask: Number(t.value) || 0 });
+        }
+      });
+      decorSheet.addEventListener('change', function (ev) {
+        const t = ev.target;
+        if (t && t.matches && t.matches('[data-decor-bg-file]')) {
+          const f = (t.files || [])[0];
+          t.value = '';
+          if (f) handleDecorBgFile(f);
+        }
+      });
+      document.addEventListener('keydown', onDecorKey, true);
+      syncDecorSheet();
+    }
+    smsDecorCloser = closeDecorSheet;
     let headMini = false;
     function setHeadMini() {
       /* 顶栏固定大号尺寸，不再随滚动收缩（避免滑动时高度一直变化） */

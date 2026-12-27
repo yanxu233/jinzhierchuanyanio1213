@@ -1,14 +1,14 @@
 /* yanio · 跨聊天框投递
    把一条消息 / 雪迹图片投到 6 个聊天框之一：
    聊天（yanio.chat.v1）、短信 / 动态私信（S.sms）、qchat（yanio.qchat.v1）、
-   VChat（yanio.vchat.v1）、音乐私信（yanio.music.v1）。
+   vchat（yanio.vchat.v1）、音乐私信（yanio.music.v1）。
    只做落库，不做权限判断；调用方先查 YanioChatPerm。 */
 (function () {
   const H = window.Home;
   const Y = window.Y || {};
   const BOX_LABEL = {
     chat: '聊天', sms: '短信', dm: '动态私信',
-    qchat: 'qchat', vchat: 'VChat', music: '音乐私信'
+    qchat: 'qchat', vchat: 'vchat', music: '音乐私信'
   };
 
   function uid(p) { return (H && H.uid) ? H.uid(p) : ((p || 'cb') + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3)); }

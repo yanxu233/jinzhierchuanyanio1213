@@ -520,7 +520,7 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 .x-shot.src-dm .x-shot-bubble.image{background:#eff3f4}
 .x-shot.src-dm .x-shot-bubble.image span{background:rgba(255,255,255,.5);color:rgba(15,20,25,.4)}
 .x-shot.src-dm .x-shot-meta{color:rgba(83,100,113,.9);font-size:7px}
-/* 截图来源：VChat 聊天（微信绿白气泡） */
+/* 截图来源：vchat 聊天（微信绿白气泡） */
 .x-shot.src-vchat .x-shot-screen{background:#ededed;color:#111}
 .x-shot.src-vchat .x-shot-wall{display:none}
 .x-shot.src-vchat .x-shot-topbar{background:#f7f7f7;border-bottom:1px solid rgba(0,0,0,.08)}

@@ -133,6 +133,11 @@
     plusTransfer: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M8.7 9.2 12 6.6l3.3 2.6M12 6.8v10M8.6 12.6h6.8M8.6 15.2h6.8"/></svg>',
     plusPoke: '<svg viewBox="0 0 24 24"><path d="M9.5 12.5V6.2a1.5 1.5 0 0 1 3 0v5"/><path d="M12.5 11.2V8.8a1.4 1.4 0 0 1 2.8 0v3.4"/><path d="M15.3 12.2v-1.4a1.4 1.4 0 0 1 2.8 0v4.4c0 3.2-2 5.8-5.2 5.8-2.7 0-4.3-1.3-5.7-3.3l-2.4-3.6a1.4 1.4 0 0 1 2.2-1.7l1.7 1.9"/></svg>',
     plusSticker: '<svg viewBox="0 0 24 24"><path d="M5 5h14v9l-5 5H5V5Z"/><path d="M14 19v-5h5"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="14" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M9 13.6c.9.8 1.9 1.2 3 1.2s2.1-.4 3-1.2"/></svg>',
+    plusGift: '<svg viewBox="0 0 24 24"><rect x="4.2" y="9.2" width="15.6" height="10.6" rx="1.8"/><path d="M3.4 9.2h17.2M12 9.2v10.6"/><path d="M12 9.2C10.2 6 8.8 4.8 7.5 5.5 6.2 6.2 7.4 8.4 12 9.2zM12 9.2c1.8-3.2 3.2-4.4 4.5-3.7 1.3.7.1 2.9-4.5 3.7z"/></svg>',
+    plusMusic: '<svg viewBox="0 0 24 24"><path d="M9.2 17.4V6.8l8.2-2v10.6"/><ellipse cx="7.4" cy="17.6" rx="2.4" ry="1.9"/><ellipse cx="15.6" cy="15.4" rx="2.4" ry="1.9"/></svg>',
+    plusSnow: '<svg viewBox="0 0 24 24"><path d="M12 3.4v17.2M4.6 7.6l14.8 8.8M19.4 7.6 4.6 16.4"/><path d="m9.6 5.2 2.4 1.9 2.4-1.9M9.6 18.8l2.4-1.9 2.4 1.9"/></svg>',
+    plusWenxin: '<svg viewBox="0 0 24 24"><path d="M5 5.2h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.4l-4.6 3.2v-3.2H5a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z"/><path d="M10.3 9.7a2 2 0 1 1 2.9 1.8c-.8.4-1.2.9-1.2 1.7"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>',
+    plusTouch: '<svg viewBox="0 0 24 24"><path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/><path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/><path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-2 0-3.5-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>',
     star: '<svg viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8L12 3.8Z" fill="currentColor" stroke="none"/></svg>',
     edit: '<svg viewBox="0 0 24 24"><path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-3-3l-10 10v3Z"/><path d="m13.8 8.2 3 3"/></svg>',
     menu: '<svg viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>',
@@ -1744,6 +1749,37 @@
         '<span class="qc-transfer-foot"><span>转账</span><i>' + (t.accepted ? '已收款' : '待收款') + '</i></span>' +
       '</button>';
     }
+    if (m.kind === 'music') {
+      const mu = m.music && typeof m.music === 'object' ? m.music : {};
+      return '<div class="qc-qk-card qc-qk-music">' +
+        '<span class="qc-qk-ic">♪</span>' +
+        '<span class="qc-qk-main"><b>' + esc(String(mu.title || '').trim() || '分享音乐') + '</b>' +
+          (mu.artist ? '<em>' + esc(String(mu.artist)) + '</em>' : '') + '</span>' +
+        '<span class="qc-qk-tag">音乐</span>' +
+      '</div>';
+    }
+    if (m.kind === 'wenxin') {
+      const wq = m.wenxin && typeof m.wenxin === 'object' ? m.wenxin : {};
+      const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
+      const qtype = String(wq.qtype || '');
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
+      return '<div class="qc-qk-card qc-qk-wenxin">' +
+        '<span class="qc-qk-top"><span class="qc-qk-ic">?</span><b>问心 · ' + esc(qlabel) + '</b></span>' +
+        '<span class="qc-qk-q">' + esc(qtext) + '</span>' +
+        (opts.length ? '<span class="qc-qk-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+      '</div>';
+    }
+    if (m.kind === 'touch') {
+      const tc = m.touch && typeof m.touch === 'object' ? m.touch : {};
+      const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
+      const note = String(tc.note || '').trim();
+      return '<div class="qc-qk-card qc-qk-touch">' +
+        '<span class="qc-qk-top"><span class="qc-qk-ic">✦</span><b>触碰</b></span>' +
+        (acts.length ? '<span class="qc-qk-acts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
+        (note ? '<span class="qc-qk-note">「' + esc(note) + '」</span>' : '') +
+      '</div>';
+    }
     return '';
   }
   function renderChatMessages(opts) {
@@ -1931,8 +1967,13 @@
       { act: 'camera', label: '拍摄', ic: IC.camera },
       { act: 'packet', label: '红包', ic: IC.plusPacket },
       { act: 'transfer', label: '转账', ic: IC.plusTransfer },
-      { act: 'poke', label: '戳一戳', ic: IC.plusPoke },
-      { act: 'sticker', label: '表情包', ic: IC.plusSticker }
+      { act: 'poke', label: '拍一拍', ic: IC.plusPoke },
+      { act: 'sticker', label: '表情包', ic: IC.plusSticker },
+      { act: 'gift', label: '礼物', ic: IC.plusGift },
+      { act: 'music', label: '音乐', ic: IC.plusMusic },
+      { act: 'snow', label: '雪迹', ic: IC.plusSnow },
+      { act: 'wenxin', label: '问心', ic: IC.plusWenxin },
+      { act: 'touch', label: '触碰', ic: IC.plusTouch }
     ];
     panel.innerHTML = '<div class="qc-plus-grid">' + items.map(function (it) {
       return '<button type="button" class="qc-plus-item" data-qc="plus-item" data-act="' + it.act + '">' +
@@ -2198,7 +2239,7 @@
           '<div class="qc-dr-sec">聊天设置</div>' +
           '<div class="qc-dr-menu">' +
             switchRow('autoReply', '自动回复', '好友收到消息后按字卡库回你', p.autoReply) +
-            '<button type="button" class="qc-dr-row qc-dr-set" data-qc="pace-tip"><span class="qc-dr-lab"><b>回复节奏</b><em>等待与一轮条数在桌面「设置 → 回复」里调</em></span><span class="qc-dr-val">' + esc(replyPaceLabel()) + ' ›</span></button>' +
+            '<button type="button" class="qc-dr-row qc-dr-set" data-qc="pace-tip"><span class="qc-dr-lab"><b>回复节奏</b><em>等待与一轮条数在桌面「回复设置 → 回复」里调</em></span><span class="qc-dr-val">' + esc(replyPaceLabel()) + ' ›</span></button>' +
             switchRow('readReceipt', '显示已读', '对方看过消息后显示「已读」', p.readReceipt) +
             switchRow('enterSend', '回车发送', '按 Enter 直接发送，Shift+Enter 换行', p.enterSend) +
             switchRow('sound', '消息提示音', '收到新消息时播放 QQ 提示音', p.sound) +
@@ -2287,7 +2328,7 @@
       html = sheetWrap(contactName(c), [
         sheetAction('语音通话', 'chat-call'),
         sheetAction('查看资料', 'chat-info'),
-        sheetAction('修改昵称和头像', 'chat-edit-peer'),
+        sheetAction('修改账号昵称和头像', 'chat-edit-peer'),
         sheetAction(specialOn(c) ? '取消特别关心' : '设为特别关心', 'chat-special'),
         sheetAction(pinnedOn(c) ? '取消置顶' : '置顶会话', 'chat-pin'),
         sheetAction(mutedOn(c) ? '取消消息免打扰' : '消息免打扰', 'chat-mute'),
@@ -2309,7 +2350,7 @@
           '<div class="qc-dlg-head"><b>聊天设置</b><button type="button" class="qc-dlg-x" data-qc="sheet-close" aria-label="关闭">' + IC.close + '</button></div>' +
           '<div class="qc-settings-list">' +
             srow('autoReply', '自动回复', '好友收到消息后按字卡库回你') +
-            '<button type="button" class="qc-me-row" data-qc="pace-tip"><span class="qc-me-lab"><b>回复节奏</b><em>等待与一轮条数在桌面「设置 → 回复」里调</em></span><span class="qc-me-val">' + esc(replyPaceLabel()) + ' ›</span></button>' +
+            '<button type="button" class="qc-me-row" data-qc="pace-tip"><span class="qc-me-lab"><b>回复节奏</b><em>等待与一轮条数在桌面「回复设置 → 回复」里调</em></span><span class="qc-me-val">' + esc(replyPaceLabel()) + ' ›</span></button>' +
             srow('readReceipt', '显示已读', '对方看过消息后显示「已读」') +
             srow('enterSend', '回车发送', '按 Enter 直接发送，Shift+Enter 换行') +
             srow('sound', '消息提示音', '收到新消息时播放提示音') +
@@ -2720,17 +2761,20 @@
       mode = 'dialog-mode';
       const c = cid;
       const ava = contactAvatar(c);
+      let savedNick = '';
+      try { const C = Y && Y.contacts; if (C && C.accountNick) savedNick = C.accountNick(c, 'qchat') || ''; } catch (e) {}
+      const canon = contactName(c);
       html = '<div class="qc-mask" data-qc="sheet-close"></div>' +
-        '<div class="qc-dialog qc-profile-dlg" role="dialog" aria-label="修改联系人资料">' +
-          '<div class="qc-dlg-head"><b>修改联系人资料</b><button type="button" class="qc-dlg-x" data-qc="sheet-close" aria-label="关闭">' + IC.close + '</button></div>' +
+        '<div class="qc-dialog qc-profile-dlg" role="dialog" aria-label="修改账号资料">' +
+          '<div class="qc-dlg-head"><b>修改账号资料</b><button type="button" class="qc-dlg-x" data-qc="sheet-close" aria-label="关闭">' + IC.close + '</button></div>' +
           '<div class="qc-pe-ava">' + avatarHtml('peer', c, 'xl') +
             '<div class="qc-pe-ava-btns">' +
               '<button type="button" class="qc-pe-btn" data-qc="peer-avatar">更换头像</button>' +
               (ava ? '<button type="button" class="qc-pe-btn" data-qc="peer-avatar-reset">恢复默认</button>' : '') +
             '</div>' +
           '</div>' +
-          '<label class="qc-field"><span>昵称</span><input id="qc-peer-name" type="text" maxlength="16" value="' + esc(contactName(c)) + '" placeholder="联系人" autocomplete="off"></label>' +
-          '<div class="qc-dlg-hint" style="margin-top:9px">修改会同步到桌面通讯录（聊天 / 短信 / 查手机等共用）</div>' +
+          '<label class="qc-field"><span>账号昵称</span><input id="qc-peer-name" type="text" maxlength="16" value="' + esc(savedNick || canon) + '" placeholder="' + esc(canon) + '" autocomplete="off"></label>' +
+          '<div class="qc-dlg-hint" style="margin-top:9px">账号昵称只作 qchat 账号资料，好友列表与聊天仍显示通讯录固定昵称「' + esc(canon) + '」；头像修改会同步桌面通讯录。</div>' +
           '<button type="button" class="qc-dlg-primary" data-qc="peer-save">保存</button>' +
         '</div>';
     } else if (sh.type === 'contact-info') {
@@ -3720,12 +3764,13 @@
       case 'peer-save': {
         const pc = (UI.sheet && UI.sheet.cid) || UI.activeCid;
         const C = window.Y && window.Y.contacts;
-        if (!pc || !C || typeof C.setName !== 'function') { toast('联系人信息不可用'); break; }
+        if (!pc || !C || typeof C.setAccountNick !== 'function') { toast('联系人信息不可用'); break; }
         const inp = UI.app.querySelector('#qc-peer-name');
         const name = String(inp ? inp.value : '').trim().slice(0, 16);
+        const canon = contactName(pc);
         closeSheet();
-        if (!C.setName(pc, name, 'chat')) { toast('昵称没保存上，请稍后再试'); break; }
-        toast(name ? '联系人昵称已更新' : '已恢复默认昵称');
+        if (!C.setAccountNick(pc, 'qchat', name === canon ? '' : name)) { toast('账号昵称没保存上，请稍后再试'); break; }
+        toast(name && name !== canon ? 'qchat 账号昵称已更新；仍显示通讯录昵称「' + canon + '」' : '已恢复默认，仍显示通讯录昵称「' + canon + '」');
         break;
       }
       case 'chat-special': {
@@ -3954,6 +3999,14 @@
           UI.emojiTab = 'sticker';
           UI.emojiGroup = 'all';
           setPanel('emoji');
+        } else if (act === 'gift') {
+          const cid = UI.activeCid;
+          closePanels();
+          if (window.YanioChatQuick) window.YanioChatQuick.open('gift', { box: 'qchat', cid: cid });
+        } else if (act === 'music' || act === 'snow' || act === 'wenxin' || act === 'touch') {
+          const cid = UI.activeCid;
+          closePanels();
+          if (window.YanioChatQuick) window.YanioChatQuick.open(act, { box: 'qchat', cid: cid, name: contactName(cid) });
         }
         break;
       }
@@ -4042,7 +4095,7 @@
         break;
       }
       case 'pace-tip':
-        toast('在桌面「设置 → 回复」里调 qchat 的回复节奏');
+        toast('在桌面「回复设置 → 回复」里调 qchat 的回复节奏');
         break;
       case 'set-speed':
         DB.prefs.speed = Q.cycleSpeed(DB.prefs.speed);
@@ -4496,6 +4549,43 @@
     renderTop();
     renderPane();
     if (UI.drawer) renderDrawer();
+  });
+
+  /* 聊天页快捷功能（音乐 / 雪迹 / 问心 / 触碰）投递消息 */
+  window.addEventListener('yanio:qchat-quick-send', function (e) {
+    if (!alive()) return;
+    const d = e && e.detail;
+    if (!d || !d.payload) return;
+    const cid = String(d.cid || UI.activeCid || '');
+    if (!cid || !contactExists(cid)) return;
+    const from = d.from === 'ta' ? 'ta' : 'me';
+    const payload = Object.assign({}, d.payload, { from: from });
+    const m = appendMsg(cid, payload);
+    if (!m) return;
+    const th = threadOf(cid, true);
+    th.updatedAt = Math.max(Number(th.updatedAt) || 0, m.at);
+    if (from === 'me') {
+      th.draft = '';
+      saveNow();
+      if (UI.activeCid === cid) {
+        ensureAudio();
+        renderChatMessages({ force: true });
+        renderPane();
+        updateNavBadge();
+        if (DB.prefs.autoReply) scheduleReply(cid, '', {});
+      } else {
+        saveSoon();
+        renderPane();
+        updateNavBadge();
+      }
+    } else {
+      th.lastReadAt = m.at;
+      if (!activeChatVisible(cid)) th.unread = Math.min(999, (Number(th.unread) || 0) + 1);
+      saveSoon();
+      if (UI.activeCid === cid) renderChatMessages({});
+      renderPane();
+      updateNavBadge();
+    }
   });
 
   H.register('qchat', { title: 'qchat', build: build });

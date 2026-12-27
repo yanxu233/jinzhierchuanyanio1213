@@ -1,10 +1,10 @@
 /* ============================================================
    yanio · 聊天：输入栏「+」功能面板
-   点输入栏右侧加号，在输入框上方弹出一排底部功能：
-   - 添加图片：走原生 #chatImg 选图（和原来点加号一致）
-   - 红包：发红包 / 点红包卡拆开（与 qchat / vchat 同款本地模拟）
+   点输入栏右侧加号，在输入框上方弹出功能网格：
+   - 添加图片 / 拍一拍 / 表情包 / 红包 / 礼物
+   - 音乐 / 雪迹 / 问心 / 触碰（由桌面父页在当前页上弹出快捷面板）
    - 通话：装饰挂机通话（只发请求给顶层浮条，不接底栏「通话」那套）
-   梦角视角保留添加图片与红包；真实预览（?preview=1）不接管加号。
+   梦角视角保留基础功能；真实预览（?preview=1）不接管加号。
    ============================================================ */
 (function () {
   "use strict";
@@ -27,6 +27,31 @@
     '<path d="M6.5 7.3c1.9 1.5 3.6 2.3 5.5 2.3s3.6-.8 5.5-2.3"/>' +
     '<circle cx="12" cy="11.4" r="2.1"/></svg>';
   var PK_ICON = ICON_PACKET;
+  var ICON_POKE = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/>' +
+    '<path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/>' +
+    '<path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-2 0-3.5-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>';
+  var ICON_STICKER = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="8.4"/>' +
+    '<circle cx="9.1" cy="10" r="1" fill="currentColor" stroke="none"/>' +
+    '<circle cx="14.9" cy="10" r="1" fill="currentColor" stroke="none"/>' +
+    '<path d="M8.6 14c.9 1.2 2 1.8 3.4 1.8s2.5-.6 3.4-1.8"/></svg>';
+  var ICON_GIFT = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<rect x="4.2" y="9.2" width="15.6" height="10.6" rx="1.8"/>' +
+    '<path d="M3.4 9.2h17.2M12 9.2v10.6"/>' +
+    '<path d="M12 9.2C10.2 6 8.8 4.8 7.5 5.5 6.2 6.2 7.4 8.4 12 9.2zM12 9.2c1.8-3.2 3.2-4.4 4.5-3.7 1.3.7.1 2.9-4.5 3.7z"/></svg>';
+  var ICON_MUSIC = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M9.2 17.4V6.8l8.2-2v10.6"/>' +
+    '<ellipse cx="7.4" cy="17.6" rx="2.4" ry="1.9"/>' +
+    '<ellipse cx="15.6" cy="15.4" rx="2.4" ry="1.9"/></svg>';
+  var ICON_SNOW = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M12 3.4v17.2M4.6 7.6l14.8 8.8M19.4 7.6 4.6 16.4"/>' +
+    '<path d="m9.6 5.2 2.4 1.9 2.4-1.9M9.6 18.8l2.4-1.9 2.4 1.9"/></svg>';
+  var ICON_WENXIN = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M5 5.2h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.4l-4.6 3.2v-3.2H5a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z"/>' +
+    '<path d="M10.3 9.7a2 2 0 1 1 2.9 1.8c-.8.4-1.2.9-1.2 1.7"/>' +
+    '<circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>';
+  var ICON_TOUCH = ICON_POKE;
 
   function actHtml(act, icon, label, sub) {
     return '<button class="plus-act" type="button" data-plus-act="' + act + '" aria-label="' + label + '">' +
@@ -44,7 +69,14 @@
   sheet.setAttribute('aria-label', '更多功能');
   sheet.innerHTML = '<div class="plus-row" role="group" aria-label="更多功能">' +
     actHtml('image', ICON_IMAGE, '添加图片', '从相册选择') +
+    actHtml('poke', ICON_POKE, '拍一拍', '轻拍 TA 一下') +
+    actHtml('sticker', ICON_STICKER, '表情包', '字卡表情') +
     actHtml('packet', ICON_PACKET, '红包', '发个小红包') +
+    actHtml('gift', ICON_GIFT, '礼物', '打开小小心意铺') +
+    actHtml('music', ICON_MUSIC, '音乐', '打开音乐') +
+    actHtml('snow', ICON_SNOW, '雪迹', '打开雪迹') +
+    actHtml('wenxin', ICON_WENXIN, '问心', '打开问心') +
+    actHtml('touch', ICON_TOUCH, '触碰', '打开触碰') +
     (POV ? '' : actHtml('call', ICON_PHONE, '通话', '装饰挂机通话')) +
   '</div>';
   app.appendChild(sheet);
@@ -372,12 +404,34 @@
         try { f.value = ''; } catch (err) {}
         f.click();
       }
+    } else if (act === 'poke') {
+      setTimeout(function () {
+        if (window.YanioPokePanel && typeof window.YanioPokePanel.open === 'function') window.YanioPokePanel.open();
+      }, 30);
+    } else if (act === 'sticker') {
+      setTimeout(function () {
+        if (window.YanioEmojiPanel && typeof window.YanioEmojiPanel.open === 'function') window.YanioEmojiPanel.open();
+      }, 30);
     } else if (act === 'packet') {
       openSendDialog();
+    } else if (act === 'gift') {
+      postParent({ type: 'yanio:open-gift', cid: chatCid() });
+    } else if (act === 'music' || act === 'snow' || act === 'wenxin' || act === 'touch') {
+      postParent({ type: 'yanio:chat-quick', tool: act, cid: chatCid(), name: POV ? peerDisplay() : chatPeerName(chatCid()) });
     } else if (act === 'call') {
       startDecoCall();
     }
   });
+
+  function postParent(info) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(info, '*');
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
 
   /* 点面板外（聊天区、输入框、其它按钮）就收起；加号自己交给 toggle */
   document.addEventListener('pointerdown', function (e) {

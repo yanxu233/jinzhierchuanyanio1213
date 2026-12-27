@@ -519,4 +519,10 @@
     if(e.target.closest('.poke-sheet .st-panel, .msg.left .avatar')) return;
     closeSheet();
   }, true);
+
+  window.YanioPokePanel = {
+    open: function(){ openSheet(); },
+    close: function(){ closeSheet(); },
+    isOpen: function(){ return !!(sheet && !sheet.hidden); }
+  };
 })();

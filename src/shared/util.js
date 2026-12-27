@@ -627,7 +627,7 @@
     /* 只认真正的设置键；yanio.prefs.v1 里放的是表情面板停留位置 / 临时样式这类
        顺手记的偏好，不能算「用户改了设置」，不然点开一次表情面板就弹「已保存」。 */
     ['yanio.system.v1', 'yanio.reply.v1', 'yanio.chat.style.v1', 'yanio.x.social.cfg.v1',
-      'yanio.relay.v1', 'yanio.decor.v1', 'yanio.status.cfg.v1'
+      'yanio.relay.v1', 'yanio.decor.v1', 'yanio.status.cfg.v1', 'yanio.sms.look.v1'
     ].forEach(function (k) { KEYS[k] = 1; });
     let lastAct = 0;
     ['pointerdown', 'keydown', 'input', 'change', 'click'].forEach(function (t) {

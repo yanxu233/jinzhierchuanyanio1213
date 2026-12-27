@@ -1,5 +1,5 @@
 /* yanio · 桌面第二页：联系人中心
-   - 一个联系人对应六个账号：聊天 / 短信 / 音乐私信 / 动态私信 / VChat / qchat
+   - 一个联系人对应六个账号：聊天 / 短信 / 音乐私信 / 动态私信 / vchat / qchat
    - 列表卡片直接看到每位联系人的六个账号是否开通与总未读
    - 详情页逐个账号展示账号标识、最近消息、未读，并可一键打开对应聊天
    - 在这里新建联系人会同时开通六个账号；旧联系人缺账号时可一键补全
@@ -21,7 +21,7 @@
     { key: 'sms', label: '短信', glyph: '短' },
     { key: 'music', label: '音乐私信', glyph: '乐' },
     { key: 'moments', label: '动态私信', glyph: '动' },
-    { key: 'vchat', label: 'VChat', glyph: 'V' },
+    { key: 'vchat', label: 'vchat', glyph: 'V' },
     { key: 'qchat', label: 'qchat', glyph: 'Q' }
   ];
   const ACCOUNT_KEYS = ACCOUNTS.map(function (a) { return a.key; });
@@ -189,6 +189,7 @@
     const C = contactsApi();
     const entry = (C && C.get(cid)) || {};
     let exists = false, unread = 0, preview = '', time = 0, idText = '';
+    const nick = (entry.nicks && typeof entry.nicks === 'object') ? String(entry.nicks[key] || '') : '';
     if (key === 'chat') {
       exists = chatDocStored(cid);
       unread = exists && C ? safeCall(C.unreadChat, cid) : 0;
@@ -239,7 +240,7 @@
       const msgs = doc.chats && Array.isArray(doc.chats[cid]) ? doc.chats[cid] : null;
       exists = !!msgs;
       unread = doc.unread && typeof doc.unread === 'object' ? Math.max(0, Math.floor(Number(doc.unread[cid]) || 0)) : 0;
-      idText = 'VChat 好友';
+      idText = 'vchat 好友';
       if (withPreview) {
         const last = msgs && msgs.length ? msgs[msgs.length - 1] : null;
         preview = exists ? previewVchat(last) : '未开通 · 点一下立即创建';
@@ -259,7 +260,7 @@
         time = th ? (num(th.updatedAt) || (last ? num(last.at) : 0)) : 0;
       }
     }
-    return { key: key, exists: exists, unread: unread, preview: preview, time: time, idText: idText };
+    return { key: key, exists: exists, unread: unread, preview: preview, time: time, idText: idText, nick: nick };
   }
   function accountInfos(cid, withPreview) {
     const out = {};
@@ -552,7 +553,7 @@
           '<div class="ch-add-head"><b>新建联系人</b><span>同步开通六个账号</span></div>' +
           '<label class="ch-field"><span>昵称</span><input id="ch-new-name" type="search" maxlength="16" placeholder="联系人昵称" aria-label="新联系人昵称" enterkeyhint="next"></label>' +
           '<label class="ch-field"><span>手机号</span><input id="ch-new-number" type="text" inputmode="numeric" maxlength="8" placeholder="留空自动分配" aria-label="新联系人手机号（可选）" enterkeyhint="done"></label>' +
-          '<p class="ch-add-note">创建后会同时开通：聊天、短信、音乐私信、动态私信、VChat、qchat。</p>' +
+          '<p class="ch-add-note">创建后会同时开通：聊天、短信、音乐私信、动态私信、vchat、qchat。</p>' +
           '<div class="ch-add-acts"><button class="ch-btn primary" type="button" data-ch-add-save>创建联系人</button><button class="ch-btn ghost" type="button" data-ch-add-cancel>取消</button></div>' +
         '</div>';
     }
@@ -586,7 +587,7 @@
           '<section class="ch-hero">' +
             '<span class="ch-hero-kicker">ONE CONTACT · SIX ACCOUNTS</span>' +
             '<b class="ch-hero-title">一个联系人，六个账号</b>' +
-            '<span class="ch-hero-sub">在这里新建联系人，会同时开通 TA 的聊天、短信、音乐私信、动态私信、VChat 和 qchat 账号。</span>' +
+            '<span class="ch-hero-sub">在这里新建联系人，会同时开通 TA 的聊天、短信、音乐私信、动态私信、vchat 和 qchat 账号。</span>' +
             '<div class="ch-hero-stats">' +
               '<span><b>' + contacts.length + '</b><em>位联系人</em></span>' +
               '<span><b>' + totalAcc + '</b><em>个已开账号</em></span>' +
@@ -611,7 +612,9 @@
       return '<button class="ch-acc ch-acc-' + a.key + (on ? ' on' : ' off') + '" type="button" data-ch-acc="' + esc(a.key) + '">' +
           '<span class="ch-acc-badge ch-chip-' + a.key + '">' + esc(a.glyph) + '</span>' +
           '<span class="ch-acc-main">' +
-            '<span class="ch-acc-top"><b>' + esc(a.label) + '</b><em class="ch-acc-id">' + esc(inf.idText || '') + '</em></span>' +
+            '<span class="ch-acc-top"><b>' + esc(a.label) + '</b><em class="ch-acc-id">' + esc(inf.idText || '') + '</em>' +
+              (inf.nick ? '<em class="ch-acc-nick" title="账号昵称（仅账号资料显示）">昵称 ' + esc(inf.nick) + '</em>' : '') +
+            '</span>' +
             '<span class="ch-acc-prev">' + esc(on ? (inf.preview || '还没有消息') : '未开通 · 点一下立即创建') + '</span>' +
           '</span>' +
           '<span class="ch-acc-end">' +
@@ -659,9 +662,16 @@
           '<div class="ch-acc-list">' + accRows + '</div>' +
           '<div class="ch-sec">联系人资料</div>' +
           '<div class="ch-edit">' +
-            '<label class="ch-edit-row"><span>联系人昵称</span><input id="ch-name-input" type="search" maxlength="16" value="' + esc(info.name) + '" placeholder="联系人" aria-label="联系人昵称" enterkeyhint="done"></label>' +
+            '<label class="ch-edit-row"><span>通讯录昵称<small>固定 · 所有页面都显示这个名字</small></span><input id="ch-name-input" type="search" maxlength="16" value="' + esc(info.name) + '" placeholder="联系人" aria-label="通讯录昵称" enterkeyhint="done"></label>' +
             '<div class="ch-edit-row"><span>手机号</span><b>' + esc(info.number) + '</b></div>' +
             '<div class="ch-edit-row"><span>账号数量</span><b>' + have + ' / 6</b></div>' +
+          '</div>' +
+          '<div class="ch-sec">账号昵称<em>仅账号资料显示 · 页面仍显示通讯录昵称</em></div>' +
+          '<div class="ch-edit ch-nicks">' +
+            ACCOUNTS.filter(function (a) { return a.key !== 'sms'; }).map(function (a) {
+              const nv = (entry.nicks && entry.nicks[a.key]) ? entry.nicks[a.key] : '';
+              return '<label class="ch-edit-row"><span>' + esc(a.label) + '账号</span><input data-ch-nick="' + esc(a.key) + '" type="search" maxlength="16" value="' + esc(nv) + '" placeholder="' + esc(info.name) + '" aria-label="' + esc(a.label) + '账号昵称" enterkeyhint="done"></label>';
+            }).join('') +
           '</div>' +
           '<div class="ch-acts">' +
             (info.active
@@ -669,7 +679,7 @@
               : '<button class="ch-btn primary" type="button" data-ch-use>设为当前联系人</button>') +
             (listCount > 1 ? '<button class="ch-btn danger" type="button" data-ch-del>删除联系人</button>' : '') +
           '</div>' +
-          '<p class="ch-foot">点头像可更换通讯录头像；昵称与头像在聊天、短信、音乐私信、动态私信、VChat、qchat 中同步。</p>' +
+          '<p class="ch-foot">通讯录昵称固定，聊天、短信、音乐私信、动态私信、VChat、qchat 都显示这个名字；账号昵称只作 TA 的账号资料，留空恢复默认。</p>' +
           '<input type="file" accept="image/*" id="ch-ava-file" class="x-file-off" tabindex="-1" aria-hidden="true">' +
         '</div>';
     }
@@ -702,7 +712,18 @@
       const ok = C.setName(id, v || '联系人', 'chat');
       if (!ok) { H.toast && H.toast('昵称这次没保存上，请稍后再试'); paint(true); return; }
       paint(true);
-      H.toast && H.toast(v ? '联系人昵称已改为「' + v + '」' : '联系人昵称已恢复为「联系人」');
+      H.toast && H.toast(v ? '通讯录昵称已改为「' + v + '」，所有页面同步显示' : '通讯录昵称已恢复为「联系人」');
+    }
+    function saveAccountNick(input) {
+      if (!input || !C) return;
+      const id = selId || C.activeId();
+      const account = input.getAttribute('data-ch-nick') || '';
+      const v = String(input.value || '').trim().slice(0, 16);
+      const canonical = C.name(id, 'sms') || '联系人';
+      const ok = C.setAccountNick(id, account, v === canonical ? '' : v);
+      if (!ok) { H.toast && H.toast('账号昵称这次没保存上，请稍后再试'); paint(true); return; }
+      paint(true);
+      H.toast && H.toast(v && v !== canonical ? '账号昵称已保存；页面仍显示通讯录昵称「' + canonical + '」' : '已恢复默认，页面显示通讯录昵称「' + canonical + '」');
     }
     function createContact() {
       if (!C) return;
@@ -754,7 +775,7 @@
       if ((C.list() || []).length <= 1) { H.toast && H.toast('至少保留一位联系人'); return; }
       const name = contactName(id);
       const ask = H.confirm
-        ? H.confirm('删除联系人', '删除联系人「' + name + '」？\n\nTA 的聊天记录、短信、音乐私信、动态私信、VChat、qchat 以及手机数据与专属字卡会一起移除，不能恢复。', '删除')
+        ? H.confirm('删除联系人', '删除联系人「' + name + '」？\n\nTA 的聊天记录、短信、音乐私信、动态私信、vchat、qchat 以及手机数据与专属字卡会一起移除，不能恢复。', '删除')
         : Promise.resolve(true);
       ask.then(function (ok) {
         if (!ok) return;
@@ -827,6 +848,7 @@
       if (!target) return;
       if (target.id === 'ch-me-name') { saveMyName(target); return; }
       if (target.id === 'ch-name-input') { saveContactName(target); return; }
+      if (target.getAttribute && target.getAttribute('data-ch-nick')) { saveAccountNick(target); return; }
       if (target.id === 'ch-ava-file') {
         const f = target.files && target.files[0];
         target.value = '';
@@ -865,7 +887,7 @@
         if (btn) btn.click();
         return;
       }
-      if ((e.target.id === 'ch-me-name' || e.target.id === 'ch-name-input') && e.key === 'Enter') {
+      if ((e.target.id === 'ch-me-name' || e.target.id === 'ch-name-input' || (e.target.getAttribute && e.target.getAttribute('data-ch-nick'))) && e.key === 'Enter') {
         e.preventDefault();
         e.target.blur();
         return;

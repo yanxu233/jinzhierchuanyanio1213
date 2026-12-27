@@ -137,15 +137,6 @@
   font-style:normal;font-size:9.5px;line-height:1.25;letter-spacing:.04em;
   color:rgba(38,36,31,.62);white-space:nowrap;
 }
-.p2-xprof-cta{
-  display:inline-flex;align-items:center;gap:4px;margin-top:10px;
-  min-height:28px;padding:0 13px;border-radius:14px;cursor:pointer;
-  font-size:10px;letter-spacing:.08em;line-height:1;color:rgba(38,36,31,.7);
-  background:rgba(255,255,255,.52);border:1px solid rgba(255,255,255,.72);
-  transition:transform .12s ease,background .14s ease;
-}
-.p2-xprof-cta:active{transform:scale(.96)}
-.p2-xprof-cta i{font-style:normal;font-size:11px;line-height:1;opacity:.7}
 
 /* ---------------- 中间：向日葵卡 ---------------- */
 .p2-sun{
@@ -283,7 +274,6 @@ body.night .p2-xprof-stat em,
 body.night .p2-xprof-link,
 body.night .p2-sun-meta,
 body.night .p2-sun-text em{color:rgba(236,233,225,.48)}
-body.night .p2-xprof-cta{color:rgba(236,233,225,.7);background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.1)}
 body.night .p2-xprof-name,
 body.night .p2-xprof-stat b,
 body.night .p2-xprof-bio,
@@ -320,7 +310,7 @@ body.night .p2-xprof-stat{
 /* ============================================================
    2026-12-25 桌面三页重新编排：第二页改为
    顶部「动态主页卡」在上、「向日葵」在下通栏叠放（与第一页顶部总高对齐），
-   下方 4×2 常用应用宫格（日历 / 收藏 / 联系人 / 查手机 / 阅读 / 信箱 / 指南针 / 被查岗）。
+   下方 4×2 常用应用宫格（应用中心 / 联系人 / 被查岗 / 查手机 / 指南针 / 信箱 / 阅读 / 日历）。
    ============================================================ */
 .home-apps .apps-page.p2-page{
   display:grid;
@@ -341,7 +331,6 @@ body.night .p2-xprof-stat{
 .p2-page .p2-xprof-stats{margin-top:6px;gap:4px}
 .p2-page .p2-xprof-stat{min-height:34px;padding:4px 2px 3px}
 .p2-page .p2-xprof-stat b{font-size:13px}
-.p2-page .p2-xprof-cta{margin-top:6px}
 .p2-page .p2-sun{
   grid-column:1;grid-row:2;margin-top:0;
   justify-content:center;
@@ -370,7 +359,6 @@ body.night .p2-xprof-stat{
   .p2-page .p2-xprof-bio{display:none}
   .p2-page .p2-xprof-stats{margin-top:4px}
   .p2-page .p2-xprof-stat{min-height:27px;padding:3px 2px 2px}
-  .p2-page .p2-xprof-cta{margin-top:6px;min-height:26px}
   .p2-page .p2-sun{padding:8px 12px 8px 14px}
   .p2-page .p2-sun-art-wrap{width:38px;height:44px}
   .p2-page .p2-sun-art{width:36px;height:42px}

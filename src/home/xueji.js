@@ -137,7 +137,7 @@
   ];
   const SIZE_LABEL = { small: '小', medium: '中', large: '大' };
   const TYPE_LABEL = { text: '写字', drawing: '画画', mixed: '混合' };
-  const CHANNEL_LABEL = { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'VChat', music: '音乐私信', moment: '动态', vchatPost: 'VChat 朋友圈', qchatPost: 'qchat 动态' };
+  const CHANNEL_LABEL = { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', music: '音乐私信', moment: '动态', vchatPost: 'vchat 朋友圈', qchatPost: 'qchat 动态' };
   /* 主动创作 / 回应作品的触发概率可在设置里调整（触发后写字 / 画画各半） */
   /* 联系人「画画」里代码随机线条的占比（其余抽预设图案） */
   const LINE_DOODLE_PCT = 40;
@@ -3425,7 +3425,7 @@
       '</div></div>' +
       '<div class="xj-group"><h4 class="rp-gt"><span>03</span>发送与查岗</h4>' +
         '<div class="rp-card xj-set">' +
-          '<p class="xj-note">' + esc(t.app) + '作品发到聊天框 / 动态 / VChat 朋友圈 / qchat 动态、2~3 个框概率、未回追问冷却、回复同步和偷拿手机优先动动态，都已并入桌面第三页「查岗」的「雪迹作品外发与提醒」与「雪迹查岗」模式，和普通查岗一起统一设置。</p>' +
+          '<p class="xj-note">' + esc(t.app) + '作品发到聊天框 / 动态 / vchat 朋友圈 / qchat 动态、2~3 个框概率、未回追问冷却、回复同步和偷拿手机优先动动态，都已并入桌面第三页「查岗」的「雪迹作品外发与提醒」与「雪迹查岗」模式，和普通查岗一起统一设置。</p>' +
           '<div class="xj-acts"><button type="button" class="id-btn" data-open-check>打开桌面「查岗」</button></div>' +
         '</div>' +
       '</div>' +
@@ -4808,9 +4808,48 @@
   H.register('xueji', { title: '雪迹', build: build });
   try { syncThemeChrome(); } catch (e) {}
 
+  /* 聊天页快捷雪迹：把一句话写成雪地上的文字作品并存进记录，返回图片消息内容 */
+  function quickPayload(text, cid, cb) {
+    text = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 30);
+    if (!text) { if (cb) cb(null); return; }
+    const cidArg = String(cid || activeCid() || 'ta');
+    let work = null;
+    withContactData(cidArg, function () {
+      if (!Array.isArray(DATA.canvases) || !DATA.canvases.length) {
+        DATA.canvases = [{ id: 'c1', createdAt: Date.now(), ratio: '9:13', size: 'medium' }];
+      }
+      let canvasId = DATA.currentCanvasId;
+      if (!canvasOf(canvasId)) { canvasId = DATA.canvases[0].id; DATA.currentCanvasId = canvasId; }
+      const d = canvasDims(canvasId);
+      const o = {
+        id: uid('o'), kind: 'text', text: text, source: 'user_input', cardId: '',
+        x: d.w / 2, y: d.h / 2, size: 'medium', scale: 1,
+        rotation: rnd(-4, 4), style: 'snow', color: colorVal('snow'), decorations: []
+      };
+      const m = textMetrics(o);
+      const maxW = Math.max(48, d.w - 36);
+      if (m.w > maxW) o.scale = Math.max(0.45, maxW / m.w);
+      const now = Date.now();
+      work = {
+        id: uid('w'), creator: 'user', type: 'text', createdAt: now,
+        sent: true, read: true, canvasId: canvasId, cw: d.w, ch: d.h,
+        objects: [o], fav: false, trigger: ''
+      };
+      DATA.works.push(work);
+      trimSnowWorks();
+      DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: now, read: true });
+      save();
+    });
+    if (!work) { if (cb) cb(null); return; }
+    workImageDataUrl(work, function (dataUrl) {
+      if (cb) cb(dataUrl ? { kind: 'image', src: dataUrl, text: text, snow: 1 } : null);
+    });
+  }
+
   window.YanioSnow = {
     openWork: openWork,
     openCanvas: function (id, opts) { H.openApp('xueji'); if (id) openCanvas(id, opts || {}); },
+    quickPayload: quickPayload,
     data: function () { return DATA; },
     pool: function () { return poolCards(); },
     checkActive: activeTick,

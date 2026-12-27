@@ -2659,3 +2659,166 @@ body.night .mu-pulse-col i{background:rgba(255,255,255,.1)}
 .mu-pulse-col.on i{background:linear-gradient(180deg,var(--mu-accent),var(--mu-accent-deep))}
 .mu-pulse-col em{font-size:9.5px}
 .mu-pulse-col.on em{color:var(--mu-accent);font-weight:700}
+
+/* ---------- 私信页收口：纯聊天布局 ---------- */
+.mu-app[data-dm-thread="1"] .mu-dock{display:none}
+.mu-app[data-dm-thread="1"] .mu-dm-compose{padding:6px;margin-bottom:calc(8px + var(--safe-b,0px))}
+.mu-dm-tophead{display:flex;align-items:center;gap:9px;min-width:0}
+.mu-dm-tophead .mu-dm-thread-ava .mu-ava{width:36px;height:36px;font-size:13px}
+.mu-dm-tophead .mu-dm-topname{
+  font-family:var(--serif);font-size:19px;font-weight:600;letter-spacing:.03em;line-height:1.2;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.mu-dm-tophead .mu-dm-thread-main em{font-size:10px;color:var(--mu-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-dm-plus{
+  flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--mu-line);
+  background:var(--mu-soft);color:var(--mu-sub);display:grid;place-items:center;cursor:pointer;
+  -webkit-appearance:none;appearance:none;transition:transform .12s ease,background .15s ease;
+}
+.mu-dm-plus svg{width:17px;height:17px;stroke-width:1.9}
+.mu-dm-plus:active{transform:scale(.94);background:var(--mu-accent-bg);color:var(--mu-accent)}
+.mu-dm-more-sheet .mu-sheet-list button em{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ============================================================
+   私信页视觉精修：纸白玻璃 + 唱片律动
+   ============================================================ */
+/* 列表：留白、宋体姓名、细分隔、渐变未读 */
+.mu-dm{padding-top:2px;gap:12px}
+.mu-dm-list{padding:6px;border-radius:26px;gap:0}
+.mu-dm-item{gap:12px;padding:11px 10px;border-radius:18px;position:relative}
+.mu-dm-item + .mu-dm-item::before{
+  content:"";position:absolute;left:68px;right:14px;top:0;height:1px;
+  background:var(--mu-line);opacity:.7;pointer-events:none;
+}
+.mu-dm-item .mu-ava{
+  width:46px;height:46px;font-size:15px;
+  box-shadow:0 0 0 2px var(--mu-card),0 8px 16px -12px rgba(20,22,28,.45);
+}
+.mu-dm-top b{font-family:var(--serif);font-size:14.5px;font-weight:600;letter-spacing:.03em}
+.mu-dm-top em{font-size:10px;font-variant-numeric:tabular-nums}
+.mu-dm-prev{font-size:11.5px;line-height:1.4}
+.mu-dm-pill{padding:3px 7px;font-size:9px}
+.mu-dm-badge{
+  min-width:19px;height:19px;line-height:19px;font-size:10px;font-weight:700;
+  background:linear-gradient(145deg,var(--mu-accent),var(--mu-accent-deep));
+  color:var(--mu-on-accent,#fff);box-shadow:0 4px 8px -5px rgba(0,0,0,.4);
+}
+
+/* 会话顶栏：头像描边 + 正在听律动 */
+.mu-dm-tophead .mu-dm-thread-ava .mu-ava{
+  width:38px;height:38px;font-size:13px;
+  box-shadow:0 0 0 2px var(--mu-card),0 8px 16px -12px rgba(20,22,28,.45);
+}
+.mu-dm-tophead .mu-dm-thread-main em{display:flex;align-items:center;gap:5px;font-size:10px}
+.mu-dm-eq{display:inline-flex;align-items:flex-end;gap:1.5px;height:10px;flex:none}
+.mu-dm-eq i{
+  display:block;width:2px;height:6px;border-radius:1px;background:var(--mu-accent);
+  transform-origin:bottom;animation:muDmEq .9s ease-in-out infinite;
+}
+.mu-dm-eq i:nth-child(1){height:5px;animation-delay:-.2s}
+.mu-dm-eq i:nth-child(2){height:9px;animation-delay:-.55s}
+.mu-dm-eq i:nth-child(3){height:6px;animation-delay:-.35s}
+@keyframes muDmEq{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
+
+/* 一起听条：唱片封面 + 小标 */
+.mu-dm-together{
+  padding:9px 11px;border-radius:16px;gap:10px;margin-bottom:9px;
+  box-shadow:0 12px 24px -22px rgba(20,22,28,.5);
+}
+.mu-dm-together-art{width:40px;height:40px;border-radius:50%;box-shadow:0 4px 10px -6px rgba(0,0,0,.4)}
+.mu-dm-together-cov{width:40px;height:40px;border-radius:50%}
+.mu-dm-together-txt em{font-size:9px;letter-spacing:.08em;font-weight:600}
+.mu-dm-together-txt b{font-size:12px}
+
+/* 消息区与气泡 */
+.mu-dm-msgs{padding:14px 12px;border-radius:24px;gap:9px;border-color:var(--mu-line)}
+.mu-dm-day,.mu-dm-sys{font-size:9.5px;letter-spacing:.03em;padding:3px 11px;background:var(--mu-soft);border-color:var(--mu-line)}
+.mu-dm-msg .mu-ava{width:26px;height:26px;font-size:10px;box-shadow:0 0 0 2px var(--mu-card)}
+.mu-dm-bubble{
+  padding:10px 14px;border-radius:19px;font-size:13px;line-height:1.6;
+  box-shadow:0 10px 20px -18px rgba(20,22,28,.45);
+}
+.mu-dm-msg.from-me .mu-dm-bubble{border-bottom-right-radius:5px;box-shadow:0 10px 20px -16px rgba(20,22,28,.45)}
+.mu-dm-msg.from-ta .mu-dm-bubble{border-bottom-left-radius:5px}
+.mu-dm-typing{padding:11px 14px}
+
+/* 歌曲 / 一起听卡片 */
+.mu-dm-card{
+  width:min(236px,100%);padding:10px;border-radius:18px;
+  box-shadow:0 14px 28px -24px rgba(20,22,28,.5);
+}
+.mu-dm-card .mu-row-cov{width:52px;height:52px;border-radius:14px;box-shadow:0 6px 14px -8px rgba(0,0,0,.35)}
+.mu-dm-card-main{gap:10px}
+.mu-dm-card-tag{font-size:8.5px;letter-spacing:.1em}
+.mu-dm-card-txt b{font-size:12.5px}
+.mu-dm-card-txt span{font-size:10px}
+.mu-dm-card-play{
+  width:32px;height:32px;
+  background:linear-gradient(145deg,var(--mu-accent),var(--mu-accent-deep));
+  color:var(--mu-on-accent,#fff);box-shadow:0 6px 12px -8px rgba(0,0,0,.45);
+}
+.mu-dm-card-play svg{width:14px;height:14px}
+.mu-dm-card-state{margin-top:8px;padding-top:7px;font-size:10px}
+.mu-dm-card-acts{gap:6px;margin-top:8px}
+.mu-dm-card-acts .mu-btn{min-height:33px;border-radius:11px;font-size:10.5px}
+
+/* 空会话 */
+.mu-dm-empty{
+  padding:30px 20px;gap:8px;border-style:solid;border-radius:26px;
+  background:radial-gradient(120% 100% at 50% 0%,var(--mu-card2),var(--mu-card));
+}
+.mu-dm-empty-ic{
+  width:58px;height:58px;border-radius:20px;margin-bottom:4px;
+  background:linear-gradient(145deg,var(--mu-accent-bg),transparent);
+  border:1px solid var(--mu-line);box-shadow:0 12px 24px -18px rgba(20,22,28,.45);
+}
+.mu-dm-empty-ic svg{width:26px;height:26px}
+.mu-dm-empty b{font-size:16px;letter-spacing:.03em}
+.mu-dm-empty em{font-size:11px;line-height:1.7}
+.mu-dm-empty .mu-btn{border-radius:999px}
+
+/* 输入栏：胶丸玻璃 + 聚焦柔光 */
+.mu-dm-compose{
+  padding:6px;gap:5px;border-radius:26px;
+  box-shadow:0 14px 30px -24px rgba(20,22,28,.5);
+  transition:border-color .18s ease,box-shadow .18s ease;
+}
+.mu-dm-compose:focus-within{
+  border-color:var(--mu-accent);
+  box-shadow:0 0 0 3px var(--mu-accent-bg),0 14px 30px -24px rgba(20,22,28,.5);
+}
+.mu-dm-compose input{height:36px;padding:0 4px;font-size:13.5px}
+.mu-dm-plus{
+  width:36px;height:36px;border:0;background:var(--mu-soft);
+  transition:transform .12s ease,background .15s ease,color .15s ease;
+}
+.mu-dm-send{
+  width:38px;height:38px;
+  background:linear-gradient(145deg,var(--mu-accent),var(--mu-accent-deep));
+  color:var(--mu-on-accent,#fff);box-shadow:0 6px 12px -8px rgba(0,0,0,.4);
+  transition:transform .12s ease,opacity .15s ease;
+}
+.mu-dm-send:active{transform:scale(.92)}
+
+/* 「+」面板：三宫格 */
+.mu-dm-more-sheet{padding-bottom:calc(20px + var(--safe-b,0px))}
+.mu-dm-more-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:16px 2px 4px}
+.mu-dm-more-item{
+  display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px 10px;
+  border-radius:20px;border:1px solid var(--mu-line);background:var(--mu-soft);
+  color:var(--mu-ink);cursor:pointer;-webkit-appearance:none;appearance:none;text-align:center;
+  transition:transform .12s ease,background .15s ease;
+}
+.mu-dm-more-item:active{transform:scale(.95);background:var(--mu-accent-bg)}
+.mu-dm-more-ic{
+  width:50px;height:50px;border-radius:17px;display:grid;place-items:center;margin-bottom:4px;
+  background:var(--mu-card);color:var(--mu-accent);border:1px solid var(--mu-line);
+  box-shadow:0 8px 16px -14px rgba(20,22,28,.45);
+}
+.mu-dm-more-ic svg{width:22px;height:22px}
+.mu-dm-more-item b{font-size:11.5px;font-weight:600;line-height:1.25}
+.mu-dm-more-item em{
+  font-style:normal;font-size:9px;line-height:1.3;color:var(--mu-faint);
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.mu-dm-tophead .mu-dm-topstatus{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -1196,7 +1196,7 @@
                 (listSafeCount() > 1 ? '<button class="id-btn danger" type="button" data-contact-del="' + esc(sel.id) + '">删除联系人</button>' : '') +
               '</div>'
             : '') +
-          '<p class="calls-foot">点头像可以更换通讯录头像；通讯录昵称用于短信 / 通话，也是触发联系人抢手机时显示的名字（留空恢复为「联系人」）。动态私信昵称在设置「形象 → 动态及私信」里改。</p>' +
+          '<p class="calls-foot">点头像可以更换通讯录头像；通讯录昵称是固定昵称，聊天 / 短信 / 音乐私信 / 动态私信 / VChat / qchat 都显示这个名字（也是抢手机发送者小标；留空恢复为「联系人」）。各页面账号昵称在联系人详情或对应应用里单独设置，不会覆盖通讯录昵称。</p>' +
           '<p class="calls-foot">通话里不能打字；按住说话或切到模拟发送，' + esc(sel.name) + '会用主字卡回你。</p>' +
           '<input type="file" accept="image/*" id="contact-ava-file" class="x-file-off" tabindex="-1" aria-hidden="true">' +
         '</div>';
@@ -1518,11 +1518,7 @@
       const id = selectedContactId || (C ? C.activeId() : c.id);
       let ok = false;
       if (C) {
-        if (id === C.activeId() && H.identity && H.identity.setName) {
-          ok = !!H.identity.setName('sms', 'peer', v);
-        } else {
-          ok = !!C.setName(id, v, 'sms');
-        }
+        ok = !!C.setName(id, v, 'sms');
       } else if (H.identity && H.identity.setName) {
         ok = !!H.identity.setName('sms', 'peer', v);
       }

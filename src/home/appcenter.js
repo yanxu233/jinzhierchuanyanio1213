@@ -1,4 +1,4 @@
-/* yanio · 桌面第三页：应用中心
+/* yanio · 桌面第二页：应用中心
    - 真正卸载 / 重新下载桌面功能：卸载后图标、底栏与相关小组件隐藏，
      打开入口被拦截，联系人侧的主动触发也会按 Home.appInstalled(id) 暂停；
    - 不删除应用数据，重新下载回来即可继续使用；
@@ -15,29 +15,29 @@
     { id: 'chat', name: '聊天', icon: 'i-chat', sec: 'p1', desc: '和联系人发消息、红包、语音与收藏' },
     { id: 'moments', name: '动态', icon: 'i-moments', sec: 'p1', desc: '黑X 风格动态、私信与通知' },
     { id: 'qchat', name: 'qchat', icon: 'i-qchat', sec: 'p1', desc: 'QQ 风格聊天、空间动态与红包' },
-    { id: 'vchat', name: 'VChat', icon: 'i-vchat', sec: 'p1', desc: '微信风格聊天、朋友圈、红包礼物' },
+    { id: 'vchat', name: 'vchat', icon: 'i-vchat', sec: 'p1', desc: '微信风格聊天、朋友圈、红包礼物' },
     { id: 'album', name: '相册', icon: 'i-album', sec: 'p1', desc: '照片分类、合影与收藏' },
     { id: 'camera', name: '相机', icon: 'i-camera', sec: 'p1', desc: '拍照与合照贴纸' },
     { id: 'cards', name: '字卡库', icon: 'i-cards', sec: 'p1', desc: '字卡、素材与回复语料' },
-    { id: 'settings', name: '设置', icon: 'i-settings', sec: 'p1', desc: '回复、主动、动态与聊天框权限' },
+    { id: 'settings', name: '回复设置', icon: 'i-settings', sec: 'p1', desc: '回复、主动、动态与聊天框权限' },
 
-    { id: 'calendar', name: '日历', icon: 'i-calendar', sec: 'p2', desc: '月历、日程与纪念日' },
-    { id: 'favorites', name: '收藏', icon: 'i-star', sec: 'p2', desc: '聊天、动态与信件收藏' },
+    { id: 'appcenter', name: '应用中心', icon: 'i-appcenter', sec: 'p2', desc: '卸载与重新下载桌面功能', lock: true },
     { id: 'contacts', name: '联系人', icon: 'i-contacts', sec: 'p2', desc: '通讯录、名片与话费管理' },
-    { id: 'phone', name: '查手机', icon: 'i-phone', sec: 'p2', desc: 'TA 的手机、相册与聊天草稿' },
-    { id: 'reading', name: '阅读', icon: 'i-reading', sec: 'p2', desc: '本地书库、阅读进度与一起看' },
-    { id: 'mailbox', name: '信箱', icon: 'i-mailbox', sec: 'p2', desc: '纸白封信、收件与联系人来信' },
-    { id: 'compass', name: '指南针', icon: 'i-compass', sec: 'p2', desc: 'TA 的方位感知与磁北罗盘' },
     { id: 'checkin', name: '被查岗', icon: 'i-checkin', sec: 'p2', desc: '查岗、偷拿手机与换状态设置' },
+    { id: 'phone', name: '查手机', icon: 'i-phone', sec: 'p2', desc: 'TA 的手机、相册与聊天草稿' },
+    { id: 'compass', name: '指南针', icon: 'i-compass', sec: 'p2', desc: 'TA 的方位感知与磁北罗盘' },
+    { id: 'mailbox', name: '信箱', icon: 'i-mailbox', sec: 'p2', desc: '纸白封信、收件与联系人来信' },
+    { id: 'reading', name: '阅读', icon: 'i-reading', sec: 'p2', desc: '本地书库、阅读进度与一起看' },
+    { id: 'calendar', name: '日历', icon: 'i-calendar', sec: 'p2', desc: '月历、日程与纪念日' },
 
     { id: 'data', name: '统计', icon: 'i-data', sec: 'p3', desc: '相处天数、消息与互动统计' },
-    { id: 'xueji', name: '雪迹', icon: 'i-xueji', sec: 'p3', desc: '雪地画板、主题画板与作品外发' },
-    { id: 'wenxin', name: '问心', icon: 'i-wenxin', sec: 'p3', desc: '互动问答、投票与接龙' },
-    { id: 'touch', name: '触碰', icon: 'i-touch', sec: 'p3', desc: '触碰动作、留言卡与回应' },
+    { id: 'favorites', name: '收藏', icon: 'i-star', sec: 'p3', desc: '聊天、动态与信件收藏' },
     { id: 'redpacket', name: '红包', icon: 'i-redpacket', sec: 'p3', desc: '红包记录、联系人红包与全部余额' },
     { id: 'gift', name: '礼物', icon: 'i-gift', sec: 'p3', desc: '小小心意铺、手作礼物与礼物册' },
     { id: 'weather', name: '天气', icon: 'i-weather', sec: 'p3', desc: '实时天气、逐时与 7 日预报' },
-    { id: 'appcenter', name: '应用中心', icon: 'i-appcenter', sec: 'p3', desc: '卸载与重新下载桌面功能', lock: true },
+    { id: 'xueji', name: '雪迹', icon: 'i-xueji', sec: 'p3', desc: '雪地画板、主题画板与作品外发' },
+    { id: 'wenxin', name: '问心', icon: 'i-wenxin', sec: 'p3', desc: '互动问答、投票与接龙' },
+    { id: 'touch', name: '触碰', icon: 'i-touch', sec: 'p3', desc: '触碰动作、留言卡与回应' },
 
     { id: 'maze', name: '迷宫', icon: 'i-maze', sec: 'p4', desc: '和联系人合作找路逃出' },
     { id: 'ddz', name: '斗地主', icon: 'i-ddz', sec: 'p4', desc: '纸白牌桌、欢乐豆与战绩' },

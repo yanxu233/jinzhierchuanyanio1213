@@ -1,7 +1,7 @@
 /* yanio · 桌面第三页：红包
-   - 只读汇总聊天 / qchat / VChat 里的红包记录：我发出的、收到的、联系人的红包；
+   - 只读汇总聊天 / qchat / vchat 里的红包记录：我发出的、收到的、联系人的红包；
    - 「全部余额」把当前各功能里能看到的余额收在一页：礼物铺余额、红包往来、
-     通话话费、VChat 亲属卡、斗地主欢乐豆、大富翁现金；
+     通话话费、vchat 亲属卡、斗地主欢乐豆、大富翁现金；
    - 不新增存储键，点击记录 / 联系人可看详情或跳回来源应用。 */
 (function () {
   "use strict";
@@ -17,7 +17,7 @@
   const MONOPOLY_KEY = 'yanio.monopoly.v1';
   const GIFT_KEY = 'yanio.gift.v1';
 
-  const SRC_NAME = { chat: '聊天', qchat: 'qchat', vchat: 'VChat' };
+  const SRC_NAME = { chat: '聊天', qchat: 'qchat', vchat: 'vchat' };
   const SRC_APP = { chat: 'chat', qchat: 'qchat', vchat: 'vchat' };
   const TABS = [
     { id: 'all', name: '全部记录' },
@@ -263,7 +263,7 @@
       html += '<div class="rpk-kv"><span>' + esc(contactName(String(c.id))) + ' 的话费</span><b>我 ' + esc(fenMoney(cr.me)) + ' · TA ' + esc(fenMoney(cr.ta)) + '</b></div>';
     });
     html += '</div>';
-    html += '<div class="rpk-bal-card"><div class="rpk-bal-head"><b>VChat 亲属卡</b><em>可用额度</em></div>';
+    html += '<div class="rpk-bal-card"><div class="rpk-bal-head"><b>vchat 亲属卡</b><em>可用额度</em></div>';
     if (!cards.length) html += '<div class="rpk-kv"><span>亲属卡</span><b>还没有绑定</b></div>';
     else cards.forEach(function (c) {
       html += '<div class="rpk-kv"><span>' + esc(contactName(c.cid)) + (c.pending ? ' · 待领取' : '') + '</span><b>剩余 ' + esc(money(c.remain)) + ' / ' + esc(money(c.limit)) + '</b></div>';
@@ -348,11 +348,11 @@
         : '';
       body = filterBar + (list.length
         ? '<div class="rpk-list">' + list.map(rowHtml).join('') + '</div>'
-        : '<div class="rpk-empty"><b>' + (state.tab === 'in' ? '还没收到红包' : state.tab === 'out' ? '还没发出红包' : '还没有红包记录') + '</b><span>在聊天、qchat 或 VChat 里发 / 收红包后，记录会自动汇总在这里。</span></div>');
+        : '<div class="rpk-empty"><b>' + (state.tab === 'in' ? '还没收到红包' : state.tab === 'out' ? '还没发出红包' : '还没有红包记录') + '</b><span>在聊天、qchat 或 vchat 里发 / 收红包后，记录会自动汇总在这里。</span></div>');
     }
 
     rootEl.innerHTML = '<div class="rpk-app">' +
-      H.hero('RED PACKET · 红包', '红包', '汇总聊天、qchat 与 VChat 里发出的红包和收到的红包，也能一页查看全部余额。') +
+      H.hero('RED PACKET · 红包', '红包', '汇总聊天、qchat 与 vchat 里发出的红包和收到的红包，也能一页查看全部余额。') +
       '<div class="rpk-sum">' +
         '<div class="rpk-stat"><span>我发出的</span><b>' + esc(money(sum.sentSum)) + '</b><em>' + sum.sentN + ' 个</em></div>' +
         '<div class="rpk-stat"><span>收到的</span><b>' + esc(money(sum.recvSum)) + '</b><em>' + sum.recvN + ' 个</em></div>' +

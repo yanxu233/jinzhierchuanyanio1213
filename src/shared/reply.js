@@ -10,13 +10,13 @@ window.Y = window.Y || {};
   const SYMS = ['，', '。', '！', '？', '……', '——', ' ', '\n'];
 
   /* 六个聊天框可以各走各的回复节奏；默认统一。
-     qchat / VChat / 音乐私信只用回复节奏（等待时长 + 一轮条数），其余回复规则在各自应用内。 */
+     qchat / vchat / 音乐私信只用回复节奏（等待时长 + 一轮条数），其余回复规则在各自应用内。 */
   const CHANNELS = [
     { id: 'chat', name: '聊天', hint: '聊天视图' },
     { id: 'sms', name: '短信', hint: '桌面短信' },
     { id: 'dm', name: '私信', hint: '动态私信' },
     { id: 'qchat', name: 'qchat', hint: 'QQ 聊天', paceOnly: true },
-    { id: 'vchat', name: 'VChat', hint: '微信聊天', paceOnly: true },
+    { id: 'vchat', name: 'vchat', hint: '微信聊天', paceOnly: true },
     { id: 'music', name: '音乐私信', hint: '一起听私信', paceOnly: true }
   ];
 

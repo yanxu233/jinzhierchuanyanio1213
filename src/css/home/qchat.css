@@ -156,7 +156,7 @@ body.night .qc-lvb{background:rgba(236,233,225,.1);color:var(--ink, #ece9e1)}
 .qc-top-plus svg{width:24px;height:24px;stroke-width:1.7}
 .qc-title{flex:1;min-width:0;margin:0;line-height:1.3;text-align:left}
 
-/* 底部 Home 条：与 VChat 一致，在根页面点它返回桌面（触屏没有 Esc） */
+/* 底部 Home 条：与 vchat 一致，在根页面点它返回桌面（触屏没有 Esc） */
 .qc-homebar{
   flex:none;width:100%;height:20px;padding:0;border:0;background:var(--qc-nav);
   display:flex;align-items:center;justify-content:center;cursor:pointer;
@@ -2181,3 +2181,44 @@ body.night .qc-call-opt span{background:rgba(255,255,255,.1);color:#eee;box-shad
   flex:0 0 auto;width:min(100%,248px);max-width:100%;margin-top:0;
 }
 .qc-zp-shots .x-shot:only-child{width:min(100%,268px)}
+
+/* 聊天页快捷功能卡片：音乐 / 问心 / 触碰 */
+.qc-qk-card{
+  display:flex;flex-direction:column;gap:6px;
+  width:236px;max-width:100%;box-sizing:border-box;
+  padding:11px 13px;border-radius:16px;
+  color:#1f2329;background:var(--qc-card,#fff);
+  border:1px solid var(--qc-hair,rgba(0,0,0,.08));
+  box-shadow:0 4px 14px -10px rgba(0,0,0,.2);
+}
+.qc-qk-top{display:flex;align-items:center;gap:7px}
+.qc-qk-top b{font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--qc-sub,#6b7280)}
+.qc-qk-ic{
+  flex:none;width:27px;height:27px;border-radius:9px;display:grid;place-items:center;
+  font-size:13px;line-height:1;color:#8f4a43;background:rgba(143,74,67,.1);
+}
+.qc-qk-music{flex-direction:row;align-items:center;gap:10px}
+.qc-qk-music .qc-qk-ic{width:36px;height:36px;border-radius:11px;font-size:16px;color:#7d54a6;background:rgba(125,84,166,.12)}
+.qc-qk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.qc-qk-main b{font-size:13px;font-weight:600;line-height:1.35;color:var(--qc-text,#1f2329);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qc-qk-main em{font-style:normal;font-size:10.5px;color:var(--qc-sub,#6b7280);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qc-qk-tag{flex:none;font-size:9px;font-weight:600;letter-spacing:.04em;color:rgba(125,84,166,.85);padding:3px 7px;border-radius:999px;background:rgba(125,84,166,.1)}
+.qc-qk-q{font-size:13px;line-height:1.55;font-weight:500;color:var(--qc-text,#1f2329);word-break:break-word}
+.qc-qk-opts{display:flex;flex-wrap:wrap;gap:5px}
+.qc-qk-opts span{max-width:100%;font-size:10.5px;color:var(--qc-sub,#6b7280);padding:3px 8px;border-radius:8px;background:rgba(127,127,127,.09);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qc-qk-acts{display:flex;flex-wrap:wrap;gap:5px}
+.qc-qk-acts span{font-size:10.5px;color:rgba(143,74,67,.86);padding:3px 8px;border-radius:999px;background:rgba(143,74,67,.1)}
+.qc-qk-note{font-size:11.5px;line-height:1.55;color:var(--qc-sub,#4b5563);word-break:break-word}
+body.night .qc-qk-card{background:#1f2026;border-color:rgba(255,255,255,.09);color:#e8e6e1;box-shadow:none}
+body.night .qc-qk-top b,
+body.night .qc-qk-main em{color:rgba(232,230,225,.55)}
+body.night .qc-qk-main b,
+body.night .qc-qk-q{color:#f0eee8}
+body.night .qc-qk-ic{color:#e2a39b;background:rgba(226,163,155,.14)}
+body.night .qc-qk-music .qc-qk-ic{color:#cda2ef;background:rgba(205,162,239,.14)}
+body.night .qc-qk-tag{color:#cda2ef;background:rgba(205,162,239,.12)}
+body.night .qc-qk-opts span{color:rgba(232,230,225,.62);background:rgba(255,255,255,.07)}
+body.night .qc-qk-acts span{color:#e2a39b;background:rgba(226,163,155,.13)}
+body.night .qc-qk-note{color:rgba(232,230,225,.62)}
+/* 加号面板新增礼物 / 音乐 / 雪迹 / 问心 / 触碰：三行完整露出，超出可滚 */
+.qc-panel-plus{height:min(292px,46vh);max-height:46vh;overflow-y:auto}

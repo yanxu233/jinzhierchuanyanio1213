@@ -332,15 +332,15 @@
     if (isMyPost(m)) return '';
     return POV ? '' : String((m && m.byId) || '');
   }
-  /* 私信里对面显示谁：用户视角＝联系人、联系人视角＝用户；存储的 t.name 仍是联系人 */
+  /* 私信里对面显示谁：用户视角＝联系人、联系人视角＝用户；优先通讯录固定昵称 */
   function dmPeerName(t) {
     if (POV) return IDENT.peer;
-    return String((t && t.name) || contactNameById(threadCid(t), '') || '联系人');
+    return String(contactNameById(threadCid(t), '') || (t && t.name) || '联系人');
   }
   function dataUserName() { return POV ? IDENT.peer : meName(); }
   function dataContactName(t) {
     if (POV) return IDENT.me;
-    return String((t && t.name) || contactNameById(threadCid(t), '') || IDENT.peer || '联系人');
+    return String(contactNameById(threadCid(t), '') || (t && t.name) || IDENT.peer || '联系人');
   }
   /* 跨手机操作的真实操作人：动态里的 viaPhone 内容一律写清是谁按的 */
   function viaRealName(item, fallback) {
@@ -2030,7 +2030,7 @@
       : '';
     const head = how === 'chat' ? shotStatusHtml(idLook)
       : how === 'dm' ? '<span class="x-shot-peer-status"><span class="x-shot-handle">' + esc('@' + (String(idLook.meHandle || '').trim() || meName)) + '</span></span>'
-      : how === 'vchat' ? '<span class="x-shot-peer-status"><span class="x-shot-st-chat">VChat</span></span>'
+      : how === 'vchat' ? '<span class="x-shot-peer-status"><span class="x-shot-st-chat">vchat</span></span>'
       : how === 'qchat' ? '<span class="x-shot-peer-status"><span class="x-shot-st-chat">QQ</span></span>'
       : '';
     return '<div class="x-shot src-' + how + (styleLook.night ? ' night' : '') + ' ' + cls + '"' + (viewId ? ' data-shotview="' + esc(viewId) + '"' : '') + '>' +
@@ -2712,27 +2712,8 @@
         renderConf = R.cfgFor ? R.cfgFor('dm', allCfg) : allCfg;
       }
     } catch (e) {}
-    const dmReactsHtml = function (m) {
-      let list = Array.isArray(m && m.reacts) ? m.reacts : (m && m.react ? [m.react] : []);
-      list = list.filter(function (r) { return r && (r.emoji || r.img); }).slice(-1);
-      if (!list.length) return '';
-      return '<div class="x-dm-reacts">' + list.map(function (r) {
-        const fresh = r.at && (Date.now() - Number(r.at) < 900);
-        if (r.img) {
-          const ref = String(r.img);
-          let src = H.photoSrc ? H.photoSrc({ src: ref }) : ref;
-          if (!src && ref && window.Y && window.Y.store && window.Y.store.media) {
-            src = window.Y.store.media.raw(ref) || '';
-          }
-          return '<span class="x-dm-react has-img' + (fresh ? ' pop' : '') + '">' +
-            '<img' + (src ? ' src="' + esc(src) + '"' : '') + ' alt="" decoding="async"></span>';
-        }
-        return '<span class="x-dm-react' + (fresh ? ' pop' : '') + '">' + esc(r.emoji) + '</span>';
-      }).join('') + '</div>';
-    };
     const lineOpen = function (side, m, mi) {
-      const rr = dmReactsHtml(m);
-      return '<div class="x-dm-line ' + side + (rr ? ' has-react' : '') + '" data-mi="' + mi + '">' + rr;
+      return '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">';
     };
     msgs.forEach((m, idx) => {
       const mi = start + idx;
@@ -3402,6 +3383,9 @@
   function editUserHtml() {
     const nm = userName || IDENT.peer || '联系人';
     const cid = editCid();
+    const C = contactsApi();
+    let acctNick = '';
+    try { if (C && C.accountNick) acctNick = C.accountNick(cid, 'moments') || ''; } catch (e) {}
     const banner = peerBanner(cid);
     const fallbackBio = USER_BIOS[hashStr('bio|' + nm) % USER_BIOS.length];
     return '<div class="x-edit">' +
@@ -3413,13 +3397,13 @@
         '<span class="x-edit-avaimg"><img src="' + avatarFor(nm, cid) + '" alt=""></span>' +
         '<button class="x-edit-imgbtn" type="button" data-xeditpeerava>更换头像</button>' +
       '</div>' +
-      '<label class="x-edit-field"><span>昵称</span>' +
-        '<input id="x-edit-peer-name" type="search" maxlength="16" value="' + esc(nm) + '" placeholder="联系人"></label>' +
+      '<label class="x-edit-field"><span>账号昵称</span>' +
+        '<input id="x-edit-peer-name" type="search" maxlength="16" value="' + esc(acctNick || nm) + '" placeholder="' + esc(nm) + '"></label>' +
       '<label class="x-edit-field"><span>@用户名</span>' +
         '<div class="x-edit-at"><i>@</i><input id="x-edit-peer-handle" type="search" maxlength="20" value="' + esc(peerHandle(cid)) + '" placeholder="' + esc(handleFor(nm, userId).replace(/^@/, '')) + '"></div></label>' +
       '<label class="x-edit-field"><span>简介</span>' +
         '<textarea id="x-edit-peer-bio" maxlength="120" rows="3" placeholder="' + esc(fallbackBio) + '">' + esc(peerBio(cid)) + '</textarea></label>' +
-      '<p class="x-edit-hint">' + (IDENT.mode === 'shared' ? '头像和昵称与聊天、通讯录共用；' : '头像和昵称只用于「动态及私信」这一套；') + '@用户名、背景图和简介只在动态里显示。</p>' +
+      '<p class="x-edit-hint">头像与通讯录共用；账号昵称只作 TA 的动态账号资料，动态、私信与所有页面仍显示通讯录固定昵称「' + esc(nm) + '」；@用户名、背景图和简介只在动态里显示。</p>' +
       '<button class="x-edit-save" type="button" data-xeditusersave>保存</button>' +
       '<input type="file" id="x-edit-peer-ava-file" accept="image/*" class="x-file-off" tabindex="-1" aria-hidden="true">' +
       '<input type="file" id="x-edit-peer-banner-file" accept="image/*" class="x-file-off" tabindex="-1" aria-hidden="true">' +
@@ -3451,27 +3435,25 @@
     reader.readAsDataURL(file);
   }
 
-  /* 改昵称 / 头像：写「动态及私信」这一套（共用池模式下 Y.store.identity 会同步 root） */
+  /* 改昵称 / 头像：我的昵称写「动态及私信」这一套；联系人视角只改账号昵称，不动通讯录固定昵称 */
   function applyMyName(raw) {
     const val = String(raw || '').trim().slice(0, 16) || (POV ? '联系人' : 'yanio');
-    const old = POV ? IDENT.me : '';
-    const ID = identApi();
-    if (ID) {
-      if (!ID.setName('moments', POV ? 'peer' : 'me', val, { remember: true, silent: true })) return false;
-    } else {
-      if (POV) {
-        const st = readStore('yanio.chat.style.v1') || {};
-        st.peer = val;
-        try { localStorage.setItem('yanio.chat.style.v1', JSON.stringify(st)); } catch (e) {}
-      } else {
-        const ui = uiDoc();
-        ui.name = val;
-        try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (e) {}
+    if (POV) {
+      const C = contactsApi();
+      const cid = activeContactId();
+      if (C && typeof C.setAccountNick === 'function') {
+        const canon = (C.name && (C.name(cid, 'moments') || C.name(cid, 'chat'))) || '';
+        if (!C.setAccountNick(cid, 'moments', val === canon ? '' : val)) return false;
+        return true;
       }
     }
-    if (POV) {
-      renameContactPosts(old, val, contactId());
-      if (following.has(old)) { following.delete(old); following.add(val); saveUI(); }
+    const ID = identApi();
+    if (ID) {
+      if (!ID.setName('moments', 'me', val, { remember: true, silent: true })) return false;
+    } else {
+      const ui = uiDoc();
+      ui.name = val;
+      try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (e) {}
     }
     return true;
   }
@@ -3499,21 +3481,14 @@
     if (stored) ui.banner = stored; else delete ui.banner;
     try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); return true; } catch (e) { return false; }
   }
-  /* 改联系人昵称：写「动态及私信」这一套；可按联系人 id 改任意联系人 */
+  /* 改联系人账号昵称：只写该联系人的动态账号昵称，不覆盖通讯录固定昵称 */
   function applyPeerName(raw, cid) {
-    const val = String(raw || '').trim().slice(0, 16) || '联系人';
     cid = String(cid || editCid());
+    const val = String(raw || '').trim().slice(0, 16);
     const C = contactsApi();
-    const old = (C && C.name) ? (C.name(cid, 'moments') || C.name(cid, 'chat') || '') : IDENT.peer;
-    const ID = identApi();
-    if (ID && ID.setName) {
-      if (!ID.setName('moments', 'peer', val, { remember: true, silent: true, contactId: cid })) return false;
-    } else if (C) {
-      if (!C.setName(cid, val, 'moments')) return false;
-    }
-    renameContactPosts(old, val, cid);
-    if (following.has(old)) { following.delete(old); following.add(val); saveUI(); }
-    return true;
+    if (!C || typeof C.setAccountNick !== 'function') return false;
+    const canon = (C.name ? (C.name(cid, 'moments') || C.name(cid, 'chat') || '') : '') || '';
+    return C.setAccountNick(cid, 'moments', val === canon ? '' : val);
   }
   function renameContactPosts(oldName, newName, contactId) {
     if (!oldName || !newName || oldName === newName) return;
@@ -5858,7 +5833,7 @@
     }, 120);
   });
 
-  /* VChat / qchat 等桌面应用复用同一套原生截图卡渲染：传入 shot 数据与 root 后补媒体 */
+  /* vchat / qchat 等桌面应用复用同一套原生截图卡渲染：传入 shot 数据与 root 后补媒体 */
   H.shotCardHtml = function (shot, fallbackLook, viewId, postCid) {
     try { return shotHtml(shot, fallbackLook, viewId, postCid); } catch (e) { return ''; }
   };

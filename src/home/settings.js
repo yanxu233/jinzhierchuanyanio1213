@@ -1206,17 +1206,14 @@
             }
           }
           if (c.nick) {
-            let oldName = '';
-            try { oldName = ID.get('chat', cid).peer || ''; } catch (e) {}
             const name = ID.pickNick('chat', 'peer', cid);
-            if (name) {
-              ID.setName('chat', 'peer', name, { remember: false, silent: true, contactId: cid });
+            const CA = window.Y && Y.contacts;
+            if (name && CA && typeof CA.setAccountNick === 'function') {
+              /* 只轮换各页面账号昵称；通讯录固定昵称不变，所有页面仍显示通讯录昵称 */
+              ['chat', 'music', 'moments', 'vchat', 'qchat'].forEach(function (acc) {
+                try { CA.setAccountNick(cid, acc, name); } catch (e) {}
+              });
               changed = true;
-              try {
-                if (oldName && oldName !== name && typeof H.momentsRenamePeer === 'function') {
-                  H.momentsRenamePeer(oldName, name, cid);
-                }
-              } catch (e) {}
             }
           }
         }
@@ -1899,12 +1896,12 @@
         identCard('chat', 'me', '我的昵称', '所有联系人和场景共用；聊天 / 短信 / 私信 / 动态都显示这个名字', '用户', cid) +
         libCard('chat', 'me', cid)) +
       group('id-g-peer', '02', '联系人名片 · ' + esc(cname),
-        identCard('chat', 'peer', '联系人昵称', '该联系人在聊天 / 短信 / 私信 / 动态 / 通讯录里显示；抢手机发消息时也显示这个名字', '联系人', cid) +
+        identCard('chat', 'peer', '通讯录昵称（固定）', '所有页面都显示这个昵称；在通讯录 / 短信 / 联系人里修改，抢手机发消息也显示这个名字', '联系人', cid) +
         libCard('chat', 'peer', cid)) +
       group('id-g-swap', '03', '自动更换',
-        swapCard('peer', 'TA 会自己换（每位联系人独立触发）', sw.peer) +
+        swapCard('peer', 'TA 会自己换（每位联系人独立触发，只换账号昵称）', sw.peer) +
         swapCard('me', '我也会换', sw.me) +
-        '<p class="id-hint">默认关闭：通讯录和名片保持固定昵称 / 头像。打开后，多位联系人各自独立计时，概率按联系人数均摊（避免人越多越频繁），默认 24~72 小时一轮、总概率 8%；各自从自己的头像库 / 昵称库里抽，「我」的名片全局共用一份。库里只有一张 / 一个时不会换，刚开启时先等一个间隔。</p>') +
+        '<p class="id-hint">默认关闭：通讯录保持固定昵称 / 头像。打开后，多位联系人各自独立计时，概率按联系人数均摊（避免人越多越频繁），默认 24~72 小时一轮、总概率 8%；各位联系人的昵称轮换只写入各页面账号昵称，聊天 / 短信 / 音乐 / 动态 / VChat / qchat 的列表与标题仍显示通讯录固定昵称；「我」的名片全局共用一份。库里只有一张 / 一个时不会换，刚开启时先等一个间隔。</p>') +
       '<div class="id-reset-row">' +
         '<button class="rp-reset" type="button" id="id-reset-me">恢复我的名片默认值</button>' +
         '<button class="rp-reset" type="button" id="id-reset-contact">恢复当前联系人名片默认值</button>' +
@@ -2319,10 +2316,10 @@
       hide: o.hideProbability + '% · ' + rangeText(o.hideAfterMin, o.hideAfterMax, o.hideUnit, 10, 240, 'min') + '后隐藏/删除',
       content: '发圈 ' + o.useEmojiProb + '/' + o.useKaomojiProb + ' · 评论 ' + o.useEmojiInComment + '/' + o.useKaomojiInComment,
       postText: '发动态 ' + o.postMomentCardProb + '% · 聊天 ' + o.postChatCardProb + '% · 配图 ' + o.postImageProb + '%',
-      shot: (o.shotEnabled ? '开' : '关') + ' · 聊天 ' + o.shotChatProb + '% · 短信 ' + o.shotSmsProb + '% · 私信 ' + o.shotDmProb + '% · VChat ' + o.shotVchatChatProb + '% · qchat ' + o.shotQchatChatProb + '%',
+      shot: (o.shotEnabled ? '开' : '关') + ' · 聊天 ' + o.shotChatProb + '% · 短信 ' + o.shotSmsProb + '% · 私信 ' + o.shotDmProb + '% · vchat ' + o.shotVchatChatProb + '% · qchat ' + o.shotQchatChatProb + '%',
       shotText: '发动态 ' + o.shotMomentCardProb + '% · 聊天 ' + o.shotChatCardProb + '% · 配图 ' + o.shotImageProb + '%',
       shotDest: '动态 ' + (o.shotMomentEnabled !== false ? o.shotMomentProb + '%' : '关') +
-        ' · VChat ' + (o.shotVchatEnabled ? o.shotVchatProb + '%' : '关') +
+        ' · vchat ' + (o.shotVchatEnabled ? o.shotVchatProb + '%' : '关') +
         ' · qchat ' + (o.shotQchatEnabled ? o.shotQchatProb + '%' : '关'),
       album: (o.shotAlbumEnabled ? '开' : '关') + ' · ' + o.shotAlbumProb + '%',
       vchatPost: (o.vchatPostEnabled ? '开' : '关') + ' · ' + o.vchatPublishProbability + '% · 每天最多 ' + o.vchatDailyMax + ' 条',
@@ -2345,7 +2342,7 @@
   }
   function platformPostSectionHtml(prefix, no, title, o, s, notes, poolState) {
     const isV = prefix === 'vchat';
-    const nm = isV ? 'VChat 朋友圈' : 'qchat 动态';
+    const nm = isV ? 'vchat 朋友圈' : 'qchat 动态';
     const postKey = prefix + 'Post';
     const textKey = prefix + 'Text';
     const reactKey = prefix + 'React';
@@ -2419,7 +2416,7 @@
         '<button type="button" data-mm-jump="mm-g-react">TA 回应你</button>' +
         '<button type="button" data-mm-jump="mm-g-content">内容</button>' +
         '<button type="button" data-mm-jump="mm-g-shot">TA 会截图</button>' +
-        '<button type="button" data-mm-jump="mm-g-vchat">VChat 朋友圈</button>' +
+        '<button type="button" data-mm-jump="mm-g-vchat">vchat 朋友圈</button>' +
         '<button type="button" data-mm-jump="mm-g-qchat">qchat 动态</button>' +
         '<button type="button" data-mm-jump="mm-g-snow">雪迹去向</button>' +
         '<button type="button" data-mm-jump="mm-g-ranges">数值范围</button>' +
@@ -2530,7 +2527,7 @@
             tile('聊天截图', mnum('shotChatProb', o.shotChatProb, 0, 100) + '<em>%</em>') +
             tile('短信截图', mnum('shotSmsProb', o.shotSmsProb, 0, 100) + '<em>%</em>') +
             tile('私信截图', mnum('shotDmProb', o.shotDmProb, 0, 100) + '<em>%</em>') +
-            tile('VChat 聊天截图', mnum('shotVchatChatProb', o.shotVchatChatProb, 0, 100) + '<em>%</em>') +
+            tile('vchat 聊天截图', mnum('shotVchatChatProb', o.shotVchatChatProb, 0, 100) + '<em>%</em>') +
             tile('qchat 聊天截图', mnum('shotQchatChatProb', o.shotQchatChatProb, 0, 100) + '<em>%</em>') +
             tile('每天最多', mnum('shotDailyMax', o.shotDailyMax, 0, 99) + '<em>条</em>') +
             tile('每次最多截图', mnum('shotShotsMax', o.shotShotsMax, 1, 6) + '<em>张</em>') +
@@ -2542,7 +2539,7 @@
             timeRange(mnum('shotMinSec', o.shotMinSec, 0.000001, 172800, true),
               mnum('shotMaxSec', o.shotMaxSec, 0.000001, 172800, true),
               'data-mm-unit', 'shotUnit', o.shotUnit) + '</div>' +
-          '<p class="rp-hint">你在聊天 / 短信 / 动态私信 / VChat 聊天 / qchat 聊天里发的话，TA 会按上面的概率截图，过一会儿把截图发到下方勾选的平台（动态 / VChat 朋友圈 / qchat 动态，见「截图发到哪些地方」）。每次命中后会取最近最多 12 条对话内容，拆成 1~「每次最多截图」张截图卡（每张最多 6 条；内容不够自动少）。只把文字消息当作触发点；截图里会保留图片、表情包、语音、链接卡、随机字卡与拍一拍，撤回 / 系统提示不画。夜间模式下截图会跟着变成深色。可设区间：触发概率 0–100%，每天最多 0–99 条，每次最多截图 1–6 张，截图冷却 0–48 小时，多久后发出来 1 秒–48 小时（均可选秒 / 分钟 / 小时）。</p>') +
+          '<p class="rp-hint">你在聊天 / 短信 / 动态私信 / vchat 聊天 / qchat 聊天里发的话，TA 会按上面的概率截图，过一会儿把截图发到下方勾选的平台（动态 / vchat 朋友圈 / qchat 动态，见「截图发到哪些地方」）。每次命中后会取最近最多 12 条对话内容，拆成 1~「每次最多截图」张截图卡（每张最多 6 条；内容不够自动少）。只把文字消息当作触发点；截图里会保留图片、表情包、语音、链接卡、随机字卡与拍一拍，撤回 / 系统提示不画。夜间模式下截图会跟着变成深色。可设区间：触发概率 0–100%，每天最多 0–99 条，每次最多截图 1–6 张，截图冷却 0–48 小时，多久后发出来 1 秒–48 小时（均可选秒 / 分钟 / 小时）。</p>') +
         mcard('shotText', '截图配文的文字来源', s.shotText, '',
           '<div class="rp-grid">' +
             tile('发动态字卡', mnum('shotMomentCardProb', o.shotMomentCardProb, 0, 100) + '<em>%</em>') +
@@ -2550,7 +2547,7 @@
             tile('追加图片', mnum('shotImageProb', o.shotImageProb, 0, 100) + '<em>%</em>') +
             tile('最多追加', mnum('shotImageMax', o.shotImageMax, 1, 9) + '<em>张</em>') +
           '</div>' +
-          '<p class="rp-hint">截图发到动态 / VChat 朋友圈 / qchat 动态时的配文与正常发圈同一套规则：正文固定从字卡库 → 聊天 → 主字卡取一张作基底；「发动态字卡」按概率（0–100%）再合入一张发动态 / 截图配文卡（日常 / 外出 / 工作 / 兴趣 / 休息 / 特别 / 截图配文，系统预设 + 自行添加），命中时两张卡合用（两张都用了）；「聊天字卡」按概率（0–100%）在第二条还没满时再补一张主字卡，最多两张文字卡。颜文字 / emoji 在「内容」里按发圈概率从字卡库 → 聊天 → 颜文字 / emoji 追加；「追加图片」（概率 0–100%）从字卡库 → 聊天 → 表情包 / 图片 里启用的图片字卡随机取 1~「最多追加」张（「最多追加」1–9 张；同一帖内不重复，最多 9 张，不超过可用图片卡数量），附在截图动态后面（没有图片字卡就不会带图）。截图配文＝系统预设 + 你自己添加的文案；点下方按钮可直接打开添加页，或在 字卡库 → 自行添加字卡 → 查手机 → 动态 → 截图配文 里添加，在 系统预设字卡 → 查手机 → 动态 → 截图配文 里单独开关系统预设。主字卡全被关闭时退回发动态 / 截图配文兜底；相关字卡含兜底全被关闭时会提醒你添加或启用字卡。</p>' +
+          '<p class="rp-hint">截图发到动态 / vchat 朋友圈 / qchat 动态时的配文与正常发圈同一套规则：正文固定从字卡库 → 聊天 → 主字卡取一张作基底；「发动态字卡」按概率（0–100%）再合入一张发动态 / 截图配文卡（日常 / 外出 / 工作 / 兴趣 / 休息 / 特别 / 截图配文，系统预设 + 自行添加），命中时两张卡合用（两张都用了）；「聊天字卡」按概率（0–100%）在第二条还没满时再补一张主字卡，最多两张文字卡。颜文字 / emoji 在「内容」里按发圈概率从字卡库 → 聊天 → 颜文字 / emoji 追加；「追加图片」（概率 0–100%）从字卡库 → 聊天 → 表情包 / 图片 里启用的图片字卡随机取 1~「最多追加」张（「最多追加」1–9 张；同一帖内不重复，最多 9 张，不超过可用图片卡数量），附在截图动态后面（没有图片字卡就不会带图）。截图配文＝系统预设 + 你自己添加的文案；点下方按钮可直接打开添加页，或在 字卡库 → 自行添加字卡 → 查手机 → 动态 → 截图配文 里添加，在 系统预设字卡 → 查手机 → 动态 → 截图配文 里单独开关系统预设。主字卡全被关闭时退回发动态 / 截图配文兜底；相关字卡含兜底全被关闭时会提醒你添加或启用字卡。</p>' +
           '<div data-mm-poolnotes="shot">' + notes.shot + '</div>' +
           '<div class="add-row"><span class="rp-hint add-note">想自己写几句截图配文？</span>' +
           '<button class="id-btn" type="button" id="mm-open-captions">打开截图配文管理</button></div>' +
@@ -2558,7 +2555,7 @@
           '<button class="id-btn" type="button" id="mm-test-shot">立刻试发一条</button></div>') +
         mcard('shotPerm', '截图动态：字卡权限与可用数量', '', '',
           '<p class="rp-hint">只在对应来源中取「已启用」的字卡：<br>' +
-          '· 触发权限：只有你在聊天 / 短信 / 动态私信 / VChat / qchat 里发出文字消息才触发截图，受上方截图开关、概率、冷却与每日上限限制；截图内容本身会保留图片 / 语音 / 链接卡 / 拍一拍等消息（撤回与系统提示除外）。<br>' +
+          '· 触发权限：只有你在聊天 / 短信 / 动态私信 / vchat / qchat 里发出文字消息才触发截图，受上方截图开关、概率、冷却与每日上限限制；截图内容本身会保留图片 / 语音 / 链接卡 / 拍一拍等消息（撤回与系统提示除外）。<br>' +
           '· 配文权限：聊天字卡（聊天 → 主字卡，固定基底；颜文字 / emoji 按内容概率追加）+ 发动态字卡（查手机 → 动态 → 六类，系统预设 + 自行添加，按概率合用）+ 截图配文（查手机 → 动态 → 截图配文；系统预设 + 自行添加，按概率合用）中已启用的字卡；系统预设可在字卡库单张 / 整组关闭，自行添加的文案可删除。<br>' +
           '· 截图数量：每次最多按「每次最多截图」拆成 1~N 张截图卡（1~6 张），最近最多 12 条对话内容按张分块、每张最多 6 条；对话内容不够会自动少。<br>' +
           '· 配图权限：字卡库 → 聊天 → 表情包 / 图片 里已启用的图片字卡，每次按「最多追加」随机取 1~N 张附在截图动态后面（同一帖内不重复，最多 9 张）；关闭 / 删除的字卡不会抽到，没有可用图片卡时不会附图。<br>' +
@@ -2568,15 +2565,15 @@
           '<div class="rp-line"><span class="rp-k">发到站内动态<small>原来的动态（黑 X）</small></span>' +
             '<span class="rp-time">' + msw('shotMomentEnabled', o.shotMomentEnabled !== false) +
             mnum('shotMomentProb', o.shotMomentProb, 0, 100) + '<em>%</em></span></div>' +
-          '<div class="rp-line"><span class="rp-k">发到 VChat 朋友圈<small>截图会画成图片发进朋友圈</small></span>' +
+          '<div class="rp-line"><span class="rp-k">发到 vchat 朋友圈<small>截图会画成图片发进朋友圈</small></span>' +
             '<span class="rp-time">' + msw('shotVchatEnabled', o.shotVchatEnabled) +
             mnum('shotVchatProb', o.shotVchatProb, 0, 100) + '<em>%</em></span></div>' +
           '<div class="rp-line"><span class="rp-k">发到 qchat 动态<small>截图会画成图片发进说说</small></span>' +
             '<span class="rp-time">' + msw('shotQchatEnabled', o.shotQchatEnabled) +
             mnum('shotQchatProb', o.shotQchatProb, 0, 100) + '<em>%</em></span></div>' +
-          '<p class="rp-hint">先按上面「TA 会截图」的开关、来源概率、冷却与每日上限触发；命中后每个平台各自掷一次概率。开关是权限：关掉或概率填 0% 就不会发过去；同一张截图可以同时命中多个平台。站内动态默认开启 100% 保持旧行为；VChat 朋友圈 / qchat 动态默认关闭，需要先打开权限开关并调概率。截图在 VChat / qchat 里会渲染成截图图片卡并带上同一句配文与追加图片；如果所有去向都没命中且「同时存进 TA 相册」也没命中，这次截图不会发出去。</p>' +
-          '<div class="add-row"><span class="rp-hint add-note">单独测试发到 VChat / qchat 的截图效果：</span>' +
-          '<button class="id-btn" type="button" id="mm-test-shot-vchat">试发 VChat 朋友圈</button>' +
+          '<p class="rp-hint">先按上面「TA 会截图」的开关、来源概率、冷却与每日上限触发；命中后每个平台各自掷一次概率。开关是权限：关掉或概率填 0% 就不会发过去；同一张截图可以同时命中多个平台。站内动态默认开启 100% 保持旧行为；vchat 朋友圈 / qchat 动态默认关闭，需要先打开权限开关并调概率。截图在 vchat / qchat 里会渲染成截图图片卡并带上同一句配文与追加图片；如果所有去向都没命中且「同时存进 TA 相册」也没命中，这次截图不会发出去。</p>' +
+          '<div class="add-row"><span class="rp-hint add-note">单独测试发到 vchat / qchat 的截图效果：</span>' +
+          '<button class="id-btn" type="button" id="mm-test-shot-vchat">试发 vchat 朋友圈</button>' +
           '<button class="id-btn" type="button" id="mm-test-shot-qchat">试发 qchat 动态</button></div>') +
         mcard('album', '同时存进 TA 相册', s.album, msw('shotAlbumEnabled', o.shotAlbumEnabled),
           '<div class="rp-grid one">' +
@@ -2584,24 +2581,24 @@
           '</div>' +
           '<p class="rp-hint">截图发动态的同时，有概率把同一张截图再存进 TA 手机的「截图」相册；填 0 就只发动态。可设区间：概率 0–100%。</p>')
       ) +
-      platformPostSectionHtml('vchat', '08', 'VChat 朋友圈', o, s, notes, pool) +
+      platformPostSectionHtml('vchat', '08', 'vchat 朋友圈', o, s, notes, pool) +
       platformPostSectionHtml('qchat', '09', 'qchat 动态', o, s, notes, pool) +
       group('mm-g-snow', '10', '雪迹图片发到动态平台',
         mcard('snowDest', '雪迹作品去向（权限 + 概率）', '', '',
           '<p class="rp-hint">雪迹图片 / 作品发到动态平台的权限开关与概率。和桌面「查岗 → 被查岗 → 雪迹作品外发与提醒」读写同一份设置（`yanio.snow.v1`），这里改完那边同步。<br>' +
-          '· 这里只管雪迹发到<b>站内动态 / VChat 朋友圈 / qchat 动态</b>；发到聊天框（聊天 / 短信 / 私信 / qchat 聊天 / VChat 聊天 / 音乐私信）是另一套，在「聊天框」页 → 雪迹发送。</p>' +
+          '· 这里只管雪迹发到<b>站内动态 / vchat 朋友圈 / qchat 动态</b>；发到聊天框（聊天 / 短信 / 私信 / qchat 聊天 / vchat 聊天 / 音乐私信）是另一套，在「聊天框」页 → 雪迹发送。</p>' +
           '<div class="rp-line"><span class="rp-k">发到站内动态<small>原来的动态（黑 X）</small></span>' +
             '<span class="rp-time">' + snowSwitch('momentOn', sx.momentOn !== false) + snowNum('momentPct', sx.momentPct, 0, 100) + '<em>%</em></span></div>' +
-          '<div class="rp-line"><span class="rp-k">发到 VChat 朋友圈<small>雪迹图片作为朋友圈配图</small></span>' +
+          '<div class="rp-line"><span class="rp-k">发到 vchat 朋友圈<small>雪迹图片作为朋友圈配图</small></span>' +
             '<span class="rp-time">' + snowSwitch('vchatOn', sx.vchatOn) + snowNum('vchatPct', sx.vchatPct, 0, 100) + '<em>%</em></span></div>' +
           '<div class="rp-line"><span class="rp-k">发到 qchat 动态<small>雪迹图片作为说说配图</small></span>' +
             '<span class="rp-time">' + snowSwitch('qchatOn', sx.qchatOn) + snowNum('qchatPct', sx.qchatPct, 0, 100) + '<em>%</em></span></div>' +
-          '<p class="rp-hint">开关是权限，关掉或概率填 0% 就不会发到对应平台；三个平台各掷各的概率，可同时命中。默认站内动态开启 20%，VChat 朋友圈 / qchat 动态默认关闭 20%。</p>')
+          '<p class="rp-hint">开关是权限，关掉或概率填 0% 就不会发到对应平台；三个平台各掷各的概率，可同时命中。默认站内动态开启 20%，vchat 朋友圈 / qchat 动态默认关闭 20%。</p>')
       ) +
       group('mm-g-ranges', '11', '数值范围一览',
         mcard('ranges', '可调数值范围一览', '', '',
           '<p class="rp-hint">所有输入框都可以直接修改，超出区间会自动收回到边界内：<br>' +
-          '· 概率类：0–100%（站内动态、VChat 朋友圈、qchat 动态各自的发圈概率 / 发动态字卡 / 聊天字卡 / 带图片 / 点赞 / 评论 / 回评；截图触发、截图去向（动态 / VChat / qchat）、截图配文来源、追加图片、隐藏 / 删除、emoji / 颜文字、截图存相册）。<br>' +
+          '· 概率类：0–100%（站内动态、vchat 朋友圈、qchat 动态各自的发圈概率 / 发动态字卡 / 聊天字卡 / 带图片 / 点赞 / 评论 / 回评；截图触发、截图去向（动态 / vchat / qchat）、截图配文来源、追加图片、隐藏 / 删除、emoji / 颜文字、截图存相册）。<br>' +
           '· 每天最多：发圈 0–99 条；截图 0–99 条。<br>' +
           '· 时间间隔：发圈间隔、发完歇一歇（可为 0）、隐藏 / 删除生效、截图冷却（可为 0）、点赞 / 评论 / 回复 / 自己追加评论、截图多久后发出来都可用「秒 / 分钟 / 小时」单位，最长 48 小时。<br>' +
           '· 图片数量：正常发圈「最多几张图」1–9 张；截图动态「最多追加」1–9 张；「每次最多截图」1–6 张。<br>' +
@@ -2793,12 +2790,12 @@
           '</div>')
       ) +
       group(px + 'g-tail', '04', '余韵',
-        (px === 'channels.chat.' ? '' :
+        (px && px !== 'channels.sms.' ? '' :
           card(px + 'react', '随机贴纸回应你的消息', '', cfg.react.on,
             '<div class="rp-grid one">' +
               tile('概率', num(px + 'react.pct', cfg.react.pct, 0, 100) + '<em>%</em>') +
             '</div>' +
-            '<p class="rp-hint">你发出消息后，TA 按概率从字卡库「聊天 → emoji / 短信贴纸」里随机挑一枚贴在你的消息气泡上（同一条最多叠 3 枚，已有不重复贴）；填 0% 就不贴。短信和动态私信都生效，不动聊天页。</p>')) +
+            '<p class="rp-hint">只在桌面短信里生效：你发出消息后，TA 按概率从字卡库「聊天 → 短信贴纸」里随机挑一枚贴在你的消息气泡上；每条消息只贴一枚，已有贴纸会跳过；填 0% 就不贴。</p>')) +
         card(px + 'quote', '引用你的话', '', cfg.quote.on,
           '<div class="rp-grid">' +
             tile('引用你', num(px + 'quote.pct', cfg.quote.pct, 0, 100) + '<em>%</em>') +
@@ -2814,7 +2811,7 @@
       );
   }
 
-  /* qchat / VChat / 音乐私信：只调回复节奏（等待时长 + 一轮条数），整套回复规则在各自应用内 */
+  /* qchat / vchat / 音乐私信：只调回复节奏（等待时长 + 一轮条数），整套回复规则在各自应用内 */
   function replyPaceOnlyHtml(px, cfg, chan) {
     return group(px + 'g-pace', '01', '节奏',
       card(px + 'pace', '回复节奏', '', null,
@@ -2852,7 +2849,7 @@
             '<button type="button" data-v="unified">统一设置</button>' +
             '<button type="button" data-v="split">分开设置</button>' +
           '</div>' +
-          '<p class="rp-hint">统一＝下面整套回复设置（节奏 / 回不回 / 怎么说话 / 余韵）六个聊天框共用；分开＝聊天 / 短信 / 动态私信各有一整套，qchat / VChat / 音乐私信各调自己的回复节奏。第一次切开会复制当前统一值。</p>' +
+          '<p class="rp-hint">统一＝下面整套回复设置（节奏 / 回不回 / 怎么说话 / 余韵）六个聊天框共用；分开＝聊天 / 短信 / 动态私信各有一整套，qchat / vchat / 音乐私信各调自己的回复节奏。第一次切开会复制当前统一值。</p>' +
         '</div>' +
       '</div>' +
       (split ? chans.map(function (c) {
@@ -3305,7 +3302,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">CHATBOX</span>' +
         '<h3 class="rp-hero-t">六个聊天框的权限</h3>' +
-        '<p class="rp-hero-p">聊天、短信、动态私信、qchat、VChat、音乐私信共用一套权限：决定 TA 能在哪个框主动发消息、自动回复、把消息转发到哪个框，以及联系人留下的雪迹作品默认只发桌面「聊天」、允许时再发到其他聊天框（注意：这里是聊天框权限，雪迹发到动态 / 朋友圈 / 说说在「动态」页设置）。多联系人时可以给某位联系人单独覆盖。</p>' +
+        '<p class="rp-hero-p">聊天、短信、动态私信、qchat、vchat、音乐私信共用一套权限：决定 TA 能在哪个框主动发消息、自动回复、把消息转发到哪个框，以及联系人留下的雪迹作品默认只发桌面「聊天」、允许时再发到其他聊天框（注意：这里是聊天框权限，雪迹发到动态 / 朋友圈 / 说说在「动态」页设置）。多联系人时可以给某位联系人单独覆盖。</p>' +
       '</div>' +
       '<div class="rp-jump">' +
         '<button type="button" data-cb-jump="cb-global">全局权限</button>' +
@@ -3351,15 +3348,15 @@
           '</div>' +
         '</div>' +
         '<div class="rp-card cb-card">' +
-          '<div class="rp-top"><span class="rp-name">VChat</span><span class="rp-badge" data-cb-app-sum="vchat"></span></div>' +
+          '<div class="rp-top"><span class="rp-name">vchat</span><span class="rp-badge" data-cb-app-sum="vchat"></span></div>' +
           '<div class="rp-fields">' +
-            line('回车发送消息', '关闭后按回车换行，用发送按钮发出', cbSwitch('data-cb-vc', 'enterSend', vs.enterSend, 'VChat 回车发送')) +
-            line('仅展示最近三天的朋友圈', '超过三天的动态在朋友圈里隐藏，收藏与作品仍可见', cbSwitch('data-cb-vc', 'days3', vs.days3, 'VChat 仅展示最近三天')) +
-            '<p class="rp-hint">VChat 的自动回复同样受上方「VChat 自动回复」权限控制；联系人数据跟随桌面通讯录。</p>' +
+            line('回车发送消息', '关闭后按回车换行，用发送按钮发出', cbSwitch('data-cb-vc', 'enterSend', vs.enterSend, 'vchat 回车发送')) +
+            line('仅展示最近三天的朋友圈', '超过三天的动态在朋友圈里隐藏，收藏与作品仍可见', cbSwitch('data-cb-vc', 'days3', vs.days3, 'vchat 仅展示最近三天')) +
+            '<p class="rp-hint">vchat 的自动回复同样受上方「vchat 自动回复」权限控制；联系人数据跟随桌面通讯录。</p>' +
           '</div>' +
         '</div>' +
         '<div class="rp-card cb-card">' +
-          '<div class="rp-top"><span class="rp-name">VChat 朋友圈 / qchat 动态</span><span class="rp-badge">动态页设置</span></div>' +
+          '<div class="rp-top"><span class="rp-name">vchat 朋友圈 / qchat 动态</span><span class="rp-badge">动态页设置</span></div>' +
           '<div class="rp-fields">' +
             '<p class="rp-hint">朋友圈 / 说说发帖、点赞评论回评、截图去向、雪迹图片发到动态平台的权限与概率在「动态」页设置；这里的「雪迹发送」只管雪迹发到聊天框。</p>' +
             '<div class="cb-quick"><button type="button" class="id-btn" data-cb-goto="moments">去动态设置</button></div>' +
@@ -3704,5 +3701,5 @@
     if (!document.hidden) tickSwap();
   });
 
-  H.register('settings', { title: '设置', build: buildSettings });
+  H.register('settings', { title: '回复设置', build: buildSettings });
 })();

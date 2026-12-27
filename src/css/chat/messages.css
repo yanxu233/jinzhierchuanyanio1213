@@ -191,6 +191,34 @@
   margin:-6px 0 12px;
   font-size:11.5px;line-height:1.7;color:rgba(60,54,42,.66);
 }
+/* 快捷功能卡片：音乐 / 问心 / 触碰 */
+.bubble.qk-card{
+  width:240px;max-width:100%;
+  padding:12px 15px;border-radius:22px;
+  display:flex;flex-direction:column;gap:8px;
+  color:#2c2a25;
+  background:linear-gradient(158deg,rgba(255,252,247,.95),rgba(240,237,230,.86));
+  border:1px solid rgba(255,255,255,.7);
+  box-shadow:0 16px 34px -20px rgba(10,10,8,.5),inset 0 1px 0 rgba(255,255,255,.95);
+}
+.qk-top{display:flex;align-items:center;gap:8px}
+.qk-top b{font-size:10.5px;font-weight:600;letter-spacing:.08em;color:rgba(60,54,42,.6)}
+.qk-ic{
+  flex:none;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;
+  font-size:14px;line-height:1;color:#8f4a43;background:rgba(143,74,67,.1);
+}
+.qk-music{flex-direction:row;align-items:center;gap:11px}
+.qk-music .qk-ic{width:38px;height:38px;border-radius:12px;font-size:17px;color:#7d54a6;background:rgba(125,84,166,.12)}
+.qk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.qk-main b{font-size:13.5px;font-weight:600;line-height:1.35;color:#2c2a25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qk-main em{font-style:normal;font-size:10.5px;color:rgba(60,54,42,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qk-tag{flex:none;font-size:9px;font-weight:600;letter-spacing:.08em;color:rgba(125,84,166,.8);padding:3px 7px;border-radius:999px;background:rgba(125,84,166,.1)}
+.qk-q{font-size:13px;line-height:1.6;font-weight:500;color:#2f2c26;word-break:break-word}
+.qk-opts{display:flex;flex-wrap:wrap;gap:5px}
+.qk-opts span{max-width:100%;font-size:10.5px;color:rgba(60,54,42,.62);padding:3px 8px;border-radius:8px;background:rgba(60,54,42,.055);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qk-acts{display:flex;flex-wrap:wrap;gap:5px}
+.qk-acts span{font-size:10.5px;color:rgba(143,74,67,.82);padding:3px 8px;border-radius:999px;background:rgba(143,74,67,.09)}
+.qk-note{font-size:11.5px;line-height:1.6;color:rgba(60,54,42,.65);word-break:break-word}
 .card-seal{
   flex:none;width:21px;height:21px;border-radius:5px;
   display:grid;place-items:center;

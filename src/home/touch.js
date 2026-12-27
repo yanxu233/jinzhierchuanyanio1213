@@ -3505,6 +3505,44 @@
     openFromNotice: function (id) { openRecord(id); },
     data: function () { return DATA; },
     pool: function (source) { return poolCards(source || 'all'); },
+    quickActions: function (cid) {
+      if (appOff('touch')) return [];
+      const cidArg = String(cid || activeCid() || 'ta');
+      return withContactData(cidArg, function () {
+        return enabledActions().map(function (a) {
+          return { id: a.id, label: a.label, group: a.group || actionGroupOf(a.id) };
+        });
+      });
+    },
+    quickRecord: function (cid, actIds, note) {
+      if (appOff('touch')) return false;
+      const cidArg = String(cid || activeCid() || 'ta');
+      const ok = withContactData(cidArg, function () {
+        const list = (Array.isArray(actIds) ? actIds : []).slice(0, MAX_ACTIONS).map(function (id) {
+          return actionOf(canonicalActionId(id) || id);
+        }).filter(Boolean);
+        if (!list.length) return false;
+        const snaps = actionSnapshots(list);
+        const now = Date.now();
+        const rec = {
+          id: uid('tc'), kind: 'touch', from: 'user',
+          action: list[0].id, actions: list.map(function (a) { return a.id; }),
+          card: String(note == null ? '' : note).trim().slice(0, 180),
+          cardSource: 'preset', status: 'done', at: now, decidedAt: now, due: 0,
+          read: true, reply: ''
+        };
+        if (snaps) rec.actionSnaps = snaps;
+        DATA.records.unshift(rec);
+        trimRecords();
+        save();
+        return true;
+      });
+      if (ok) {
+        updateBadge();
+        try { if (dataCid === activeCid() && appRoot && appRoot.isConnected) renderApp({ keepScroll: true }); } catch (e) {}
+      }
+      return ok;
+    },
     checkActive: function () {
       const changed = activeTick();
       if (changed) refreshIfVisible();

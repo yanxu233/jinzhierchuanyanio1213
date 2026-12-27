@@ -96,7 +96,7 @@ window.Y = window.Y || {};
     shotAlbumProb: 60,
 
     /* 截图发到哪些平台：权限开关 + 独立概率（动态默认始终发，保持旧行为；
-       VChat 朋友圈 / qchat 动态默认关闭，打开后才会按概率一起发） */
+       vchat 朋友圈 / qchat 动态默认关闭，打开后才会按概率一起发） */
     shotMomentEnabled: true,
     shotMomentProb: 100,
     shotVchatEnabled: false,
@@ -104,7 +104,7 @@ window.Y = window.Y || {};
     shotQchatEnabled: false,
     shotQchatProb: 25,
 
-    /* VChat 朋友圈：联系人自己发圈 + 回应我的朋友圈 */
+    /* vchat 朋友圈：联系人自己发圈 + 回应我的朋友圈 */
     vchatPostEnabled: true,
     vchatPublishProbability: 30,
     vchatDailyMax: 2,

@@ -372,7 +372,7 @@
     return ['chat', 'sms', 'dm'];
   }
   function sourceLabelOf(box) {
-    return { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'VChat', music: '音乐私信' }[box] || '消息';
+    return { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', music: '音乐私信' }[box] || '消息';
   }
   function threadLastAt(channel, cid) {
     try {
@@ -618,7 +618,7 @@
     if (deliverForward(target, cid, item, source, 'ta')) mark(s, cid);
   }
 
-  /* qchat / VChat / 音乐私信等新聊天框里我发的消息：统一走这里 */
+  /* qchat / vchat / 音乐私信等新聊天框里我发的消息：统一走这里 */
   function outgoing(box, cid, item) {
     const srcBox = String(box || '');
     if (['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'].indexOf(srcBox) < 0) return false;

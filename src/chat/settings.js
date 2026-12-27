@@ -303,11 +303,26 @@
     try { return window.Y && window.Y.store && window.Y.store.identity ? window.Y.store.identity : null; }
     catch(e) { return null; }
   }
+  function contactsApi(){
+    try { return window.Y && Y.contacts ? Y.contacts : null; } catch(e) { return null; }
+  }
   function peerName(){
+    var C = contactsApi();
+    if(C && typeof C.name === 'function'){
+      try { var n = C.name(activeCid(), 'chat'); if(n) return String(n); } catch(e) {}
+    }
     var ID = identApi();
     if(ID){ var v = ID.get('chat'); if(v && v.peer) return v.peer; }
     var d = chatData();
     return (d && d.profile && d.profile.name) || st.peer || '联系人';
+  }
+  /* 联系人账号昵称：只作聊天账号资料，聊天顶栏和其他页面仍显示通讯录固定昵称 */
+  function peerAccountNick(){
+    var C = contactsApi();
+    if(C && typeof C.accountNick === 'function'){
+      try { return String(C.accountNick(activeCid(), 'chat') || ''); } catch(e) {}
+    }
+    return '';
   }
   function meName(){
     var ID = identApi();
@@ -340,12 +355,33 @@
     document.querySelectorAll('.avatar-xu i').forEach(function(el){ if(el.textContent !== mi) el.textContent = mi; });
     document.title = pn + ' · yanio';
     var pe = $('csPeer'), me = $('csMe');
-    if(pe && document.activeElement !== pe) pe.value = pn;
+    if(pe && document.activeElement !== pe){
+      pe.value = peerAccountNick() || pn;
+      pe.placeholder = pn;
+    }
     if(me && document.activeElement !== me) me.value = mn;
   }
   function setNames(which, value){
-    var v = String(value || '').trim();
+    var rawV = String(value || '').trim();
+    var v = rawV;
     if(!v) v = which === 'peer' ? '联系人' : '用户';
+    if(which === 'peer'){
+      var C = contactsApi();
+      if(C && typeof C.setAccountNick === 'function'){
+        var pn = peerName();
+        var nickVal = (!rawV || rawV === pn) ? '' : rawV;
+        if(!C.setAccountNick(activeCid(), 'chat', nickVal)){
+          if(window.Y && window.Y.util && window.Y.util.toast) window.Y.util.toast('账号昵称这次没保存上，请稍后再试');
+          applyNames();
+          return;
+        }
+        applyNames();
+        if(!PREVIEW && window.Y && Y.util && Y.util.toast){
+          Y.util.toast(nickVal ? '聊天账号昵称已保存；聊天仍显示通讯录昵称「' + pn + '」' : '聊天仍显示通讯录昵称「' + pn + '」');
+        }
+        return;
+      }
+    }
     var ID = identApi();
     if(ID && ID.setName){
       /* 写「聊天」这一套（共用池模式会同步三处）；改名同时收进聊天昵称库 */

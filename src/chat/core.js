@@ -848,6 +848,13 @@
     var me = String(p.me || '').trim();
     if(!me || me === '序' || me === '我') me = '用户';
     var peer = String(p.name || '').trim() || '联系人';
+    try {
+      var C = window.Y && Y.contacts;
+      if(C && typeof C.contactName === 'function'){
+        var cn = C.contactName(p.id ? String(p.id) : '');
+        if(cn) peer = String(cn);
+      }
+    } catch(e) {}
     return { me: me, peer: peer };
   }
   function pokeFmtOf(cfg){
@@ -1165,6 +1172,35 @@
       } else {
         inner = '<div class="bubble card">' + body + '</div>';
       }
+    } else if(item.kind === 'music'){
+      const mu = item.music && typeof item.music === 'object' ? item.music : {};
+      const title = String(mu.title || '').trim() || '分享音乐';
+      const artist = String(mu.artist || '').trim();
+      inner = '<div class="bubble qk-card qk-music">' +
+        '<span class="qk-ic" aria-hidden="true">♪</span>' +
+        '<span class="qk-main"><b>' + escHtml(title) + '</b>' + (artist ? '<em>' + escHtml(artist) + '</em>' : '') + '</span>' +
+        '<span class="qk-tag">音乐</span>' +
+      '</div>';
+    } else if(item.kind === 'wenxin'){
+      const wq = item.wenxin && typeof item.wenxin === 'object' ? item.wenxin : {};
+      const qtext = String(wq.qtext || item.text || '').trim().replace(/^\[问心\]\s*/, '');
+      const qtype = String(wq.qtype || '');
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
+      inner = '<div class="bubble qk-card qk-wenxin">' +
+        '<span class="qk-top"><span class="qk-ic" aria-hidden="true">?</span><b>问心 · ' + escHtml(qlabel) + '</b></span>' +
+        '<span class="qk-q">' + escHtml(qtext) + '</span>' +
+        (opts.length ? '<span class="qk-opts">' + opts.map(function(o){ return '<span>' + escHtml(o) + '</span>'; }).join('') + '</span>' : '') +
+      '</div>';
+    } else if(item.kind === 'touch'){
+      const tc = item.touch && typeof item.touch === 'object' ? item.touch : {};
+      const acts = Array.isArray(tc.actions) ? tc.actions.filter(function(x){ return String(x || '').trim(); }).slice(0, 5) : [];
+      const note = String(tc.note || '').trim();
+      inner = '<div class="bubble qk-card qk-touch">' +
+        '<span class="qk-top"><span class="qk-ic" aria-hidden="true">✦</span><b>触碰</b></span>' +
+        (acts.length ? '<span class="qk-acts">' + acts.map(function(a){ return '<span>' + escHtml(a) + '</span>'; }).join('') + '</span>' : '') +
+        (note ? '<span class="qk-note">「' + escHtml(note) + '」</span>' : '') +
+      '</div>';
     } else {
       inner = textInner(item);
     }
@@ -1951,7 +1987,11 @@
       : payload.kind === 'emoji' ? '表情'
       : payload.kind === 'sticker' ? '表情包'
       : payload.kind === 'voice' ? '语音'
-      : payload.kind === 'packet' ? '红包' : '图片';
+      : payload.kind === 'packet' ? '红包'
+      : payload.kind === 'music' ? '音乐'
+      : payload.kind === 'wenxin' ? '问心'
+      : payload.kind === 'touch' ? '触碰'
+      : payload.kind === 'card' ? '字卡' : '图片';
     lastMineText = label;
     lastMineQuote = payload.kind === 'text' ? label : '';
     enqueue({ type: payload.kind, text: label, seq: turnSeq, mid: rec && rec.id });
@@ -2085,8 +2125,29 @@
     pokeReply: function(){
       turnSeq++;
       enqueue({ type: 'poke', text: lastMineText, seq: turnSeq });
+    },
+    /* 快捷功能（音乐 / 雪迹 / 问心 / 触碰）发消息：from='ta' 时直接落成对方发来 */
+    sendQuick: function(payload, from){
+      if(!payload || !payload.kind) return;
+      if(from !== 'ta') return sendCustom(payload);
+      if(PREVIEW) return;
+      dropEmpty();
+      const at = Date.now();
+      const item = Object.assign({ at: at }, payload);
+      const el = makeMsg('ta', item);
+      chat.insertBefore(el, typing);
+      const rec = recordMessage('ta', item, el, at);
+      scrollBottom(true);
+      return rec;
     }
   };
+  window.addEventListener('message', function(e){
+    var d = e && e.data;
+    if(!d || typeof d !== 'object' || d.type !== 'yanio:chat-quick-send') return;
+    try {
+      if(window.YanioChat && typeof window.YanioChat.sendQuick === 'function') window.YanioChat.sendQuick(d.payload, d.from);
+    } catch(err) {}
+  });
 
   /* ============================================================
      语音输入：按住真实录音（MediaRecorder）
@@ -2863,7 +2924,11 @@
     if(item.kao) m.kao = item.kao;
     if(item.card) m.card = item.card;
     if(item.packet && typeof item.packet === 'object') m.packet = item.packet;
+    if(item.music && typeof item.music === 'object') m.music = item.music;
+    if(item.wenxin && typeof item.wenxin === 'object') m.wenxin = item.wenxin;
+    if(item.touch && typeof item.touch === 'object') m.touch = item.touch;
     if(item.url) m.url = item.url;
+    if(item.snow) m.snow = 1;
     if(item.pokeFmt) m.pokeFmt = item.pokeFmt;
     if(item.pokeTpl) m.pokeTpl = item.pokeTpl;
     if(item.viaPhone) m.viaPhone = 1;
@@ -3042,6 +3107,7 @@
     const el = makeMsg(side, {
       kind: m.kind || 'text', text: m.text || '', dur: m.dur, audio: m.audio,
       quote: m.quote, kao: m.kao, card: m.card, packet: m.packet, url: m.url, big: m.big, at: ts,
+      music: m.music, wenxin: m.wenxin, touch: m.touch, snow: m.snow,
       viaPhone: m.viaPhone, fwdVia: m.fwdVia
     });
     if(!POV && m.blocked && m.from === 'me'){
@@ -3057,6 +3123,9 @@
     if(m.kind === 'pic' || m.kind === 'image') return !!(m.img || m.src || m.art);
     if(m.kind === 'voice') return !!(m.dur || m.audio);
     if(m.kind === 'packet') return !!(m.packet && (Number(m.packet.amount) || m.packet.bless));
+    if(m.kind === 'music') return !!(String(m.text || '').trim() || (m.music && m.music.title));
+    if(m.kind === 'wenxin') return !!(String(m.text || '').trim() || (m.wenxin && m.wenxin.qtext));
+    if(m.kind === 'touch') return !!(String(m.text || '').trim() || (m.touch && ((m.touch.actions && m.touch.actions.length) || m.touch.note)));
     return !!(String(m.text || '').trim() || m.card || m.url || m.audio || m.quote || m.kao);
   }
 
@@ -3570,7 +3639,7 @@
     if(pn){
       try {
         var d = readChatDoc();
-        var nm = (d && d.profile && d.profile.name) || (window.Y && Y.contacts && Y.contacts.contactName ? Y.contacts.contactName() : '');
+        var nm = (window.Y && Y.contacts && Y.contacts.contactName ? Y.contacts.contactName() : '') || (d && d.profile && d.profile.name) || '';
         if(nm) pn.textContent = nm;
       } catch(e) {}
     }

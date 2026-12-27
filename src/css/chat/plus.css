@@ -1,10 +1,12 @@
 /* ============================================================
    聊天 · 输入栏「+」功能面板
-   加号展开的一排底部功能：添加图片 / 红包 / 通话；浮在输入栏上方，
+   加号展开的功能网格：添加图片 / 拍一拍 / 表情包 / 红包 / 礼物 /
+   音乐 / 雪迹 / 问心 / 触碰 / 通话；浮在输入栏上方，
    与表情包面板同一套白玻璃纸面；点外部 / Esc / 切设置自动收起。
    ============================================================ */
 .plus-sheet{
   position:absolute;left:50%;z-index:66;
+  width:min(calc(100vw - 24px), 356px);
   bottom:calc(86px + var(--safe-b, env(safe-area-inset-bottom, 0px)) + var(--kb, 0px));
   transform:translate(-50%,10px) scale(.97);
   opacity:0;pointer-events:none;
@@ -14,54 +16,69 @@
 .plus-sheet.show{transform:translate(-50%,0) scale(1);opacity:1;pointer-events:auto}
 
 .plus-row{
-  display:flex;align-items:stretch;gap:4px;
-  padding:8px 10px;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:4px 2px;
+  padding:10px 8px;
   border-radius:24px;
-  background:
-    linear-gradient(112deg,rgba(255,255,255,.66) 0%,rgba(255,255,255,0) 55%,rgba(255,255,255,.3) 100%),
-    linear-gradient(150deg,rgba(255,255,255,.92),rgba(243,240,233,.76));
-  border:1px solid rgba(255,255,255,.9);
+  background:linear-gradient(180deg,#ffffff 0%,#fdfcfa 100%);
+  border:1px solid rgba(38,36,31,.08);
   box-shadow:
-    0 18px 42px -22px rgba(20,24,28,.55),
-    0 4px 12px -8px rgba(20,24,28,.22),
-    inset 0 1px 0 rgba(255,255,255,.96);
-  -webkit-backdrop-filter:blur(22px) saturate(160%);
-  backdrop-filter:blur(22px) saturate(160%);
+    0 18px 42px -22px rgba(20,24,28,.45),
+    0 4px 12px -8px rgba(20,24,28,.16),
+    inset 0 1px 0 rgba(255,255,255,.98);
 }
 
 .plus-act{
-  display:flex;flex-direction:column;align-items:center;gap:5px;
-  min-width:84px;padding:8px 8px 8px;
-  border-radius:18px;
-  color:rgba(38,36,31,.84);
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  min-width:0;padding:7px 2px;
+  border-radius:16px;
+  color:#2c2a25;
   transition:background .15s ease,transform .12s ease;
 }
 .plus-act:active{transform:scale(.95);background:rgba(38,36,31,.06)}
 @media (hover:hover) and (pointer:fine){
-  .plus-act:hover{background:rgba(38,36,31,.05)}
+  .plus-act:hover{background:rgba(38,36,31,.045)}
 }
 .plus-act-ic{
-  width:44px;height:44px;border-radius:15px;
+  width:42px;height:42px;border-radius:14px;
   display:grid;place-items:center;
-  color:rgba(38,36,31,.72);
-  background:linear-gradient(150deg,#ffffff,#f4f4f1);
-  border:1px solid rgba(38,36,31,.08);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 6px 12px -10px rgba(20,24,28,.36);
+  color:#2f7df6;
+  background:linear-gradient(150deg,#f3f8ff,#e8f1ff);
+  border:1px solid rgba(47,125,246,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 12px -10px rgba(47,125,246,.35);
+}
+.plus-act[data-plus-act="packet"] .plus-act-ic{
+  color:#e24b45;
+  background:linear-gradient(150deg,#fff5f3,#ffe9e6);
+  border-color:rgba(226,75,69,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 12px -10px rgba(226,75,69,.35);
+}
+.plus-act[data-plus-act="call"] .plus-act-ic{
+  color:#2ba85b;
+  background:linear-gradient(150deg,#f1fbf4,#e5f7ec);
+  border-color:rgba(43,168,91,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 12px -10px rgba(43,168,91,.35);
 }
 .plus-act-ic svg{width:21px;height:21px;display:block}
 .plus-act-ic svg{
   fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;
 }
 .plus-act-lb{
-  font-size:11px;font-weight:600;line-height:1.2;letter-spacing:.05em;
+  font-size:10.5px;font-weight:600;line-height:1.2;letter-spacing:.03em;
   white-space:nowrap;
 }
 .plus-act-sub{
-  margin-top:-2px;
-  font-size:8.5px;line-height:1.2;letter-spacing:.02em;
-  color:rgba(38,36,31,.42);
-  white-space:nowrap;
+  margin-top:-1px;
+  font-size:8px;line-height:1.2;letter-spacing:0;
+  color:rgba(38,36,31,.5);
+  white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;
 }
+.plus-act[data-plus-act="packet"] .plus-act-ic,
+.plus-act[data-plus-act="gift"] .plus-act-ic{color:#e24b45;background:linear-gradient(150deg,#fff5f3,#ffe9e6);border-color:rgba(226,75,69,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 12px -10px rgba(226,75,69,.35)}
+.plus-act[data-plus-act="music"] .plus-act-ic{color:#9b5fc7;background:linear-gradient(150deg,#f9f3ff,#f2e8ff);border-color:rgba(155,95,199,.16)}
+.plus-act[data-plus-act="snow"] .plus-act-ic{color:#4f8fb8;background:linear-gradient(150deg,#f2f9fd,#e7f2f9);border-color:rgba(79,143,184,.16)}
+.plus-act[data-plus-act="wenxin"] .plus-act-ic{color:#c08a3e;background:linear-gradient(150deg,#fff9ef,#fcf1dd);border-color:rgba(192,138,62,.18)}
+.plus-act[data-plus-act="touch"] .plus-act-ic{color:#d06b7a;background:linear-gradient(150deg,#fff5f6,#ffe8eb);border-color:rgba(208,107,122,.16)}
+.plus-act[data-plus-act="call"] .plus-act-ic{color:#2ba85b;background:linear-gradient(150deg,#f1fbf4,#e5f7ec);border-color:rgba(43,168,91,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 12px -10px rgba(43,168,91,.35)}
 
 /* 加号展开态：轻轻点亮 + 转成 × */
 #plusBtn svg{transition:transform .2s cubic-bezier(.22,.82,.3,1)}
@@ -70,9 +87,7 @@
 
 /* 夜间深色 */
 html.night .plus-row{
-  background:
-    linear-gradient(112deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 55%,rgba(255,255,255,.03) 100%),
-    linear-gradient(150deg,rgba(40,42,50,.94),rgba(23,25,31,.88));
+  background:linear-gradient(150deg,rgba(40,42,50,.96),rgba(23,25,31,.92));
   border-color:rgba(255,255,255,.09);
   box-shadow:0 18px 42px -22px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.06);
 }
@@ -82,12 +97,19 @@ html.night .plus-act:active{background:rgba(255,255,255,.06)}
   html.night .plus-act:hover{background:rgba(255,255,255,.05)}
 }
 html.night .plus-act-ic{
-  color:rgba(236,233,225,.78);
-  background:linear-gradient(150deg,#2a2c34,#1f2128);
-  border-color:rgba(255,255,255,.1);
+  color:#8ab8ff;
+  background:linear-gradient(150deg,rgba(80,140,255,.2),rgba(80,140,255,.1));
+  border-color:rgba(138,184,255,.22);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
 }
-html.night .plus-act-sub{color:rgba(236,233,225,.45)}
+html.night .plus-act[data-plus-act="packet"] .plus-act-ic,
+html.night .plus-act[data-plus-act="gift"] .plus-act-ic{color:#ff9188;background:linear-gradient(150deg,rgba(255,90,80,.2),rgba(255,90,80,.1));border-color:rgba(255,145,136,.22)}
+html.night .plus-act[data-plus-act="music"] .plus-act-ic{color:#cda2ef;background:linear-gradient(150deg,rgba(170,110,230,.2),rgba(170,110,230,.1));border-color:rgba(205,162,239,.22)}
+html.night .plus-act[data-plus-act="snow"] .plus-act-ic{color:#9ccbea;background:linear-gradient(150deg,rgba(110,170,210,.2),rgba(110,170,210,.1));border-color:rgba(156,203,234,.22)}
+html.night .plus-act[data-plus-act="wenxin"] .plus-act-ic{color:#e9c07f;background:linear-gradient(150deg,rgba(210,160,80,.2),rgba(210,160,80,.1));border-color:rgba(233,192,127,.22)}
+html.night .plus-act[data-plus-act="touch"] .plus-act-ic{color:#f0a1ad;background:linear-gradient(150deg,rgba(220,120,140,.2),rgba(220,120,140,.1));border-color:rgba(240,161,173,.22)}
+html.night .plus-act[data-plus-act="call"] .plus-act-ic{color:#77dda0;background:linear-gradient(150deg,rgba(60,200,120,.2),rgba(60,200,120,.1));border-color:rgba(119,221,160,.22)}
+html.night .plus-act-sub{color:rgba(236,233,225,.5)}
 html.night #plusBtn.plus-on{color:#ece9e1;background:rgba(255,255,255,.1)}
 
 /* ============================================================
@@ -237,8 +259,11 @@ html.night .pk-primary{color:#17181d;background:linear-gradient(180deg,#f1eee7,#
 html.night .pk-err{color:#e2a39b}
 
 @media (max-width:374px){
-  .plus-act{min-width:76px;padding:7px 6px}
-  .plus-act-ic{width:40px;height:40px;border-radius:14px}
+  .plus-sheet{width:calc(100vw - 16px)}
+  .plus-row{padding:8px 6px}
+  .plus-act{min-width:0;padding:6px 1px}
+  .plus-act-ic{width:38px;height:38px;border-radius:13px}
+  .plus-act-sub{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   .plus-sheet,#plusBtn svg,.pk-pop,.pk-dialog{transition:none}

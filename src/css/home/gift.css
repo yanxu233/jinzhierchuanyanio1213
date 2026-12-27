@@ -4,6 +4,12 @@
    ============================================================ */
 .gfs-app{color:var(--ink);padding-bottom:10px}
 .gfs-hero{display:block}
+.gfs-back-vc{
+  display:inline-flex;align-items:center;height:28px;padding:0 10px;margin-bottom:8px;border-radius:999px;
+  font-size:10px;color:var(--ink-2);background:rgba(255,255,255,.72);border:1px solid rgba(38,36,31,.08);
+  transition:transform .12s ease,background .16s ease;
+}
+.gfs-back-vc:active{transform:scale(.97);background:#fff}
 
 /* 余额条 */
 .gfs-wallet{

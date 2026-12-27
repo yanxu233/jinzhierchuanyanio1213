@@ -460,7 +460,7 @@
   }
 
 
-  /* ---------------- 跨平台动态：VChat 朋友圈 / qchat 动态 ---------------- */
+  /* ---------------- 跨平台动态：vchat 朋友圈 / qchat 动态 ---------------- */
   function pushExternalPost(platform, opts) {
     opts = opts || {};
     const asMe = opts.asMe === true || String(opts.byId || '') === 'me';
@@ -1168,7 +1168,7 @@
       return ID.get(source === 'sms' ? 'sms' : source === 'dm' ? 'moments' : 'chat', cid || undefined);
     } catch (e) { return null; }
   }
-  /* 截图来源的显示 / 身份：VChat 与 qchat 用各自资料 + 通讯录头像 */
+  /* 截图来源的显示 / 身份：vchat 与 qchat 用各自资料 + 通讯录头像 */
   function capturePlatformLook(source, cid, base) {
     if (source === 'vchat') {
       let doc = null;
@@ -2255,8 +2255,8 @@
       const shotSrc = shotSrcOf(sh.source);
       if (arr.some(function (x) { return x && x.shotAt === at && x.shotSrc === shotSrc; })) continue;
       const who = (shotLookOwned(look, p.id) && look.meName) || myName(p.id);
-      const shotSrcName = shotSrc === 'sms' ? '短信截图' : shotSrc === 'dm' ? '私信截图' : shotSrc === 'vchat' ? 'VChat 截图' : shotSrc === 'qchat' ? 'qchat 截图' : '聊天截图';
-      const shotSrcNote = shotSrc === 'sms' ? '的短信' : shotSrc === 'dm' ? '的私信' : shotSrc === 'vchat' ? '的 VChat 聊天' : shotSrc === 'qchat' ? '的 qchat 聊天' : '的聊天';
+      const shotSrcName = shotSrc === 'sms' ? '短信截图' : shotSrc === 'dm' ? '私信截图' : shotSrc === 'vchat' ? 'vchat 截图' : shotSrc === 'qchat' ? 'qchat 截图' : '聊天截图';
+      const shotSrcNote = shotSrc === 'sms' ? '的短信' : shotSrc === 'dm' ? '的私信' : shotSrc === 'vchat' ? '的 vchat 聊天' : shotSrc === 'qchat' ? '的 qchat 聊天' : '的聊天';
       const write = function (storedSrc) {
         arr.unshift({
           id: H.uid('ps'),
@@ -2562,7 +2562,7 @@
       if (photos.length) ev.photos = photos;
       if (!apply(ev)) return { ok: false, msg: '试发失败，请稍后再试' };
       emit();
-      const where = kind === 'shot-vchat' ? '去 VChat 朋友圈看看' : kind === 'shot-qchat' ? '去 qchat 动态看看' : '去动态页看看';
+      const where = kind === 'shot-vchat' ? '去 vchat 朋友圈看看' : kind === 'shot-qchat' ? '去 qchat 动态看看' : '去动态页看看';
       return {
         ok: true,
         msg: '已试发一条截图' + (kind === 'shot-vchat' ? '朋友圈' : kind === 'shot-qchat' ? '说说' : '动态') +
@@ -2584,7 +2584,7 @@
     if (photos.length) ev.photos = photos;
     if (!apply(ev)) return { ok: false, msg: '试发失败，请稍后再试' };
     emit();
-    const where = platform === 'vchat' ? 'VChat 朋友圈' : platform === 'qchat' ? 'qchat 动态' : '动态页';
+    const where = platform === 'vchat' ? 'vchat 朋友圈' : platform === 'qchat' ? 'qchat 动态' : '动态页';
     return {
       ok: true,
       msg: '已试发一条' + (platform === 'moments' ? '动态' : platform === 'vchat' ? '朋友圈动态' : '说说') +
@@ -2730,7 +2730,7 @@
     } catch (e) {}
   }, 60000);
 
-  /* ---------------- 我发 VChat / qchat 动态后：TA 点赞 / 评论 / 回评 ---------------- */
+  /* ---------------- 我发 vchat / qchat 动态后：TA 点赞 / 评论 / 回评 ---------------- */
   function likeDue(c, base) {
     const lo = timeMsOf(c, 'likeMinSec', 'likeUnit', 2, 's');
     const hi = Math.max(lo, timeMsOf(c, 'likeMaxSec', 'likeUnit', 120, 's'));

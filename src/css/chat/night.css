@@ -98,6 +98,17 @@ html.night .msg-quote .mq-pic,html.night .rc-quote .mq-pic{background:rgba(255,2
 html.night .msg-quote .mq-pic.sticker,html.night .rc-quote .mq-pic.sticker{background:transparent;border-color:transparent}
 html.night .bubble.voice{background:linear-gradient(150deg,rgba(46,49,58,.96),rgba(34,36,43,.9))}
 html.night .bubble.card{background:linear-gradient(158deg,rgba(46,49,58,.96),rgba(30,32,38,.94));color:#ece9e1}
+html.night .bubble.qk-card{background:linear-gradient(158deg,rgba(46,49,58,.96),rgba(30,32,38,.94));border-color:rgba(255,255,255,.1);color:#ece9e1;box-shadow:0 16px 34px -20px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.06)}
+html.night .qk-top b{color:rgba(236,233,225,.58)}
+html.night .qk-main b,
+html.night .qk-q{color:#ece9e1}
+html.night .qk-main em{color:rgba(236,233,225,.5)}
+html.night .qk-ic{color:#e2a39b;background:rgba(226,163,155,.14)}
+html.night .qk-music .qk-ic{color:#cda2ef;background:rgba(205,162,239,.14)}
+html.night .qk-tag{color:#cda2ef;background:rgba(205,162,239,.12)}
+html.night .qk-opts span{color:rgba(236,233,225,.62);background:rgba(255,255,255,.07)}
+html.night .qk-acts span{color:#e2a39b;background:rgba(226,163,155,.13)}
+html.night .qk-note{color:rgba(236,233,225,.65)}
 html.night .bubble.card .card-quote{color:rgba(236,233,225,.6)}
 html.night .bubble.card .card-desc{color:rgba(236,233,225,.55)}
 html.night .bubble.card .card-by{color:rgba(236,233,225,.4)}

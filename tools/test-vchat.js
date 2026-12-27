@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* VChat 纯规则单测：node tools/test-vchat.js（不依赖浏览器 / 第三方包） */
+/* vchat 纯规则单测：node tools/test-vchat.js（不依赖浏览器 / 第三方包） */
 'use strict';
 const V = require('../src/home/vchat.js');
 let failed = 0;
@@ -78,9 +78,20 @@ ok('亲属卡只留联系人并限制已用额度', rich.cards.ta && rich.cards.
 ok('微信支付凭证过滤陌生人与坏金额并补未读封顶', rich.paySlips.length === 1 && rich.paySlips[0].id === 's1' && rich.payUnread === 1);
 ok('亲属卡剩余额度计算', V.cardRemaining(rich.cards.ta) === 2948 && V.cardRemaining(null) === 0);
 ok('坏消息丢弃不抛错', V.normMessage({ kind: 'packet', packet: {} }) === null && V.normMessage({ kind: 'family', family: { limit: 0 } }) === null && V.normMessage({ kind: 'gift' }).gift.note.length > 0);
+const richGift = V.normMessage({
+  from: 'me', kind: 'gift', at: 11,
+  gift: { name: '草莓蛋糕', emoji: '🍰', fen: 2800, gid: 'g_strawberry_cake', cat: '甜一口', wish: '奶油不多', note: '甜的归你', recordId: 'gfr1', shop: 1, needReply: 1, img: 'javascript:alert(1)' }
+});
+ok('礼物消息保留礼物铺真实礼物信息并过滤坏图', richGift.gift.name === '草莓蛋糕' && richGift.gift.emoji === '🍰' && richGift.gift.fen === 2800 && richGift.gift.gid === 'g_strawberry_cake' && richGift.gift.cat === '甜一口' && richGift.gift.recordId === 'gfr1' && richGift.gift.shop === 1 && richGift.gift.needReply === 1 && !richGift.gift.img);
+ok('礼物预览优先显示礼物名', V.previewOf(richGift) === '[礼物] 草莓蛋糕');
 const fm = V.normMessage({ kind: 'file', file: { name: '  方案  终稿.docx ', size: 11264 } });
 ok('文件消息归一名称与大小', fm.kind === 'file' && fm.file.name === '方案 终稿.docx' && fm.file.size === 11264 && V.normMessage({ kind: 'file', file: { name: ' ' } }) === null);
 ok('语音消息时长限制 1–60 秒', V.normMessage({ kind: 'voice', voice: { dur: 3.4 } }).voice.dur === 3 && V.normMessage({ kind: 'voice', voice: { dur: 999 } }).voice.dur === 60 && V.normMessage({ kind: 'voice', voice: { dur: 0 } }).voice.dur === 1);
+const d6 = V.normMessage({ id: 'dz1', from: 'me', kind: 'dice', dice: { value: 6 } });
+const d9 = V.normMessage({ id: 'dz2', from: 'them', kind: 'dice', dice: { value: 9 } });
+const d0 = V.normMessage({ id: 'dz3', from: 'me', kind: 'dice' });
+ok('骰子消息保留 1–6 点并夹紧坏值', d6.kind === 'dice' && d6.dice.value === 6 && d9.dice.value === 6 && d0.dice.value === 1);
+ok('骰子消息预览与转发文案', V.previewOf(d6) === '[骰子]' && V.previewOf(d9) === '[骰子]');
 ok('文件大小格式化', V.formatSize(512) === '512 B' && V.formatSize(11264) === '11.0 KB' && V.formatSize(2097152) === '2.0 MB');
 const d3 = V.normalize({ cards: { ta: { limit: 500, state: 'pending', createdAt: now - 60000 } } }, ['ta']);
 ok('超时待领取亲属卡自动生效', d3.cards.ta.state === 'active');
@@ -109,7 +120,13 @@ const mp = V.normalize({ posts: [
   { id: 'm2', cid: 'me', text: '', imgs: ['mref:shot-2'], at: 7, snow: 1, snowWorkId: 'w1' }
 ] }, ['ta']);
 ok('联系人动态支持 mref 配图与截图 / 雪迹标记', mp.posts.length === 2 && mp.posts[1].imgs[0] === 'mref:shot-2' && mp.posts[1].snow === 1 && mp.posts[1].snowWorkId === 'w1' && mp.posts[0].shot === 1);
-ok('联系人动态保留联系人点赞与评论', mp.posts[0].likes.indexOf('ta') >= 0 && mp.posts[0].comments[0].cid === 'ta');const vsp = V.normalize({ posts: [{ id: 'vs1', cid: 'ta', text: '', shots: [{ source: 'vchat', at: 10, msgs: [{ from: 'me', kind: 'text', text: '在吗' }] }], at: 10 }] }, ['ta']);
+ok('联系人动态保留联系人点赞与评论', mp.posts[0].likes.indexOf('ta') >= 0 && mp.posts[0].comments[0].cid === 'ta');
+const rp = V.normalize({ posts: [{ id: 'r1', cid: 'ta', text: '问答', at: 5, comments: [
+  { id: 'c1', cid: 'me', text: '回复你', replyTo: 'ta', at: 6 },
+  { id: 'c2', cid: 'me', text: '回复陌生人', replyTo: 'ghost', at: 7 }
+] }] }, ['ta']);
+ok('评论回复目标保留有效联系人并过滤陌生人', rp.posts[0].comments[0].replyTo === 'ta' && !('replyTo' in rp.posts[0].comments[1]));
+const vsp = V.normalize({ posts: [{ id: 'vs1', cid: 'ta', text: '', shots: [{ source: 'vchat', at: 10, msgs: [{ from: 'me', kind: 'text', text: '在吗' }] }], at: 10 }] }, ['ta']);
 ok('截图动态允许无文字并保留 shot 快照', vsp.posts.length === 1 && vsp.posts[0].shot && vsp.posts[0].shot.source === 'vchat' && vsp.posts[0].shot.msgs.length === 1);
 
 console.log('字卡库回话');
@@ -149,5 +166,5 @@ ok('外观与头像归一', nl.look.dark === 'on' && nl.look.fontScale === 1.3 &
 const nl2 = V.normalize({ look: { dark: 'x', fontScale: 'bad', chatBg: 'data:image/png;base64,aa' } }, []);
 ok('外观坏值回落', nl2.look.dark === 'auto' && nl2.look.fontScale === 1 && nl2.look.chatBg.indexOf('data:image/') === 0);
 
-console.log(failed ? 'VChat 规则单测失败 ' + failed + ' 项' : 'VChat 规则单测全部通过');
+console.log(failed ? 'vchat 规则单测失败 ' + failed + ' 项' : 'vchat 规则单测全部通过');
 process.exit(failed ? 1 : 0);

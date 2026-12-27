@@ -629,7 +629,7 @@
         probRow('私信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.dmPct', ck.dmPct == null ? 100 : ck.dmPct)) +
       '</div>' +
       '<p class="ck-hint">权重越高越容易被先选中；全部填 0 时按三个框等概率兜底。' +
-        (mode === 'snow' ? '雪迹查岗（手动 / 自动 / 联系人主动留下的雪迹多框外发）都会把作品图片发到选中的框，第一个框是主框，其余标为查岗转发。' : '文字查岗会把开场文案发到选中的框，第一个框是主框，其余标为查岗转发；雪迹多框外发目前只在「雪迹查岗」模式下进入查岗流程。') + ' 桌面「设置 → 聊天框」里关闭了主动 / 雪迹权限的框不会收到查岗或雪迹作品。' + '</p>' +
+        (mode === 'snow' ? '雪迹查岗（手动 / 自动 / 联系人主动留下的雪迹多框外发）都会把作品图片发到选中的框，第一个框是主框，其余标为查岗转发。' : '文字查岗会把开场文案发到选中的框，第一个框是主框，其余标为查岗转发；雪迹多框外发目前只在「雪迹查岗」模式下进入查岗流程。') + ' 桌面「回复设置 → 聊天框」里关闭了主动 / 雪迹权限的框不会收到查岗或雪迹作品。' + '</p>' +
       (mode === 'text'
         ? '<div class="ck-note-box"><b>查岗文案</b><p>开场查岗 / 未回追问 / 收网反馈都读字卡库「查手机 → 查岗 → 查岗文案」里启用的文案，系统预设和自行添加都能单张开关。</p>' +
           '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="manage-cards">管理查岗文案</button></div>' +
@@ -640,17 +640,17 @@
           ? '这是雪迹功能自己的外发 / 提醒概率，始终可调；「雪迹查岗」模式多框外发时同样按这里的概率发到聊天框 / 动态 / 只留雪迹提醒。'
           : '这是雪迹功能自己的外发 / 提醒概率，和当前「普通查岗」模式无关；切到「雪迹查岗」模式后，雪迹多框外发才会进入查岗流程。') + '</p>' +
         '<div class="ck-grid">' +
-          probRow('联系人作品发到聊天框', '按概率把雪迹作品发到聊天 / 短信 / 私信 / qchat / VChat', pctCtrl('data-ck-snow-num', 'sendPct', sx.sendPct)) +
+          probRow('联系人作品发到聊天框', '按概率把雪迹作品发到聊天 / 短信 / 私信 / qchat / vchat', pctCtrl('data-ck-snow-num', 'sendPct', sx.sendPct)) +
           probRow('只留在雪迹时提醒查看', '没外发时按概率亮未读并提醒', pctCtrl('data-ck-snow-num', 'remindPct', sx.remindPct)) +
         '</div>' +
         '<div class="ck-subhead">发到动态平台（权限 + 概率）</div>' +
         swRow('作品发到动态', '开着才按概率把雪迹作品发成一条站内动态', 'data-ck-snow-sw', 'momentOn', sx.momentOn !== false) +
         probRow('动态概率', '关掉权限或填 0% 就不会发到动态', pctCtrl('data-ck-snow-num', 'momentPct', sx.momentPct)) +
-        swRow('作品发到 VChat 朋友圈', '开着才按概率把雪迹图片发到 VChat 朋友圈', 'data-ck-snow-sw', 'vchatOn', sx.vchatOn) +
-        probRow('VChat 朋友圈概率', '和站内动态、qchat 动态各掷各的概率', pctCtrl('data-ck-snow-num', 'vchatPct', sx.vchatPct)) +
+        swRow('作品发到 vchat 朋友圈', '开着才按概率把雪迹图片发到 vchat 朋友圈', 'data-ck-snow-sw', 'vchatOn', sx.vchatOn) +
+        probRow('vchat 朋友圈概率', '和站内动态、qchat 动态各掷各的概率', pctCtrl('data-ck-snow-num', 'vchatPct', sx.vchatPct)) +
         swRow('作品发到 qchat 动态', '开着才按概率把雪迹图片发到 qchat 说说', 'data-ck-snow-sw', 'qchatOn', sx.qchatOn) +
-        probRow('qchat 动态概率', '和站内动态、VChat 朋友圈各掷各的概率', pctCtrl('data-ck-snow-num', 'qchatPct', sx.qchatPct)) +
-        '<p class="ck-hint">这里的聊天框发送权限在 设置 → 聊天框 → 雪迹发送；动态平台去向与概率也可以到 设置 → 动态 → 雪迹图片发到动态平台 调同一份设置。</p>' +
+        probRow('qchat 动态概率', '和站内动态、vchat 朋友圈各掷各的概率', pctCtrl('data-ck-snow-num', 'qchatPct', sx.qchatPct)) +
+        '<p class="ck-hint">这里的聊天框发送权限在 回复设置 → 聊天框 → 雪迹发送；动态平台去向与概率也可以到 回复设置 → 动态 → 雪迹图片发到动态平台 调同一份设置。</p>' +
         '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="open-snow">打开雪迹</button></div>' +
       '</div>' +
     '</div>';
@@ -824,11 +824,11 @@
   function fwdPermRows(cid) {
     const P = window.YanioChatPerm || (window.Y && window.Y.chatPerm);
     if (!P || typeof P.summary !== 'function') return '';
-    return '<div class="ck-subhead">转发权限（桌面设置 → 聊天框）</div>' +
+    return '<div class="ck-subhead">转发权限（桌面回复设置 → 聊天框）</div>' +
       '<p class="ck-hint"><b>允许来源：</b>' + esc(P.summary('fwdOut', cid)) + '</p>' +
       '<p class="ck-hint"><b>允许转发到：</b>' + esc(P.summary('fwdIn', cid)) + '</p>' +
-      '<p class="ck-hint">新聊天框（qchat / VChat / 音乐私信）默认不参与自动转发；需要时可在设置里单独勾选。雪迹作品的发送目标也在同一页（默认只发桌面聊天）。</p>' +
-      '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="fwd-perm">去设置 → 聊天框</button></div>';
+      '<p class="ck-hint">新聊天框（qchat / vchat / 音乐私信）默认不参与自动转发；需要时可在回复设置里单独勾选。雪迹作品的发送目标也在同一页（默认只发桌面聊天）。</p>' +
+      '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="fwd-perm">去回复设置 → 聊天框</button></div>';
   }
   function fwdHtml() {
     const o = relayLoad(curCid());
@@ -836,7 +836,7 @@
     const on = !!f.on;
     return '<div class="ck-page">' +
       '<div class="ck-hero"><span class="ck-kicker">RELAY</span><h3>跨页转发</h3>' +
-        '<p>你在聊天 / 短信 / 动态私信 / qchat / VChat / 音乐私信里说的话，TA 会按概率悄悄转到另一个允许的框。总开关关掉后只保留手动长按转发。</p></div>' +
+        '<p>你在聊天 / 短信 / 动态私信 / qchat / vchat / 音乐私信里说的话，TA 会按概率悄悄转到另一个允许的框。总开关关掉后只保留手动长按转发。</p></div>' +
       '<div class="ck-card">' +
         swRow('跨页转发', '总开关：关闭后不会自动跨页转发，手动长按转发仍可用。', 'data-ck-relay-sw', 'fwd.on', on) +
         '<div class="ck-prob' + (on ? '' : ' is-off') + '">' +
@@ -1065,7 +1065,7 @@
     else if (res && res.reason === 'dnd') H.toast('免打扰中，稍后再试');
     else if (res && res.reason === 'empty') H.toast(ck.mode === 'snow' ? '雪迹里没有可用的字卡或图案' : '字卡库「查岗文案」里没有启用的开场文案，请添加或启用');
     else if (res && res.reason === 'snow') H.toast('雪迹查岗还没准备好');
-    else if (res && res.reason === 'perm') H.toast('雪迹发送权限里没有勾选聊天 / 短信 / 私信，请到 设置 → 聊天框 勾选');
+    else if (res && res.reason === 'perm') H.toast('雪迹发送权限里没有勾选聊天 / 短信 / 私信，请到 回复设置 → 聊天框 勾选');
     else H.toast('这次没发出去，请稍后再试');
   }
 

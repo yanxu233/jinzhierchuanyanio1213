@@ -186,7 +186,7 @@
   function normMsg(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'me' ? 'me' : (raw.from === 'sys' ? 'sys' : 'ta');
-    const kinds = ['text', 'emoji', 'image', 'voice', 'poke', 'packet', 'transfer'];
+    const kinds = ['text', 'emoji', 'image', 'voice', 'poke', 'packet', 'transfer', 'music', 'wenxin', 'touch'];
     let kind = kinds.indexOf(raw.kind) >= 0 ? raw.kind : 'text';
     let text = str(raw.text, 2000);
     let src = '';
@@ -200,6 +200,15 @@
       text = '';
     } else if (kind === 'poke') {
       text = str(raw.text, 60);
+    } else if (kind === 'music') {
+      const mu = (raw.music && typeof raw.music === 'object') ? raw.music : {};
+      text = text || ('[音乐] ' + (str(mu.title, 120) || '分享音乐'));
+    } else if (kind === 'wenxin') {
+      const wq = (raw.wenxin && typeof raw.wenxin === 'object') ? raw.wenxin : {};
+      text = text || ('[问心] ' + (str(wq.qtext, 200) || '问心'));
+    } else if (kind === 'touch') {
+      const tc = (raw.touch && typeof raw.touch === 'object') ? raw.touch : {};
+      text = text || ('[触碰] ' + (Array.isArray(tc.actions) ? tc.actions.map(function (x) { return str(x, 40); }).filter(Boolean).join('、') : '触碰'));
     } else if (!text) {
       return null;
     }
@@ -215,6 +224,7 @@
     if (kind === 'image') msg.src = src;
     if (raw.big) msg.big = 1;
     if (raw.sticker) msg.sticker = 1;
+    if (raw.snow) msg.snow = 1;
     if (raw.fav) msg.fav = Number(raw.fav) || 1;
     const quote = normQuote(raw.quote);
     if (quote && (kind === 'text' || kind === 'emoji')) msg.quote = quote;
@@ -224,6 +234,31 @@
     }
     if (kind === 'packet') msg.packet = normPacket(raw.packet);
     if (kind === 'transfer') msg.transfer = normTransfer(raw.transfer);
+    if (kind === 'music') {
+      const mu = (raw.music && typeof raw.music === 'object') ? raw.music : {};
+      msg.music = {
+        id: str(mu.id, 60),
+        title: str(mu.title, 120),
+        artist: str(mu.artist, 80),
+        dur: Math.max(0, Math.round(Number(mu.dur) || 0))
+      };
+    }
+    if (kind === 'wenxin') {
+      const wq = (raw.wenxin && typeof raw.wenxin === 'object') ? raw.wenxin : {};
+      msg.wenxin = {
+        id: str(wq.id, 60),
+        qtype: str(wq.qtype, 20),
+        qtext: str(wq.qtext, 200),
+        options: (Array.isArray(wq.options) ? wq.options : []).slice(0, 8).map(function (x) { return str(x, 60); }).filter(Boolean)
+      };
+    }
+    if (kind === 'touch') {
+      const tc = (raw.touch && typeof raw.touch === 'object') ? raw.touch : {};
+      msg.touch = {
+        actions: (Array.isArray(tc.actions) ? tc.actions : []).slice(0, 5).map(function (x) { return str(x, 60); }).filter(Boolean),
+        note: str(tc.note, 120)
+      };
+    }
     return msg;
   }
   function normPendingItem(raw) {
@@ -584,9 +619,22 @@
       const t = msg.transfer || {};
       return '[转账] ¥' + formatAmount(t.amount);
     }
-    if (msg.kind === 'image') return msg.sticker ? '[表情]' : '[图片]';
+    if (msg.kind === 'image') return msg.sticker ? '[表情]' : (msg.snow ? '[雪迹]' : '[图片]');
     if (msg.kind === 'voice') return '[语音]';
     if (msg.kind === 'emoji') return msg.text || '[表情]';
+    if (msg.kind === 'music') {
+      const mu = msg.music || {};
+      return '[音乐] ' + [mu.title || '分享音乐', mu.artist || ''].filter(Boolean).join(' - ');
+    }
+    if (msg.kind === 'wenxin') {
+      const wq = msg.wenxin || {};
+      return '[问心] ' + (wq.qtext || String(msg.text || '').replace(/^\[问心\]\s*/, '') || '题卡');
+    }
+    if (msg.kind === 'touch') {
+      const tc = msg.touch || {};
+      const acts = Array.isArray(tc.actions) && tc.actions.length ? tc.actions.join('、') : '触碰';
+      return '[触碰] ' + acts + (tc.note ? '：' + tc.note : '');
+    }
     const text = String(msg.text || '').replace(/\s+/g, ' ').trim();
     return text || '[消息]';
   }

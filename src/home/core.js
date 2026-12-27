@@ -193,7 +193,7 @@
   }
 
   const apps = {};
-  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'VChat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', redpacket: '红包', gift: '礼物', weather: '天气', cards: '字卡库', settings: '设置', camera: '相机' };
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'vchat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', redpacket: '红包', gift: '礼物', weather: '天气', cards: '字卡库', settings: '回复设置', camera: '相机' };
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
   const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], music: [], vchat: [], qchat: [], calendar: [], maze: [], mailbox: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
   let lazyOpening = '';

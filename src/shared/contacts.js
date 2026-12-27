@@ -17,6 +17,8 @@
   const HOME_KEY = 'yanio.glass.home.v1';
   const NAME_MAX = 16;
   const CTXS = ['chat', 'sms', 'moments'];
+  /* 其他页面（除通讯录 / 短信外）的账号昵称：只作账号资料，不能覆盖固定的通讯录昵称 */
+  const ACCOUNT_NICK_KEYS = ['chat', 'music', 'moments', 'vchat', 'qchat'];
 
   function readJSON(key, fallback) {
     try {
@@ -138,6 +140,13 @@
     if (!raw || typeof raw !== 'object') return null;
     const id = clean(raw.id, 64);
     if (!id) return null;
+    const nicks = {};
+    if (raw.nicks && typeof raw.nicks === 'object' && !Array.isArray(raw.nicks)) {
+      ACCOUNT_NICK_KEYS.forEach(function (k) {
+        const v = clean(raw.nicks[k], NAME_MAX);
+        if (v) nicks[k] = v;
+      });
+    }
     const e = {
       id: id,
       name: clean(raw.name) || '联系人',
@@ -146,7 +155,8 @@
       names: raw.names && typeof raw.names === 'object' ? {
         sms: clean(raw.names.sms) || '',
         moments: clean(raw.names.moments) || ''
-      } : {}
+      } : {},
+      nicks: nicks
     };
     if (typeof raw.avatar === 'string' && raw.avatar) e.avatar = raw.avatar;
     return e;
@@ -309,6 +319,7 @@
     ctx = CTXS.indexOf(ctx) >= 0 ? ctx : 'chat';
     let v = clean(name);
     if (!v) v = '联系人';
+    const oldName = c.name;
     c.name = v;
     c.names = {};
     saveReg();
@@ -329,8 +340,37 @@
         }
       }
     }
+    /* 动态 / 评论 / 点赞里的旧作者名也一起换，旧数据没带 byId 时也不会停在旧名字 */
+    if (oldName && oldName !== v) {
+      try { if (window.Home && typeof window.Home.momentsRenamePeer === 'function') window.Home.momentsRenamePeer(oldName, v, id); } catch (e) {}
+    }
     emit('yanio:contacts-changed', { id: id, reason: 'name' });
     emit('yanio:identity', { ctx: ctx, who: 'peer', contactId: id });
+    return true;
+  }
+  /* ---------------- 账号昵称（其他页面用，不影响通讯录固定昵称） ---------------- */
+  function accountNick(id, account) {
+    const c = getEntry(id);
+    if (!c || !c.nicks || typeof c.nicks !== 'object') return '';
+    account = String(account || '');
+    if (ACCOUNT_NICK_KEYS.indexOf(account) < 0) return '';
+    return clean(c.nicks[account], NAME_MAX);
+  }
+  function setAccountNick(id, account, name) {
+    const r = ensure();
+    id = String(id || r.activeId);
+    const c = getEntry(id);
+    if (!c) return false;
+    account = String(account || '');
+    if (ACCOUNT_NICK_KEYS.indexOf(account) < 0) return false;
+    if (!c.nicks || typeof c.nicks !== 'object') c.nicks = {};
+    const v = clean(name, NAME_MAX);
+    const nv = v && v !== c.name ? v : '';
+    if (nv) c.nicks[account] = nv;
+    else delete c.nicks[account];
+    saveReg();
+    emit('yanio:contacts-changed', { id: id, reason: 'account-nick', account: account });
+    emit('yanio:identity', { ctx: account === 'moments' ? 'moments' : (account === 'sms' ? 'sms' : 'chat'), who: 'peer', contactId: id });
     return true;
   }
   /* 联系人头像统一存媒体库 mref：dataURL 进媒体库，blob: 反查回 mref */
@@ -390,7 +430,7 @@
     const name = clean(opts.name) || '联系人';
     const number = clean(opts.number, 8) || String(r.nextNumber || 521);
     r.nextNumber = Math.max(Number(r.nextNumber) || 521, Number(number) || 0) + 1;
-    const c = { id: id, name: name, number: number, createdAt: Date.now(), names: {} };
+    const c = { id: id, name: name, number: number, createdAt: Date.now(), names: {}, nicks: {} };
     const ava = toAvaRef(opts.avatar);
     if (ava) c.avatar = ava;
     r.list.push(c);
@@ -1017,10 +1057,10 @@
     KEY: KEY,
     ARCHIVE_PREFIX: ARCHIVE_PREFIX,
     ensure: ensure,
-    list: function () { return ensure().list.map(function (c) { return Object.assign({}, c, { names: Object.assign({}, c.names || {}) }); }); },
+    list: function () { return ensure().list.map(function (c) { return Object.assign({}, c, { names: Object.assign({}, c.names || {}), nicks: Object.assign({}, c.nicks || {}) }); }); },
     get: function (id) {
       const c = getEntry(id);
-      return c ? Object.assign({}, c, { names: Object.assign({}, c.names || {}) }) : null;
+      return c ? Object.assign({}, c, { names: Object.assign({}, c.names || {}), nicks: Object.assign({}, c.nicks || {}) }) : null;
     },
     activeId: function () { return ensure().activeId; },
     active: function () { return C.get(ensure().activeId); },
@@ -1036,6 +1076,9 @@
     remove: remove,
     switchTo: switchTo,
     setName: setName,
+    accountNick: accountNick,
+    accountNicks: function (id) { const c = getEntry(id); return Object.assign({}, (c && c.nicks && typeof c.nicks === 'object') ? c.nicks : {}); },
+    setAccountNick: setAccountNick,
     setAvatar: setAvatar,
     rename: function (id, name) { return setName(id, name, 'chat'); },
     chatDoc: chatDoc,

@@ -43,9 +43,9 @@
     font: { id: '', list: [] },
     /* 图标排列：p1 / p2 / p3 / p4 为四页宫格顺序，dock 为底栏四枚；旧档为空时沿用 HTML 默认顺序。
        只存 app key（data-app），图标图片与桌面数据不动。
-       layoutRev=3 是 2026-12-26 四页分组重排：旧版（rev≤2）保存的旧顺序一次性回到新默认，
-       之后再拖动/排序才照常保存，避免老装修档把新页面分组还原成旧三页。 */
-    layoutRev: 3,
+       layoutRev=4 是 2026-12-27 第二 / 第三页应用重排：旧版（rev≤3）保存的旧顺序一次性回到新默认，
+       之后再拖动/排序才照常保存，避免老装修档把新页面排列还原成旧顺序。 */
+    layoutRev: 4,
     layout: { p1: [], p2: [], p3: [], p4: [], dock: [] },
     /* 自选小组件：用户从装修「小组件」库自己添加，可多个；只存轻量内容，图片走 mref。
        { id, type: clock/countdown/anniv/note/photo/quote/compass/heart/reading/memory, page:1..4, span:1半宽|2通栏,
@@ -339,8 +339,8 @@
       });
     });
     if (sf.id && seenFont[String(sf.id)]) d.font.id = String(sf.id);
-    d.layoutRev = 3;
-    d.layout = normalizeLayout(Number(src.layoutRev) >= 3 && src.layout && typeof src.layout === 'object' ? src.layout : null);
+    d.layoutRev = 4;
+    d.layout = normalizeLayout(Number(src.layoutRev) >= 4 && src.layout && typeof src.layout === 'object' ? src.layout : null);
     d.widgets = normalizeWidgets(src.widgets);
     return d;
   }

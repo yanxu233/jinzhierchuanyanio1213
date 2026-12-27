@@ -1,4 +1,4 @@
-/* yanio · 六个聊天框的统一权限（聊天 / 短信 / 动态私信 / qchat / VChat / 音乐私信）
+/* yanio · 六个聊天框的统一权限（聊天 / 短信 / 动态私信 / qchat / vchat / 音乐私信）
    桌面设置「聊天框」页签读写；各聊天模块只读判断。
    存储键 yanio.chatperm.v1：
    - global：所有联系人共用的默认权限
@@ -27,7 +27,7 @@
     { id: 'sms', name: '短信', hint: '桌面短信' },
     { id: 'dm', name: '动态私信', hint: '黑X 私信' },
     { id: 'qchat', name: 'qchat', hint: 'QQ 聊天' },
-    { id: 'vchat', name: 'VChat', hint: '微信聊天' },
+    { id: 'vchat', name: 'vchat', hint: '微信聊天' },
     { id: 'music', name: '音乐私信', hint: '一起听私信' }
   ];
   const BOX_IDS = BOXES.map(function (b) { return b.id; });
@@ -40,7 +40,7 @@
     { id: 'reply', name: '自动回复', hint: '你发消息后 TA 可以自动回话的聊天框' },
     { id: 'fwdIn', name: '转发进入', hint: 'TA 转发消息时可以落到这些聊天框' },
     { id: 'fwdOut', name: '允许转发来源', hint: '只把这些聊天框里你说的话转给 TA' },
-    { id: 'snow', name: '雪迹发送（聊天框）', hint: '联系人留下的雪迹作品可以发到这些聊天框；发到站内动态 / VChat 朋友圈 / qchat 动态不在这里，在设置 → 动态 → 雪迹图片发到动态平台' }
+    { id: 'snow', name: '雪迹发送（聊天框）', hint: '联系人留下的雪迹作品可以发到这些聊天框；发到站内动态 / vchat 朋友圈 / qchat 动态不在这里，在回复设置 → 动态 → 雪迹图片发到动态平台' }
   ];
   const CAP_IDS = CAPS.map(function (c) { return c.id; });
   const CAP_NAME = {};

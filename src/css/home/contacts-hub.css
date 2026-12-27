@@ -1,7 +1,7 @@
 /* ============================================================
    yanio · 桌面第二页：联系人中心（一个联系人 · 六个账号）
    暖纸底 + 白色分组卡片；六色账号徽标区分聊天 / 短信 / 音乐私信 /
-   动态私信 / VChat / qchat；夜间跟随 body.night 自动转深色。
+   动态私信 / vchat / qchat；夜间跟随 body.night 自动转深色。
    ============================================================ */
 
 /* ---------- 面板外框 ---------- */
@@ -168,7 +168,7 @@ body.night .ch-hero{border-color:rgba(255,255,255,.06);box-shadow:inset 0 1px 0 
   margin:17px 21px 8px;
   font-size:10.5px;font-weight:700;letter-spacing:.12em;color:var(--ch-ink3);
 }
-.ch-sec em{font-style:normal;font-weight:600;letter-spacing:.04em;font-size:10px}
+.ch-sec em{font-style:normal;font-weight:600;letter-spacing:.04em;font-size:10px;text-align:right;max-width:62%;line-height:1.35}
 
 /* ---------- 我的名片 ---------- */
 .ch-me{
@@ -366,6 +366,13 @@ body.night .ch-missing{background:rgba(236,158,56,.1);border-color:rgba(236,158,
   font-style:normal;font-size:10px;font-weight:500;letter-spacing:.01em;
   padding:2px 6px;border-radius:6px;background:var(--ch-soft);color:var(--ch-ink3);
 }
+.ch-acc-nick{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-style:normal;font-size:10px;font-weight:500;letter-spacing:.01em;
+  padding:2px 6px;border-radius:6px;
+  color:#8a641f;background:rgba(232,170,68,.16);
+}
+body.night .ch-acc-nick{color:#f0c477;background:rgba(240,196,119,.12)}
 .ch-acc-prev{
   font-size:11.5px;color:var(--ch-ink2);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -394,6 +401,8 @@ body.night .ch-acc.off .ch-acc-go{color:#f0c477;background:rgba(240,196,119,.14)
 }
 .ch-edit-row:last-child{border-bottom:0}
 .ch-edit-row span{flex:none;font-size:13.5px;color:var(--ch-ink)}
+.ch-edit-row span small{display:block;margin-top:1px;font-size:9.5px;font-weight:400;letter-spacing:.01em;color:var(--ch-ink3)}
+.ch-nicks .ch-edit-row input{max-width:48%}
 .ch-edit-row b{font-size:13px;font-weight:500;color:var(--ch-ink2);font-variant-numeric:tabular-nums}
 .ch-edit-row input{
   flex:1;min-width:0;padding:0;border:0;background:none;outline:none;
