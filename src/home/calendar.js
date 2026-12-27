@@ -13,13 +13,17 @@
   function parseKey(k) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(k || ''));
     if (!m) return null;
-    const d = new Date(+m[1], +m[2] - 1, +m[3]);
-    return isNaN(d.getTime()) ? null : d;
+    const y = +m[1], mo = +m[2], day = +m[3];
+    const d = new Date(y, mo - 1, day);
+    if (isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== day) return null;
+    return d;
   }
   function dayRange(k) {
     const d = parseKey(k) || startOf(new Date());
     const a = d.getTime();
-    return { a: a, b: a + DAY, d: d };
+    /* 下一天按本地日历 +1 天取零点，不用 a + 24h：夏令时切换日一天可能是 23 / 25 小时 */
+    const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+    return { a: a, b: next, d: d };
   }
   function validDay(k) {
     return k >= '2000-01-01' && k <= '2100-12-31';
@@ -372,11 +376,14 @@
 
       let annivBlock = '';
       if (anniv && !st.editAnniv) {
+        const started = together > 0;
         annivBlock = '<div class="cal-anniv-card">' +
           '<span class="cal-anniv-k">' + esc(who) + ' · 在一起</span>' +
-          '<b class="cal-anniv-num">' + together + '<em>天</em></b>' +
+          '<b class="cal-anniv-num">' + (started ? together : (1 - together)) + '<em>' + (started ? '天' : '天后') + '</em></b>' +
           '<span class="cal-anniv-sub">' + esc(anniv) + ' 开始 · ' +
-            (next100 > together ? '距 ' + next100 + ' 天还有 ' + (next100 - together) + ' 天' : '刚好 ' + next100 + ' 天') +
+            (started
+              ? (next100 > together ? '距 ' + next100 + ' 天还有 ' + (next100 - together) + ' 天' : '刚好 ' + next100 + ' 天')
+              : '还没到那一天') +
           '</span>' +
           '<div class="cal-anniv-acts">' +
             '<button type="button" class="cal-btn ghost" data-cal-anniv-edit>改纪念日</button>' +

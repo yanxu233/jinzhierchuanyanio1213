@@ -178,7 +178,7 @@
     const d = new Date(Number(ts) || Date.now());
     const now = new Date();
     if (d.toDateString() === now.toDateString()) return '今天 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-    const y = new Date(now.getTime() - 86400000);
+    const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     if (d.toDateString() === y.toDateString()) return '昨天 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
     return d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
   }

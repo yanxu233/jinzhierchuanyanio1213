@@ -555,7 +555,7 @@
     return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
   }
   function dayOnly(ts) {
-    const d = new Date(ts), n = new Date(), y = new Date(Date.now() - 864e5);
+    const d = new Date(ts), n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1);
     if (d.toDateString() === n.toDateString()) return '今天';
     if (d.toDateString() === y.toDateString()) return '昨天';
     return (d.getMonth() + 1) + '月' + d.getDate() + '日';

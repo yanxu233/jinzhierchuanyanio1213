@@ -158,26 +158,30 @@
     const d = new Date(Number(ts) || 0);
     return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
   }
+  function localDayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+  function dayDiffFromToday(d, now) {
+    return Math.round((localDayStart(now || new Date()) - localDayStart(d)) / 86400000);
+  }
   function timeLabel(ts) {
     const t = Number(ts) || 0;
     if (!t) return '';
     const d = new Date(t);
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const yst = today - 86400000;
+    const today = localDayStart(now);
     if (t >= today) return hm(t);
-    if (t >= yst) return '昨天';
-    if (today - t < 6 * 86400000) return '周' + '日一二三四五六'.charAt(d.getDay());
+    const diff = dayDiffFromToday(d, now);
+    if (diff === 1) return '昨天';
+    if (diff > 0 && diff < 6) return '周' + '日一二三四五六'.charAt(d.getDay());
     if (d.getFullYear() === now.getFullYear()) return (d.getMonth() + 1) + '/' + d.getDate();
     return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
   }
   function msgTimeLabel(ts) {
     const t = Number(ts) || 0;
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const today = localDayStart(now);
     if (t >= today) return hm(t);
-    if (t >= today - 86400000) return '昨天 ' + hm(t);
     const d = new Date(t);
+    if (dayDiffFromToday(d, now) === 1) return '昨天 ' + hm(t);
     if (d.getFullYear() === now.getFullYear()) return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm(t);
     return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm(t);
   }
@@ -193,9 +197,9 @@
     if (diff < 86400000) return Math.floor(diff / 3600000) + '小时前';
     const d = new Date(t);
     const n = new Date(now);
-    const today = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-    if (t >= today - 86400000) return '昨天';
-    if (t >= today - 2 * 86400000) return '前天';
+    const dd = dayDiffFromToday(d, n);
+    if (dd === 1) return '昨天';
+    if (dd === 2) return '前天';
     if (d.getFullYear() === n.getFullYear()) return (d.getMonth() + 1) + '月' + d.getDate() + '日';
     return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
   }
@@ -3596,6 +3600,50 @@
   function openPay() {
     openSub('pay');
   }
+
+  /* 通知 / 外部入口直达 vchat 朋友圈（可带 postId 滚到对应动态，或 author 看某位联系人朋友圈） */
+  function scrollVchatPost(pid) {
+    pid = String(pid || '');
+    if (!pid || !UI.root) return;
+    setTimeout(function () {
+      if (!UI.root) return;
+      let el = null;
+      const safePid = pid.replace(/[^A-Za-z0-9_-]/g, '');
+      try { el = UI.root.querySelector('.vc-post[data-pid="' + safePid + '"]'); } catch (e) { el = null; }
+      if (!el || typeof el.scrollIntoView !== 'function') return;
+      try { el.scrollIntoView({ block: 'center' }); } catch (e) { try { el.scrollIntoView(); } catch (e2) {} }
+    }, 60);
+  }
+  function applyVchatTargetState(t) {
+    if (!t || typeof t !== 'object') return '';
+    const at = Number(t.at) || 0;
+    if (at && Date.now() - at > 60000) return '';
+    if (H && H._vchatTarget && Number(H._vchatTarget.at) === at) H._vchatTarget = null;
+    const view = String(t.view || 'moments');
+    const cid = String(t.cid || '');
+    if (view === 'author' && cid && (cid === 'me' || findContact(cid))) {
+      enterTab('moments');
+      UI.view = 'author';
+      UI.authorCid = cid;
+      UI.authorTab = t.tab === 'status' ? 'status' : 'posts';
+      UI.stack = ['moments'];
+      UI.navAnim = '';
+      return '';
+    }
+    if (view === 'chats') {
+      enterTab('chats');
+      return '';
+    }
+    enterTab('moments');
+    return String(t.postId || '');
+  }
+  function applyVchatRouteTarget(t) {
+    if (!UI.root || !DB || !t) return false;
+    const pid = applyVchatTargetState(t);
+    paint({ scrollBody: 0 });
+    if (pid) scrollVchatPost(pid);
+    return true;
+  }
   function goBack() {
     if (UI.modal) { UI.modal = null; paint(); return; }
     if (UI.sheet) { UI.sheet = ''; paint(); return; }
@@ -6042,6 +6090,12 @@
     root.addEventListener('scroll', onRootScroll, true);
     root.addEventListener('focusin', onFocusIn);
     UI.quote = null;
+    let routePostId = '';
+    const routeT = H && H._vchatTarget;
+    if (routeT && typeof routeT === 'object' && (!Number(routeT.at) || Date.now() - Number(routeT.at) <= 60000)) {
+      H._vchatTarget = null;
+      routePostId = applyVchatTargetState(routeT);
+    }
     if (H.msgActions && H.msgActions.bindLongPress) {
       UI.lpDetach = H.msgActions.bindLongPress(root, {
         itemSelector: '.vc-msg[data-mid]',
@@ -6056,6 +6110,7 @@
       });
     }
     paint({ scrollBody: 0 });
+    if (routePostId) scrollVchatPost(routePostId);
     flushGiftReplies();
   }
 
@@ -6110,6 +6165,9 @@
   }
 
   if (H && typeof window !== 'undefined') {
+    window.addEventListener('yanio:vchat-route', function (e) {
+      if (e && e.detail) applyVchatRouteTarget(e.detail);
+    });
     window.addEventListener('yanio:panel-close', function () { if (UI.root) teardown(); });
     window.addEventListener('pagehide', function () { if (UI.root) teardown(); });
     window.addEventListener('yanio:contacts-changed', onContactsChanged);

@@ -1,5 +1,19 @@
 /* ================= 桌面小组件：情侣留言卡 / 天气 / 纪念日 ================= */
 
+/* 桌面小组件只用墨色层级（深墨 / 墨灰 / 浅墨底），不再引入彩色强调 */
+:root{
+  --wg-accent:#2b2822;
+  --wg-accent-ink:rgba(38,36,31,.62);
+  --wg-accent-soft:rgba(38,36,31,.055);
+  --wg-accent-line:rgba(38,36,31,.14);
+}
+body.night{
+  --wg-accent:#ece9e1;
+  --wg-accent-ink:rgba(236,233,225,.62);
+  --wg-accent-soft:rgba(236,233,225,.07);
+  --wg-accent-line:rgba(236,233,225,.16);
+}
+
 /* ---------------- 情侣留言卡（长方形） ---------------- */
 .home-wall{
   flex:none;position:relative;
@@ -359,4 +373,3 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
   .apps-page .p2-lower{margin-top:10px}
   .home-dots{padding-top:4px}
 }
-  

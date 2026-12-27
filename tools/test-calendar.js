@@ -15,9 +15,11 @@ ok('keyOf 格式', C.keyOf(new Date(2026, 11, 25)) === '2026-12-25');
 const d = C.parseKey('2024-02-29');
 ok('parseKey 合法日期', !!d && d.getFullYear() === 2024 && d.getMonth() === 1 && d.getDate() === 29);
 ok('parseKey 非法输入返回 null', C.parseKey('2024-2-9') === null && C.parseKey('bad') === null && C.parseKey('') === null);
+ok('parseKey 拒绝不存在的日期', C.parseKey('2024-02-30') === null && C.parseKey('2025-02-29') === null);
 ok('parseKey 往返一致', C.keyOf(C.parseKey('2026-01-05')) === '2026-01-05');
 const r = C.dayRange('2026-01-05');
 ok('dayRange 一天长度', r.b - r.a === C.DAY && r.d.getDate() === 5);
+ok('dayRange 结束为次日本地零点', r.b === new Date(2026, 0, 6).getTime());
 ok('validDay 边界', C.validDay('2000-01-01') && C.validDay('2100-12-31') && !C.validDay('1999-12-31') && !C.validDay('2101-01-01'));
 
 console.log('月历格');

@@ -210,25 +210,68 @@
   let entries = [];
   let renderPos = 0;
   let gridIO = null;
+  /* 图片直接用媒体库的 Blob URL（m.src），不再逐张 getRaw 把大图转 base64：
+     后者在手机上会一次性 FileReader 几十张大图，展开 / 收起都跟着掉帧。
+     进入视口的图按帧分批启动，避免开合动画期间同时发起几十个读取 / 解码。 */
+  const IMG_BATCH = 4;
+  let pendingImgs = {};
+  let imgQueue = [];
+  let imgPumpTimer = 0;
+  function applyPendingImgs(ref){
+    const m = mediaStore();
+    if(!m || !m.src) return;
+    const set = pendingImgs[ref];
+    if(!set) return;
+    const src = m.src(ref);
+    if(!src) return;
+    set.forEach(function(im){
+      if(im && im.isConnected){ im.src = src; im.removeAttribute('data-ref'); }
+    });
+    delete pendingImgs[ref];
+  }
+  function flushPendingImgs(e){
+    const ref = e && e.detail && e.detail.ref;
+    if(ref){ applyPendingImgs(ref); return; }
+    Object.keys(pendingImgs).forEach(applyPendingImgs);
+  }
+  window.addEventListener('yanio-media-loaded', flushPendingImgs);
+  window.addEventListener('yanio-media-updated', flushPendingImgs);
+  window.addEventListener('yanio-media-ready', function(){ flushPendingImgs(); });
   function gridImgLoad(img){
     if(!img || img.dataset.loading === '1') return;
     img.dataset.loading = '1';
     const ref = img.dataset.ref;
     if(!ref) return;
-    const fast = directSrc(ref);
-    if(fast){ img.src = fast; img.removeAttribute('data-ref'); return; }
     const m = mediaStore();
-    if(!m || !m.getRaw) return;
-    let name = ref;
-    try { name = m.nameFrom ? m.nameFrom(ref) : String(ref).replace(/^mref:/, ''); } catch(e) {}
-    m.getRaw(name).then(function(v){
-      if(v && img.isConnected){ img.src = v; img.removeAttribute('data-ref'); }
-    }, function(){});
+    const fast = m && m.src ? (m.src(ref) || '') : directSrc(ref);
+    if(fast){ img.src = fast; img.removeAttribute('data-ref'); return; }
+    if(!m || !m.src) return;
+    let set = pendingImgs[ref];
+    if(!set){ set = new Set(); pendingImgs[ref] = set; }
+    set.add(img);
+  }
+  function pumpImgQueue(){
+    imgPumpTimer = 0;
+    if(!sheet || sheet.hidden || !sheet.classList.contains('show')){ imgQueue.length = 0; return; }
+    let n = 0;
+    while(imgQueue.length && n < IMG_BATCH){
+      const img = imgQueue.shift();
+      if(!img || !img.isConnected || !img.getAttribute('data-ref')) continue;
+      gridImgLoad(img);
+      n++;
+    }
+    if(imgQueue.length) imgPumpTimer = setTimeout(pumpImgQueue, 16);
+  }
+  function queueGridImg(img){
+    if(!img || img.dataset.queued === '1') return;
+    img.dataset.queued = '1';
+    imgQueue.push(img);
+    if(!imgPumpTimer) imgPumpTimer = setTimeout(pumpImgQueue, 40);
   }
   function watchGridImgs(imgs){
     if(!imgs || !imgs.length) return;
     if(typeof IntersectionObserver === 'undefined'){
-      Array.prototype.forEach.call(imgs, gridImgLoad);
+      Array.prototype.forEach.call(imgs, queueGridImg);
       return;
     }
     if(!gridIO){
@@ -236,9 +279,9 @@
         list.forEach(function(en){
           if(!en.isIntersecting) return;
           gridIO.unobserve(en.target);
-          gridImgLoad(en.target);
+          queueGridImg(en.target);
         });
-      }, { root: gridEl, rootMargin: '240px 0px' });
+      }, { root: gridEl, rootMargin: '160px 0px' });
     }
     Array.prototype.forEach.call(imgs, function(img){
       if(img && img.getAttribute('data-ref')) gridIO.observe(img);
@@ -246,6 +289,9 @@
   }
   function resetGridIO(){
     if(gridIO){ try { gridIO.disconnect(); } catch(e) {} gridIO = null; }
+    if(imgPumpTimer){ clearTimeout(imgPumpTimer); imgPumpTimer = 0; }
+    imgQueue.length = 0;
+    pendingImgs = {};
   }
   function appendChunk(){
     if(!gridEl || renderPos >= entries.length) return;
@@ -310,7 +356,16 @@
     return gr.ok ? entry : null;
   }
 
+  /* 分类 / 分组结果缓存：素材库有更新事件时清空；每次开面板不再重建上千条字卡，
+     也不用每次清空 materials 的池缓存（清空后下一次又整份克隆素材库）。 */
+  let catsCache = {};
+  function clearCatsCache(){ catsCache = {}; }
+  window.addEventListener('yanio-materials-updated', clearCatsCache);
+  window.addEventListener('yanio-material-ready', clearCatsCache);
   function buildCats(){
+    const id = materialId();
+    const cacheKey = curBook + '|' + id;
+    if(catsCache[cacheKey]) return catsCache[cacheKey];
     const cats = CATS.map(function(c){
       return { key: c.key, name: c.name, kind: c.kind, groups: [], count: 0 };
     });
@@ -336,9 +391,7 @@
     const seenGroups = {};
 
     const M = window.Y && window.Y.materials;
-    const id = materialId();
     if(M && M.pool){
-      try { if(M.invalidate) M.invalidate(); } catch(e) {}
       CATS.forEach(function(cat){
         let cards = [];
         try { cards = M.pool(id, cat.path, curBook) || []; } catch(e) { cards = []; }
@@ -356,6 +409,7 @@
       });
     }
 
+    catsCache[cacheKey] = cats;
     return cats;
   }
 
@@ -753,6 +807,7 @@
     posTimer = 0;
     if(sheet.classList.contains('show')) savePosState();
     closeGpick();
+    resetGridIO();
     sheet.classList.remove('show');
     btn.setAttribute('aria-expanded', 'false');
     setTimeout(function(){

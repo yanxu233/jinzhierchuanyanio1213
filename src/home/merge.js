@@ -1,4 +1,4 @@
-/* yanio · 小游戏：合成大西瓜
+/* yanio · 小游戏：合成
    拖动瞄准松手落果，相同等级的水果碰到一起合成更大一级；
    达到警戒线且停留过久则本局结束。纯 canvas 物理，无外部素材。 */
 (function () {
@@ -22,7 +22,7 @@
       '<div class="mg-app mg-merge-app">' +
         M.headHtml({
           kicker: 'MERGE & DROP',
-          title: '合成大西瓜',
+          title: '合成',
           sub: '拖动瞄准，松手落果；相同的水果碰到一起会合成更大的。',
           stats: [
             { id: 'mg-merge-best', val: M.fmtScore(st0.best), label: '最高分' },
@@ -30,7 +30,7 @@
           ]
         }) +
         '<div class="mg-stage mg-merge-stage">' +
-          '<div class="mg-merge-wrap"><canvas class="mg-merge-cv" id="mg-merge-cv" aria-label="合成大西瓜画布"></canvas></div>' +
+          '<div class="mg-merge-wrap"><canvas class="mg-merge-cv" id="mg-merge-cv" aria-label="合成画布"></canvas></div>' +
           '<div class="mg-overlay" id="mg-merge-over" hidden></div>' +
         '</div>' +
         '<div class="mg-hud">' +
@@ -436,5 +436,5 @@
     restart();
   }
 
-  H.register('merge', { title: '合成大西瓜', build: build });
+  H.register('merge', { title: '合成', build: build });
 })();

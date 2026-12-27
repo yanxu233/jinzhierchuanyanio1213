@@ -34,7 +34,10 @@
     var s = String(v == null ? "" : v).trim();
     var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
     if (!m) return null;
-    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+    var y = Number(m[1]), mo = Number(m[2]), day = Number(m[3]);
+    var d = new Date(y, mo - 1, day);
+    if (isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== day) return null;
+    return d.getTime();
   }
   function dateBounds(from, to) {
     var a = parseDateInput(from);

@@ -266,11 +266,23 @@
     try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
     if (H.current !== app && typeof H.openApp === 'function') H.openApp(app);
   }
+  /* vchat 朋友圈通知点进来要落到朋友圈页签，而不是默认的「微信」聊天列表 */
+  function openVchatFromBanner(target) {
+    const H = window.Home;
+    if (!H) return;
+    try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
+    const t = Object.assign({ view: 'moments' }, target || {});
+    if (!t.at) t.at = Date.now();
+    if (typeof H.openVchatTarget === 'function') { H.openVchatTarget(t); return; }
+    H._vchatTarget = t;
+    if (H.current !== 'vchat' && typeof H.openApp === 'function') H.openApp('vchat');
+    else { try { window.dispatchEvent(new CustomEvent('yanio:vchat-route', { detail: t })); } catch (e) {} }
+  }
 
   /* 发圈 / 评论通知：control.js 比本文件后加载，慢网下开机第一波 flush
      可能赶在 Y.system.notify 挂上之前，不能吞掉（用户看到的就是「没弹窗」）。
      没有接口就每 300ms 再试，最多约 9 秒。 */
-  function notifySocial(by, body, at, cid, tries, route) {
+  function notifySocial(by, body, at, cid, tries, route, target) {
     const r = route || 'moments';
     const sys = window.Y && window.Y.system;
     if (sys && typeof sys.notify === 'function') {
@@ -281,14 +293,16 @@
           if (p && p.name) name = p.name;
         } catch (e) {}
         sys.notify('social', name, body, {
-          action: r === 'moments' ? openMomentsFromBanner : function () { openAppFromBanner(r); },
+          action: r === 'vchat'
+            ? function () { openVchatFromBanner(target || {}); }
+            : (r === 'moments' ? openMomentsFromBanner : function () { openAppFromBanner(r); }),
           at: Number(at) || Date.now(),
           contactId: cid ? String(cid) : '', route: r
         });
       } catch (e) {}
       return;
     }
-    if ((tries || 0) < 30) setTimeout(function () { notifySocial(by, body, at, cid, (tries || 0) + 1, r); }, 300);
+    if ((tries || 0) < 30) setTimeout(function () { notifySocial(by, body, at, cid, (tries || 0) + 1, r, target); }, 300);
   }
 
   /* ---------------- 待触发队列 + 下一条动态的时间 ---------------- */
@@ -544,7 +558,8 @@
       const name = p ? p.name : (opts.by || '联系人');
       const route = platform === 'vchat' ? 'vchat' : 'qchat';
       const label = platform === 'vchat' ? '朋友圈' : '动态';
-      notifySocial(name, '发了新' + label + (text ? '：' + text.slice(0, 60) : ''), at, cid, 0, route);
+      notifySocial(name, '发了新' + label + (text ? '：' + text.slice(0, 60) : ''), at, cid, 0, route,
+        route === 'vchat' ? { view: 'moments', postId: post.id } : null);
     }
     if (opts.react) {
       try {
@@ -877,7 +892,7 @@
           if (ev.kind === 'post') {
             notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条新动态', Number(ev.due) || Date.now(), ev.byId);
           } else if (ev.kind === 'vchat-post') {
-            notifySocial(ev.by, text ? '发了新朋友圈：' + text : '发了一条新朋友圈', Number(ev.due) || Date.now(), ev.byId, 0, 'vchat');
+            notifySocial(ev.by, text ? '发了新朋友圈：' + text : '发了一条新朋友圈', Number(ev.due) || Date.now(), ev.byId, 0, 'vchat', { view: 'moments' });
           } else if (ev.kind === 'qchat-post') {
             notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条新动态', Number(ev.due) || Date.now(), ev.byId, 0, 'qchat');
           } else if (ev.kind === 'comment') {
@@ -886,7 +901,8 @@
             notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId);
           } else if (ev.kind === 'vchat-comment' || ev.kind === 'qchat-comment') {
             const verb = ev.to ? '回复了你：' : (ev.selfComment ? '追加了一条评论：' : '评论了你的动态：');
-            notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId, 0, ev.kind === 'vchat-comment' ? 'vchat' : 'qchat');
+            notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId, 0, ev.kind === 'vchat-comment' ? 'vchat' : 'qchat',
+              ev.kind === 'vchat-comment' ? { view: 'moments', postId: ev.postId } : null);
           }
         }
       } catch (e) {}
@@ -1780,7 +1796,7 @@
   }
   function svgDay(ts) {
     const d = new Date(Number(ts) || Date.now());
-    const n = new Date(), y = new Date(Date.now() - 864e5);
+    const n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1);
     if (d.toDateString() === n.toDateString()) return '今天';
     if (d.toDateString() === y.toDateString()) return '昨天';
     return (d.getMonth() + 1) + '月' + d.getDate() + '日';

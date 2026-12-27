@@ -62,6 +62,7 @@ tools/test-maze.js         迷宫生成（21 地貌/随机尺寸/随机种子/�
 tools/test-minigames.js    小游戏纯规则单测：2048 滑动合并 / 消灭星星连片下落与关卡 / 连连看两折路径与洗牌 / 合成配置（node tools/test-minigames.js）
 tools/test-core.js          字卡 / 接龙 / 多联系人核心纯逻辑单测（node tools/test-core.js）
 tools/test-chatperm.js     六个聊天框统一权限归一 / 按联系人覆盖 / 旧转发迁移单测（node tools/test-chatperm.js）
+tools/test-decor.js        桌面排版 / 底栏固定四枚归一与拖拽上限回归单测（node tools/test-decor.js）
 .github/workflows/check.yml  推送即跑的同一套检查
 _legacy/                   旧版与拆分前快照（不参与运行，不要引用；不进仓库）
 ```

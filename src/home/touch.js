@@ -2292,7 +2292,7 @@
   }
 
   function dayGroupLabel(ts) {
-    const d = new Date(ts), t = new Date(), y = new Date(t.getTime() - 86400000);
+    const d = new Date(ts), t = new Date(), y = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1);
     if (d.toDateString() === t.toDateString()) return '今天';
     if (d.toDateString() === y.toDateString()) return '昨天';
     if (d.getFullYear() !== t.getFullYear()) return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';

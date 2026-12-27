@@ -447,8 +447,12 @@
   };
 
   U.parseDay = function (key) {
-    const m = String(key || '').split('-').map(Number);
-    return new Date(m[0], (m[1] || 1) - 1, m[2] || 1);
+    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(key || '').trim());
+    if (!m) return null;
+    const y = Number(m[1]), mo = Number(m[2]), day = Number(m[3]);
+    const d = new Date(y, mo - 1, day);
+    if (isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== day) return null;
+    return d;
   };
 
   /* ---------- 文本 ---------- */
@@ -650,7 +654,10 @@
         const key = String(k);
         const val = String(v);
         let prev = null;
-        try { prev = this.getItem(key); } catch (e) {}
+        try {
+          prev = (window.YanioStorage && typeof window.YanioStorage.peek === 'function')
+            ? window.YanioStorage.peek(key) : this.getItem(key);
+        } catch (e) {}
         const r = rawShim.call(this, k, v);
         /* 同一个值反复写回（定时任务 / pagehide 落盘）不算一次新的保存 */
         if (prev !== val) afterWrite(key);

@@ -578,6 +578,11 @@
       if (c) c.textContent = U.clock();
       const h = $('#home-clock');
       if (h) h.textContent = U.clock();
+      const ld = $('.lock-date');
+      if (ld) {
+        const d = new Date();
+        ld.textContent = (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 · 周' + '日一二三四五六'[d.getDay()];
+      }
     }, 15000);
   }
   function stopClock() {

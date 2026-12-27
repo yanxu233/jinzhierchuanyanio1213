@@ -53,11 +53,10 @@
     '<circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>';
   var ICON_TOUCH = ICON_POKE;
 
-  function actHtml(act, icon, label, sub) {
+  function actHtml(act, icon, label) {
     return '<button class="plus-act" type="button" data-plus-act="' + act + '" aria-label="' + label + '">' +
       '<span class="plus-act-ic">' + icon + '</span>' +
       '<span class="plus-act-lb">' + label + '</span>' +
-      '<span class="plus-act-sub">' + sub + '</span>' +
     '</button>';
   }
 
@@ -68,16 +67,16 @@
   sheet.setAttribute('role', 'dialog');
   sheet.setAttribute('aria-label', '更多功能');
   sheet.innerHTML = '<div class="plus-row" role="group" aria-label="更多功能">' +
-    actHtml('image', ICON_IMAGE, '添加图片', '从相册选择') +
-    actHtml('poke', ICON_POKE, '拍一拍', '轻拍 TA 一下') +
-    actHtml('sticker', ICON_STICKER, '表情包', '字卡表情') +
-    actHtml('packet', ICON_PACKET, '红包', '发个小红包') +
-    actHtml('gift', ICON_GIFT, '礼物', '挑一件送 TA') +
-    actHtml('music', ICON_MUSIC, '音乐', '分享一首歌') +
-    actHtml('snow', ICON_SNOW, '雪迹', '写一句到雪地') +
-    actHtml('wenxin', ICON_WENXIN, '问心', '发一张题卡') +
-    actHtml('touch', ICON_TOUCH, '触碰', '碰碰 TA') +
-    (POV ? '' : actHtml('call', ICON_PHONE, '通话', '装饰挂机通话')) +
+    actHtml('image', ICON_IMAGE, '添加图片') +
+    actHtml('poke', ICON_POKE, '拍一拍') +
+    actHtml('sticker', ICON_STICKER, '表情包') +
+    actHtml('packet', ICON_PACKET, '红包') +
+    actHtml('gift', ICON_GIFT, '礼物') +
+    actHtml('music', ICON_MUSIC, '音乐') +
+    actHtml('snow', ICON_SNOW, '雪迹') +
+    actHtml('wenxin', ICON_WENXIN, '问心') +
+    actHtml('touch', ICON_TOUCH, '触碰') +
+    (POV ? '' : actHtml('call', ICON_PHONE, '通话')) +
   '</div>';
   app.appendChild(sheet);
 

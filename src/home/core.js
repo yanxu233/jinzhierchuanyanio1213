@@ -17,7 +17,9 @@
   }
   function hm(ts){ const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function dayLabel(ts){
-    const d = new Date(ts), t = new Date(), y = new Date(t.getTime() - DAY);
+    const d = new Date(ts), t = new Date();
+    /* 昨天按本地日历减一天，不直接减 24 小时：夏令时切换日一天不是正好 86400000 毫秒 */
+    const y = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1);
     if(d.toDateString() === t.toDateString()) return '今天 ' + hm(ts);
     if(d.toDateString() === y.toDateString()) return '昨天 ' + hm(ts);
     return (d.getMonth() + 1) + '月' + d.getDate() + '日';
@@ -193,7 +195,7 @@
   }
 
   const apps = {};
-  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'vchat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', redpacket: '红包', gift: '商城', weather: '天气', cards: '字卡库', settings: '回复设置', camera: '相机', merge: '合成大西瓜', g2048: '2048', pop: '消灭星星', link: '连连看' };
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'vchat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', redpacket: '红包', gift: '商城', weather: '天气', cards: '字卡库', settings: '回复设置', camera: '相机', merge: '合成', g2048: '2048', pop: '消灭星星', link: '连连看' };
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
   const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], music: [], vchat: [], qchat: [], calendar: [], maze: [], mailbox: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [], merge: [], g2048: [], pop: [], link: [] };
   let lazyOpening = '';
@@ -247,6 +249,23 @@
       panelBody.onclick = function(){ openApp(id); };
     });
     return true;
+  }
+
+  /* 从通知等外部入口直达 vchat 朋友圈 / 指定动态：
+     vchat 是懒加载脚本，未加载时先记到 Home._vchatTarget，由 vchat.js 首次 build 消费；
+     已经打开在 vchat 时发事件即时切换页签。 */
+  function openVchatTarget(target){
+    const H = window.Home;
+    if(!H) return false;
+    const t = Object.assign({ view: 'moments', at: Date.now() }, target || {});
+    if(!Number(t.at)) t.at = Date.now();
+    H._vchatTarget = t;
+    if(H.current === 'vchat'){
+      try { window.dispatchEvent(new CustomEvent('yanio:vchat-route', { detail: t })); } catch(e) {}
+      return true;
+    }
+    if(typeof H.openApp === 'function'){ H.openApp('vchat'); return true; }
+    return false;
   }
 
   function openApp(id){
@@ -383,6 +402,7 @@
     get current(){ return current; },
     set current(v){ current = v; },
     openApp, closePanel,
+    openVchatTarget,
     apps,
     register(id, def){ apps[id] = def; },
     dropPick, closeDropPick,

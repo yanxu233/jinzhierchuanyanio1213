@@ -11,27 +11,78 @@
   const DEFAULT_CITY = { name: '上海', lat: 31.2304, lon: 121.4737 };
   const BASE_TEMP = [-1, 2, 7, 14, 20, 24, 28, 28, 23, 16, 8, 2];
   const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  /* 天气矢量插画：统一 64×64 纸墨线描 + 低饱和填色，主图 / 逐时 / 7 日共用一套。
+     云里的不透明底色走 --wxa-ic-bg，叠层云（多云 / 少云）才不会透出后面的太阳或云线。 */
+  const WX_CLOUD = 'M13 44C7.6 44 3.5 40 3.5 34.8C3.5 29.9 7.2 25.9 12.2 25.4C13.6 17.4 20.4 11.5 28.6 11.5C35.7 11.5 41.8 15.6 44.8 21.5C46.7 20.4 48.9 19.8 51.2 19.8C57 19.8 61.5 24.4 61.5 30.4C61.5 38 55.8 44 48.6 44Z';
+  const WX_OPEN = '<svg class="wxa-ic" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">';
   const ICONS = {
-    sun: '<svg class="wxa-ic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="16" cy="16" r="5.2"/><path d="M16 3.6v3M16 25.4v3M3.6 16h3M25.4 16h3M7.4 7.4l2.1 2.1M22.5 22.5l2.1 2.1M24.6 7.4l-2.1 2.1M9.5 22.5l-2.1 2.1"/></svg>',
-    cloud: '<svg class="wxa-ic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 22.4h13.4a4.1 4.1 0 0 0 .4-8.2 6.5 6.5 0 0 0-12.4-1.1 4 4 0 0 0-1.4 9.3z"/></svg>',
-    overcast: '<svg class="wxa-ic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 21.4h13.4a4.1 4.1 0 0 0 .4-8.2 6.5 6.5 0 0 0-12.4-1.1 4 4 0 0 0-1.4 9.3z"/><path d="M8 25.4h11"/></svg>',
-    rain: '<svg class="wxa-ic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 20.8h13.4a4.1 4.1 0 0 0 .4-8.2 6.5 6.5 0 0 0-12.4-1.1 4 4 0 0 0-1.4 9.3z"/><path d="M12 24.4l-.9 2.6M17 24.4l-.9 2.6M22 24.4l-.9 2.6"/></svg>',
-    snow: '<svg class="wxa-ic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 20.8h13.4a4.1 4.1 0 0 0 .4-8.2 6.5 6.5 0 0 0-12.4-1.1 4 4 0 0 0-1.4 9.3z"/><path d="M12 24.6v2.2M11 25.7h2M17 24.6v2.2M16 25.7h2M22 24.6v2.2M21 25.7h2"/></svg>'
+    sun: WX_OPEN +
+      '<circle cx="32" cy="32" r="10.8" fill="currentColor" fill-opacity=".16"/>' +
+      '<circle cx="32" cy="32" r="10.8" stroke-width="2.6"/>' +
+      '<path d="M25.8 28.2a8 8 0 0 1 5.6-4.4" stroke-width="2.1" opacity=".55"/>' +
+      '<path d="M32 13.2V7.8M32 56.2v-5.4M13.2 32H7.8M56.2 32h-5.4M18.7 18.7l-3.8-3.8M49.1 49.1l-3.8-3.8M45.3 18.7l3.8-3.8M14.9 49.1l3.8-3.8" stroke-width="3"/>' +
+    '</svg>',
+    partly: WX_OPEN +
+      '<circle cx="23" cy="22" r="8.5" fill="currentColor" fill-opacity=".16"/>' +
+      '<circle cx="23" cy="22" r="8.5" stroke-width="2.6"/>' +
+      '<path d="M23 8V3.5M37 22h4.5M9 22H4.5M13.1 12.1 9.92 8.92M32.9 12.1l3.18-3.18" stroke-width="2.8"/>' +
+      '<g transform="translate(7 13) scale(.84)">' +
+        '<path d="' + WX_CLOUD + '" fill="var(--wxa-ic-bg,#fbfaf7)" stroke="none"/>' +
+        '<path d="' + WX_CLOUD + '" fill="currentColor" fill-opacity=".14" stroke-width="3.1"/>' +
+      '</g>' +
+    '</svg>',
+    cloud: WX_OPEN +
+      '<path d="' + WX_CLOUD + '" transform="translate(0 4)" fill="currentColor" fill-opacity=".12"/>' +
+    '</svg>',
+    overcast: WX_OPEN +
+      '<g transform="translate(10 -1) scale(.78)" opacity=".5">' +
+        '<path d="' + WX_CLOUD + '" fill="currentColor" fill-opacity=".14"/>' +
+      '</g>' +
+      '<g transform="translate(-1 11) scale(.84)" stroke-width="3.1">' +
+        '<path d="' + WX_CLOUD + '" fill="var(--wxa-ic-bg,#fbfaf7)" stroke="none"/>' +
+        '<path d="' + WX_CLOUD + '" fill="currentColor" fill-opacity=".16"/>' +
+      '</g>' +
+    '</svg>',
+    fog: WX_OPEN +
+      '<g transform="translate(0 -7)" stroke-width="3">' +
+        '<path d="' + WX_CLOUD + '" fill="currentColor" fill-opacity=".12"/>' +
+      '</g>' +
+      '<path d="M13 46h38" opacity=".9"/>' +
+      '<path d="M19 52.5h28M14 59h27" opacity=".55"/>' +
+    '</svg>',
+    rain: WX_OPEN +
+      '<g transform="translate(1.3 -4.5) scale(.96)">' +
+        '<path d="' + WX_CLOUD + '" fill="currentColor" fill-opacity=".12"/>' +
+      '</g>' +
+      '<path d="M21 45.5l-2.3 7.5M32 48l-2.3 7.5M43 45.5l-2.3 7.5" stroke-width="3"/>' +
+    '</svg>',
+    snow: WX_OPEN +
+      '<g transform="translate(1.3 -5) scale(.96)">' +
+        '<path d="' + WX_CLOUD + '" fill="currentColor" fill-opacity=".12"/>' +
+      '</g>' +
+      '<path d="M20 45.6v6.8M17.1 47.3l5.8 3.4M22.9 47.3l-5.8 3.4M32 51.1v6.8M29.1 52.8l5.8 3.4M34.9 52.8l-5.8 3.4M44 45.6v6.8M41.1 47.3l5.8 3.4M46.9 47.3l-5.8 3.4" stroke-width="2.2"/>' +
+    '</svg>',
+    thunder: WX_OPEN +
+      '<g transform="translate(1.3 -4.5) scale(.96)">' +
+        '<path d="' + WX_CLOUD + '" fill="currentColor" fill-opacity=".12"/>' +
+      '</g>' +
+      '<path d="M35.2 42 25 54.2h6.8L28.6 61.4 40.4 47.6h-7.2L35.2 42Z" fill="currentColor" fill-opacity=".82" stroke-width="2.2"/>' +
+    '</svg>'
   };
 
   function codeInfo(code) {
     code = Number(code);
     if (code === 0) return { kind: 'sun', text: '晴' };
-    if (code === 1) return { kind: 'sun', text: '少云' };
+    if (code === 1) return { kind: 'partly', text: '少云' };
     if (code === 2) return { kind: 'cloud', text: '多云' };
     if (code === 3) return { kind: 'overcast', text: '阴' };
-    if (code === 45 || code === 48) return { kind: 'overcast', text: '雾' };
+    if (code === 45 || code === 48) return { kind: 'fog', text: '雾' };
     if (code >= 51 && code <= 57) return { kind: 'rain', text: '毛毛雨' };
     if (code >= 61 && code <= 67) return { kind: 'rain', text: '雨' };
     if (code >= 71 && code <= 77) return { kind: 'snow', text: '雪' };
     if (code >= 80 && code <= 82) return { kind: 'rain', text: '阵雨' };
     if (code >= 85 && code <= 86) return { kind: 'snow', text: '阵雪' };
-    if (code >= 95) return { kind: 'rain', text: '雷雨' };
+    if (code >= 95) return { kind: 'thunder', text: '雷雨' };
     return { kind: 'cloud', text: '多云' };
   }
   function windDir(deg) {
@@ -55,10 +106,18 @@
     d.setDate(d.getDate() + n);
     return todayKey(d);
   }
-  function dayLabel(dateStr) {
+  /* 预报日期以接口返回的第一天（城市当地今天）为基准，避免设备时区与城市时区不同时「今天 / 明天」错位 */
+  function nextDayKey(key) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ''));
+    if (!m) return '';
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1));
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+  }
+  function dayLabel(dateStr, baseDay) {
     const s = String(dateStr || '');
-    if (s === dayOffset(0)) return '今天';
-    if (s === dayOffset(1)) return '明天';
+    const base = baseDay ? String(baseDay) : dayOffset(0);
+    if (s === base) return '今天';
+    if (s === nextDayKey(base)) return '明天';
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
     if (!m) return s.slice(5) || '';
     const d = new Date(+m[1], +m[2] - 1, +m[3]);
@@ -174,8 +233,9 @@
       '</div>';
     }).join('');
 
+    const baseDay = days[0] && days[0].date;
     const daysHtml = days.slice(0, 7).map(function (d, i) {
-      const lbl = dayLabel(d.date);
+      const lbl = dayLabel(d.date, baseDay);
       const date = String(d.date || '').slice(5).replace('-', '/');
       return '<div class="wxa-day">' +
         '<span class="wxa-day-k"><b>' + esc(lbl) + '</b><em>' + esc(date) + '</em></span>' +
@@ -215,7 +275,7 @@
   }
 
   function kindWord(kind) {
-    return { sun: '晴', cloud: '多云', overcast: '阴', rain: '雨', snow: '雪' }[kind] || '';
+    return { sun: '晴', partly: '少云', cloud: '多云', overcast: '阴', fog: '雾', rain: '雨', snow: '雪', thunder: '雷雨' }[kind] || '';
   }
 
   /* ---------------- 获取 7 日详情 ---------------- */

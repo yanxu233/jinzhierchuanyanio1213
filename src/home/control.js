@@ -523,7 +523,7 @@
   }
   function nightKey(d) {
     let t = d ? new Date(d) : new Date();
-    if (t.getHours() < NIGHT_TO) t = new Date(t.getTime() - 86400000);
+    if (t.getHours() < NIGHT_TO) t = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1);
     return t.getFullYear() + '-' + (t.getMonth() + 1) + '-' + t.getDate();
   }
   function dndActive() {
@@ -2568,6 +2568,12 @@
       return;
     }
     if (route === 'vchat') {
+      /* vchat 通知来自朋友圈（发圈 / 评论）：落到朋友圈页签；聊天页没有对应消息 */
+      try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
+      if (typeof H.openVchatTarget === 'function') {
+        H.openVchatTarget({ view: 'moments', at: Date.now() });
+        return;
+      }
       if (H.current !== 'vchat' && typeof H.openApp === 'function') H.openApp('vchat');
       return;
     }
@@ -7618,7 +7624,8 @@
       }
       if (act === 'screen-save') {
         if (!screenCache) refreshScreen();
-        downloadText('yanio-屏幕诊断-' + new Date().toISOString().slice(0, 10) + '.txt', screenCache);
+        const dd = new Date();
+        downloadText('yanio-屏幕诊断-' + dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0') + '-' + String(dd.getDate()).padStart(2, '0') + '.txt', screenCache);
         toast('屏幕报告已导出');
       }
       if (act === 'screen-test') showScreenTest();
@@ -7626,7 +7633,8 @@
         copyText(diagCache).then(function () { toast('报告已复制'); }, function () { toast('复制失败，可以导出 .txt'); });
       }
       if (act === 'diag-save') {
-        downloadText('yanio-诊断-' + new Date().toISOString().slice(0, 10) + '.txt', diagCache);
+        const dd = new Date();
+        downloadText('yanio-诊断-' + dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0') + '-' + String(dd.getDate()).padStart(2, '0') + '.txt', diagCache);
         toast('报告已导出');
       }
       if (act === 'diag-clear') {

@@ -826,18 +826,20 @@
     now = Number(now) || Date.now();
     const list = Array.isArray(cids) ? cids : [];
     const out = [];
+    const nowD = new Date(now);
     list.forEach(function (cid) {
       cid = String(cid || '');
       if (!cid) return;
       for (let d = 0; d < 3; d++) {
-        const dayTs = startOfDay(now) - d * 86400000;
+        /* 按本地日期逐天回退 / 定小时：不用减 86400000、加固定毫秒，夏令时切换日也落在当天 */
+        const dayTs = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - d).getTime();
         const key = cid + ':' + dayKeyOf(dayTs);
         const h = hashStr('qchat-zone:' + key);
         if (h % 4 === 0) continue;
         const text = ZONE_POOL[(h >>> 4) % ZONE_POOL.length];
         const hour = 8 + ((h >>> 8) % 13);
         const minute = (h >>> 12) % 60;
-        let at = dayTs + hour * 3600000 + minute * 60000;
+        let at = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - d, hour, minute).getTime();
         if (at > now - 60000) at = now - ((h >>> 16) % 3600000) - 60000;
         if (at < dayTs) at = dayTs;
         const post = {

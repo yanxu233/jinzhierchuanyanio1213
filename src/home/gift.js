@@ -675,7 +675,7 @@
     const now = new Date();
     const hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
     if (d.toDateString() === now.toDateString()) return '今天 ' + hm;
-    const y = new Date(now.getTime() - 86400000);
+    const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     if (d.toDateString() === y.toDateString()) return '昨天 ' + hm;
     return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
   }

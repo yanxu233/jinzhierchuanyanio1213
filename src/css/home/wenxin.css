@@ -1727,3 +1727,16 @@ body.night .wx-rec-tag.del{color:#d0a09a;background:rgba(208,160,154,.12)}
 .wx-anim-opt .wx-chip-img{width:22px;height:22px;border-radius:6px}
 body.night .wx-img{border-color:var(--wx-line-soft);background:#2a221d}
 body.night .wx-imgadd,body.night .wx-optimgadd{background:rgba(236,233,225,.045)}
+
+/* 长记录 / 题卡列表：屏外项跳过布局与绘制，几十条以上滚动不再逐条重算 */
+.wx-feed-item,.wx-rec-item{content-visibility:auto;contain-intrinsic-size:auto 220px}
+.wx-rvitem{content-visibility:auto;contain-intrinsic-size:auto 96px}
+.wx-feed-more,.wx-rec-more{
+  display:block;width:100%;min-height:40px;margin:10px 0 2px;padding:0 12px;
+  border-radius:14px;border:1px dashed rgba(38,36,31,.28);
+  background:var(--wx-glass-3);color:var(--wx-ink-2);
+  font-size:10.5px;line-height:1.4;letter-spacing:.02em;
+  transition:background .16s ease,color .16s ease;
+}
+.wx-feed-more:active,.wx-rec-more:active{background:var(--wx-chip-bg);color:var(--wx-ink)}
+body.night .wx-feed-more,body.night .wx-rec-more{border-color:rgba(236,233,225,.22);background:rgba(236,233,225,.06);color:var(--wx-ink-2)}

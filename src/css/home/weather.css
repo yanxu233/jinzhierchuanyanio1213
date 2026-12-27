@@ -2,7 +2,7 @@
    yanio · 桌面第三页「天气」
    当前天气 / 未来 12 小时 / 7 日预报
    ============================================================ */
-.wxa-app{color:var(--ink);padding-bottom:8px}
+.wxa-app{color:var(--ink);padding-bottom:8px;--wxa-ic-bg:#fbfaf7}
 
 .wxa-now{
   margin-top:14px;padding:14px 14px 13px;border-radius:22px;position:relative;overflow:hidden;
@@ -35,9 +35,20 @@
 .wxa-temp i{font-style:normal;font-size:25px;font-weight:300;vertical-align:14px;letter-spacing:0;opacity:.78}
 .wxa-cond{font-size:12px;font-weight:500;letter-spacing:.04em;color:var(--ink-2)}
 .wxa-range{font-size:9.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
-.wxa-main-r{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink-2)}
-.wxa-main-r .wxa-ic{width:68px;height:68px;color:rgba(70,62,50,.76)}
-.wxa-main-r em{font-style:normal;font-size:8.5px;letter-spacing:.04em;color:var(--ink-3)}
+.wxa-main-r{flex:none;position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink-2)}
+.wxa-main-r::before{
+  content:"";position:absolute;z-index:0;top:-4px;left:50%;width:96px;height:96px;border-radius:50%;
+  transform:translateX(-50%);pointer-events:none;
+  background:radial-gradient(circle,rgba(176,152,112,.18),rgba(176,152,112,0) 68%);
+}
+.wxa-main-r .wxa-ic{
+  position:relative;z-index:1;width:80px;height:80px;color:rgba(70,62,50,.82);
+  filter:drop-shadow(0 8px 14px rgba(60,50,35,.1));
+  animation:wxa-float 6s ease-in-out infinite;
+}
+.wxa-main-r em{position:relative;z-index:1;font-style:normal;font-size:8.5px;letter-spacing:.04em;color:var(--ink-3)}
+@keyframes wxa-float{0%,100%{transform:translateY(-1.5px)}50%{transform:translateY(1.5px)}}
+@media (prefers-reduced-motion:reduce){.wxa-main-r .wxa-ic{animation:none}}
 
 .wxa-metrics{
   display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:13px;
@@ -73,7 +84,7 @@
 }
 .wxa-hour span{font-size:8.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .wxa-hour > i{flex:none;display:grid;place-items:center;font-style:normal}
-.wxa-hour .wxa-ic{width:22px;height:22px;color:var(--ink-2)}
+.wxa-hour .wxa-ic{width:24px;height:24px;color:var(--ink-2)}
 .wxa-hour b{font-size:11px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .wxa-hour em{font-style:normal;font-size:8px;color:var(--ink-3)}
 
@@ -92,7 +103,7 @@
 .wxa-day-k b{font-size:10.5px;font-weight:600;color:var(--ink)}
 .wxa-day-k em{font-style:normal;font-size:8px;color:var(--ink-3)}
 .wxa-day > i{flex:none;display:grid;place-items:center;font-style:normal}
-.wxa-day .wxa-ic{width:23px;height:23px;color:var(--ink-2)}
+.wxa-day .wxa-ic{width:25px;height:25px;color:var(--ink-2)}
 .wxa-day-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .wxa-day-t b{font-size:10px;font-weight:500;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wxa-day-t em{font-style:normal;font-size:8px;color:var(--ink-3)}
@@ -114,14 +125,17 @@ body.night .wxa-hour,body.night .wxa-days{
   box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
 }
 body.night .wxa-city,body.night .wxa-refresh{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.11);color:var(--ink-2)}
-body.night .wxa-main-r .wxa-ic{color:rgba(236,233,225,.72)}
+body.night .wxa-app{--wxa-ic-bg:#20222a}
+body.night .wxa-main-r::before{background:radial-gradient(circle,rgba(255,255,255,.07),rgba(255,255,255,0) 68%)}
+body.night .wxa-main-r .wxa-ic{color:rgba(236,233,225,.78);filter:drop-shadow(0 10px 18px rgba(0,0,0,.35))}
 body.night .wxa-hour .wxa-ic,body.night .wxa-day .wxa-ic{color:rgba(236,233,225,.64)}
 body.night .wxa-err{color:var(--ink-2);background:rgba(38,36,31,.15)}
 
 @media (max-width:350px){
   .wxa-now{padding:12px 12px 11px}
   .wxa-temp{font-size:42px}
-  .wxa-main-r .wxa-ic{width:58px;height:58px}
+  .wxa-main-r .wxa-ic{width:66px;height:66px}
+  .wxa-main-r::before{width:80px;height:80px}
   .wxa-metrics{gap:4px}
   .wxa-metrics b{font-size:9px}
   .wxa-day{gap:6px}

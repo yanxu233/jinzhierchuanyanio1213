@@ -1277,11 +1277,13 @@
         const d = new Date(Number(ts) || 0); d.setHours(0, 0, 0, 0); return d.getTime();
       };
       const todayStart = dayStart(now);
+      const nowD = new Date(now);
+      const yestStart = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - 1).getTime();
       const buckets = { today: [], yesterday: [], earlier: [] };
       normal.forEach(function (it) {
         const t = dayStart(it.th.updatedAt || 0);
         if (t >= todayStart) buckets.today.push(it);
-        else if (t >= todayStart - 86400000) buckets.yesterday.push(it);
+        else if (t >= yestStart) buckets.yesterday.push(it);
         else buckets.earlier.push(it);
       });
       html += '<div class="qc-msg-list">';

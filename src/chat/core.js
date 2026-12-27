@@ -356,10 +356,10 @@
     recall: { on: true, pct: 25, refixPct: 35, afterPct: 8 },
     steal: { on: true, pct: 18, cool: 20, coolUnit: 'min', cards: true, mine: true, fwd: true, timerOn: false, timerMin: 30, timerMinUnit: 'min', timerPct: 8 }
   };
-  function replyCfg(){
+  function replyCfg(cid){
     try {
       if(window.Y && window.Y.reply){
-        const cfg = window.Y.reply.load();
+        const cfg = window.Y.reply.load(cid);
         /* 分开设置时读聊天渠道自己的整套（节奏/回不回/怎么说话/余韵） */
         if(window.Y.reply.cfgFor) return window.Y.reply.cfgFor('chat', cfg);
         return cfg;
@@ -390,8 +390,12 @@
 
   /* ---------- 字卡库：桌面「字卡库 → 自行添加字卡 → 聊天」 ----------
      联系人优先用字卡库里的卡回话（含用户自己加的）；字卡库模块没加载时才退回内置短句。 */
-  function matId(){
+  function matId(cid){
     try {
+      if(cid){
+        const id = String(cid);
+        if(id !== activeCid()) return id;
+      }
       const d = JSON.parse(localStorage.getItem('yanio.chat.v1'));
       return (d && d.profile && d.profile.id) || 'ta';
     } catch(e) { return 'ta'; }
@@ -405,14 +409,14 @@
       return true;
     }).map(function(t){ return String(t).replace(/\s+/g, ' ').trim(); });
   }
-  function matPool(paths){
+  function matPool(paths, cid){
     const M = window.Y && window.Y.materials;
     if(!M || !M.pool) return [];
     let out = [];
     try {
       /* 桌面刚添加的字卡，聊天页（iframe 常驻）立刻能读到 */
       if(M.invalidate) M.invalidate();
-      const id = matId();
+      const id = matId(cid);
       (Array.isArray(paths) ? paths : [paths]).forEach(function(path){
         M.pool(id, path).forEach(function(x){
           const t = x && (x.text || x.title || x.name);
@@ -426,14 +430,14 @@
      之后内置随机字卡还会继续冒出来。
      系统预设与公用自行添加的开关存在公用池 public，联系人专属卡存在自己的库：
      两边都要按各自的停用状态检查，不能只看当前联系人的 id（多联系人后公用池独立了）。 */
-  function matMuted(path){
+  function matMuted(path, cid){
     const M = window.Y && window.Y.materials;
     if(!M || !M.pool || !path) return false;
     path = Array.isArray(path) ? path[0] : path;
     if(!path) return false;
     try {
       if(M.invalidate) M.invalidate();
-      const id = matId();
+      const id = matId(cid);
       const pubId = M.PUBLIC_ID || 'public';
       const rawOf = function(sid){
         if(typeof M.importedRaw === 'function') return M.importedRaw(sid, path) || [];
@@ -462,20 +466,20 @@
     } catch(e) {}
     return false;
   }
-  function cardOr(paths, fallback){
-    const pool = matPool(paths);
+  function cardOr(paths, fallback, cid){
+    const pool = matPool(paths, cid);
     if(pool.length) return pickOne(pool);
-    if(paths && matMuted(Array.isArray(paths) ? paths[0] : paths)) return '';
+    if(paths && matMuted(Array.isArray(paths) ? paths[0] : paths, cid)) return '';
     return fallback;
   }
   /* 取字卡对象：导入的图片字卡带 src 时，聊天里直接发真实图片 */
-  function pickMatItem(paths){
+  function pickMatItem(paths, cid){
     const M = window.Y && window.Y.materials;
     if(!M || !M.pool) return null;
     let out = [];
     try {
       if(M.invalidate) M.invalidate();
-      const id = matId();
+      const id = matId(cid);
       (Array.isArray(paths) ? paths : [paths]).forEach(function(path){
         M.pool(id, path).forEach(function(x){ if(x) out.push(x); });
       });
@@ -483,13 +487,13 @@
     return out.length ? out[Math.floor(Math.random() * out.length)] : null;
   }
   /* 只取真正带图片地址的字卡：字卡库里没有图，就不发图（不再生成占位风景图） */
-  function pickImageCard(paths){
+  function pickImageCard(paths, cid){
     const M = window.Y && window.Y.materials;
     if(!M || !M.pool) return null;
     let out = [];
     try {
       if(M.invalidate) M.invalidate();
-      const id = matId();
+      const id = matId(cid);
       (Array.isArray(paths) ? paths : [paths]).forEach(function(path){
         M.pool(id, path).forEach(function(x){ if(x && x.src) out.push(x); });
       });
@@ -498,13 +502,13 @@
   }
   /* 只取真正带音频的语音字卡：字卡库里没上传语音卡，或者卡里没有音频，就不发语音
      （不再随机生成只有波形、没有声音的空白语音） */
-  function pickVoiceCard(){
+  function pickVoiceCard(cid){
     const M = window.Y && window.Y.materials;
     if(!M || !M.pool) return null;
     let out = [];
     try {
       if(M.invalidate) M.invalidate();
-      M.pool(matId(), 'import.语音').forEach(function(x){
+      M.pool(matId(cid), 'import.语音').forEach(function(x){
         if(!x || typeof x !== 'object') return;
         const audio = String(x.audio || x.src || x.url || '').trim();
         if(!audio) return;
@@ -521,13 +525,13 @@
   }
   /* TA 主动拍你时抽一张拍一拍，并把所在分组的念法一起带出来
      （面板里可按分组单独绑定，TA 抽到那一组的卡也按那一组念） */
-  function pickPokeCard(){
+  function pickPokeCard(cid){
     const M = window.Y && window.Y.materials;
     if(!M || !M.pool) return { action: '', cfg: null };
     let out = [];
     try {
       if(M.invalidate) M.invalidate();
-      out = M.pool(matId(), 'import.拍一拍') || [];
+      out = M.pool(matId(cid), 'import.拍一拍') || [];
     } catch(e) { out = []; }
     if(!out.length) return { action: '', cfg: null };
     const x = pickOne(out);
@@ -672,12 +676,12 @@
     }
     return String(m.text || '');
   }
-  function quietPool(){
+  function quietPool(cid){
     const M = window.Y && window.Y.materials;
     if(M && M.pool){
       try {
         if(M.invalidate) M.invalidate();
-        const list = M.pool(matId(), QUIET_CARD_PATH) || [];
+        const list = M.pool(matId(cid), QUIET_CARD_PATH) || [];
         const out = [];
         list.forEach(function(x, i){
           const ev = quietCardToEvent(x, i);
@@ -710,21 +714,21 @@
     warm: ['reply.通用'],
     thank: ['reply.感谢']
   };
-  function cardSource(bank){
+  function cardSource(bank, cid){
     /* 「字卡库 → 自行添加字卡 → 聊天」里的主字卡就是 TA 回话用的卡，有就优先用 */
-    const main = matPool(['import.主字卡']);
+    const main = matPool(['import.主字卡'], cid);
     if(main.length) return main;
-    return matPool(BANK_PATHS[bank] || BANK_PATHS.idle);
+    return matPool(BANK_PATHS[bank] || BANK_PATHS.idle, cid);
   }
-  function pickCards(bank, n){
-    const base = cardSource(bank);
+  function pickCards(bank, n, cid){
+    const base = cardSource(bank, cid);
     let pool;
     if(base.length){
       pool = base.slice();
     } else {
       const bankPaths = BANK_PATHS[bank] || BANK_PATHS.idle;
       /* 字卡库里这一组系统预设被整组或全卡关掉时，不再拿内置池兜底 */
-      if((bankPaths || []).length && bankPaths.every(function(p){ return matMuted(p); })) return [];
+      if((bankPaths || []).length && bankPaths.every(function(p){ return matMuted(p, cid); })) return [];
       pool = (BANKS[bank] || BANKS.idle).slice();
     }
     const out = [];
@@ -756,27 +760,27 @@
     if(mine) return { from: 'me', text: String(mine).slice(0, 60) };
     return null;
   }
-  function rollMedia(cfg){
+  function rollMedia(cfg, cid){
     if(!cfg.media.on) return null;
     const m = cfg.media;
     if(roll(m.sticker)){
-      const card = pickMatItem('import.表情包');
+      const card = pickMatItem('import.表情包', cid);
       if(card && card.src) return { kind: 'image', src: String(card.src), text: card.text || '表情', sticker: 1 };
       if(card && card.text) return { kind: 'sticker', text: card.text };
       return null;
     }
     if(roll(m.image)){
-      const card = pickImageCard('import.图片');
+      const card = pickImageCard('import.图片', cid);
       if(card) return { kind: 'image', src: String(card.src), text: card.text || '' };
       return null;
     }
     if(roll(m.voice)){
       /* 只发字卡库「语音」分类里带音频的真实语音；没有就跳过，继续看后面的 emoji */
-      const voice = pickVoiceCard();
+      const voice = pickVoiceCard(cid);
       if(voice) return voice;
     }
     if(roll(m.emoji)){
-      const emo = cardOr('import.emoji', pickOne(EMOJIS));
+      const emo = cardOr('import.emoji', pickOne(EMOJIS), cid);
       if(!emo) return null;
       const out = { kind: 'emoji', text: emo };
       /* 按设置的「大表情」概率发成不带气泡的大透明 emoji */
@@ -785,73 +789,104 @@
     }
     return null;
   }
-  function composeOne(cfg, bank, quote){
-    const med = rollMedia(cfg);
+  function composeOne(cfg, bank, quote, cid){
+    const med = rollMedia(cfg, cid);
     if(med) return med;
     const n = (cfg.multi.on && roll(cfg.multi.pct))
       ? cfg.multi.min + Math.floor(Math.random() * Math.max(1, cfg.multi.max - cfg.multi.min + 1))
       : 1;
-    const cards = pickCards(bank, n);
+    const cards = pickCards(bank, n, cid);
     if(!cards.length) return null;
     const item = { kind: 'text', text: joinCards(cards, cfg) };
     if(quote) item.quote = quote;
     if(cfg.kao.on && roll(cfg.kao.pct)){
-      const kao = cardOr('import.颜文字', pickOne(KAOMOJI));
+      const kao = cardOr('import.颜文字', pickOne(KAOMOJI), cid);
       if(kao) item.kao = kao;
     }
     return item;
   }
-  function composeBatch(cfg, job){
+  function composeBatch(cfg, job, sess){
     const pace = paceOf(cfg);
     let count = 1 + Math.floor(Math.random() * Math.max(1, pace.bubbles));
     if(job.cap) count = Math.min(count, job.cap);
-    const bank = bankFor(job.text || lastMineText);
-    const quote = chooseQuote(cfg, lastMineQuote, lastTaQuote);
+    const cid = sess && sess.cid;
+    const bank = bankFor(job.text || (sess ? sess.lastMineText : ''));
+    const quote = chooseQuote(cfg, sess ? sess.lastMineQuote : '', sess ? sess.lastTaQuote : '');
     const out = [];
     for(let i = 0; i < count; i++){
-      const it = composeOne(cfg, bank, i === 0 ? quote : null);
+      const it = composeOne(cfg, bank, i === 0 ? quote : null, cid);
       if(it) out.push(it);
     }
     return out;
   }
 
-  /* ---------- 队列 ---------- */
-  const queue = [];
-  let draining = false;
-  let lastMineText = '';
-  let lastTaText = '';
-  let lastMineQuote = '';
-  let lastTaQuote = '';
-  let silentRun = 0;
-  let silentCount = 0;
-  let turnSeq = 0;
-  /* 清空聊天后代次 +1：等待中的回复 / 偷拿手机定时器发现代次变了就中止，不把消息写回已清空的会话 */
-  let chatEpoch = 0;
-  /* 本轮信号阻挡期间有我的消息被挡在门外：恢复信号 / 到期后要补送达、转已读并触发回话 */
-  let barrierHeld = false;
-
-  function quoteName(quote){
-    var from = typeof quote === 'string' ? quote : (quote && quote.from);
-    /* 用手机发（viaPhone）的消息：引用署名写真实按键人，不是被用账号 */
-    if(quote && typeof quote === 'object' && quote.viaPhone) return viaSenderName(from === 'me' ? 'me' : 'ta', quote);
-    if(from === 'me') return '你';
-    var el = document.querySelector('.peer-name');
-    var name = el ? String(el.textContent || '').replace(/\s+/g, ' ').trim() : '';
-    return name || 'TA';
+  /* ---------- 每个联系人独立会话状态 ----------
+     切联系人不再打断正在等待的回复：各联系人的队列 / 字卡记忆 / 输入状态 /
+     信号阻挡计时都按联系人 id 各自保存；异步回复写进各自聊天档案，
+     只有当前正在看的联系人更新 DOM 与「正在输入…」。 */
+  const SESSIONS = Object.create(null);
+  function newSession(cid){
+    return {
+      cid: cid,
+      queue: [],
+      draining: false,
+      drainToken: 0,
+      /* 清空当前这个联系人聊天时 +1：等待中的回复 / 定时器发现代次变了就中止 */
+      epoch: 0,
+      turnSeq: 0,
+      lastMineText: '',
+      lastTaText: '',
+      lastMineQuote: '',
+      lastTaQuote: '',
+      silentRun: 0,
+      silentCount: 0,
+      barrierHeld: false,
+      barrierTimer: 0,
+      typing: false,
+      typingSince: 0
+    };
+  }
+  function activeCid(){
+    try {
+      const d = readChatDoc();
+      if(d && d.profile && d.profile.id) return String(d.profile.id);
+    } catch(e) {}
+    try {
+      if(window.Y && window.Y.contacts && window.Y.contacts.activeId) {
+        return String(window.Y.contacts.activeId() || 'ta');
+      }
+    } catch(e) {}
+    return 'ta';
+  }
+  function sessionFor(cid){
+    cid = String(cid || activeCid() || 'ta');
+    let s = SESSIONS[cid];
+    if(!s) s = SESSIONS[cid] = newSession(cid);
+    return s;
+  }
+  function activeSession(){ return sessionFor(activeCid()); }
+  function isActiveCid(cid){
+    return !cid || String(cid) === activeCid();
   }
 
-  function peerLabel(){
-    var el = document.querySelector('.peer-name');
-    var name = el ? String(el.textContent || '').replace(/\s+/g, ' ').trim() : '';
-    return name || '对方';
+  function quoteName(quote, cid){
+    var from = typeof quote === 'string' ? quote : (quote && quote.from);
+    /* 用手机发（viaPhone）的消息：引用署名写真实按键人，不是被用账号 */
+    if(quote && typeof quote === 'object' && quote.viaPhone) return viaSenderName(from === 'me' ? 'me' : 'ta', quote, cid);
+    if(from === 'me') return '你';
+    return chatNames(cid).peer || 'TA';
+  }
+
+  function peerLabel(cid){
+    return chatNames(cid).peer || '对方';
   }
   /* 用手机发消息的「真实按键人」昵称：
      viaPhone 消息存的是被用账号（from），按键的却是另一方。
      from==='ta'（我用联系人手机发的）→ 写我的昵称；
      from==='me'（梦角偷用我手机发的）→ 写联系人昵称。
      不读顶栏 .peer-name：那个在梦角视角会被换成梦女，来源不稳。 */
-  function chatNames(){
-    var doc = readChatDoc();
+  function chatNames(cid){
+    var doc = cid ? readChatDocFor(cid) : readChatDoc();
     var p = (doc && doc.profile) || {};
     var me = String(p.me || '').trim();
     if(!me || me === '序' || me === '我') me = '用户';
@@ -859,7 +894,8 @@
     try {
       var C = window.Y && Y.contacts;
       if(C && typeof C.contactName === 'function'){
-        var cn = C.contactName(p.id ? String(p.id) : '');
+        var pid = p.id ? String(p.id) : (cid ? String(cid) : '');
+        var cn = C.contactName(pid);
         if(cn) peer = String(cn);
       }
     } catch(e) {}
@@ -874,10 +910,10 @@
     };
   }
   /* 拍一拍念法：卡上写的是动作原文，主语与名字在这里现拼（对齐序字卡） */
-  function pokeSayText(from, action, fmt, tpl){
+  function pokeSayText(from, action, fmt, tpl, cid){
     var R = window.Y && window.Y.reply;
-    if(R && R.pokeSay) return R.pokeSay(from, action, chatNames(), fmt, tpl);
-    var n = chatNames();
+    if(R && R.pokeSay) return R.pokeSay(from, action, chatNames(cid), fmt, tpl);
+    var n = chatNames(cid);
     var a = String(action == null ? '' : action).trim();
     if(!a) return from === 'me' ? (n.me + '拍了拍' + n.peer) : (n.peer + ' 拍了拍' + n.me);
     if(fmt === 'raw') return a;
@@ -892,7 +928,7 @@
     }
     return from === 'me' ? (n.me + act.replace(/你(?!们)/g, n.peer)) : (n.peer + ' ' + act.replace(/你(?!们)/g, n.me));
   }
-  function viaSenderName(from, item){
+  function viaSenderName(from, item, cid){
     /* 多联系人：抢手机消息带 viaSenderId（联系人 id），按通讯录昵称动态显示 */
     if(item && item.viaSenderId && window.Y && Y.contacts && Y.contacts.name){
       try {
@@ -901,10 +937,10 @@
       } catch(e) {}
     }
     if(item && item.viaSenderName) return item.viaSenderName;
-    var n = chatNames();
+    var n = chatNames(cid);
     return from === 'me' ? n.peer : n.me;
   }
-  function makeViaMark(from, item){
+  function makeViaMark(from, item, cid){
     var mark = document.createElement('i');
     mark.className = 'via-mark';
     var who = document.createElement('b');
@@ -913,41 +949,41 @@
     mark.appendChild(who);
     mark.appendChild(document.createTextNode(' 发送'));
     var name = mark.querySelector('.via-name');
-    if(name) name.textContent = viaSenderName(from === 'me' ? 'me' : 'ta', item);
+    if(name) name.textContent = viaSenderName(from === 'me' ? 'me' : 'ta', item, cid);
     return mark;
   }
-  function addViaMark(el, from, item){
+  function addViaMark(el, from, item, cid){
     if(!el) return;
     var meta = el.querySelector('.meta');
     if(!meta) return;
     var mark = el.querySelector('.via-mark');
     if(!mark){
-      mark = makeViaMark(from, item);
+      mark = makeViaMark(from, item, cid);
       meta.insertBefore(mark, meta.firstChild);
       mark = meta.querySelector('.via-mark');
     }
     var name = mark && mark.querySelector('.via-name');
-    if(name) name.textContent = viaSenderName(from === 'me' ? 'me' : 'ta', item);
+    if(name) name.textContent = viaSenderName(from === 'me' ? 'me' : 'ta', item, cid);
     /* 同段合并时靠这个类让带「由 xx 发送」的 meta 仍然显示，不依赖 :has() */
     meta.classList.add('has-mark');
   }
   /* 拍一拍这类居中系统话没有 .meta，小标直接挂在胶囊旁边 */
-  function addSysVia(el, from, item){
+  function addSysVia(el, from, item, cid){
     if(!el) return;
     var old = el.querySelector('.via-mark');
     if(old) old.remove();
-    var mark = makeViaMark(from, item);
+    var mark = makeViaMark(from, item, cid);
     mark.classList.add('sys-via');
     el.appendChild(mark);
   }
   /* 转发来的消息：原消息是跨手机发的，补一个「由 用户 / 联系人 发送」小标 */
-  function addFwdVia(el, role){
+  function addFwdVia(el, role, cid){
     if(!el) return;
     var meta = el.querySelector('.meta');
     if(!meta) return;
     var old = el.querySelector('.fwd-via');
     if(old) old.remove();
-    var n = chatNames();
+    var n = chatNames(cid);
     var mark = document.createElement('i');
     mark.className = 'via-mark fwd-via';
     var who = document.createElement('b');
@@ -960,7 +996,7 @@
     meta.classList.add('has-mark');
   }
 
-  function makeMine(text, at, quote){
+  function makeMine(text, at, quote, cid){
     const now = timeText(at);
     const article = document.createElement('article');
     article.className = 'msg right enter';
@@ -975,7 +1011,7 @@
     if(quote && (quote.text || quote.img)){
       const q = document.createElement('div');
       q.className = 'msg-quote';
-      q.innerHTML = quoteHead(quote) + quotePicHtml(quote) +
+      q.innerHTML = quoteHead(quote, cid) + quotePicHtml(quote) +
         (quote.text ? '<span class="mq-text">' + escHtml(quote.text) + '</span>' : '');
       bubble.appendChild(q);
       hydrateQuoteImgs(q);
@@ -995,10 +1031,10 @@
   /* 梦角手机发出去的文字：数据算联系人账号（from:ta）。
      左右交给 pov.js 统一翻转（联系人手机里翻到右边、联系人头像），
      小标由 makeMsg 里的 addViaMark 按真实按键人写「由用户发送」。 */
-  function makePovText(text, at, quote){
+  function makePovText(text, at, quote, cid){
     const item = { kind: 'text', text: text, at: at, viaPhone: 1 };
     if(quote) item.quote = quote;
-    return makeMsg('ta', item);
+    return makeMsg('ta', item, cid);
   }
 
   /* 文字里有网址：补一张可点的链接卡。只做渲染，消息文字照旧存，链接仍在 text 里 */
@@ -1038,8 +1074,8 @@
     '</div>';
   }
 
-  function quoteHead(quote){
-    var name = quoteName(quote);
+  function quoteHead(quote, cid){
+    var name = quoteName(quote, cid);
     var badge = (quote && typeof quote === 'object' && quote.viaPhone)
       ? '<i class="via-mark quote-via">由 <b class="via-name">' + escHtml(name) + '</b> 发送</i>'
       : '';
@@ -1073,10 +1109,10 @@
       })(imgs[i]);
     }
   }
-  function textInner(item){
+  function textInner(item, cid){
     var quote = '';
     if(item.quote){
-      quote = '<div class="msg-quote">' + quoteHead(item.quote) + quotePicHtml(item.quote) +
+      quote = '<div class="msg-quote">' + quoteHead(item.quote, cid) + quotePicHtml(item.quote) +
         (item.quote.text ? '<span class="mq-text">' + escHtml(item.quote.text) + '</span>' : '') +
         '</div>';
     }
@@ -1134,7 +1170,7 @@
     if(img.complete && img.naturalWidth) apply();
   }
 
-  function makeMsg(side, item){
+  function makeMsg(side, item, cid){
     const at = Number(item.at) || Date.now();
     const now = timeText(at);
     const article = document.createElement('article');
@@ -1220,7 +1256,7 @@
         (note ? '<span class="qk-note">「' + escHtml(note) + '」</span>' : '') +
       '</div>';
     } else {
-      inner = textInner(item);
+      inner = textInner(item, cid);
     }
     const meta = '<div class="meta"><span class="mtime">' + now + '</span>' +
       (side === 'me' ? '<span class="receipt">已送达</span>' : '<span class="receipt">已读</span>') + '</div>';
@@ -1240,23 +1276,23 @@
     if(item.kind === 'voice') fillWave(article.querySelector('.wave'));
     if(item.viaPhone){
       article.dataset.viaPhone = '1';
-      addViaMark(article, side, item);
+      addViaMark(article, side, item, cid);
     }
     if(item.fwdVia){
       article.dataset.fwdVia = item.fwdVia;
-      addFwdVia(article, item.fwdVia);
+      addFwdVia(article, item.fwdVia, cid);
     }
     if(side === 'ta') attachHr(article, Date.now());
     return article;
   }
 
-  function makeReply(item){
+  function makeReply(item, cid){
     if(typeof item === 'string') item = { kind: 'text', text: item };
-    return makeMsg('ta', item);
+    return makeMsg('ta', item, cid);
   }
 
-  function makeMineImage(src, at){
-    return makeMsg('me', { kind: 'image', src: src, at: at });
+  function makeMineImage(src, at, cid){
+    return makeMsg('me', { kind: 'image', src: src, at: at }, cid);
   }
 
   function sysEl(text, cls){
@@ -1296,74 +1332,120 @@
   }
   /* 静默提示（已读不回）现在作为系统消息落库：TA 之后回复也不再收掉，
      刷新 / 联系人手机里都按同一份聊天记录显示 */
-  function markLastRead(){
+  function markLastRead(cid){
+    if(cid && !isActiveCid(cid)) return;
     markPending('已读');
   }
-  function markLastUnread(){ markPending('未读'); }
+  function markLastUnread(cid){
+    if(cid && !isActiveCid(cid)) return;
+    markPending('未读');
+  }
 
   /* 聊天页藏在桌面后面时是 display:none，CSS 动画会被取消、回来从头开始；
-     记下这一轮何时开始，重新显示时把三个点的时间轴拨回原来的相位。 */
-  let typingSince = 0;
-  function applyTypingPhase(){
+     记下这一轮何时开始，重新显示时把三个点的时间轴拨回原来的相位。
+     每个联系人各自记自己的 typingSince：切走再切回来继续原来的相位。 */
+  function applyTypingPhase(sess){
     if(!typing.classList.contains('show')) return;
+    const s = sess && sess.cid ? sess : activeSession();
+    const since = Number(s && s.typingSince) || 0;
     const base = [0, .16, .32];
-    const elapsed = Math.max(0, (Date.now() - typingSince) / 1000);
+    const elapsed = since ? Math.max(0, (Date.now() - since) / 1000) : 0;
     const dots = typing.querySelectorAll('.bubble span');
     for(let i = 0; i < dots.length; i++){
       dots[i].style.animationDelay = (base[i] - elapsed).toFixed(3) + 's';
     }
   }
-  function showTyping(){
-    if(!typing.classList.contains('show')) typingSince = Date.now();
-    typing.classList.add('show');
+  function showTyping(sess){
+    const s = sess && sess.cid ? sess : activeSession();
+    if(!s.typing) s.typingSince = Date.now();
+    s.typing = true;
+    if(!isActiveCid(s.cid)) return;
+    if(!typing.classList.contains('show')) typing.classList.add('show');
     typing.setAttribute('aria-hidden', 'false');
-    applyTypingPhase();
+    applyTypingPhase(s);
     setStatus('正在输入…', true);
     if(nearBottom()) scrollBottom(true);
   }
-  function hideTyping(){
+  function hideTyping(sess){
+    const s = sess && sess.cid ? sess : activeSession();
+    s.typing = false;
+    s.typingSince = 0;
+    if(!isActiveCid(s.cid)) return;
     typing.classList.remove('show');
     typing.setAttribute('aria-hidden', 'true');
-    typingSince = 0;
   }
-
-  function shouldSilent(cfg){
-    return !!(cfg.rn.on && silentRun === 0 && roll(cfg.rn.pct));
-  }
-
-  function deliverItem(item){
-    if(appOffChat()) return null;
-    const stick = nearBottom();
-    const el = makeReply(item);
-    chat.insertBefore(el, typing);
-    el.__yanioItem = item;
-    /* 收到的每条都写进 yanio.chat.v1：刷新、手机端、桌面收藏读的是同一份 */
-    recordMessage('ta', item, el);
-    if(item.kind === 'text' || item.kind === 'emoji'){
-      lastTaText = item.text;
-      lastTaQuote = item.text;
+  /* 切到某位联系人 / 首次渲染时，把这位联系人自己的「正在输入…」状态铺回页面 */
+  function syncTypingUi(){
+    const s = activeSession();
+    if(s.typing){
+      typing.classList.add('show');
+      typing.setAttribute('aria-hidden', 'false');
+      applyTypingPhase(s);
+      /* 切联系人时顶栏状态要先按新联系人重画，再挂上 typing 标记；
+         否则状态模块看到 st-typing 早退会留下上一位联系人的顶栏 */
+      status.classList.remove('st-typing');
+      if(window.YanioStatus && window.YanioStatus.render) window.YanioStatus.render();
+      setStatus('正在输入…', true);
+    }else{
+      typing.classList.remove('show');
+      typing.setAttribute('aria-hidden', 'true');
+      setStatus('', false);
     }
-    if(stick) scrollBottom(true);
-    return el;
+  }
+  function clearReplyStatus(sess){
+    if(!sess || !sess.cid || isActiveCid(sess.cid)) setStatus('', false);
+  }
+
+  function shouldSilent(cfg, sess){
+    const s = sess || activeSession();
+    return !!(cfg.rn.on && s.silentRun === 0 && roll(cfg.rn.pct));
+  }
+
+  function deliverItem(item, sess){
+    if(appOffChat()) return null;
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = s.cid;
+    const active = isActiveCid(cid);
+    let stick = false;
+    let el = null;
+    if(active){
+      stick = nearBottom();
+      el = makeReply(item, cid);
+      chat.insertBefore(el, typing);
+      el.__yanioItem = item;
+    }
+    /* 收到的每条都写进该联系人的聊天档案：当前联系人写主键，切走时写存档，
+       切回来 / 刷新 / 手机端 / 桌面收藏读的是同一份 */
+    const m = recordMessage('ta', item, el, null, cid);
+    if(m && m.id) item.__mid = m.id;
+    if(item.kind === 'text' || item.kind === 'emoji'){
+      s.lastTaText = item.text;
+      s.lastTaQuote = item.text;
+    }
+    if(active && stick) scrollBottom(true);
+    if(active) return el;
+    return { __virtual: true, __yanioItem: item, dataset: { mid: (m && m.id) || '', at: String((m && m.at) || item.at || Date.now()) }, isConnected: false };
   }
 
   /* 撤回要落库：给那条消息打 recalled 标记，刷新后仍渲染成可点开看原文的系统话。
      若撤回时那条消息挂着心率，一并记下，原文弹层里跟着那条消息显示。 */
-  function markRecalled(mid, hr){
+  function markRecalled(mid, hr, cid){
     if(!mid) return;
+    cid = String(cid || activeCid());
+    const active = isActiveCid(cid);
     try {
-      const doc = readChatDoc();
+      const doc = readChatDocFor(cid);
       if(doc && Array.isArray(doc.messages)){
         const m = doc.messages.find(function(x){ return x && x.id === mid; });
         if(m && !m.recalled){
           m.recalled = 1;
           if(hr) m.hr = hr;
-          writeChatDoc(doc);
-          document.dispatchEvent(new CustomEvent('yanio-chat-persisted'));
+          writeChatDocFor(cid, doc);
+          dispatchChatPersisted(cid);
         }
       }
     } catch(e) {}
-    if(Array.isArray(chatList)){
+    if(active && Array.isArray(chatList)){
       const mm = chatList.find(function(x){ return x && x.id === mid; });
       if(mm){
         mm.recalled = 1;
@@ -1385,40 +1467,50 @@
   }
 
   /* 撤回：TA 按设置里的概率把刚回的那条收回去，点系统话可以看原文。 */
-  function dropRecall(target, item, seq, again){
-    if(!target || !target.isConnected || seq !== turnSeq) return;
-    const sys = sysEl('对方撤回了一条消息', 'recall');
-    const hr = readHr(target);
-    const payload = item || target.__yanioItem || null;
-    const mid = target.dataset.mid || (item && item.id) || '';
-    const at = target.dataset.at || String(msgAt(item) || Date.now());
-    if(mid) sys.dataset.mid = mid;
-    sys.dataset.at = at;
-    sys.__yanioItem = hr ? Object.assign({}, payload || {}, { hr: hr }) : payload;
-    sys.classList.add('can-open');
-    sys.setAttribute('role', 'button');
-    sys.setAttribute('tabindex', '0');
-    sys.setAttribute('title', '点击查看撤回的消息');
-    sys.setAttribute('aria-label', '对方撤回了一条消息，点击查看');
-    markRecalled(mid, hr);
-    target.parentNode.replaceChild(sys, target);
+  function dropRecall(target, item, seq, again, sess){
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = s.cid;
+    const active = isActiveCid(cid);
+    if(seq !== s.turnSeq) return;
+    if(active && (!target || !target.isConnected)) return;
+    const payload = item || (target && target.__yanioItem) || null;
+    const mid = (target && target.dataset && target.dataset.mid) || (item && (item.__mid || item.id)) || '';
+    if(!mid) return;
+    const at = (target && target.dataset && target.dataset.at) || String(msgAt(item) || Date.now());
+    const hr = active ? readHr(target) : null;
+    markRecalled(mid, hr, cid);
+    if(active && target && target.isConnected && target.parentNode){
+      const sys = sysEl('对方撤回了一条消息', 'recall');
+      if(mid) sys.dataset.mid = mid;
+      sys.dataset.at = at;
+      sys.__yanioItem = hr ? Object.assign({}, payload || {}, { hr: hr }) : payload;
+      sys.classList.add('can-open');
+      sys.setAttribute('role', 'button');
+      sys.setAttribute('tabindex', '0');
+      sys.setAttribute('title', '点击查看撤回的消息');
+      sys.setAttribute('aria-label', '对方撤回了一条消息，点击查看');
+      target.parentNode.replaceChild(sys, target);
+    }
     if(!again) return;
+    const epoch = s.epoch;
     setTimeout(function(){
-      if(appOffChat() || seq !== turnSeq) return;
-      const now = replyCfg();
-      const one = composeOne(now, bankFor(lastMineText), null);
+      if(appOffChat() || seq !== s.turnSeq || epoch !== s.epoch) return;
+      const now = replyCfg(cid);
+      const one = composeOne(now, bankFor(s.lastMineText), null, cid);
       if(!one) return;
-      deliverItem(one);
+      deliverItem(one, s);
     }, 600 + Math.random() * 1200);
   }
 
-  function maybeRecall(cfg, batch, seq){
+  function maybeRecall(cfg, batch, seq, sess){
     if(!cfg.recall.on || !roll(cfg.recall.pct)) return;
     const again = roll(cfg.recall.refixPct);
     if(!batch.length) return;
+    const s = sess && sess.cid ? sess : activeSession();
     const target = batch[batch.length - 1];
+    const item = (target && target.__yanioItem) || null;
     setTimeout(function(){
-      dropRecall(target, target.__yanioItem || null, seq, again);
+      dropRecall(target, item, seq, again, s);
     }, 1500 + Math.random() * 2000);
   }
 
@@ -1433,8 +1525,8 @@
     }
     return null;
   }
-  function replyRecallTarget(userMid){
-    const doc = readChatDoc();
+  function replyRecallTarget(userMid, cid){
+    const doc = cid ? readChatDocFor(cid) : readChatDoc();
     if(!doc || !Array.isArray(doc.messages)) return null;
     const list = doc.messages.filter(function(m){ return m && m.id; }).sort(byAt);
     let idx = -1;
@@ -1452,30 +1544,32 @@
     }
     return null;
   }
-  function maybeRecallAfterReply(cfg, userMid){
+  function maybeRecallAfterReply(cfg, userMid, sess){
     if(POV || PREVIEW) return;
     if(!cfg || !cfg.recall || !cfg.recall.on) return;
     if(!userMid) return;
     if(!roll(cfg.recall.afterPct == null ? 8 : cfg.recall.afterPct)) return;
-    const target = replyRecallTarget(userMid);
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = s.cid;
+    const target = replyRecallTarget(userMid, cid);
     if(!target) return;
     const mid = target.id;
-    const epoch = chatEpoch;
-    const cid = renderedCid;
+    const epoch = s.epoch;
     setTimeout(function(){
-      if(epoch !== chatEpoch) return;
-      const doc = readChatDoc();
+      if(epoch !== s.epoch) return;
+      const doc = readChatDocFor(cid);
       if(!doc || String((doc.profile && doc.profile.id) || '') !== cid) return;
       const cur = Array.isArray(doc.messages)
         ? doc.messages.find(function(x){ return x && x.id === mid; }) : null;
       if(!cur || cur.recalled) return;
-      const node = msgElByMid(mid);
+      const active = isActiveCid(cid);
+      const node = active ? msgElByMid(mid) : null;
       if(!node){
         /* 已经翻到未加载的旧页里：只落库，翻上去时按撤回渲染 */
-        markRecalled(mid, null);
+        markRecalled(mid, null, cid);
         return;
       }
-      dropRecall(node, Object.assign({}, cur), turnSeq, false);
+      dropRecall(node, Object.assign({}, cur), s.turnSeq, false, s);
     }, 900 + Math.random() * 1800);
   }
 
@@ -1496,15 +1590,16 @@
     return Math.max(1, Number(s && s.cool) || 20) * 60e3;
   }
 
-  function deliverSteal(item){
-    const doc = readChatDoc();
+  function deliverSteal(item, sess, cidOverride){
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = String(cidOverride || s.cid || activeCid());
+    const doc = readChatDocFor(cid);
     if(!doc) return;
-    const s = stealCfg(replyCfg());
-    if(!s.on || dndOn()) return;
+    const cfg = stealCfg(replyCfg(cid));
+    if(!cfg.on || dndOn()) return;
     const last = Number(doc.meta && doc.meta.lastStealAt) || 0;
-    if(last && Date.now() - last < stealCool(s)) return;
+    if(last && Date.now() - last < stealCool(cfg)) return;
     const at = Date.now();
-    const cid = String((doc.profile && doc.profile.id) || '');
     let cname = String((doc.profile && doc.profile.name) || '联系人');
     try {
       if(window.Y && Y.contacts && cid){ var cn = Y.contacts.contactName(cid); if(cn) cname = cn; }
@@ -1512,38 +1607,43 @@
     const payload = Object.assign({}, item, {
       at: at, viaPhone: 1, viaSender: 'contact', viaSenderId: cid, viaSenderName: cname
     });
-    const stick = nearBottom();
-    const el = makeMsg('me', payload);
-    el.__yanioItem = payload;
-    chat.insertBefore(el, typing);
-    recordMessage('me', payload, el, at);
-    const d2 = readChatDoc();
+    const active = isActiveCid(cid);
+    const stick = active && nearBottom();
+    let el = null;
+    if(active){
+      el = makeMsg('me', payload, cid);
+      el.__yanioItem = payload;
+      chat.insertBefore(el, typing);
+    }
+    recordMessage('me', payload, el, at, cid);
+    const d2 = readChatDocFor(cid);
     if(d2){
       if(!d2.meta) d2.meta = {};
       d2.meta.lastStealAt = at;
-      writeChatDoc(d2);
+      writeChatDocFor(cid, d2);
     }
-    if(stick) scrollBottom(true);
+    if(active && stick) scrollBottom(true);
   }
 
-  function maybeSteal(cfg){
+  function maybeSteal(cfg, sess){
     if(POV) return;
-    const epoch = chatEpoch;
-    const s = stealCfg(cfg);
-    if(!s.on || dndOn()) return;
-    const doc = readChatDoc();
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = s.cid;
+    const epoch = s.epoch;
+    const st = stealCfg(cfg);
+    if(!st.on || dndOn()) return;
+    const doc = readChatDocFor(cid) || readChatDoc();
     if(!doc) return;
     const last = Number(doc.meta && doc.meta.lastStealAt) || 0;
-    if(last && Date.now() - last < stealCool(s)) return;
-    if(!roll(s.pct)) return;
+    if(last && Date.now() - last < stealCool(st)) return;
+    if(!roll(st.pct)) return;
     let parentHome = null;
     try {
       parentHome = (window.parent && window.parent !== window) ? window.parent.Home : null;
     } catch(e) { parentHome = null; }
-    const cid = String((doc.profile && doc.profile.id) || '');
     const canMoment = !!(parentHome && (
       (typeof parentHome.stealMomentReady === 'function' && parentHome.stealMomentReady(cid)) ||
-      (s.like !== false && typeof parentHome.stealLikeReady === 'function' && parentHome.stealLikeReady(cid))
+      (st.like !== false && typeof parentHome.stealLikeReady === 'function' && parentHome.stealLikeReady(cid))
     ));
     let picked = null;
     try {
@@ -1551,10 +1651,10 @@
         ? window.Y.reply.pickSteal(doc, cfg) : null;
     } catch(e) { picked = null; }
     const canMsg = !!(picked && picked.item);
-    const momentPct = isFinite(Number(s.momentPct)) ? Number(s.momentPct) : 50;
+    const momentPct = isFinite(Number(st.momentPct)) ? Number(st.momentPct) : 50;
     if(canMoment && (!canMsg || Math.random() * 100 < momentPct)){
       setTimeout(function(){
-        if(epoch !== chatEpoch) return;
+        if(epoch !== s.epoch) return;
         try {
           const ph = (window.parent && window.parent !== window) ? window.parent.Home : null;
           if(ph && typeof ph.stealMomentFromPhone === 'function') ph.stealMomentFromPhone({ contactId: cid });
@@ -1564,7 +1664,7 @@
       return;
     }
     if(!canMsg) return;
-    setTimeout(function(){ if(epoch !== chatEpoch) return; deliverSteal(picked.item); }, 1200 + Math.random() * 2400);
+    setTimeout(function(){ if(epoch !== s.epoch) return; deliverSteal(picked.item, s, cid); }, 1200 + Math.random() * 2400);
   }
 
   /* ---------- 撤回的消息：点系统话看原文 ---------- */
@@ -1730,59 +1830,61 @@
     } catch(e) {}
     return '';
   }
-  function chatReplyAllowed(){
+  function chatReplyAllowed(cid){
     try {
       const P = (window.YanioChatPerm) || (window.Y && window.Y.chatPerm) || (window.parent && window.parent.YanioChatPerm);
       if(!P || typeof P.can !== 'function') return true;
-      return P.can('reply', 'chat', chatCidForPerm() || undefined);
+      return P.can('reply', 'chat', cid || chatCidForPerm() || undefined);
     } catch(e) { return true; }
   }
 
-  async function respond(job){
-    if(appOffChat()){ hideTyping(); setStatus('', false); return; }
-    const epoch = chatEpoch;
-    const cfg = replyCfg();
+  async function respond(sess, job){
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = s.cid;
+    const epoch = s.epoch;
+    if(appOffChat()){ hideTyping(s); clearReplyStatus(s); return; }
+    const cfg = replyCfg(cid);
     /* 桌面设置 → 聊天框：关闭「聊天」自动回复后，TA 不再接话 */
-    if(!POV && !PREVIEW && !chatReplyAllowed()){ hideTyping(); setStatus('', false); return; }
+    if(!POV && !PREVIEW && !chatReplyAllowed(cid)){ hideTyping(s); clearReplyStatus(s); return; }
     const isName = job.type === 'name';
-    if(isName && !cfg.name.on) return;
+    if(isName && !cfg.name.on){ hideTyping(s); clearReplyStatus(s); return; }
     /* 信号被阻挡期间：这条消息也被挡下，不回复；消息会暂存在门外，恢复后统一补送达 */
-    if(barrierActive()){
-      barrierHeld = true;
-      const done = markLastMineBlocked(job.mid);
-      markLastBlockedReceipt(job.mid);
-      setStatus('yanio · 在线', false);
-      if(done) releaseBarrier();
+    if(barrierActive(cid)){
+      s.barrierHeld = true;
+      const done = markLastMineBlocked(job.mid, cid);
+      if(isActiveCid(cid)) markLastBlockedReceipt(job.mid);
+      clearReplyStatus(s);
+      if(done) releaseBarrier(cid);
       return;
     }
     /* 阻挡已经到期但定时器还没跑到：先清掉过期状态（回执与联系人手机一起恢复），
        这一轮正常回复会覆盖被挡下的消息，不再重复触发补回话 */
-    barrierHeld = false;
+    s.barrierHeld = false;
     {
-      const oldDoc = readChatDoc();
-      if(oldDoc && oldDoc.meta && oldDoc.meta.block) releaseBarrier();
+      const oldDoc = readChatDocFor(cid);
+      if(oldDoc && oldDoc.meta && oldDoc.meta.block) releaseBarrier(cid);
     }
     const fast = isName && cfg.name.mode === 'fast';
 
     const pace = paceOf(cfg);
     let waitMs = fast ? 260 + Math.random() * 520 : span(pace.min, pace.max) * 1000;
-    const silent = !isName && !fast && shouldSilent(cfg);
+    const silent = !isName && !fast && shouldSilent(cfg, s);
     const poke = !isName && !fast && !silent && cfg.poke.on && roll(cfg.poke.pct);
     if(silent || poke) waitMs = Math.min(waitMs, 4200);
     /* 先去「正在输入…」，第一条也带输入动画（已读不回不显示输入） */
-    if(!silent) showTyping();
+    if(!silent) showTyping(s);
     await wait(Math.max(220, waitMs));
-    if(epoch !== chatEpoch){ hideTyping(); setStatus('', false); return; }
+    if(epoch !== s.epoch){ hideTyping(s); clearReplyStatus(s); return; }
     /* 昵称回复在等待中被关掉：收掉气泡，同时把顶栏的 typing 态一起撤销，
        否则 .typing 会一直挂在 #status 上，状态模块的 render() 永远早退 */
-    if(isName && !replyCfg().name.on){ hideTyping(); setStatus('', false); return; }
+    if(isName && !replyCfg(cid).name.on){ hideTyping(s); clearReplyStatus(s); return; }
 
     if(silent){
       /* 已读不回：不出现「正在输入…」，回执转未读后直接落一行静默提示 */
-      markLastUnread();
+      markLastUnread(cid);
       await wait(760 + Math.random() * 620);
-      if(epoch !== chatEpoch) return;
-      const pool = quietPool();
+      if(epoch !== s.epoch) return;
+      const pool = quietPool(cid);
       let ev = null;
       if(pool.length){
         if(cfg.rn.tipOn && roll(cfg.rn.tipPct)){
@@ -1796,50 +1898,54 @@
       }
       /* 字卡库里「已读不回原因」整组被关掉时不显示提示，仍按已读不回处理 */
       if(!ev){
-        silentRun = 1;
-        silentCount++;
-        setStatus('yanio · 在线', false);
+        s.silentRun = 1;
+        s.silentCount++;
+        clearReplyStatus(s);
         return;
       }
       const line = ev.me;
-      const stick = nearBottom();
+      const active = isActiveCid(cid);
+      const stick = active && nearBottom();
       const at = Date.now();
-      const el = sysEl(line, 'quiet');
-      chat.insertBefore(el, typing);
-      /* 落库（from:'sys'）：两边视角各存一份文案；挡消息的事件同时落信号阻挡状态 */
-      recordQuietEvent(ev, el, at, job.mid);
-      if(ev.block){
-        barrierHeld = true;
-        markLastBlockedReceipt(job.mid);
-        scheduleBarrier();
+      let el = null;
+      if(active){
+        el = sysEl(line, 'quiet');
+        chat.insertBefore(el, typing);
       }
-      if(stick) scrollBottom(true);
-      silentRun = 1;
-      silentCount++;
-      setStatus('yanio · 在线', false);
+      /* 落库（from:'sys'）：两边视角各存一份文案；挡消息的事件同时落信号阻挡状态 */
+      recordQuietEvent(ev, el, at, job.mid, cid);
+      if(ev.block){
+        s.barrierHeld = true;
+        if(active) markLastBlockedReceipt(job.mid);
+        scheduleBarrier(cid);
+      }
+      if(active && stick) scrollBottom(true);
+      s.silentRun = 1;
+      s.silentCount++;
+      clearReplyStatus(s);
       return;
     }
 
     if(poke){
-      markLastRead();
-      await typingFor(420, 420);
-      if(epoch !== chatEpoch) return;
-      const pk = pickPokeCard();
+      markLastRead(cid);
+      await typingFor(420, 420, s);
+      if(epoch !== s.epoch) return;
+      const pk = pickPokeCard(cid);
       const pcfg = pk.cfg || pokeFmtOf(cfg);
-      pushPokeMessage('ta', pk.action, pcfg.fmt, pcfg.tpl);
-      silentRun = 0;
-      setStatus('yanio · 在线', false);
+      pushPokeMessage('ta', pk.action, pcfg.fmt, pcfg.tpl, false, s);
+      s.silentRun = 0;
+      clearReplyStatus(s);
       return;
     }
 
-    silentRun = 0;
-    markLastRead();
+    s.silentRun = 0;
+    markLastRead(cid);
 
     /* 我这边提到「红包」：TA 也会回一个红包卡片（不触发自动领取，等我手动拆） */
     if(!POV && !fast && job.type === 'text' && /红包/.test(String(job.text || '')) && Math.random() < 0.85){
       await wait(420 + Math.random() * 560);
-      if(epoch !== chatEpoch){ hideTyping(); return; }
-      hideTyping();
+      if(epoch !== s.epoch){ hideTyping(s); clearReplyStatus(s); return; }
+      hideTyping(s);
       const amtPool = [5.20, 6.66, 8.88, 13.14, 20.00, 52.00];
       const blessPool = ['恭喜发财，大吉大利', '给你发个小红包', '买点好吃的', '拿去喝奶茶', '点开看看'];
       deliverItem({
@@ -1850,54 +1956,57 @@
           bless: blessPool[Math.floor(Math.random() * blessPool.length)],
           opened: false, openedAt: 0, openedBy: ''
         }
-      });
-      setStatus('yanio · 在线', false);
+      }, s);
+      clearReplyStatus(s);
       return;
     }
 
-    const items = composeBatch(cfg, { text: job.text || lastMineText, cap: fast ? 1 : 0 });
+    const items = composeBatch(cfg, { text: job.text || s.lastMineText, cap: fast ? 1 : 0 }, s);
     if(!items.length){
-      hideTyping();
-      setStatus('yanio · 在线', false);
+      hideTyping(s);
+      clearReplyStatus(s);
       return;
     }
     const batch = [];
     for(let i = 0; i < items.length; i++){
-      if(i > 0) showTyping();
+      if(i > 0) showTyping(s);
       await wait(i === 0 ? 480 + Math.random() * 620 : 420 + Math.random() * 620);
-      if(epoch !== chatEpoch){ hideTyping(); return; }
-      hideTyping();
-      batch.push(deliverItem(items[i]));
+      if(epoch !== s.epoch){ hideTyping(s); return; }
+      hideTyping(s);
+      batch.push(deliverItem(items[i], s));
     }
-    setStatus('yanio · 在线', false);
-    if(epoch !== chatEpoch) return;
-    if(!fast) maybeRecall(cfg, batch, job.seq);
-    if(!fast) maybeSteal(cfg);
+    clearReplyStatus(s);
+    if(epoch !== s.epoch) return;
+    if(!fast) maybeRecall(cfg, batch, job.seq, s);
+    if(!fast) maybeSteal(cfg, s);
   }
 
-  async function typingFor(base, extra){
-    showTyping();
+  async function typingFor(base, extra, sess){
+    const s = sess && sess.cid ? sess : activeSession();
+    showTyping(s);
     await wait(base + Math.random() * extra);
-    hideTyping();
+    hideTyping(s);
   }
 
-  function enqueue(job){
-    queue.push(job);
-    if(!draining) drainQueue();
+  function enqueue(job, sess){
+    const s = sess && sess.cid ? sess : activeSession();
+    s.queue.push(job);
+    if(!s.draining) drainQueue(s);
   }
-  async function drainQueue(){
-    const token = ++drainToken;
-    draining = true;
-    while(queue.length && token === drainToken){
-      const job = queue.shift();
-      try { await respond(job); }
+  async function drainQueue(sess){
+    const s = sess && sess.cid ? sess : activeSession();
+    const token = ++s.drainToken;
+    s.draining = true;
+    while(s.queue.length && token === s.drainToken){
+      const job = s.queue.shift();
+      try { await respond(s, job); }
       catch(e){
         console.warn('[yanio] reply error', e);
-        hideTyping();
-        setStatus('yanio · 在线', false);
+        hideTyping(s);
+        clearReplyStatus(s);
       }
     }
-    if(token === drainToken) draining = false;
+    if(token === s.drainToken) s.draining = false;
   }
 
   form.addEventListener('submit', function(e){
@@ -1908,30 +2017,32 @@
     dropEmpty();
 
     const at = Date.now();
+    const sess = activeSession();
+    const cid = sess.cid;
     /* 长按消息点「引用」后，下一条发出去的会带上引用块 */
     const pendingQuote = (window.YanioMsgActions && window.YanioMsgActions.takeQuote)
       ? window.YanioMsgActions.takeQuote() : null;
-    const mine = POV ? makePovText(text, at, pendingQuote) : makeMine(text, at, pendingQuote);
+    const mine = POV ? makePovText(text, at, pendingQuote) : makeMine(text, at, pendingQuote, cid);
     chat.insertBefore(mine, typing);
     const payload = { kind: 'text', text: text };
     if(pendingQuote) payload.quote = pendingQuote;
     if(POV) payload.viaPhone = 1;
-    const rec = recordMessage(POV ? 'ta' : 'me', payload, mine, at);
+    const rec = recordMessage(POV ? 'ta' : 'me', payload, mine, at, cid);
     input.value = '';
     saveDraftNow();
     scrollBottom(true);
 
     if(POV){
-      if(barrierActive()) releaseBarrier();
+      if(barrierActive(cid)) releaseBarrier(cid);
       setTimeout(povCaught, 1200);
       return;
     }
     markChatActive();
-    lastMineText = text;
-    lastMineQuote = text;
-    turnSeq++;
-    enqueue({ type: 'text', text: text, seq: turnSeq, mid: rec && rec.id });
-    maybeRecallAfterReply(replyCfg(), rec && rec.id);
+    sess.lastMineText = text;
+    sess.lastMineQuote = text;
+    sess.turnSeq++;
+    enqueue({ type: 'text', text: text, seq: sess.turnSeq, mid: rec && rec.id }, sess);
+    maybeRecallAfterReply(replyCfg(cid), rec && rec.id, sess);
   });
 
   input.addEventListener('keydown', function(e){
@@ -1982,27 +2093,33 @@
     scrollBottom(false);
   }
 
-  function makePovSent(item){
-    return makeMsg('ta', Object.assign({}, item, { viaPhone: 1 }));
+  function makePovSent(item, cid){
+    return makeMsg('ta', Object.assign({}, item, { viaPhone: 1 }), cid);
   }
 
-  function sendCustom(payload){
+  function sendCustom(payload, sessArg){
     if(!payload || !payload.kind) return;
-    dropEmpty();
+    const sess = sessArg && sessArg.cid ? sessArg : activeSession();
+    const cid = sess.cid;
+    const active = isActiveCid(cid);
+    if(active) dropEmpty();
     const at = Date.now();
     const item = Object.assign({ at: at }, payload);
     if(POV) item.viaPhone = 1;
-    const el = POV ? makePovSent(item) : makeMsg('me', item);
-    chat.insertBefore(el, typing);
-    const rec = recordMessage(POV ? 'ta' : 'me', item, el, at);
-    scrollBottom(true);
+    let el = null;
+    if(active){
+      el = POV ? makePovSent(item, cid) : makeMsg('me', item, cid);
+      chat.insertBefore(el, typing);
+    }
+    const rec = recordMessage(POV ? 'ta' : 'me', item, el, at, cid);
+    if(active) scrollBottom(true);
     if(POV){
-      if(barrierActive()) releaseBarrier();
-      setTimeout(povCaught, 1200);
+      if(barrierActive(cid)) releaseBarrier(cid);
+      if(active) setTimeout(povCaught, 1200);
       return rec;
     }
-    markChatActive();
-    turnSeq++;
+    if(active) markChatActive();
+    sess.turnSeq++;
     const label = payload.kind === 'text' ? String(payload.text || '')
       : payload.kind === 'emoji' ? '表情'
       : payload.kind === 'sticker' ? '表情包'
@@ -2013,18 +2130,20 @@
       : payload.kind === 'wenxin' ? '问心'
       : payload.kind === 'touch' ? '触碰'
       : payload.kind === 'card' ? '字卡' : '图片';
-    lastMineText = label;
-    lastMineQuote = payload.kind === 'text' ? label : '';
-    enqueue({ type: payload.kind, text: label, seq: turnSeq, mid: rec && rec.id });
-    if(payload.kind === 'packet' && rec && rec.id) schedulePacketOpen(rec.id);
-    maybeRecallAfterReply(replyCfg(), rec && rec.id);
+    sess.lastMineText = label;
+    sess.lastMineQuote = payload.kind === 'text' ? label : '';
+    enqueue({ type: payload.kind, text: label, seq: sess.turnSeq, mid: rec && rec.id }, sess);
+    if(payload.kind === 'packet' && rec && rec.id) schedulePacketOpen(rec.id, sess);
+    maybeRecallAfterReply(replyCfg(cid), rec && rec.id, sess);
     return rec;
   }
 
   /* ---------- 红包：发出去后 TA 隔一会儿领取，卡片就地换成「已领取」 ---------- */
-  function refreshPacketCard(mid){
+  function refreshPacketCard(mid, cid){
     if(!mid) return;
-    var doc = readChatDoc();
+    cid = String(cid || activeCid());
+    var active = isActiveCid(cid);
+    var doc = readChatDocFor(cid);
     var m = null;
     if(doc && Array.isArray(doc.messages)){
       for(var i = 0; i < doc.messages.length; i++){
@@ -2032,11 +2151,12 @@
       }
     }
     if(!m || m.kind !== 'packet') return;
-    if(Array.isArray(chatList)){
+    if(active && Array.isArray(chatList)){
       for(var j = 0; j < chatList.length; j++){
         if(chatList[j] && chatList[j].id === mid) chatList[j].packet = m.packet;
       }
     }
+    if(!active) return;
     var nodes = chat.querySelectorAll('article.msg[data-mid]');
     for(var k = 0; k < nodes.length; k++){
       if(nodes[k].dataset.mid !== mid) continue;
@@ -2047,12 +2167,14 @@
       break;
     }
   }
-  function schedulePacketOpen(mid){
+  function schedulePacketOpen(mid, sess){
     if(!mid || POV || PREVIEW) return;
-    var epoch = chatEpoch;
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = s.cid;
+    var epoch = s.epoch;
     setTimeout(function(){
-      if(appOffChat() || epoch !== chatEpoch) return;
-      var doc = readChatDoc();
+      if(appOffChat() || epoch !== s.epoch) return;
+      var doc = readChatDocFor(cid);
       if(!doc || !Array.isArray(doc.messages)) return;
       var m = null;
       for(var i = doc.messages.length - 1; i >= 0; i--){
@@ -2064,9 +2186,9 @@
       m.packet.opened = true;
       m.packet.openedAt = Date.now();
       m.packet.openedBy = 'ta';
-      writeChatDoc(doc);
-      refreshPacketCard(mid);
-      try { document.dispatchEvent(new CustomEvent('yanio-chat-persisted')); } catch(e) {}
+      writeChatDocFor(cid, doc);
+      refreshPacketCard(mid, cid);
+      dispatchChatPersisted(cid);
     }, 1200 + Math.random() * 1600);
   }
   function sendPacket(amount, bless){
@@ -2081,12 +2203,12 @@
       packet: { amount: amt, bless: b, opened: false, openedAt: 0, openedBy: '' }
     });
   }
-  function sendVoice(sec, audio){
+  function sendVoice(sec, audio, sess){
     /* 只发带真实音频的语音：没有录到声音就不落一条空波形假消息 */
     audio = String(audio || '').trim();
     if(!audio) return false;
     const payload = { kind: 'voice', dur: Math.max(1, Math.round(Number(sec) || 1)), text: '语音', audio: audio };
-    sendCustom(payload);
+    sendCustom(payload, sess);
     return true;
   }
 
@@ -2125,27 +2247,29 @@
     },
     sendPoke: function(action, fmt, tpl){
       if(PREVIEW) return;
-      var p = pokeFmtOf(replyCfg());
+      var sess = activeSession();
+      var p = pokeFmtOf(replyCfg(sess.cid));
       var f = fmt || p.fmt;
       var t = tpl != null ? tpl : p.tpl;
       if(POV){
         /* 联系人手机里拍用户：存联系人账号（from:ta）+ viaPhone，不触发我的自动回话 */
-        pushPokeMessage('ta', action, f, t, true);
+        pushPokeMessage('ta', action, f, t, true, sess);
         setTimeout(povCaught, 1200);
         return;
       }
-      pushPokeMessage('me', action, f, t);
+      pushPokeMessage('me', action, f, t, false, sess);
       /* 拍完 TA 走同一套回复队列，按回复设置回话 */
       setTimeout(function(){
         if(PREVIEW) return;
-        turnSeq++;
-        enqueue({ type: 'poke', text: lastMineText, seq: turnSeq });
+        sess.turnSeq++;
+        enqueue({ type: 'poke', text: sess.lastMineText, seq: sess.turnSeq }, sess);
       }, 620);
     },
     /* 兼容旧调用：只触发 TA 回话，不落拍一拍 */
     pokeReply: function(){
-      turnSeq++;
-      enqueue({ type: 'poke', text: lastMineText, seq: turnSeq });
+      var sess = activeSession();
+      sess.turnSeq++;
+      enqueue({ type: 'poke', text: sess.lastMineText, seq: sess.turnSeq }, sess);
     },
     /* 快捷功能（音乐 / 雪迹 / 问心 / 触碰）发消息：from='ta' 时直接落成对方发来 */
     sendQuick: function(payload, from){
@@ -2155,9 +2279,11 @@
       dropEmpty();
       const at = Date.now();
       const item = Object.assign({ at: at }, payload);
-      const el = makeMsg('ta', item);
+      const sess = activeSession();
+      const cid = sess.cid;
+      const el = makeMsg('ta', item, cid);
       chat.insertBefore(el, typing);
-      const rec = recordMessage('ta', item, el, at);
+      const rec = recordMessage('ta', item, el, at, cid);
       scrollBottom(true);
       return rec;
     }
@@ -2394,6 +2520,7 @@
       return;
     }
     const sec = Math.max(1, Math.round(elapsed));
+    const sess = activeSession();
     const stopped = new Promise(function(resolve){
       rec.onstop = function(){
         const chunks = st.chunks.slice();
@@ -2410,7 +2537,7 @@
         putMedia(data).then(function(ref){
           const audio = String(ref || '').trim();
           if(!audio){ voiceToast('语音保存失败，请重试'); return; }
-          sendVoice(sec, audio);
+          sendVoice(sec, audio, sess);
         }, function(){ voiceToast('语音保存失败，请重试'); });
       });
     });
@@ -2533,6 +2660,8 @@
   }
 
   async function sendImage(file){
+    const sess = activeSession();
+    const cid = sess.cid;
     try {
       const src = await compressImage(file);
       const ref = await putMedia(src);
@@ -2541,21 +2670,24 @@
       const viewItem = { kind: 'image', src: show, at: at };
       const stored = { kind: 'pic', img: ref, text: '', at: at };
       if(POV){ viewItem.viaPhone = 1; stored.viaPhone = 1; }
-      const el = POV ? makePovSent(viewItem) : makeMineImage(show, at);
-      dropEmpty();
-      chat.insertBefore(el, typing);
-      const rec = recordMessage(POV ? 'ta' : 'me', stored, el, at);
-      scrollBottom(true);
+      const active = isActiveCid(cid);
+      const el = active ? (POV ? makePovSent(viewItem, cid) : makeMineImage(show, at, cid)) : null;
+      if(el){
+        dropEmpty();
+        chat.insertBefore(el, typing);
+      }
+      const rec = recordMessage(POV ? 'ta' : 'me', stored, el, at, cid);
+      if(active) scrollBottom(true);
       if(POV){
-        if(barrierActive()) releaseBarrier();
+        if(barrierActive(cid)) releaseBarrier(cid);
         setTimeout(povCaught, 1200);
         return;
       }
       markChatActive();
-      lastMineText = '图片';
-      turnSeq++;
-      enqueue({ type: 'image', text: '图片', seq: turnSeq, mid: rec && rec.id });
-      maybeRecallAfterReply(replyCfg(), rec && rec.id);
+      sess.lastMineText = '图片';
+      sess.turnSeq++;
+      enqueue({ type: 'image', text: '图片', seq: sess.turnSeq, mid: rec && rec.id }, sess);
+      maybeRecallAfterReply(replyCfg(cid), rec && rec.id, sess);
     } catch(e) {
       console.warn('[yanio] image error', e);
       try { if(window.Y && window.Y.util) window.Y.util.toast('这张图片打不开，换一张试试'); } catch(err) {}
@@ -2588,8 +2720,9 @@
       nameEl.classList.remove('pulse');
       void nameEl.offsetWidth;
       nameEl.classList.add('pulse');
-      turnSeq++;
-      enqueue({ type: 'name', text: lastMineText, seq: turnSeq });
+      const sess = activeSession();
+      sess.turnSeq++;
+      enqueue({ type: 'name', text: sess.lastMineText, seq: sess.turnSeq }, sess);
     });
     nameEl.addEventListener('animationend', function(){
       nameEl.classList.remove('pulse');
@@ -2656,14 +2789,17 @@
     chat.scrollTop = 0;
   }
   function clearChat(){
-    chatEpoch++;
-    turnSeq++;
-    queue.length = 0;
-    silentRun = 0;
-    silentCount = 0;
-    barrierHeld = false;
-    if(barrierTimer){ clearTimeout(barrierTimer); barrierTimer = 0; }
-    hideTyping();
+    const sess = activeSession();
+    sess.epoch++;
+    sess.turnSeq++;
+    sess.drainToken++;
+    sess.draining = false;
+    sess.queue.length = 0;
+    sess.silentRun = 0;
+    sess.silentCount = 0;
+    sess.barrierHeld = false;
+    if(sess.barrierTimer){ clearTimeout(sess.barrierTimer); sess.barrierTimer = 0; }
+    hideTyping(sess);
     setStatus('', false);
     showChatEmpty();
     if(draftTimer){ clearTimeout(draftTimer); draftTimer = 0; }
@@ -2687,11 +2823,24 @@
      现在以 yanio.chat.v1 为准：进来先按存储渲染，之后发出 / 收到的每条都写回去，
      桌面收藏与 TA 的手机读的也是同一份。 */
   const CHAT_KEY = 'yanio.chat.v1';
+  const ARCHIVE_PREFIX = 'yanio.chat.v1.archive.';
   const CLEARED_KEY = 'yanio.chat.cleared.v1';
 
   function readChatDoc(){
     try {
       const d = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null');
+      if(d && Array.isArray(d.messages)) return d;
+    } catch(e) {}
+    return null;
+  }
+  /* 按联系人读写聊天档案：当前联系人直接读写 yanio.chat.v1（保持旧模块兼容），
+     其它联系人的后台回复写进各自的存档键，切回去时由 contacts.switchTo 换到主键。
+     切联系人不会打断等待中的回复，也不会把 A 的回复写进 B 的聊天记录。 */
+  function readChatDocFor(cid){
+    cid = String(cid || '');
+    if(!cid || cid === activeCid()) return readChatDoc();
+    try {
+      const d = JSON.parse(localStorage.getItem(ARCHIVE_PREFIX + cid) || 'null');
       if(d && Array.isArray(d.messages)) return d;
     } catch(e) {}
     return null;
@@ -2711,6 +2860,21 @@
       return false;
     }
   }
+  function writeChatDocFor(cid, d, opts){
+    cid = String(cid || '');
+    if(!cid || cid === activeCid()) return writeChatDoc(d, opts);
+    try {
+      localStorage.setItem(ARCHIVE_PREFIX + cid, JSON.stringify(d));
+      return true;
+    } catch(e){
+      try { console.warn('[yanio] chat save failed'); } catch(_) {}
+      return false;
+    }
+  }
+  function dispatchChatPersisted(cid){
+    if(cid && !isActiveCid(cid)) return;
+    try { document.dispatchEvent(new CustomEvent('yanio-chat-persisted')); } catch(e) {}
+  }
   /* 输入草稿按联系人存进各自聊天文档的 meta.draft：切换联系人再回来还能接着打 */
   let draftTimer = 0;
   function saveDraftNow(){
@@ -2727,21 +2891,20 @@
       if(!('draft' in doc.meta)) return;
       delete doc.meta.draft;
     }
-    /* 草稿只影响本聊天输入框，安静写入：其它页面同步内存但不触发整份解析 / 重画 */
+    /* 草稿只影响本聊天输入框，安静写入：不广播整份聊天，也不触发其它页面整份解析 / 重画 */
     writeChatDoc(doc, { quiet: true });
   }
   function scheduleDraftSave(){
     if(POV || PREVIEW) return;
     if(draftTimer) clearTimeout(draftTimer);
-    /* 聊天档案可能有 1~2MB：草稿别 220ms 就整份重写，停顿久一点再落盘；
+    /* 聊天档案可能有 1~2MB：草稿停顿 1.5s 再落盘，别边打字边反复重写整份聊天；
        失焦 / 切后台 / 离开页面时都会立刻补存，不会丢。 */
-    draftTimer = setTimeout(saveDraftNow, 600);
+    draftTimer = setTimeout(saveDraftNow, 1500);
   }
   document.addEventListener('visibilitychange', function(){
     if(document.visibilityState === 'hidden' && !POV && !PREVIEW) saveDraftNow();
   });
   /* ---------- 信号阻挡（真正挡下消息的事件） ---------- */
-  let barrierTimer = 0;
   /* 兜底时限按阻挡开始算，最多 6–10 秒；旧版按分钟存的阻挡进来也会被收短 */
   function barrierUntil(b){
     if(!b) return 0;
@@ -2749,14 +2912,16 @@
     const until = Number(b.until) || 0;
     return at ? Math.min(until, at + QUIET_BARRIER_AUTO_MAX) : until;
   }
-  function barrierActive(){
-    const d = readChatDoc();
+  function barrierActive(cid){
+    const d = cid ? readChatDocFor(cid) : readChatDoc();
     const b = d && d.meta && d.meta.block;
     return !!(b && barrierUntil(b) > Date.now());
   }
-  function scheduleBarrier(){
-    if(barrierTimer){ clearTimeout(barrierTimer); barrierTimer = 0; }
-    const d = readChatDoc();
+  function scheduleBarrier(cid){
+    cid = String(cid || activeCid());
+    const s = sessionFor(cid);
+    if(s.barrierTimer){ clearTimeout(s.barrierTimer); s.barrierTimer = 0; }
+    const d = readChatDocFor(cid);
     const b = d && d.meta && d.meta.block;
     if(!b) return;
     const now = Date.now();
@@ -2764,52 +2929,57 @@
     if(b.left == null){ b.left = 1; fixed = true; }
     const until = barrierUntil(b);
     if(Number(b.until) !== until){ b.until = until; fixed = true; }
-    if(fixed) writeChatDoc(d);
+    if(fixed) writeChatDocFor(cid, d);
     const wait = until - now;
-    if(wait <= 0){ releaseBarrier(); return; }
-    barrierTimer = setTimeout(function(){ barrierTimer = 0; releaseBarrier(); }, Math.max(50, wait));
+    if(wait <= 0){ releaseBarrier(cid); return; }
+    s.barrierTimer = setTimeout(function(){ s.barrierTimer = 0; releaseBarrier(cid); }, Math.max(50, wait));
   }
-  function releaseBarrier(){
-    if(barrierTimer){ clearTimeout(barrierTimer); barrierTimer = 0; }
-    const d = readChatDoc();
+  function releaseBarrier(cid){
+    cid = String(cid || activeCid());
+    const s = sessionFor(cid);
+    if(s.barrierTimer){ clearTimeout(s.barrierTimer); s.barrierTimer = 0; }
+    const d = readChatDocFor(cid);
     if(!d) return false;
     let changed = false;
     if(d.meta && d.meta.block){ delete d.meta.block; changed = true; }
     if(Array.isArray(d.messages)){
       d.messages.forEach(function(m){ if(m && m.blocked){ delete m.blocked; changed = true; } });
     }
-    if(!changed){ deliverHeldIfAny(); return false; }
-    writeChatDoc(d);
-    document.dispatchEvent(new CustomEvent('yanio-chat-persisted'));
-    if(POV) hydrateChat();
-    deliverHeldIfAny();
+    if(!changed){ deliverHeldIfAny(cid); return false; }
+    writeChatDocFor(cid, d);
+    dispatchChatPersisted(cid);
+    if(POV && isActiveCid(cid)) hydrateChat();
+    deliverHeldIfAny(cid);
     return true;
   }
   /* 信号恢复（到期 / 联系人手机点「恢复信号」）后，把被挡下的消息补送达：
      回执统一转已读，再让联系人顺着最后一条消息回话。
      以前这里只删掉 blocked / meta.block，被挡下的消息既不标已读也不回复，
      阻挡期间连着发的十几条会一直沉默。 */
-  function deliverHeldIfAny(){
-    if(!barrierHeld) return;
-    if(POV || PREVIEW){ barrierHeld = false; return; }
-    if(barrierActive()) return;
-    const doc = readChatDoc();
-    if(!doc || !Array.isArray(doc.messages) || !doc.messages.length){ barrierHeld = false; return; }
-    barrierHeld = false;
-    markLastRead();
-    let text = lastMineText;
+  function deliverHeldIfAny(cid){
+    cid = String(cid || activeCid());
+    const s = sessionFor(cid);
+    if(!s.barrierHeld) return;
+    if(POV || PREVIEW){ s.barrierHeld = false; return; }
+    if(barrierActive(cid)) return;
+    const doc = readChatDocFor(cid);
+    if(!doc || !Array.isArray(doc.messages) || !doc.messages.length){ s.barrierHeld = false; return; }
+    s.barrierHeld = false;
+    markLastRead(cid);
+    let text = s.lastMineText;
     for(let i = doc.messages.length - 1; i >= 0; i--){
       const m = doc.messages[i];
       if(!m || m.from !== 'me' || m.viaPhone) continue;
       if((!m.kind || m.kind === 'text' || m.kind === 'emoji') && m.text) text = String(m.text);
       break;
     }
-    turnSeq++;
-    enqueue({ type: 'text', text: text, seq: turnSeq });
+    s.turnSeq++;
+    enqueue({ type: 'text', text: text, seq: s.turnSeq }, s);
   }
   /* 把这条被挡下的消息落 blocked，并扣 1 条阻挡额度；扣完返回 true 立即恢复信号 */
-  function markLastMineBlocked(mid){
-    const d = readChatDoc();
+  function markLastMineBlocked(mid, cid){
+    cid = String(cid || activeCid());
+    const d = readChatDocFor(cid);
     if(!d) return false;
     let hit = null;
     if(Array.isArray(d.messages)){
@@ -2839,15 +3009,16 @@
       }
     }
     if(changed){
-      writeChatDoc(d);
-      document.dispatchEvent(new CustomEvent('yanio-chat-persisted'));
+      writeChatDocFor(cid, d);
+      dispatchChatPersisted(cid);
     }
     return done;
   }
-  function recordQuietEvent(ev, el, at, mid){
-    const doc = readChatDoc() || {
+  function recordQuietEvent(ev, el, at, mid, cid){
+    cid = String(cid || activeCid());
+    const doc = readChatDocFor(cid) || {
       v: 1,
-      profile: { id: 'ta', name: '联系人', me: '用户', status: 'yanio · 在线' },
+      profile: { id: cid, name: '联系人', me: '用户', status: 'yanio · 在线' },
       messages: [],
       meta: {}
     };
@@ -2878,13 +3049,13 @@
       /* 触发那条已记 blocked，left 是后面还会再挡几条（总条数 2–3） */
       doc.meta.block = { at: ts, until: ts + auto, event: ev.id || '', left: Math.max(0, total - 1) };
     }
-    writeChatDoc(doc);
+    writeChatDocFor(cid, doc);
     if(el){
       el.dataset.mid = m.id;
       el.dataset.at = String(ts);
       el.dataset.yfReady = '1';
     }
-    document.dispatchEvent(new CustomEvent('yanio-chat-persisted'));
+    dispatchChatPersisted(cid);
     return m;
   }
   function pruneBarrierDoc(doc){
@@ -2929,10 +3100,11 @@
   }
 
   /* 一条消息落库：id / 时间 / 类型 / 引用 / 字卡都带上 */
-  function recordMessage(from, item, el, at){
-    const doc = readChatDoc() || {
+  function recordMessage(from, item, el, at, cid){
+    cid = String(cid || activeCid());
+    const doc = readChatDocFor(cid) || {
       v: 1,
-      profile: { id: 'ta', name: '联系人', me: '用户', status: 'yanio · 在线' },
+      profile: { id: cid, name: '联系人', me: '用户', status: 'yanio · 在线' },
       messages: [],
       meta: {}
     };
@@ -2962,32 +3134,38 @@
     doc.messages.push(m);
     if(!doc.meta) doc.meta = {};
     doc.meta.lastReplyAt = ts;
-    writeChatDoc(doc);
+    writeChatDocFor(cid, doc);
     if(el){
       el.dataset.mid = m.id;
       el.dataset.at = String(ts);
       el.dataset.yfReady = '1';
     }
-    document.dispatchEvent(new CustomEvent('yanio-chat-persisted'));
+    dispatchChatPersisted(cid);
     return m;
   }
 
   /* 落一条拍一拍：系统话居中一行（与序字卡同口径），动作原文入库、刷新后还在。
      记录发送那一刻的格式与模板，之后改设置不会把已经拍出去的那句重新排版。 */
-  function pushPokeMessage(from, action, fmt, tpl, viaPhone){
+  function pushPokeMessage(from, action, fmt, tpl, viaPhone, sess){
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = s.cid;
+    const active = isActiveCid(cid);
     const ts = Date.now();
     const fmts = (window.Y && window.Y.reply && window.Y.reply.POKE_FMTS) || ['std', 'raw', 'subj', 'tpl'];
     const f = fmts.indexOf(fmt) >= 0 ? fmt : 'std';
     const item = { kind: 'poke', text: String(action == null ? '' : action).trim(), pokeFmt: f, at: ts };
     if(viaPhone) item.viaPhone = 1;
     if(f === 'tpl' && tpl) item.pokeTpl = String(tpl).slice(0, 120);
-    const stick = nearBottom();
-    dropEmpty();
-    const line = sysEl(pokeSayText(from, item.text, f, item.pokeTpl || ''), 'poke');
-    if(viaPhone) addSysVia(line, from, item);
-    chat.insertBefore(line, typing);
-    recordMessage(from, item, line, ts);
-    if(stick) scrollBottom(true);
+    const stick = active && nearBottom();
+    let line = null;
+    if(active){
+      dropEmpty();
+      line = sysEl(pokeSayText(from, item.text, f, item.pokeTpl || '', cid), 'poke');
+      if(viaPhone) addSysVia(line, from, item, cid);
+      chat.insertBefore(line, typing);
+    }
+    recordMessage(from, item, line, ts, cid);
+    if(active && stick) scrollBottom(true);
     return line;
   }
 
@@ -3029,7 +3207,7 @@
   function byAt(a, b){ return msgAt(a) - msgAt(b); }
 
   /* 旧消息没带 sticker 标记：图片源能在「字卡库 → 表情包」里找到，就按表情包渲染 */
-  function isStickerImage(m){
+  function isStickerImage(m, cid){
     if(!m) return false;
     if(m.sticker) return true;
     if(m.kind !== 'image') return false;
@@ -3038,8 +3216,7 @@
     try {
       const M = window.Y && window.Y.materials;
       if(!M || !M.pool) return false;
-      const doc = readChatDoc();
-      const id = (doc && doc.profile && doc.profile.id) || 'ta';
+      const id = matId(cid);
       const list = M.pool(id, 'import.表情包') || [];
       /* 字卡里可能是 mref:xxx，消息里可能被转存成 mref:yyy 或已解析的 dataURL，
          字符串全等经常对不上，就退化成普通图片（大图 + cover 裁一圈）。这里连媒体名一起比。 */
@@ -3054,11 +3231,11 @@
     return false;
   }
 
-  function imageEl(side, m, ts, lazy){
+  function imageEl(side, m, ts, lazy, cid){
     const fast = mediaSrcSync(m.img || m.src);
-    const sticker = isStickerImage(m);
+    const sticker = isStickerImage(m, cid);
     /* 表情包不懒加载：图还没加载时容器是 0×0，懒加载会一直不触发 */
-    const el = makeMsg(side, { kind: 'image', src: fast, at: ts, lazy: lazy && !sticker, viaPhone: m.viaPhone, fwdVia: m.fwdVia, sticker: sticker, snow: m.snow });
+    const el = makeMsg(side, { kind: 'image', src: fast, at: ts, lazy: lazy && !sticker, viaPhone: m.viaPhone, fwdVia: m.fwdVia, sticker: sticker, snow: m.snow }, cid);
     if(!fast){
       /* 大图在 IndexedDB：先留一条消息占位，取到地址再补；取不到也保留消息，不整条删掉 */
       camSrc(m).then(function(src){
@@ -3070,9 +3247,9 @@
     return el;
   }
 
-  function pokeLineEl(m){
-    const sys = sysEl(pokeSayText(m.from, m.text || '', m.pokeFmt || 'std', m.pokeTpl || ''), 'poke');
-    if(m.viaPhone) addSysVia(sys, m.from, m);
+  function pokeLineEl(m, cid){
+    const sys = sysEl(pokeSayText(m.from, m.text || '', m.pokeFmt || 'std', m.pokeTpl || '', cid), 'poke');
+    if(m.viaPhone) addSysVia(sys, m.from, m, cid);
     const ts = msgAt(m) || Date.now();
     sys.dataset.mid = m.id;
     sys.dataset.at = String(ts);
@@ -3081,10 +3258,10 @@
 
   /* 被信号挡下的消息在联系人视角里显示成占位气泡：不露出内容，
      点开可以查看是哪条消息；信号恢复后 hydrateChat / syncNewMessages 会换成真实消息。 */
-  function blockedGhostEl(m){
+  function blockedGhostEl(m, cid){
     const side = m.from === 'me' ? 'me' : 'ta';
     const ts = msgAt(m) || Date.now();
-    const el = makeMsg(side, { kind: 'text', text: '消息未送达 · 点击查看', at: ts });
+    const el = makeMsg(side, { kind: 'text', text: '消息未送达 · 点击查看', at: ts }, cid);
     el.classList.add('blocked-ghost');
     el.dataset.mid = m.id;
     el.dataset.at = String(ts);
@@ -3098,14 +3275,14 @@
     return el;
   }
 
-  function msgEl(m, lazy){
+  function msgEl(m, lazy, cid){
     const side = m.from === 'me' ? 'me' : 'ta';
     const ts = msgAt(m) || Date.now();
     /* 被信号阻挡拦下的消息：用户侧照常显示自己发出的；联系人手机里显示占位气泡 */
-    if(POV && m.blocked) return blockedGhostEl(m);
+    if(POV && m.blocked) return blockedGhostEl(m, cid);
     if(m.kind === 'quiet'){
       const sys = sysEl(quietLineText(m), 'quiet');
-      if(POV && quietIsBlock(m) && barrierActive()){
+      if(POV && quietIsBlock(m) && barrierActive(cid)){
         sys.classList.add('can-release');
         sys.setAttribute('role', 'button');
         sys.setAttribute('tabindex', '0');
@@ -3114,25 +3291,25 @@
       }
       return sys;
     }
-    if(m.kind === 'poke') return pokeLineEl(m);
+    if(m.kind === 'poke') return pokeLineEl(m, cid);
     if(m.kind === 'pic' || m.kind === 'image'){
       if(!m.img && !m.src){
         /* 只有素材编号的示例图（TA 手机里那些）；拿不到素材就不渲染空图 */
         const art = artPhoto(m.art);
         if(!art) return null;
-        const el = makeMsg(side, { kind: 'image', src: '', at: ts, viaPhone: m.viaPhone, fwdVia: m.fwdVia });
+        const el = makeMsg(side, { kind: 'image', src: '', at: ts, viaPhone: m.viaPhone, fwdVia: m.fwdVia }, cid);
         const fig = el.querySelector('.msg-pic');
         if(fig) fig.innerHTML = art;
         return el;
       }
-      return imageEl(side, m, ts, lazy);
+      return imageEl(side, m, ts, lazy, cid);
     }
     const el = makeMsg(side, {
       kind: m.kind || 'text', text: m.text || '', dur: m.dur, audio: m.audio,
       quote: m.quote, kao: m.kao, card: m.card, packet: m.packet, gift: m.gift, url: m.url, big: m.big, at: ts,
       music: m.music, wenxin: m.wenxin, touch: m.touch, snow: m.snow,
       viaPhone: m.viaPhone, fwdVia: m.fwdVia
-    });
+    }, cid);
     if(!POV && m.blocked && m.from === 'me'){
       const r = el.querySelector('.receipt');
       if(r) r.textContent = '未送达';
@@ -3262,28 +3439,14 @@
      滚到顶的自动翻页会误判成一口气加载全部；等布局稳定再开。 */
   let olderReady = false;
   let renderedCid = '';
-  let drainToken = 0;
-  /* 切换联系人时把上一位联系人的等待回复 / 队列 / 输入草稿 / 引用清干净，避免回错人 */
+  /* 切换联系人时只清理界面上的临时输入 / 引用 / 菜单；
+     每个联系人的等待回复队列、字卡记忆、信号阻挡与「正在输入…」都各自保留，
+     不会因为切走再切回来就中断或消失。 */
   function resetForContactSwitch(){
-    chatEpoch++;
-    turnSeq++;
-    drainToken++;
-    draining = false;
-    queue.length = 0;
-    silentRun = 0;
-    silentCount = 0;
-    lastMineText = '';
-    lastTaText = '';
-    lastMineQuote = '';
-    lastTaQuote = '';
-    barrierHeld = false;
-    if(barrierTimer){ clearTimeout(barrierTimer); barrierTimer = 0; }
-    hideTyping();
     try { closeChatMenu(); } catch(e) {}
     try { if(window.YanioMsgActions && YanioMsgActions.clearQuote) YanioMsgActions.clearQuote(); } catch(e) {}
     if(draftTimer){ clearTimeout(draftTimer); draftTimer = 0; }
     if(input) input.value = '';
-    try { setStatus('', false); } catch(e) {}
   }
 
   function firstListNode(){
@@ -3313,7 +3476,7 @@
     for(let i = from; i < to; i++){
       const m = chatList[i];
       if(!m) continue;
-      const el = m.recalled ? recallLineEl(m) : msgEl(m, true);
+      const el = m.recalled ? recallLineEl(m) : msgEl(m, true, renderedCid);
       if(!el) continue;
       const ts = msgAt(m) || Date.now();
       const prev = chatList[i - 1];
@@ -3364,18 +3527,19 @@
        老访客存储里已经写进去的示例对话在这里被清掉 */
     try { const ps = parentStore(); if(ps && ps.chat) ps.chat(); } catch(e) {}
     const preDoc = readChatDoc();
-    barrierHeld = false;
-    if(!POV && preDoc && Array.isArray(preDoc.messages)){
-      for(let i = 0; i < preDoc.messages.length; i++){
-        if(preDoc.messages[i] && preDoc.messages[i].blocked){ barrierHeld = true; break; }
-      }
-    }
-    const doc = pruneBarrierDoc(preDoc);
-    const nextCid = String((doc && doc.profile && doc.profile.id) || '');
+    const nextCid = String((preDoc && preDoc.profile && preDoc.profile.id) || '');
     const switchedContact = !!(renderedCid && nextCid && renderedCid !== nextCid);
     const firstHydrate = !renderedCid;
     if(switchedContact) resetForContactSwitch();
     renderedCid = nextCid;
+    const sess = sessionFor(nextCid);
+    sess.barrierHeld = false;
+    if(!POV && preDoc && Array.isArray(preDoc.messages)){
+      for(let i = 0; i < preDoc.messages.length; i++){
+        if(preDoc.messages[i] && preDoc.messages[i].blocked){ sess.barrierHeld = true; break; }
+      }
+    }
+    const doc = pruneBarrierDoc(preDoc);
     /* 恢复这个联系人自己的输入草稿（仅首屏 / 切换联系人时恢复，避免覆盖正在输入的内容） */
     if(!POV && input && (switchedContact || firstHydrate)){
       const draft = doc && doc.meta && typeof doc.meta.draft === 'string' ? doc.meta.draft : '';
@@ -3395,6 +3559,7 @@
     if(!chatList.length){
       /* 首次访问也是空状态：不再有任何预置的示例消息 */
       showChatEmpty();
+      syncTypingUi();
       markChatHydrated();
       return;
     }
@@ -3406,9 +3571,10 @@
     chat.scrollTop = chat.scrollHeight;
     olderReady = false;
     setTimeout(function(){ olderReady = true; }, 420);
+    syncTypingUi();
     markChatHydrated();
-    scheduleBarrier();
-    deliverHeldIfAny();
+    scheduleBarrier(nextCid);
+    deliverHeldIfAny(nextCid);
   }
   /* 首屏铺好 / 空状态铺好都通知父页：父页不用只靠 load + 轮询窗口判断聊天是否可打开，
      慢设备上初始化超过轮询窗口时也能自动收掉「没能打开」层并按需掀开。 */
@@ -3536,7 +3702,8 @@
       try { hydrateChat(); } catch(e) {}
       return;
     }
-    if(!POV && barrierHeld && !(doc.meta && doc.meta.block && barrierUntil(doc.meta.block) > Date.now())) deliverHeldIfAny();
+    var docCid = String((doc.profile && doc.profile.id) || renderedCid || '');
+    if(!POV && sessionFor(docCid).barrierHeld && !(doc.meta && doc.meta.block && barrierUntil(doc.meta.block) > Date.now())) deliverHeldIfAny(docCid);
     var stick = nearBottom();
     var added = false;
     var all = doc.messages.filter(function(m){ return m && m.id; }).sort(byAt);
@@ -3599,7 +3766,7 @@
       if(drawnIds[m.id]) return;
       var t = msgAt(m);
       if(loadFrom > 0 && anchorAt && t < anchorAt) return;
-      var el = m.recalled ? recallLineEl(m) : msgEl(m);
+      var el = m.recalled ? recallLineEl(m) : msgEl(m, false, renderedCid);
       if(!el) return;
       dropEmpty();
       if(m.recalled) el.classList.add('no-anim');

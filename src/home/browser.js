@@ -251,9 +251,10 @@
     const n = new Date();
     const day0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const today = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-    if (day0 === today) return '今天';
-    if (day0 === today - 86400000) return '昨天';
-    if (day0 === today - 2 * 86400000) return '前天';
+    const diff = Math.round((today - day0) / 86400000);
+    if (diff === 0) return '今天';
+    if (diff === 1) return '昨天';
+    if (diff === 2) return '前天';
     const y = d.getFullYear() === n.getFullYear() ? '' : d.getFullYear() + '年';
     return y + (d.getMonth() + 1) + '月' + d.getDate() + '日';
   }

@@ -805,21 +805,25 @@
   function parseDay(str) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str || ''));
     if (!m) return null;
-    const d = new Date(+m[1], +m[2] - 1, +m[3]);
-    return isNaN(d.getTime()) ? null : d;
+    const y = +m[1], mo = +m[2], day = +m[3];
+    const d = new Date(y, mo - 1, day);
+    /* 2 月 30 日这类不存在的日期会被 Date 自动进位成 3 月，必须按原值回校 */
+    if (isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== day) return null;
+    return d;
   }
   function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 
-  /* 纪念日按联系人分别保存；不传 cid 时跟随桌面当前联系人（与桌面头像同一位） */
+  /* 纪念日按联系人分别保存；不传 cid 时跟随当前联系人（与桌面头像同一位），
+     不跟随「今日留言」的随机 / 指定联系人，避免日历卡显示成别人的纪念日 */
   function annivStartFor(cid) {
     const w = store();
-    const id = String(cid || noteSource().id || '');
+    const id = String(cid || activeContactId() || '');
     const v = w.anniv.by && typeof w.anniv.by[id] === 'string' ? w.anniv.by[id] : '';
     return parseDay(v) ? v : '';
   }
   function setAnnivFor(cid, v) {
     const w = store();
-    const id = String(cid || noteSource().id || '');
+    const id = String(cid || activeContactId() || '');
     if (!id) return false;
     if (parseDay(v)) w.anniv.by[id] = v;
     else delete w.anniv.by[id];
@@ -1019,7 +1023,7 @@
 
   function openAnnivSheet(pickCid) {
     const list = contactList();
-    let cid = String(pickCid || noteSource().id || activeContactId());
+    let cid = String(pickCid || activeContactId());
     if (list.length && !list.some(function (c) { return c && c.id === cid; })) cid = list[0].id;
     const who = contactDisplayName(cid, activeContactId());
     const start = annivStartFor(cid) || '';
@@ -1210,7 +1214,8 @@
     });
   }
   const cal = document.getElementById('w-cal');
-  if (cal) cal.addEventListener('click', openAnnivSheet);
+  /* 不能把 click 事件当联系人 id 传进去：多联系人时会误开第一位联系人的纪念日 */
+  if (cal) cal.addEventListener('click', function () { openAnnivSheet(); });
   const weather = document.getElementById('w-weather');
   if (weather) weather.addEventListener('click', openWeatherSheet);
 

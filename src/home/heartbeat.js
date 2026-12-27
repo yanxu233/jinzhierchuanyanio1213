@@ -175,9 +175,10 @@
     const start = dayStart(now);
     const today = U.todayKey();
     const nowMin = Math.max(0, Math.min(1440, (now - start) / 60000));
+    const nextDay = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate() + 1).getTime();
     const inToday = function (ts) {
       ts = Number(ts) || 0;
-      return ts >= start && ts <= now + 1500 && ts < start + 86400000;
+      return ts >= start && ts <= now + 1500 && ts < nextDay;
     };
     const events = [];
 
@@ -357,9 +358,10 @@
     const start = dayStart(now);
     const today = U.todayKey();
     const nowMin = Math.max(0, Math.min(1440, (now - start) / 60000));
+    const nextDay = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate() + 1).getTime();
     const inToday = function (ts) {
       ts = Number(ts) || 0;
-      return ts >= start && ts <= now + 1500 && ts < start + 86400000;
+      return ts >= start && ts <= now + 1500 && ts < nextDay;
     };
     const events = [];
 

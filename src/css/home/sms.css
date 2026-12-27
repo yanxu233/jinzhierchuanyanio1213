@@ -83,6 +83,10 @@
   padding:2px 9px 2px 11px;border-radius:999px;
   background:rgba(120,120,128,.13);
 }
+.sms-nav-line:not(:has(.sms-contact-switch)){
+  padding:0;gap:0;background:transparent;min-height:20px;
+}
+.sms-nav-line:not(:has(.sms-contact-switch)) .sms-nav-name{font-size:14px;font-weight:600}
 .sms-nav-line .sms-contact-switch{width:17px;height:17px;margin-left:0;color:rgba(60,60,67,.6)}
 .sms-nav-line .sms-contact-switch svg{width:11px;height:11px;stroke-width:2.4}
 .sms-nav-name{
@@ -104,6 +108,7 @@ html.night .panel[data-app="sms"] .panel-bar .sms-search-btn:active{
 }
 html.night .sms-nav-ava{box-shadow:0 0 0 1px rgba(255,255,255,.13)}
 html.night .sms-nav-line{background:rgba(255,255,255,.1)}
+html.night .sms-nav-line:not(:has(.sms-contact-switch)){background:transparent}
 
 /* ---------------- 会话 ---------------- */
 .sms-log{
@@ -116,9 +121,9 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
 
 /* ---------------- 时间 ---------------- */
 .sms-time{
-  display:block;width:100%;margin:16px 0 6px;
-  text-align:center;font-size:11px;font-weight:600;
-  color:rgba(60,60,67,.6);
+  display:block;width:100%;margin:14px 0 5px;
+  text-align:center;font-size:11px;font-weight:500;letter-spacing:.01em;
+  color:rgba(60,60,67,.52);
 }
 .sms-time:first-child{margin-top:6px}
 
@@ -131,9 +136,9 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
 .sms-more:active{opacity:.65}
 
 /* ---------------- 气泡 ---------------- */
-.sms-row{display:flex;max-width:100%;margin-top:2px}
+.sms-row{display:flex;max-width:100%;margin-top:1px}
 .sms-row.me{justify-content:flex-end}
-.sms-row.first{margin-top:9px}
+.sms-row.first{margin-top:12px}
 .sms-row.new{animation:smsIn .34s cubic-bezier(.2,.82,.3,1) both}
 @keyframes smsIn{
   from{opacity:0;transform:translateY(14px) scale(.9)}
@@ -157,12 +162,14 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
   letter-spacing:0;
 }
 .sms-bubble.them{
-  background:var(--sms-them-bg,#e5e5ea);color:var(--sms-them-fg,#000);
+  background:var(--sms-them-bg,#e9e9ec);color:var(--sms-them-fg,#000);
   border-top-left-radius:18px;
+  box-shadow:inset 0 0 0 .5px rgba(60,60,67,.08);
 }
 .sms-bubble.me{
   background:var(--sms-me-bg,#0a84ff);color:var(--sms-me-fg,#fff);
   border-top-right-radius:18px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16), 0 1px 2px rgba(10,132,255,.16);
 }
 .sms-row:not(.first) .sms-bubble.them{border-top-left-radius:6px}
 .sms-row:not(.first) .sms-bubble.me{border-top-right-radius:6px}
@@ -211,14 +218,14 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
 .lcard-thumb b{font:inherit}
 /* 卡片自己就是一块，别再套一层气泡底色 */
 .sms-bubble.lcard-bubble{
-  padding:0;background:none;border-radius:0;
+  padding:0;background:none;border-radius:0;box-shadow:none;
   max-width:74%;cursor:pointer;
 }
 .sms-bubble.lcard-bubble.them,
 .sms-bubble.lcard-bubble.me{background:none;color:inherit}
 .sms-bubble.lcard-bubble::after,
 .sms-bubble.lcard-bubble::before{display:none}
-.sms-row.lcard-row{margin-top:4px}
+.sms-row.lcard-row{margin-top:6px}
 
 /* iMessage 尾巴：开源经典实现（border + 白角切口），只在每组最后一条出现 */
 .sms-bubble.tail::before,
@@ -227,7 +234,7 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
 }
 .sms-bubble.tail.them::before{
   left:-6px;
-  border-left:16px solid var(--sms-them-bg,#e5e5ea);
+  border-left:16px solid var(--sms-them-bg,#e9e9ec);
   border-bottom-right-radius:13px 11px;
   transform:translate(0,-1.6px);
 }
@@ -257,9 +264,9 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
 }
 .sms-imessage-mark + .sms-time{margin-top:1px}
 .sms-receipt{
-  margin:4px 6px 2px;text-align:right;
-  font-size:11px;font-weight:600;letter-spacing:.01em;
-  color:rgba(60,60,67,.55);
+  margin:4px 0 2px;text-align:right;
+  font-size:11px;font-weight:500;letter-spacing:0;
+  color:rgba(60,60,67,.48);
 }
 
 /* 贴在消息上的贴纸点开后的菜单 */
@@ -665,18 +672,20 @@ html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
   background:rgba(247,246,249,.92);
   -webkit-backdrop-filter:blur(20px) saturate(1.4);
   backdrop-filter:blur(20px) saturate(1.4);
-  border-top:1px solid rgba(60,60,67,.16);
+  border-top:.5px solid rgba(60,60,67,.14);
+  box-shadow:0 -8px 18px -16px rgba(0,0,0,.26);
 }
 .sms-input{
   flex:1;min-width:0;height:36px;border-radius:18px;
-  border:1px solid rgba(60,60,67,.22);background:#fff;
+  border:1px solid rgba(60,60,67,.1);background:#fff;
+  box-shadow:inset 0 0 0 .5px rgba(60,60,67,.04);
   padding:0 13px;font-size:16px;outline:none;color:#000;
   transition:border-color .16s ease,box-shadow .16s ease;
 }
 .sms-input::placeholder{color:#8e8e93}
 .sms-input:focus{border-color:#007aff}
-/* 输入框聚焦时的蓝边就是焦点提示：去掉全站 focus-visible 的灰色外圈，避免输入栏外面多一层灰框 */
-.sms-input:focus,.sms-input:focus-visible{outline:none!important;box-shadow:none!important}
+/* 输入框聚焦时的蓝环就是焦点提示：去掉全站 focus-visible 的灰色外圈，避免输入栏外面多一层灰框 */
+.sms-input:focus,.sms-input:focus-visible{outline:none!important;box-shadow:0 0 0 3px rgba(0,132,255,.14)!important}
 .sms-send{
   width:32px;height:32px;flex:none;border-radius:50%;
   display:grid;place-items:center;
@@ -684,7 +693,7 @@ html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
   transition:transform .12s ease,opacity .16s ease,background .16s ease;
 }
 .sms-send:active{transform:scale(.9)}
-.sms-send:disabled{opacity:.32}
+.sms-send:disabled{background:#c7c7cc;color:#f7f6f9;opacity:1;box-shadow:none}
 .sms-send svg{
   width:17px;height:17px;fill:none;stroke:currentColor;
   stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;
@@ -692,23 +701,23 @@ html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
 
 /* ---------------- 空状态 ---------------- */
 .sms-empty{
-  margin:auto;padding:44px 16px;text-align:center;
+  margin:auto;padding:36px 24px;text-align:center;
   display:flex;flex-direction:column;align-items:center;
-  color:rgba(60,60,67,.6);
+  color:rgba(60,60,67,.55);
 }
 .sms-empty-ic{
-  width:56px;height:56px;border-radius:50%;
-  display:grid;place-items:center;color:#8e8e93;background:#e9e9eb;
+  width:52px;height:52px;border-radius:50%;
+  display:grid;place-items:center;color:#8e8e93;background:rgba(120,120,128,.12);
 }
 .sms-empty-ic svg{
   width:25px;height:25px;fill:none;stroke:currentColor;
   stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;
 }
 .sms-empty b{
-  margin-top:15px;font-size:16px;font-weight:600;color:#000;
+  margin-top:14px;font-size:15px;font-weight:600;letter-spacing:.01em;color:#000;
 }
 .sms-empty span:not(.sms-empty-ic){
-  margin-top:5px;font-size:13.5px;line-height:1.6;
+  margin-top:4px;font-size:13px;line-height:1.55;color:rgba(60,60,67,.5);
 }
 
 /* 矮屏：表情浮层收一点，给消息留位置 */
@@ -1245,11 +1254,17 @@ html.night .panel[data-app="sms"] .sms-compose{
   background:rgba(10,10,10,.94);
   border-top-color:rgba(255,255,255,.08);
 }
+html.night .panel[data-app="sms"] .sms-compose{
+  box-shadow:0 -8px 18px -16px rgba(0,0,0,.6);
+}
 html.night .panel[data-app="sms"] .sms-input,
 html.night .panel[data-app="sms"] .sms-compose input,
 html.night .panel[data-app="sms"] .sms-compose textarea{
   background:#1c1d1f;border-color:rgba(255,255,255,.1);color:#f1f1ee;
 }
+html.night .panel[data-app="sms"] .sms-input:focus{border-color:#0a84ff}
+html.night .panel[data-app="sms"] .sms-send:disabled{background:#3a3a3c;color:#8e8e93}
+html.night .panel[data-app="sms"] .sms-bubble.them{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.06)}
 html.night .panel[data-app="sms"] .sms-input::placeholder{color:rgba(235,235,245,.3)}
 html.night .panel[data-app="sms"] .sms-plus,
 html.night .panel[data-app="sms"] .sms-poke{background:#2c2d30;color:#a8a8a3}

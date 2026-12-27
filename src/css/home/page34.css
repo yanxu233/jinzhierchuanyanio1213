@@ -85,7 +85,7 @@
   font-size:9px;line-height:1.35;color:rgba(38,36,31,.5);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.p3-heart-spark{display:block;width:100%;height:24px;margin:1px 0;color:rgba(176,104,135,.66);overflow:visible}
+.p3-heart-spark{display:block;width:100%;height:24px;margin:1px 0;color:rgba(38,36,31,.55);overflow:visible}
 .p3-heart-spark polyline{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .p3-snow-count{display:flex;align-items:baseline;gap:5px;margin-top:2px}
 .p3-snow-count b{
@@ -128,7 +128,7 @@ body.night .p3-mini-kicker,body.night .p3-mini-meta,body.night .p3-mini-foot,
 body.night .p3-heart-row i,body.night .p3-heart-text,body.night .p3-snow-count i,
 body.night .p4-game-k,body.night .p4-game em{color:rgba(236,233,225,.5)}
 body.night .p3-heart-row b,body.night .p3-snow-count b,body.night .p4-game b{color:var(--ink)}
-body.night .p3-heart-spark{color:rgba(226,160,186,.72)}
+body.night .p3-heart-spark{color:rgba(236,233,225,.58)}
 body.night .p4-game{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.06)}
 body.night .p4-game:active{background:rgba(255,255,255,.09)}
 

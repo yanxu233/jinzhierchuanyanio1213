@@ -89,8 +89,10 @@
   ];
   let sunIdx = -1;
   function dayOfYear(d) {
-    const start = new Date(d.getFullYear(), 0, 0);
-    return Math.floor((d - start) / 86400000);
+    /* 按本地年月日折成 UTC 天数差：不受夏令时 23 / 25 小时当天影响 */
+    const start = Date.UTC(d.getFullYear(), 0, 1);
+    const cur = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+    return Math.floor((cur - start) / 86400000) + 1;
   }
   function paintSun(reset) {
     const line = $('p2-sun-line');

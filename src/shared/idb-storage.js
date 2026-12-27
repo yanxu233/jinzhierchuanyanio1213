@@ -30,8 +30,18 @@
      卡主线程并很快顶满同源配额（之前导致后续小键 WAL 也写不进、退出后被回滚）。
      大值平时只走 IndexedDB 事务，切后台 / 关页面时再补一份 WAL 兜底。 */
   var WAL_MAX_CHARS = 120000;
+  /* 跨窗口广播内联值的上限：超过它只广播失效信号，其它窗口在事务落盘后按需从
+     IndexedDB 回读，避免整份聊天 / 存档每次写入都结构化克隆给所有 iframe。 */
+  var SYNC_MAX_CHARS = 65536;
   /* 单次 IndexedDB 事务最多携带的字符数，避免几十 MB 一批导致手机端事务失败 / 卡死 */
   var TX_MAX_CHARS = 1500000;
+  /* 大值分块存储：单键字符串超过阈值后按 32K 字符切块，只写内容变过的块，
+     避免聊天 / 动态每多一条记录就把整份几 MB 历史重新写一遍。
+     manifest 存在原键上 { __yanio_chunks: 1, hashes: [...] }，块存在 __yanio_chunk:<key>:<hash>。 */
+  var CHUNK_PREFIX = '__yanio_chunk:';
+  var CHUNK_MIN_CHARS = 262144;
+  var CHUNK_SIZE = 32768;
+  var chunkIndex = new Map();
   var TX_TIMEOUT = 15000;
   var nativeLS = null;
   try { nativeLS = window.localStorage; } catch (e) {}
@@ -44,6 +54,31 @@
   var channel = null;
   var pending = new Map();
   var pendingTs = new Map();
+  /* key -> { quiet }：这些待落盘的键不内联广播值，事务完成后再发失效信号 */
+  var pendingSignal = new Map();
+  /* 并发写保护：viewBase 记录本帧调用方最近一次读到 / 写回的值，写回时若 mem 已被
+     其它窗口改过，就用「基线 / 本地 / 远端」做三方合并，避免整份覆盖掉对方的改动。
+     viewTs 记录读到 / 写回该值时的版本时间戳，随广播带给其它窗口判断是否并发。 */
+  var viewBase = new Map();
+  var viewTs = new Map();
+  var keyTs = new Map();
+  var pendingBase = new Map();
+  var lastWrite = new Map();
+  /* 正在事务里的 key -> { base, ts }：写盘期间收到远端更新时也要合并 */
+  var inflightBase = new Map();
+  /* 事务失败后的重试队列（不阻塞新的写入）；成功前数据一直留在内存与 WAL */
+  var retryMap = new Map();
+  var retryTimer = null;
+  var retryDelay = 3000;
+  var nativeMirrored = new Map();
+  /* 顶层页面的子 iframe 共用同一份内存 / IDB 写入；这里记录各子视图的 storage 事件订阅 */
+  var clientSubs = new Map();
+  var clientSeq = 0;
+  var childOps = null;
+  var staleInval = new Map();
+  var staleInvalTimer = null;
+  var staleInvalDelay = 2000;
+  var health = { ok: true, failures: 0, retryCount: 0, lastFailAt: 0, lastOkAt: 0, message: '' };
   var meta = { v: 1, ts: {} };
   var lastStamp = 0;
   var nativeTsHooked = false;
@@ -103,6 +138,12 @@
         pending.forEach(function (v, k) {
           if (!isYanioKey(k)) return;
           writeWal(k, v, pendingTs.get(k) || nextStamp(), true);
+        });
+      }
+      if (retryMap.size) {
+        retryMap.forEach(function (rec, k) {
+          if (!isYanioKey(k)) return;
+          writeWal(k, rec.value, rec.ts || nextStamp(), true);
         });
       }
     } catch (e) {}
@@ -177,6 +218,32 @@
 
   window.YanioStorage = {
     ready: null,
+    __rootHost: window.parent === window,
+    __subscribe: function (fn, ownerId) {
+      if (typeof fn !== 'function') return null;
+      var id = ownerId ? String(ownerId) : (tabId + ':sub' + (++clientSeq));
+      clientSubs.set(id, fn);
+      return id;
+    },
+    __unsubscribe: function (id) {
+      clientSubs.delete(id);
+    },
+    __readForChild: function (key) {
+      if (!childOps) return { value: null, ts: 0 };
+      return childOps.read(key);
+    },
+    __childSet: function (ownerId, key, value, seen, baseRaw, baseTs, quiet) {
+      if (!childOps) return 0;
+      return childOps.set(ownerId, key, value, seen, baseRaw, baseTs, quiet);
+    },
+    __childRemove: function (ownerId, key) {
+      if (!childOps) return;
+      childOps.remove(ownerId, key);
+    },
+    __childClear: function (ownerId) {
+      if (!childOps) return;
+      childOps.clear(ownerId);
+    },
     mode: function () { return mode; },
     dbName: DB_NAME,
     /* 仅在 IndexedDB 内存 shim 生效时提供键版本号；退回原生模式返回 null，调用方走字符串指纹。 */
@@ -209,6 +276,20 @@
         else if (!flushing) runFlush();
       });
     },
+    /* 存储健康状态：写入失败次数、待重试条数、最近失败/恢复时间 */
+    health: function () {
+      return {
+        mode: mode, ok: health.ok, failures: health.failures,
+        retryCount: retryMap.size, pending: pending.size,
+        lastFailAt: health.lastFailAt, lastOkAt: health.lastOkAt,
+        message: health.message
+      };
+    },
+    retry: function () {
+      if (mode !== 'idb') return;
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      runRetry();
+    },
     /* 批量写入（导入备份 / 清空）：期间不逐键同步写 WAL、不逐键广播，
        全部写完后一次性 flush，避免大备份在手机上卡死或把 WAL 配额顶满。 */
     bulkBegin: function () { bulkDepth++; },
@@ -229,11 +310,33 @@
           }
         }
       } catch (e) {}
+      if (clientSubs.size) {
+        clientSubs.forEach(function (fn) {
+          try { fn({ reload: true }); } catch (e) {}
+        });
+      }
       try { notifyLocalWrite(null); } catch (e) {}
     }
   };
 
+  function emitStorageState() {
+    try {
+      window.dispatchEvent(new CustomEvent('yanio-storage-state', {
+        detail: {
+          mode: mode, ok: health.ok, failures: health.failures,
+          retryCount: retryMap.size, pending: pending.size,
+          lastFailAt: health.lastFailAt, lastOkAt: health.lastOkAt, message: health.message
+        }
+      }));
+    } catch (e) {}
+  }
+
   function notifyFail(msg) {
+    health.ok = false;
+    health.failures++;
+    health.lastFailAt = Date.now();
+    health.message = msg || '';
+    emitStorageState();
     var now = Date.now();
     if (now - failNotifiedAt < 3000) return;
     failNotifiedAt = now;
@@ -241,6 +344,66 @@
       if (window.Y && Y.util && typeof Y.util.saveFail === 'function') Y.util.saveFail(msg);
     } catch (e) {}
     try { console.warn('[yanio-storage] ' + msg); } catch (e) {}
+  }
+
+  function scheduleRetry(delay) {
+    if (retryTimer || mode !== 'idb') return;
+    var wait = delay == null ? retryDelay : delay;
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      runRetry();
+    }, wait);
+  }
+
+  function runRetry() {
+    if (mode !== 'idb') return;
+    if (!retryMap.size) return;
+    if (flushing || pending.size) { scheduleRetry(1500); return; }
+    var moved = false;
+    retryMap.forEach(function (rec, k) {
+      retryMap.delete(k);
+      if (pending.has(k)) return; /* 已有更新的待写值 */
+      var cur = mem.has(k) ? mem.get(k) : null;
+      var val = rec.value;
+      if (val != null && rec.base != null && cur != null && cur !== val) {
+        /* 失败期间其它窗口可能写过新值：合并后再重试，别把远端改动盖掉 */
+        val = mergeRawValues(rec.base, val, cur);
+      }
+      /* 多段事务可能在中间失败：已写过的键也要重新补写，保证整批最终一致 */
+      pending.set(k, val);
+      pendingTs.set(k, nextStamp());
+      pendingBase.set(k, rec.base);
+      pendingSignal.set(k, { quiet: false, baseTs: Number(rec.baseTs) || 0 });
+      if (val != null) {
+        if (cur !== val) { mem.set(k, val); memKeysCache = null; }
+      } else if (cur != null) {
+        mem.delete(k);
+        memKeysCache = null;
+      }
+      moved = true;
+    });
+    if (moved) {
+      retryDelay = 3000;
+      runFlush();
+    } else if (retryMap.size) {
+      scheduleRetry(retryDelay);
+    }
+  }
+
+  function clearNativeMirror(key, committedTs) {
+    if (!nativeLS) return;
+    var mt = nativeMirrored.get(key);
+    if (mt == null) return;
+    if (committedTs && mt > committedTs) return;
+    try { if (nativeLS.getItem(key) != null) nativeLS.removeItem(key); } catch (e) {}
+    try {
+      var map = readNativeTs();
+      if (map[key] != null) {
+        delete map[key];
+        nativeLS.setItem(NATIVE_TS_KEY, JSON.stringify(map));
+      }
+    } catch (e) {}
+    nativeMirrored.delete(key);
   }
 
   function resolveWaiters() {
@@ -277,19 +440,65 @@
     });
   }
 
+  function chunkHash(s) {
+    var h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 16777619);
+      h2 = Math.imul(h2 ^ c, 2246822519);
+    }
+    return (h1 >>> 0).toString(36) + '.' + (h2 >>> 0).toString(36) + '.' + s.length.toString(36);
+  }
+  function chunkKeyFor(key, hash) {
+    return CHUNK_PREFIX + encodeURIComponent(String(key)) + ':' + hash;
+  }
+  function splitValueChunks(s) {
+    var out = [];
+    for (var i = 0; i < s.length; i += CHUNK_SIZE) out.push(s.slice(i, i + CHUNK_SIZE));
+    if (!out.length) out.push('');
+    return out;
+  }
+
   function readAll(database) {
     return new Promise(function (resolve) {
       try {
         var tx = database.transaction(STORE, 'readonly');
         var store = tx.objectStore(STORE);
         var out = new Map();
+        var manifests = new Map();
+        var chunks = new Map();
+        chunkIndex.clear();
         var req = store.openCursor();
         req.onsuccess = function () {
           var cur = req.result;
           if (cur) {
-            out.set(String(cur.key), String(cur.value));
+            var k = String(cur.key);
+            var v = cur.value;
+            if (k.indexOf(CHUNK_PREFIX) === 0) {
+              chunks.set(k, v == null ? '' : String(v));
+            } else if (v && typeof v === 'object' && v.__yanio_chunks) {
+              manifests.set(k, Array.isArray(v.hashes) ? v.hashes.slice() : []);
+            } else {
+              out.set(k, v == null ? '' : String(v));
+            }
             try { cur.continue(); } catch (e) { resolve(out); }
-          } else resolve(out);
+          } else {
+            manifests.forEach(function (hashes, key) {
+              var parts = [];
+              var complete = true;
+              for (var i = 0; i < hashes.length; i++) {
+                var ck = chunkKeyFor(key, hashes[i]);
+                if (!chunks.has(ck)) { complete = false; break; }
+                parts.push(chunks.get(ck));
+              }
+              if (complete) {
+                out.set(key, parts.join(''));
+                chunkIndex.set(key, hashes);
+              }
+            });
+            resolve(out);
+          }
         };
         req.onerror = function () { resolve(null); };
         tx.onabort = function () { resolve(null); };
@@ -464,18 +673,67 @@
       var done = false;
       var timer = null;
       var tx = null;
+      var plan = [];
       function finish(ok) {
         if (done) return;
         done = true;
         if (timer) clearTimeout(timer);
+        if (ok) {
+          plan.forEach(function (p) {
+            if (p.hashes) chunkIndex.set(p.key, p.hashes);
+            else chunkIndex.delete(p.key);
+          });
+        }
         resolve(ok);
       }
       try {
         tx = makeTx(database, 'readwrite');
         var store = tx.objectStore(STORE);
         batch.forEach(function (entry) {
-          if (entry[1] == null) store.delete(entry[0]);
-          else store.put(entry[1], entry[0]);
+          var key = String(entry[0]);
+          var value = entry[1];
+          var oldHashes = chunkIndex.get(key) || null;
+          if (value == null) {
+            if (oldHashes) {
+              var oldSet = Object.create(null);
+              oldHashes.forEach(function (h) {
+                if (!oldSet[h]) { oldSet[h] = 1; store.delete(chunkKeyFor(key, h)); }
+              });
+              plan.push({ key: key, hashes: null });
+            }
+            store.delete(key);
+            return;
+          }
+          var str = typeof value === 'string' ? value : String(value);
+          if (str.length >= CHUNK_MIN_CHARS) {
+            var parts = splitValueChunks(str);
+            var hashes = [];
+            var newSet = Object.create(null);
+            var oldSet2 = Object.create(null);
+            if (oldHashes) oldHashes.forEach(function (h) { oldSet2[h] = 1; });
+            for (var i = 0; i < parts.length; i++) {
+              var h = chunkHash(parts[i]);
+              hashes.push(h);
+              newSet[h] = 1;
+              if (!oldSet2[h]) store.put(parts[i], chunkKeyFor(key, h));
+            }
+            if (oldHashes) {
+              oldHashes.forEach(function (oh) {
+                if (!newSet[oh]) store.delete(chunkKeyFor(key, oh));
+              });
+            }
+            store.put({ __yanio_chunks: 1, hashes: hashes }, key);
+            plan.push({ key: key, hashes: hashes });
+          } else {
+            if (oldHashes) {
+              var oldSet3 = Object.create(null);
+              oldHashes.forEach(function (oh) {
+                if (!oldSet3[oh]) { oldSet3[oh] = 1; store.delete(chunkKeyFor(key, oh)); }
+              });
+              plan.push({ key: key, hashes: null });
+            }
+            store.put(str, key);
+          }
         });
         tx.oncomplete = function () { finish(true); };
         tx.onerror = function () { finish(false); };
@@ -524,7 +782,7 @@
 
   function fallbackNative(batch, tsMap) {
     if (!nativeLS) {
-      notifyFail('本地存储不可用，这次改动没保存上');
+      notifyFail('本地存储不可用，这次改动没保存上，正在重试');
       return false;
     }
     var failed = false;
@@ -532,15 +790,20 @@
     var wmap = {};
     batch.forEach(function (entry) {
       try {
-        if (entry[1] == null) nativeLS.removeItem(entry[0]);
-        else nativeLS.setItem(entry[0], entry[1]);
+        if (entry[1] == null) {
+          nativeLS.removeItem(entry[0]);
+          nativeMirrored.delete(entry[0]);
+        } else {
+          nativeLS.setItem(entry[0], entry[1]);
+          nativeMirrored.set(entry[0], (tsMap && tsMap[entry[0]]) || nextStamp());
+        }
         written.push(entry[0]);
         if (tsMap && tsMap[entry[0]]) wmap[entry[0]] = tsMap[entry[0]];
       } catch (e) { failed = true; }
     });
     /* 记下原生这份的时间戳：下次启动 hydrate 时才能确定它比 IDB 里的旧值新 */
     if (written.length) markNativeTs(written, wmap);
-    if (failed) notifyFail('IndexedDB 写入失败，数据没能完整保存；请检查浏览器存储空间');
+    if (failed) notifyFail('IndexedDB 和本地缓冲都没写完整，数据还在内存里，正在自动重试');
     return !failed;
   }
 
@@ -569,9 +832,20 @@
     flushing = true;
     var batch = Array.from(pending.entries());
     var tsMap = {};
+    var batchBases = {};
+    var deferred = [];
     batch.forEach(function (entry) {
       var k = entry[0];
       if (pendingTs.has(k)) tsMap[k] = pendingTs.get(k);
+      var pb = pendingBase.has(k) ? pendingBase.get(k) : null;
+      batchBases[k] = pb;
+      pendingBase.delete(k);
+      inflightBase.set(k, { base: pb, ts: tsMap[k] || 0, value: entry[1] });
+      var sig = pendingSignal.get(k);
+      if (sig) {
+        pendingSignal.delete(k);
+        deferred.push({ key: k, ts: tsMap[k] || 0, quiet: !!sig.quiet, value: entry[1], baseTs: Number(sig.baseTs) || 0 });
+      }
     });
     pending.clear();
     batch.forEach(function (entry) { pendingTs.delete(entry[0]); });
@@ -623,12 +897,45 @@
         batch.forEach(function (entry) {
           var k = entry[0];
           dropWal(k, tsMap[k] || 0);
+          /* 之前失败时写过原生兜底副本，IDB 这边已经补上了：清掉原生副本释放配额 */
+          clearNativeMirror(k, tsMap[k] || 0);
         });
+        if (!health.ok || retryMap.size) {
+          health.ok = true;
+          health.message = '';
+          health.lastOkAt = Date.now();
+          emitStorageState();
+        }
       } else {
         cycleFailed = true;
         /* 写前日志留在原生 localStorage，下次启动按时间戳合并回 yanio-state */
-        fallbackNative(batch, tsMap);
+        var natOk = fallbackNative(batch, tsMap);
+        if (natOk) notifyFail('IndexedDB 写入失败，已先写入本地缓冲，正在自动重试');
+        /* 数据不丢：放进重试队列，等 IDB 恢复后补写（新写入的 pending 优先） */
+        var deferredInfo = {};
+        deferred.forEach(function (it) {
+          deferredInfo[it.key] = { quiet: it.quiet, baseTs: it.baseTs };
+        });
+        batch.forEach(function (entry) {
+          var k = entry[0];
+          if (pending.has(k)) return;
+          var ts = tsMap[k] || nextStamp();
+          var info = deferredInfo[k] || {};
+          retryMap.set(k, {
+            value: entry[1], ts: ts, base: hasOwn(batchBases, k) ? batchBases[k] : null,
+            quiet: !!info.quiet, baseTs: Number(info.baseTs) || 0
+          });
+        });
+        scheduleRetry(retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 60000);
       }
+      /* 大值 / 安静写入：成功落盘后才发失效信号，让其它窗口能安全地回读最新值；
+         落盘失败（退回原生）时仍把值内联广播出去，保持与旧行为一致 */
+      deferred.forEach(function (it) {
+        if (ok) broadcast(it.key, null, false, it.ts, it.quiet, true, it.baseTs);
+        else broadcast(it.key, it.value, false, it.ts, it.quiet, false, it.baseTs);
+      });
+      batch.forEach(function (entry) { inflightBase.delete(entry[0]); });
       inflightBatch = null;
       inflightTs = null;
       flushing = false;
@@ -655,10 +962,15 @@
     } catch (e) {}
   }
 
-  function broadcast(key, oldValue, newValue, isClear, ts, quiet) {
+  function broadcast(key, newValue, isClear, ts, quiet, invalidate, baseTs) {
     if (!channel) return;
     try {
-      channel.postMessage({ id: tabId + ':' + (++syncSeq), tab: tabId, key: key, oldValue: oldValue, newValue: newValue, clear: !!isClear, ts: ts || 0, quiet: !!quiet });
+      var msg = { id: tabId + ':' + (++syncSeq), tab: tabId, key: key, clear: !!isClear, ts: ts || 0, quiet: !!quiet };
+      /* 旧值由接收方从自己的内存里取，不再随广播传一份 */
+      if (invalidate) msg.invalidate = true;
+      else msg.newValue = newValue == null ? null : newValue;
+      if (typeof baseTs === 'number' && baseTs >= 0) msg.baseTs = baseTs;
+      channel.postMessage(msg);
     } catch (e) {}
   }
 
@@ -673,6 +985,427 @@
       } catch (e2) { return; }
     }
     try { window.dispatchEvent(ev); } catch (e) {}
+  }
+
+  /* 统一通知：root 自己、共享同一存储的顶层/子 iframe、以及远端标签页。
+     谁写的谁不收到自己的 storage 事件（和原生 localStorage 一致）；
+     quiet 写入只更新内存 / DB，不派发事件。 */
+  function notifyClients(srcOwner, key, oldValue, newValue, quiet, isClear) {
+    if (quiet) return;
+    if (srcOwner !== 'root') {
+      dispatchStorage(isClear ? null : key, isClear ? null : oldValue, isClear ? null : newValue);
+    }
+    if (!clientSubs.size) return;
+    clientSubs.forEach(function (fn, id) {
+      if (id === srcOwner) return;
+      try {
+        fn({
+          key: isClear ? null : key,
+          oldValue: isClear ? null : oldValue,
+          newValue: isClear ? null : newValue,
+          clear: !!isClear,
+          quiet: false
+        });
+      } catch (e) {}
+    });
+  }
+
+  /* ---------- 三方合并（并发写保护） ----------
+     基线 = 本帧调用方上次读到的值，本地 = 本帧刚算出的新值，远端 = mem 里已被其它窗口改过的值。
+     对象按字段合并、带 id 的数组按 id 合并（聊天消息 / 动态 / 字卡都能保留双方新增），
+     只有同一个标量被两边同时改成不同值才由本地覆盖。 */
+  function isPlainObj(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+  function hasOwn(o, k) {
+    return Object.prototype.hasOwnProperty.call(o, k);
+  }
+  function deepEq(a, b) {
+    if (a === b) return true;
+    if (a == null || b == null) return a === b;
+    if (typeof a !== typeof b) return false;
+    if (typeof a !== 'object') return false;
+    var aArr = Array.isArray(a), bArr = Array.isArray(b);
+    if (aArr !== bArr) return false;
+    if (aArr) {
+      if (a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!deepEq(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    var ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (var j = 0; j < ka.length; j++) {
+      if (!hasOwn(b, ka[j]) || !deepEq(a[ka[j]], b[ka[j]])) return false;
+    }
+    return true;
+  }
+  function arrayHasIds(arr) {
+    if (!Array.isArray(arr)) return false;
+    for (var i = 0; i < arr.length; i++) {
+      var it = arr[i];
+      if (!isPlainObj(it) || it.id == null) return false;
+    }
+    return true;
+  }
+  function indexDeep(arr, v) {
+    for (var i = 0; i < arr.length; i++) {
+      if (deepEq(arr[i], v)) return i;
+    }
+    return -1;
+  }
+  function idMap(arr) {
+    var out = Object.create(null);
+    for (var i = 0; i < arr.length; i++) {
+      var it = arr[i];
+      if (isPlainObj(it) && it.id != null) out[String(it.id)] = it;
+    }
+    return out;
+  }
+  function mergeArrayById(b, l, r) {
+    var bm = idMap(b), lm = idMap(l), rm = idMap(r);
+    var order = [], seen = Object.create(null);
+    function addIds(arr) {
+      for (var i = 0; i < arr.length; i++) {
+        var it = arr[i];
+        if (!isPlainObj(it) || it.id == null) continue;
+        var id = String(it.id);
+        if (seen[id]) continue;
+        seen[id] = 1;
+        order.push(id);
+      }
+    }
+    addIds(l); addIds(r); addIds(b);
+    var out = [];
+    order.forEach(function (id) {
+      var hasB = hasOwn(bm, id), hasL = hasOwn(lm, id), hasR = hasOwn(rm, id);
+      var bv = hasB ? bm[id] : undefined;
+      var lv = hasL ? lm[id] : undefined;
+      var rv = hasR ? rm[id] : undefined;
+      var val;
+      var keep = true;
+      if (hasL && hasR) {
+        val = hasB ? mergeNode(bv, lv, rv) : mergeNode(undefined, lv, rv);
+      } else if (hasL) {
+        if (hasB && deepEq(lv, bv)) keep = false; /* 远端删了、本地没动 → 跟随删除 */
+        else val = lv;                              /* 本地新增 / 本地改过 → 保留本地 */
+      } else if (hasR) {
+        if (hasB && deepEq(rv, bv)) keep = false; /* 本地删了、远端没动 → 跟随删除 */
+        else val = rv;                              /* 远端新增 / 远端改过 → 保留远端 */
+      } else keep = false;
+      if (keep && val !== undefined) out.push(val);
+    });
+    /* 消息类数组都带 at：按时间排序，保证合并后顺序稳定 */
+    if (out.length > 1) {
+      var allAt = true;
+      for (var i = 0; i < out.length; i++) {
+        if (!isPlainObj(out[i]) || typeof out[i].at !== 'number') { allAt = false; break; }
+      }
+      if (allAt) {
+        out.sort(function (x, y) {
+          if (x.at !== y.at) return x.at - y.at;
+          return String(x.id) < String(y.id) ? -1 : (String(x.id) > String(y.id) ? 1 : 0);
+        });
+      }
+    }
+    return out;
+  }
+  function mergeArray(b, l, r) {
+    if (arrayHasIds(b) && arrayHasIds(l) && arrayHasIds(r) &&
+        (b.length || l.length || r.length)) {
+      return mergeArrayById(b, l, r);
+    }
+    var out = l.slice();
+    for (var i = out.length - 1; i >= 0; i--) {
+      var v = out[i];
+      if (indexDeep(b, v) >= 0 && indexDeep(r, v) < 0) out.splice(i, 1);
+    }
+    for (var j = 0; j < r.length; j++) {
+      var rv = r[j];
+      if (indexDeep(out, rv) >= 0) continue;
+      if (indexDeep(b, rv) >= 0) continue;
+      out.push(rv);
+    }
+    return out;
+  }
+  function mergeObject(b, l, r) {
+    if (!isPlainObj(b)) b = {};
+    var out = {};
+    var keys = [], seen = Object.create(null);
+    function addKeys(o) {
+      if (!isPlainObj(o)) return;
+      var ks = Object.keys(o);
+      for (var i = 0; i < ks.length; i++) {
+        if (seen[ks[i]]) continue;
+        seen[ks[i]] = 1;
+        keys.push(ks[i]);
+      }
+    }
+    addKeys(l); addKeys(r); addKeys(b);
+    keys.forEach(function (k) {
+      var hasB = hasOwn(b, k), hasL = hasOwn(l, k), hasR = hasOwn(r, k);
+      if (hasL && hasR) {
+        out[k] = mergeNode(hasB ? b[k] : undefined, l[k], r[k]);
+      } else if (hasL) {
+        if (hasB && deepEq(b[k], l[k])) return;
+        out[k] = l[k];
+      } else if (hasR) {
+        if (hasB && deepEq(b[k], r[k])) return;
+        out[k] = r[k];
+      }
+    });
+    return out;
+  }
+  function mergeNode(b, l, r) {
+    if (deepEq(l, r)) return l;
+    if (deepEq(b, l)) return r;
+    if (deepEq(b, r)) return l;
+    if (Array.isArray(l) && Array.isArray(r)) {
+      return mergeArray(Array.isArray(b) ? b : [], l, r);
+    }
+    if (isPlainObj(l) && isPlainObj(r)) return mergeObject(b, l, r);
+    return l;
+  }
+  function mergeRawValues(baseRaw, localRaw, remoteRaw) {
+    if (localRaw === remoteRaw) return localRaw;
+    if (remoteRaw === baseRaw) return localRaw;
+    if (localRaw === baseRaw) return remoteRaw;
+    if (localRaw == null || remoteRaw == null) return localRaw;
+    var b = null, l = null, r = null;
+    try {
+      l = JSON.parse(localRaw);
+      r = JSON.parse(remoteRaw);
+      b = baseRaw == null ? null : JSON.parse(baseRaw);
+    } catch (e) {
+      return localRaw;
+    }
+    if ((l === null || typeof l !== 'object') || (r === null || typeof r !== 'object')) return localRaw;
+    try {
+      return JSON.stringify(mergeNode(b, l, r));
+    } catch (e) { return localRaw; }
+  }
+
+  /* 大值 / 安静写入的失效信号：回读 IndexedDB 里的最新值（发送方在事务落盘后才发信号） */
+  function readKeyFromDb(key) {
+    return new Promise(function (resolve) {
+      if (!db) return resolve({ ok: false });
+      try {
+        var tx = db.transaction(STORE, 'readonly');
+        var req = tx.objectStore(STORE).get(key);
+        req.onsuccess = function () {
+          var v = req.result;
+          if (v && typeof v === 'object' && v.__yanio_chunks) {
+            var hashes = Array.isArray(v.hashes) ? v.hashes : [];
+            if (!hashes.length) return resolve({ ok: true, value: '' });
+            var done = false;
+            var tx2;
+            try { tx2 = db.transaction(STORE, 'readonly'); } catch (e2) { return resolve({ ok: false }); }
+            var st2 = tx2.objectStore(STORE);
+            var parts = new Array(hashes.length);
+            var left = hashes.length;
+            var fail = function () {
+              if (done) return;
+              done = true;
+              resolve({ ok: false });
+            };
+            hashes.forEach(function (h, idx) {
+              var rq = st2.get(chunkKeyFor(key, h));
+              rq.onsuccess = function () {
+                if (done) return;
+                if (rq.result == null) return fail();
+                parts[idx] = String(rq.result);
+                if (--left === 0) {
+                  done = true;
+                  resolve({ ok: true, value: parts.join('') });
+                }
+              };
+              rq.onerror = fail;
+            });
+            tx2.onabort = fail;
+            return;
+          }
+          resolve({ ok: true, value: v == null ? null : String(v) });
+        };
+        req.onerror = function () { resolve({ ok: false }); };
+        tx.onabort = function () { resolve({ ok: false }); };
+      } catch (e) { resolve({ ok: false }); }
+    });
+  }
+
+  function reopenDbForRead() {
+    var old = db;
+    try { if (old && typeof old.close === 'function') old.close(); } catch (e) {}
+    db = null;
+    return openDB().then(function (ndb) {
+      if (!ndb) return false;
+      db = ndb;
+      return true;
+    }, function () { return false; });
+  }
+
+  function readKeyFromDbRetry(key, attempts) {
+    var left = attempts == null ? 2 : attempts;
+    return readKeyFromDb(key).then(function (res) {
+      if (res && res.ok) return res;
+      /* 连接可能被 iOS 挂起后失效：重开一次再读 */
+      return reopenDbForRead().then(function (ok) {
+        if (!ok) return { ok: false };
+        return readKeyFromDb(key);
+      }).then(function (res2) {
+        if ((res2 && res2.ok) || left <= 0) return res2 || { ok: false };
+        return new Promise(function (resolve) {
+          setTimeout(function () {
+            resolve(readKeyFromDbRetry(key, left - 1));
+          }, 1200);
+        });
+      });
+    });
+  }
+
+  function flushStaleInval() {
+    if (!staleInval.size || mode !== 'idb') return;
+    var items = Array.from(staleInval.entries());
+    staleInval.clear();
+    Promise.all(items.map(function (it) {
+      var key = it[0];
+      var rec = it[1];
+      return readKeyFromDbRetry(key, 1).then(function (res) {
+        if (!res || !res.ok) {
+          if (!staleInval.has(key)) staleInval.set(key, rec);
+          return;
+        }
+        applyRemoteResolved(rec.d, key, rec.rts, res.value);
+      }, function () {
+        if (!staleInval.has(key)) staleInval.set(key, rec);
+      });
+    })).then(function () {
+      if (staleInval.size) {
+        scheduleStaleInval(staleInvalDelay);
+        staleInvalDelay = Math.min(staleInvalDelay * 2, 30000);
+      } else {
+        staleInvalDelay = 2000;
+      }
+    });
+  }
+
+  function scheduleStaleInval(delay) {
+    if (staleInvalTimer) return;
+    staleInvalTimer = setTimeout(function () {
+      staleInvalTimer = null;
+      flushStaleInval();
+    }, delay == null ? staleInvalDelay : delay);
+  }
+
+  function applyRemoteValue(d, rawValue) {
+    var key = String(d.key);
+    var old = mem.has(key) ? mem.get(key) : null;
+    var next = rawValue == null ? null : String(rawValue);
+    /* quiet（聊天草稿）只同步内存，不推进版本号，避免其它页面缓存失效后重解析整份聊天 */
+    if (old !== next && !d.quiet) bumpKeyRev(key);
+    if (next == null) {
+      if (mem.has(key)) { mem.delete(key); memKeysCache = null; }
+    } else {
+      if (old == null) memKeysCache = null;
+      mem.set(key, next);
+    }
+    /* quiet 写入（例如聊天草稿）只同步内存，不触发其它窗口的 storage 监听大解析 */
+    if (!d.quiet) notifyClients('remote', key, old, next, false, false);
+  }
+
+  function scheduleFlushSoon() {
+    if (!flushing && !bulkDepth) Promise.resolve().then(function () { runFlush(); });
+  }
+
+  /* 把本地待写值（含刚合并进来的远端改动）重新排进待落盘队列 */
+  function queueMergedPending(key, merged, baseRaw, rts) {
+    var newTs = nextStamp();
+    pending.set(key, merged);
+    pendingTs.set(key, newTs);
+    pendingBase.set(key, baseRaw);
+    keyTs.set(key, newTs);
+    pendingSignal.set(key, { quiet: false, baseTs: rts || 0 });
+    var oldMem = mem.has(key) ? mem.get(key) : null;
+    mem.set(key, merged);
+    if (oldMem !== merged) {
+      bumpKeyRev(key);
+      notifyClients('remote', key, oldMem, merged, false, false);
+    }
+    if (rts && rts >= (Number(meta && meta.ts && meta.ts[key]) || 0)) {
+      if (!meta.ts) meta.ts = {};
+      meta.ts[key] = rts;
+    }
+    scheduleFlushSoon();
+  }
+
+  function applyRemoteResolved(d, key, rts, remoteRaw) {
+    var quiet = !!d.quiet;
+    var baseTsValid = typeof d.baseTs === 'number';
+    var baseTs = baseTsValid ? d.baseTs : 0;
+    var localPendingTs = pending.has(key) ? (Number(pendingTs.get(key)) || 0) : 0;
+    if (localPendingTs) {
+      /* 本地还有没落盘的更新：比远端新就保留本地；远端更新则先合并再落盘，别直接丢弃本地 */
+      if (!rts || localPendingTs >= rts) return;
+      var pRaw = pending.get(key);
+      if (pRaw == null) return; /* 本地待删：保留删除意图 */
+      if (remoteRaw == null) return; /* 远端删除：不吞掉本地新写的数据 */
+      var pBase = pendingBase.has(key) ? pendingBase.get(key) : null;
+      var merged = mergeRawValues(pBase, pRaw, remoteRaw);
+      var newTs = nextStamp();
+      pending.set(key, merged);
+      pendingTs.set(key, newTs);
+      keyTs.set(key, newTs);
+      if (merged.length > SYNC_MAX_CHARS && !pendingSignal.has(key)) {
+        pendingSignal.set(key, { quiet: quiet, baseTs: rts });
+      }
+      var oldMem1 = mem.has(key) ? mem.get(key) : null;
+      mem.set(key, merged);
+      if (oldMem1 !== merged) {
+        if (!quiet) bumpKeyRev(key);
+        if (!quiet) notifyClients('remote', key, oldMem1, merged, false, false);
+      }
+      if (rts >= (Number(meta && meta.ts && meta.ts[key]) || 0)) {
+        if (!meta.ts) meta.ts = {};
+        meta.ts[key] = rts;
+      }
+      scheduleFlushSoon();
+      return;
+    }
+    var inf = inflightBase.get(key);
+    if (inf) {
+      /* 本帧的写入正在事务里：先合并到内存，等这次事务结束后再补写合并后的值 */
+      if (!rts || inf.ts >= rts) return;
+      if (remoteRaw == null) return;
+      var merged2 = mergeRawValues(inf.base, inf.value, remoteRaw);
+      if (merged2 !== inf.value || remoteRaw !== inf.value) {
+        queueMergedPending(key, merged2, inf.base, rts);
+      } else if (rts >= (Number(meta && meta.ts && meta.ts[key]) || 0)) {
+        if (!meta.ts) meta.ts = {};
+        meta.ts[key] = rts;
+      }
+      return;
+    }
+    var lw = lastWrite.get(key);
+    if (lw && remoteRaw != null && mem.has(key) && mem.get(key) === lw.raw &&
+        baseTsValid && baseTs < lw.ts) {
+      /* 远端写入的基线早于本帧刚落盘的那次写 → 两边是并发写的，合并后回写保证双方改动都在 */
+      var merged3 = mergeRawValues(lw.base, lw.raw, remoteRaw);
+      if (merged3 !== lw.raw || remoteRaw !== lw.raw) {
+        queueMergedPending(key, merged3, lw.base, rts);
+        return;
+      }
+      return;
+    }
+    var knownTs = Number(meta && meta.ts && meta.ts[key]) || 0;
+    /* 不按 meta.ts 拒绝远端更新：系统时钟被回拨时旧时间戳会让之后的同步全部被吞；
+       只保留「本地有更新的待落盘写入」这一层保护。 */
+    if (rts && rts >= knownTs) {
+      if (!meta.ts) meta.ts = {};
+      meta.ts[key] = rts;
+    }
+    if (rts) keyTs.set(key, Math.max(Number(keyTs.get(key)) || 0, rts));
+    if (lw && (!baseTsValid || baseTs >= lw.ts || rts >= lw.ts)) lastWrite.delete(key);
+    applyRemoteValue(d, remoteRaw);
   }
 
   function applyRemote(d) {
@@ -696,34 +1429,37 @@
       memKeysCache = null;
       pending.clear();
       pendingTs.clear();
-      dispatchStorage(null, null, null);
+      pendingSignal.clear();
+      pendingBase.clear();
+      viewBase.clear();
+      viewTs.clear();
+      keyTs.clear();
+      lastWrite.clear();
+      inflightBase.clear();
+      retryMap.clear();
+      staleInval.clear();
+      notifyClients('remote', null, null, null, false, true);
       return;
     }
     if (d.key == null) return;
     var key = String(d.key);
     var rts = Number(d.ts) || 0;
-    var localPendingTs = pending.has(key) ? (Number(pendingTs.get(key)) || 0) : 0;
-    /* 本地还有没落盘的更新：比远端新就保留本地（稍后广播 / 落盘），比远端旧就丢弃本地旧值 */
-    if (localPendingTs) {
-      if (!rts || localPendingTs >= rts) return;
-      pending.delete(key);
-      pendingTs.delete(key);
-      dropWal(key, localPendingTs);
+    if (d.invalidate) {
+      var invPendingTs = pending.has(key) ? (Number(pendingTs.get(key)) || 0) : 0;
+      if (invPendingTs && (!rts || invPendingTs >= rts)) return;
+      readKeyFromDbRetry(key, 1).then(function (res) {
+        if (!res || !res.ok) {
+          /* 回读失败不能静默停在旧内存：放进补读队列后台重试，恢复后追上最新值 */
+          staleInval.set(key, { d: d, rts: rts });
+          scheduleStaleInval();
+          return;
+        }
+        staleInval.delete(key);
+        applyRemoteResolved(d, key, rts, res.value);
+      });
+      return;
     }
-    var knownTs = Number(meta && meta.ts && meta.ts[key]) || 0;
-    /* 不按 meta.ts 拒绝远端更新：系统时钟被回拨时旧时间戳会让之后的同步全部被吞；
-       只保留「本地有更新的待落盘写入」这一层保护。 */
-    if (rts && rts >= knownTs) {
-      meta.ts[key] = rts;
-    }
-    var old = mem.has(key) ? mem.get(key) : null;
-    var next = d.newValue == null ? null : String(d.newValue);
-    /* quiet（聊天草稿）只同步内存，不推进版本号，避免其它页面缓存失效后重解析整份聊天 */
-    if (old !== next && !d.quiet) bumpKeyRev(key);
-    if (next == null) { mem.delete(key); memKeysCache = null; }
-    else { if (old == null) memKeysCache = null; mem.set(key, next); }
-    /* quiet 写入（例如聊天草稿）只同步内存，不触发其它窗口的 storage 监听大解析 */
-    if (!d.quiet) dispatchStorage(key, old, next);
+    applyRemoteResolved(d, key, rts, d.newValue == null ? null : String(d.newValue));
   }
 
   /* 老 Safari（iOS 15 及更早）/ 旧 WebView 没有 BroadcastChannel：
@@ -768,6 +1504,113 @@
     setupFrameBridge();
   }
 
+  function defineLocalStorage(obj) {
+    try {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return obj; }
+      });
+    } catch (e) {
+      try {
+        Object.defineProperty(Window.prototype, 'localStorage', {
+          configurable: true,
+          get: function () { return obj; }
+        });
+      } catch (e2) { return false; }
+    }
+    try { return window.localStorage === obj; } catch (e) { return false; }
+  }
+
+  /* 同源子 iframe 复用顶层页面的存储实例：不再各自读一整份 yanio-state 进内存，
+     读 / 写经顶层统一走合并与落盘，storage 事件由顶层转发过来。 */
+  function installProxy(rootYS) {
+    if (!rootYS || typeof rootYS.__subscribe !== 'function' || typeof rootYS.__readForChild !== 'function' || !rootYS.shim) return false;
+    var owner = tabId + ':px';
+    var pViewBase = new Map();
+    var pViewTs = new Map();
+    var subId = null;
+    function childLocalEvent(key) {
+      try { window.dispatchEvent(new CustomEvent('yanio-state-write', { detail: { key: key } })); } catch (e) {}
+    }
+    function writeProxy(key, value, quiet) {
+      key = String(key);
+      value = String(value);
+      var seen = pViewBase.has(key);
+      var baseRaw = seen ? pViewBase.get(key) : null;
+      var baseTs = seen ? (Number(pViewTs.get(key)) || 0) : 0;
+      var ts = rootYS.__childSet(owner, key, value, seen, baseRaw, baseTs, !!quiet);
+      pViewBase.set(key, value);
+      pViewTs.set(key, Number(ts) || 0);
+      if (!quiet) childLocalEvent(key);
+    }
+    var proxy = {
+      get length() { return rootYS.shim.length; },
+      key: function (index) { return rootYS.shim.key(index); },
+      getItem: function (key) {
+        key = String(key);
+        var r = rootYS.__readForChild(key);
+        pViewBase.set(key, r && r.value != null ? r.value : null);
+        pViewTs.set(key, r && r.ts ? Number(r.ts) || 0 : 0);
+        return r && r.value != null ? r.value : null;
+      },
+      setItem: function (key, value) { writeProxy(key, value, false); },
+      removeItem: function (key) {
+        key = String(key);
+        rootYS.__childRemove(owner, key);
+        pViewBase.set(key, null);
+        var after = rootYS.__readForChild(key);
+        pViewTs.set(key, after && after.ts ? Number(after.ts) || 0 : 0);
+        childLocalEvent(key);
+      },
+      clear: function () {
+        rootYS.__childClear(owner);
+        pViewBase.clear();
+        pViewTs.clear();
+        childLocalEvent(null);
+      }
+    };
+    if (!defineLocalStorage(proxy)) return false;
+    subId = rootYS.__subscribe(function (ev) {
+      if (!ev) return;
+      if (ev.reload) { try { location.reload(); } catch (e) {} return; }
+      if (ev.quiet) return;
+      if (ev.clear) {
+        pViewBase.clear();
+        pViewTs.clear();
+        dispatchStorage(null, null, null);
+        return;
+      }
+      if (ev.key == null) return;
+      var key = String(ev.key);
+      var oldValue = ev.oldValue == null ? null : String(ev.oldValue);
+      var newValue = ev.newValue == null ? null : String(ev.newValue);
+      try { dispatchStorage(key, oldValue, newValue); } catch (e) {}
+    }, owner);
+    try {
+      window.addEventListener('pagehide', function (e) {
+        if (e && e.persisted) return;
+        try { rootYS.__unsubscribe(subId); } catch (err) {}
+      });
+    } catch (e) {}
+    window.YanioStorage.shim = proxy;
+    window.YanioStorage.peek = function (key) {
+      return typeof rootYS.peek === 'function' ? rootYS.peek(key) : null;
+    };
+    window.YanioStorage.setItemQuiet = function (key, value) {
+      try { writeProxy(key, value, true); } catch (e) {}
+    };
+    window.YanioStorage.mode = function () { return 'idb'; };
+    window.YanioStorage.rev = function (key) { return typeof rootYS.rev === 'function' ? rootYS.rev(key) : 0; };
+    window.YanioStorage.walStats = function () { return typeof rootYS.walStats === 'function' ? rootYS.walStats() : { count: 0, bytes: 0 }; };
+    window.YanioStorage.flush = function () { return rootYS.flush(); };
+    window.YanioStorage.health = function () { return typeof rootYS.health === 'function' ? rootYS.health() : null; };
+    window.YanioStorage.retry = function () { try { if (typeof rootYS.retry === 'function') rootYS.retry(); } catch (e) {} };
+    window.YanioStorage.bulkBegin = function () { try { rootYS.bulkBegin(); } catch (e) {} };
+    window.YanioStorage.bulkEnd = function () { try { rootYS.bulkEnd(); } catch (e) {} };
+    return true;
+  }
+
   function installShim(initial) {
     mem = initial;
     memKeysCache = null;
@@ -775,21 +1618,113 @@
       if (!memKeysCache) memKeysCache = Array.from(mem.keys());
       return memKeysCache;
     };
-    function writeKey(key, value, quiet) {
+    function writeKey(key, value, quiet, baseOverride, srcOwner) {
       key = String(key);
       value = String(value);
       const old = mem.has(key) ? mem.get(key) : null;
-      if (old === value) return;
+      const baseSeen = baseOverride ? !!baseOverride.seen : viewBase.has(key);
+      const baseRaw = baseOverride ? (baseOverride.raw == null ? null : String(baseOverride.raw))
+        : (baseSeen ? viewBase.get(key) : null);
+      const baseTs = baseOverride ? (Number(baseOverride.ts) || 0)
+        : (viewTs.has(key) ? (Number(viewTs.get(key)) || 0)
+          : (keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0));
+      const intended = value;
+      /* 调用方基于旧基线写回，但 mem 已经被别的窗口改过：先做三方合并再落盘 */
+      if (baseSeen && old !== baseRaw && !bulkDepth) {
+        value = mergeRawValues(baseRaw, intended, old);
+      }
+      if (old === value) {
+        if (!baseOverride) {
+          viewBase.set(key, intended);
+          viewTs.set(key, keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0);
+        }
+        return keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0;
+      }
       if (!quiet) bumpKeyRev(key);
       const ts = nextStamp();
+      retryMap.delete(key);
       if (old == null) memKeysCache = null;
       mem.set(key, value);
       pending.set(key, value);
       pendingTs.set(key, ts);
+      pendingBase.set(key, baseSeen ? baseRaw : null);
+      keyTs.set(key, ts);
+      if (!baseOverride) {
+        viewBase.set(key, intended);
+        viewTs.set(key, ts);
+      }
+      lastWrite.set(key, { base: baseSeen ? baseRaw : null, ts: ts, raw: value });
       if (!bulkDepth) {
-        writeWal(key, value, ts);
-        broadcast(key, old, value, false, ts, !!quiet);
-        if (!quiet) notifyLocalWrite(key);
+        /* 安静写入（草稿）不写同步 WAL；离开页面时 flushWalForUnflushed 会补一份 */
+        if (!quiet) writeWal(key, value, ts);
+        if (quiet || value.length > SYNC_MAX_CHARS) {
+          pendingSignal.set(key, { quiet: !!quiet, baseTs: baseTs });
+        } else {
+          pendingSignal.delete(key);
+          broadcast(key, value, false, ts, false, false, baseTs);
+        }
+        if (!quiet) {
+          notifyClients(srcOwner || 'root', key, old, value, false, false);
+          if (!srcOwner) notifyLocalWrite(key);
+        }
+      }
+      if (!flushing && !bulkDepth) Promise.resolve().then(function () { runFlush(); });
+      return ts;
+    }
+    function removeKey(key, srcOwner) {
+      key = String(key);
+      if (!mem.has(key) && !retryMap.has(key)) return 0;
+      retryMap.delete(key);
+      const old = mem.has(key) ? mem.get(key) : null;
+      const ts = nextStamp();
+      const baseTs = viewTs.has(key) ? (Number(viewTs.get(key)) || 0)
+        : (keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0);
+      const baseRaw = viewBase.has(key) ? viewBase.get(key) : null;
+      bumpKeyRev(key);
+      mem.delete(key);
+      memKeysCache = null;
+      pending.set(key, null);
+      pendingTs.set(key, ts);
+      pendingBase.set(key, baseRaw);
+      pendingSignal.delete(key);
+      keyTs.set(key, ts);
+      if (!srcOwner) {
+        viewBase.set(key, null);
+        viewTs.set(key, ts);
+      }
+      lastWrite.delete(key);
+      if (!bulkDepth) {
+        writeWal(key, null, ts);
+        broadcast(key, null, false, ts, false, false, baseTs);
+        notifyClients(srcOwner || 'root', key, old, null, false, false);
+        if (!srcOwner) notifyLocalWrite(key);
+      }
+      if (!flushing && !bulkDepth) Promise.resolve().then(function () { runFlush(); });
+      return ts;
+    }
+    function clearAll(srcOwner) {
+      if (!mem.size && !retryMap.size) return;
+      const keys = Array.from(mem.keys());
+      const ts = nextStamp();
+      keys.forEach(function (k) { bumpKeyRev(k); });
+      mem.clear();
+      memKeysCache = null;
+      pendingSignal.clear();
+      pendingBase.clear();
+      retryMap.clear();
+      viewBase.clear();
+      viewTs.clear();
+      keyTs.clear();
+      lastWrite.clear();
+      keys.forEach(function (k) {
+        pending.set(k, null);
+        pendingTs.set(k, ts);
+        if (!bulkDepth) writeWal(k, null, ts);
+      });
+      if (!bulkDepth) {
+        broadcast(null, null, true, ts);
+        notifyClients(srcOwner || 'root', null, null, null, false, true);
+        if (!srcOwner) notifyLocalWrite(null);
       }
       if (!flushing && !bulkDepth) Promise.resolve().then(function () { runFlush(); });
     }
@@ -803,61 +1738,40 @@
       },
       getItem: function (key) {
         key = String(key);
-        return mem.has(key) ? mem.get(key) : null;
+        const v = mem.has(key) ? mem.get(key) : null;
+        viewBase.set(key, v);
+        viewTs.set(key, keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0);
+        lastWrite.delete(key);
+        return v;
       },
       setItem: function (key, value) { writeKey(key, value, false); },
-      removeItem: function (key) {
-        key = String(key);
-        if (!mem.has(key)) return;
-        const old = mem.get(key);
-        const ts = nextStamp();
-        bumpKeyRev(key);
-        mem.delete(key);
-        memKeysCache = null;
-        pending.set(key, null);
-        pendingTs.set(key, ts);
-        if (!bulkDepth) {
-          writeWal(key, null, ts);
-          broadcast(key, old, null, false, ts);
-          notifyLocalWrite(key);
-        }
-        if (!flushing && !bulkDepth) Promise.resolve().then(function () { runFlush(); });
-      },
-      clear: function () {
-        if (!mem.size) return;
-        const keys = Array.from(mem.keys());
-        const ts = nextStamp();
-        keys.forEach(function (k) { bumpKeyRev(k); });
-        mem.clear();
-        memKeysCache = null;
-        keys.forEach(function (k) {
-          pending.set(k, null);
-          pendingTs.set(k, ts);
-          if (!bulkDepth) writeWal(k, null, ts);
-        });
-        if (!bulkDepth) {
-          broadcast(null, null, null, true);
-          notifyLocalWrite(null);
-        }
-        if (!flushing && !bulkDepth) Promise.resolve().then(function () { runFlush(); });
-      }
+      removeItem: function (key) { removeKey(key, null); },
+      clear: function () { clearAll(null); }
     };
-    try {
-      Object.defineProperty(window, 'localStorage', {
-        configurable: true,
-        enumerable: true,
-        get: function () { return shim; }
-      });
-    } catch (e) {
-      try {
-        Object.defineProperty(Window.prototype, 'localStorage', {
-          configurable: true,
-          get: function () { return shim; }
-        });
-      } catch (e2) { return false; }
-    }
-    try { if (window.localStorage !== shim) return false; } catch (e) { return false; }
+    childOps = {
+      read: function (key) {
+        key = String(key);
+        return {
+          value: mem.has(key) ? mem.get(key) : null,
+          ts: keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0
+        };
+      },
+      set: function (ownerId, key, value, seen, baseRaw, baseTs, quiet) {
+        return writeKey(String(key), String(value), !!quiet,
+          { seen: !!seen, raw: baseRaw == null ? null : String(baseRaw), ts: Number(baseTs) || 0 },
+          ownerId);
+      },
+      remove: function (ownerId, key) { removeKey(String(key), ownerId); },
+      clear: function (ownerId) { clearAll(ownerId); }
+    };
+    if (!defineLocalStorage(shim)) return false;
     window.YanioStorage.shim = shim;
+    /* 只读内存、不更新“调用方基线”：给保存提示之类的内部包装用，避免每次写前
+       顺手 getItem 把并发写的三方合并基线冲掉 */
+    window.YanioStorage.peek = function (key) {
+      key = String(key);
+      return mem.has(key) ? mem.get(key) : null;
+    };
     /* 安静写入：同步内存 / 落 IDB / 同步其它窗口内存，但不派发 storage 事件，
        用于聊天草稿这类高频、其它页面无需重解析整份聊天记录的小改动。 */
     window.YanioStorage.setItemQuiet = function (key, value) {
@@ -1062,6 +1976,8 @@
           return prepare.then(function (ok) {
             if (!ok || finished) return false;
             meta = { v: 1, ts: loadMeta.ts };
+            keyTs.clear();
+            Object.keys(loadMeta.ts).forEach(function (k) { keyTs.set(k, Number(loadMeta.ts[k]) || 0); });
             /* 时钟回拨 / 旧存档时间戳超前时，新写入仍从已知最大时间戳往后递增 */
             try {
               Object.keys(loadMeta.ts).forEach(function (k) {
@@ -1180,6 +2096,25 @@
           if (document.visibilityState === 'hidden') {
             try { flushWalForUnflushed(); } catch (e) {}
             try { window.YanioStorage.flush(); } catch (e) {}
+          } else {
+            try {
+              if (retryMap.size) {
+                if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+                runRetry();
+              }
+              if (staleInval.size) {
+                if (staleInvalTimer) { clearTimeout(staleInvalTimer); staleInvalTimer = null; }
+                flushStaleInval();
+              }
+            } catch (e) {}
+          }
+        });
+        window.addEventListener('online', function () {
+          if (retryMap.size) {
+            try {
+              if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+              runRetry();
+            } catch (e) {}
           }
         });
       } catch (e) {}
@@ -1191,10 +2126,52 @@
     try { resolveReady(!!ok); } catch (e) {}
   }
 
-  readyTimer = setTimeout(function () { if (!finished) finish(false); }, READY_TIMEOUT);
-  if (!window.indexedDB) {
-    finish(false);
+  function findRootStorage() {
+    if (window.parent === window) return null;
+    try {
+      var w = window;
+      while (w.parent && w.parent !== w) w = w.parent;
+      if (!w || w === window) return null;
+      var ys = w.YanioStorage;
+      if (ys && ys.__rootHost && ys.ready) return ys;
+    } catch (e) {}
+    return null;
+  }
+
+  function bootNormal() {
+    readyTimer = setTimeout(function () { if (!finished) finish(false); }, READY_TIMEOUT);
+    if (!window.indexedDB) {
+      finish(false);
+    } else {
+      hydrate().then(function (ok) { finish(!!ok); }, function () { finish(false); });
+    }
+  }
+
+  function finishProxy() {
+    if (finished) return;
+    finished = true;
+    if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
+    mode = 'idb';
+    try { resolveReady(true); } catch (e) {}
+  }
+
+  var rootStorage = findRootStorage();
+  if (rootStorage) {
+    readyTimer = setTimeout(function () { if (!finished) finish(false); }, READY_TIMEOUT + 7000);
+    Promise.resolve(rootStorage.ready).then(function (ok) {
+      if (finished) return;
+      if (ok && rootStorage.mode() === 'idb' && rootStorage.shim && installProxy(rootStorage)) {
+        finishProxy();
+        return;
+      }
+      if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
+      bootNormal();
+    }, function () {
+      if (finished) return;
+      if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
+      bootNormal();
+    });
   } else {
-    hydrate().then(function (ok) { finish(!!ok); }, function () { finish(false); });
+    bootNormal();
   }
 })();

@@ -56,6 +56,31 @@
       (isRef ? 'data-wx-mref="' + esc(ref) + '" ' : '') +
       'alt="' + esc(alt || '图片') + '" loading="lazy">';
   }
+  /* 图片用媒体库的 Blob URL 按需填充，不再把大图从 IndexedDB 转 base64 dataURL：
+     前者只建一个对象地址，后者每次都要 FileReader 整图重编码，手机上一多就卡。 */
+  const pendingImgs = new Map();
+  function applyPendingImgs(ref) {
+    const M = imgStore();
+    if (!M || !M.src) return;
+    const keys = ref ? [ref] : Array.from(pendingImgs.keys());
+    keys.forEach(function (r) {
+      const set = pendingImgs.get(r);
+      if (!set) return;
+      const src = M.src(r);
+      if (src) {
+        set.forEach(function (im) {
+          if (im && im.isConnected) {
+            im.src = src;
+            im.removeAttribute('data-wx-mref');
+          }
+        });
+        pendingImgs.delete(r);
+      } else {
+        set.forEach(function (im) { if (!im || !im.isConnected) set.delete(im); });
+        if (!set.size) pendingImgs.delete(r);
+      }
+    });
+  }
   function hydrateImgs(root) {
     const M = imgStore();
     if (!M || !root || !root.querySelectorAll) return;
@@ -65,13 +90,17 @@
       if (!ref) return;
       const direct = M.src ? M.src(ref) : '';
       if (direct) { im.src = direct; im.removeAttribute('data-wx-mref'); im.setAttribute('data-wx-hyd', '1'); return; }
-      if (!M.getRaw || !M.nameFrom) return;
+      if (!M.src) return;
       im.setAttribute('data-wx-hyd', '1');
-      M.getRaw(M.nameFrom(ref)).then(function (v) {
-        if (v && im.isConnected) { im.src = v; im.removeAttribute('data-wx-mref'); }
-      }, function () {});
+      let set = pendingImgs.get(ref);
+      if (!set) { set = new Set(); pendingImgs.set(ref, set); }
+      set.add(im);
+      if (set.size > 24) set.forEach(function (x) { if (!x || !x.isConnected) set.delete(x); });
     });
   }
+  window.addEventListener('yanio-media-loaded', function (e) { applyPendingImgs(e && e.detail && e.detail.ref); });
+  window.addEventListener('yanio-media-updated', function (e) { applyPendingImgs(e && e.detail && e.detail.ref); });
+  window.addEventListener('yanio-media-ready', function () { applyPendingImgs(); });
   async function storeImageFile(file, prefix) {
     if (!file) return '';
     const YI = window.YanioImgSource;
@@ -568,8 +597,10 @@
       decidedAt: Number(it && it.decidedAt) || 0
     };
   }
+  const normedSessions = new WeakSet();
   function ensureSession(s) {
     if (!s || typeof s !== 'object') return;
+    if (normedSessions.has(s)) return;
     if (!Array.isArray(s.questions)) s.questions = [];
     if (!Array.isArray(s.participants)) s.participants = [];
     const baseAt = Number(s.createdAt) || Date.now();
@@ -608,6 +639,7 @@
       q.config = normalizeConfig(q.type, q.config);
       if (!q.createdAt) q.createdAt = inferQuestionTime(s, q);
     });
+    normedSessions.add(s);
   }
   function loadDataFor(cid) {
     let raw = null;
@@ -634,8 +666,13 @@
     }
     return base;
   }
+  let dataRev = 0;
+  let roomOrderCache = { rev: -1, arr: [], idx: {} };
+  let rqCache = { rev: -1, val: false };
   let DATA = loadDataFor(activeCid());
+  dataRev++;
   function saveData() {
+    dataRev++;
     try {
       const cid = activeCid();
       let doc = {};
@@ -661,8 +698,14 @@
   }
 
   /* ---------------- 身份 / 头像 ---------------- */
+  /* 一次渲染里会画很多头像 / 取很多次名字：identity.get 每次都会 parse 整套外观并整理头像库，
+     全列表逐条调用会直接把页面拖慢；这里缓存一份，身份 / 联系人变化时再失效。 */
+  let identCache = null;
+  function invalidateIdent() { identCache = null; }
   function identGet() {
-    try { return H.identity ? H.identity.get('sms') : null; } catch (e) { return null; }
+    if (identCache) return identCache;
+    try { identCache = H.identity ? H.identity.get('sms') : null; } catch (e) { identCache = null; }
+    return identCache;
   }
   function meName() { const v = identGet(); return (v && String(v.me || '').trim()) || '用户'; }
   function peerName() { const v = identGet(); return (v && String(v.peer || '').trim()) || '联系人'; }
@@ -806,9 +849,15 @@
     return out;
   }
   function hasRquestionCard() {
-    return (DATA.sessions || []).some(function (s) {
-      return s && Array.isArray(s.questions) && s.questions.some(function (q) { return q && q.type === 'rquestion'; });
-    });
+    if (rqCache.rev !== dataRev) {
+      rqCache = {
+        rev: dataRev,
+        val: (DATA.sessions || []).some(function (s) {
+          return s && Array.isArray(s.questions) && s.questions.some(function (q) { return q && q.type === 'rquestion'; });
+        })
+      };
+    }
+    return rqCache.val;
   }
   function findQuestionAnywhere(qid) {
     let hit = null;
@@ -1325,7 +1374,15 @@
     const map = s.answers[q.id] || {};
     return !(s.participants || []).some(function (p) { return map[p.id]; });
   }
+  const nextStepCache = new WeakMap();
   function nextStep(s) {
+    const hit = s && typeof s === 'object' ? nextStepCache.get(s) : null;
+    if (hit && hit.rev === dataRev) return hit.val;
+    const val = computeNextStep(s);
+    if (s && typeof s === 'object') nextStepCache.set(s, { rev: dataRev, val: val });
+    return val;
+  }
+  function computeNextStep(s) {
     for (let qi = 0; qi < s.questions.length; qi++) {
       const q = s.questions[qi];
       if (q.type === 'relay') {
@@ -1627,6 +1684,15 @@
   let recordFilter = 'all';
   let recordState = RK.createState();
   let archiveReturn = 'rooms';
+  /* 长列表一次只画一页，避免几百条记录 / 题卡一次性塞进 DOM 把手机拖卡 */
+  const REC_PAGE = 40;
+  const ROOM_FEED_PAGE = 40;
+  const ARCHIVE_PAGE = 40;
+  let recordLimit = REC_PAGE;
+  let recordSig = '';
+  let feedLimit = ROOM_FEED_PAGE;
+  let archiveLimit = ARCHIVE_PAGE;
+  let archiveSid = '';
   function cancelRun() { runToken++; }
   function alive(token, root) {
     return token === runToken && !!root && root.isConnected && root === activeRoot;
@@ -1662,6 +1728,8 @@
       if (cb) {
         if (switchContact(cb.dataset.wxCid)) {
           DATA = loadDataFor(activeCid());
+          dataRev++;
+          invalidateIdent();
           ensureSessions();
           showHome(el);
         }
@@ -1784,15 +1852,23 @@
     if (changed) saveData();
     return cur;
   }
-  function roomOrder() {
-    return DATA.sessions.slice().sort(function (a, b) {
+  function ensureRoomOrderCache() {
+    if (roomOrderCache.rev === dataRev) return;
+    const arr = DATA.sessions.slice().sort(function (a, b) {
       return (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id));
     });
+    const idx = {};
+    arr.forEach(function (s, i) { if (s && s.id) idx[s.id] = i + 1; });
+    roomOrderCache = { rev: dataRev, arr: arr, idx: idx };
+  }
+  function roomOrder() {
+    ensureRoomOrderCache();
+    return roomOrderCache.arr.slice();
   }
   function roomIndex(s) {
-    const arr = roomOrder();
-    const i = arr.findIndex(function (x) { return x && s && x.id === s.id; });
-    return i >= 0 ? i + 1 : arr.length + 1;
+    ensureRoomOrderCache();
+    const i = s && s.id ? roomOrderCache.idx[s.id] : 0;
+    return i || (roomOrderCache.arr.length + 1);
   }
   function roomLabel(s) {
     return '互动室 ' + roomIndex(s);
@@ -1802,10 +1878,16 @@
     syncMain(main);
     ensureSession(main);
     syncMain(main);
-    const sorted = main.questions.map(function (q, i) { return { q: q, i: i }; }).sort(function (a, b) {
-      return (qTime(a.q) - qTime(b.q)) || (a.i - b.i);
-    }).map(function (x) { return x.q; });
-    if (sorted.some(function (q, i) { return q !== main.questions[i]; })) {
+    /* 多数时候题卡本来就有序：先线性扫一遍，只有真的乱序才排序 / 落盘 */
+    const qs = main.questions;
+    let ordered = true;
+    for (let i = 1; i < qs.length; i++) {
+      if (qTime(qs[i - 1]) > qTime(qs[i])) { ordered = false; break; }
+    }
+    if (!ordered) {
+      const sorted = qs.map(function (q, i) { return { q: q, i: i }; }).sort(function (a, b) {
+        return (qTime(a.q) - qTime(b.q)) || (a.i - b.i);
+      }).map(function (x) { return x.q; });
       main.questions = sorted;
       saveData();
     }
@@ -2006,12 +2088,13 @@
   }
 
   /* ---------------- 已结束互动室回看 ---------------- */
-  function showArchive(el, s) {
+  function showArchive(el, s, keepScroll) {
     cancelRun();
     composeMode = false;
     draft = null;
     if (!s) { showRooms(el); return; }
     activeTab = archiveReturn === 'records' ? 'records' : 'home';
+    if (!keepScroll || archiveSid !== s.id) { archiveSid = s.id; archiveLimit = ARCHIVE_PAGE; }
     ensureSession(s);
     const deleted = !!s.deleted;
     const questions = s.questions || [];
@@ -2023,14 +2106,18 @@
     const people = (s.participants || []).map(function (p) {
       return '<span class="wx-people-tag">' + avaHtml(p, 'sm') + '<span>' + esc(p.name) + '</span></span>';
     }).join('');
-    const feed = order.length
-      ? order.map(function (it) {
+    const shownOrder = order.slice(0, Math.max(1, archiveLimit));
+    const feed = shownOrder.length
+      ? shownOrder.map(function (it) {
           return '<article class="wx-feed-item" data-wx-feed="' + esc(it.q.id) + '">' +
             renderResultQuestion(s, it.q, it.i) +
             '<div class="wx-feed-foot"><span class="wx-feed-when">' + esc(fmtWhen(qTime(it.q) || s.createdAt)) + '</span>' +
               '<span class="wx-feed-acts"><em class="wx-rv-readonly">' + (deleted ? '已删除互动室 · 只读' : '已结束 · 只读') + '</em></span></div>' +
           '</article>';
-        }).join('')
+        }).join('') +
+        (shownOrder.length < order.length
+          ? '<button type="button" class="wx-feed-more" data-wx-archive-more>显示更多记录（还有 ' + (order.length - shownOrder.length) + ' 条）</button>'
+          : '')
       : '<div class="wx-empty wx-feed-empty">这间互动室没有留下互动记录。</div>';
     const html = '<div class="rp-sec rp-page wx-screen wx-archive">' +
       '<div class="wx-room-topbar"><button type="button" class="wx-back" data-wx-rooms-back>‹ ' + (archiveReturn === 'records' ? '互动记录' : '互动室列表') + '</button>' +
@@ -2059,14 +2146,15 @@
         ? '互动室已删除，但它的历史记录仍保存在「记录」里；需要新开一间时点上面的按钮。'
         : '已结束的互动室只读保存在本机；重新打开后会恢复为当前互动室。') + '</p>' +
     '</div>';
-    const root = swap(el, html, false);
+    const root = swap(el, html, !!keepScroll);
     root.addEventListener('click', function (e) {
       const t = e.target;
       if (t.closest('[data-wx-rooms-back]')) {
         if (archiveReturn === 'records') showRecords(el); else showRooms(el);
         return;
       }
-      if (t.closest('[data-wx-sort]')) { feedAsc = !feedAsc; showArchive(el, s); return; }
+      if (t.closest('[data-wx-sort]')) { archiveLimit = ARCHIVE_PAGE; feedAsc = !feedAsc; showArchive(el, s, true); return; }
+      if (t.closest('[data-wx-archive-more]')) { archiveLimit += ARCHIVE_PAGE; showArchive(el, s, true); return; }
       if (t.closest('[data-wx-archive-reopen]')) {
         if (s.deleted) return;
         s.status = 'active'; s.completedAt = 0; s.savedAt = 0;
@@ -2085,7 +2173,11 @@
   }
 
   /* ---------------- 全部互动记录（含已删除互动室） ---------------- */
+  let allEntriesCache = { rev: -1, asc: null, list: null };
   function allRecordEntries() {
+    if (allEntriesCache.rev === dataRev && allEntriesCache.asc === feedAsc && allEntriesCache.list) {
+      return allEntriesCache.list;
+    }
     const out = [];
     DATA.sessions.forEach(function (s) {
       if (!s || !Array.isArray(s.questions)) return;
@@ -2098,20 +2190,29 @@
       const d = feedAsc ? (a.t - b.t) : (b.t - a.t);
       return d || (feedAsc ? (a.i - b.i) : (b.i - a.i));
     });
+    allEntriesCache = { rev: dataRev, asc: feedAsc, list: out };
     return out;
   }
+  const recordFieldsCache = new WeakMap();
   function wxRecordFields(e) {
     const s = e.s, q = e.q;
+    const hit = q ? recordFieldsCache.get(q) : null;
+    if (hit && hit.rev === dataRev && hit.s === s) return hit.fields;
     const info = TYPE_INFO[q.type] || TYPE_INFO.single;
     const names = (s.participants || []).map(function (p) { return p && p.name || ''; }).join(' ');
     let answers = '';
     try { answers = JSON.stringify(s.answers && s.answers[q.id] || {}) + ' ' + JSON.stringify(s.userAnswers && s.userAnswers[q.id] || {}); } catch (err) {}
     const pics = (Array.isArray(q.images) && q.images.length ? '图片 ' : '');
-    return [
+    const fields = [
       roomLabel(s), fmtWhen(e.t), RK.dayLabel ? RK.dayLabel(e.t) : '', (q.text || '') + (pics ? ' ' + pics : ''),
       info.name || '', names, answers,
       s.deleted ? '已删除' : ((s.status === 'done') ? '已结束' : '进行中')
     ];
+    if (q) recordFieldsCache.set(q, { rev: dataRev, s: s, fields: fields });
+    return fields;
+  }
+  function wxRecordSig() {
+    return [recordFilter, recordState.query || '', recordState.from || '', recordState.to || '', feedAsc ? '1' : '0'].join('|');
   }
   function wxRecordList(all) {
     let list = all;
@@ -2144,13 +2245,19 @@
     if (!list.length) {
       return '<div class="wx-empty wx-feed-empty">' + (all.length ? (RK.stateHasFilter(recordState) || recordFilter !== 'all' ? '没有找到匹配的互动记录。' : '这个分类下还没有互动记录。') : '还没有任何互动记录。去互动室写一张题卡吧。') + '</div>';
     }
+    const total = list.length;
+    const shown = list.slice(0, Math.max(1, recordLimit));
     const parsed = RK.parseQuery(recordState.query);
-    const groups = RK.groups(list, { ts: function (e) { return e.t; }, state: recordState, sort: false });
-    return RK.groupsHtml(groups, {
+    const groups = RK.groups(shown, { ts: function (e) { return e.t; }, state: recordState, sort: false });
+    let html = RK.groupsHtml(groups, {
       state: recordState,
       dayItemsClass: 'wx-reclist',
       renderItem: function (e) { return wxRecordItemHtml(e, parsed); }
     });
+    if (shown.length < total) {
+      html += '<button type="button" class="wx-rec-more" data-wx-rec-more>显示更多记录（还有 ' + (total - shown.length) + ' 条）</button>';
+    }
+    return html;
   }
   function bindBackPick(root) {
     root.addEventListener('change', function (e) {
@@ -2167,6 +2274,8 @@
   }
   function refreshWenxinRecords(el) {
     if (!el || !el.isConnected) return;
+    const sig = wxRecordSig();
+    if (sig !== recordSig) { recordSig = sig; recordLimit = REC_PAGE; }
     const all = allRecordEntries();
     const list = wxRecordList(all);
     const box = el.querySelector('#wx-rec-list');
@@ -2180,6 +2289,8 @@
     draft = null;
     activeTab = 'records';
     ensureSessions();
+    recordSig = wxRecordSig();
+    recordLimit = REC_PAGE;
     const all = allRecordEntries();
     const activeCount = all.filter(function (e) { return !e.s.deleted && e.s.status !== 'done'; }).length;
     const doneCount = all.filter(function (e) { return e.s.deleted || e.s.status === 'done'; }).length;
@@ -2225,6 +2336,7 @@
     root.addEventListener('click', function (e) {
       const t = e.target;
       if (t.closest('[data-wx-sort]')) { feedAsc = !feedAsc; showRecords(el, true); return; }
+      if (t.closest('[data-wx-rec-more]')) { recordLimit += REC_PAGE; refreshWenxinRecords(root); return; }
       const f = t.closest('[data-wx-rec-filter]');
       if (f) { recordFilter = f.dataset.wxRecFilter || 'all'; showRecords(el, true); return; }
       const roomBtn = t.closest('[data-wx-rec-room]');
@@ -2258,6 +2370,7 @@
     cancelRun();
     composeMode = false;
     activeTab = 'home';
+    if (!keepScroll) feedLimit = ROOM_FEED_PAGE;
     const room = ensureMain();
     const questions = room.questions || [];
     const pending = nextStep(room);
@@ -2266,11 +2379,15 @@
         ? ((qTime(a.q) - qTime(b.q)) || (a.i - b.i))
         : ((qTime(b.q) - qTime(a.q)) || (b.i - a.i));
     });
+    const shownOrder = order.slice(0, Math.max(1, feedLimit));
     const people = (room.participants || []).map(function (p) {
       return '<span class="wx-people-tag">' + avaHtml(p, 'sm') + '<span>' + esc(p.name) + '</span></span>';
     }).join('');
-    const feed = order.length
-      ? order.map(function (it) { return feedItemHtml(room, it.q, it.i); }).join('')
+    const feed = shownOrder.length
+      ? shownOrder.map(function (it) { return feedItemHtml(room, it.q, it.i); }).join('') +
+        (shownOrder.length < order.length
+          ? '<button type="button" class="wx-feed-more" data-wx-feed-more>显示更多记录（还有 ' + (order.length - shownOrder.length) + ' 条）</button>'
+          : '')
       : '<div class="wx-empty wx-feed-empty">还没有互动记录。点上面的「写一张题卡」，开始第一次互动。</div>';
     const html = '<div class="rp-sec rp-page wx-screen wx-main">' +
       '<div class="wx-room-topbar">' +
@@ -2309,7 +2426,8 @@
       if (t.closest('[data-wx-home]')) { showHome(el); return; }
       if (t.closest('[data-wx-endnew]')) { await endAndNewRoom(el, room); return; }
       if (t.closest('[data-wx-settings]')) { showSettings(el); return; }
-      if (t.closest('[data-wx-sort]')) { feedAsc = !feedAsc; showRoom(el, true); return; }
+      if (t.closest('[data-wx-sort]')) { feedLimit = ROOM_FEED_PAGE; feedAsc = !feedAsc; showRoom(el, true); return; }
+      if (t.closest('[data-wx-feed-more]')) { feedLimit += ROOM_FEED_PAGE; showRoom(el, true); return; }
       if (t.closest('[data-wx-compose]')) {
         if (nextStep(room)) { H.toast('先点「继续回答」把桌上那张题卡答完', 2200); return; }
         startCompose(el, room);
@@ -4197,6 +4315,8 @@
     if (cid === wenxinCid) return;
     wenxinCid = cid;
     DATA = loadDataFor(cid);
+    dataRev++;
+    invalidateIdent();
     if (wenxinVisible()) {
       cancelRun();
       draft = null;
@@ -4208,6 +4328,12 @@
   window.addEventListener('yanio:contacts-changed', function (e) {
     if (e && e.detail && e.detail.reason === 'switch') reloadWenxinForContact();
     else if (e && e.detail && e.detail.reason === 'sync') reloadWenxinForContact();
+  });
+  ['yanio:identity', 'yanio:contact-switched', 'yanio:contacts-changed'].forEach(function (name) {
+    window.addEventListener(name, invalidateIdent);
+  });
+  window.addEventListener('storage', function (e) {
+    if (!e || !e.key || e.key === 'yanio.chat.style.v1' || e.key === 'yanio.contacts.v1') invalidateIdent();
   });
 
   /* 供调试 / 测试查看数据结构（不暴露写入口） */

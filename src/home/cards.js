@@ -2914,7 +2914,9 @@
         });
         if(!cards.length){ H.toast('还没有可导出的字卡'); return; }
         const U = window.Y && window.Y.util;
-        const day = (U && U.todayKey) ? U.todayKey() : new Date().toISOString().slice(0, 10);
+        const nowD = new Date();
+        const localDay = nowD.getFullYear() + '-' + String(nowD.getMonth() + 1).padStart(2, '0') + '-' + String(nowD.getDate()).padStart(2, '0');
+        const day = (U && U.todayKey) ? U.todayKey() : localDay;
         const sdNow = statusDisabledState();
         const pickKeys = function(map, test){
           const out = {};

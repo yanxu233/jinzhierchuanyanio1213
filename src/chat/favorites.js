@@ -40,7 +40,14 @@
     else if(s.indexOf('今天') >= 0) { /* 今天 */ }
     else {
       var m = s.match(/(\d{1,2})\s*月\s*(\d{1,2})/);
-      if(m){ base.setMonth(Number(m[1]) - 1); base.setDate(Number(m[2])); }
+      /* 直接用年月日构造，别先 setMonth 再 setDate：今天 31 号遇到 2 月 / 4 月会先溢出到 3 月 / 5 月；
+         跨年时（1 月看到去年 12 月）往前退一年，别算成今年年底 */
+      if(m){
+        var mm = Number(m[1]) - 1, dd = Number(m[2]), yy = now.getFullYear();
+        var cand = new Date(yy, mm, dd);
+        if(cand.getTime() > base.getTime()) cand = new Date(yy - 1, mm, dd);
+        base = cand;
+      }
     }
     return base.getTime();
   }

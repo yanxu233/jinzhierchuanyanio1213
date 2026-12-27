@@ -698,7 +698,7 @@
     const n = new Date();
     const key = d.toDateString();
     if (key === n.toDateString()) return '今天';
-    const y = new Date(n.getTime() - 86400000);
+    const y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1);
     if (key === y.toDateString()) return '昨天';
     return (d.getMonth() + 1) + '月' + d.getDate() + '日';
   }
@@ -1238,7 +1238,7 @@
     const hiddenSearchHTML = '<button class="rk-inline-search-btn sms-search-btn" id="sms-search-btn" type="button" aria-label="搜索短信" hidden></button>';
     const callBtnHTML = POV ? '' :
       '<button class="sms-call-btn" type="button" data-sms-call aria-label="视频通话" title="视频通话"><svg viewBox="0 0 28 24" aria-hidden="true"><rect x="2.5" y="5.5" width="16" height="13" rx="4"/><path d="M18.5 10.2 25 6.6v10.8l-6.5-3.6z"/></svg></button>';
-    const canSwitch = !POV;
+    const canSwitch = !POV && contactList().length > 1;
     const switchBtnHTML = canSwitch
       ? '<button class="sms-contact-switch" type="button" data-sms-switch aria-label="联系人与搜索" title="联系人与搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5 15.5 12 9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
       : '';

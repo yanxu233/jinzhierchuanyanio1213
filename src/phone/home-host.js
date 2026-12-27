@@ -778,7 +778,7 @@
     pad: function (n) { return String(n).padStart(2, '0'); },
     dayLabel: function (ts) {
       const d = new Date(Number(ts) || Date.now());
-      const n = new Date(), y = new Date(Date.now() - 864e5);
+      const n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1);
       if (d.toDateString() === n.toDateString()) return '今天 ' + U.hm(ts);
       if (d.toDateString() === y.toDateString()) return '昨天 ' + U.hm(ts);
       return (d.getMonth() + 1) + '月' + d.getDate() + '日';

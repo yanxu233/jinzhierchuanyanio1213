@@ -82,6 +82,16 @@
     read('#dock [data-app]', DEFAULT_LAYOUT.dock);
   })();
 
+  /* 底栏固定四枚（CSS 四列 + 布局页文案「固定四枚」）。
+     旧存档 / 导入数据 / 极端拖拽若多出第五枚，必须归一化回页面宫格，不能掉到第二行。 */
+  const DOCK_MAX = 4;
+  function defaultPageOf(key) {
+    for (let i = 1; i <= 4; i++) {
+      const c = 'p' + i;
+      if (DEFAULT_LAYOUT[c] && DEFAULT_LAYOUT[c].indexOf(key) >= 0) return c;
+    }
+    return 'p4';
+  }
   function cloneLayout(L) {
     return {
       p1: (L && Array.isArray(L.p1) ? L.p1 : []).slice(),
@@ -96,11 +106,13 @@
     const out = { p1: [], p2: [], p3: [], p4: [], dock: [] };
     if (!raw || typeof raw !== 'object') return defaultLayout();
     const seen = {};
-    const take = function (dst, arr) {
+    const spill = [];
+    const take = function (dst, arr, limit) {
       if (!Array.isArray(arr)) return;
       arr.forEach(function (k) {
         if (typeof k !== 'string' || !LAYOUT_APPS[k] || seen[k]) return;
         seen[k] = 1;
+        if (limit && dst.length >= limit) { spill.push(k); return; }
         dst.push(k);
       });
     };
@@ -108,16 +120,32 @@
     take(out.p2, raw.p2);
     take(out.p3, raw.p3);
     take(out.p4, raw.p4);
-    take(out.dock, raw.dock);
+    take(out.dock, raw.dock, DOCK_MAX);
+    /* 底栏溢出的图标回到它默认所在的宫格页，不丢 App、也不让底栏长到第二行 */
+    spill.forEach(function (k) {
+      out[defaultPageOf(k)].push(k);
+    });
     /* 没存过布局时按 HTML 默认排列；存过则把后来新增的 App 补回它默认的那一栏 */
     if (!out.p1.length && !out.p2.length && !out.p3.length && !out.p4.length && !out.dock.length) return defaultLayout();
     ['p1', 'p2', 'p3', 'p4', 'dock'].forEach(function (c) {
       DEFAULT_LAYOUT[c].forEach(function (k) {
         if (seen[k]) return;
         seen[k] = 1;
-        out[c].push(k);
+        if (c === 'dock' && out.dock.length >= DOCK_MAX) out[defaultPageOf(k)].push(k);
+        else out[c].push(k);
       });
     });
+    /* 底栏不足四枚（旧存档 / 异常导入）：从宫格页把默认底栏应用按顺序收回，保持固定四枚 */
+    if (out.dock.length < DOCK_MAX) {
+      DEFAULT_LAYOUT.dock.forEach(function (k) {
+        if (out.dock.length >= DOCK_MAX || out.dock.indexOf(k) >= 0) return;
+        for (let i = 1; i <= 4; i++) {
+          const arr = out['p' + i];
+          const idx = arr.indexOf(k);
+          if (idx >= 0) { arr.splice(idx, 1); out.dock.push(k); break; }
+        }
+      });
+    }
     return out;
   }
 
@@ -609,7 +637,7 @@
     place(L.p2, c2, false);
     place(L.p3, c3, false);
     place(L.p4, c4, false);
-    place(L.dock, cd, true);
+    place(L.dock.slice(0, DOCK_MAX), cd, true);
     c1.classList.toggle('layout-empty', !L.p1.length);
     c2.classList.toggle('layout-empty', !L.p2.length);
     c3.classList.toggle('layout-empty', !L.p3.length);
@@ -872,8 +900,9 @@
   function cwParseYmd(s) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
     if (!m) return null;
-    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-    if (isNaN(d.getTime())) return null;
+    const y = Number(m[1]), mo = Number(m[2]), day = Number(m[3]);
+    const d = new Date(y, mo - 1, day);
+    if (isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== day) return null;
     return d;
   }
   function cwDateLabel(s) {
@@ -1151,8 +1180,8 @@
       const diff = cwDayDiff(w.date);
       let big = '—', foot = '还没设日期';
       if (diff === null) { big = '—'; foot = '点一下设日期'; }
-      else if (diff < 0) { big = (-diff) + ' 天后'; foot = '还没开始 · ' + cwDateLabel(w.date); }
-      else { big = '第 ' + (diff + 1) + ' 天'; foot = cwDateLabel(w.date) + ' · 已经开始'; }
+      else if (diff > 0) { big = diff + ' 天后'; foot = '还没开始 · ' + cwDateLabel(w.date); }
+      else { big = '第 ' + (1 - diff) + ' 天'; foot = cwDateLabel(w.date) + ' · 已经开始'; }
       inner = '<span class="cw-kicker">' + kicker + '</span><span class="cw-big">' + esc(big) + '</span><span class="cw-foot">' + esc(foot) + '</span>';
     } else if (w.type === 'quote') {
       const q = cwQuoteText(w);
@@ -2377,7 +2406,7 @@
       }
 
       if (e.target.closest('[data-dc-layout-reset]')) {
-        H.confirm('恢复默认排列', '所有图标回到最初所在的页和位置？\n\n底栏会恢复为通话 / 短信 / 浏览器 / 相机，图标图片和装修颜色不受影响。', '恢复').then(function (ok) {
+        H.confirm('恢复默认排列', '所有图标回到最初所在的页和位置？\n\n底栏会恢复为通话 / 短信 / 浏览器 / 音乐，图标图片和装修颜色不受影响。', '恢复').then(function (ok) {
           if (!ok) return;
           D.layout = defaultLayout();
           save();
@@ -2512,12 +2541,16 @@
   });
 
   function locateLayoutKey(L, key) {
+    if (!L) return null;
     for (let i = 0; i < 4; i++) {
       const c = i === 0 ? 'p1' : (i === 1 ? 'p2' : (i === 2 ? 'p3' : 'p4'));
-      const idx = L[c].indexOf(key);
+      const arr = Array.isArray(L[c]) ? L[c] : null;
+      if (!arr) continue;
+      const idx = arr.indexOf(key);
       if (idx >= 0) return { kind: 'page', container: c, idx: idx };
     }
-    const di = L.dock.indexOf(key);
+    const dock = Array.isArray(L.dock) ? L.dock : [];
+    const di = dock.indexOf(key);
     if (di >= 0) return { kind: 'dock', container: 'dock', idx: di };
     return null;
   }
@@ -2586,52 +2619,71 @@
     const src = locateLayoutKey(L, dragKey);
     if (!src || !target) return L;
     if (target.key === dragKey) return L;
+    const arrOf = function (c) { return c && Array.isArray(L[c]) ? L[c] : null; };
     const removeSrc = function () {
-      const arr = L[src.container];
+      const arr = arrOf(src.container);
+      if (!arr) return;
       const i = arr.indexOf(dragKey);
       if (i >= 0) arr.splice(i, 1);
     };
     if (target.container === 'dot') {
-      const pageKey = 'p' + ((target.page || 0) + 1);
+      /* 分页圆点只对应四页；越界 / 旧缓存里的非法 page 直接忽略，别去访问不存在的栏位 */
+      const pageNum = Number(target.page);
+      if (!isFinite(pageNum) || pageNum < 0 || pageNum > 3) return L;
+      const pageKey = 'p' + (Math.floor(pageNum) + 1);
+      const pageArr = arrOf(pageKey);
+      if (!pageArr) return L;
       if (src.kind === 'dock') {
-        const partner = L[pageKey][L[pageKey].length - 1] || '';
+        const partner = pageArr[pageArr.length - 1] || '';
         if (partner) {
           const pSrc = locateLayoutKey(L, partner);
-          if (pSrc) {
-            L[src.container][src.idx] = partner;
-            L[pSrc.container][pSrc.idx] = dragKey;
+          const srcArr = arrOf(src.container);
+          const pArr = pSrc ? arrOf(pSrc.container) : null;
+          if (pSrc && srcArr && pArr) {
+            srcArr[src.idx] = partner;
+            pArr[pSrc.idx] = dragKey;
             return L;
           }
         }
+        /* 底栏固定四枚：目标页为空没有可对调的图标，别把底栏缩成三枚 */
+        return L;
       }
       removeSrc();
-      L[pageKey].push(dragKey);
+      pageArr.push(dragKey);
       return L;
     }
     const c = target.container;
-    if (!L[c]) return L;
+    const list0 = arrOf(c);
+    if (!list0) return L;
     /* 宫格 ↔ 底栏：底栏始终保留四格，直接对调两枚的位置 */
     if ((src.kind === 'dock') !== (c === 'dock')) {
       let partnerKey = target.key && target.key !== dragKey ? target.key : '';
       if (c === 'dock') {
-        if (!partnerKey || L.dock.indexOf(partnerKey) < 0) partnerKey = L.dock[L.dock.length - 1] || '';
-      } else if (!partnerKey || L[c].indexOf(partnerKey) < 0) {
-        partnerKey = L[c][L[c].length - 1] || '';
+        const dock = arrOf('dock') || [];
+        if (!partnerKey || dock.indexOf(partnerKey) < 0) partnerKey = dock[dock.length - 1] || '';
+      } else if (!partnerKey || list0.indexOf(partnerKey) < 0) {
+        partnerKey = list0[list0.length - 1] || '';
       }
       if (!partnerKey || partnerKey === dragKey) {
+        /* 底栏已满四枚时不追加第五枚；从底栏拖向空页时也不把底栏缩到四枚以下 */
+        if (c === 'dock' && list0.length >= DOCK_MAX) return L;
+        if (src.kind === 'dock' && !partnerKey) return L;
         removeSrc();
-        L[c].push(dragKey);
+        list0.push(dragKey);
         return L;
       }
       const pSrc = locateLayoutKey(L, partnerKey);
-      if (!pSrc) return L;
-      L[src.container][src.idx] = partnerKey;
-      L[pSrc.container][pSrc.idx] = dragKey;
+      const srcArr = arrOf(src.container);
+      const pArr = pSrc ? arrOf(pSrc.container) : null;
+      if (!pSrc || !srcArr || !pArr) return L;
+      srcArr[src.idx] = partnerKey;
+      pArr[pSrc.idx] = dragKey;
       return L;
     }
     /* 同一栏排序，或宫格两页之间移动 */
     removeSrc();
-    const list = L[c];
+    const list = arrOf(c);
+    if (!list) return L;
     const append = target.place === 'append' || !target.key;
     let idx = append ? list.length : list.indexOf(target.key);
     if (idx < 0) idx = list.length;
@@ -2736,7 +2788,7 @@
     s.targetSig = tsig;
     /* 每一次都从拖动开始时的排列重新算预览：跨宫格 / 底栏的「对调」不会因为
        指针扫过沿途图标而把别的图标一路换乱，指针挪开也能回到原位 */
-    const next = target ? modelForLayoutTarget(s.startModel, s.key, target) : cloneLayout(s.startModel);
+    const next = normalizeLayout(target ? modelForLayoutTarget(s.startModel, s.key, target) : cloneLayout(s.startModel));
     const nsig = layoutSigOf(next);
     if (nsig === s.previewSig) return;
     s.model = next;

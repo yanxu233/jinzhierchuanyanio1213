@@ -43,7 +43,7 @@
     { id: 'ddz', name: '斗地主', icon: 'i-ddz', sec: 'p4', desc: '纸白牌桌、欢乐豆与战绩' },
     { id: 'monopoly', name: '大富翁', icon: 'i-monopoly', sec: 'p4', desc: '掷骰买地、随机事件与拍卖' },
     { id: 'flychess', name: '飞行棋', icon: 'i-flychess', sec: 'p4', desc: '四方飞机、撞回与聊天战报' },
-    { id: 'merge', name: '合成大西瓜', icon: 'i-merge', sec: 'p4', desc: 'Q 弹物理合成，合出大西瓜' },
+    { id: 'merge', name: '合成', icon: 'i-merge', sec: 'p4', desc: '拖动合成水果，合出大西瓜' },
     { id: 'g2048', name: '2048', icon: 'i-2048', sec: 'p4', desc: '滑动合并数字，冲击 2048' },
     { id: 'pop', name: '消灭星星', icon: 'i-pop', sec: 'p4', desc: '连片消除，闯关得分' },
     { id: 'link', name: '连连看', icon: 'i-link', sec: 'p4', desc: '同牌两折内连线配对' },

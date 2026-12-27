@@ -121,7 +121,7 @@
     const d = new Date(ts || Date.now());
     const n = new Date();
     if (d.toDateString() === n.toDateString()) return hm(ts);
-    const y = new Date(n.getTime() - 86400000);
+    const y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1);
     if (d.toDateString() === y.toDateString()) return '昨天';
     if (d.getFullYear() === n.getFullYear()) return (d.getMonth() + 1) + '/' + d.getDate();
     return d.getFullYear() + '/' + (d.getMonth() + 1);
