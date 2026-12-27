@@ -115,6 +115,19 @@
       return true;
     } catch(e) { return false; }
   }
+  /* 只改了几个顶层字段（例如 sms 追加一条消息 / moments 多一条动态）时走局部改写，
+     不把整个桌面状态（字卡 / 相册 / 其它历史）重新序列化一遍；失败自动退回整份保存。 */
+  function saveFields(fields){
+    try {
+      if (Array.isArray(fields) && fields.length && window.Y && window.Y.store &&
+          typeof window.Y.store.patchJsonFields === 'function') {
+        const changes = {};
+        fields.forEach(function(k){ changes[k] = S[k]; });
+        if (window.Y.store.patchJsonFields(KEY, changes)) return true;
+      }
+    } catch(e) {}
+    return save();
+  }
 
   /* ---------------- 照片引用 ----------------
      相机/相册的大图存在 IndexedDB，photos[].src 里只留 mref；
@@ -195,7 +208,7 @@
   }
 
   const apps = {};
-  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'vchat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', redpacket: '红包', gift: '商城', weather: '天气', cards: '字卡库', settings: '回复设置', camera: '相机', merge: '合成', g2048: '2048', pop: '消灭星星', link: '连连看' };
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'vchat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', divine: '占卜', gift: '商城', weather: '天气', cards: '字卡库', settings: '回复设置', camera: '相机', merge: '合成', g2048: '2048', pop: '消灭星星', link: '连连看' };
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
   const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], music: [], vchat: [], qchat: [], calendar: [], maze: [], mailbox: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [], merge: [], g2048: [], pop: [], link: [] };
   let lazyOpening = '';
@@ -251,21 +264,28 @@
     return true;
   }
 
-  /* 从通知等外部入口直达 vchat 朋友圈 / 指定动态：
-     vchat 是懒加载脚本，未加载时先记到 Home._vchatTarget，由 vchat.js 首次 build 消费；
-     已经打开在 vchat 时发事件即时切换页签。 */
-  function openVchatTarget(target){
+  /* 从通知等外部入口直达 qchat / vchat / 音乐私信 的指定会话或页签：
+     懒加载脚本未加载时先记到 Home._chatboxTarget，由对应应用首次 build 消费；
+     已经打开时发事件即时切换。opts.view 可带 moments / author / zone / chat 等。 */
+  function openChatBoxTarget(box, cid, opts){
     const H = window.Home;
     if(!H) return false;
-    const t = Object.assign({ view: 'moments', at: Date.now() }, target || {});
+    const b = String(box || '');
+    if(['qchat', 'vchat', 'music'].indexOf(b) < 0) return false;
+    const t = Object.assign({ box: b, cid: String(cid || ''), at: Date.now() }, opts || {});
     if(!Number(t.at)) t.at = Date.now();
-    H._vchatTarget = t;
-    if(H.current === 'vchat'){
-      try { window.dispatchEvent(new CustomEvent('yanio:vchat-route', { detail: t })); } catch(e) {}
+    H._chatboxTarget = t;
+    try { if(window.YanioShell && typeof window.YanioShell.home === 'function') window.YanioShell.home(); } catch(e) {}
+    if(H.current === b){
+      try { window.dispatchEvent(new CustomEvent('yanio:chatbox-route', { detail: t })); } catch(e) {}
       return true;
     }
-    if(typeof H.openApp === 'function'){ H.openApp('vchat'); return true; }
+    if(typeof H.openApp === 'function'){ H.openApp(b); return true; }
     return false;
+  }
+  function openVchatTarget(target){
+    const t = Object.assign({ view: 'moments' }, target || {});
+    return openChatBoxTarget('vchat', t.cid || '', t);
   }
 
   function openApp(id){
@@ -397,12 +417,12 @@
     get S(){ return S; },
     set S(v){ S = v; },
     SEED,
-    save, esc, uid, hm, dayLabel, pad, scenePhoto, photoSrc, hero,
+    save, saveFields, esc, uid, hm, dayLabel, pad, scenePhoto, photoSrc, hero,
     panel, panelBody,
     get current(){ return current; },
     set current(v){ current = v; },
     openApp, closePanel,
-    openVchatTarget,
+    openChatBoxTarget, openVchatTarget,
     apps,
     register(id, def){ apps[id] = def; },
     dropPick, closeDropPick,

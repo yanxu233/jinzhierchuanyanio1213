@@ -1,0 +1,173 @@
+/* ============================================================
+   yanio · 桌面第三页「占卜」
+   牌副切换 / 谁来抽（我来抽 · 联系人抽）/ 单张牌面（纯文字牌意）
+   ============================================================ */
+.pg-divine{--rp-accent:var(--ink);color:var(--ink);padding-bottom:10px}
+.pg-divine .rp-hero{padding:0 4px 2px}
+.dvn-decks{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;
+  margin-top:14px;padding:3px;border-radius:17px;
+  background:rgba(38,36,31,.055);border:1px solid rgba(38,36,31,.05);
+}
+.dvn-deck{
+  display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  min-width:0;min-height:47px;padding:8px 12px;border-radius:13px;
+  text-align:left;color:var(--ink-3);
+  transition:background .16s ease,color .16s ease,box-shadow .16s ease,transform .12s ease;
+}
+.dvn-deck:active{transform:scale(.975)}
+.dvn-deck b{font-size:12px;font-weight:600;letter-spacing:.03em;color:inherit;line-height:1.3}
+.dvn-deck span{
+  display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:9px;letter-spacing:.02em;color:var(--ink-3);
+}
+.dvn-deck.on{
+  background:#fff;color:var(--ink);
+  box-shadow:0 4px 12px -9px rgba(0,0,0,.45),inset 0 0 0 1px rgba(38,36,31,.05);
+}
+.dvn-deck.on b{font-weight:600}
+
+.dvn-modebar{display:flex;align-items:center;gap:9px;margin-top:10px;padding:0 2px}
+.dvn-modebar-k{flex:none;font-size:9px;letter-spacing:.08em;color:var(--ink-3)}
+.dvn-modes{
+  flex:1;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+  padding:3px;border-radius:14px;
+  background:rgba(38,36,31,.045);border:1px solid rgba(38,36,31,.04);
+}
+.dvn-mode{
+  min-width:0;min-height:32px;padding:0 8px;border-radius:10px;
+  font-size:10.5px;letter-spacing:.02em;color:var(--ink-3);white-space:nowrap;
+  transition:background .16s ease,color .16s ease,box-shadow .16s ease,transform .12s ease;
+}
+.dvn-mode:active{transform:scale(.97)}
+.dvn-mode.on{
+  background:#fff;color:var(--ink);font-weight:600;
+  box-shadow:0 4px 12px -9px rgba(0,0,0,.45),inset 0 0 0 1px rgba(38,36,31,.05);
+}
+
+.dvn-stage{margin-top:12px}
+.dvn-empty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  min-height:248px;padding:26px 18px;border-radius:24px;text-align:center;
+  background:linear-gradient(180deg,#fff,#faf9f6);
+  border:1px solid rgba(38,36,31,.06);
+  box-shadow:0 18px 38px -34px rgba(20,24,30,.55),inset 0 1px 0 rgba(255,255,255,.98);
+}
+.dvn-empty b{font-family:var(--serif);font-size:15px;font-weight:600;letter-spacing:.04em;color:var(--ink-2)}
+.dvn-empty > span:last-child{max-width:220px;font-size:10px;line-height:1.7;color:var(--ink-3)}
+.dvn-backstack{position:relative;width:70px;height:92px;margin-bottom:4px}
+.dvn-backstack i{
+  position:absolute;left:50%;top:50%;width:52px;height:74px;border-radius:9px;
+  border:1px solid rgba(38,36,31,.14);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(38,36,31,.13) 0 2px, rgba(38,36,31,0) 2.6px),
+    repeating-linear-gradient(45deg, rgba(38,36,31,.035) 0 2px, rgba(38,36,31,0) 2px 6px),
+    linear-gradient(155deg,#fffdf9,#eeeae1);
+  box-shadow:0 9px 18px -15px rgba(20,24,30,.45),inset 0 1px 0 rgba(255,255,255,.96);
+}
+.dvn-backstack i:nth-child(1){transform:translate(-50%,-50%) rotate(-9deg) translate(-13px,1px)}
+.dvn-backstack i:nth-child(2){transform:translate(-50%,-50%) rotate(7deg) translate(13px,1px)}
+.dvn-backstack i:nth-child(3){transform:translate(-50%,-50%) rotate(-1deg)}
+
+.dvn-card{
+  position:relative;overflow:hidden;
+  display:flex;flex-direction:column;gap:15px;
+  min-height:288px;padding:14px 16px 12px;border-radius:24px;
+  background:
+    radial-gradient(120% 90% at 50% -10%, rgba(38,36,31,.075), rgba(38,36,31,0) 56%),
+    linear-gradient(180deg,#fff 0%,#faf8f3 100%);
+  border:1px solid rgba(38,36,31,.07);
+  box-shadow:0 24px 46px -38px rgba(20,24,30,.58),inset 0 1px 0 rgba(255,255,255,.98);
+  animation:dvnIn .28s ease both;
+}
+.dvn-card.is-rev{
+  background:
+    radial-gradient(120% 90% at 50% -10%, rgba(38,36,31,.13), rgba(38,36,31,0) 58%),
+    linear-gradient(180deg,#fbfaf7 0%,#f1eee7 100%);
+}
+@keyframes dvnIn{
+  from{opacity:0;transform:translateY(8px) scale(.985)}
+  to{opacity:1;transform:none}
+}
+.dvn-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dvn-card-deck{font-size:8.5px;letter-spacing:.18em;color:var(--ink-3)}
+.dvn-pill{
+  flex:none;padding:2px 8px;border-radius:999px;font-size:8.5px;letter-spacing:.06em;
+  color:var(--ink-2);background:rgba(38,36,31,.08);
+}
+.dvn-pill.rev{color:#fbfaf6;background:#3a3832}
+.dvn-card-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2px 2px 0}
+.dvn-mark{display:grid;place-items:center;width:54px;height:54px;margin-bottom:8px;color:var(--ink-2);opacity:.82}
+.dvn-card.is-rev .dvn-mark svg{transform:rotate(180deg)}
+.dvn-mark svg{width:48px;height:48px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s ease}
+.dvn-card-name{
+  margin:0;font-family:var(--serif);font-size:25px;font-weight:600;
+  line-height:1.22;letter-spacing:.06em;color:var(--ink);overflow-wrap:anywhere;
+}
+.dvn-card-en{
+  margin-top:3px;font-size:9.5px;letter-spacing:.07em;color:var(--ink-3);
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+.dvn-divider{width:38px;height:1px;margin:13px auto 12px;background:rgba(38,36,31,.18)}
+.dvn-label{font-size:8.5px;letter-spacing:.22em;color:var(--ink-3)}
+.dvn-kw{
+  margin:6px 0 0;max-width:280px;font-family:var(--serif);
+  font-size:14px;font-weight:500;line-height:1.75;letter-spacing:.03em;
+  color:var(--ink);overflow-wrap:anywhere;
+}
+.dvn-core{
+  margin:8px 0 0;max-width:290px;font-size:11px;line-height:1.75;
+  color:var(--ink-2);overflow-wrap:anywhere;
+}
+.dvn-card-foot{
+  padding-top:9px;border-top:1px dashed rgba(38,36,31,.1);
+  text-align:center;font-size:8.5px;letter-spacing:.04em;color:var(--ink-3);
+}
+
+.dvn-draw{
+  display:block;width:100%;height:48px;margin-top:13px;border-radius:16px;
+  font-size:13px;font-weight:600;letter-spacing:.08em;color:#fbfaf6;
+  background:linear-gradient(140deg,#33312b,#26241f);
+  box-shadow:0 16px 26px -20px rgba(20,24,30,.7),inset 0 1px 0 rgba(255,255,255,.12);
+  transition:transform .12s ease,opacity .16s ease;
+}
+.dvn-draw:active{transform:scale(.985);opacity:.92}
+.dvn-note{margin:12px 6px 0;text-align:center;font-size:9px;line-height:1.65;color:var(--ink-3)}
+
+/* 夜间 */
+body.night .dvn-decks{background:rgba(255,255,255,.055);border-color:rgba(255,255,255,.06)}
+body.night .dvn-deck.on{background:rgba(255,255,255,.13);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);color:var(--ink)}
+body.night .dvn-modes{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.06)}
+body.night .dvn-mode.on{background:rgba(255,255,255,.13);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);color:var(--ink)}
+body.night .dvn-empty,body.night .dvn-card{
+  background:
+    radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.055), rgba(255,255,255,0) 58%),
+    linear-gradient(152deg,rgba(38,40,48,.86),rgba(23,25,31,.74));
+  border-color:rgba(255,255,255,.07);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+}
+body.night .dvn-card.is-rev{
+  background:
+    radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.09), rgba(255,255,255,0) 58%),
+    linear-gradient(152deg,rgba(32,33,40,.9),rgba(18,19,24,.8));
+}
+body.night .dvn-backstack i{
+  background:
+    radial-gradient(circle at 50% 50%, rgba(236,233,225,.16) 0 2px, rgba(236,233,225,0) 2.6px),
+    repeating-linear-gradient(45deg, rgba(236,233,225,.035) 0 2px, rgba(236,233,225,0) 2px 6px),
+    linear-gradient(155deg,rgba(60,62,72,.9),rgba(34,36,43,.9));
+  border-color:rgba(255,255,255,.12);
+}
+body.night .dvn-pill{background:rgba(255,255,255,.1);color:var(--ink-2)}
+body.night .dvn-pill.rev{background:#ece9e1;color:#17181d}
+body.night .dvn-card-foot{border-top-color:rgba(236,233,225,.1)}
+body.night .dvn-divider{background:rgba(236,233,225,.18)}
+body.night .dvn-draw{background:linear-gradient(140deg,#ece9e1,#d9d5ca);color:#17181d}
+
+@media (max-width:350px){
+  .dvn-card{padding:12px 12px 11px;min-height:270px}
+  .dvn-card-name{font-size:22px}
+  .dvn-kw{font-size:13px}
+  .dvn-deck{padding:7px 9px}
+  .dvn-empty{min-height:220px;padding:20px 12px}
+}

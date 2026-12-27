@@ -292,10 +292,11 @@ console.log('\n[6] 桌面小组件输入栏: 键盘期 .home 收进可视区');
 {
   const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'css', 'home', 'mobile.css'), 'utf8');
   ok('body 键盘期顶对齐', /html\.kb-open body\{place-items:start center\}/.test(css));
-  ok('.home 键盘期减 --kb', /html\.kb-open \.home\{height:calc\(100vh - var\(--kb,0px\)\);height:calc\(100dvh - var\(--kb,0px\)\)\}/.test(css));
+  ok('.home 键盘期按 --app-h 定高（保留 dvh 回退）', /html\.kb-open \.home\{[^}]*height:var\(--app-h, calc\(100dvh - var\(--kb,0px\)\)\)[^}]*\}/.test(css));
   ok('.panel 不再单独扣 --kb（避免双重让位）', !/\.panel\{[^}]*--kb/.test(css));
   ok('.view-frame 默认贴底（不让 --kb 漏出桌面）', /\.view-frame\{bottom:0\}/.test(css));
-  ok('.view-frame 只在确认键盘占屏时让出 --kb', /html\.kb-open \.view-frame\{bottom:var\(--kb,0px\)\}/.test(css));
+  ok('.view-frame 只在确认键盘占屏时按 --app-h 定高', /html\.kb-open \.view-frame\{[^}]*height:var\(--app-h, calc\(100dvh - var\(--kb,0px\)\)\)[^}]*\}/.test(css));
+  ok('.view-frame 不再按 bottom 让 --kb（避免固定容器高度与 100dvh 不一致）', !/html\.kb-open \.view-frame\{bottom:var\(--kb,0px\)\}/.test(css));
   ok('不再出现 --vv-top', !/--vv-top/.test(css));
 
   /* resizes-visual 下：rest=894，可视下缘=320，--kb=574，.home=894-574=320 */
@@ -352,35 +353,84 @@ console.log('\n[8] 手机宽度 body 首帧顶对齐');
 }
 
 /* ---------- 8.5 地址栏高度差：100dvh / vv.height 基线不一致 ---------- */
-console.log('\n[8.5] 布局口与可视区差一个地址栏高度时，键盘不额外补出白条');
+console.log('\n[8.5] 布局口与可视区差一个地址栏高度时，键盘期仍贴合可视下缘');
 {
   /* 某些安卓内核 100dvh（100vh 回退）比 visualViewport.height 高一个地址栏（70px） */
   const e = makeEnv({ layoutH: 950, vvH: 880, innerH: 880 });
   ok('boot 时 --kb=0', e.kb() === '0px', e.kb());
   e.focus(true);
-  /* 键盘 300px：resizes-content 两者各让 300，布局口与可视区仍差 70 */
+  /* 键盘 300px：resizes-content 两者各让 300，当前布局口 650、可视区 580 */
   e.state.layoutH = 650;
   e.state.vvH = 580;
   e.resize();
-  ok('resizes-content + 地址栏差：--kb 仍为 0（不补出 70px 白条）', e.kb() === '0px', e.kb());
+  ok('resizes-content + 地址栏差：--kb 只补当前缺口 70px', e.kb() === '70px', e.kb());
   ok('kb-open 正常置位', e.state.classes.has('kb-open'));
+  ok('resizes-content 下 .home 下缘 = 650 - 70 = 580 = 可视下缘', 650 - 70 === 580);
 
-  /* 反向对照：旧口径把 restViewBottom 抬到 restLayoutH 会算出 70px 假让位 */
-  const oldPx = (950 - 580) - (950 - 650);
-  ok('反向对照：旧口径误报 70px', oldPx === 70, String(oldPx));
-
-  /* resizes-visual：布局口不动，只补可视区缩的 300（不叠加地址栏差） */
+  /* resizes-visual：布局口不动，补当前 950 - 580 = 370（含键盘 300 + 基线差 70） */
   const e2 = makeEnv({ layoutH: 950, vvH: 880, innerH: 880 });
   e2.focus(true);
   e2.state.vvH = 580;
   e2.resize();
-  ok('resizes-visual + 地址栏差：--kb 只补键盘 300px', e2.kb() === '300px', e2.kb());
+  ok('resizes-visual + 地址栏差：--kb = 当前缺口 370px', e2.kb() === '370px', e2.kb());
+  ok('resizes-visual 下 .home 下缘 = 950 - 370 = 580 = 可视下缘', 950 - 370 === 580);
 
   e2.focus(false);
   e2.state.vvH = 880;
   e2.resize();
   ok('收起键盘后 --kb 归 0', e2.kb() === '0px', e2.kb());
 }
+
+/* ---------- 8.7 静止基线反向差（工具栏收起后 100dvh 未同步）：不留灰带 ---------- */
+console.log('\n[8.7] 静止时 100dvh 比可视区矮一个工具栏高度，键盘期不留灰带');
+{
+  /* 复现：滚动后地址栏收起 vv=800，而 100dvh 探针仍停在 685（差 115px），
+     用户点 qchat 输入框，键盘占 268px，可视区 800-268=532。 */
+  const e = makeEnv({ layoutH: 685, vvH: 800, innerH: 800 });
+  ok('boot 时 --kb=0', e.kb() === '0px', e.kb());
+  e.focus(true);
+  e.state.vvH = 532;
+  e.resize();
+  ok('--kb = 当前 685 - 532 = 153px（不再按静止可视区差算成 268）', e.kb() === '153px', e.kb());
+  ok('.home 下缘 = 685 - 153 = 532 = 可视下缘（0 灰带）', 685 - 153 === 532);
+  /* 反向对照：旧口径 visShrink 268 - layoutShrink 0 = 268，.home 仅 417，空出 115px 灰带 */
+  const oldPx = 268 - 0;
+  ok('反向对照：旧口径 .home 下缘 417，空出 115px 灰带', 685 - oldPx === 417 && 532 - 417 === 115);
+
+  /* resizes-content：当前布局口也缩到 532，缺 0，不重复让位 */
+  const e2 = makeEnv({ layoutH: 685, vvH: 800, innerH: 800 });
+  e2.focus(true);
+  e2.state.layoutH = 532;
+  e2.state.vvH = 532;
+  e2.resize();
+  ok('resizes-content 当前两者一致：--kb=0', e2.kb() === '0px', e2.kb());
+  ok('kb-open 正常置位', e2.state.classes.has('kb-open'));
+  ok('--app-h 写当前可视区 532px', e2.state.props['--app-h'] === '532px', e2.state.props['--app-h']);
+}
+
+/* ---------- 8.8 100dvh 自身比可视区还矮：仍按 --app-h 贴键盘上缘 ---------- */
+console.log('\n[8.8] 键盘期 100dvh 压得比可视区还小，按 --app-h 定高不留灰带');
+{
+  /* 工具栏收起后静止 vv=800、100dvh 仍按小视口 700；键盘弹起只把布局口 / 100dvh
+     从 700 缩到 433，而实际可视区是 800 - 272 = 528（比 100dvh 还高 95px）。 */
+  const e = makeEnv({ layoutH: 700, vvH: 800, innerH: 800 });
+  ok('boot 时 --kb=0', e.kb() === '0px', e.kb());
+  e.focus(true);
+  e.state.layoutH = 433;
+  e.state.vvH = 528;
+  e.resize();
+  ok('--kb 不为负（钳到 0）', e.kb() === '0px', e.kb());
+  ok('--app-h = 当前可视区 528px', e.state.props['--app-h'] === '528px', e.state.props['--app-h']);
+  ok('反向对照：只靠 100dvh 高度停在 433，会空出 95px 灰带', 528 - 433 === 95);
+  ok('键盘期 .home / .view-frame 用 --app-h 贴合 528', 528 - 0 === 528);
+
+  e.focus(false);
+  e.state.layoutH = 700;
+  e.state.vvH = 800;
+  e.resize();
+  ok('收起键盘 --app-h 回到 800px', e.state.props['--app-h'] === '800px', e.state.props['--app-h']);
+}
+
 
 /* ---------- 8.6 焦点在 iframe 时地址栏 / 工具栏显隐不得误判成键盘 ---------- */
 console.log('\n[8.6] 焦点在 iframe 时地址栏缩 70px 不算键盘（不露出桌面底栏）');

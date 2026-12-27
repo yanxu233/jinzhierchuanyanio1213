@@ -795,12 +795,19 @@
   const LEND_ACCEPT_LINES = ['好，这次换我带你走。', '交给我吧，跟紧我。', '你歇一会儿，我带你找钥匙。'];
   const LEND_REJECT_LINES = ['你先自己走两步嘛，我陪着你。', '再试一小段，实在不行我再带你。', '别急，我在这儿给你看着路。'];
   const LEND_OFFER_LINES = ['是不是绕晕了？要不我来带你走一段？', '看你停在这儿，要不要把方向交给我？', '这迷宫有点绕，我带你走吧？'];
-  const RULES_TEXT = '你和联系人分别从左上、右下出发，在迷雾里探索随机生成的迷宫；找齐钥匙后出口才会打开，限时内两人都到出口才算逃出。TA 会自己找路，你可以申请接管 TA 的方向，也可以请 TA 接管你的方向（TA 看你停久了也会主动提出帮忙）。';
+  const RULE_ITEMS = [
+    ['开房间邀请 TA', '在通讯录里选一位联系人，TA 会同意或婉拒。'],
+    ['随机迷雾地图', '每局从 21 种地貌里随机抽一种、随机尺寸和新种子，还会叠加随机地标；地图藏在迷雾里，走过才会点亮。'],
+    ['找钥匙开出口', '按地图大小找齐 1–3 把钥匙出口才会打开，限时内两人都到出口才算逃出。'],
+    ['双向接管', 'TA 走过一步后你可以申请接管 TA；也能请 TA 接管你，TA 看你停久了还会主动提出。']
+  ];
+  const ZOOM_STEPS = [1, 1.5, 2, 2.6];
 
   let DB = null;
   const UI = {
     root: null, canvas: null, ctx: null, cssSize: 0, swipe: null,
-    inviteOpen: false, confirmDissolve: false, hideAt: 0, idleCheckAt: 0
+    inviteOpen: false, confirmDissolve: false, hideAt: 0, idleCheckAt: 0,
+    rulesOpen: false, zoom: 1, panX: 0, panY: 0, zoomKey: '', zoomPending: false, focusKey: ''
   };
   let inviteTimer = 0, tickTimer = 0, taTimer = 0, takeoverTimer = 0, retryTimer = 0;
   let lendAskTimer = 0, lendAutoTimer = 0;
@@ -1794,18 +1801,27 @@
       '</div>' +
     '</section>';
   }
+  function ruleRowsHtml() {
+    return RULE_ITEMS.map(function (it, i) {
+      return '<div class="mz-rule"><i>' + (i + 1) + '</i><p><b>' + esc(it[0]) + '</b><span>' + esc(it[1]) + '</span></p></div>';
+    }).join('');
+  }
   function rulesHtml() {
-    const items = [
-      ['开房间邀请 TA', '在通讯录里选一位联系人，TA 会同意或婉拒。'],
-      ['随机迷雾地图', '每局从 21 种地貌里随机抽一种、随机尺寸和新种子，还会叠加随机地标；地图藏在迷雾里，走过才会点亮。'],
-      ['找钥匙开出口', '按地图大小找齐 1–3 把钥匙出口才会打开，限时内两人都到出口才算逃出。'],
-      ['双向接管', 'TA 走过一步后你可以申请接管 TA；也能请 TA 接管你，TA 看你停久了还会主动提出。']
-    ];
-    return '<section class="mz-rules" aria-label="玩法">' +
-      items.map(function (it, i) {
-        return '<div class="mz-rule"><i>' + (i + 1) + '</i><p><b>' + esc(it[0]) + '</b><span>' + esc(it[1]) + '</span></p></div>';
-      }).join('') +
-    '</section>';
+    return '<section class="mz-rules" aria-label="玩法">' + ruleRowsHtml() + '</section>';
+  }
+  function rulesSheetHtml() {
+    if (!UI.rulesOpen) return '';
+    return '<div class="mz-mask" data-mz-rules-mask role="dialog" aria-modal="true" aria-labelledby="mz-rules-title">' +
+      '<div class="mz-sheet mz-rules-sheet">' +
+        '<div class="mz-sheet-head">' +
+          '<div><span class="mz-kicker">HOW TO PLAY</span><b id="mz-rules-title">怎么玩迷宫</b></div>' +
+          '<button type="button" class="mz-icon-btn" data-mz-rules-close aria-label="关闭玩法说明">×</button>' +
+        '</div>' +
+        '<div class="mz-rules">' + ruleRowsHtml() + '</div>' +
+        '<p class="mz-sheet-tip">操作：方向键 / WASD / 滑动棋盘 / 点相邻格移动；放大棋盘后可拖动查看。</p>' +
+        '<button type="button" class="mz-btn primary big" data-mz-rules-close>知道了</button>' +
+      '</div>' +
+    '</div>';
   }
   function seatCardsHtml(r) {
     const meAva = myAvatar();
@@ -2056,13 +2072,24 @@
             return '<button type="button" class="mz-key ' + x[0] + '" data-mz-dir="' + x[0] + '" aria-label="' + x[2] + '"' + (padDisabled ? ' disabled' : '') + '>' + x[1] + '</button>';
           }).join('') +
         '</div>' +
-        '<span class="mz-pad-hint">方向键 / WASD / 滑动或点相邻格</span>' +
+        '<span class="mz-pad-hint">方向键 / WASD / 滑动或点相邻格 · 棋盘可放大</span>' +
       '</div>' +
       '<div class="mz-actions">' +
         '<button type="button" class="mz-btn sm ghost" data-mz-restart>换一张地图</button>' +
         '<button type="button" class="mz-btn sm ghost" data-mz-to-room>回房间</button>' +
       '</div>' +
     '</section>';
+  }
+  function zoomHtml(g) {
+    if (!g || g.over) return '';
+    const zoom = Math.max(1, Number(UI.zoom) || 1);
+    const maxZoom = ZOOM_STEPS[ZOOM_STEPS.length - 1];
+    return '<div class="mz-zoom" role="group" aria-label="棋盘缩放">' +
+      '<button type="button" class="mz-zoom-btn" data-mz-zoom="out" aria-label="缩小棋盘"' + (zoom <= 1 ? ' disabled' : '') + '>缩小</button>' +
+      '<button type="button" class="mz-zoom-pct" data-mz-zoom="reset" aria-label="恢复整张地图">' + Math.round(zoom * 100) + '%</button>' +
+      '<button type="button" class="mz-zoom-btn" data-mz-zoom="in" aria-label="放大棋盘"' + (zoom >= maxZoom ? ' disabled' : '') + '>放大</button>' +
+      '<span class="mz-zoom-hint">' + (zoom > 1 ? '拖动棋盘查看局部' : '可放大看清格子') + '</span>' +
+    '</div>';
   }
   function gameHtml(d) {
     const r = d.room;
@@ -2097,6 +2124,7 @@
           '<canvas id="mz-canvas" class="mz-canvas" aria-label="迷宫棋盘"></canvas>' +
           (over ? resultHtml(d) : '') +
         '</div>' +
+        zoomHtml(g) +
         '<div class="mz-legend">' +
           '<span><i class="mz-dot me"></i>你</span>' +
           '<span><i class="mz-dot ta"></i>' + esc(ta) + '</span>' +
@@ -2168,12 +2196,23 @@
       settle(d, d.room.game);
       save();
     }
-    const inGame = !!(d.room && d.room.game);
-    UI.root.innerHTML = (inGame ? '' : heroHtml(d)) + (inGame ? gameHtml(d) : lobbyHtml(d)) + inviteModalHtml(d);
+    const g = d.room && d.room.game;
+    const zkey = g ? [g.seed, g.n, g.startedAt].join('|') : '';
+    if (zkey !== UI.zoomKey) {
+      UI.zoomKey = zkey;
+      UI.zoom = 1;
+      UI.panX = 0;
+      UI.panY = 0;
+      UI.focusKey = '';
+      UI.zoomPending = false;
+    }
+    const inGame = !!g;
+    UI.root.innerHTML = (inGame ? '' : heroHtml(d)) + (inGame ? gameHtml(d) : lobbyHtml(d)) + inviteModalHtml(d) + rulesSheetHtml();
     UI.canvas = UI.root.querySelector('#mz-canvas');
     UI.ctx = UI.canvas ? UI.canvas.getContext('2d') : null;
     if (UI.canvas) bindCanvas();
     layoutCanvas();
+    syncCanvasFocus(d);
     draw();
     syncTimers();
   }
@@ -2192,6 +2231,71 @@
     ctx.arcTo(x, y, x + w, y, rad);
     ctx.closePath();
   }
+  function clampPan() {
+    const size = UI.cssSize;
+    if (!size) return;
+    const zoom = Math.max(1, Number(UI.zoom) || 1);
+    if (zoom <= 1) { UI.panX = 0; UI.panY = 0; return; }
+    const max = size * (zoom - 1);
+    UI.panX = Math.max(0, Math.min(max, Number(UI.panX) || 0));
+    UI.panY = Math.max(0, Math.min(max, Number(UI.panY) || 0));
+  }
+  function activeTokenKey(g) {
+    if (!g) return '';
+    const who = activeWhoOf(g) || 'me';
+    const a = g[who];
+    if (!a) return who;
+    return who + ':' + a.x + ',' + a.y;
+  }
+  function centerOnToken(g) {
+    const size = UI.cssSize;
+    const zoom = Math.max(1, Number(UI.zoom) || 1);
+    if (!size || !g || zoom <= 1) { UI.panX = 0; UI.panY = 0; return; }
+    const who = activeWhoOf(g) || 'me';
+    const a = g[who];
+    if (!a) { UI.panX = 0; UI.panY = 0; return; }
+    const cs = (size / g.n) * zoom;
+    UI.panX = (a.x + 0.5) * cs - size / 2;
+    UI.panY = (a.y + 0.5) * cs - size / 2;
+    clampPan();
+  }
+  function syncCanvasFocus(d) {
+    const g = d && d.room && d.room.game;
+    const zoom = Math.max(1, Number(UI.zoom) || 1);
+    if (!g || zoom <= 1) {
+      UI.panX = 0;
+      UI.panY = 0;
+      UI.zoomPending = false;
+      UI.focusKey = activeTokenKey(g);
+      return;
+    }
+    const key = activeTokenKey(g);
+    if (UI.zoomPending || key !== UI.focusKey) {
+      UI.focusKey = key;
+      centerOnToken(g);
+    }
+    UI.zoomPending = false;
+    clampPan();
+  }
+  function setZoomStep(dir) {
+    const d = load();
+    const g = d.room && d.room.game;
+    if (!g || g.over) return;
+    if (dir === 'reset') {
+      UI.zoom = 1;
+    } else {
+      let idx = 0, best = Infinity;
+      for (let i = 0; i < ZOOM_STEPS.length; i++) {
+        const diff = Math.abs(ZOOM_STEPS[i] - (Number(UI.zoom) || 1));
+        if (diff < best) { best = diff; idx = i; }
+      }
+      idx = Math.max(0, Math.min(ZOOM_STEPS.length - 1, idx + (dir === 'in' ? 1 : -1)));
+      UI.zoom = ZOOM_STEPS[idx];
+    }
+    UI.focusKey = '';
+    UI.zoomPending = true;
+    render();
+  }
   function layoutCanvas() {
     const canvas = UI.canvas;
     if (!canvas) { UI.cssSize = 0; return; }
@@ -2202,8 +2306,8 @@
       padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
     } catch (e) {}
     const maxW = host.clientWidth - padX;
-    const maxH = window.innerHeight * 0.5;
-    const avail = Math.max(190, Math.min(460, Math.floor(Math.min(maxW, maxH))));
+    const maxH = Math.max(220, window.innerHeight * 0.58);
+    const avail = Math.max(190, Math.min(540, Math.floor(Math.min(maxW, maxH))));
     UI.cssSize = avail;
     const dpr = Math.min(2.5, window.devicePixelRatio || 1);
     canvas.style.width = avail + 'px';
@@ -2211,6 +2315,7 @@
     canvas.width = Math.round(avail * dpr);
     canvas.height = Math.round(avail * dpr);
     if (UI.ctx) UI.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    clampPan();
   }
   function getAvaImg(src) {
     if (!src) return null;
@@ -2231,13 +2336,13 @@
     return avaCache.ready ? avaCache.img : null;
   }
   function drawToken(ctx, cx, cy, cs, o) {
-    const rad = Math.max(4, cs * 0.34);
+    const rad = Math.max(6.2, cs * 0.42);
     ctx.save();
     if (o.active && !o.done) {
-      ctx.strokeStyle = o.isTa ? 'rgba(71,118,154,.38)' : 'rgba(192,93,77,.38)';
-      ctx.lineWidth = Math.max(1.4, cs * 0.09);
+      ctx.strokeStyle = o.isTa ? 'rgba(71,118,154,.55)' : 'rgba(192,93,77,.55)';
+      ctx.lineWidth = Math.max(2, cs * 0.1);
       ctx.beginPath();
-      ctx.arc(cx, cy, rad + Math.max(1.8, cs * 0.14), 0, Math.PI * 2);
+      ctx.arc(cx, cy, rad + Math.max(2.2, cs * 0.16), 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.shadowColor = o.shadow;
@@ -2262,26 +2367,27 @@
       ctx.restore();
     } else {
       ctx.fillStyle = o.text;
-      ctx.font = '700 ' + Math.max(8, cs * (String(o.label || '').length > 1 ? 0.28 : 0.38)) +
+      const len = String(o.label || '').length;
+      ctx.font = '700 ' + Math.max(9.5, cs * (len > 1 ? 0.34 : 0.5)) +
         'px "Songti SC","Noto Serif SC",-apple-system,sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(o.label || '', cx, cy + cs * 0.02);
     }
     ctx.strokeStyle = o.ring;
-    ctx.lineWidth = Math.max(1.4, cs * 0.08);
+    ctx.lineWidth = Math.max(1.8, cs * 0.08);
     ctx.beginPath();
     ctx.arc(cx, cy, rad, 0, Math.PI * 2);
     ctx.stroke();
     if (o.done) {
-      const br = Math.max(3, cs * 0.15);
+      const br = Math.max(3.6, cs * 0.18);
       const bx = cx + rad * 0.72, by = cy + rad * 0.72;
       ctx.fillStyle = '#4f8a63';
       ctx.beginPath();
       ctx.arc(bx, by, br, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#fff';
-      ctx.lineWidth = Math.max(1.1, br * 0.28);
+      ctx.lineWidth = Math.max(1.2, br * 0.28);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -2300,26 +2406,29 @@
     const r = d.room;
     const g = r && r.game;
     if (!g) return;
-    const n = g.n, cs = size / n, dark = night();
+    const n = g.n, dark = night();
+    const zoom = Math.max(1, Number(UI.zoom) || 1);
+    clampPan();
+    const cs = (size / n) * zoom;
     const info = MC.mapInfo(g.map);
     const fogR = info.fog;
     const seen = g.seen || MC.emptySeen(n);
     const pal = dark ? {
-      bg: '#17191d', floor: '#22252b', wall: '#3b3f48', wallHi: 'rgba(255,255,255,.06)',
-      fog: '#121419', fogDim: 'rgba(18,20,25,.5)',
-      exitBg: 'rgba(199,154,79,.18)', exitRing: 'rgba(230,190,120,.9)', exitText: '#f0d19a',
-      keyFill: '#d9b066', keyRing: 'rgba(240,209,154,.92)',
-      trailMe: 'rgba(232,138,123,.38)', trailTa: 'rgba(127,176,216,.38)',
+      bg: '#101216', floor: '#2c313a', wall: '#525a68', wallHi: 'rgba(255,255,255,.12)',
+      fog: '#181b20', fogDim: 'rgba(12,14,17,.5)',
+      exitBg: 'rgba(199,154,79,.22)', exitRing: 'rgba(230,190,120,.92)', exitText: '#f0d19a',
+      keyFill: '#e2b76a', keyRing: 'rgba(250,224,172,.95)',
+      trailMe: 'rgba(232,138,123,.42)', trailTa: 'rgba(127,176,216,.42)',
       meFill: '#de7e6f', meText: '#26130f', taFill: '#6fa6d6', taText: '#0d1b28',
-      ring: 'rgba(255,255,255,.82)', shadow: 'rgba(0,0,0,.45)', border: 'rgba(255,255,255,.08)'
+      ring: 'rgba(255,255,255,.88)', shadow: 'rgba(0,0,0,.5)', border: 'rgba(255,255,255,.1)'
     } : {
-      bg: '#efe9dd', floor: '#fbf9f4', wall: '#d6cfc0', wallHi: 'rgba(255,255,255,.55)',
-      fog: '#e4ddcf', fogDim: 'rgba(228,221,207,.42)',
-      exitBg: 'rgba(180,134,60,.17)', exitRing: 'rgba(150,108,40,.85)', exitText: '#7e5a23',
-      keyFill: '#c59a4a', keyRing: 'rgba(138,100,44,.9)',
-      trailMe: 'rgba(192,93,77,.34)', trailTa: 'rgba(71,118,154,.34)',
+      bg: '#e7e0d2', floor: '#fffefb', wall: '#b7ab95', wallHi: 'rgba(255,255,255,.45)',
+      fog: '#d7cfbf', fogDim: 'rgba(215,207,191,.55)',
+      exitBg: 'rgba(180,134,60,.2)', exitRing: 'rgba(150,108,40,.9)', exitText: '#754f18',
+      keyFill: '#c08f39', keyRing: 'rgba(122,84,24,.95)',
+      trailMe: 'rgba(192,93,77,.42)', trailTa: 'rgba(71,118,154,.42)',
       meFill: '#c05d4d', meText: '#ffffff', taFill: '#47769a', taText: '#ffffff',
-      ring: 'rgba(255,255,255,.92)', shadow: 'rgba(39,32,20,.26)', border: 'rgba(38,36,31,.08)'
+      ring: 'rgba(255,255,255,.94)', shadow: 'rgba(39,32,20,.3)', border: 'rgba(38,36,31,.1)'
     };
     function seenAt(x, y) {
       return !!(seen[y] && seen[y][x]);
@@ -2331,6 +2440,7 @@
     ctx.clip();
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, size, size);
+    ctx.translate(-UI.panX, -UI.panY);
 
     /* 墙与通道：未探索的格子藏在迷雾里，探索过但不在视线内的变暗 */
     for (let y = 0; y < n; y++) {
@@ -2376,12 +2486,12 @@
       roundRect(ctx, px + cs * 0.04, py + cs * 0.04, cs * 0.92, cs * 0.92, Math.max(2, cs * 0.24));
       ctx.fill();
       ctx.strokeStyle = pal.exitRing;
-      ctx.lineWidth = Math.max(1.2, cs * 0.07);
+      ctx.lineWidth = Math.max(1.6, cs * 0.08);
       ctx.beginPath();
-      ctx.arc(ecx, ecy, cs * 0.36, 0, Math.PI * 2);
+      ctx.arc(ecx, ecy, cs * 0.38, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = pal.exitText;
-      ctx.font = '700 ' + Math.max(7, cs * 0.48) + 'px "Songti SC","Noto Serif SC",serif';
+      ctx.font = '700 ' + Math.max(9.5, cs * 0.54) + 'px "Songti SC","Noto Serif SC",serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('出', ecx, ecy + cs * 0.02);
@@ -2397,17 +2507,17 @@
         const sight = MC.inSight(n, k.x, k.y, g.me, g.ta, fogR);
         ctx.save();
         if (!sight) ctx.globalAlpha = 0.62;
-        const kr = Math.max(2.2, cs * 0.24);
+        const kr = Math.max(4.2, cs * 0.3);
         ctx.fillStyle = pal.keyFill;
         ctx.beginPath();
         ctx.arc(kx, ky, kr, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = pal.keyRing;
-        ctx.lineWidth = Math.max(1, cs * 0.07);
+        ctx.lineWidth = Math.max(1.3, cs * 0.08);
         ctx.stroke();
         ctx.fillStyle = dark ? '#1b1916' : '#fffdf7';
         ctx.beginPath();
-        ctx.arc(kx + kr * 0.18, ky - kr * 0.16, Math.max(0.7, kr * 0.28), 0, Math.PI * 2);
+        ctx.arc(kx + kr * 0.18, ky - kr * 0.16, Math.max(1.2, kr * 0.3), 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -2419,7 +2529,7 @@
       ctx.save();
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      ctx.lineWidth = Math.max(1.2, cs * 0.12);
+      ctx.lineWidth = Math.max(1.8, cs * 0.14);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       for (let i = 0; i < list.length; i++) {
@@ -2436,7 +2546,7 @@
           }
         }
         ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(1, cs * 0.1), 0, Math.PI * 2);
+        ctx.arc(cx, cy, Math.max(1.5, cs * 0.12), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -2446,7 +2556,7 @@
 
     /* 棋子 */
     const same = g.me.x === g.ta.x && g.me.y === g.ta.y;
-    const off = same ? cs * 0.2 : 0;
+    const off = same ? cs * 0.24 : 0;
     const activeWho = activeWhoOf(g);
     const ta = taName(r);
     const taImg = getAvaImg(r.seat ? contactAvatar(r.seat.contactId) : '');
@@ -2471,39 +2581,59 @@
     const canvas = UI.canvas;
     if (!canvas) return;
     canvas.addEventListener('pointerdown', function (e) {
-      if (UI.inviteOpen) return;
+      if (UI.inviteOpen || UI.rulesOpen) return;
       if (e.isPrimary === false) return;
-      UI.swipe = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      UI.swipe = {
+        x: e.clientX, y: e.clientY, id: e.pointerId,
+        panX: UI.panX, panY: UI.panY, moved: false
+      };
       try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      const sw = UI.swipe;
+      if (!sw) return;
+      if (sw.id !== undefined && e.pointerId !== undefined && sw.id !== e.pointerId) return;
+      if ((Number(UI.zoom) || 1) <= 1) return;
+      const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+      if (!sw.moved && Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+      sw.moved = true;
+      UI.panX = sw.panX - dx;
+      UI.panY = sw.panY - dy;
+      clampPan();
+      draw();
     });
     canvas.addEventListener('pointerup', function (e) {
       const sw = UI.swipe;
       UI.swipe = null;
       if (!sw) return;
       if (sw.id !== undefined && e.pointerId !== undefined && sw.id !== e.pointerId) return;
+      if (sw.moved) return;
       const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 16) {
-        const rect = canvas.getBoundingClientRect();
-        if (!rect.width) return;
-        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
-        const d = load();
-        const r = d.room;
-        const g = r && r.game;
-        if (!g || g.over) return;
-        const who = activeWhoOf(g) || 'me';
-        const a = g[who];
-        if (a.done) return;
-        const cs = rect.width / g.n;
-        const gx = Math.floor((e.clientX - rect.left) / cs);
-        const gy = Math.floor((e.clientY - rect.top) / cs);
-        const ox = gx - a.x, oy = gy - a.y;
-        if (Math.abs(ox) + Math.abs(oy) === 1) {
-          moveActive(ox === 1 ? 'right' : ox === -1 ? 'left' : oy === 1 ? 'down' : 'up');
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 16) {
+        if ((Number(UI.zoom) || 1) <= 1) {
+          if (Math.abs(dx) > Math.abs(dy)) moveActive(dx > 0 ? 'right' : 'left');
+          else moveActive(dy > 0 ? 'down' : 'up');
         }
         return;
       }
-      if (Math.abs(dx) > Math.abs(dy)) moveActive(dx > 0 ? 'right' : 'left');
-      else moveActive(dy > 0 ? 'down' : 'up');
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width) return;
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
+      const d = load();
+      const r = d.room;
+      const g = r && r.game;
+      if (!g || g.over) return;
+      const who = activeWhoOf(g) || 'me';
+      const a = g[who];
+      if (a.done) return;
+      const zoom = Math.max(1, Number(UI.zoom) || 1);
+      const cs = (rect.width / g.n) * zoom;
+      const gx = Math.floor((e.clientX - rect.left + UI.panX) / cs);
+      const gy = Math.floor((e.clientY - rect.top + UI.panY) / cs);
+      const ox = gx - a.x, oy = gy - a.y;
+      if (Math.abs(ox) + Math.abs(oy) === 1) {
+        moveActive(ox === 1 ? 'right' : ox === -1 ? 'left' : oy === 1 ? 'down' : 'up');
+      }
     });
     canvas.addEventListener('pointercancel', function () { UI.swipe = null; });
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
@@ -2659,6 +2789,11 @@
       render();
       return;
     }
+    if (t.getAttribute && t.getAttribute('data-mz-rules-mask') !== null) {
+      UI.rulesOpen = false;
+      render();
+      return;
+    }
     const b = t.closest ? t.closest('button') : null;
     if (!b || !UI.root || !UI.root.contains(b)) return;
     if (b.disabled) return;
@@ -2704,7 +2839,17 @@
     if (b.hasAttribute('data-mz-restart')) { restartGame(true); return; }
     if (b.hasAttribute('data-mz-again')) { restartGame(false); return; }
     if (b.hasAttribute('data-mz-to-room')) { leaveGame(true); return; }
-    if (b.hasAttribute('data-mz-rules')) { toast(RULES_TEXT); return; }
+    if (b.hasAttribute('data-mz-rules')) {
+      UI.rulesOpen = true;
+      render();
+      return;
+    }
+    if (b.hasAttribute('data-mz-rules-close')) {
+      UI.rulesOpen = false;
+      render();
+      return;
+    }
+    if (b.dataset && b.dataset.mzZoom) { setZoomStep(b.dataset.mzZoom); return; }
     if (b.dataset && b.dataset.mzMap) {
       const id = MC.normalizeMap(b.dataset.mzMap);
       const d = load();
@@ -2718,13 +2863,19 @@
   function onKey(e) {
     if (!alive()) return;
     if (e.target && /^(input|textarea|select)$/i.test(e.target.tagName || '')) return;
+    if (e.key === 'Escape' && UI.rulesOpen) {
+      e.preventDefault();
+      UI.rulesOpen = false;
+      render();
+      return;
+    }
     if (e.key === 'Escape' && UI.inviteOpen) {
       e.preventDefault();
       UI.inviteOpen = false;
       render();
       return;
     }
-    if (UI.inviteOpen) return;
+    if (UI.inviteOpen || UI.rulesOpen) return;
     const k = String(e.key || '').toLowerCase();
     const dir = KEYS[k];
     if (!dir) return;
@@ -2763,6 +2914,13 @@
     UI.confirmDissolve = false;
     UI.hideAt = 0;
     UI.idleCheckAt = 0;
+    UI.rulesOpen = false;
+    UI.zoom = 1;
+    UI.panX = 0;
+    UI.panY = 0;
+    UI.zoomKey = '';
+    UI.zoomPending = false;
+    UI.focusKey = '';
     avaCache = { src: '', img: null, ready: false };
   }
   function build(el) {

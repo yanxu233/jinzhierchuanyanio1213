@@ -439,7 +439,7 @@
       { key: 'g-fav-mine-post', no: '03', title: 'TA 收藏我的动态', list: taMinePosts, mode: 'mine', empty: '还没有收藏你发的动态。' },
       { key: 'g-fav-self-post', no: '04', title: 'TA 收藏自己的动态', list: taSelfPosts, mode: 'self', empty: '还没有收藏 TA 自己发的动态。' }
     ] : [
-      { key: 'g-fav-user', no: '01', title: '我收藏的', list: myItems, mode: 'user', empty: '还没有我收藏的消息。<br>在聊天 / 短信 / 动态私信 / qchat / vchat / 音乐私信里长按一条消息，或在动态里点星就会出现在这里。' }
+      { key: 'g-fav-user', no: '01', title: '我收藏的', list: myItems, mode: 'user', empty: '还没有我收藏的消息。<br>在聊天 / 短信 / 动态私信 / qchat / vchat / 音乐私信里长按消息进入多选再点「收藏」，或在动态里点星就会出现在这里。' }
     ];
     const data = { nm: nm, groups: groups };
     favDataCache = { sig: sig, data: data };
@@ -522,7 +522,7 @@
         '联系人的收藏按「TA 收藏我发的 / TA 收藏自己的」分开显示，聊天、短信、私信和动态都在这里。');
     } else {
       html += H.hero('FAVORITES', '我收藏的句子',
-        '在聊天、短信、动态私信、qchat、vchat、音乐私信里长按消息选「收藏」，或在动态里点星，就会落在这里；只保存在这台设备上。');
+        '在聊天、短信、动态私信、qchat、vchat、音乐私信里长按消息进入多选再点「收藏」，或在动态里点星，就会落在这里；只保存在这台设备上。');
     }
     html += RK.barHtml({
       id: 'fav-q',

@@ -2346,6 +2346,9 @@
     if (r === 'touch') return '触碰';
     if (r === 'xueji') return '雪迹';
     if (r === 'phone') return '手机';
+    if (r === 'qchat-chat') return 'qchat';
+    if (r === 'vchat-chat') return 'vchat';
+    if (r === 'music-dm') return '音乐私信';
     if (r === 'vchat') return '朋友圈';
     if (r === 'qchat') return 'qchat 动态';
     if (k === 'sms' || r === 'sms') return '短信';
@@ -2578,7 +2581,24 @@
       return;
     }
     if (route === 'qchat') {
+      /* qchat 动态通知落到 qchat 的动态页签 */
+      try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
+      if (typeof H.openChatBoxTarget === 'function') {
+        H.openChatBoxTarget('qchat', '', { view: 'zone', at: Date.now() });
+        return;
+      }
       if (H.current !== 'qchat' && typeof H.openApp === 'function') H.openApp('qchat');
+      return;
+    }
+    if (route === 'qchat-chat' || route === 'vchat-chat' || route === 'music-dm') {
+      /* qchat / vchat / 音乐私信的聊天消息：直达对应联系人的会话 */
+      const box = route === 'qchat-chat' ? 'qchat' : (route === 'vchat-chat' ? 'vchat' : 'music');
+      try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
+      if (typeof H.openChatBoxTarget === 'function') {
+        H.openChatBoxTarget(box, cid || '', { view: 'chat', at: Date.now() });
+        return;
+      }
+      if (H.current !== box && typeof H.openApp === 'function') H.openApp(box);
       return;
     }
     if (route === 'dm') {
@@ -2654,11 +2674,11 @@
     route = String(route || '');
     dmId = String(dmId || '');
     cid = String(cid || '');
-    if (route !== 'chat' && route !== 'sms' && route !== 'dm') return null;
+    if (route !== 'dm' && ['chat', 'sms', 'qchat-chat', 'vchat-chat', 'music-dm'].indexOf(route) < 0) return null;
     if (route === 'dm' && !dmId) return null;
-    /* 聊天 / 短信按联系人分会话：不同联系人的系统通知不合并、也不互相清掉；
+    /* 聊天框类按联系人分会话：不同联系人的系统通知不合并、也不互相清掉；
        点击 / 标记已读时靠 cid 落到那一位，而不是「此刻活跃的那本」 */
-    const perContact = !!(cid && (route === 'chat' || route === 'sms'));
+    const perContact = !!(cid && route !== 'dm');
     return {
       key: route + '|' + dmId + (perContact ? '|' + cid : ''),
       route: route,
@@ -2739,7 +2759,7 @@
             const nd = (n.data && typeof n.data === 'object') ? n.data : {};
             if (!nd.conv) return;
             const route = String(nd.route || '');
-            if (route !== 'chat' && route !== 'sms' && route !== 'dm') return;
+            if (route !== 'dm' && ['chat', 'sms', 'qchat-chat', 'vchat-chat', 'music-dm'].indexOf(route) < 0) return;
             const at = Number(nd.at) || 0;
             if (at && Date.now() - at > NOTIFY_MERGE_MS) return;
             const dmId = String(nd.dmId || '');
@@ -2757,7 +2777,9 @@
           const latest = active.reduce(function (m, r) { return Math.max(m, Number(r.at) || 0); }, 0) || Date.now();
           const names = [];
           active.forEach(function (r) {
-            const label = r.route === 'chat' ? '聊天' : r.route === 'sms' ? '短信' : '私信';
+            const label = r.route === 'chat' ? '聊天' : r.route === 'sms' ? '短信'
+              : r.route === 'qchat-chat' ? 'qchat' : r.route === 'vchat-chat' ? 'vchat'
+              : r.route === 'music-dm' ? '音乐私信' : '私信';
             if (names.indexOf(label) < 0) names.push(label);
           });
           const body = '还有 ' + active.length + ' 个会话有新消息：' + names.join('、');
@@ -3051,6 +3073,8 @@
     const k = String(kind || '');
     const r = String(route || '');
     if (k === 'social' || r === 'moments') return 'socialMsg';
+    if (r === 'qchat-chat' || r === 'vchat-chat') return 'chatMsg';
+    if (r === 'music-dm') return 'dmMsg';
     if (k === 'sms' || r === 'sms') return 'smsMsg';
     if (k === 'dm' || r === 'dm') return 'dmMsg';
     if (k === 'call') return 'call';
@@ -3933,8 +3957,18 @@
     }
     if (k === 'voice' || k === 'audio') return '[语音]';
     if (thumb) return (k === 'sticker' || d.sticker) ? '[表情包]' : '[图片]';
-    if (k === 'image' || k === 'pic' || k === 'gif') return '[图片]';
+    if (k === 'image' || k === 'pic' || k === 'gif' || k === 'img') return (d.sticker ? '[表情包]' : '[图片]');
     if (k === 'sticker') return String(d.text || '') || '[表情]';
+    if (k === 'packet') return '[红包]';
+    if (k === 'transfer') return '[转账]';
+    if (k === 'family') return '[亲属卡]';
+    if (k === 'gift') return '[礼物]' + (d.giftName ? ' ' + String(d.giftName).slice(0, 30) : '');
+    if (k === 'file') return '[文件]';
+    if (k === 'dice') return '[骰子]';
+    if (k === 'emoji') return String(d.text || '').slice(0, 90) || '[表情]';
+    if (k === 'invite') return '邀请你一起听' + (d.trackTitle ? '《' + String(d.trackTitle).slice(0, 40) + '》' : '');
+    if (k === 'track') return '分享了《' + String(d.trackTitle || '一首歌').slice(0, 40) + '》';
+    if (k === 'music') return String(d.trackTitle ? ('分享了《' + String(d.trackTitle).slice(0, 40) + '》') : (d.text || '[音乐]')).slice(0, 90);
     return String(d.text || '').slice(0, 90) || '发来一条消息';
   }
   /* 通知尊重「已读」：已读位置由 badges.js / moments.js 记在 yanio.x.ui.v1，
@@ -4178,6 +4212,111 @@
       valid: function () { return !alreadyRead(kind, rid, msgAt); }
     });
     if (hiddenNow && np && np.then) np.then(function (ok) { if (ok) noteBgNotified(1); });
+  });
+
+  /* qchat / vchat / 音乐私信 / 非当前联系人聊天：六个聊天框共用一套来消息通知 */
+  function chatBoxPeerName(cid, fallback) {
+    let name = '';
+    try {
+      const C = contactsLink();
+      if (cid && C && typeof C.name === 'function') name = C.name(cid, 'chat') || '';
+      if (!name && cid && C && typeof C.get === 'function') { const c = C.get(cid); if (c && c.name) name = c.name; }
+    } catch (e) {}
+    return String(name || fallback || '').trim() || peerName();
+  }
+  function chatBoxPeerAvatar(cid) {
+    let src = '';
+    try {
+      const C = contactsLink();
+      if (C && typeof C.avatarSrc === 'function') src = C.avatarSrc(cid) || '';
+    } catch (e) {}
+    if (!src) src = peerAvatar('chat', cid || undefined);
+    return resolveAvaSrc(src);
+  }
+  function chatBoxViewOpen(box, cid) {
+    if (document.hidden) return false;
+    if (box === 'chat') {
+      const v = document.getElementById('view-chat');
+      if (!v || v.hidden) return false;
+      let active = '';
+      try { const C = contactsLink(); if (C && typeof C.activeId === 'function') active = String(C.activeId() || ''); } catch (e) {}
+      return !cid || !active || active === String(cid);
+    }
+    const fn = H.chatboxView && H.chatboxView[box];
+    return typeof fn === 'function' ? !!fn(cid) : false;
+  }
+  const chatBoxNotifySeen = Object.create(null);
+  function notifyChatBoxIncoming(d) {
+    if (!d || typeof d !== 'object') return false;
+    const box = String(d.box || '');
+    if (box !== 'chat' && box !== 'qchat' && box !== 'vchat' && box !== 'music') return false;
+    if (d.fwd || d.silent || d.mute) return false;
+    const kind = String(d.kind || '');
+    if (kind === 'sys') return false;
+    const cid = String(d.cid || d.contactId || '');
+    if (!cid) return false;
+    const msgAt = Number(d.at) || Date.now();
+    const hiddenNow = bgActive();
+    const over = viewsOverlay();
+    if (!hiddenNow && !over && chatBoxViewOpen(box, cid)) {
+      if (!d.localApp) {
+        try {
+          const fn = H.chatboxMarkRead && H.chatboxMarkRead[box];
+          if (typeof fn === 'function') fn(cid, msgAt);
+        } catch (e) {}
+      }
+      return false;
+    }
+    const dk = box + '|' + cid + '|' + msgAt + '|' + kind + '|' + String(d.text || '').slice(0, 40) + '|' + (d.img ? '1' : '0');
+    const now = Date.now();
+    Object.keys(chatBoxNotifySeen).forEach(function (k) { if (now - chatBoxNotifySeen[k] > 5000) delete chatBoxNotifySeen[k]; });
+    if (chatBoxNotifySeen[dk]) return false;
+    chatBoxNotifySeen[dk] = now;
+    const route = box === 'qchat' ? 'qchat-chat' : (box === 'vchat' ? 'vchat-chat' : (box === 'music' ? 'music-dm' : 'chat'));
+    const stale = !hiddenNow && visSince > 0 && msgAt < visSince;
+    const soundKey = notifyEventKey('msg', route) || 'chatMsg';
+    const soundMode = bgSoundMode('msg', route);
+    if (!stale && soundMode !== 'system' && !(d.localApp && box === 'qchat' && !hiddenNow)) playEvent(soundKey);
+    if (dndActive()) return false;
+    if (stale) return false;
+    if (hiddenNow) {
+      noteBgIncoming(1);
+      if (S.notify.msg === false) notifySuppress('消息类后台通知已关闭', '', false);
+    }
+    if (S.notify.msg === false) return false;
+    const name = chatBoxPeerName(cid, d.name);
+    const text = contactMsgText({
+      kind: kind, text: d.text, img: d.img, sticker: d.sticker,
+      giftName: d.giftName, trackTitle: d.trackTitle, from: 'ta'
+    }, cid);
+    const thumb = String(d.img || '').trim();
+    const ava = chatBoxPeerAvatar(cid);
+    const title = notifyTitle(name, 'msg', route);
+    const action = function () {
+      try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
+      if (box === 'chat') {
+        const C = contactsLink();
+        if (cid && C && typeof C.switchTo === 'function') {
+          try { if (String(C.activeId ? C.activeId() : '') !== cid) C.switchTo(cid); } catch (e) {}
+        }
+        try { if (window.YanioShell && typeof window.YanioShell.open === 'function') window.YanioShell.open('chat'); } catch (e) {}
+        return;
+      }
+      try {
+        if (typeof H.openChatBoxTarget === 'function') H.openChatBoxTarget(box, cid, { view: 'chat', at: Date.now() });
+        else if (H.current !== box && typeof H.openApp === 'function') H.openApp(box);
+      } catch (e) {}
+    };
+    if (S.notify.banner) showBanner(title, text, action, 'msg', thumb, ava);
+    const np = systemNotify(name, text, 'yanio-msg', {
+      route: route, kind: 'msg', avatar: ava, contactId: cid, at: msgAt, count: 1,
+      pageSound: soundMode === 'page+silent'
+    });
+    if (hiddenNow && np && np.then) np.then(function (ok) { if (ok) noteBgNotified(1); });
+    return true;
+  }
+  window.addEventListener('yanio:chatbox-message', function (e) {
+    if (e && e.detail) notifyChatBoxIncoming(e.detail);
   });
 
   /* ================= 信息诊断 ================= */

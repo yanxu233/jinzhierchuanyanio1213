@@ -22,9 +22,9 @@
     return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
-  /* ---------------- 统计：最高分 / 局数 / 最高关 ---------------- */
+  /* ---------------- 统计：最高分 / 局数 / 最高关 + 音效设置 ---------------- */
   function blankStats() {
-    return { v: 1, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
+    return { v: 1, sound: true, vol: 70, duo: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
   }
   function normStat(raw, id) {
     const src = raw && typeof raw === 'object' ? raw : {};
@@ -39,7 +39,18 @@
     let d = null;
     try { d = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { d = null; }
     const out = blankStats();
-    const gs = d && d.games && typeof d.games === 'object' ? d.games : null;
+    if (!d || typeof d !== 'object') return out;
+    if (d.sound != null) out.sound = !!d.sound;
+    const vol = Number(d.vol);
+    if (d.vol != null && isFinite(vol)) out.vol = clamp(Math.round(vol), 0, 100);
+    const duoRaw = d.duo && typeof d.duo === 'object' ? d.duo : null;
+    if (duoRaw) {
+      ['merge', 'g2048', 'pop', 'link'].forEach(function (id) {
+        const one = duoRaw[id];
+        if (one && typeof one === 'object' && one.cid) out.duo[id] = one;
+      });
+    }
+    const gs = d.games && typeof d.games === 'object' ? d.games : null;
     if (!gs) return out;
     ['merge', 'g2048', 'pop', 'link'].forEach(function (id) {
       if (gs[id]) out.games[id] = normStat(gs[id], id);
@@ -70,6 +81,16 @@
   }
   function stat(id) {
     return readStats().games[id] || normStat({}, id);
+  }
+  function duoLoad(game) {
+    const d = readStats();
+    return d.duo && d.duo[game] && typeof d.duo[game] === 'object' ? d.duo[game] : null;
+  }
+  function duoSet(game, data) {
+    const d = readStats();
+    if (!d.duo || typeof d.duo !== 'object') d.duo = {};
+    if (data == null) delete d.duo[game]; else d.duo[game] = data;
+    return writeStats(d);
   }
   function record(id, score, lvl, opts) {
     const doc = readStats();
@@ -279,6 +300,768 @@
     return kinds.map(function (v) { return v == null || v < 0 ? v : alive[k++]; });
   }
 
+  /* ---------------- 音效设置（四款小游戏共用一份） ---------------- */
+  const VOL_LEVELS = [
+    { v: 35, label: '轻' },
+    { v: 70, label: '中' },
+    { v: 100, label: '响' }
+  ];
+  function volTier(v) {
+    const n = isFinite(Number(v)) ? Number(v) : 70;
+    let best = VOL_LEVELS[1], diff = Infinity;
+    VOL_LEVELS.forEach(function (lv) {
+      const dd = Math.abs(lv.v - n);
+      if (dd < diff) { diff = dd; best = lv; }
+    });
+    return best;
+  }
+  function volLabel(v) { return volTier(v).label; }
+  function isSoundOn() { return readStats().sound !== false; }
+  function setSound(on) {
+    const doc = readStats();
+    doc.sound = !!on;
+    writeStats(doc);
+    return doc.sound;
+  }
+  function setSoundVol(v) {
+    const doc = readStats();
+    doc.vol = clamp(Math.round(Number(v) || 0), 0, 100);
+    writeStats(doc);
+    return doc.vol;
+  }
+
+  /* ---------------- WebAudio 合成音效（无外部素材，跟随全站音效总开关与音量） ---------------- */
+  let AC = null;
+  function sysSound() {
+    try {
+      if (typeof window !== 'undefined' && window.YanioSystem && typeof window.YanioSystem.get === 'function') {
+        const sys = window.YanioSystem.get();
+        if (sys && sys.sound) {
+          return { on: sys.sound.on !== false, vol: Math.max(0, Math.min(100, Number(sys.sound.vol) || 0)) };
+        }
+      }
+    } catch (e) {}
+    return { on: true, vol: 65 };
+  }
+  function sfxAllowed() {
+    const doc = readStats();
+    if (doc.sound === false || !(doc.vol > 0)) return false;
+    const sys = sysSound();
+    return sys.on && sys.vol > 0;
+  }
+  function sfxGain() {
+    const doc = readStats();
+    const sys = sysSound();
+    return clamp((doc.vol / 70) * ((sys.vol || 65) / 65), 0.05, 1.5);
+  }
+  function getCtx() {
+    if (!sfxAllowed()) return null;
+    try {
+      const sys = window.YanioSystem;
+      if (sys && typeof sys.audioCtx === 'function') {
+        const shared = sys.audioCtx();
+        if (shared) { AC = shared; return shared; }
+      }
+      if (!AC) {
+        const Ctor = window.AudioContext || window.webkitAudioContext;
+        if (!Ctor) return null;
+        AC = new Ctor();
+      }
+      if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} }
+      return AC;
+    } catch (e) { return null; }
+  }
+  function toneAt(ctx, freq, dur, o) {
+    o = o || {};
+    try {
+      const t = ctx.currentTime + (o.at || 0);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = o.type || 'sine';
+      osc.frequency.setValueAtTime(Math.max(20, freq), t);
+      if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), t + dur);
+      const peak = Math.max(0.0005, o.vol == null ? 0.06 : o.vol);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t); osc.stop(t + dur + 0.03);
+    } catch (e) {}
+  }
+  function noiseAt(ctx, dur, o) {
+    o = o || {};
+    try {
+      const t = ctx.currentTime + (o.at || 0);
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = o.filter || 'lowpass';
+      flt.frequency.value = o.freq || 1600;
+      if (o.q) flt.Q.value = o.q;
+      const g = ctx.createGain();
+      g.gain.value = Math.max(0.0005, o.vol == null ? 0.05 : o.vol);
+      src.connect(flt); flt.connect(g); g.connect(ctx.destination);
+      src.start(t);
+    } catch (e) {}
+  }
+  let lastHapticAt = 0;
+  function haptic(kind, opts) {
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+      const now = Date.now();
+      if (now - lastHapticAt < 32) return;
+      opts = opts || {};
+      let pat = 0;
+      switch (kind) {
+        case 'tap': case 'click': case 'select': case 'undo': case 'turn': case 'invite': case 'reject': pat = 6; break;
+        case 'drop': case 'pop': case 'accept': pat = kind === 'accept' ? [10, 24, 14] : 10; break;
+        case 'match': pat = opts.chained ? [10, 24, 12] : 10; break;
+        case 'bounce': case 'slide': case 'tile': pat = 4; break;
+        case 'merge': pat = (Number(opts.tier) || 1) >= 10 ? [12, 30, 22] : 8; break;
+        case 'shuffle': case 'invalid': pat = [8, 24, 8]; break;
+        case 'level': pat = [12, 30, 16]; break;
+        case 'clear': pat = [14, 34, 14, 34, 24]; break;
+        case 'win': pat = [16, 36, 16, 36, 30]; break;
+        case 'over': pat = [22, 40, 32]; break;
+        default: pat = 0;
+      }
+      if (!pat) return;
+      lastHapticAt = now;
+      navigator.vibrate(pat);
+    } catch (e) {}
+  }
+  function sfx(kind, opts) {
+    opts = opts || {};
+    if (isSoundOn()) haptic(kind, opts);
+    if (!sfxAllowed()) return;
+    const ctx = getCtx();
+    if (!ctx) return;
+    const G = sfxGain();
+    const T = function (f, d, o) {
+      o = o || {};
+      toneAt(ctx, f, d, { type: o.type, to: o.to, at: o.at, vol: (o.vol == null ? 0.06 : o.vol) * G });
+    };
+    const N = function (d, o) {
+      o = o || {};
+      noiseAt(ctx, d, { filter: o.filter, freq: o.freq, q: o.q, at: o.at, vol: (o.vol == null ? 0.05 : o.vol) * G });
+    };
+    switch (kind) {
+      case 'tap':
+        N(0.032, { filter: 'bandpass', freq: 2800, q: 1.2, vol: 0.045 });
+        T(540, 0.05, { type: 'triangle', to: 470, vol: 0.04 });
+        break;
+      case 'click':
+        N(0.03, { filter: 'bandpass', freq: 2400, q: 1.2, vol: 0.04 });
+        T(660, 0.05, { type: 'triangle', vol: 0.035 });
+        break;
+      case 'select':
+        T(680, 0.06, { type: 'sine', vol: 0.05 });
+        T(900, 0.07, { type: 'sine', vol: 0.04, at: 0.035 });
+        break;
+      case 'drop':
+        T(330, 0.13, { type: 'sine', to: 180, vol: 0.07 });
+        N(0.045, { filter: 'lowpass', freq: 420, vol: 0.04, at: 0.02 });
+        break;
+      case 'bounce':
+        N(0.04, { filter: 'lowpass', freq: 300, vol: Math.min(0.05, 0.012 + (Number(opts.p) || 1) * 0.012) });
+        break;
+      case 'merge': {
+        const tier = clamp(Number(opts.tier) || 1, 1, 10);
+        const f = 392 * Math.pow(1.07, tier);
+        T(f, 0.1, { type: 'triangle', vol: 0.06 });
+        T(f * 1.5, 0.13, { type: 'sine', vol: 0.055, at: 0.055 });
+        N(0.03, { filter: 'bandpass', freq: 2600, vol: 0.03 });
+        if (tier >= 10) {
+          [523, 659, 784, 1047].forEach(function (n, i) { T(n, 0.16, { type: 'triangle', vol: 0.06, at: 0.1 + i * 0.07 }); });
+        }
+        break;
+      }
+      case 'pop': {
+        const n = clamp(Number(opts.n) || 2, 2, 20);
+        const base = 420 + Math.min(n, 10) * 48;
+        N(0.05, { filter: 'bandpass', freq: 2200, q: 0.8, vol: 0.05 });
+        T(base, 0.12, { type: 'triangle', to: base * 1.5, vol: 0.05 + Math.min(n, 12) * 0.002 });
+        T(base * 1.5, 0.09, { type: 'sine', vol: 0.035, at: 0.045 });
+        break;
+      }
+      case 'match':
+        T(523, 0.09, { type: 'triangle', vol: 0.055 });
+        T(784, 0.12, { type: 'triangle', vol: 0.05, at: 0.06 });
+        if (opts.chained) T(1047, 0.14, { type: 'sine', vol: 0.045, at: 0.12 });
+        N(0.03, { filter: 'bandpass', freq: 3000, vol: 0.03 });
+        break;
+      case 'slide':
+        N(0.07, { filter: 'bandpass', freq: 1300, q: 0.7, vol: 0.035 });
+        T(300, 0.06, { type: 'sine', to: 380, vol: 0.03 });
+        break;
+      case 'tile':
+        T(820, 0.045, { type: 'sine', vol: 0.025 });
+        break;
+      case 'undo':
+        T(440, 0.11, { type: 'triangle', to: 300, vol: 0.045 });
+        break;
+      case 'shuffle':
+        for (let i = 0; i < 5; i++) N(0.045, { filter: 'bandpass', freq: 1100 + i * 260, vol: 0.035, at: i * 0.04 });
+        break;
+      case 'invalid':
+        T(190, 0.11, { type: 'square', to: 150, vol: 0.03 });
+        N(0.04, { filter: 'lowpass', freq: 500, vol: 0.03 });
+        break;
+      case 'level':
+        [523, 659, 784, 1047].forEach(function (f, i) { T(f, 0.16, { type: 'triangle', vol: 0.06, at: i * 0.075 }); });
+        break;
+      case 'clear':
+        [523, 659, 784, 1047, 1319].forEach(function (f, i) { T(f, 0.22, { type: 'triangle', vol: 0.065, at: i * 0.07 }); });
+        N(0.25, { filter: 'highpass', freq: 3200, vol: 0.025, at: 0.1 });
+        break;
+      case 'win':
+        [523, 659, 784, 1047, 1319].forEach(function (f, i) { T(f, 0.24, { type: 'triangle', vol: 0.065, at: i * 0.085 }); });
+        T(1568, 0.4, { type: 'sine', vol: 0.05, at: 0.46 });
+        break;
+      case 'over':
+        [392, 330, 262].forEach(function (f, i) { T(f, 0.26, { type: 'triangle', vol: 0.06, at: i * 0.14 }); });
+        T(196, 0.4, { type: 'sine', vol: 0.05, at: 0.42 });
+        break;
+      case 'invite':
+        T(620, 0.1, { type: 'sine', vol: 0.055 });
+        T(820, 0.12, { type: 'sine', vol: 0.05, at: 0.085 });
+        break;
+      case 'accept':
+        T(587, 0.11, { type: 'triangle', vol: 0.06 });
+        T(880, 0.16, { type: 'triangle', vol: 0.06, at: 0.095 });
+        T(1175, 0.2, { type: 'sine', vol: 0.04, at: 0.19 });
+        break;
+      case 'reject':
+        T(330, 0.16, { type: 'sine', to: 230, vol: 0.055 });
+        break;
+      case 'turn':
+        T(opts.ta ? 523 : 784, 0.09, { type: 'sine', vol: 0.045 });
+        break;
+    }
+  }
+  function soundBtnHtml() {
+    const on = isSoundOn();
+    const label = on ? ('音效已开 · ' + volLabel(readStats().vol)) : '音效已关';
+    return '<button type="button" class="mg-sound-btn' + (on ? '' : ' is-off') + '" data-mg-sound ' +
+      'aria-label="' + label + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-haspopup="dialog" aria-expanded="false" title="' + label + '">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M4.6 9.3h3.1L12 5.6v12.8l-4.3-3.7H4.6z"/>' +
+        '<path class="mg-snd-wave" d="M15.1 9.1a4.2 4.2 0 0 1 0 5.8M17.6 6.8a7.6 7.6 0 0 1 0 10.4"/>' +
+        '<path class="mg-snd-x" d="M15.4 9.4l4.4 5.2M19.8 9.4l-4.4 5.2"/>' +
+      '</svg>' +
+    '</button>';
+  }
+  function syncSound(root) {
+    const doc = readStats();
+    const on = doc.sound !== false;
+    const label = on ? ('音效已开 · ' + volLabel(doc.vol)) : '音效已关';
+    const scope = root && root.querySelectorAll ? root : document;
+    const nodes = scope.querySelectorAll('[data-mg-sound]');
+    for (let i = 0; i < nodes.length; i++) {
+      const b = nodes[i];
+      b.classList.toggle('is-off', !on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.setAttribute('aria-label', label);
+      b.title = label;
+    }
+  }
+  function bindSound(root) {
+    if (!root || !root.querySelector) return;
+    syncSound(root);
+    const btn = root.querySelector('[data-mg-sound]');
+    if (!btn || btn.__mgSndBound) return;
+    btn.__mgSndBound = true;
+    const host = (btn.closest && btn.closest('.mg-stats')) || btn.parentNode;
+    const pop = document.createElement('div');
+    pop.className = 'mg-snd-pop';
+    pop.hidden = true;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', '游戏音效设置');
+    pop.innerHTML =
+      '<div class="mg-snd-row"><span>游戏音效</span>' +
+        '<button type="button" class="mg-snd-switch" data-mg-snd-toggle role="switch" aria-checked="true" aria-label="音效开关"><i></i></button>' +
+      '</div>' +
+      '<div class="mg-snd-levels" role="group" aria-label="音量">' +
+        VOL_LEVELS.map(function (lv) {
+          return '<button type="button" class="mg-snd-lv" data-mg-vol="' + lv.v + '" aria-pressed="false">' + lv.label + '</button>';
+        }).join('') +
+      '</div>';
+    if (host && host.appendChild) host.appendChild(pop);
+    function paintPop() {
+      syncSound(root);
+      const doc = readStats();
+      const on = doc.sound !== false;
+      const sw = pop.querySelector('[data-mg-snd-toggle]');
+      if (sw) {
+        sw.setAttribute('aria-checked', on ? 'true' : 'false');
+        sw.classList.toggle('on', on);
+      }
+      const tier = volTier(doc.vol);
+      const lvs = pop.querySelectorAll('[data-mg-vol]');
+      for (let i = 0; i < lvs.length; i++) {
+        const active = Number(lvs[i].getAttribute('data-mg-vol')) === tier.v;
+        lvs[i].classList.toggle('on', active);
+        lvs[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    }
+    function closePop() {
+      if (pop.hidden) return;
+      pop.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+    }
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (pop.hidden) {
+        paintPop();
+        pop.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+      } else closePop();
+    });
+    pop.addEventListener('click', function (e) {
+      e.stopPropagation();
+      const sw = e.target && e.target.closest ? e.target.closest('[data-mg-snd-toggle]') : null;
+      if (sw) {
+        const next = !isSoundOn();
+        setSound(next);
+        paintPop();
+        if (next) sfx('click');
+        try { if (typeof window !== 'undefined' && window.Home && typeof window.Home.toast === 'function') window.Home.toast(next ? '游戏音效已开' : '游戏音效已关'); } catch (err) {}
+        return;
+      }
+      const lv = e.target && e.target.closest ? e.target.closest('[data-mg-vol]') : null;
+      if (lv) {
+        const v = Number(lv.getAttribute('data-mg-vol'));
+        setSoundVol(v);
+        if (!isSoundOn()) setSound(true);
+        paintPop();
+        sfx(v <= 35 ? 'tap' : 'select');
+      }
+    });
+    if (!root.__mgSndOutside) {
+      root.__mgSndOutside = true;
+      root.addEventListener('click', function () {
+        const openPop = root.querySelector('.mg-snd-pop:not([hidden])');
+        if (!openPop) return;
+        openPop.hidden = true;
+        const b = root.querySelector('[data-mg-sound]');
+        if (b) b.setAttribute('aria-expanded', 'false');
+      });
+    }
+    paintPop();
+  }
+
+  /* ---------------- 联系人双人模式：纯选子辅助 + 面板控制器（四款游戏轮流一起玩） ---------------- */
+  function aiMergeX(balls, tier, width, rng) {
+    const W = Number(width) > 0 ? Number(width) : 340;
+    const margin = 18;
+    const r = typeof rng === 'function' ? rng : Math.random;
+    const live = (Array.isArray(balls) ? balls : []).filter(function (b) { return b && !b.dead; });
+    const same = live.filter(function (b) { return b.tier === tier; });
+    if (same.length) {
+      same.sort(function (a, b) { return (a.y || 0) - (b.y || 0); });
+      const top = same.slice(0, Math.min(3, same.length));
+      const target = top[Math.floor(r() * top.length) % top.length];
+      return clamp((Number(target.x) || W / 2) + (r() - 0.5) * 14, margin, W - margin);
+    }
+    return clamp(W * (0.28 + r() * 0.44), margin, W - margin);
+  }
+  function eval2048(grid, gain) {
+    const g = grid || [];
+    const lg = function (v) { return v > 0 ? Math.log2(v) : 0; };
+    let empty = 0, smooth = 0, mono = 0, merges = 0, maxV = 0;
+    for (let i = 0; i < 16; i++) {
+      if (!g[i]) empty++;
+      else if (g[i] > maxV) maxV = g[i];
+    }
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const i = r * 4 + c;
+        if (!g[i]) continue;
+        if (c < 3 && g[i + 1]) {
+          smooth -= Math.abs(lg(g[i]) - lg(g[i + 1]));
+          if (g[i] === g[i + 1]) merges++;
+        }
+        if (r < 3 && g[i + 4]) {
+          smooth -= Math.abs(lg(g[i]) - lg(g[i + 4]));
+          if (g[i] === g[i + 4]) merges++;
+        }
+      }
+    }
+    for (let r = 0; r < 4; r++) {
+      let up = 0, down = 0;
+      for (let c = 0; c < 3; c++) {
+        const a = lg(g[r * 4 + c]), b = lg(g[r * 4 + c + 1]);
+        if (a > b) down += a - b; else up += b - a;
+      }
+      mono -= Math.min(up, down);
+    }
+    for (let c = 0; c < 4; c++) {
+      let up = 0, down = 0;
+      for (let r = 0; r < 3; r++) {
+        const a = lg(g[r * 4 + c]), b = lg(g[(r + 1) * 4 + c]);
+        if (a > b) down += a - b; else up += b - a;
+      }
+      mono -= Math.min(up, down);
+    }
+    let inCorner = false;
+    [0, 3, 12, 15].forEach(function (i) { if (maxV > 0 && g[i] === maxV) inCorner = true; });
+    const maxLg = lg(maxV);
+    return (Number(gain) || 0) + empty * 140 + smooth * 5 + mono * 10 + merges * 14 + (inCorner ? maxLg * 18 : 0);
+  }
+  function ai2048Move(grid, rng) {
+    const dirs = ['left', 'down', 'right', 'up'];
+    const r = typeof rng === 'function' ? rng : Math.random;
+    let best = null, bestVal = -Infinity;
+    for (let i = 0; i < dirs.length; i++) {
+      const res = slide2048(grid, dirs[i]);
+      if (!res.moved) continue;
+      const val = eval2048(res.grid, res.gain);
+      if (val > bestVal + 1e-6) { bestVal = val; best = dirs[i]; }
+      else if (Math.abs(val - bestVal) <= 1e-6 && r() < 0.35) best = dirs[i];
+    }
+    return best;
+  }
+  function popBestGroup(grid, n, rng) {
+    const groups = popGroups(grid, n || POP_N);
+    if (!groups.length) return null;
+    let bestVal = -1, ties = [];
+    groups.forEach(function (g) {
+      const val = popScore(g.length);
+      if (val > bestVal) { bestVal = val; ties = [g]; }
+      else if (val === bestVal) ties.push(g);
+    });
+    const r = typeof rng === 'function' ? rng : Math.random;
+    return ties[Math.floor(r() * ties.length) % ties.length];
+  }
+  function linkBestPair(kinds, rows, cols, rng) {
+    const pairs = linkMatches(kinds, rows, cols);
+    if (!pairs.length) return null;
+    const r = typeof rng === 'function' ? rng : Math.random;
+    const start = Math.floor(r() * pairs.length) % pairs.length;
+    for (let k = 0; k < pairs.length; k++) {
+      const pr = pairs[(start + k) % pairs.length];
+      const path = linkFindPath(kinds, rows, cols, pr[0], pr[1]);
+      if (path) return { a: pr[0], b: pr[1], path: path };
+    }
+    return null;
+  }
+
+  function contactsApi() {
+    try { return (typeof window !== 'undefined' && window.Y && window.Y.contacts) || null; } catch (e) { return null; }
+  }
+  function contactList() {
+    const C = contactsApi();
+    if (!C || typeof C.list !== 'function') return [];
+    try { return C.list() || []; } catch (e) { return []; }
+  }
+  function contactInfo(cid) {
+    const id = String(cid || '');
+    const C = contactsApi();
+    let c = null;
+    try { if (C && typeof C.get === 'function') c = C.get(id); } catch (e) {}
+    let name = '';
+    try { if (C && typeof C.name === 'function') name = C.name(id, 'chat'); } catch (e) {}
+    if (!name && c && c.name) name = c.name;
+    if (!name) name = '联系人';
+    let avatar = '';
+    try { if (C && typeof C.avatarSrc === 'function') avatar = C.avatarSrc(id); } catch (e) {}
+    if (!avatar && c && c.avatar) avatar = c.avatar;
+    if (!avatar) {
+      try {
+        const H = typeof window !== 'undefined' ? window.Home : null;
+        if (H && H.identity && typeof H.identity.avatar === 'function') avatar = H.identity.avatar('peer', 'sms', id) || '';
+      } catch (e) {}
+    }
+    return { id: id, name: name, avatar: avatar || '' };
+  }
+  function avaHtml(info, cls) {
+    const name = info && info.name ? String(info.name) : '?';
+    const initial = name.trim().slice(0, 1).toUpperCase() || '?';
+    const c = cls || 'mg-ava';
+    if (info && info.avatar) {
+      return '<span class="' + c + ' has-img" style="background-image:url(\'' + esc(info.avatar) + '\')" role="img" aria-label="' + esc(name) + '"></span>';
+    }
+    return '<span class="' + c + '" aria-hidden="true">' + esc(initial) + '</span>';
+  }
+  const DUO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<circle cx="9" cy="8.5" r="3"/><path d="M3.8 19c.4-3 2.5-4.7 5.2-4.7s4.8 1.7 5.2 4.7"/>' +
+    '<circle cx="16.5" cy="9.5" r="2.4"/><path d="M15.3 14.9c2.5-.3 4.3 1.1 4.9 3.6"/></svg>';
+  function contribHtml(duo, contrib) {
+    if (!duo || typeof duo.active !== 'function' || !duo.active()) return '';
+    const c = typeof duo.contact === 'function' ? duo.contact() : null;
+    const me = Math.max(0, Math.floor(Number(contrib && contrib.me) || 0));
+    const ta = Math.max(0, Math.floor(Number(contrib && contrib.ta) || 0));
+    return '<span class="mg-over-contrib">你 ' + fmtScore(me) + ' 分 · ' + esc(c && c.name ? c.name : 'TA') + ' ' + fmtScore(ta) + ' 分</span>';
+  }
+  function sendBtnHtml(id, duo) {
+    const c = duo && typeof duo.active === 'function' && duo.active() ? duo.contact() : null;
+    if (!c) return '';
+    return '<button type="button" class="mg-btn ghost" id="' + esc(id) + '">发给 ' + esc(c.name) + '</button>';
+  }
+  function sendChatLine(cid, text) {
+    if (!cid || !text) return false;
+    let ok = false, docSaved = null, keyUsed = '';
+    try {
+      const Y = (typeof window !== 'undefined' && window.Y) || null;
+      const C = Y && Y.contacts;
+      if (C && typeof C.chatDoc === 'function' && typeof C.saveChatDoc === 'function') {
+        const doc = C.chatDoc(cid);
+        if (doc) {
+          if (!Array.isArray(doc.messages)) doc.messages = [];
+          doc.messages.push({
+            id: 'mg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+            from: 'ta', kind: 'text', text: String(text), at: Date.now(), viaMinigame: 1
+          });
+          ok = C.saveChatDoc(cid, doc) !== false;
+          docSaved = doc;
+          keyUsed = (typeof C.activeId === 'function' && C.activeId() === cid) ? 'yanio.chat.v1' : ('yanio.chat.v1.archive.' + cid);
+        }
+      }
+    } catch (e) { ok = false; }
+    if (ok && docSaved) {
+      try {
+        const cf = typeof document !== 'undefined' ? document.getElementById('chat-frame') : null;
+        if (cf && cf.contentWindow) cf.contentWindow.dispatchEvent(new StorageEvent('storage', { key: keyUsed, newValue: JSON.stringify(docSaved) }));
+      } catch (e) {}
+    }
+    return ok;
+  }
+  function createDuo(opts) {
+    opts = opts || {};
+    const root = opts.root || null;
+    const el = opts.el || (root && root.querySelector ? root.querySelector('.mg-duo') : null);
+    const state = {
+      mode: 'solo', contact: null, turn: 'me', pending: null, rejected: null,
+      timer: 0, taTimer: 0, sheet: null, destroyed: false
+    };
+    const acceptPct = opts.acceptPct == null ? 82 : clamp(Number(opts.acceptPct) || 0, 0, 100);
+    const taDelay = opts.delayMs == null ? 720 : Math.max(150, Number(opts.delayMs) || 720);
+    const soloHint = opts.soloHint || '自己玩，或邀请一位联系人轮流一起玩';
+    const duoHint = opts.duoHint || '轮流操作，分数一起算';
+    const sheetSub = opts.sheetSub || '选一位联系人，等 TA 同意后就可以轮流一起玩。';
+
+    function toast(msg) {
+      try { if (typeof window !== 'undefined' && window.Home && typeof window.Home.toast === 'function') window.Home.toast(msg); } catch (e) {}
+    }
+    function clearTimer() { if (state.timer) { clearTimeout(state.timer); state.timer = 0; } }
+    function clearTaTimer() { if (state.taTimer) { clearTimeout(state.taTimer); state.taTimer = 0; } }
+
+    function render() {
+      if (!el || state.destroyed) return;
+      if (state.mode === 'pending' && state.pending) {
+        const p = state.pending;
+        el.innerHTML = '<div class="mg-duo-card is-pending">' +
+          avaHtml(p) +
+          '<span class="mg-duo-self"><b>已邀请 ' + esc(p.name) + '</b><em>等 TA 回应…</em></span>' +
+          '<button type="button" class="mg-btn sm ghost" data-duo="cancel">取消邀请</button>' +
+        '</div>';
+      } else if (state.mode === 'rejected' && state.rejected) {
+        const p = state.rejected;
+        el.innerHTML = '<div class="mg-duo-card is-rejected">' +
+          avaHtml(p) +
+          '<span class="mg-duo-self"><b>' + esc(p.name) + ' 婉拒了</b><em>可以再邀一次，或换一位联系人</em></span>' +
+          '<span class="mg-duo-acts">' +
+            '<button type="button" class="mg-btn sm" data-duo="reinvite" data-cid="' + esc(p.id) + '">再邀请</button>' +
+            '<button type="button" class="mg-btn sm ghost" data-duo="pick">换一位</button>' +
+          '</span>' +
+        '</div>';
+      } else if (state.mode === 'duo' && state.contact) {
+        const c = state.contact;
+        const taTurn = state.turn === 'ta';
+        el.innerHTML = '<div class="mg-duo-card is-duo' + (taTurn ? ' is-ta-turn' : '') + '">' +
+          '<span class="mg-duo-avas">' + avaHtml({ name: opts.meName || '我' }, 'mg-ava me') + avaHtml(c) + '</span>' +
+          '<span class="mg-duo-self"><b>和 ' + esc(c.name) + ' 一起玩</b><em>' + esc(duoHint) + '</em></span>' +
+          '<span class="mg-duo-turn' + (taTurn ? ' ta' : '') + '"><i></i>' + (taTurn ? '轮到 ' + esc(c.name) : '轮到你了') + '</span>' +
+          '<button type="button" class="mg-btn sm ghost" data-duo="exit">自己玩</button>' +
+        '</div>';
+      } else {
+        el.innerHTML = '<div class="mg-duo-card">' +
+          '<span class="mg-duo-self"><b>自己玩</b><em>' + esc(soloHint) + '</em></span>' +
+          '<button type="button" class="mg-btn sm" data-duo="pick">' + DUO_ICON + '和联系人一起玩</button>' +
+        '</div>';
+      }
+    }
+    function closeSheet() {
+      if (state.sheet) { state.sheet.remove(); state.sheet = null; }
+    }
+    function openSheet() {
+      closeSheet();
+      const list = contactList();
+      let rows;
+      if (!list.length) {
+        rows = '<div class="mg-sheet-empty">通讯录里还没有联系人。先去桌面「联系人」添加一位，再回来一起玩。</div>';
+      } else {
+        rows = list.map(function (c) {
+          const ci = contactInfo(c.id);
+          return '<div class="mg-contact">' + avaHtml(ci) +
+            '<span class="mg-contact-main"><b>' + esc(ci.name) + '</b><small>' + esc(duoHint) + '</small></span>' +
+            '<button type="button" class="mg-btn sm" data-duo="invite" data-cid="' + esc(ci.id) + '">邀请</button>' +
+          '</div>';
+        }).join('');
+      }
+      const wrap = document.createElement('div');
+      wrap.className = 'mg-mask';
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-modal', 'true');
+      wrap.setAttribute('aria-label', '和联系人一起玩');
+      wrap.innerHTML =
+        '<div class="mg-sheet">' +
+          '<div class="mg-sheet-head">' +
+            '<div><span class="mg-kicker">PLAY TOGETHER</span><b>和联系人一起玩</b>' +
+              '<p class="mg-sheet-sub">' + esc(sheetSub) + '</p></div>' +
+            '<button type="button" class="mg-icon-btn" data-duo="sheet-close" aria-label="关闭邀请名单">×</button>' +
+          '</div>' +
+          '<div class="mg-contact-list">' + rows + '</div>' +
+        '</div>';
+      wrap.addEventListener('click', function (e) {
+        if (e.target === wrap) { closeSheet(); return; }
+        const b = e.target && e.target.closest ? e.target.closest('[data-duo]') : null;
+        if (!b) return;
+        const act = b.getAttribute('data-duo');
+        if (act === 'sheet-close') closeSheet();
+        else if (act === 'invite') invite(b.getAttribute('data-cid'));
+      });
+      const mount = (root && root.querySelector && root.querySelector('.mg-app')) || root || document.body;
+      if (mount && mount.appendChild) mount.appendChild(wrap); else document.body.appendChild(wrap);
+      state.sheet = wrap;
+    }
+    function resolveInvite() {
+      if (state.destroyed || state.mode !== 'pending' || !state.pending) return;
+      const ci = state.pending;
+      state.pending = null;
+      if (Math.random() * 100 < acceptPct) {
+        state.mode = 'duo';
+        state.contact = ci;
+        state.turn = 'me';
+        state.rejected = null;
+        render();
+        sfx('accept');
+        toast(ci.name + ' 同意了，和你轮流一起玩');
+        if (typeof opts.onStart === 'function') { try { opts.onStart(ci); } catch (e) {} }
+      } else {
+        state.mode = 'rejected';
+        state.rejected = ci;
+        state.turn = 'me';
+        render();
+        sfx('reject');
+        toast(ci.name + ' 婉拒了，可以再邀请一次');
+      }
+    }
+    function invite(cid) {
+      closeSheet();
+      const ci = contactInfo(cid);
+      if (!ci.id) return;
+      clearTimer(); clearTaTimer();
+      state.mode = 'pending';
+      state.pending = ci;
+      state.rejected = null;
+      render();
+      sfx('invite');
+      toast('已邀请 ' + ci.name + '，等 TA 回应…');
+      state.timer = setTimeout(function () {
+        state.timer = 0;
+        resolveInvite();
+      }, Math.floor(900 + Math.random() * 1300));
+    }
+    function cancelInvite() {
+      clearTimer();
+      state.pending = null;
+      state.mode = state.contact ? 'duo' : 'solo';
+      render();
+      sfx('click');
+    }
+    function exitDuo() {
+      clearTimer(); clearTaTimer();
+      state.mode = 'solo';
+      state.contact = null;
+      state.rejected = null;
+      state.turn = 'me';
+      render();
+      sfx('click');
+      if (typeof opts.onExit === 'function') { try { opts.onExit(); } catch (e) {} }
+    }
+    function setTurn(who, o) {
+      o = o || {};
+      clearTaTimer();
+      if (state.mode !== 'duo') { state.turn = 'me'; render(); return; }
+      who = who === 'ta' ? 'ta' : 'me';
+      const changed = state.turn !== who;
+      state.turn = who;
+      render();
+      if (changed && o.sound !== false) sfx('turn', { ta: who === 'ta' });
+      if (who === 'ta') {
+        const delay = o.delay == null ? taDelay : Math.max(150, Number(o.delay) || taDelay);
+        state.taTimer = setTimeout(function () {
+          state.taTimer = 0;
+          if (state.destroyed || state.mode !== 'duo' || state.turn !== 'ta') return;
+          if (typeof opts.onTaTurn === 'function') { try { opts.onTaTurn(state.contact); } catch (e) {} }
+        }, delay);
+      }
+    }
+    function halt() {
+      clearTaTimer();
+      if (state.mode === 'duo' && state.turn === 'ta') { state.turn = 'me'; render(); }
+    }
+    function restore(cid, turn) {
+      const id = String(cid || '');
+      if (!id) return false;
+      const C = contactsApi();
+      if (C && typeof C.get === 'function') {
+        let found = null;
+        try { found = C.get(id); } catch (e) { found = null; }
+        if (!found) return false;
+      }
+      const ci = contactInfo(id);
+      if (!ci.id) return false;
+      clearTimer(); clearTaTimer();
+      state.mode = 'duo';
+      state.contact = ci;
+      state.pending = null;
+      state.rejected = null;
+      state.turn = 'me';
+      setTurn(turn === 'ta' ? 'ta' : 'me', { sound: false });
+      return true;
+    }
+    function noteHtml() {
+      if (!(state.mode === 'duo' && state.contact)) return '';
+      return '<span class="mg-over-duo">' + avaHtml(state.contact, 'mg-ava sm') +
+        '<em>和 ' + esc(state.contact.name) + ' 一起玩</em></span>';
+    }
+    function onElClick(e) {
+      const b = e.target && e.target.closest ? e.target.closest('[data-duo]') : null;
+      if (!b) return;
+      const act = b.getAttribute('data-duo');
+      if (act === 'pick') { sfx('tap'); openSheet(); }
+      else if (act === 'invite') invite(b.getAttribute('data-cid'));
+      else if (act === 'reinvite') invite(b.getAttribute('data-cid'));
+      else if (act === 'cancel') cancelInvite();
+      else if (act === 'exit') exitDuo();
+    }
+    if (el) el.addEventListener('click', onElClick);
+    render();
+    return {
+      active: function () { return state.mode === 'duo' && !!state.contact; },
+      who: function () { return state.mode === 'duo' ? state.turn : 'me'; },
+      contact: function () { return state.contact; },
+      mode: function () { return state.mode; },
+      canPlay: function () { return state.mode === 'solo' || state.mode === 'rejected' || (state.mode === 'duo' && state.turn === 'me'); },
+      restore: restore,
+      setTurn: setTurn,
+      halt: halt,
+      noteHtml: noteHtml,
+      openSheet: openSheet,
+      destroy: function () {
+        state.destroyed = true;
+        clearTimer(); clearTaTimer(); closeSheet();
+        if (el) el.removeEventListener('click', onElClick);
+      }
+    };
+  }
+
   /* ---------------- 合成大西瓜配置 ---------------- */
   const FRUITS = [
     { n: '樱桃', c: ['#e9787a', '#c94d55'], r: 13 },
@@ -306,7 +1089,7 @@
         '<h3 class="mg-title">' + esc(o.title || '') + '</h3>' +
         (o.sub ? '<p class="mg-sub">' + esc(o.sub) + '</p>' : '') +
       '</div>' +
-      '<div class="mg-stats">' + stats + '</div>' +
+      '<div class="mg-stats">' + soundBtnHtml() + stats + '</div>' +
     '</div>';
   }
   function onClose(root, fn) {
@@ -325,11 +1108,17 @@
     STATS_KEY: STATS_KEY,
     clamp: clamp, esc: esc, fmtScore: fmtScore,
     blankStats: blankStats, parseStats: parseStats, readStats: readStats, writeStats: writeStats,
-    stat: stat, record: record, fmtStats: fmtStats,
+    stat: stat, record: record, fmtStats: fmtStats, duoLoad: duoLoad, duoSet: duoSet,
+    VOL_LEVELS: VOL_LEVELS, volTier: volTier, volLabel: volLabel, haptic: haptic,
+    isSoundOn: isSoundOn, setSound: setSound, setSoundVol: setSoundVol, sfx: sfx,
+    soundBtnHtml: soundBtnHtml, syncSound: syncSound, bindSound: bindSound,
     slide2048: slide2048, spawn2048: spawn2048, new2048: new2048, has2048Move: has2048Move, empty2048: empty2048,
     POP_N: POP_N, POP_CLEAR_BONUS: POP_CLEAR_BONUS, popLevelTarget: popLevelTarget, popLevelColors: popLevelColors,
     popGroups: popGroups, popAfterPop: popAfterPop, popScore: popScore,
     linkFindPath: linkFindPath, linkMatches: linkMatches, newLinkKinds: newLinkKinds, shuffleLinkKinds: shuffleLinkKinds,
+    aiMergeX: aiMergeX, eval2048: eval2048, ai2048Move: ai2048Move, popBestGroup: popBestGroup, linkBestPair: linkBestPair,
+    contactList: contactList, contactInfo: contactInfo, avaHtml: avaHtml, createDuo: createDuo,
+    contribHtml: contribHtml, sendBtnHtml: sendBtnHtml, sendChatLine: sendChatLine,
     FRUITS: FRUITS, MERGE_SCORE: MERGE_SCORE,
     headHtml: headHtml, onClose: onClose
   };

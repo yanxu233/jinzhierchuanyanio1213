@@ -1,7 +1,7 @@
 /* ============================================================
    yanio · 消息长按操作
-   - 长按（触屏 / 鼠标左键）/ 右键（桌面）消息：引用 / 撤回 / 收藏 / 删除
-   - 收藏进入多选：底部操作条，可批量收藏、批量删除
+   - 长按（触屏 / 鼠标左键）/ 右键（桌面）消息：引用 / 复制 / 朗读 / 多选 / 存相册 / 撤回 / 删除
+   - 收藏与转发走多选：底部操作条，可批量转发、批量收藏、批量删除
    - 数据仍写 yanio.chat.v1：fav 表示我收藏，删除即从会话里移除
    - 引用交给 core.js 在下一条发出时带上
    ============================================================ */
@@ -448,8 +448,7 @@
           ? '<button type="button" data-ma="copy"><i>⧉</i><span>复制</span></button>' : '') +
         ((item.from !== 'me' || readMineOn()) && (item.kind === 'text' || item.kind === 'emoji') && canSpeak() && speakableText(item.text) && !inlineVoiceBtn()
           ? '<button type="button" data-ma="speak"><i>♪</i><span>朗读</span></button>' : '') +
-        '<button type="button" data-ma="fwd" title="转发到短信 / 私信"><i>↗</i><span>转发</span></button>' +
-        '<button type="button" data-ma="fav"><i>★</i><span>收藏</span></button>' +
+        '<button type="button" data-ma="multi"><i>☰</i><span>多选</span></button>' +
         (item.kind === 'image' ? '<button type="button" data-ma="album"><i>▣</i><span>存相册</span></button>' : '') +
         (item.from === 'me' ? '<button type="button" data-ma="recall" class="danger"><i>↺</i><span>撤回</span></button>' : '') +
         '<button type="button" data-ma="del" class="danger"><i>⌫</i><span>删除</span></button>' +
@@ -500,23 +499,7 @@
         });
         return;
       }
-      if(act === 'fwd'){
-        closeMenu();
-        var par = null;
-        try { par = (window.parent && window.parent !== window) ? window.parent : null; } catch(e) {}
-        var HM = par && par.Home;
-        if(HM && typeof HM.forwardToThread === 'function'){
-          /* 用存储里的原始消息转发：图片 / 表情包 / 语音 / 网页卡才不会被压成文字 */
-          var payload = findMsg(item.id) || { kind: item.kind, text: item.text };
-          if(HM.forwardToThread(payload, '聊天')) fwdToast('已转发到短信 / 私信');
-          else fwdToast('这条内容转发不了');
-        } else {
-          fwdToast('从桌面打开聊天后才能转发');
-        }
-        return;
-      }
-      if(act === 'fav'){
-        /* 点收藏 = 进入多选收藏：可以接着点其它消息，再按底部「收藏」批量收 */
+      if(act === 'multi'){
         closeMenu();
         enterMs(item);
         return;
@@ -555,6 +538,7 @@
     multiBar.innerHTML =
       '<span class="ms-count"><b>0</b> 条已选</span>' +
       '<div class="ms-acts">' +
+        '<button type="button" data-ms-act="fwd">转发</button>' +
         '<button type="button" data-ms-act="fav">收藏</button>' +
         '<button type="button" data-ms-act="del" class="danger">删除</button>' +
         '<button type="button" data-ms-act="cancel">取消</button>' +
@@ -568,6 +552,38 @@
       if(act === 'cancel'){ exitMs(); return; }
       var items = selectedItems();
       if(!items.length) return;
+      if(act === 'fwd'){
+        var targetWin = window, HM = null, depth = 0;
+        while(depth < 5){
+          try {
+            if(!targetWin.parent || targetWin.parent === targetWin) break;
+            targetWin = targetWin.parent;
+          } catch(e) { break; }
+          depth++;
+          try { if(targetWin.Home && (targetWin.Home.msgActions || targetWin.Home.forwardToThread)) { HM = targetWin.Home; break; } } catch(e) {}
+        }
+        if(!HM) { try { HM = window.Home || (window.parent && window.parent.Home) || null; } catch(e) {} }
+        if(!HM || (!HM.msgActions && typeof HM.forwardToThread !== 'function')){
+          fwdToast('从桌面打开聊天后才能转发');
+          return;
+        }
+        var payloads = [];
+        items.forEach(function(it){
+          /* 用存储里的原始消息转发：图片 / 表情包 / 语音 / 网页卡才不会被压成文字 */
+          payloads.push(findMsg(it.id) || { kind: it.kind, text: it.text, img: it.img, sticker: it.stickerImg ? 1 : 0 });
+        });
+        exitMs();
+        if(HM.msgActions && typeof HM.msgActions.pickForward === 'function'){
+          HM.msgActions.pickForward(payloads, '聊天');
+          return;
+        }
+        var okN = 0;
+        payloads.forEach(function(payload){
+          if(HM.forwardToThread && HM.forwardToThread(payload, '聊天')) okN++;
+        });
+        fwdToast(okN ? ('已转发 ' + okN + ' 条到短信 / 私信') : '这些内容转发不了');
+        return;
+      }
       if(act === 'fav'){
         setFav(items, true);
         exitMs();
@@ -609,7 +625,7 @@
     var n = chat.querySelectorAll('article.msg.ms-sel').length;
     if(multiCount) multiCount.textContent = String(n);
     if(multiBar){
-      multiBar.querySelectorAll('[data-ms-act="fav"],[data-ms-act="del"]').forEach(function(b){
+      multiBar.querySelectorAll('[data-ms-act="fwd"],[data-ms-act="fav"],[data-ms-act="del"]').forEach(function(b){
         b.disabled = n === 0;
       });
     }

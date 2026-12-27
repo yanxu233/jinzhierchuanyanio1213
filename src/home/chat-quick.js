@@ -110,11 +110,11 @@
   }
   function normBox(box) {
     box = String(box || '');
-    if (box === 'chat' || box === 'qchat' || box === 'vchat') return box;
+    if (box === 'chat' || box === 'qchat' || box === 'vchat' || box === 'sms') return box;
     try {
       var vc = document.getElementById('view-chat');
       if (vc && !vc.hidden) return 'chat';
-      if (H.current === 'qchat' || H.current === 'vchat') return H.current;
+      if (H.current === 'qchat' || H.current === 'vchat' || H.current === 'sms') return H.current;
     } catch (e) {}
     return 'chat';
   }
@@ -149,6 +149,12 @@
     if (box === 'vchat') {
       try {
         window.dispatchEvent(new CustomEvent('yanio:vchat-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
+        return true;
+      } catch (e) { return false; }
+    }
+    if (box === 'sms') {
+      try {
+        window.dispatchEvent(new CustomEvent('yanio:sms-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
         return true;
       } catch (e) { return false; }
     }
@@ -192,7 +198,7 @@
   function showOverlay(app, opts) {
     if (ov) closeOverlay();
     ensureStyle();
-    switchContact(opts.cid);
+    if (opts.box !== 'sms') switchContact(opts.cid);
     var def = (H.apps && H.apps[app]) || null;
     if (!def || typeof def.build !== 'function') { toast('这个应用没有加载成功，刷新后再试'); return; }
 
@@ -528,7 +534,7 @@
       return;
     }
     var payload;
-    if (s.box === 'chat') {
+    if (s.box === 'chat' || s.box === 'sms') {
       payload = {
         kind: 'gift', text: '[礼物] ' + gift.name,
         gift: {

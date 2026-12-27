@@ -1,8 +1,8 @@
-/* yanio · 桌面：查岗独立应用（桌面第三页）
-   - 查岗 / 偷拿手机 / 换我的状态 / 跨页转发 / 收藏 分页签，不再挤在设置里
-   - 查岗本身只保留两种模式：普通文字查岗（text）与雪迹查岗（snow）
-   - 开关（直接开关功能）与概率（只调触发频率）分区块展示
-   - 查岗记录把文字查岗与雪迹查岗分开两个页签，各自独立搜索 / 折叠
+/* yanio · 桌面：被查岗应用（桌面第三页）
+   - 记录 / 设置 / 偷拿手机 / 换状态 / 转发 / 收藏 分页签
+   - 查岗功能：自动间隔 + 概率、TA 主动查岗、手动「让 TA 查一次岗」；雪迹作品多框外发也会进入查岗
+   - 没有查岗模式二选一，记录统一按时间倒序展示（文字 + 雪迹触发）
+   - 开关（直接开关）与概率（触发频率）分区块展示
    数据仍存 yanio.relay.v1 / yanio.snow.v1 / yanio.reply.v1 / yanio.status.cfg.v1，不新增存储键。 */
 (function () {
   "use strict";
@@ -50,9 +50,7 @@
     tab: 'rec',
     cid: '',
     recCid: '',
-    recTab: 'text',
-    recText: RK.createState ? RK.createState() : { query: '', from: '', to: '', open: {} },
-    recSnow: RK.createState ? RK.createState() : { query: '', from: '', to: '', open: {} }
+    rec: RK.createState ? RK.createState() : { query: '', from: '', to: '', open: {} }
   };
   let rootEl = null;
 
@@ -223,21 +221,15 @@
     return out;
   }
 
-  function modeOf(cid) {
-    const c = (relayLoad(cid) || {}).check || {};
-    return c.mode === 'snow' ? 'snow' : 'text';
-  }
   function commonVal(cid, key) {
-    const mode = modeOf(cid);
-    if (mode === 'snow') return snowExt(cid)[key];
+    const sx = snowExt(cid);
+    if (sx[key] != null) return sx[key];
     const c = (relayLoad(cid) || {}).check || {};
     const v = c[key];
     return v == null ? (checkDefaults()[key] != null ? checkDefaults()[key] : SNOW_DEFAULT[key]) : v;
   }
   function commonUnit(cid, key) {
-    const mode = modeOf(cid);
-    if (mode === 'snow') return timeUnitOf(snowExt(cid)[key]);
-    return timeUnitOf(((relayLoad(cid) || {}).check || {})[key]);
+    return timeUnitOf(snowExt(cid)[key]);
   }
   function setCommon(cid, key, val) {
     const o = relayLoad(cid);
@@ -372,16 +364,34 @@
     '</details>';
   }
 
-  /* ---------------- 查岗记录 ---------------- */
-  function recState(mode) { return mode === 'snow' ? state.recSnow : state.recText; }
-  function recListAll(mode) {
+  /* ---------------- 查岗记录（文字 + 雪迹触发统一按时间倒序） ---------------- */
+  function recListAll() {
+    let out = [];
     try {
-      if (mode === 'snow') return (window.YanioSnow && typeof window.YanioSnow.checkRecords === 'function') ? window.YanioSnow.checkRecords() : [];
-      return (window.YanioCheck && typeof window.YanioCheck.records === 'function') ? window.YanioCheck.records() : [];
-    } catch (e) { return []; }
+      if (window.YanioCheck && typeof window.YanioCheck.records === 'function') {
+        (window.YanioCheck.records() || []).forEach(function (r) {
+          if (!r) return;
+          const x = Object.assign({}, r);
+          x._kind = 'text';
+          out.push(x);
+        });
+      }
+    } catch (e) {}
+    try {
+      if (window.YanioSnow && typeof window.YanioSnow.checkRecords === 'function') {
+        (window.YanioSnow.checkRecords() || []).forEach(function (r) {
+          if (!r) return;
+          const x = Object.assign({}, r);
+          x._kind = 'snow';
+          out.push(x);
+        });
+      }
+    } catch (e) {}
+    out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+    return out;
   }
-  function recList(mode) {
-    const list = recListAll(mode);
+  function recList() {
+    const list = recListAll();
     if (state.recCid) {
       const contacts = contactList();
       if (contacts.length && !contacts.some(function (c) { return c && String(c.id) === String(state.recCid); })) state.recCid = '';
@@ -408,7 +418,7 @@
     if (r.state === 'closed') return '没有回复 · 已结束';
     return r.nudged ? '已追问 · 等回复' : '等回复';
   }
-  const SRC_NAME = { manual: '手动触发', auto: '自动查岗', proactive: 'TA 主动', snow: '雪迹查岗' };
+  const SRC_NAME = { manual: '手动触发', auto: '自动查岗', proactive: 'TA 主动', snow: '雪迹触发' };
   function srcText(r) { return (r && SRC_NAME[r.source]) || ''; }
   function relAgo(ts) {
     const d = Date.now() - (Number(ts) || 0);
@@ -442,7 +452,7 @@
       RK.dayLabel ? RK.dayLabel(Number(r.at) || 0) : '', r.state === 'pending' ? '等回复 进行中' : '已回应 已结束'
     ];
   }
-  function recCardHtml(r, mode, parsed) {
+  function recCardHtml(r, parsed) {
     const hi = function (v) { return parsed && RK.highlight ? RK.highlight(v || '', parsed) : esc(v || ''); };
     const extra = [];
     if (r.steal) extra.push('偷拿：' + (STEAL_NAME[r.steal] || r.steal));
@@ -451,9 +461,11 @@
     const recName = recordContactName(r);
     const srcLab = srcText(r);
     const prb = probeText(r);
+    const kind = r._kind === 'snow' ? 'snow' : 'text';
+    const kindLabel = kind === 'snow' ? '雪迹' : '文字';
     return '<div class="ck-rec' + (r.state === 'pending' ? ' is-pending' : '') + '">' +
       '<div class="ck-rec-top">' +
-        '<span class="ck-rec-kind ' + mode + '">' + (mode === 'snow' ? '雪迹查岗' : '文字查岗') + '</span>' +
+        '<span class="ck-rec-kind ' + kind + '">' + kindLabel + '</span>' +
         (srcLab ? '<span class="ck-rec-src">' + hi(srcLab) + '</span>' : '') +
         '<b>' + hi((recName ? recName + ' · ' : '') + chsText(r, true)) + '</b>' +
         '<em>' + esc(H.hm(Number(r.at) || Date.now())) + '</em>' +
@@ -468,9 +480,9 @@
       '</div>' +
     '</div>';
   }
-  function recListInner(mode) {
-    const list = recList(mode);
-    const st = recState(mode);
+  function recListInner() {
+    const list = recList();
+    const st = state.rec;
     const parsed = RK.parseQuery ? RK.parseQuery(st.query) : null;
     const filtered = RK.filter ? RK.filter(list, {
       state: st, ts: function (r) { return r.at; }, fields: recFields
@@ -478,41 +490,40 @@
     if (!filtered.length) {
       return '<p class="ck-empty">' + ((RK.stateHasFilter && RK.stateHasFilter(st))
         ? '没有匹配的查岗记录。'
-        : (mode === 'snow' ? '还没有雪迹查岗记录。切到「雪迹查岗」模式或点上面的按钮发起。' : '还没有文字查岗记录。点上面的按钮、等自动查岗，或让 TA 主动查岗（发现你有新动静时会来）。')) + '</p>';
+        : '还没有查岗记录。点上面的按钮让 TA 查一次岗，或等自动查岗 / TA 主动 / 雪迹作品多框外发。') + '</p>';
     }
-    if (!RK.groups || !RK.groupsHtml) return filtered.map(function (r) { return recCardHtml(r, mode, parsed); }).join('');
+    if (!RK.groups || !RK.groupsHtml) return filtered.map(function (r) { return recCardHtml(r, parsed); }).join('');
     const groups = RK.groups(filtered, { ts: function (r) { return r.at; }, state: st });
     return RK.groupsHtml(groups, {
       state: st,
       dayItemsClass: 'ck-recs-list',
-      renderItem: function (r) { return recCardHtml(r, mode, parsed); }
+      renderItem: function (r) { return recCardHtml(r, parsed); }
     });
   }
-  function recWrapHtml(mode) {
-    const list = recList(mode);
-    const st = recState(mode);
-    if (!list.length) return recListInner(mode);
+  function recWrapHtml() {
+    const list = recList();
+    const st = state.rec;
+    if (!list.length) return recListInner();
     const filtered = RK.filter ? RK.filter(list, {
       state: st, ts: function (r) { return r.at; }, fields: recFields
     }).list : list;
     const bar = RK.barHtml ? RK.barHtml({
-      id: 'ck-q-' + mode,
+      id: 'ck-q',
       state: st,
       total: list.length,
       shown: filtered.length,
-      placeholder: mode === 'snow' ? '搜联系人、来源、文案、我的回复、框或日期… 多词/“短语”/-排除' : '搜联系人、来源、文案、我的回复、框或日期… 多词/“短语”/-排除'
+      placeholder: '搜联系人、来源、文案、我的回复、框或日期… 多词/“短语”/-排除'
     }) : '';
-    return bar + '<div data-ck-rec-list>' + recListInner(mode) + '</div>';
+    return bar + '<div data-ck-rec-list>' + recListInner() + '</div>';
   }
   function refreshRecs() {
     if (!rootEl) return;
     const wrap = rootEl.querySelector('[data-ck-recs-wrap]');
     if (!wrap) return;
-    const mode = state.recTab;
-    const list = recList(mode);
-    const st = recState(mode);
+    const list = recList();
+    const st = state.rec;
     const box = wrap.querySelector('[data-ck-rec-list]');
-    if (box) box.innerHTML = recListInner(mode);
+    if (box) box.innerHTML = recListInner();
     const filtered = RK.filter ? RK.filter(list, {
       state: st, ts: function (r) { return r.at; }, fields: recFields
     }).list : list;
@@ -523,7 +534,7 @@
     if (!rootEl) return;
     const wrap = rootEl.querySelector('[data-ck-recs-wrap]');
     if (!wrap || !wrap.querySelector('[data-rk-bar]')) return;
-    if (RK.bind) RK.bind(wrap, { state: recState(state.recTab), onChange: function () { refreshRecs(); } });
+    if (RK.bind) RK.bind(wrap, { state: state.rec, onChange: function () { refreshRecs(); } });
   }
   function recContactFilterHtml() {
     const list = contactList();
@@ -539,21 +550,10 @@
     '</div>';
   }
   function recordsCardHtml() {
-    const textList = recList('text');
-    const snowList = recList('snow');
-    const mode = state.recTab === 'snow' ? 'snow' : 'text';
     return '<div class="ck-card ck-recs">' +
       recContactFilterHtml() +
-      '<div class="ck-rec-tabs" role="tablist" aria-label="查岗记录分类">' +
-        '<button type="button" role="tab" aria-selected="' + (mode === 'text' ? 'true' : 'false') + '" class="' + (mode === 'text' ? 'on' : '') + '" data-ck-rec-mode="text">' +
-          '<span>文字查岗</span><em>' + textList.length + '</em></button>' +
-        '<button type="button" role="tab" aria-selected="' + (mode === 'snow' ? 'true' : 'false') + '" class="' + (mode === 'snow' ? 'on' : '') + '" data-ck-rec-mode="snow">' +
-          '<span>雪迹查岗</span><em>' + snowList.length + '</em></button>' +
-      '</div>' +
-      '<p class="ck-hint">' + (mode === 'snow'
-        ? '雪迹查岗单独记录：来源、TA 看过的动静、主框 / 查岗框、我的回复、追问与联动结果都会写进历史。'
-        : '文字查岗单独记录：来源（手动 / 自动 / TA 主动）、TA 看过的动静、开场文案、发到的框、我的回复、追问与联动结果。') + '</p>' +
-      '<div data-ck-recs-wrap>' + recWrapHtml(mode) + '</div>' +
+      '<p class="ck-hint">文字查岗与雪迹作品触发的查岗统一记在这里，按时间倒序排列；打开后可见来源、TA 看过的动静、主框 / 查岗框、我的回复、追问与联动结果。</p>' +
+      '<div data-ck-recs-wrap>' + recWrapHtml() + '</div>' +
     '</div>';
   }
   /* 查岗记录首屏（被查岗应用默认页）：当前状态 + 最新记录 + 完整历史 */
@@ -561,39 +561,37 @@
     const cid = curCid();
     const o = relayLoad(cid);
     const ck = (o && o.check) || checkDefaults();
-    const on = !!ck.on;
-    const mode = ck.mode === 'snow' ? 'snow' : 'text';
-    const modeLabel = mode === 'snow' ? '雪迹查岗' : '普通查岗';
-    const allText = recListAll('text');
-    const allSnow = recListAll('snow');
-    const all = allText.concat(allSnow);
+    const on = ck.on !== false;
+    const all = recListAll();
     const pending = all.filter(function (r) { return r && r.state === 'pending'; }).length;
-    const latest = all.slice().sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); })[0];
+    const replied = all.filter(function (r) { return r && r.state === 'replied'; }).length;
+    const closed = all.filter(function (r) { return r && r.state === 'closed'; }).length;
+    const latest = all[0];
     const whoName = contactName(cid);
     const latestLine = latest
       ? ('最近一条：' + (recordContactName(latest) || whoName) + ' · ' + (SRC_NAME[latest.source] || '查岗') + ' · ' + esc(H.hm(Number(latest.at) || Date.now())) + '「' + esc(String(latest.text || '').slice(0, 28)) + '」')
-      : '还没有查岗记录；TA 来查岗时会自动写在这里。';
+      : '还没有查岗记录；TA 来查岗或雪迹作品多框外发时会自动记在这里。';
     return '<div class="ck-master ck-log-hero' + (on ? '' : ' is-off') + '">' +
       '<div class="ck-master-top">' +
         '<div class="ck-master-main">' +
           '<span class="ck-kicker">被查岗</span>' +
           '<h3 class="ck-title">查岗记录</h3>' +
           '<p class="ck-sub">' + (on
-            ? ('当前对「' + esc(whoName) + '」是「' + modeLabel + '」模式' + (ck.auto ? ('，自动每 ' + timeText(ck.every, ck.everyUnit, 30, 'min') + ' 掷 ' + (Number(ck.pct) || 0) + '%') : '，仅手动触发') + '。')
-            : '查岗总开关已关闭：自动查岗、雪迹查岗与联动都会暂停；已有历史记录仍可查看。') + '</p>' +
+            ? ('对「' + esc(whoName) + '」查岗已开启：自动按间隔与概率、TA 主动、手动按钮与雪迹作品多框外发都会进入查岗。')
+            : '查岗总开关已关闭：自动查岗、TA 主动、雪迹查岗与联动都会暂停；已有历史记录仍可查看。') + '</p>' +
         '</div>' +
         '<div class="ck-master-ctrl"><span class="ck-master-k">总开关</span>' + onBadge(on) + '</div>' +
       '</div>' +
       '<div class="ck-log-stats">' +
         '<span><b>' + all.length + '</b><em>全部记录</em></span>' +
         '<span class="' + (pending ? 'is-pending' : '') + '"><b>' + pending + '</b><em>等你回复</em></span>' +
-        '<span><b>' + allText.length + '</b><em>文字查岗</em></span>' +
-        '<span><b>' + allSnow.length + '</b><em>雪迹查岗</em></span>' +
+        '<span><b>' + replied + '</b><em>已回复</em></span>' +
+        '<span><b>' + closed + '</b><em>已结束</em></span>' +
       '</div>' +
       '<p class="ck-log-latest">' + latestLine + '</p>' +
       '<div class="ck-master-act">' +
         '<button type="button" class="ck-primary" data-ck-act="check-now"' + (on ? '' : ' disabled') + '>' +
-          (mode === 'snow' ? '让 TA 留雪迹查岗' : '让 TA 查一次岗') + '（' + esc(whoName) + '）</button>' +
+          '让 TA 查一次岗（' + esc(whoName) + '）</button>' +
         '<span class="ck-act-hint">手动发起立即生效；记录下方按时间倒序排列。' +
           '<button type="button" class="ck-inline-btn" data-ck-tab="check">去查岗设置</button></span>' +
       '</div>' +
@@ -602,13 +600,6 @@
   }
 
   /* ---------------- 查岗页 ---------------- */
-  function modeTile(mode, active, title, tag, desc) {
-    return '<button type="button" class="ck-mode' + (active ? ' on' : '') + '" role="radio" aria-checked="' + (active ? 'true' : 'false') +
-      '" data-ck-mode="' + mode + '">' +
-      '<span class="ck-mode-top"><b>' + title + '</b><em>' + tag + '</em>' + (active ? '<i class="ck-mode-tick">✓</i>' : '') + '</span>' +
-      '<span class="ck-mode-desc">' + desc + '</span>' +
-    '</button>';
-  }
   function checkHtml() {
     const cid = curCid();
     const o = relayLoad(cid);
@@ -616,9 +607,8 @@
     const r = replyLoad(cid);
     const sc = statusLoad(cid);
     const sx = snowExt(cid);
-    const mode = ck.mode === 'snow' ? 'snow' : 'text';
-    const on = !!ck.on;
-    const auto = !!ck.auto;
+    const on = ck.on !== false;
+    const auto = ck.auto !== false;
     const probeOn = ck.probeOn !== false;
     const probePct = ck.probePct == null ? 20 : ck.probePct;
     const probeCool = ck.probeCool == null ? 20 : ck.probeCool;
@@ -635,7 +625,6 @@
     const linkStatusOn = linkStatusPct > 0;
     const stealDep = !!(r && r.steal && r.steal.on);
     const statusDep = !!(sc && sc.enabled);
-    const modeLabel = mode === 'snow' ? '雪迹查岗' : '普通查岗';
 
     let no = 0;
     function nextNo() { no += 1; return String(no).padStart(2, '0'); }
@@ -646,23 +635,16 @@
           '<span class="ck-kicker">CHECK · 被查岗</span>' +
           '<h3 class="ck-title">被查岗</h3>' +
           '<p class="ck-sub">' + (on
-            ? ('当前是「' + modeLabel + '」模式。' + (mode === 'snow' ? 'TA 会留一份雪迹作品，一次发到 2~3 个聊天框等你回复。' : 'TA 会从字卡库挑一句查岗文案，发到聊天 / 短信 / 私信等你回复。'))
-            : '查岗总开关已关闭：自动查岗、雪迹查岗和查岗联动都不会触发；已有待回复查岗也会暂停追问 / 收网。') + '</p>' +
+            ? '查岗已开启：会自动按间隔与概率发起、TA 发现你的动静也会主动来查，也可以手动点下面按钮；雪迹作品一次发到 2~3 个聊天框时同样进入查岗。'
+            : '查岗总开关已关闭：自动查岗、TA 主动、雪迹查岗和查岗联动都不会触发；已有待回复查岗也会暂停追问 / 收网。') + '</p>' +
         '</div>' +
         '<div class="ck-master-ctrl"><span class="ck-master-k">总开关</span>' + onBadge(on) +
           swBtn('data-ck-relay-sw', 'check.on', on) + '</div>' +
       '</div>' +
-      '<div class="ck-mode-head"><b>查岗模式</b><em>二选一：决定自动 / 手动查岗时 TA 怎么出现</em></div>' +
-      '<div class="ck-modes" role="radiogroup" aria-label="查岗模式">' +
-        modeTile('text', mode === 'text', '普通查岗', '文字', '从字卡库「查岗文案」挑一句发到聊天 / 短信 / 私信，看你在哪个框回复。') +
-        modeTile('snow', mode === 'snow', '雪迹查岗', '作品', '联系人留一份雪迹作品一次发到 2~3 个聊天框；作品同时留在雪迹记录里。') +
-      '</div>' +
-      legendHtml() +
       '<div class="ck-master-act">' +
-        '<button type="button" class="ck-primary" data-ck-act="check-now"' + (on ? '' : ' disabled') + '>' +
-          (mode === 'snow' ? '让 TA 留雪迹查岗' : '让 TA 查一次岗') + '</button>' +
+        '<button type="button" class="ck-primary" data-ck-act="check-now"' + (on ? '' : ' disabled') + '>让 TA 查一次岗</button>' +
         '<span class="ck-act-hint">' + (on
-          ? '手动发起立即生效，不等自动间隔 / 概率；发送到几个框仍按下面的概率与权重决定。'
+          ? '手动发起立即生效，不等自动间隔 / 概率；开场从字卡库「查岗文案」抽一句，发到几个框按下面的概率与权重决定。'
           : '先打开右上角「查岗总开关」才能手动发起。') + '</span>' +
       '</div>' +
     '</div>';
@@ -701,17 +683,12 @@
         probRow('短信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.smsPct', ck.smsPct == null ? 100 : ck.smsPct)) +
         probRow('私信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.dmPct', ck.dmPct == null ? 100 : ck.dmPct)) +
       '</div>' +
-      '<p class="ck-hint">权重越高越容易被先选中；全部填 0 时按三个框等概率兜底。' +
-        (mode === 'snow' ? '雪迹查岗（手动 / 自动 / 联系人主动留下的雪迹多框外发）都会把作品图片发到选中的框，第一个框是主框，其余标为查岗转发。' : '文字查岗会把开场文案发到选中的框，第一个框是主框，其余标为查岗转发；雪迹多框外发目前只在「雪迹查岗」模式下进入查岗流程。') + ' 桌面「回复设置 → 聊天框」里关闭了主动 / 雪迹权限的框不会收到查岗或雪迹作品。' + '</p>' +
-      (mode === 'text'
-        ? '<div class="ck-note-box"><b>查岗文案</b><p>开场查岗 / 未回追问 / 收网反馈都读字卡库「查手机 → 查岗 → 查岗文案」里启用的文案，系统预设和自行添加都能单张开关。</p>' +
-          '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="manage-cards">管理查岗文案</button></div>' +
-          presetsHtml() + '</div>'
-        : '') +
+      '<p class="ck-hint">权重越高越容易被先选中；全部填 0 时按三个框等概率兜底。文字查岗与雪迹作品外发共用这份 2 / 3 框概率与渠道权重：发到 2 个以上聊天框即进入查岗，第一个框是主框，其余标为查岗转发。桌面「回复设置 → 聊天框」里关闭了主动 / 雪迹权限的框不会收到查岗或雪迹作品。</p>' +
+      '<div class="ck-note-box"><b>查岗文案</b><p>文字查岗的开场、未回追问与收网反馈读字卡库「查手机 → 查岗 → 查岗文案」里启用的文案，系统预设和自行添加都能单张开关；雪迹触发的查岗用雪迹作品开场，共用未回追问与收网反馈。</p>' +
+        '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="manage-cards">管理查岗文案</button></div>' +
+        presetsHtml() + '</div>' +
       '<div class="ck-note-box"><b>雪迹作品外发与提醒</b>' +
-        '<p>' + (mode === 'snow'
-          ? '这是雪迹功能自己的外发 / 提醒概率，始终可调；「雪迹查岗」模式多框外发时同样按这里的概率发到聊天框 / 动态 / 只留雪迹提醒。'
-          : '这是雪迹功能自己的外发 / 提醒概率，和当前「普通查岗」模式无关；切到「雪迹查岗」模式后，雪迹多框外发才会进入查岗流程。') + '</p>' +
+        '<p>这是雪迹功能自己的外发 / 提醒概率；联系人留下的雪迹作品一次发到 2~3 个聊天框时也会进入上面的查岗流程，并按这里的概率发到聊天框 / 动态 / 只留雪迹提醒。</p>' +
         '<div class="ck-grid">' +
           probRow('联系人作品发到聊天框', '按概率把雪迹作品发到聊天 / 短信 / 私信 / qchat / vchat', pctCtrl('data-ck-snow-num', 'sendPct', sx.sendPct)) +
           probRow('只留在雪迹时提醒查看', '没外发时按概率亮未读并提醒', pctCtrl('data-ck-snow-num', 'remindPct', sx.remindPct)) +
@@ -727,7 +704,7 @@
         '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="open-snow">打开雪迹</button></div>' +
       '</div>' +
     '</div>';
-    const sendSec = section(nextNo(), mode === 'snow' ? '雪迹查岗怎么发' : '查岗发到哪', '这里只调发送方式与概率；发送框归属写在「谁可以查」里。雪迹作品外发概率始终可调，不随查岗模式隐藏。', sendInner);
+    const sendSec = section(nextNo(), '查岗发到哪', '这里只调发送方式与概率；发送框归属写在「谁可以查」里。雪迹外发概率始终可调。', sendInner);
 
     const replySec = section(nextNo(), '回复与追问', '你回复后怎么收网；一直没回时怎么追问。',
       '<div class="ck-card">' +
@@ -768,13 +745,13 @@
       '</div>'
     );
 
-    const weightsSec = multi ? section(nextNo(), '谁可以查岗', '按权重随机选一位联系人发起自动查岗；手动按钮只查上面选中的联系人。',
+    const weightsSec = multi ? section(nextNo(), '谁可以查岗', '按权重随机选一位联系人发起自动 / TA 主动查岗；手动按钮只查上面选中的联系人。',
       '<div class="ck-card">' + weightListHtml('relay', ck.contactWeights) +
-        '<p class="ck-hint">权重 0–100：0 不会被自动抽到；空着按 100。每位联系人的模式、开关与概率都各自独立保存。</p>' +
+        '<p class="ck-hint">权重 0–100：0 不会被自动抽到；空着按 100。每位联系人的开关与概率都各自独立保存。</p>' +
       '</div>') : '';
 
     const recSec = '<div class="ck-log-link"><button type="button" class="ck-btn" data-ck-tab="rec">查看查岗记录（' +
-      (recListAll('text').length + recListAll('snow').length) + ' 条）</button></div>';
+      recListAll().length + ' 条）</button></div>';
 
     return '<div class="ck-page' + (on ? '' : ' master-off') + '">' + master +
       '<div class="ck-body' + (on ? '' : ' is-muted') + '">' +
@@ -961,20 +938,18 @@
     const cid = activeCid();
     const o = relayLoad(cid);
     const ck = (o && o.check) || {};
-    const on = !!ck.on;
-    const mode = ck.mode === 'snow' ? 'snow' : 'text';
-    const modeLabel = mode === 'snow' ? '雪迹查岗' : '普通查岗';
+    const on = ck.on !== false;
     card.classList.toggle('is-off', !on);
     const meta = document.getElementById('p3-checkin-meta');
     const status = document.getElementById('p3-checkin-status');
     const foot = document.getElementById('p3-checkin-foot');
-    if (meta) meta.textContent = on ? modeLabel : '已关闭';
+    if (meta) meta.textContent = on ? '查岗' : '已关闭';
     if (status) {
       status.textContent = on
-        ? (ck.auto
+        ? (ck.auto !== false
           ? ('自动 · 每 ' + timeText(ck.every, ck.everyUnit, 30, 'min') + ' · ' + (Number(ck.pct) || 0) + '%')
-          : ('仅手动 · ' + modeLabel))
-        : '查岗已关闭 · 自动查岗 / 雪迹查岗 / 联动都不会触发';
+          : '仅手动 · 雪迹可触发')
+        : '查岗已关闭 · 自动查岗 / 雪迹触发 / 联动都不会触发';
     }
     if (foot) foot.textContent = on ? '点一下打开查岗与记录' : '点一下打开查岗设置';
   }
@@ -1005,16 +980,6 @@
 
   function emitCheckUpdated() {
     try { window.dispatchEvent(new CustomEvent('yanio:check-updated')); } catch (e) {}
-  }
-
-  function setMode(mode) {
-    const id = curCid();
-    const o = relayLoad(id);
-    o.check = o.check || checkDefaults();
-    o.check.mode = mode === 'snow' ? 'snow' : 'text';
-    relaySave(o, id);
-    state.recTab = o.check.mode === 'snow' ? 'snow' : 'text';
-    paint();
   }
 
   /* 开关原地更新：只改被点的开关（及它后面那块概率区的灰显），不再整页重画查岗设置 */
@@ -1134,19 +1099,18 @@
     const id = curCid();
     const o = relayLoad(id);
     const ck = o.check || {};
-    if (!ck.on) { H.toast('先打开「查岗总开关」'); return; }
+    if (ck.on === false) { H.toast('先打开「查岗总开关」'); return; }
     if (!window.YanioCheck || typeof window.YanioCheck.start !== 'function') { H.toast('查岗还没准备好'); return; }
     const res = window.YanioCheck.start({ manual: true, contactId: id });
     if (res && res.ok) {
       const rec = res.record || {};
-      H.toast((ck.mode === 'snow' ? 'TA 留下雪迹查岗了' : 'TA 开始查岗了') +
+      H.toast('TA 开始查岗了' +
         (rec.channels && rec.channels.length ? ' · 已发到 ' + channelList(rec.channels) : ''));
       paint();
     } else if (res && res.reason === 'pending') H.toast('上一次查岗还在等回复');
     else if (res && res.reason === 'dnd') H.toast('免打扰中，稍后再试');
-    else if (res && res.reason === 'empty') H.toast(ck.mode === 'snow' ? '雪迹里没有可用的字卡或图案' : '字卡库「查岗文案」里没有启用的开场文案，请添加或启用');
-    else if (res && res.reason === 'snow') H.toast('雪迹查岗还没准备好');
-    else if (res && res.reason === 'perm') H.toast('雪迹发送权限里没有勾选聊天 / 短信 / 私信，请到 回复设置 → 聊天框 勾选');
+    else if (res && res.reason === 'empty') H.toast('字卡库「查岗文案」里没有启用的开场文案，请添加或启用');
+    else if (res && res.reason === 'perm') H.toast('聊天框权限里没有允许发送查岗的框，请到 回复设置 → 聊天框 勾选');
     else H.toast('这次没发出去，请稍后再试');
   }
 
@@ -1200,11 +1164,10 @@
     if (act === 'check-reset') {
       H.confirm('恢复默认', '把查岗恢复默认值？不会动已有的查岗记录、聊天记录和雪迹作品。', '恢复').then(function (ok) {
         if (!ok) return;
-        const wasSnow = modeOf(id) === 'snow';
         const o = relayLoad(id);
         o.check = checkDefaults();
         relaySave(o, id);
-        if (wasSnow) saveSnowExt(clone(SNOW_DEFAULT), id);
+        saveSnowExt(clone(SNOW_DEFAULT), id);
         paint();
         H.toast('查岗设置已恢复默认');
       });
@@ -1441,8 +1404,6 @@
       paint();
       return;
     }
-    if ((el = t.closest('[data-ck-mode]'))) { setMode(el.dataset.ckMode); return; }
-    if ((el = t.closest('[data-ck-rec-mode]'))) { state.recTab = el.dataset.ckRecMode === 'snow' ? 'snow' : 'text'; paint(); return; }
     if ((el = t.closest('[data-ck-act]'))) { handleAct(el.dataset.ckAct); return; }
     if ((el = t.closest('[data-ck-relay-sw]'))) { toggleRelay(el.dataset.ckRelaySw, el); return; }
     if ((el = t.closest('[data-ck-reply-sw]'))) { toggleReply(el.dataset.ckReplySw, el); return; }

@@ -61,8 +61,12 @@
     try { if (Y.util && typeof Y.util.personIcon === 'function') return Y.util.personIcon(); } catch (e) {}
     return ICO.person;
   }
+  function identityStore() {
+    try { return (window.Y && Y.store && Y.store.identity) || null; } catch (e) { return null; }
+  }
   function ident() {
     try { if (H.identity && typeof H.identity.get === 'function') return H.identity.get('sms'); } catch (e) {}
+    try { const ID = identityStore(); if (ID && typeof ID.get === 'function') return ID.get('sms'); } catch (e) {}
     return null;
   }
   function myName() {
@@ -700,7 +704,9 @@
     function saveMyName(input) {
       if (!input) return;
       const v = String(input.value || '').trim().slice(0, 16) || '用户';
-      const ok = !!(H.identity && H.identity.setName && H.identity.setName('sms', 'me', v));
+      let ok = false;
+      if (H.identity && H.identity.setName) ok = !!H.identity.setName('sms', 'me', v);
+      else { const ID = identityStore(); ok = !!(ID && typeof ID.setName === 'function' && ID.setName('sms', 'me', v, { remember: true })); }
       if (!ok) { H.toast && H.toast('昵称这次没保存上，请稍后再试'); paint(true); return; }
       input.value = v;
       H.toast && H.toast('我的昵称已设为「' + v + '」');
@@ -858,7 +864,17 @@
         if (who === 'me') {
           if (H.identity && H.identity.uploadFile) {
             H.identity.uploadFile('sms', 'me', f, function () { paint(true); H.toast && H.toast('我的头像已更新'); });
+            return;
           }
+          resizeAvaFile(f, function (data) {
+            const ID = identityStore();
+            if (data && ID && typeof ID.setAvatar === 'function' && ID.setAvatar('sms', 'me', data, {})) {
+              paint(true);
+              H.toast && H.toast('我的头像已更新');
+            } else {
+              H.toast && H.toast('头像没保存上，请稍后再试');
+            }
+          });
           return;
         }
         const id = selId || (C ? C.activeId() : '');
@@ -922,6 +938,7 @@
     }
     hubSchedule(60);
   });
+  window.addEventListener('yanio:identity', function () { hubSchedule(60); });
   window.addEventListener('yanio-state-write', function (e) {
     const k = e && e.detail ? String(e.detail.key || '') : '';
     if (!k || k.indexOf('yanio.') === 0) hubSchedule(80);

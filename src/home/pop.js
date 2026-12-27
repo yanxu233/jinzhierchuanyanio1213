@@ -29,6 +29,7 @@
             { id: 'mg-pop-bestlvl', val: String(st0.lvl || 0), label: '最高关' }
           ]
         }) +
+        '<div class="mg-duo" id="mg-pop-duo"></div>' +
         '<div class="mg-stage mg-pop-stage">' +
           '<div class="mg-pop-grid" id="mg-pop-grid" aria-label="消灭星星棋盘"></div>' +
           '<div class="mg-overlay" id="mg-pop-over" hidden></div>' +
@@ -53,6 +54,7 @@
     const bestEl = root.querySelector('#mg-pop-best');
     const bestLvlEl = root.querySelector('#mg-pop-bestlvl');
     const restartBtn = root.querySelector('#mg-pop-restart');
+    M.bindSound(root);
 
     let cells = [];
     let nextId = 1;
@@ -61,6 +63,90 @@
     let over = false, busy = false;
     let tileEls = new Map();
     let cellSize = 28;
+    let contrib = { me: 0, ta: 0 };
+    let lastBy = 'me';
+
+    const duo = M.createDuo({
+      root: root,
+      el: root.querySelector('#mg-pop-duo'),
+      game: 'pop',
+      soloHint: '自己消星星闯关，或邀请联系人轮流点星星',
+      duoHint: '轮流消星星，一起闯关算总分',
+      sheetSub: '选一位联系人，同意后你们轮流点星星，共用关卡目标和总分。',
+      delayMs: 640,
+      onStart: function () {
+        if (over) { restart(); return; }
+        duo.setTurn('me', { sound: false });
+        saveDuo();
+      },
+      onExit: function () {
+        M.duoSet('pop', null);
+        const note = overEl.querySelector('.mg-over-duo');
+        if (note) note.remove();
+        const cb = overEl.querySelector('.mg-over-contrib');
+        if (cb) cb.remove();
+        const sb = overEl.querySelector('#mg-pop-send');
+        if (sb) sb.remove();
+      },
+      onTaTurn: function () { taMove(); }
+    });
+    function saveDuo() {
+      if (!duo.active() || over) { M.duoSet('pop', null); return; }
+      if (busy) return;
+      const c = duo.contact();
+      if (!c) { M.duoSet('pop', null); return; }
+      M.duoSet('pop', {
+        cid: c.id,
+        turn: duo.who(),
+        at: Date.now(),
+        state: {
+          colors: colorGrid(),
+          lvl: lvl,
+          lvlScore: lvlScore,
+          score: score,
+          contrib: { me: contrib.me, ta: contrib.ta },
+          lastBy: lastBy
+        }
+      });
+    }
+    function tryRestore() {
+      const saved = M.duoLoad('pop');
+      if (!saved) return false;
+      const st = saved.state;
+      if (!st || !Array.isArray(st.colors) || st.colors.length !== N * N) { M.duoSet('pop', null); return false; }
+      const l = Math.min(99, Math.max(1, Math.floor(Number(st.lvl) || 1)));
+      const cn = M.popLevelColors(l);
+      const colors = st.colors.map(function (v) { return Math.floor(Number(v)); });
+      const restored = colors.map(function (c) {
+        if (!(c >= 0 && c < cn)) return null;
+        return { id: nextId++, color: c };
+      });
+      if (!restored.some(function (c) { return !!c; })) { M.duoSet('pop', null); return false; }
+      cells = restored;
+      lvl = l;
+      target = M.popLevelTarget(lvl);
+      colorN = cn;
+      lvlScore = Math.max(0, Math.floor(Number(st.lvlScore) || 0));
+      score = Math.max(0, Math.floor(Number(st.score) || 0));
+      contrib = {
+        me: Math.max(0, Math.floor(Number(st.contrib && st.contrib.me) || 0)),
+        ta: Math.max(0, Math.floor(Number(st.contrib && st.contrib.ta) || 0))
+      };
+      lastBy = st.lastBy === 'ta' ? 'ta' : 'me';
+      over = false; busy = false;
+      tileEls.forEach(function (el) { el.remove(); });
+      tileEls.clear();
+      overEl.hidden = true;
+      overEl.innerHTML = '';
+      updateHud();
+      render();
+      if (!duo.restore(saved.cid, saved.turn)) {
+        M.duoSet('pop', null);
+        cells = [];
+        return false;
+      }
+      return true;
+    }
 
     const GLYPHS = COLORS.map(function (c) { return c.glyph; });
 
@@ -160,16 +246,34 @@
       if (over) return;
       over = true;
       busy = false;
+      duo.halt();
+      M.duoSet('pop', null);
+      M.sfx('over');
       const rec = M.record('pop', score, lvl);
       bestEl.textContent = M.fmtScore(rec.best);
       bestLvlEl.textContent = String(rec.lvl || lvl);
       overEl.innerHTML =
         '<b>倒在第 ' + lvl + ' 关</b>' +
+        duo.noteHtml() +
+        M.contribHtml(duo, contrib) +
         '<span>本关 ' + M.fmtScore(lvlScore) + ' / ' + M.fmtScore(target) + ' · 总分 ' + M.fmtScore(score) + '</span>' +
-        '<button type="button" class="mg-btn primary" id="mg-pop-again">再来一局</button>';
+        '<div class="mg-over-btns">' +
+          '<button type="button" class="mg-btn primary" id="mg-pop-again">再来一局</button>' +
+          M.sendBtnHtml('mg-pop-send', duo) +
+        '</div>';
       overEl.hidden = false;
       const again = overEl.querySelector('#mg-pop-again');
-      if (again) again.addEventListener('click', restart);
+      if (again) again.addEventListener('click', function () { M.sfx('click'); restart(); });
+      const send = overEl.querySelector('#mg-pop-send');
+      if (send) send.addEventListener('click', function () {
+        const c = duo.contact();
+        const ok = !!(c && M.sendChatLine(c.id,
+          '刚才一起玩消灭星星，倒在第 ' + lvl + ' 关，一共拿了 ' + M.fmtScore(score) + ' 分（你 ' +
+          M.fmtScore(contrib.me) + ' · 我 ' + M.fmtScore(contrib.ta) + '）～'));
+        send.disabled = true;
+        send.textContent = ok ? '已发到聊天' : '发送失败';
+        try { if (H.toast) H.toast(ok ? '战绩已发到聊天' : '发送失败，稍后再试'); } catch (e) {}
+      });
     }
     function nextLevel(doneLvl) {
       M.record('pop', score, doneLvl, { noPlay: true });
@@ -178,22 +282,32 @@
       colorN = M.popLevelColors(lvl);
       lvlScore = 0;
       over = false;
+      busy = false;
       buildBoard();
       updateHud();
+      if (duo.active()) {
+        duo.setTurn('me', { sound: false });
+        saveDuo();
+      }
+      M.sfx('level');
       bestEl.textContent = M.fmtScore(Math.max(M.stat('pop').best, score));
       bestLvlEl.textContent = String(Math.max(M.stat('pop').lvl || 0, lvl));
       try { if (H.toast) H.toast('第 ' + doneLvl + ' 关通过 · 进入第 ' + lvl + ' 关'); } catch (e) {}
     }
     function resolveLevel() {
       if (over) return;
+      duo.halt();
       const cleared = cells.every(function (c) { return !c; });
       if (cleared) {
         score += M.POP_CLEAR_BONUS;
         lvlScore += M.POP_CLEAR_BONUS;
+        contrib[lastBy === 'ta' ? 'ta' : 'me'] += M.POP_CLEAR_BONUS;
+        M.sfx('clear');
         const W = gridEl.clientWidth || 280;
         floatText('全清 +' + M.POP_CLEAR_BONUS, W / 2, W / 2);
       }
       if (lvlScore >= target) {
+        busy = true;
         updateHud();
         setTimeout(function () {
           if (!root.isConnected || over) return;
@@ -204,11 +318,17 @@
         finish();
       }
     }
-    function tapCell(idx) {
+    function tapCell(idx, by) {
       if (over || busy || !cells[idx]) return;
+      const isTa = by === 'ta';
+      if (isTa) {
+        if (!duo.active() || duo.who() !== 'ta') return;
+      } else if (!duo.canPlay()) return;
       const groups = M.popGroups(colorGrid(), N);
       const grp = groups.find(function (g) { return g.indexOf(idx) >= 0; });
       if (!grp) {
+        if (isTa) return;
+        M.sfx('invalid');
         const cell = cells[idx];
         const el = cell && tileEls.get(cell.id);
         if (el) {
@@ -231,6 +351,10 @@
       const gain = M.popScore(n);
       score += gain;
       lvlScore += gain;
+      const who = isTa ? 'ta' : 'me';
+      contrib[who] += gain;
+      lastBy = who;
+      M.sfx('pop', { n: n });
       grp.forEach(function (i) {
         const cell = cells[i];
         if (!cell) return;
@@ -250,12 +374,23 @@
       setTimeout(function () {
         busy = false;
         if (!root.isConnected || over) return;
-        if (!M.popGroups(colorGrid(), N).length) resolveLevel();
+        if (!M.popGroups(colorGrid(), N).length) { resolveLevel(); return; }
+        if (duo.active()) {
+          duo.setTurn(isTa ? 'me' : 'ta');
+          saveDuo();
+        }
       }, 170);
+    }
+    function taMove() {
+      if (over || busy || !duo.active() || duo.who() !== 'ta') return;
+      const grp = M.popBestGroup(colorGrid(), N);
+      if (!grp) { resolveLevel(); return; }
+      tapCell(grp[0], 'ta');
     }
 
     gridEl.addEventListener('click', function (e) {
       if (over || busy) return;
+      if (!duo.canPlay()) return;
       const el = e.target && e.target.closest ? e.target.closest('.mg-pop-tile') : null;
       if (!el) return;
       const idx = Number(el.dataset.pos);
@@ -264,6 +399,7 @@
     /* 拖动的落点容错：点在格缝附近时按几何找格子 */
     gridEl.addEventListener('pointerup', function (e) {
       if (over || busy) return;
+      if (!duo.canPlay()) return;
       if (e.target && e.target.closest && e.target.closest('.mg-pop-tile')) return;
       const r = gridEl.getBoundingClientRect();
       const col = Math.floor((e.clientX - r.left + GAP / 2) / (cellSize + GAP));
@@ -278,25 +414,35 @@
       colorN = M.popLevelColors(1);
       lvlScore = 0;
       score = 0;
+      contrib = { me: 0, ta: 0 };
+      lastBy = 'me';
       over = false;
       busy = false;
       overEl.hidden = true;
       overEl.innerHTML = '';
       buildBoard();
       updateHud();
+      if (duo.active()) {
+        duo.setTurn('me', { sound: false });
+        saveDuo();
+      }
       const st = M.stat('pop');
       bestEl.textContent = M.fmtScore(st.best);
       bestLvlEl.textContent = String(st.lvl || 0);
     }
-    restartBtn.addEventListener('click', restart);
+    restartBtn.addEventListener('click', function () { M.sfx('click'); restart(); });
     overEl.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('#mg-pop-again')) return;
     });
     function onResize() { if (root.isConnected && cells.length) render(); }
     window.addEventListener('resize', onResize);
-    M.onClose(root, function () { window.removeEventListener('resize', onResize); });
+    M.onClose(root, function () {
+      window.removeEventListener('resize', onResize);
+      saveDuo();
+      duo.destroy();
+    });
 
-    restart();
+    if (!tryRestore()) restart();
   }
 
   H.register('pop', { title: '消灭星星', build: build });

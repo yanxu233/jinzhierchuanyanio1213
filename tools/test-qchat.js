@@ -48,6 +48,21 @@ const db = Q.normDb({
   }
 });
 ok('默认昵称与我的 QQ 号', db.profile.nick === '我' && /^\d{10}$/.test(db.profile.qq));
+ok('默认在线状态 online / 默认心情我的电量', db.profile.presence === 'online' && db.profile.mood && db.profile.mood.id === 'battery');
+ok('显式清空心情保留 null', Q.normProfile({ mood: null }, 'me').mood === null);
+ok('在线状态与心情状态保留', (() => {
+  const d = Q.normDb({ profile: { presence: 'offline', mood: { id: 'battery' } } });
+  return d.profile.presence === 'offline' && d.profile.mood && d.profile.mood.id === 'battery';
+})());
+ok('自定义心情状态归一', (() => {
+  const m = Q.normProfile({ mood: { id: 'custom', text: ' 想吃火锅 ', emoji: '🍜' } }, 'me').mood;
+  return m && m.id === 'custom' && m.text === '想吃火锅' && m.emoji === '🍜';
+})());
+ok('非法状态与心情回退', (() => {
+  const p = Q.normProfile({ presence: 'warp', mood: { id: 'nope' } }, 'me');
+  return p.presence === 'online' && p.mood === null;
+})());
+ok('心情状态目录 3 页 × 12 项，Q我吧页为第一页', Q.MOOD_PAGES.length === 3 && Q.MOOD_PAGES.every(p => p.length === 12) && Q.MOOD_PAGES[0][0].id === 'custom' && Q.MOOD_PAGES[0][1].id === 'qme' && Q.MOOD_PAGES[0][2].id === 'battery');
 ok('非法速度回默认', db.prefs.speed === 'normal' && db.prefs.autoReply === false);
 ok('special 去重 / pinned 保留', db.prefs.special.length === 2 && db.prefs.pinned[0] === 'p');
 ok('muted 归一', Q.normPrefs({ muted: ['x', 'x', 'y'] }).muted.join(',') === 'x,y' && Q.normPrefs({}).muted.length === 0);
@@ -164,6 +179,25 @@ ok('说说评论保留作者 cid 与我的说说点赞数', (() => {
   return d.zonePosts[0].likes === 4 && d.zoneComments.p1[0].cid === 'ta' && d.zoneComments.p1[0].text === '回复';
 })());
 ok('动态时间今天 / 昨天 / 跨年', Q.fmtZoneTime(today, now) === '今天 09:05' && Q.fmtZoneTime(yest, now) === '昨天 23:00' && Q.fmtZoneTime(old, now) === '2025年5月3日 08:00');
+
+console.log('空间消息提醒');
+const nDoc = Q.normDb({
+  zonePosts: [
+    { id: 'p1', text: '第一条说说', at: 1000, likes: 2, likers: ['ta', 'me', 'c2'] },
+    { id: 'p2', text: '', img: 'mref:a', at: 2000, likes: 1, likers: ['ta'] }
+  ],
+  zoneComments: {
+    p1: [{ id: 'c1', cid: 'ta', text: '好看', at: 1200 }, { id: 'c2', cid: 'me', text: '自己评', at: 1300 }, { id: 'c3', cid: 'c2', text: '   ', at: 1400 }],
+    p2: [{ id: 'c4', cid: 'ta', text: '这张图不错', at: 2300 }],
+    ghost: [{ id: 'c5', cid: 'ta', text: '不属于我的', at: 2400 }]
+  },
+  zoneReadAt: 1250
+});
+const nList = Q.zoneNotices(nDoc);
+ok('消息提醒只汇总我的说说下的联系人的赞与评论', nList.length === 5 && nList.every(n => n.pid !== 'ghost' && n.cid !== 'me'));
+ok('消息提醒按时间倒序且带摘要', nList[0].type === 'comment' && nList[0].text === '这张图不错' && nList[0].excerpt === '[图片]' && nList[0].at === 2300 && nList[1].pid === 'p2' && nList[1].type === 'like');
+ok('消息免打扰已读水位判定未读', Q.zoneNoticeUnread(nList, 1250) === 2 && Q.zoneNoticeUnread(nList, 2300) === 0 && Q.zoneNoticeUnread(nList, 0) === 5);
+ok('zoneReadAt 归一化默认 0 并保留时间戳', Q.normDb({}).zoneReadAt === 0 && Q.normDb({ zoneReadAt: 'x' }).zoneReadAt === 0 && Q.normDb({ zoneReadAt: 456 }).zoneReadAt === 456);
 
 if (failed) {
   console.log('\nQChat 规则单测失败：' + failed + ' 项');

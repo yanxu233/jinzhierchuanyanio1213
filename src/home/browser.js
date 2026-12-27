@@ -974,6 +974,9 @@
         else if (C && typeof C.saveChatDoc === 'function') ok = C.saveChatDoc(cid, d) !== false;
       } catch (e) { ok = false; }
       if (!ok) { H.toast('聊天记录这次没发出去，请稍后再试'); return false; }
+      if (extraImg && !POV && H.msgActions && H.msgActions.autoSaveToAlbum) {
+        try { H.msgActions.autoSaveToAlbum(extraImg, title || '图片'); } catch (e) {}
+      }
       H.toast('已发给 ' + who + ' · 在聊天里能看到');
       return true;
     }
@@ -1002,6 +1005,9 @@
         ? ('还没建立和 ' + who + ' 的' + (channel === 'dm' ? '私信' : '短信') + '会话')
         : '这次没发出去，请稍后再试');
       return false;
+    }
+    if (extraImg && !POV && H.msgActions && H.msgActions.autoSaveToAlbum) {
+      try { H.msgActions.autoSaveToAlbum(extraImg, title || '图片'); } catch (e) {}
     }
     H.toast('已发给 ' + who + ' · 发到' + (channel === 'dm' ? '私信' : '短信'));
     return true;
@@ -2970,6 +2976,10 @@
       function openForwardSheet(items) {
         const list = (items || []).filter(function (x) { return x && !x.recalled; });
         if (!list.length) { watchToast('这些内容转发不了'); return; }
+        if (H.msgActions && typeof H.msgActions.pickForward === 'function') {
+          H.msgActions.pickForward(list, '一起看');
+          return;
+        }
         if (!H.forwardToThread && !H.forwardToChat) { watchToast('转发功能还没准备好'); return; }
         openTargetSheet({
           title: '转发消息',
@@ -3017,8 +3027,6 @@
         const summary = watchMsgSummary(m);
         const canCopy = k === 'text' || k === 'emoji' || k === 'card';
         const canQuote = !m.recalled && !!(summary || m.img || m.src);
-        const canFav = !m.recalled;
-        const faved = !!m.fav;
         let canSpeak = false;
         try {
           const V = window.YanioVoiceUI;
@@ -3031,8 +3039,6 @@
         if (canCopy) html += '<button type="button" data-wmact="copy">复制</button>';
         if (canQuote) html += '<button type="button" data-wmact="quote">引用</button>';
         if (canSpeak) html += '<button type="button" data-wmact="speak">朗读</button>';
-        if (!m.recalled && (H.forwardToThread || H.forwardToChat)) html += '<button type="button" data-wmact="fwd">转发</button>';
-        if (canFav) html += '<button type="button" data-wmact="fav">' + (faved ? '取消收藏' : '收藏') + '</button>';
         if (isImage && !m.recalled && (m.img || m.src)) html += '<button type="button" data-wmact="album">存相册</button>';
         html += '<button type="button" data-wmact="multi">多选</button>';
         if (m.from === 'me' && !m.recalled) html += '<button type="button" class="danger" data-wmact="recall">撤回</button>';
@@ -3272,6 +3278,11 @@
               timeHtml +
             '</div>';
           }
+          if (m.fwdCard) {
+            const fcHtml = window.Y && Y.util && Y.util.fwdCardHtml ? Y.util.fwdCardHtml(m.fwdCard, m.fwd) : '';
+            return '<div class="wc-row ' + (mine ? 'me ' : '') + 'wc-fwd-row">' + whoHtml +
+              '<div class="wc-fwd-card">' + fcHtml + '</div>' + timeHtml + '</div>';
+          }
           if (k === 'image' || k === 'pic' || k === 'gif' || (k === 'sticker' && (m.img || m.src))) {
             const ref = String(m.img || m.src || '');
             const fast = watchMediaSrc(ref);
@@ -3480,6 +3491,10 @@
         if (item.quietBlock) m.quietBlock = 1;
         if (item.viaPhone) m.viaPhone = 1;
         if (item.fwdVia) m.fwdVia = item.fwdVia;
+        if (from === 'me' && !m.viaPhone && (m.kind === 'image' || m.kind === 'pic' || m.kind === 'gif') && m.img &&
+            H.msgActions && H.msgActions.autoSaveToAlbum) {
+          try { H.msgActions.autoSaveToAlbum(m.img, m.text || '聊天图片'); } catch (e) {}
+        }
         knownMsgIds[m.id] = 1;
         d.messages.push(m);
         if (!d.meta) d.meta = {};
@@ -3655,6 +3670,9 @@
             ? ('还没建立和 ' + who + ' 的' + (sendChannel === 'dm' ? '私信' : '短信') + '会话')
             : '这次没发出去，请稍后再试');
           return false;
+        }
+        if (msg.from === 'me' && msg.img && H.msgActions && H.msgActions.autoSaveToAlbum) {
+          try { H.msgActions.autoSaveToAlbum(msg.img, msg.text || '图片'); } catch (e) {}
         }
         watchToast('已发到' + sendChannelName(sendChannel) + '（' + who + '）');
         try { renderMsgs(); } catch (e) {}

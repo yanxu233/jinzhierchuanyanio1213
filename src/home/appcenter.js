@@ -30,9 +30,9 @@
     { id: 'reading', name: '阅读', icon: 'i-reading', sec: 'p2', desc: '本地书库、阅读进度与一起看' },
     { id: 'calendar', name: '日历', icon: 'i-calendar', sec: 'p2', desc: '月历、日程与纪念日' },
 
+    { id: 'divine', name: '占卜', icon: 'i-divine', sec: 'p3', desc: '抽一张塔罗或雷诺曼，只看牌面意思' },
     { id: 'data', name: '统计', icon: 'i-data', sec: 'p3', desc: '相处天数、消息与互动统计' },
     { id: 'favorites', name: '收藏', icon: 'i-star', sec: 'p3', desc: '聊天、动态与信件收藏' },
-    { id: 'redpacket', name: '红包', icon: 'i-redpacket', sec: 'p3', desc: '红包记录、联系人红包与全部余额' },
     { id: 'gift', name: '商城', icon: 'i-gift', sec: 'p3', desc: '商城、手作礼物与礼物册' },
     { id: 'weather', name: '天气', icon: 'i-weather', sec: 'p3', desc: '实时天气、逐时与 7 日预报' },
     { id: 'xueji', name: '雪迹', icon: 'i-xueji', sec: 'p3', desc: '雪地画板、主题画板与作品外发' },

@@ -38,7 +38,7 @@
     key = String(key);
     return key === 'yanio.chat.v1' || key.indexOf('yanio.chat.v1.archive.') === 0 ||
       key === UI_KEY || key === HOME_KEY || key === CONTACTS_KEY || key === 'yanio.chat.style.v1' ||
-      key === 'yanio.mailbox.v1' || key === 'yanio.vchat.v1' || key === 'yanio.qchat.v1';
+      key === 'yanio.mailbox.v1' || key === 'yanio.vchat.v1' || key === 'yanio.qchat.v1' || key === 'yanio.music.v1';
   }
   let writingUI = false;
   let uiCache = { rev: null, sig: '', val: null };
@@ -185,6 +185,21 @@
     return n;
   }
 
+  function musicUnread() {
+    let n = 0;
+    try {
+      const doc = JSON.parse(localStorage.getItem('yanio.music.v1') || 'null');
+      const dms = doc && doc.dms;
+      if (dms && typeof dms === 'object') {
+        Object.keys(dms).forEach(function (cid) {
+          const th = dms[cid];
+          if (th) n += Math.max(0, Math.floor(Number(th.unread) || 0));
+        });
+      }
+    } catch (e) {}
+    return n;
+  }
+
   /* ---------------- 角标 ---------------- */
   const boxes = Object.create(null);
   function badgeBox(app) {
@@ -263,14 +278,16 @@
     const mailN = mailboxUnread();
     const vchatN = vchatUnread();
     const qchatN = qchatUnread();
+    const musicN = musicUnread();
     paint('chat', chatN);
     paint('sms', smsN);
     paint('moments', momN);
     paint('mailbox', mailN);
     paint('vchat', vchatN);
     paint('qchat', qchatN);
+    paint('music', musicN);
     /* 安装为 PWA 时同步系统应用图标角标；浏览器不支持时静默失败 */
-    syncAppBadge(chatN + smsN + momN + mailN + vchatN + qchatN);
+    syncAppBadge(chatN + smsN + momN + mailN + vchatN + qchatN + musicN);
   }
 
   /* 切到后台 / 离开页面的一瞬，把当前正打开的会话水位同步推进：
@@ -298,7 +315,7 @@
     if (!e) return;
     if (relevantKey(e.key)) scheduleRefresh(20);
   });
-  ['yanio:contact-message', 'yanio:social', 'yanio:contacts-changed', 'yanio:identity', 'yanio:badges']
+  ['yanio:contact-message', 'yanio:chatbox-message', 'yanio:social', 'yanio:contacts-changed', 'yanio:identity', 'yanio:badges']
     .forEach(function (name) {
       window.addEventListener(name, function () { scheduleRefresh(30); });
     });

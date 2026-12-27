@@ -659,8 +659,19 @@
             ? window.YanioStorage.peek(key) : this.getItem(key);
         } catch (e) {}
         const r = rawShim.call(this, k, v);
-        /* 同一个值反复写回（定时任务 / pagehide 落盘）不算一次新的保存 */
-        if (prev !== val) afterWrite(key);
+        /* 同一个值反复写回（定时任务 / pagehide 落盘）不算一次新的保存；
+           设置类键等 IndexedDB 真正落盘成功后再弹「已保存」，异步写盘失败时不误报。 */
+        if (prev !== val) {
+          if (KEYS[key] && window.YanioStorage && typeof window.YanioStorage.flush === 'function') {
+            try {
+              Promise.resolve(window.YanioStorage.flush()).then(function (ok) {
+                if (ok !== false) afterWrite(key);
+              }, function () {});
+            } catch (e) { afterWrite(key); }
+          } else {
+            afterWrite(key);
+          }
+        }
         return r;
       };
       return;
@@ -955,6 +966,24 @@
       sel.dispatchEvent(ev);
     });
   })();
+
+  /* ---------- 转发消息小标 / 转发卡片（六个聊天框共用） ---------- */
+  U.fwdCardHtml = function (card, source) {
+    if (!card) return '';
+    const title = String(card.title || '转发消息').slice(0, 60);
+    const sub = String(card.sub || '').slice(0, 160);
+    return '<div class="fwd-card" role="note">' +
+      '<span class="fwd-card-k">转发 · ' + U.esc(source || '消息') + '</span>' +
+      '<b>' + U.esc(title) + '</b>' +
+      (sub ? '<em>' + U.esc(sub) + '</em>' : '') +
+    '</div>';
+  };
+  U.fwdBadgeHtml = function (m) {
+    if (!m || !m.fwd || m.fwdCard) return '';
+    const txt = String(m.text || '');
+    if (txt.indexOf('【转发 · ') === 0) return '';
+    return '<span class="fwd-badge">转发 · ' + U.esc(String(m.fwd).slice(0, 20)) + '</span>';
+  };
 
   Y.util = U;
 })();

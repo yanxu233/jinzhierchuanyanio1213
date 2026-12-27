@@ -1011,30 +1011,6 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 .x-dm-day{margin:14px auto 8px;font-size:12px;color:var(--x-dim)}
 .x-dm-line{display:flex;position:relative}
 .x-dm-line.me{justify-content:flex-end}
-/* 贴在私信气泡上的贴纸回应（和短信 react / reacts 同口径的数据）：贴在自己气泡左上 / 对方气泡右上 */
-.x-dm-line.has-react{margin-top:32px}
-.x-dm-reacts{
-  position:absolute;z-index:2;top:-24px;left:-2px;
-  display:flex;align-items:flex-start;gap:2px;pointer-events:none;
-}
-.x-dm-line.me .x-dm-reacts{left:auto;right:-2px;flex-direction:row-reverse}
-.x-dm-react{
-  width:30px;height:30px;flex:none;
-  display:flex;align-items:center;justify-content:center;
-  border-radius:50%;
-  background:var(--x-bubble);border:1px solid var(--x-line);
-  box-shadow:0 1px 2px rgba(0,0,0,.18);
-  font-size:17px;line-height:1;letter-spacing:0;
-}
-.x-dm-react.has-img{width:36px;height:36px;padding:3px;background:var(--x-bg)}
-.x-dm-react img{width:100%;height:100%;object-fit:contain;display:block}
-.x-dm-react.pop{animation:xDmReactPop .4s cubic-bezier(.2,1.35,.4,1)}
-@keyframes xDmReactPop{
-  0%{opacity:0;transform:scale(.25)}
-  55%{opacity:1;transform:scale(1.14)}
-  78%{transform:scale(.96)}
-  100%{opacity:1;transform:scale(1)}
-}
 /* 拍一拍：居中一行系统话，不套气泡 */
 .x-dm-poke-line{
   margin:6px auto;padding:3px 12px;border-radius:999px;

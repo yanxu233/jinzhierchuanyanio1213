@@ -44,6 +44,58 @@
     '希望你也是', '路灯下的小小影子', '今晚月色真美', '悄悄努力'
   ];
   const PACKET_BLESS = ['恭喜发财，大吉大利', '天天开心', '万事顺意', '岁岁平安', '开心最重要'];
+  /* 模仿 QQ 状态页：心情状态三页（每页 4×3），id 用于存储与归一化 */
+  const MOOD_PAGES = [
+    [
+      { id: 'custom', label: '自定义', custom: true },
+      { id: 'qme', label: 'Q我吧', emoji: '🙂' },
+      { id: 'battery', label: '我的电量', emoji: '🔋' },
+      { id: 'music', label: '听歌中', emoji: '🎧' },
+      { id: 'hangout', label: '出去浪', emoji: '🐧' },
+      { id: 'travel', label: '去旅行', emoji: '🧳' },
+      { id: 'drained', label: '被掏空', emoji: '🫥' },
+      { id: 'sport', label: '运动中', emoji: '🏃' },
+      { id: 'weather', label: '今日天气', emoji: '⛅' },
+      { id: 'crush', label: '我crush了', emoji: '💗' },
+      { id: 'love', label: '爱你', emoji: '😘' },
+      { id: 'dating', label: '恋爱中', emoji: '🥰' }
+    ],
+    [
+      { id: 'signal', label: '信号弱', emoji: '📶' },
+      { id: 'sleep', label: '睡觉中', emoji: '🛏️' },
+      { id: 'homework', label: '肝作业', emoji: '📝' },
+      { id: 'study', label: '学习中', emoji: '📖' },
+      { id: 'brick', label: '搬砖中', emoji: '🧱' },
+      { id: 'fish', label: '摸鱼中', emoji: '🐟' },
+      { id: 'bored', label: '无聊中', emoji: '🥱' },
+      { id: 'timi', label: 'TiMi中', badge: 'TiMi' },
+      { id: 'yuanmeng', label: '一起元梦', emoji: '🪐' },
+      { id: 'star', label: '求星搭子', emoji: '⭐' },
+      { id: 'night', label: '熬夜中', emoji: '🐼' },
+      { id: 'drama', label: '追剧中', emoji: '📺' }
+    ],
+    [
+      { id: 'koi', label: '好运锦鲤', emoji: '🎏' },
+      { id: 'unlucky', label: '水逆退散', emoji: '🙏' },
+      { id: 'high', label: '嗨到飞起', emoji: '🤩' },
+      { id: 'energy', label: '元气满满', emoji: '🌺' },
+      { id: 'speechless', label: '一言难尽', emoji: '😮‍💨' },
+      { id: 'confused', label: '难得糊涂', emoji: '🥴' },
+      { id: 'emo', label: 'emo中', emoji: '😢' },
+      { id: 'hard', label: '我太难了', emoji: '😭' },
+      { id: 'openmind', label: '我想开了', emoji: '🪷' },
+      { id: 'fine', label: '我没事', emoji: '💣' },
+      { id: 'quiet', label: '想静静', emoji: '🧊' },
+      { id: 'chill', label: '悠哉哉', emoji: '😌' }
+    ]
+  ];
+  const MOOD_IDS = [];
+  MOOD_PAGES.forEach(function (page) {
+    page.forEach(function (it) {
+      if (it.id && it.id !== 'custom' && MOOD_IDS.indexOf(it.id) < 0) MOOD_IDS.push(it.id);
+    });
+  });
+  const MOOD_CUSTOM_EMOJIS = ['💬', '✨', '😴', '🎧', '🍚', '🚀', '🐱', '🌙', '🎮', '🍓', '🌧️', '💤'];
   const ZONE_POOL = [
     '今天的风很舒服，适合出去走走。', '随手拍了一张天空，云像棉花糖。', '忙完这一阵，想去吃顿好的。',
     '耳机里单曲循环的一首歌，分享给看到这里的你。', '新的一天，继续加油。', '路过街角的小店，闻到了面包香。',
@@ -259,6 +311,14 @@
         note: str(tc.note, 120)
       };
     }
+    if (raw.fwd) msg.fwd = str(raw.fwd, 20);
+    if (raw.viaPhone) msg.viaPhone = 1;
+    if (raw.fwdVia) msg.fwdVia = str(raw.fwdVia, 12);
+    if (raw.fwdCard && typeof raw.fwdCard === 'object') {
+      const fc = raw.fwdCard;
+      const ft = str(fc.title, 40);
+      if (ft) msg.fwdCard = { kind: str(fc.kind, 20), title: ft, sub: str(fc.sub, 160) };
+    }
     return msg;
   }
   function normPendingItem(raw) {
@@ -366,15 +426,31 @@
       muted: muted.slice(0, 80)
     };
   }
+  const PRESENCE_VALUES = ['online', 'away', 'busy', 'offline', 'dnd'];
+  function normMood(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = str(raw.id, 24);
+    if (id === 'custom') {
+      const text = str(raw.text, 12);
+      if (!text) return null;
+      return { id: 'custom', text: text, emoji: str(raw.emoji, 8) || '✨' };
+    }
+    if (MOOD_IDS.indexOf(id) >= 0) return { id: id };
+    return null;
+  }
   function normProfile(raw, seed) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const nick = str(src.nick, 16) || '我';
     const qq = /^\d{5,11}$/.test(String(src.qq || '')) ? String(src.qq) : qqOfMe(seed || 'me');
+    /* 旧资料没有 mood 字段时默认「我的电量」（仿 QQ 状态页直接显示手机电量）；显式 null 表示未设置 */
+    const mood = src.mood === undefined ? { id: 'battery' } : normMood(src.mood);
     return {
       nick: nick,
       qq: qq,
       sign: String(src.sign == null ? '这个人很懒，什么都没写' : src.sign).trim().slice(0, 40) || '这个人很懒，什么都没写',
-      avatar: str(src.avatar, 300000)
+      avatar: str(src.avatar, 300000),
+      presence: PRESENCE_VALUES.indexOf(src.presence) >= 0 ? src.presence : 'online',
+      mood: mood
     };
   }
   function normHexColor(v) {
@@ -596,6 +672,7 @@
       zonePosts: zonePosts,
       zoneFeedPosts: zoneFeedPosts,
       zoneComments: zoneComments,
+      zoneReadAt: Math.max(0, Number(src.zoneReadAt) || 0),
       look: look,
       createdAt: Number(src.createdAt) || Date.now()
     };
@@ -857,6 +934,63 @@
     return out.slice(0, max || 12);
   }
 
+  /* 空间消息提醒：从我的说说里汇总联系人的赞与评论（只读推导，不改数据结构） */
+  function zoneExcerptOf(post) {
+    const t = String((post && post.text) || '').replace(/\s+/g, ' ').trim();
+    if (t) return t.slice(0, 48);
+    const imgs = post && Array.isArray(post.imgs) && post.imgs.length ? post.imgs : (post && post.img ? [post.img] : []);
+    if (imgs.length || (post && post.shot)) return '[图片]';
+    return '一条说说';
+  }
+  function zoneNotices(doc) {
+    const src = doc && typeof doc === 'object' ? doc : {};
+    const mine = {};
+    (Array.isArray(src.zonePosts) ? src.zonePosts : []).forEach(function (p) {
+      if (p && p.id) mine[String(p.id)] = p;
+    });
+    const out = [];
+    const comments = src.zoneComments && typeof src.zoneComments === 'object' ? src.zoneComments : {};
+    Object.keys(comments).forEach(function (pid) {
+      const p = mine[pid];
+      if (!p) return;
+      (Array.isArray(comments[pid]) ? comments[pid] : []).forEach(function (c) {
+        if (!c || typeof c !== 'object') return;
+        const cid = String(c.cid || 'me');
+        const text = String(c.text || '').trim();
+        if (!text || cid === 'me') return;
+        const at = Number(c.at) || 0;
+        out.push({
+          id: 'c:' + pid + ':' + (c.id || at),
+          type: 'comment', cid: cid, pid: pid, text: text.slice(0, 120), at: at,
+          excerpt: zoneExcerptOf(p)
+        });
+      });
+    });
+    (Array.isArray(src.zonePosts) ? src.zonePosts : []).forEach(function (p) {
+      if (!p || !p.id) return;
+      const at = Number(p.at) || 0;
+      (Array.isArray(p.likers) ? p.likers : []).forEach(function (cid) {
+        cid = String(cid || '');
+        if (!cid || cid === 'me') return;
+        out.push({
+          id: 'l:' + p.id + ':' + cid,
+          type: 'like', cid: cid, pid: p.id, text: '', at: at,
+          excerpt: zoneExcerptOf(p)
+        });
+      });
+    });
+    out.sort(function (a, b) {
+      return (b.at || 0) - (a.at || 0) || String(b.id).localeCompare(String(a.id));
+    });
+    return out;
+  }
+  function zoneNoticeUnread(list, readAt) {
+    const r = Math.max(0, Number(readAt) || 0);
+    return (Array.isArray(list) ? list : []).filter(function (n) {
+      return n && (Number(n.at) || 0) > r;
+    }).length;
+  }
+
   return {
     KEY: KEY,
     MAX_MSGS: MAX_MSGS,
@@ -867,6 +1001,9 @@
     REPLY_FALLBACK: REPLY_FALLBACK,
     POKE_FALLBACK: POKE_FALLBACK,
     SIGN_POOL: SIGN_POOL,
+    MOOD_PAGES: MOOD_PAGES,
+    MOOD_IDS: MOOD_IDS,
+    MOOD_CUSTOM_EMOJIS: MOOD_CUSTOM_EMOJIS,
     PACKET_BLESS: PACKET_BLESS,
     clamp: clamp,
     str: str,
@@ -883,6 +1020,7 @@
     normMsg: normMsg,
     normThread: normThread,
     normPrefs: normPrefs,
+    normMood: normMood,
     normProfile: normProfile,
     normDb: normDb,
     formatAmount: formatAmount,
@@ -902,6 +1040,8 @@
     ZONE_POOL: ZONE_POOL,
     dayKeyOf: dayKeyOf,
     fmtZoneTime: fmtZoneTime,
-    zoneFeed: zoneFeed
+    zoneFeed: zoneFeed,
+    zoneNotices: zoneNotices,
+    zoneNoticeUnread: zoneNoticeUnread
   };
 });

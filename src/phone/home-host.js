@@ -764,6 +764,33 @@
     } catch (e) { return false; }
   }
 
+  /* 手机 TA 视角转发：优先交给桌面层的 forwardNative 落六个聊天框（带 viaPhone / 联系人视角），
+     拿不到时退回只转回聊天 */
+  function rootForwardHome() {
+    try {
+      const p = window.parent;
+      if (p && p !== window && p.Home && p.Home !== Home && typeof p.Home.forwardNative === 'function') return p.Home;
+    } catch (e) {}
+    return null;
+  }
+  function forwardNative(item, source, opts) {
+    const root = rootForwardHome();
+    if (root) {
+      try { return !!root.forwardNative(item, source, Object.assign({}, opts || {}, { who: 'ta', viaPhone: true })); } catch (e) {}
+    }
+    return forwardToChat(item, source);
+  }
+  function forwardNativeMany(items, source, opts) {
+    const list = Array.isArray(items) ? items : [items];
+    const root = rootForwardHome();
+    if (root) {
+      try { return Number(root.forwardNativeMany(list, source, Object.assign({}, opts || {}, { who: 'ta', viaPhone: true }))) || 0; } catch (e) {}
+    }
+    let n = 0;
+    list.forEach(function (it) { if (forwardToChat(it, source)) n++; });
+    return n;
+  }
+
   const apps = {};
   const Home = {
     pov: 'ta',
@@ -811,6 +838,8 @@
     povCallsRefresh: povCallsRefresh,
     povSaveCalls: povSaveCalls,
     forwardToChat: forwardToChat,
+    forwardNative: forwardNative,
+    forwardNativeMany: forwardNativeMany,
     register: function (id, def) { apps[id] = def; },
     openApp: function (id) {
       if (!id) return false;

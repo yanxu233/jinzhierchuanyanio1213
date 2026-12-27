@@ -1652,6 +1652,9 @@
       d.messages.push({ id, from: 'me', kind: 'pic', img: ref, text: caption, at: Date.now(), fav: false, taFav: 0 });
       try {
         localStorage.setItem(KEY_CHAT, JSON.stringify(d));
+        if(H.msgActions && H.msgActions.autoSaveToAlbum) {
+          try { H.msgActions.autoSaveToAlbum(ref, caption || '聊天图片'); } catch(e2) {}
+        }
         if(state.shot === shot){ state.sent = true; paintReview(); }
         H.toast('已发送给 TA · 在 TA 手机的聊天里能看到');
       } catch(e) {

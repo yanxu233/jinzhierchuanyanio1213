@@ -1171,7 +1171,8 @@
     return dmFavOn(m);
   }
   function dmFavMark(m){
-    return dmFavOn(m) ? '<span class="x-dm-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
+    const badge = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
+    return badge + (dmFavOn(m) ? '<span class="x-dm-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '');
   }
   function dmQuoteHtml(m, t){
     if(!m || !m.quote || !(m.quote.text || m.quote.img)) return '';
@@ -2754,6 +2755,13 @@
         html += '<div class="x-dm-line"><div class="x-dm-poke-line x-dm-recalled" data-mi="' + mi + '">' + esc(who + '撤回了一条消息') + '</div></div>';
         return;
       }
+      if (m.fwdCard) {
+        const fcHtml = window.Y && Y.util && Y.util.fwdCardHtml ? Y.util.fwdCardHtml(m.fwdCard, m.fwd) : '';
+        html += lineOpen(side, m, mi) +
+          '<div class="x-dm-bubble x-dm-fwd-card ' + side + '">' + fcHtml + '</div>' + dmFavMark(m) + '</div>';
+        html += viaMark(m);
+        return;
+      }
       /* 回话字卡 / 跨页转发会把带图表情包存成 kind='image'（可能带 src 或 img + sticker）；
          这类图要按表情包尺寸渲染，跟用户自己发的 kind:'sticker' 一致 */
       const cardSticker = dmIsSticker(m);
@@ -2974,7 +2982,7 @@
     b.textContent = n > 9 ? '9+' : n;
   }
 
-  /* 长按 / 右键私信气泡：引用 / 复制 / 朗读 / 收藏 / 转发 / 存相册 / 多选 / 撤回 / 删除 */
+  /* 长按 / 右键私信气泡：引用 / 复制 / 朗读 / 存相册 / 多选 / 撤回 / 删除（收藏、转发走多选底栏） */
   function closeDmFwd() {
     if (dmFwdMenu) { dmFwdMenu.remove(); dmFwdMenu = null; }
     document.removeEventListener('pointerdown', onDmFwdDown, true);
@@ -3023,6 +3031,20 @@
     if (dmSelectCtl) { const old = dmSelectCtl; dmSelectCtl = null; old.stop(); }
     const ctl = md.startSelect(body, {
       itemSelector: '.x-dm-line[data-mi]',
+      onForward: function (els) {
+        const picked = [];
+        els.forEach(function (el) {
+          const m = t.msgs[Number(el.dataset.mi)];
+          if (m) picked.push(m);
+        });
+        if (!picked.length) return;
+        if (md.pickForward) md.pickForward(picked, '私信');
+        else {
+          let ok = 0;
+          picked.forEach(function (m) { if (H.forwardToChat && H.forwardToChat(m, '私信')) ok++; });
+          H.toast(ok ? '已转发到聊天' : '这些内容转发不了');
+        }
+      },
       onFav: function (els) {
         els.forEach(function (el) {
           const m = t.msgs[Number(el.dataset.mi)];
@@ -3091,20 +3113,6 @@
     addBtn('复制', function () {
       if (bodyText) copyText(bodyText);
       else H.toast('这条没有可复制的文字');
-    });
-    addBtn(dmFavOn(m) ? '取消收藏' : '收藏', function () {
-      if (!m || !t) return;
-      const on = dmToggleFav(m);
-      H.save();
-      H.toast(on ? '已收藏' : '已取消收藏');
-      refreshDmBody(t, true);
-    });
-    addBtn('转发到聊天', function () {
-      if (H.forwardToChat) {
-        /* 带原始类型整条转发：图片 / GIF / 表情包在聊天里还是原生内容 */
-        if (H.forwardToChat(m || { kind: 'text', text: text }, '私信')) H.toast('已转发到聊天');
-        else H.toast('这条内容转发不了');
-      } else H.toast('转发失败');
     });
     const mediaRef = (m && (m.kind === 'image' || m.kind === 'gif' || m.kind === 'sticker'))
       ? String(m.img || m.src || '') : '';
@@ -4357,7 +4365,10 @@
       context = text;
     }
     t.msgs.push(m);
-    H.save();
+    H.saveFields(['sms']);
+    if (!POV && item.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
+      try { H.msgActions.autoSaveToAlbum(item.src, m.text || '私信图片'); } catch (e) {}
+    }
     if (!POV && H.social && H.social.onUserMessage) {
       try { H.social.onUserMessage('dm', m, t.msgs, (contactsApi() && contactsApi().contactFromThreadId ? (contactsApi().contactFromThreadId(t.id) || {}).id : contactId())); } catch (e) {}
     }
@@ -4399,7 +4410,7 @@
     if (POV) m.viaPhone = 1;
     if (f === 'tpl' && tpl) m.pokeTpl = String(tpl).slice(0, 120);
     t.msgs.push(m);
-    H.save();
+    H.saveFields(['sms']);
     if (!POV && H.social && H.social.onUserMessage) {
       try { H.social.onUserMessage('dm', m, t.msgs, (contactsApi() && contactsApi().contactFromThreadId ? (contactsApi().contactFromThreadId(t.id) || {}).id : contactId())); } catch (e) {}
     }
@@ -4463,7 +4474,10 @@
     };
     if (POV) mm.viaPhone = 1;
     t.msgs.push(mm);
-    H.save();
+    H.saveFields(['sms']);
+    if (!POV && H.msgActions && H.msgActions.autoSaveToAlbum) {
+      try { H.msgActions.autoSaveToAlbum(img, kind === 'gif' ? 'GIF' : '私信图片'); } catch (e) {}
+    }
     if (page === 'dm' && dmId === t.id) {
       gifOpen = false;
       if (stkOpen) closeStk();
@@ -4678,7 +4692,7 @@
       post.viaSender = 'user';
     } else if (isPrivate() || composeVis === 'contacts' || (!composeVis && defaultVis() === 'contacts')) post.vis = 'contacts';
     H.S.moments.unshift(post);
-    H.save();
+    H.saveFields(['moments']);
     draft = '';
     composePhoto = '';
     replyCtx = null;

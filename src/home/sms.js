@@ -71,6 +71,131 @@
     '<path d="M15.9 10.5a1.15 1.15 0 0 1 2.3 0v4.9c0 3.2-2.1 5.4-5.3 5.4h-1.2c-1.9 0-3-.8-4-2.4l-2.4-3.8a1.2 1.2 0 0 1 2-1.3L9 16"/>' +
     '</svg>';
 
+  /* 短信输入栏「+」快捷面板：和 qchat 同一组 11 项 */
+  const SMS_PLUS_IC = {
+    album: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3.2"/><circle cx="9" cy="10" r="1.6"/><path d="m5.6 16.6 4.2-4.1 3 2.6 2.7-2.2 2.9 3.7"/></svg>',
+    camera: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.2h3.2l1.3-2h7l1.3 2H20a1.5 1.5 0 0 1 1.5 1.5v8.8A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V9.7A1.5 1.5 0 0 1 4 8.2Z"/><circle cx="12" cy="13.8" r="3.2"/></svg>',
+    packet: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="5" width="15" height="15" rx="2.6"/><path d="M4.5 8.5c2.3 2 4.8 3 7.5 3s5.2-1 7.5-3"/><circle cx="12" cy="12.5" r="2.4"/></svg>',
+    transfer: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M8.7 9.2 12 6.6l3.3 2.6M12 6.8v10M8.6 12.6h6.8M8.6 15.2h6.8"/></svg>',
+    poke: POKE_IC,
+    sticker: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v9l-5 5H5V5Z"/><path d="M14 19v-5h5"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="14" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M9 13.6c.9.8 1.9 1.2 3 1.2s2.1-.4 3-1.2"/></svg>',
+    gift: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.2" y="9.2" width="15.6" height="10.6" rx="1.8"/><path d="M3.4 9.2h17.2M12 9.2v10.6"/><path d="M12 9.2C10.2 6 8.8 4.8 7.5 5.5 6.2 6.2 7.4 8.4 12 9.2zM12 9.2c1.8-3.2 3.2-4.4 4.5-3.7 1.3.7.1 2.9-4.5 3.7z"/></svg>',
+    music: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 17.4V6.8l8.2-2v10.6"/><ellipse cx="7.4" cy="17.6" rx="2.4" ry="1.9"/><ellipse cx="15.6" cy="15.4" rx="2.4" ry="1.9"/></svg>',
+    snow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4v17.2M4.6 7.6l14.8 8.8M19.4 7.6 4.6 16.4"/><path d="m9.6 5.2 2.4 1.9 2.4-1.9M9.6 18.8l2.4-1.9 2.4 1.9"/></svg>',
+    wenxin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.2h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.4l-4.6 3.2v-3.2H5a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z"/><path d="M10.3 9.7a2 2 0 1 1 2.9 1.8c-.8.4-1.2.9-1.2 1.7"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>',
+    touch: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/><path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/><path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-1.9 0-3.4-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>'
+  };
+  const SMS_PLUS_ITEMS = [
+    { key: 'image', label: '相册', ic: SMS_PLUS_IC.album },
+    { key: 'camera', label: '拍摄', ic: SMS_PLUS_IC.camera },
+    { key: 'packet', label: '红包', ic: SMS_PLUS_IC.packet },
+    { key: 'transfer', label: '转账', ic: SMS_PLUS_IC.transfer },
+    { key: 'poke', label: '拍一拍', ic: SMS_PLUS_IC.poke },
+    { key: 'sticker', label: '表情包', ic: SMS_PLUS_IC.sticker },
+    { key: 'gift', label: '礼物', ic: SMS_PLUS_IC.gift },
+    { key: 'music', label: '音乐', ic: SMS_PLUS_IC.music },
+    { key: 'snow', label: '雪迹', ic: SMS_PLUS_IC.snow },
+    { key: 'wenxin', label: '问心', ic: SMS_PLUS_IC.wenxin },
+    { key: 'touch', label: '触碰', ic: SMS_PLUS_IC.touch }
+  ];
+  function smsMoneyText(n) {
+    const v = Math.round((Number(n) || 0) * 100) / 100;
+    return '¥' + v.toFixed(2);
+  }
+  function smsParseYuan(v, max) {
+    const s = String(v == null ? '' : v).trim().replace(/[¥￥,\s]/g, '');
+    if (!/^\d{1,6}(\.\d{1,2})?$/.test(s)) return 0;
+    const n = Number(s);
+    if (!(n >= 0.01) || n > (max || 2000)) return 0;
+    return Math.round(n * 100) / 100;
+  }
+  function smsHoldMedia(dataUrl, prefix) {
+    try {
+      const m = window.Y && window.Y.store && window.Y.store.media;
+      if (m && typeof m.hold === 'function') {
+        const r = m.hold(dataUrl, prefix || 'sms');
+        if (r) return r;
+      }
+      if (m && typeof m.put === 'function') {
+        const p = m.put((H && H.uid ? H.uid(prefix || 'sms') : (prefix || 'sms') + Date.now()), dataUrl, false);
+        if (p && typeof p.then === 'function') p.catch(function () {});
+      }
+    } catch (e) {}
+    return dataUrl;
+  }
+  function smsCompressFile(file, maxSide, quality) {
+    return new Promise(function (resolve, reject) {
+      if (!file) return reject(new Error('no file'));
+      if (!/^image\//i.test(file.type || '')) return reject(new Error('not image'));
+      if (file.size > 24 * 1024 * 1024) return reject(new Error('too big'));
+      const fr = new FileReader();
+      fr.onerror = function () { reject(new Error('read fail')); };
+      fr.onload = function () {
+        const src = String(fr.result || '');
+        if (!src) return reject(new Error('empty'));
+        if (/^data:image\/gif/i.test(src) || /^data:image\/svg/i.test(src)) return resolve(src);
+        const img = new Image();
+        img.onerror = function () { reject(new Error('decode fail')); };
+        img.onload = function () {
+          try {
+            let w = img.naturalWidth || img.width || 1;
+            let h = img.naturalHeight || img.height || 1;
+            const scale = Math.min(1, maxSide / Math.max(w, h));
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+            const cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            const ctx = cv.getContext('2d');
+            if (!ctx) return resolve(src);
+            ctx.drawImage(img, 0, 0, w, h);
+            const out = cv.toDataURL('image/jpeg', quality || 0.82);
+            resolve(out && out.length < src.length ? out : src);
+          } catch (e) { resolve(src); }
+        };
+        img.src = src;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function smsQcardBody(m) {
+    const k = m && m.kind;
+    if (k === 'gift') {
+      const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
+      return '<span class="sms-qc-row">' +
+        '<span class="sms-qc-ic">' + esc(String(g.emoji || '🎁').slice(0, 8)) + '</span>' +
+        '<span class="sms-qc-main"><b>' + esc(g.name || '礼物') + '</b>' +
+          (g.note ? '<em>' + esc(String(g.note).slice(0, 80)) + '</em>' : '') + '</span>' +
+        '<span class="sms-qc-tag">礼物</span></span>';
+    }
+    if (k === 'music') {
+      const mu = m.music && typeof m.music === 'object' ? m.music : {};
+      return '<span class="sms-qc-row">' +
+        '<span class="sms-qc-ic">♪</span>' +
+        '<span class="sms-qc-main"><b>' + esc(String(mu.title || '分享音乐')) + '</b>' +
+          (mu.artist ? '<em>' + esc(String(mu.artist)) + '</em>' : '') + '</span>' +
+        '<span class="sms-qc-tag">音乐</span></span>';
+    }
+    if (k === 'wenxin') {
+      const wq = m.wenxin && typeof m.wenxin === 'object' ? m.wenxin : {};
+      const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
+      const qtype = String(wq.qtype || '');
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
+      return '<span class="sms-qc-top"><span class="sms-qc-badge">?</span><b>问心 · ' + esc(qlabel) + '</b></span>' +
+        '<span class="sms-qc-q">' + esc(qtext) + '</span>' +
+        (opts.length ? '<span class="sms-qc-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '');
+    }
+    if (k === 'touch') {
+      const tc = m.touch && typeof m.touch === 'object' ? m.touch : {};
+      const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
+      const note = String(tc.note || '').trim();
+      return '<span class="sms-qc-top"><span class="sms-qc-badge">✦</span><b>触碰</b></span>' +
+        (acts.length ? '<span class="sms-qc-opts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
+        (note ? '<span class="sms-qc-note">「' + esc(note) + '」</span>' : '');
+    }
+    return '';
+  }
+
   function contact() {
     if (H.contact) return H.contact('sms');
     return { id: 'ta', name: '联系人', me: '用户', digits: '520', number: '520' };
@@ -346,6 +471,9 @@
     if(k === 'sticker') return '[表情] ' + (m.text || '');
     if(k === 'voice') return '[语音 ' + (m.dur || 4) + '″]';
     if(k === 'poke') return m.text || '[拍一拍]';
+    if(k === 'packet') return '[红包] ' + String((m.packet && m.packet.bless) || '');
+    if(k === 'transfer') return '[转账] ' + smsMoneyText(m.transfer && m.transfer.amount);
+    if(k === 'gift' || k === 'music' || k === 'wenxin' || k === 'touch') return String(m.text || '').trim();
     return String(m.text || '').trim();
   }
   /* 引用里的图片 / 表情包：消息对象里保留原图引用，引用条和气泡都显示缩略图 */
@@ -789,7 +917,8 @@
       '</div>';
     };
     const favStar = function(m){
-      return favOn(m, POV) ? '<span class="sms-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
+      const badge = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
+      return badge + (favOn(m, POV) ? '<span class="sms-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '');
     };
     const reactHtml = function(m){
       const r = getReacts(m)[0];
@@ -911,6 +1040,55 @@
         html += viaMark(r.m, true);
         return;
       }
+      /* 转发过来的红包 / 转账 / 礼物 / 歌曲等卡片：只展示原信息，不带金额与领取状态 */
+      if (r.m.fwdCard) {
+        const fcHtml = window.Y && Y.util && Y.util.fwdCardHtml ? Y.util.fwdCardHtml(r.m.fwdCard, r.m.fwd) : '';
+        html += msgOpen(r, ai, '', isNew) +
+          bubOpen(r, 'sms-bubble sms-fwd-card' + (r.tail ? ' tail' : '')) + fcHtml +
+          bubClose(r) + msgClose() + receiptFor(ai);
+        html += viaMark(r.m);
+        return;
+      }
+      /* 快捷红包 / 转账卡片：点开看详情或拆开 / 收款 */
+      if (r.m.kind === 'packet') {
+        const pk = r.m.packet && typeof r.m.packet === 'object' ? r.m.packet : {};
+        html += msgOpen(r, ai, '', isNew) +
+          '<div class="sms-bubrow"><div class="sms-stack">' + reactHtml(r.m) +
+            '<button type="button" class="sms-card sms-packet-card' + (pk.opened ? ' opened' : '') + '" data-sms-money="packet" data-i="' + ai + '" aria-label="查看红包">' +
+              '<span class="sms-card-ic">福</span>' +
+              '<span class="sms-card-main"><b>' + esc(pk.bless || '恭喜发财，大吉大利') + '</b>' +
+                '<em>' + esc(smsMoneyText(pk.amount)) + (pk.opened ? ' · 已领取' : ' · 红包') + '</em></span>' +
+              '<span class="sms-card-st">' + (pk.opened ? '已领' : '開') + '</span>' +
+            '</button>' +
+          '</div>' + favStar(r.m) + '</div>' +
+        msgClose() + receiptFor(ai);
+        html += viaMark(r.m);
+        return;
+      }
+      if (r.m.kind === 'transfer') {
+        const tf = r.m.transfer && typeof r.m.transfer === 'object' ? r.m.transfer : {};
+        html += msgOpen(r, ai, '', isNew) +
+          '<div class="sms-bubrow"><div class="sms-stack">' + reactHtml(r.m) +
+            '<button type="button" class="sms-card sms-transfer-card' + (tf.accepted ? ' accepted' : '') + '" data-sms-money="transfer" data-i="' + ai + '" aria-label="查看转账">' +
+              '<span class="sms-card-ic">¥</span>' +
+              '<span class="sms-card-main"><b>' + esc(smsMoneyText(tf.amount)) + '</b>' +
+                '<em>' + esc(tf.note || '转账') + '</em></span>' +
+              '<span class="sms-card-st">' + (tf.accepted ? '已收款' : '待收款') + '</span>' +
+            '</button>' +
+          '</div>' + favStar(r.m) + '</div>' +
+        msgClose() + receiptFor(ai);
+        html += viaMark(r.m);
+        return;
+      }
+      /* 礼物 / 音乐 / 问心 / 触碰：和 qchat 同款快捷卡片，落在短信气泡里 */
+      if (r.m.kind === 'gift' || r.m.kind === 'music' || r.m.kind === 'wenxin' || r.m.kind === 'touch') {
+        html += msgOpen(r, ai, '', isNew) +
+          bubOpen(r, 'sms-bubble sms-qcard' + (r.tail ? ' tail' : '')) +
+            smsQcardBody(r.m) +
+          bubClose(r) + msgClose() + receiptFor(ai);
+        html += viaMark(r.m);
+        return;
+      }
       /* 表情包 / 贴纸：带图的按图片显示（跨页转发与旧数据可能存成 kind:'sticker' + src/img），
          纯文字贴纸才落到普通文字消息 */
       const stickerImg = r.m.kind === 'sticker' && !!(r.m.img || r.m.src);
@@ -994,7 +1172,8 @@
       '<b>还没有短信</b>' +
       '<span>给' + esc(POV ? (a.c.me || '用户') : (a.c.name || '联系人')) + '发第一条短信吧。</span>' +
       '</div>');
-    /* 增量更新：只替换变化的后缀节点（新气泡 / 回执 / 贴纸），前面没变的 DOM 原样保留 */
+    /* 增量更新：只替换发生变化的中段节点（新气泡 / 回执 / 贴纸），前后没变的 DOM 原样保留，
+       避免贴一条旧消息时把它下面的图片整段重建，造成滚动位置跳动 */
     const tmp = document.createElement('div');
     tmp.innerHTML = finalHtml;
     const oldNodes = Array.prototype.slice.call(a.log.children);
@@ -1004,13 +1183,21 @@
     while (same < minLen && oldNodes[same].outerHTML === newNodes[same].outerHTML) same++;
     if (same === oldNodes.length && same === newNodes.length) {
       /* 完全一致：什么都不用动 */
-    } else if (same > 0) {
-      for (let ri = oldNodes.length - 1; ri >= same; ri--) a.log.removeChild(oldNodes[ri]);
-      const frag = document.createDocumentFragment();
-      for (let ai2 = same; ai2 < newNodes.length; ai2++) frag.appendChild(newNodes[ai2]);
-      a.log.appendChild(frag);
     } else {
-      a.log.innerHTML = finalHtml;
+      let oldEnd = oldNodes.length, newEnd = newNodes.length;
+      while (oldEnd > same && newEnd > same &&
+        oldNodes[oldEnd - 1].outerHTML === newNodes[newEnd - 1].outerHTML) {
+        oldEnd--; newEnd--;
+      }
+      const hasSuffix = oldEnd < oldNodes.length;
+      if (!same && !hasSuffix) {
+        a.log.innerHTML = finalHtml;
+      } else {
+        for (let ri = oldEnd - 1; ri >= same; ri--) a.log.removeChild(oldNodes[ri]);
+        const frag = document.createDocumentFragment();
+        for (let ai2 = same; ai2 < newEnd; ai2++) frag.appendChild(newNodes[ai2]);
+        a.log.insertBefore(frag, hasSuffix ? oldNodes[oldEnd] : null);
+      }
     }
     hydrateSmsQuoteImgs(a.log);
     if (toBottom) {
@@ -1118,7 +1305,7 @@
           if (old && old.from === 'me' && !old.readAt) old.readAt = msg.at;
         }
       }
-      H.save();
+      H.saveFields(['sms']);
       try {
         window.dispatchEvent(new CustomEvent('yanio:contact-message', {
           detail: {
@@ -1189,7 +1376,7 @@
     if (POV) msg.viaPhone = 1;
     if (f === 'tpl' && tpl) msg.pokeTpl = String(tpl).slice(0, 120);
     t.msgs.push(msg);
-    H.save();
+    H.saveFields(['sms']);
     if (active && active.thread === t) active.forceBottom = true;
     paintActive();
     if (!POV) {
@@ -1487,15 +1674,24 @@
           '</div>' +
         '</div>' +
         '<form class="sms-compose" id="sms-form" autocomplete="off">' +
-          '<button class="sms-plus" id="sms-plus" type="button" aria-label="表情" aria-expanded="false">' +
+          '<button class="sms-plus" id="sms-plus" type="button" aria-label="更多功能" aria-expanded="false">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>' +
           '</button>' +
-          '<button class="sms-poke" id="sms-poke" type="button" aria-label="拍一拍" title="拍一拍">' + POKE_IC + '</button>' +
           '<input class="sms-input" id="sms-text" type="search" maxlength="200" enterkeyhint="send" placeholder="iMessage">' +
           '<button class="sms-send" type="submit" aria-label="发送" disabled>' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18.5V6.4M6.5 11.8 12 6.3l5.5 5.5"/></svg>' +
           '</button>' +
         '</form>' +
+        '<div class="sms-plus-panel" id="sms-plus-panel" hidden>' +
+          '<div class="sms-plus-grid" role="group" aria-label="更多功能">' +
+            SMS_PLUS_ITEMS.map(function (it) {
+              return '<button type="button" class="sms-plus-item" data-sms-plus="' + it.key + '" aria-label="' + it.label + '">' +
+                '<span class="sms-plus-ic">' + it.ic + '</span><em>' + it.label + '</em></button>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
+        '<input type="file" id="sms-file" accept="image/*" hidden>' +
+        '<input type="file" id="sms-cam" accept="image/*" capture="environment" hidden>' +
       '</div>';
     /* 绑在每次重建的 .sms-app 上，不绑在常驻的 #panel-body，避免反复打开短信页累积 pointerdown 监听 */
     const smsRoot = el.querySelector('.sms-app');
@@ -1850,6 +2046,9 @@
     const seStyle = $('#se-style', el);
     const seBooks = $('#se-books', el);
     const plus = $('#sms-plus', el);
+    const plusPanel = $('#sms-plus-panel', el);
+    const fileInp = $('#sms-file', el);
+    const camInp = $('#sms-cam', el);
     const quoteBar = $('#sms-quote-bar', el);
     const quoteLabel = $('#sms-quote-label', el);
     const quotePic = $('#sms-quote-pic', el);
@@ -2402,18 +2601,41 @@
       return '';
     }
 
+    function hidePlus() {
+      if (!plusPanel || plusPanel.hidden) return;
+      plusPanel.hidden = true;
+      if (sheet.hidden) {
+        plus.classList.remove('open');
+        plus.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    function showPlus() {
+      if (!plusPanel) return;
+      if (!sheet.hidden) hideEmoji();
+      plusPanel.hidden = false;
+      plus.classList.add('open');
+      plus.setAttribute('aria-expanded', 'true');
+      try { input.blur(); } catch (e) {}
+      if (active) active.forceBottom = true;
+      requestAnimationFrame(paintActive);
+    }
+
     function hideEmoji() {
       clearTimeout(emojiPosTimer);
       emojiPosTimer = 0;
       if (!sheet.hidden) saveEmojiPos();
       closeEmojiGpick();
       sheet.hidden = true;
-      plus.classList.remove('open');
-      plus.setAttribute('aria-expanded', 'false');
+      if (!plusPanel || plusPanel.hidden) {
+        plus.classList.remove('open');
+        plus.setAttribute('aria-expanded', 'false');
+      }
     }
 
-    function openEmoji(on) {
+    function openEmoji(on, forceCat) {
       if (!on) { hideEmoji(); input.focus(); return; }
+      hidePlus();
       sheet.hidden = false;
       plus.classList.add('open');
       plus.setAttribute('aria-expanded', 'true');
@@ -2422,16 +2644,23 @@
       emojiBook = saved.book === 'added' ? 'added' : 'preset';
       emojiPosCats = readEmojiSaveCats(saved);
       emojiCats = buildEmojiCats();
-      const catKey = String(saved.cat || '');
+      const catKey = forceCat ? String(forceCat) : String(saved.cat || '');
       let ci = -1;
       if (catKey) {
         for (let i = 0; i < emojiCats.length; i++) {
           if (emojiCats[i].key === catKey) { ci = i; break; }
         }
       }
-      /* 空分类（字卡被删光）不再停在空页，回退到第一个有内容的分类 */
+      /* 从快捷面板点「表情包」时，若当前字卡来源没有表情包，自动切到另一份来源 */
+      if (forceCat && ci >= 0 && !emojiCats[ci].count) {
+        emojiBook = emojiBook === 'preset' ? 'added' : 'preset';
+        emojiCats = buildEmojiCats();
+      }
+      /* 空分类（字卡被删光）不再停在空页，回退到第一个有内容的分类；
+         但明确点了「表情包」时留在表情包空页并给出提示 */
+      const forcedMatched = !!(forceCat && ci >= 0);
       const catMatched = ci >= 0 && emojiCats[ci].count > 0;
-      emojiActive = catMatched ? ci : emojiDefaultCat();
+      emojiActive = forcedMatched ? ci : (catMatched ? ci : emojiDefaultCat());
       const curCat = emojiCats[emojiActive];
       const savedEntry = curCat ? emojiPosCats[emojiCatPosKey(emojiBook, curCat.key)] : null;
       const posSrc = savedEntry || (catMatched ? saved : null);
@@ -2456,7 +2685,10 @@
         const im = { from: POV ? 'them' : 'me', kind: 'image', img: item.src, text: item.text || '表情包', at: Date.now() };
         if (POV) im.viaPhone = 1;
         th.msgs.push(im);
-        H.save();
+        H.saveFields(['sms']);
+        if (!POV && H.msgActions && H.msgActions.autoSaveToAlbum) {
+          try { H.msgActions.autoSaveToAlbum(item.src, im.text || '短信图片'); } catch (e) {}
+        }
         if (!POV) playSmsSendSound();
         if (!POV && H.social && H.social.onUserMessage) {
           try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
@@ -2480,7 +2712,7 @@
       if (POV) msg.viaPhone = 1;
       if (emojiBig && (item.kind === 'emoji' || item.kind === 'sticker')) { msg.kind = 'emoji'; msg.big = 1; }
       th.msgs.push(msg);
-      H.save();
+      H.saveFields(['sms']);
       if (!POV) playSmsSendSound();
       if (!POV && H.social && H.social.onUserMessage) {
         try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
@@ -2791,6 +3023,20 @@
       if (active.selectCtl) { const old = active.selectCtl; active.selectCtl = null; old.stop(); }
       const ctl = md.startSelect(log, {
         itemSelector: '.sms-row[data-i]',
+        onForward: function (els) {
+          const picked = [];
+          els.forEach(function (el) {
+            const m = active && active.msgs && active.msgs[Number(el.dataset.i)];
+            if (m) picked.push(m);
+          });
+          if (!picked.length) return;
+          if (md.pickForward) md.pickForward(picked, '短信');
+          else {
+            let ok = 0;
+            picked.forEach(function (m) { if (H.forwardToChat && H.forwardToChat(m, '短信')) ok++; });
+            if (H.toast) H.toast(ok ? '已转发到聊天' : '这些内容转发不了');
+          }
+        },
         onFav: function (els) {
           els.forEach(function (el) {
             const m = active && active.msgs && active.msgs[Number(el.dataset.i)];
@@ -2828,7 +3074,7 @@
       ctl.start(startEl);
     }
 
-    /* 长按 / 右键短信气泡：引用 / 复制 / 朗读 / 收藏 / 转发 / 撤回 / 删除 / 多选 */
+    /* 长按 / 右键短信气泡：引用 / 复制 / 朗读 / 存相册 / 撤回 / 删除 / 多选（收藏、转发走多选底栏） */
     let fwdMenu = null;
     function closeFwdMenu() {
       if (fwdMenu) { fwdMenu.remove(); fwdMenu = null; }
@@ -2885,19 +3131,6 @@
       addBtn(getReacts(m).length ? '换个贴纸' : '贴表情', function () { openReactPicker(bub, m); });
       addBtn('引用', function () { setQuote(m); });
       addBtn('复制', function () { copyText(bodyText); });
-      addBtn(favOn(m, POV) ? '取消收藏' : '收藏', function () {
-        const on = toggleFav(m, POV);
-        H.save();
-        if (H.toast) H.toast(on ? '已收藏' : '已取消收藏');
-        if (active && active.thread) paintActive(true);
-      });
-      addBtn('转发到聊天', function () {
-        if (H.forwardToChat) {
-          /* 带原始类型的整条消息：图片 / GIF / 表情包到聊天里还是原生内容 */
-          if (H.forwardToChat(m, '短信')) H.toast('已转发到聊天');
-          else H.toast('这条内容转发不了');
-        } else H.toast('转发失败');
-      });
       const mediaRef = (m.kind === 'image' || m.kind === 'gif' || m.kind === 'sticker' || m.kind === 'pic')
         ? String(m.img || m.src || '') : '';
       if (mediaRef && H.msgActions) {
@@ -3233,20 +3466,295 @@
       } catch (e) {}
     }
 
-    plus.addEventListener('click', function () { openEmoji(sheet.hidden); });
-    /* 拍一拍：短信没有联系人头像可点，用输入栏矢量「拍」键打开共用浮层 */
-    const pokeBtn = $('#sms-poke', el);
-    if (pokeBtn) pokeBtn.addEventListener('click', function () {
-      if (H.openPoke) {
-        openEmoji(false);
-        const cc = contact();
-        H.openPoke({
-          skin: 'sms',
-          me: POV ? (cc.name || '联系人') : (cc.me || '用户'),
-          peer: POV ? (cc.me || '用户') : (cc.name || '联系人'),
-          send: function (action, fmt, tpl) { sendPokeMsg(action, fmt, tpl, t); }
+    /* ---------------- 「+」快捷面板：相册 / 拍摄 / 红包 / 转账 / 拍一拍 / 表情包 / 礼物 / 音乐 / 雪迹 / 问心 / 触碰 ---------------- */
+    let smsDlg = null;
+    function closeSmsDlg() {
+      if (!smsDlg) return;
+      const old = smsDlg;
+      smsDlg = null;
+      try { if (old.parentNode) old.parentNode.removeChild(old); } catch (e) {}
+    }
+    function openSmsDlg(inner) {
+      closeSmsDlg();
+      const host = document.createElement('div');
+      host.className = 'sms-dlg';
+      host.innerHTML = '<div class="sms-dlg-mask" data-sms-dlg-close></div>' + inner;
+      smsRoot.appendChild(host);
+      smsDlg = host;
+      host.addEventListener('click', function (ev) {
+        if (ev.target.closest && ev.target.closest('[data-sms-dlg-close]')) {
+          ev.preventDefault();
+          closeSmsDlg();
+        }
+      });
+      return host;
+    }
+    function openSmsPoke() {
+      if (!H.openPoke) { if (H.toast) H.toast('拍一拍还没准备好'); return; }
+      hideEmoji();
+      hidePlus();
+      const cc = contact();
+      H.openPoke({
+        skin: 'sms',
+        me: POV ? (cc.name || '联系人') : (cc.me || '用户'),
+        peer: POV ? (cc.me || '用户') : (cc.name || '联系人'),
+        send: function (action, fmt, tpl) { sendPokeMsg(action, fmt, tpl, liveT()); }
+      });
+    }
+    function openSmsQuick(tool) {
+      const Q = window.YanioChatQuick;
+      const names = { gift: '礼物', music: '音乐', snow: '雪迹', wenxin: '问心', touch: '触碰' };
+      if (POV) { if (H.toast) H.toast('请到桌面短信里使用' + (names[tool] || '')); return; }
+      if (!Q || typeof Q.open !== 'function') { if (H.toast) H.toast('快捷功能还没准备好'); return; }
+      const cc = contact();
+      Q.open(tool, { box: 'sms', cid: cc.id || 'ta', name: cc.name || '联系人' });
+    }
+    function openSmsMoneySend(kind) {
+      const isPk = kind === 'packet';
+      const cc = contact();
+      const who = POV ? (cc.name || '联系人') : (cc.name || '联系人');
+      const presets = isPk ? ['5.20', '6.66', '8.88', '13.14', '52.00'] : ['5.20', '13.14', '52.00', '100.00', '520.00'];
+      const host = openSmsDlg(
+        '<div class="sms-dlg-box" role="dialog" aria-modal="true" aria-label="' + (isPk ? '发红包' : '转账') + '">' +
+          '<div class="sms-dlg-head"><b>' + (isPk ? '发红包' : '转账给 ' + esc(who)) + '</b>' +
+            '<button type="button" class="sms-dlg-x" data-sms-dlg-close aria-label="关闭">×</button></div>' +
+          '<div class="sms-dlg-to">发给 <b>' + esc(who) + '</b></div>' +
+          '<label class="sms-dlg-amt"><span>¥</span><input id="sms-dlg-amount" type="text" inputmode="decimal" autocomplete="off" value="' + (isPk ? '5.20' : '52.00') + '" placeholder="0.00" aria-label="金额"></label>' +
+          '<div class="sms-dlg-chips">' +
+            presets.map(function (v, i) {
+              return '<button type="button" class="sms-dlg-chip' + (i === 0 ? ' on' : '') + '" data-sms-amt="' + v + '">' + v + '</button>';
+            }).join('') +
+          '</div>' +
+          '<label class="sms-dlg-field"><input id="sms-dlg-word" type="text" maxlength="30" value="' + (isPk ? '恭喜发财，大吉大利' : '') + '" placeholder="' + (isPk ? '恭喜发财，大吉大利' : '添加转账说明（选填）') + '" aria-label="' + (isPk ? '祝福语' : '转账说明') + '"></label>' +
+          '<p class="sms-dlg-hint">金额仅作界面模拟，不会产生真实交易</p>' +
+          '<p class="sms-dlg-err" id="sms-dlg-err" hidden></p>' +
+          '<button type="button" class="sms-dlg-primary" id="sms-dlg-submit">' + (isPk ? '塞钱进红包' : '转账') + '</button>' +
+        '</div>'
+      );
+      const amtEl = host.querySelector('#sms-dlg-amount');
+      const wordEl = host.querySelector('#sms-dlg-word');
+      const errEl = host.querySelector('#sms-dlg-err');
+      const showErr = function (msg) {
+        if (!errEl) return;
+        errEl.textContent = msg;
+        errEl.hidden = false;
+      };
+      const submit = function () {
+        const yuan = smsParseYuan(amtEl ? amtEl.value : '', isPk ? 2000 : 200000);
+        if (!yuan) {
+          showErr('请输入 ' + (isPk ? '0.01～2000' : '0.01～200000') + ' 之间的' + (isPk ? '红包' : '转账') + '金额');
+          if (amtEl) { try { amtEl.focus(); amtEl.select && amtEl.select(); } catch (e) {} }
+          return;
+        }
+        const word = String(wordEl ? wordEl.value : '').trim().slice(0, 30);
+        closeSmsDlg();
+        sendMoneyMsg(kind, yuan, word);
+      };
+      host.addEventListener('click', function (ev) {
+        const chip = ev.target.closest ? ev.target.closest('[data-sms-amt]') : null;
+        if (chip) {
+          if (amtEl) amtEl.value = chip.dataset.smsAmt || '';
+          host.querySelectorAll('.sms-dlg-chip').forEach(function (b) { b.classList.toggle('on', b === chip); });
+          if (errEl) errEl.hidden = true;
+          if (amtEl) { try { amtEl.focus(); } catch (e) {} }
+          return;
+        }
+        if (ev.target.closest && ev.target.closest('#sms-dlg-submit')) {
+          ev.preventDefault();
+          submit();
+        }
+      });
+      host.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' && (ev.target === amtEl || ev.target === wordEl)) {
+          ev.preventDefault();
+          submit();
+        }
+      });
+      setTimeout(function () {
+        if (amtEl) { try { amtEl.focus(); amtEl.select && amtEl.select(); } catch (e) {} }
+      }, 40);
+    }
+    function openSmsCardInfo(ai, kind) {
+      const th = liveT();
+      const m = active && active.msgs && active.msgs[ai];
+      if (!m || !th || !Array.isArray(th.msgs)) return;
+      const mine = POV ? m.from === 'them' : m.from === 'me';
+      let host, claimBtn = null, stateEl = null;
+      if (kind === 'packet') {
+        const pk = m.packet && typeof m.packet === 'object' ? m.packet : {};
+        pk.amount = Number(pk.amount) || 0;
+        const canClaim = !mine && !pk.opened;
+        host = openSmsDlg(
+          '<div class="sms-dlg-box sms-dlg-info" role="dialog" aria-modal="true" aria-label="红包详情">' +
+            '<div class="sms-dlg-head"><b>红包详情</b><button type="button" class="sms-dlg-x" data-sms-dlg-close aria-label="关闭">×</button></div>' +
+            '<div class="sms-dlg-infoico packet">福</div>' +
+            '<b class="sms-dlg-infolabel">' + esc(pk.bless || '恭喜发财，大吉大利') + '</b>' +
+            '<div class="sms-dlg-infoamt">' + esc(smsMoneyText(pk.amount)) + '</div>' +
+            '<p class="sms-dlg-infosub" id="sms-dlg-state">' + (pk.opened ? (mine ? '对方已领取' : '已领取') : (mine ? '等待对方领取' : '点开红包看看')) + '</p>' +
+            '<button type="button" class="sms-dlg-primary" ' + (canClaim ? 'id="sms-dlg-claim"' : 'data-sms-dlg-close') + '>' + (canClaim ? '拆开红包' : '知道了') + '</button>' +
+          '</div>'
+        );
+        claimBtn = host.querySelector('#sms-dlg-claim');
+        stateEl = host.querySelector('#sms-dlg-state');
+        if (claimBtn) claimBtn.addEventListener('click', function () {
+          pk.opened = true;
+          pk.openedAt = Date.now();
+          pk.openedBy = POV ? 'ta' : 'me';
+          H.saveFields(['sms']);
+          if (active && active.thread && active.thread.id === th.id) paintActive();
+          closeSmsDlg();
+          if (H.toast) H.toast('已拆开红包 ' + smsMoneyText(pk.amount));
         });
-      } else if (H.toast) H.toast('拍一拍还没准备好');
+      } else {
+        const tf = m.transfer && typeof m.transfer === 'object' ? m.transfer : {};
+        tf.amount = Number(tf.amount) || 0;
+        const canAccept = !mine && !tf.accepted;
+        host = openSmsDlg(
+          '<div class="sms-dlg-box sms-dlg-info" role="dialog" aria-modal="true" aria-label="转账详情">' +
+            '<div class="sms-dlg-head"><b>转账详情</b><button type="button" class="sms-dlg-x" data-sms-dlg-close aria-label="关闭">×</button></div>' +
+            '<div class="sms-dlg-infoico transfer">¥</div>' +
+            '<b class="sms-dlg-infolabel">' + esc(tf.note || '转账') + '</b>' +
+            '<div class="sms-dlg-infoamt">' + esc(smsMoneyText(tf.amount)) + '</div>' +
+            '<p class="sms-dlg-infosub" id="sms-dlg-state">' + (tf.accepted ? (mine ? '对方已收款' : '已收款') : (mine ? '等待对方收款' : '待收款')) + '</p>' +
+            '<button type="button" class="sms-dlg-primary" ' + (canAccept ? 'id="sms-dlg-claim"' : 'data-sms-dlg-close') + '>' + (canAccept ? '确认收款' : '知道了') + '</button>' +
+          '</div>'
+        );
+        claimBtn = host.querySelector('#sms-dlg-claim');
+        stateEl = host.querySelector('#sms-dlg-state');
+        if (claimBtn) claimBtn.addEventListener('click', function () {
+          tf.accepted = true;
+          tf.acceptedAt = Date.now();
+          H.saveFields(['sms']);
+          if (active && active.thread && active.thread.id === th.id) paintActive();
+          closeSmsDlg();
+          if (H.toast) H.toast('已收款 ' + smsMoneyText(tf.amount));
+        });
+      }
+    }
+    function settleMoneyMsg(threadId, msg, kind) {
+      setTimeout(function () {
+        const t = resolveThread({ id: threadId });
+        if (!t || !Array.isArray(t.msgs)) return;
+        let hit = t.msgs.indexOf(msg) >= 0 ? msg : null;
+        if (!hit && msg) {
+          for (let i = t.msgs.length - 1; i >= 0; i--) {
+            const x = t.msgs[i];
+            if (x && x.kind === kind && Number(x.at) === Number(msg.at)) { hit = x; break; }
+          }
+        }
+        if (!hit) return;
+        let changed = false;
+        if (kind === 'packet' && hit.packet && !hit.packet.opened) {
+          hit.packet.opened = true; hit.packet.openedAt = Date.now(); hit.packet.openedBy = 'ta'; changed = true;
+        } else if (kind === 'transfer' && hit.transfer && !hit.transfer.accepted) {
+          hit.transfer.accepted = true; hit.transfer.acceptedAt = Date.now(); changed = true;
+        }
+        if (!changed) return;
+        H.saveFields(['sms']);
+        if (active && active.thread && active.thread.id === t.id) paintActive();
+      }, 1800 + Math.random() * 2400);
+    }
+    function sendMoneyMsg(kind, yuan, word) {
+      const th = liveT();
+      const now = Date.now();
+      const msg = { from: POV ? 'them' : 'me', at: now };
+      if (POV) msg.viaPhone = 1;
+      if (kind === 'packet') {
+        msg.kind = 'packet';
+        msg.text = '[红包]';
+        msg.packet = { amount: yuan, bless: word || '恭喜发财，大吉大利', opened: false, openedAt: 0, openedBy: '' };
+      } else {
+        msg.kind = 'transfer';
+        msg.text = '[转账]';
+        msg.transfer = { amount: yuan, note: word || '', accepted: false, acceptedAt: 0 };
+      }
+      th.msgs.push(msg);
+      H.saveFields(['sms']);
+      if (!POV) playSmsSendSound();
+      if (!POV && H.social && H.social.onUserMessage) {
+        try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
+      }
+      if (active) active.forceBottom = true;
+      paintActive();
+      if (!POV) {
+        markSmsActive(contact().id);
+        replyTo(kind === 'packet' ? '红包' : '转账', th);
+        if (H.relay && H.relay.autoSms) {
+          try { H.relay.autoSms('短信', { kind: 'text', text: msg.text }, contact().id); } catch (e) {}
+        }
+        settleMoneyMsg(th.id, msg, kind);
+      }
+    }
+    function sendImageFile(file) {
+      if (!file) return;
+      smsCompressFile(file, 1280, 0.82).then(function (dataUrl) {
+        const ref = smsHoldMedia(dataUrl, 'sms-img');
+        const th = liveT();
+        const msg = { from: POV ? 'them' : 'me', kind: 'image', img: ref, text: '图片', at: Date.now() };
+        if (POV) msg.viaPhone = 1;
+        th.msgs.push(msg);
+        H.saveFields(['sms']);
+        if (!POV && H.msgActions && H.msgActions.autoSaveToAlbum) {
+          try { H.msgActions.autoSaveToAlbum(ref, '短信图片'); } catch (e) {}
+        }
+        if (!POV) playSmsSendSound();
+        if (!POV && H.social && H.social.onUserMessage) {
+          try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
+        }
+        if (active) active.forceBottom = true;
+        paintActive();
+        if (!POV) {
+          markSmsActive(contact().id);
+          if (H.relay && H.relay.autoSms) {
+            try { H.relay.autoSms('短信', { kind: 'image', img: ref, text: '图片' }, contact().id); } catch (e) {}
+          }
+          replyTo('表情', th);
+        }
+      }, function (err) {
+        if (H.toast) H.toast(err && err.message === 'too big' ? '图片太大了，换一张小一点的' : '图片读取失败，换一张试试');
+      });
+    }
+    [fileInp, camInp].forEach(function (inp) {
+      if (!inp) return;
+      inp.addEventListener('change', function () {
+        const f = inp.files && inp.files[0];
+        try { inp.value = ''; } catch (e) {}
+        if (f) sendImageFile(f);
+      });
+    });
+    if (log) log.addEventListener('click', function (e) {
+      const card = e.target.closest ? e.target.closest('[data-sms-money]') : null;
+      if (!card) return;
+      e.preventDefault();
+      const ai = Number(card.dataset.i);
+      const kind = card.dataset.smsMoney;
+      if (kind === 'packet' || kind === 'transfer') openSmsCardInfo(ai, kind);
+    });
+    if (plusPanel) plusPanel.addEventListener('click', function (e) {
+      const b = e.target.closest ? e.target.closest('[data-sms-plus]') : null;
+      if (!b) return;
+      e.preventDefault();
+      const act = b.dataset.smsPlus;
+      hidePlus();
+      if (act === 'image' || act === 'camera') {
+        const inp = act === 'camera' ? camInp : fileInp;
+        if (!inp) return;
+        try { inp.value = ''; } catch (err) {}
+        inp.click();
+      } else if (act === 'packet' || act === 'transfer') {
+        openSmsMoneySend(act);
+      } else if (act === 'poke') {
+        openSmsPoke();
+      } else if (act === 'sticker') {
+        openEmoji(true, 'sticker');
+      } else if (act === 'gift' || act === 'music' || act === 'snow' || act === 'wenxin' || act === 'touch') {
+        openSmsQuick(act);
+      }
+    });
+    plus.addEventListener('click', function () {
+      if (plusPanel && plusPanel.hidden) showPlus();
+      else if (plusPanel) hidePlus();
+      else openEmoji(sheet.hidden);
     });
     $('#se-close', el).addEventListener('click', function () { openEmoji(false); });
     if (seMode) seMode.addEventListener('click', function () {
@@ -3322,11 +3830,10 @@
       scheduleSaveEmojiPos();
       maybeEmojiMore();
     }, { passive: true });
-    /* 点到表情面板外面（消息区、输入框、空白）就收起；不抢输入焦点 */
+    /* 点到表情面板或快捷面板外面（消息区、输入框、空白）就收起；不抢输入焦点 */
     smsRoot.addEventListener('pointerdown', function (e) {
-      if (sheet.hidden) return;
-      if (sheet.contains(e.target) || plus.contains(e.target)) return;
-      hideEmoji();
+      if (!sheet.hidden && !sheet.contains(e.target) && !plus.contains(e.target)) hideEmoji();
+      if (plusPanel && !plusPanel.hidden && !plusPanel.contains(e.target) && !plus.contains(e.target)) hidePlus();
     });
 
     form.addEventListener('submit', function (e) {
@@ -3334,6 +3841,7 @@
       const v = input.value.trim();
       if (!v) return;
       if (!sheet.hidden) openEmoji(false);
+      if (plusPanel && !plusPanel.hidden) hidePlus();
       input.value = '';
       syncSend();
       const msg = { from: POV ? 'them' : 'me', text: v, at: Date.now() };
@@ -3351,7 +3859,7 @@
       const th = liveT();
       th.msgs.push(msg);
       clearQuote();
-      H.save();
+      H.saveFields(['sms']);
       if (!POV) playSmsSendSound();
       if (!POV && H.social && H.social.onUserMessage) {
         try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
@@ -3391,6 +3899,96 @@
     if (e.detail.id !== active.thread.id) return;
     active.forceBottom = true;
     paintActive();
+  });
+
+  /* 聊天快捷面板（礼物 / 音乐 / 雪迹 / 问心 / 触碰）发到短信框 */
+  function smsThreadForCid(cid) {
+    try {
+      if (H.ensureContactThread) return H.ensureContactThread(cid);
+    } catch (e) {}
+    const list = H.S && Array.isArray(H.S.sms) ? H.S.sms : [];
+    const id = 'sms-' + String(cid || (contact() || {}).id || 'ta');
+    for (let i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
+    return null;
+  }
+  function appendSmsQuick(detail) {
+    if (!detail || !detail.payload) return false;
+    const cid = String(detail.cid || (contact() || {}).id || 'ta');
+    const thread = smsThreadForCid(cid);
+    if (!thread || !Array.isArray(thread.msgs)) return false;
+    const p = detail.payload;
+    const from = detail.from === 'ta' ? 'them' : 'me';
+    const at = Date.now();
+    const msg = { from: from, at: at };
+    const kind = String(p.kind || 'text');
+    const imgRef = String(p.src || p.img || '');
+    if (imgRef) {
+      msg.kind = 'image';
+      msg.img = /^data:image\//i.test(imgRef) ? (smsHoldMedia(imgRef, 'sms-img') || imgRef) : imgRef;
+      msg.text = String(p.text || p.caption || '图片').slice(0, 80) || '图片';
+      if (p.snow) msg.snow = 1;
+      if (p.sticker) msg.sticker = 1;
+    } else if (kind === 'gift') {
+      msg.kind = 'gift';
+      msg.text = String(p.text || '[礼物]').slice(0, 120);
+      if (p.gift && typeof p.gift === 'object') msg.gift = Object.assign({}, p.gift);
+    } else if (kind === 'music') {
+      msg.kind = 'music';
+      msg.text = String(p.text || '[音乐]').slice(0, 160);
+      if (p.music && typeof p.music === 'object') msg.music = Object.assign({}, p.music);
+    } else if (kind === 'wenxin') {
+      msg.kind = 'wenxin';
+      msg.text = String(p.text || '[问心]').slice(0, 160);
+      if (p.wenxin && typeof p.wenxin === 'object') msg.wenxin = Object.assign({}, p.wenxin);
+    } else if (kind === 'touch') {
+      msg.kind = 'touch';
+      msg.text = String(p.text || '[触碰]').slice(0, 160);
+      if (p.touch && typeof p.touch === 'object') msg.touch = Object.assign({}, p.touch);
+    } else if (kind === 'packet' || kind === 'transfer') {
+      msg.kind = kind;
+      msg.text = String(p.text || (kind === 'packet' ? '[红包]' : '[转账]'));
+      if (kind === 'packet' && p.packet) msg.packet = Object.assign({}, p.packet);
+      if (kind === 'transfer' && p.transfer) msg.transfer = Object.assign({}, p.transfer);
+    } else {
+      msg.text = String(p.text || '').trim();
+      if (kind === 'emoji') msg.kind = 'emoji';
+    }
+    if (!msg.text && !msg.img) return false;
+    if (from === 'them') {
+      for (let k = thread.msgs.length - 1; k >= 0; k--) {
+        const old = thread.msgs[k];
+        if (old && old.from === 'me' && !old.readAt) old.readAt = at;
+      }
+    }
+    thread.msgs.push(msg);
+    H.saveFields(['sms']);
+    if (from === 'me') {
+      markSmsActive(cid);
+      playSmsSendSound();
+      if (msg.kind === 'image' && H.msgActions && H.msgActions.autoSaveToAlbum) {
+        try { H.msgActions.autoSaveToAlbum(msg.img, msg.text || '短信图片'); } catch (e) {}
+      }
+      try {
+        if (H.social && H.social.onUserMessage) H.social.onUserMessage('sms', msg, thread.msgs, cid);
+      } catch (e) {}
+      const replyKey = msg.kind === 'image' ? '表情' : (msg.kind === 'text' ? msg.text : (msg.kind === 'packet' ? '红包' : (msg.kind === 'transfer' ? '转账' : kind)));
+      replyTo(replyKey || '消息', thread);
+      if (H.relay && H.relay.autoSms) {
+        try {
+          H.relay.autoSms('短信', msg.kind === 'image' ? { kind: 'image', img: msg.img, text: msg.text } : { kind: msg.kind || 'text', text: msg.text }, cid);
+        } catch (e) {}
+      }
+    }
+    if (active && active.thread && active.thread.id === thread.id) {
+      active.forceBottom = true;
+      paintActive();
+    }
+    return true;
+  }
+  window.addEventListener('yanio:sms-quick-send', function (e) {
+    const d = e && e.detail;
+    if (!d || !d.payload) return;
+    appendSmsQuick(d);
   });
 
   H.register('sms', { title: '短信', build: buildSms });

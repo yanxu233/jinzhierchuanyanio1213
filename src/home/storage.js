@@ -6,6 +6,7 @@
   const $ = H.$;
   const esc = H.esc;
   const S = window.Y.store;
+  let storageHealthSync = null;
 
   /* ---------------- 存储 ---------------- */
   const LABELS = {
@@ -113,6 +114,13 @@
     try {
       localStorage.setItem(BACKUP_KEY, JSON.stringify({ at: st.at, snoozeUntil: until }));
     } catch (e) {}
+  }
+  /* 配额提醒单独用 sessionStorage 冷却，不占用备份提醒的 3 天 snoozeUntil */
+  function quotaSnoozeUntil() {
+    try { return Number(sessionStorage.getItem('__yanio_quota_snooze')) || 0; } catch (e) { return 0; }
+  }
+  function snoozeQuota() {
+    try { sessionStorage.setItem('__yanio_quota_snooze', String(Date.now() + SNOOZE_DAYS * 86400000)); } catch (e) {}
   }
 
   function backupDayText(ts) {
@@ -634,12 +642,15 @@
             '<div class="rp-line"><span class="rp-k">会话临时数据</span><b id="d-session">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">整站已用 / 配额</span><b id="d-quota">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">持久存储</span><b id="d-persist">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">写入状态</span><b id="d-health">…</b></div>' +
+            '<div class="store-sub">业务键占用排行（从大到小，前 10 项）</div>' +
             '<div class="store-list" id="d-list"></div>' +
             '<div class="store-sub" id="d-media-title" hidden>图片 / 文件库分布</div>' +
             '<div class="store-list" id="d-media-groups" hidden></div>' +
             '<div class="store-foot">' +
               '<button class="id-btn" id="d-refresh" type="button">刷新</button>' +
               '<button class="id-btn" id="d-slim" type="button">存储瘦身</button>' +
+              '<button class="id-btn" id="d-retry" type="button" hidden>重试保存</button>' +
             '</div>' +
             '<div class="rp-hint" id="d-slim-note">会清理旧版本遗留键、删除没有引用的图片、压缩仍在使用的大图、清掉旧版离线缓存；不会删聊天记录、字卡文字和设置。</div>' +
           '</div>' +
@@ -656,7 +667,7 @@
               '</label>' +
             '</div>' +
             '<div class="rp-hint" id="d-import-note" hidden></div>' +
-          '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材、导入的图片、阅读书库与字体、装修全局字体、音乐曲库与本机音频 / 封面；新版导出为 ZIP（媒体和字体按二进制打包，更省内存），也兼容导入旧版 JSON 备份（旧备份不含书库与字体）。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
+          '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材、导入的图片、阅读书库与字体、装修全局字体、音乐曲库与本机音频 / 封面；新版导出为 ZIP（文字 JSON 自动压缩、媒体和字体按二进制打包，更省空间和内存），也兼容导入旧版 JSON 备份（旧备份不含书库与字体）。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
         '</div>' +
 
         '<div class="rp-group">' +
@@ -691,6 +702,7 @@
       const matidb = $('#d-matidb', el);
       const quota = $('#d-quota', el);
       const persist = $('#d-persist', el);
+      const healthEl = $('#d-health', el);
       const lastEl = $('#d-lastbackup', el);
       /* 面板可能在 await 期间被换掉：元素先取齐，取不到就说明这一页已经关了 */
       if (!lsEl || !list || !idb || !quota || !persist) return;
@@ -702,10 +714,15 @@
 
       const ls = localStats();
       lsEl.textContent = fmt(ls.total) + ' · ' + ls.rows.length + ' 项';
-      list.innerHTML = ls.rows.length
-        ? ls.rows.map(function (r) {
-            return '<div class="store-item"><span>' + esc(labelOf(r.k)) + '</span><i>' + fmt(r.bytes) + '</i></div>';
-          }).join('')
+      const topRows = ls.rows.slice(0, 10);
+      const restRows = ls.rows.slice(10);
+      const restBytes = restRows.reduce(function (sum, r) { return sum + r.bytes; }, 0);
+      list.innerHTML = topRows.length
+        ? topRows.map(function (r, idx) {
+            return '<div class="store-item"><span>' + (idx + 1) + '. ' + esc(labelOf(r.k)) + '</span><i>' + fmt(r.bytes) + '</i></div>';
+          }).join('') + (restRows.length
+            ? '<div class="store-item"><span>其余 ' + restRows.length + ' 项合计</span><i>' + fmt(restBytes) + '</i></div>'
+            : '')
         : '<div class="store-item"><span>还没有数据</span><i>0 B</i></div>';
 
       if (matidb) {
@@ -799,7 +816,51 @@
       } else {
         persist.textContent = '这台浏览器不提供';
       }
+
+      if (healthEl) healthEl.textContent = healthText();
+      syncHealthUI();
     }
+
+    function healthText() {
+      try {
+        const YS = window.YanioStorage;
+        if (!YS || typeof YS.health !== 'function') return '未知';
+        const hs = YS.health();
+        if (!hs) return '未知';
+        if (hs.mode === 'native') return '退回本地缓存';
+        if (hs.retryCount > 0) return '待重试 ' + hs.retryCount + ' 项（失败 ' + (hs.failures || 0) + ' 次，数据仍在内存）';
+        if (!hs.ok) return '异常（失败 ' + (hs.failures || 0) + ' 次）';
+        return '正常';
+      } catch (e) { return '未知'; }
+    }
+    function syncHealthUI() {
+      if (!el || !el.isConnected) return;
+      const hEl = $('#d-health', el);
+      const retryEl = $('#d-retry', el);
+      if (hEl) hEl.textContent = healthText();
+      if (retryEl) {
+        let show = false;
+        try {
+          const YS = window.YanioStorage;
+          const hs = YS && typeof YS.health === 'function' ? YS.health() : null;
+          show = !!(hs && (hs.retryCount > 0 || !hs.ok));
+        } catch (e) {}
+        retryEl.hidden = !show;
+      }
+    }
+    storageHealthSync = syncHealthUI;
+    try {
+      const retryBtn = $('#d-retry', el);
+      if (retryBtn) retryBtn.addEventListener('click', function () {
+        try {
+          if (window.YanioStorage && typeof window.YanioStorage.retry === 'function') {
+            window.YanioStorage.retry();
+            H.toast('正在重试保存…');
+          }
+        } catch (e) {}
+        setTimeout(function () { try { paintStorage(); } catch (e) {} }, 900);
+      });
+    } catch (e) {}
 
     $('#d-refresh', el).addEventListener('click', function () {
       paintStorage();
@@ -868,13 +929,23 @@
         if (note) note.textContent = '正在清理旧版离线缓存…';
         oc = await pruneOfflineCache();
       } catch (e) {}
-      const freed = foreignBytes + (leg.savedBytes || 0) + (orph.removedBytes || 0) + (cmp.savedBytes || 0) + (oc.bytes || 0);
+      let cgc = { ok: false, removed: 0, bytes: 0 };
+      try {
+        if (window.YanioStorage && typeof window.YanioStorage.gcChunks === 'function') {
+          btn.textContent = '正在清理孤立分块…';
+          if (note) note.textContent = '正在检查大文档分块引用…';
+          if (typeof window.YanioStorage.flush === 'function') { try { await window.YanioStorage.flush(); } catch (e) {} }
+          cgc = await window.YanioStorage.gcChunks();
+        }
+      } catch (e) {}
+      const freed = foreignBytes + (leg.savedBytes || 0) + (orph.removedBytes || 0) + (cmp.savedBytes || 0) + (oc.bytes || 0) + (cgc.bytes || 0);
       const report = '已释放约 ' + fmt(freed) +
         '：旧键 ' + foreignCount + ' 项（' + fmt(foreignBytes) + '）' +
         ' · 旧内联图 / 语音 ' + (leg.migrated || 0) + ' 处（' + fmt(leg.savedBytes || 0) + '）' +
         ' · 无用图片 ' + (orph.removed || 0) + ' 张（' + fmt(orph.removedBytes || 0) + '）' +
         ' · 压缩 ' + (cmp.compressed || 0) + '/' + (cmp.candidates || 0) + ' 张（' + fmt(cmp.savedBytes || 0) + '）' +
-        ' · 旧版离线缓存 ' + (oc.removed || 0) + ' 项（' + fmt(oc.bytes || 0) + '）';
+        ' · 旧版离线缓存 ' + (oc.removed || 0) + ' 项（' + fmt(oc.bytes || 0) + '）' +
+        ' · 孤立分块 ' + (cgc.removed || 0) + ' 块（' + fmt(cgc.bytes || 0) + '）';
       if (note) note.textContent = report + '。刷新页面后生效。';
       H.toast(freed > 0 ? '已释放约 ' + fmt(freed) : '已经很干净了');
       try { if (window.YanioStorage && window.YanioStorage.flush) await window.YanioStorage.flush(); } catch (e) {}
@@ -961,19 +1032,19 @@
         setImportNote('正在读取备份文件（' + fmt(f.size || 0) + '）…');
         const kind = await sniffFileKind(f);
         if (kind === 'zip') {
-          payload = await S.readBackupZip(f, { onProgress: readProgress });
+          payload = await S.readBackupZip(f, { onProgress: readProgress, deferMedia: true });
         } else if (kind === 'json') {
           let text = '';
           try { text = await window.Y.util.readTextFile(f); }
           catch (e1) { text = ''; }
           if (text) {
             try { payload = JSON.parse(text); }
-            catch (e2) { payload = await S.readBackupZip(f, { onProgress: readProgress }); }
+            catch (e2) { payload = await S.readBackupZip(f, { onProgress: readProgress, deferMedia: true }); }
           } else {
-            payload = await S.readBackupZip(f, { onProgress: readProgress });
+            payload = await S.readBackupZip(f, { onProgress: readProgress, deferMedia: true });
           }
         } else {
-          payload = await S.readBackupZip(f, { onProgress: readProgress });
+          payload = await S.readBackupZip(f, { onProgress: readProgress, deferMedia: true });
         }
       } catch (err) {
         setImportLabel('导入备份');
@@ -1266,6 +1337,7 @@
 
   let remindLayer = null;
   let remindReturnFocus = null;
+  let remindQuotaMode = false;
 
   /* 便签只拦自己这张纸：点到外面的桌面按钮时收起便签，
      但不吞掉这次点击，下面的应用照常打开 */
@@ -1279,7 +1351,10 @@
   function closeRemind(skipSnooze) {
     if (!remindLayer || remindLayer.hidden) return;
     remindLayer.hidden = true;
-    if (!skipSnooze) snoozeRemind();
+    if (!skipSnooze) {
+      if (remindQuotaMode) snoozeQuota();
+      else snoozeRemind();
+    }
     document.removeEventListener('keydown', onRemindKey);
     document.removeEventListener('click', onRemindOutside, true);
     const back = remindReturnFocus;
@@ -1383,16 +1458,23 @@
     return el;
   }
 
-  function showRemind(at) {
+  function showRemind(at, quota) {
+    remindQuotaMode = !!quota;
     const el = ensureRemindLayer();
     const title = el.querySelector('#br-title');
     const when = el.querySelector('#br-when');
     const body = el.querySelector('#br-body');
     const go = el.querySelector('#br-go');
     const later = el.querySelector('#br-later');
-    if (title) title.textContent = '给这段日子留个底';
-    if (when) when.textContent = backupWhenText(at);
-    if (body) body.textContent = '聊天、短信、私信等内容只保存在本地设备，也只留在当前浏览器里；清理缓存、换设备或重装后会跟着消失。手机浏览器在长期未访问或存储空间不足时，也可能会自动清除本地数据。导出一份 JSON 收好，回来时还能原样接着用。';
+    if (quota) {
+      if (title) title.textContent = '存储空间快满了';
+      if (when) when.textContent = '已用 ' + fmt(quota.usage) + ' / ' + fmt(quota.quota) + '（' + quota.pct + '%）';
+      if (body) body.textContent = '浏览器给这个站点的存储空间快用完了；空间不足时，浏览器可能会清理本地数据。建议先导出完整备份，再到「存储与数据」做一次存储瘦身（不会删聊天记录和字卡文字）。';
+    } else {
+      if (title) title.textContent = '给这段日子留个底';
+      if (when) when.textContent = backupWhenText(at);
+      if (body) body.textContent = '聊天、短信、私信等内容只保存在本地设备，也只留在当前浏览器里；清理缓存、换设备或重装后会跟着消失。手机浏览器在长期未访问或存储空间不足时，也可能会自动清除本地数据。导出一份 JSON 收好，回来时还能原样接着用。';
+    }
     if (go) { go.disabled = false; go.textContent = '现在导出备份'; go.classList.remove('done'); }
     if (later) later.textContent = '3 天后再提醒';
     const have = el.querySelector('#br-have');
@@ -1412,21 +1494,48 @@
   function checkBackupRemind(tries) {
     tries = tries || 0;
     if (remindLayer && !remindLayer.hidden) return;
+    const now = Date.now();
     const st = backupState();
-    if (st.snoozeUntil && Date.now() < st.snoozeUntil) return;
+    const backupSnoozed = !!(st.snoozeUntil && now < st.snoozeUntil);
     const last = st.at;
-    const due = !last || Date.now() - last > REMIND_DAYS * 86400000;
-    if (!due || !hasUserData()) return;
-    if (remindBusy()) {
-      /* 开屏 / 公告 / 口令门 / 面板还开着：等它让开再停出便签，本轮最多等 6 分钟 */
-      if (tries < 240) setTimeout(function () { checkBackupRemind(tries + 1); }, 1500);
-      return;
+    const due = !backupSnoozed && (!last || now - last > REMIND_DAYS * 86400000);
+    const quotaAllowed = !(quotaSnoozeUntil() > now);
+    if (!due && !(quotaAllowed && navigator.storage && navigator.storage.estimate)) return;
+    const show = function (near) {
+      const quota = quotaAllowed ? near : null;
+      if ((!due && !quota) || !hasUserData()) return;
+      if (remindBusy()) {
+        /* 开屏 / 公告 / 口令门 / 面板还开着：等它让开再停出便签，本轮最多等 6 分钟 */
+        if (tries < 240) setTimeout(function () { checkBackupRemind(tries + 1); }, 1500);
+        return;
+      }
+      showRemind(last, quota);
+    };
+    if (quotaAllowed && navigator.storage && navigator.storage.estimate) {
+      navigator.storage.estimate().then(function (q) {
+        let near = null;
+        if (q && q.quota > 0 && q.usage / q.quota >= 0.85) {
+          near = { usage: q.usage, quota: q.quota, pct: Math.round(q.usage / q.quota * 100) };
+        }
+        show(near);
+      }, function () { show(null); });
+    } else {
+      show(null);
     }
-    showRemind(last);
   }
+
+  try {
+    window.addEventListener('yanio-storage-state', function () {
+      if (storageHealthSync) { try { storageHealthSync(); } catch (e) {} }
+    });
+  } catch (e) {}
 
   H.register('storage', { title: '存储与数据', build: buildStorage });
 
-  /* 进站 3 秒后检查一次；在开屏 / 公告 / 面板让路后，再从桌面底部停出便签 */
+  /* 进站 3 秒后检查一次；在开屏 / 公告 / 面板让路后，再从桌面底部停出便签。
+     之后每 15 分钟（页面可见时）复查一次配额与备份提醒。 */
   setTimeout(function () { checkBackupRemind(0); }, 3000);
+  setInterval(function () {
+    try { if (document.visibilityState !== 'hidden') checkBackupRemind(0); } catch (e) {}
+  }, 15 * 60 * 1000);
 })();

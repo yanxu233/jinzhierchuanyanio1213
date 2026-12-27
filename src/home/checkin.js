@@ -1,7 +1,8 @@
 /* yanio · 桌面：独立查岗
-   查岗模式不再只靠雪迹作品外发触发：这里有自己的开关、自动节奏（间隔 + 概率）
-   和手动「让 TA 查岗」。开场 / 追问 / 收网全是 1v1 自然口吻，不报「在聊天 / 短信」。
-   配置与最近 20 条查岗记录存在 yanio.relay.v1 的 check / checks，不新增存储键。 */
+   查岗本身有开关、自动节奏（间隔 + 概率）、TA 主动查岗与手动「让 TA 查一次岗」，
+   文字查岗从字卡库「查岗文案」挑开场；联系人的雪迹作品多框外发也会进入同一查岗流程（由 xueji.js 执行），
+   没有「查岗模式」二选一。开场 / 追问 / 收网全是 1v1 自然口吻，不报「在聊天 / 短信」。
+   配置与最近 50 条查岗记录存在 yanio.relay.v1 的 check / checks，不新增存储键。 */
 (function () {
   "use strict";
   const H = window.Home;
@@ -201,15 +202,15 @@
       return !!r.contactId && String(r.contactId) === String(cid);
     });
   }
-  /* 雪迹查岗的待回复作品与文字查岗记录分开存在 yanio.snow.v1 的 work.checkInfo 里 */
+  /* 雪迹触发的查岗待回复作品存在 yanio.snow.v1 的 work.checkInfo 里，与文字查岗共用一套记录展示 */
   function hasSnowPending(cid) {
     try {
       return !!(window.YanioSnow && typeof window.YanioSnow.checkPending === 'function' && window.YanioSnow.checkPending(cid));
     } catch (e) { return false; }
   }
-  function pendingAny(mode, o, cid) {
+  function pendingAny(o, cid) {
     if (hasPending(o, cid)) return true;
-    if (mode === 'snow' && hasSnowPending(cid)) return true;
+    if (hasSnowPending(cid)) return true;
     return false;
   }
   function snowExtFor(cid) {
@@ -224,6 +225,12 @@
       const ext = doc && doc.settings && doc.settings.ext;
       return (ext && typeof ext === 'object') ? ext : {};
     } catch (e) { return {}; }
+  }
+  /* 无模式统一查岗：2/3 框概率、追问冷却、回复同步以雪迹 ext 为准，旧档没有时回退 check 配置 */
+  function sharedOf(cid, c, key) {
+    const ext = snowExtFor(cid);
+    if (ext && ext[key] != null) return ext[key];
+    return c ? c[key] : undefined;
   }
   function findRec(o, id) {
     if (!o || !Array.isArray(o.checks)) return null;
@@ -470,12 +477,13 @@
       const cfg = (ro && ro.check) || (relayDoc() || {}).check || {};
       /* 总开关关闭：暂停待回复查岗的追问 / 收网，不继续往聊天里发消息 */
       if (!cfg || cfg.on === false) return;
-      const coolMs = timeMs(cfg.nudgeCool, cfg.nudgeCoolUnit, 15);
+      const coolMs = timeMs(sharedOf(rec.contactId || activeCid(), cfg, 'nudgeCool'), sharedOf(rec.contactId || activeCid(), cfg, 'nudgeCoolUnit'), 15);
       /* 没有 contactId 的旧待回复记录：没有绑定联系人就不去任何人的会话里找回复，直接收尾 */
       if (!rec.contactId) { rec.state = 'closed'; changed = true; return; }
       const found = findReply(rec);
       if (found) {
-        completeReply(rec, found, cfg, now);
+        const mergedCfg = Object.assign({}, cfg, { syncReply: sharedOf(rec.contactId || activeCid(), cfg, 'syncReply') });
+        completeReply(rec, found, mergedCfg, now);
         changed = true;
         return;
       }
@@ -745,7 +753,7 @@
       return st.box || '';
     } catch (e) { return ''; }
   }
-  function pickChannels(c, mode, cid, manual) {
+  function pickChannels(c, cid, manual) {
     if (!manual) {
       const fb = followBoxFor(cid);
       if (fb) {
@@ -767,10 +775,8 @@
       const fb = CHANNELS.filter(function (ch) { return allowed.indexOf(ch) >= 0 && alive(ch); });
       return fb.length ? [fb[0]] : [];
     }
-    const sx = mode === 'snow' ? snowExtFor(cid) : null;
-    const src = (mode === 'snow' && sx && sx.twoPct != null) ? sx : c;
-    const twoPct = Number(src.twoPct) || 0;
-    const threePct = Number(src.threePct) || 0;
+    const twoPct = Number(sharedOf(cid, c, 'twoPct')) || 0;
+    const threePct = Number(sharedOf(cid, c, 'threePct')) || 0;
     const roll = Math.random() * 100;
     let count = 1;
     if (roll < threePct) count = 3;
@@ -797,29 +803,13 @@
     const proactive = opts.source === 'proactive';
     if (!proactive && !opts.manual && !c.auto) return { ok: false, reason: 'auto-off' };
     const cid = target || pickCheckContact(c, opts);
-    const mode = c.mode === 'snow' ? 'snow' : 'text';
-    if (mode === 'snow' && appOff('xueji')) return { ok: false, reason: 'off' };
-    if (pendingAny(mode, o, cid)) return { ok: false, reason: 'pending' };
+    if (pendingAny(o, cid)) return { ok: false, reason: 'pending' };
     if (!opts.manual && !proactive && dndOn()) return { ok: false, reason: 'dnd' };
     const source = proactive ? 'proactive' : (opts.manual ? 'manual' : 'auto');
     const probe = normProbe(opts.probe);
-    if (mode === 'snow') {
-      const SN = window.YanioSnow;
-      if (!SN || typeof SN.checkStart !== 'function') return { ok: false, reason: 'snow' };
-      const plan = pickChannels(c, 'snow', cid, !!opts.manual);
-      if (!plan.length) return { ok: false, reason: 'perm' };
-      const res = SN.checkStart({ contactId: cid, channels: plan, manual: !!opts.manual, source: source, probe: probe });
-      if (!res || !res.ok) return res || { ok: false, reason: 'send' };
-      const at = Date.now();
-      o.check.lastAt = at;
-      if (opts.manual) o.check.lastRollAt = at;
-      saveRelay(o, target || undefined);
-      emitUpdated();
-      return res;
-    }
     const text = pickGroup(GROUPS.open, cid);
     if (!text) return { ok: false, reason: 'empty' };
-    const plan = pickChannels(c, 'text', cid, !!opts.manual);
+    const plan = pickChannels(c, cid, !!opts.manual);
     if (!plan.length) return { ok: false, reason: 'perm' };
     const id = uid('chk-');
     const at = Date.now();
@@ -869,8 +859,7 @@
         if (!o || !o.check) return;
         const c = o.check;
         if (!c.on || !c.auto) return;
-        const mode = c.mode === 'snow' ? 'snow' : 'text';
-        if (c.multiPending === false && pendingAny(mode, o, cid)) return;
+        if (c.multiPending === false && pendingAny(o, cid)) return;
         const everyMs = timeMs(c.every, c.everyUnit, 30);
         if (now - (Number(c.lastRollAt) || 0) < everyMs) return;
         c.lastRollAt = now;
@@ -908,13 +897,12 @@
         const fresh = now - probe.lastAt <= 30 * 60e3;
         const coolOk = !c.lastProbeAt || now - (Number(c.lastProbeAt) || 0) >= timeMs(c.probeCool, c.probeCoolUnit, 20);
         const pct = isFinite(Number(c.probePct)) ? Number(c.probePct) : 20;
-        const mode = c.mode === 'snow' ? 'snow' : 'text';
         /* 刚回完一条查岗不算「新动静」，别紧接着又主动查一次 */
         const nearCheck = (Array.isArray(o.checks) ? o.checks : []).some(function (r) {
           const at = Number(r && r.at) || 0;
           return at && probe.lastAt >= at - 2000 && probe.lastAt <= at + 60e3;
         });
-        const hit = fresh && coolOk && !nearCheck && !pendingAny(mode, o, cid) && Math.random() * 100 < pct;
+        const hit = fresh && coolOk && !nearCheck && !pendingAny(o, cid) && Math.random() * 100 < pct;
         if (hit) c.lastProbeAt = now;
         saveRelay(o, cid);
         if (hit) startCheck({ source: 'proactive', contactId: cid, probe: probe });

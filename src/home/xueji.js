@@ -452,7 +452,7 @@
           selfPick: false,
           recent: { pats: [], fams: [], cards: [] }
         },
-        /* 雪迹发送：联系人留下作品时按概率再发到聊天框 / 发动态；一次发 2~3 个框进入查岗模式 */
+        /* 雪迹发送：联系人留下作品时按概率再发到聊天框 / 发动态；一次发 2~3 个框进入查岗 */
         ext: { sendPct: 30, twoPct: 20, threePct: 5, momentOn: true, momentPct: 20, vchatOn: false, vchatPct: 20, qchatOn: false, qchatPct: 20, remindPct: 60, syncReply: false, migratedSyncReplyV2: true, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45 }
       },
       customCards: [],
@@ -782,7 +782,41 @@
     return true;
   }
 
-  function save() {
+  function save(fields) {
+    try {
+      const cid = dataCid;
+      /* 只改动指定顶层字段时走局部改写：不把整份雪迹（作品 / 消息 / 事件 / 其它联系人）重新序列化。
+         多位联系人（byContact 结构）或局部改写失败时回退整份保存。 */
+      if (cid === 'ta' && Array.isArray(fields) && fields.length &&
+          window.Y && window.Y.store && typeof window.Y.store.patchJsonFields === 'function') {
+        const curRaw = readSnowRaw();
+        if (curRaw) {
+          const themeNow = normTheme(DATA.settings && DATA.settings.theme);
+          if (DATA.settings) DATA.settings.theme = themeNow;
+          const changes = {};
+          fields.forEach(function (k) {
+            if (k === 'theme') changes.theme = themeNow;
+            else changes[k] = DATA[k];
+          });
+          if (fields.indexOf('settings') >= 0) changes.theme = themeNow;
+          if (window.Y.store.patchJsonFields(KEY, changes)) {
+            const nextRaw = localStorage.getItem(KEY) || '';
+            if (normCache && normCache.doc) {
+              fields.forEach(function (k) { if (k !== 'theme') normCache.doc[k] = clone(DATA[k]); });
+              normCache.doc.theme = themeNow;
+              normCache.raw = nextRaw;
+              normCache.byCid[cid] = DATA;
+              Object.keys(normCache.byCid).forEach(function (k) {
+                const one = normCache.byCid[k];
+                if (one && one.settings) one.settings.theme = themeNow;
+              });
+            }
+            updateBadge();
+            return;
+          }
+        }
+      }
+    } catch (e) {}
     try {
       const cid = dataCid;
       const curRaw = readSnowRaw();
@@ -1944,7 +1978,7 @@
     DATA.works.push(work);
     trimSnowWorks();
     ev.workId = work.id; ev.type = type; ev.status = 'creating';
-    save();
+    save(['works','messages','events']);
     const cid = dataCid;
     setTimeout(function () { finalizeEventFor(cid, ev.id); }, 650);
   }
@@ -1970,7 +2004,7 @@
       DATA.messages.push(msg);
     }
     work.read = !!quiet;
-    ev.status = 'sent'; save();
+    ev.status = 'sent'; save(['messages','works','events']);
     if (DATA.settings.animOn) animIds[work.id] = 1;
     if (external) {
       const cid = dataCid;
@@ -1981,7 +2015,7 @@
             const w = findWork(work.id) || work;
             w.read = false;
             DATA.messages.forEach(function (m) { if (m.workId === w.id && m.from === 'contact') m.read = false; });
-            save();
+            save(['messages','works','events']);
             notifyContact(w, null);
             refreshIfVisible();
           });
@@ -2001,7 +2035,7 @@
     DATA.state.lastActiveAt = now;
     const ev = { id: uid('e'), kind: 'active', status: 'pending', workId: '', baseWorkId: '', createdAt: now, due: 0, type: '' };
     DATA.events.push(ev);
-    save();
+    save(['events','state']);
     const cid = dataCid;
     setTimeout(function () { runEventFor(cid, ev.id); }, 500);
   }
@@ -2013,7 +2047,7 @@
       /* 连续发送多份：合并成同一次回应判定，稍后统一判断 */
       pending.baseWorkId = baseWorkId || pending.baseWorkId;
       pending.due = now + 1800;
-      save();
+      save(['events','state']);
       return;
     }
     const cool = timeMsOf(DATA.settings.replyCool, DATA.settings.replyCoolUnit, 10);
@@ -2024,7 +2058,7 @@
       baseWorkId: baseWorkId || '', createdAt: now, due: now + 1800, type: ''
     };
     DATA.events.push(ev);
-    save();
+    save(['events','state']);
     const cid = dataCid;
     setTimeout(function () { runEventFor(cid, ev.id); }, 1800);
   }
@@ -2099,7 +2133,7 @@
   /* ---------------- 作品发到聊天框 / 动态 ----------------
      用户点「发送」或联系人留下作品时：
      随机挑聊天 / 短信 / 动态私信里的 1 个框；有概率一次发 2 个或 3 个框。
-     多于 1 个框 = 查岗模式：第一个框照常通知，其余框标 fwd 查岗转发、不重复弹通知。
+     多于 1 个框 = 进入查岗：第一个框照常通知，其余框标 fwd 查岗转发、不重复弹通知。
      另外按概率把作品发成一条动态。 */
   function toLabels(w) {
     const arr = (w && Array.isArray(w.to)) ? w.to : [];
@@ -2111,7 +2145,7 @@
     const parts = (ci.channels || []).map(function (ch) {
       return (ch === ci.primary ? '主框 ' : '查岗 ') + (CHANNEL_LABEL[ch] || ch);
     });
-    let t = '查岗模式：' + parts.join(' / ');
+    let t = '查岗：' + parts.join(' / ');
     if (ci.state === 'pending') t += ci.nudged ? ' · 等回复（已追问）' : ' · 等回复';
     else t += ' · 已收网：在' + (CHANNEL_LABEL[ci.repliedIn] || '消息') + '首次回复';
     const ext = DATA.settings.ext || {};
@@ -2210,6 +2244,9 @@
       d.messages.push(m);
       const ok = saveChatForDeliver(d, cid);
       if (ok && contact && !fwd && cid === activeCid()) fireChatStorage(JSON.stringify(d));
+      if (ok && !contact && ref && H.msgActions && H.msgActions.autoSaveToAlbum) {
+        try { H.msgActions.autoSaveToAlbum(ref, caption || '雪迹'); } catch (e) {}
+      }
       return ok;
     }
     if (channel === 'sms' || channel === 'dm') {
@@ -2225,6 +2262,9 @@
       if (fwd) m.fwd = fwd;
       t.msgs.push(m);
       H.save();
+      if (!contact && ref && H.msgActions && H.msgActions.autoSaveToAlbum) {
+        try { H.msgActions.autoSaveToAlbum(ref, caption || '雪迹'); } catch (e) {}
+      }
       if (contact) emitContactMessage(t, m, !!fwd);
       return true;
     }
@@ -2293,7 +2333,8 @@
       post.byId = postCid;
     }
     H.S.moments.unshift(post);
-    if (typeof H.save === 'function') H.save();
+    if (typeof H.saveFields === 'function') H.saveFields(['moments']);
+    else if (typeof H.save === 'function') H.save();
     try { window.dispatchEvent(new CustomEvent('yanio:social', { detail: { at: Date.now(), snow: 1 } })); } catch (e) {}
     if (contact) {
       const sys = window.Y && window.Y.system;
@@ -2350,10 +2391,9 @@
       });
     });
   }
-  /* 查岗配置在 yanio.relay.v1；雪迹查岗是查岗的一种模式：
+  /* 雪迹也可以触发查岗（与独立查岗同一流程，没有模式之分）：
      - 总开关 check.on 关掉时，雪迹不再进入多框查岗，也不触发偷拿手机 / 换状态联动；
-     - check.mode === 'snow' 时，联系人留下的雪迹才按多框查岗处理；
-     - check.mode === 'text' 时，雪迹作品最多只发 1 个聊天框（普通雪迹分享）。 */
+     - check.on 打开时，联系人留下的雪迹一次外发到 2~3 个聊天框就进入查岗。 */
   function checkCfgFor(cid) {
     try {
       const o = (H.relay && typeof H.relay.load === 'function') ? H.relay.load(cid || dataCid || activeCid()) : null;
@@ -2361,8 +2401,9 @@
     } catch (e) { return {}; }
   }
   function snowCheckActive(cid) {
+    if (appOff('checkin')) return false;
     const c = checkCfgFor(cid);
-    return !!(c.on && c.mode === 'snow');
+    return c.on !== false;
   }
   function checkContactName(cid) {
     try { if (window.Y && Y.contacts && Y.contacts.contactName) return Y.contacts.contactName(cid) || '联系人'; } catch (e) {}
@@ -2383,7 +2424,7 @@
     const channels = [];
     const isContact = who === 'contact';
     const ck = checkCfgFor(dataCid);
-    const canCheck = !isContact || !!(ck.on && ck.mode === 'snow');
+    const canCheck = !isContact || snowCheckActive(dataCid);
     const doChannels = who === 'user' ? true : (Math.random() * 100 < Number(ext.sendPct || 0));
     if (doChannels) {
       const r = Math.random() * 100;
@@ -2399,7 +2440,7 @@
         const allowed = snowAllowed(dataCid);
         const legacy = allowed.filter(function (ch) { return ch === 'chat' || ch === 'sms' || ch === 'dm'; });
         if (canCheck && legacy.length > 1) {
-          /* 雪迹查岗（含联系人主动留下的雪迹多框外发）与手动 / 自动查岗共用渠道权重 */
+          /* 雪迹触发查岗与独立查岗共用渠道权重 */
           pool = legacy.slice();
           const w = {
             chat: ck.chatPct == null ? 100 : Number(ck.chatPct) || 0,
@@ -2450,7 +2491,7 @@
     }
     work.to = plannedTo;
     work.check = !!plan.check;
-    save();
+    save(['works']);
     const cid = dataCid;
     persistWorkImage(work, function (ref) {
       withContactData(cid, function () {
@@ -2516,7 +2557,7 @@
     });
   }
 
-  /* ---------------- 查岗模式：多框查岗生命周期 ----------------
+  /* ---------------- 多框查岗生命周期 ----------------
      联系人一次发到 >1 个聊天框即进入查岗：
      追踪用户首次在哪个框回复 → 可选把回复以「查岗」副本同步到其他框 →
      首次回复触发一次收网反馈；未回按设置→查岗里跨页转发的冷却追问一次；
@@ -2597,7 +2638,7 @@
     if (!t || !Array.isArray(t.msgs)) return false;
     const m = Object.assign({ from: 'me' }, base, item);
     t.msgs.push(m);
-    H.save();
+    H.saveFields(['sms']);
     return true;
   }
   function checkCloseLine() {
@@ -2673,6 +2714,7 @@
     return false;
   }
   function scanChecks() {
+    if (appOff('checkin')) return;
     const ck = checkCfgFor(dataCid);
     if (!ck || ck.on === false) return;   /* 总开关关闭：暂停待回复雪迹查岗的追问 / 收网 */
     let changed = false;
@@ -2689,6 +2731,7 @@
     });
     if (changed) {
       try { refreshIfVisible(); } catch (e) {}
+      try { window.dispatchEvent(new CustomEvent('yanio:check-updated')); } catch (e) {}
     }
   }
   function scanAllChecks() {
@@ -2762,7 +2805,7 @@
       const cid = String((doc.profile && doc.profile.id) || '');
       const canMoment = typeof H.stealMomentReady === 'function' && H.stealMomentReady(cid);
       let done = '';
-      /* 与文字查岗共用「偷拿手机 → 优先去动动态」概率（reply.steal.momentPct） */
+      /* 查岗共用「偷拿手机 → 优先去动动态」概率（reply.steal.momentPct） */
       const momentPct = isFinite(Number(s.momentPct)) ? Number(s.momentPct) : 50;
       if (canMoment && momentPct > 0 && Math.random() * 100 < momentPct) {
         done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone({ contactId: cid }) : '';
@@ -2931,7 +2974,7 @@
       try { rollCheckStatus(work, ci); } catch (e) {}
     }
   }
-  /* ---------------- 统一查岗：雪迹查岗模式的发起 / 待回复 / 记录 ---------------- */
+  /* ---------------- 查岗：由雪迹作品发起 / 待回复 / 记录 ---------------- */
   function checkPending(cid) {
     const id = cid || activeCid();
     try {
@@ -2943,6 +2986,7 @@
     opts = opts || {};
     if (appOff('xueji')) return { ok: false, reason: 'off' };
     const cid = opts.contactId || activeCid();
+    if (!snowCheckActive(cid)) return { ok: false, reason: 'off' };
     const allowedSnow = snowAllowed(cid);
     const channels = [];
     (Array.isArray(opts.channels) ? opts.channels : ['chat', 'sms', 'dm']).forEach(function (ch) {
@@ -3425,7 +3469,7 @@
       '</div></div>' +
       '<div class="xj-group"><h4 class="rp-gt"><span>03</span>发送与查岗</h4>' +
         '<div class="rp-card xj-set">' +
-          '<p class="xj-note">' + esc(t.app) + '作品发到聊天框 / 动态 / vchat 朋友圈 / qchat 动态、2~3 个框概率、未回追问冷却、回复同步和偷拿手机优先动动态，都已并入桌面第三页「查岗」的「雪迹作品外发与提醒」与「雪迹查岗」模式，和普通查岗一起统一设置。</p>' +
+          '<p class="xj-note">' + esc(t.app) + '作品发到聊天框 / 动态 / vchat 朋友圈 / qchat 动态、2~3 个框概率、未回追问冷却、回复同步和偷拿手机优先动动态，都在桌面第三页「被查岗」统一设置；作品一次发到 2~3 个聊天框时也会进入查岗。</p>' +
           '<div class="xj-acts"><button type="button" class="id-btn" data-open-check>打开桌面「查岗」</button></div>' +
         '</div>' +
       '</div>' +
@@ -3923,7 +3967,7 @@
     DATA.works.push(work);
     trimSnowWorks();
     if (send) DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: work.createdAt, read: true });
-    save();
+    save(['works','messages']);
     ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null; ui.tool = 'select';
     H.toast(send ? '已发送给联系人' : '已保存到' + T().work + '记录');
     renderCanvasView();
@@ -3931,7 +3975,7 @@
       queueReply(work.id);
       deliverWork(work, 'user', function (res) {
         const labels = toLabels(work);
-        if (labels) H.toast((res && res.check ? '查岗模式 · 已发到 ' : '已发到 ') + labels);
+        if (labels) H.toast((res && res.check ? '查岗 · 已发到 ' : '已发到 ') + labels);
       });
     }
     maybeSuggestNewCanvas();
@@ -3942,14 +3986,14 @@
     if (w.sent) { H.toast('这份' + T().work + '已经发送过了'); return; }
     w.sent = true;
     DATA.messages.push({ id: uid('m'), workId: w.id, from: 'user', createdAt: Date.now(), read: true });
-    save();
+    save(['messages']);
     H.toast('已发送给联系人');
     if (ui.screen === 'records') renderApp();
     else if (appRoot && ui.screen === 'canvas') paintCanvas();
     queueReply(w.id);
     deliverWork(w, 'user', function (res) {
       const labels = toLabels(w);
-      if (labels) H.toast((res && res.check ? '查岗模式 · 已发到 ' : '已发到 ') + labels);
+      if (labels) H.toast((res && res.check ? '查岗 · 已发到 ' : '已发到 ') + labels);
     });
   }
   function markReadForWork(workId) {

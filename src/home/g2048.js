@@ -20,6 +20,7 @@
             { id: 'mg-2048-plays', val: String(st0.plays), label: '局数' }
           ]
         }) +
+        '<div class="mg-duo" id="mg-2048-duo"></div>' +
         '<div class="mg-stage mg-2048-stage">' +
           '<div class="mg-2048-grid" id="mg-2048-grid" aria-label="2048 棋盘"></div>' +
           '<div class="mg-overlay" id="mg-2048-over" hidden></div>' +
@@ -41,9 +42,82 @@
     const playsEl = root.querySelector('#mg-2048-plays');
     const undoBtn = root.querySelector('#mg-2048-undo');
     const restartBtn = root.querySelector('#mg-2048-restart');
+    const hintEl = root.querySelector('#mg-2048-hint');
+    M.bindSound(root);
 
     let grid = null, score = 0, over = false, prev = null, seen2048 = false;
     let savedBest = st0.best;
+    let contrib = { me: 0, ta: 0 };
+
+    const duo = M.createDuo({
+      root: root,
+      el: root.querySelector('#mg-2048-duo'),
+      game: 'g2048',
+      soloHint: '自己滑动棋盘，或邀请联系人轮流滑动同一盘',
+      duoHint: '轮流滑动，共用棋盘和分数',
+      sheetSub: '选一位联系人，同意后你们轮流滑动同一块棋盘，分数一起算。',
+      delayMs: 640,
+      onStart: function () {
+        if (over) { restart(); return; }
+        prev = null;
+        duo.setTurn('me', { sound: false });
+        render();
+        saveDuo();
+      },
+      onExit: function () {
+        M.duoSet('g2048', null);
+        const note = overEl.querySelector('.mg-over-duo');
+        if (note) note.remove();
+        const cb = overEl.querySelector('.mg-over-contrib');
+        if (cb) cb.remove();
+        const sb = overEl.querySelector('#mg-2048-send');
+        if (sb) sb.remove();
+        render();
+      },
+      onTaTurn: function () { taMove(); }
+    });
+    function saveDuo() {
+      if (!duo.active() || over) { M.duoSet('g2048', null); return; }
+      const c = duo.contact();
+      if (!c) { M.duoSet('g2048', null); return; }
+      M.duoSet('g2048', {
+        cid: c.id,
+        turn: duo.who(),
+        at: Date.now(),
+        state: {
+          grid: grid ? grid.slice() : null,
+          score: score,
+          seen2048: seen2048,
+          contrib: { me: contrib.me, ta: contrib.ta }
+        }
+      });
+    }
+    function tryRestore() {
+      const saved = M.duoLoad('g2048');
+      if (!saved) return false;
+      const st = saved.state;
+      if (!st || !Array.isArray(st.grid) || st.grid.length !== 16) { M.duoSet('g2048', null); return false; }
+      const g = st.grid.map(function (v) { return Math.max(0, Math.floor(Number(v) || 0)); });
+      if (!M.has2048Move(g)) { M.duoSet('g2048', null); return false; }
+      grid = g;
+      score = Math.max(0, Math.floor(Number(st.score) || 0));
+      seen2048 = !!st.seen2048 || grid.indexOf(2048) >= 0;
+      contrib = {
+        me: Math.max(0, Math.floor(Number(st.contrib && st.contrib.me) || 0)),
+        ta: Math.max(0, Math.floor(Number(st.contrib && st.contrib.ta) || 0))
+      };
+      over = false; prev = null;
+      overEl.hidden = true;
+      overEl.innerHTML = '';
+      if (!duo.restore(saved.cid, saved.turn)) {
+        grid = M.new2048();
+        score = 0;
+        M.duoSet('g2048', null);
+        return false;
+      }
+      render();
+      return true;
+    }
 
     function render(newIdx, mergedAt) {
       const merged = Array.isArray(mergedAt) ? mergedAt : [];
@@ -63,72 +137,130 @@
       scoreEl.textContent = M.fmtScore(score);
       const shownBest = Math.max(savedBest, score);
       bestEl.textContent = M.fmtScore(shownBest);
-      undoBtn.disabled = !prev;
+      undoBtn.disabled = duo.active() || !prev;
+      updateHint();
+    }
+    function updateHint() {
+      if (!hintEl) return;
+      if (duo.mode() === 'pending') hintEl.textContent = '等 TA 回应…';
+      else if (duo.active()) {
+        const c = duo.contact();
+        hintEl.textContent = duo.who() === 'ta' ? ((c ? c.name : 'TA') + ' 在滑…') : '轮到你滑';
+      } else hintEl.textContent = '滑动 / 方向键';
     }
     function updatePlays() {
       playsEl.textContent = String(M.stat('g2048').plays);
     }
     function showOver() {
       const maxTile = Math.max.apply(null, grid);
+      duo.halt();
+      M.duoSet('g2048', null);
+      M.sfx('over');
       const rec = M.record('g2048', score);
       savedBest = rec.best;
       updatePlays();
       bestEl.textContent = M.fmtScore(savedBest);
       overEl.innerHTML =
         '<b>' + (maxTile >= 2048 ? '2048 达成！' : '走不动了') + '</b>' +
+        duo.noteHtml() +
+        M.contribHtml(duo, contrib) +
         '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
         (rec.newBest ? ' · 新纪录' : '') + '</span>' +
-        '<button type="button" class="mg-btn primary" id="mg-2048-again">再来一局</button>';
+        '<div class="mg-over-btns">' +
+          '<button type="button" class="mg-btn primary" id="mg-2048-again">再来一局</button>' +
+          M.sendBtnHtml('mg-2048-send', duo) +
+        '</div>';
       overEl.hidden = false;
       const again = overEl.querySelector('#mg-2048-again');
-      if (again) again.addEventListener('click', restart);
+      if (again) again.addEventListener('click', function () { M.sfx('click'); restart(); });
+      const send = overEl.querySelector('#mg-2048-send');
+      if (send) send.addEventListener('click', function () {
+        const c = duo.contact();
+        const ok = !!(c && M.sendChatLine(c.id,
+          '刚才一起玩 2048，走不动啦，一共拿了 ' + M.fmtScore(score) + ' 分（你 ' +
+          M.fmtScore(contrib.me) + ' · 我 ' + M.fmtScore(contrib.ta) + '）～'));
+        send.disabled = true;
+        send.textContent = ok ? '已发到聊天' : '发送失败';
+        try { if (H.toast) H.toast(ok ? '战绩已发到聊天' : '发送失败，稍后再试'); } catch (e) {}
+      });
     }
-    function move(dir) {
+    function move(dir, by) {
       if (over || !grid) return;
+      if (by !== 'ta' && !duo.canPlay()) return;
       const res = M.slide2048(grid, dir);
       if (!res.moved) {
+        if (by !== 'ta') M.sfx('invalid');
         if (!M.has2048Move(grid)) { over = true; showOver(); }
         return;
       }
-      prev = { grid: grid.slice(), score: score };
+      prev = duo.active() ? null : { grid: grid.slice(), score: score, contrib: { me: contrib.me, ta: contrib.ta } };
       grid = res.grid;
       score += res.gain;
+      const who = by === 'ta' ? 'ta' : 'me';
+      contrib[who] += res.gain;
       const spawnIdx = M.spawn2048(grid);
+      if (res.gain > 0) {
+        let maxMerged = 0;
+        res.mergedAt.forEach(function (i) { if (grid[i] > maxMerged) maxMerged = grid[i]; });
+        M.sfx('merge', { tier: Math.max(1, Math.round(Math.log(maxMerged || 4) / Math.LN2) - 1) });
+      } else M.sfx('slide');
       render(spawnIdx, res.mergedAt);
       if (!seen2048 && grid.indexOf(2048) >= 0) {
         seen2048 = true;
-        try { if (H.toast) H.toast('合出 2048 了！'); } catch (e) {}
+        M.sfx('win');
+        try {
+          if (H.toast) H.toast(by === 'ta' && duo.contact() ? (duo.contact().name + ' 合出 2048 了！') : '合出 2048 了！');
+        } catch (e) {}
       }
       if (!M.has2048Move(grid)) {
         over = true;
         showOver();
+        return;
       }
+      if (duo.active()) {
+        duo.setTurn(by === 'ta' ? 'me' : 'ta');
+        saveDuo();
+        updateHint();
+      }
+    }
+    function taMove() {
+      if (over || !grid || !duo.active() || duo.who() !== 'ta') return;
+      const dir = M.ai2048Move(grid);
+      if (!dir) { over = true; showOver(); return; }
+      move(dir, 'ta');
     }
     function restart() {
       grid = M.new2048();
       score = 0;
+      contrib = { me: 0, ta: 0 };
       over = false;
       prev = null;
       seen2048 = false;
       overEl.hidden = true;
       overEl.innerHTML = '';
+      if (duo.active()) {
+        duo.setTurn('me', { sound: false });
+        saveDuo();
+      }
       render();
     }
     function undo() {
-      if (!prev) return;
+      if (!prev || duo.active()) return;
       grid = prev.grid.slice();
       score = prev.score;
+      if (prev.contrib) contrib = { me: prev.contrib.me || 0, ta: prev.contrib.ta || 0 };
       prev = null;
       over = false;
       overEl.hidden = true;
       overEl.innerHTML = '';
+      M.sfx('undo');
       render();
     }
 
     /* 滑动 */
     let px = 0, py = 0, tracking = false;
     gridEl.addEventListener('pointerdown', function (e) {
-      if (e.isPrimary === false) return;
+      if (over || e.isPrimary === false || !duo.canPlay()) return;
       px = e.clientX; py = e.clientY; tracking = true;
       try { if (gridEl.setPointerCapture) gridEl.setPointerCapture(e.pointerId); } catch (err) {}
     });
@@ -144,7 +276,7 @@
 
     gridEl.addEventListener('click', function () {});
     undoBtn.addEventListener('click', undo);
-    restartBtn.addEventListener('click', restart);
+    restartBtn.addEventListener('click', function () { M.sfx('click'); restart(); });
     overEl.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('#mg-2048-again')) return;
     });
@@ -160,9 +292,11 @@
     window.addEventListener('keydown', onKey);
     const cleanup = M.onClose(root, function () {
       window.removeEventListener('keydown', onKey);
+      saveDuo();
+      duo.destroy();
     });
 
-    restart();
+    if (!tryRestore()) restart();
   }
 
   H.register('g2048', { title: '2048', build: build });

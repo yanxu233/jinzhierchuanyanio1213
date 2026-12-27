@@ -54,6 +54,181 @@
     return S.saveRaw(key, val);
   };
 
+  /* ---------- 顶层字段局部改写 ----------
+     给大文档（桌面 home / 雪迹等）用：只把变更的顶层字段 JSON.stringify 后替换进原串，
+     其余字段原样保留，不解析 / 不重序列化整份大对象。 */
+  const jsonFieldLayouts = new Map();
+  function jsonStrEnd(s, i) {
+    i++;
+    while (i < s.length) {
+      const c = s.charCodeAt(i);
+      if (c === 92) { i += 2; continue; }
+      if (c === 34) return i + 1;
+      i++;
+    }
+    return -1;
+  }
+  function jsonValEnd(s, i) {
+    while (i < s.length) {
+      const c = s.charCodeAt(i);
+      if (c === 32 || c === 9 || c === 10 || c === 13) { i++; continue; }
+      break;
+    }
+    if (i >= s.length) return -1;
+    const first = s[i];
+    if (first === '"') return jsonStrEnd(s, i);
+    if (first === '{' || first === '[') {
+      let depth = 0;
+      while (i < s.length) {
+        const ch = s[i];
+        if (ch === '"') {
+          i = jsonStrEnd(s, i);
+          if (i < 0) return -1;
+          continue;
+        }
+        if (ch === '{' || ch === '[') depth++;
+        else if (ch === '}' || ch === ']') {
+          depth--;
+          if (depth === 0) return i + 1;
+        }
+        i++;
+      }
+      return -1;
+    }
+    while (i < s.length && s[i] !== ',' && s[i] !== '}' && s[i] !== ']' &&
+           s[i] !== ' ' && s[i] !== '\n' && s[i] !== '\r' && s[i] !== '\t') i++;
+    return i;
+  }
+  function scanJsonFields(raw) {
+    if (typeof raw !== 'string' || !raw.length) return null;
+    let i = 0;
+    function skipWs() {
+      while (i < raw.length) {
+        const c = raw[i];
+        if (c === ' ' || c === '\n' || c === '\r' || c === '\t') i++;
+        else break;
+      }
+    }
+    skipWs();
+    if (raw[i] !== '{') return null;
+    i++;
+    const layout = { raw: raw, fields: [], map: Object.create(null), closeIndex: -1 };
+    while (i < raw.length) {
+      skipWs();
+      if (raw[i] === '}') { layout.closeIndex = i; break; }
+      if (raw[i] === ',') { i++; skipWs(); }
+      if (raw[i] !== '"') return null;
+      const kEnd = jsonStrEnd(raw, i);
+      if (kEnd < 0) return null;
+      let key;
+      try { key = JSON.parse(raw.slice(i, kEnd)); } catch (e) { return null; }
+      i = kEnd;
+      skipWs();
+      if (raw[i] !== ':') return null;
+      i++;
+      skipWs();
+      const vStart = i;
+      const vEnd = jsonValEnd(raw, i);
+      if (vEnd < 0) return null;
+      const f = { key: key, start: vStart, end: vEnd };
+      layout.fields.push(f);
+      layout.map[key] = f;
+      i = vEnd;
+    }
+    if (layout.closeIndex < 0) return null;
+    return layout;
+  }
+  S.patchJsonFields = function (key, changes) {
+    if (!changes || typeof changes !== 'object') return false;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw == null) return false;
+      let layout = jsonFieldLayouts.get(key);
+      if (!layout || layout.raw !== raw) {
+        layout = scanJsonFields(raw);
+        if (!layout) return false;
+      }
+      const fields = [];
+      const map = Object.create(null);
+      const parts = [];
+      let outLen = 0;
+      const push = function (str) { parts.push(str); outLen += str.length; };
+      const changedKeys = Object.keys(changes);
+      const existingSet = Object.create(null);
+      layout.fields.forEach(function (f) { existingSet[f.key] = 1; });
+      let pos = 0;
+      for (let i = 0; i < layout.fields.length; i++) {
+        const f = layout.fields[i];
+        push(raw.slice(pos, f.start));
+        const start = outLen;
+        let v;
+        if (Object.prototype.hasOwnProperty.call(changes, f.key)) {
+          const j = JSON.stringify(changes[f.key]);
+          v = j === undefined ? 'null' : j;
+        } else {
+          v = raw.slice(f.start, f.end);
+        }
+        push(v);
+        const nf = { key: f.key, start: start, end: outLen };
+        fields.push(nf);
+        map[f.key] = nf;
+        pos = f.end;
+      }
+      push(raw.slice(pos, layout.closeIndex));
+      let insertPending = [];
+      for (let ci = 0; ci < changedKeys.length; ci++) {
+        const k = changedKeys[ci];
+        if (map[k]) continue;
+        const j = JSON.stringify(changes[k]);
+        insertPending.push({ key: k, json: j === undefined ? 'null' : j });
+      }
+      if (insertPending.length) {
+        const needComma = layout.fields.length > 0;
+        for (let ni = 0; ni < insertPending.length; ni++) {
+          const item = insertPending[ni];
+          if (ni > 0 || needComma) push(',');
+          push(JSON.stringify(item.key) + ':');
+          const start = outLen;
+          push(item.json);
+          const nf = { key: item.key, start: start, end: outLen };
+          fields.push(nf);
+          map[item.key] = nf;
+        }
+      }
+      const closeIndex = outLen;
+      push(raw.slice(layout.closeIndex));
+      const out = parts.join('');
+      localStorage.setItem(key, out);
+      jsonFieldLayouts.set(key, { raw: out, fields: fields, map: map, closeIndex: closeIndex });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  /* 全局存储失败 / 恢复提示：每个视图（桌面、聊天 iframe、手机 iframe）各自弹一次，
+     避免失败 toast 只出现在被全屏 iframe 遮住的桌面里。 */
+  let storageFailShown = false;
+  try {
+    window.addEventListener('yanio-storage-state', function (e) {
+      const d = e && e.detail;
+      if (!d) return;
+      if (d.ok) {
+        if (storageFailShown) {
+          storageFailShown = false;
+          try { U.toast('保存已恢复'); } catch (er) {}
+        }
+        return;
+      }
+      if (d.mode === 'native') return;
+      if (d.retryCount > 0 || d.lastFailAt) {
+        if (storageFailShown) return;
+        storageFailShown = true;
+        try { U.toast('保存遇到问题，正在自动重试；数据仍在内存中'); } catch (er) {}
+      }
+    });
+  } catch (e) {}
+
   S.remove = function (key) {
     try { localStorage.removeItem(key); } catch (e) {}
   };
@@ -2890,6 +3065,91 @@
       date: (((y - 1980) & 127) << 9) | (((d.getMonth() + 1) & 15) << 5) | (d.getDate() & 31)
     };
   }
+  function canDeflateZip() {
+    return typeof CompressionStream === 'function' && typeof Response === 'function' && typeof Blob === 'function';
+  }
+  async function deflateRawBytes(u8) {
+    try {
+      const cs = new CompressionStream('deflate-raw');
+      const stream = new Blob([u8]).stream().pipeThrough(cs);
+      const buf = await new Response(stream).arrayBuffer();
+      return new Uint8Array(buf);
+    } catch (e) { return null; }
+  }
+  async function inflateRawBlob(blob) {
+    if (typeof DecompressionStream !== 'function' || typeof Response !== 'function') {
+      throw new Error('这个备份包用了压缩格式，当前浏览器暂不支持解压，请换新版浏览器再导入');
+    }
+    try {
+      const stream = blob.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    } catch (e) {
+      throw new Error('备份文件解压失败，压缩包可能损坏');
+    }
+  }
+  function canStreamDeflate() {
+    return canDeflateZip() && typeof ReadableStream === 'function';
+  }
+  /* 流式生成 backup.json：逐个键吐 UTF-8 分片，边生成边算 CRC / 原始大小并直接进压缩流，
+     不再先 JSON.stringify 出一整份几十 MB 的字符串。 */
+  function makeBackupJsonStream(meta, ls) {
+    const enc = new TextEncoder();
+    const keys = Object.keys(ls || {});
+    let crc = 0xFFFFFFFF;
+    let size = 0;
+    const head = '{"app":"yanio","version":3,"exportedAt":' + JSON.stringify(meta.exportedAt) + ',"ls":{';
+    const tail = '},"mediaTypes":' + JSON.stringify(meta.mediaTypes || {}) + ',"extras":true}';
+    function* gen() {
+      yield enc.encode(head);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        yield enc.encode((i ? ',' : '') + JSON.stringify(k) + ':');
+        yield enc.encode('"');
+        const val = ls[k] == null ? '' : String(ls[k]);
+        const n = val.length;
+        let p = 0;
+        while (p < n) {
+          let end = Math.min(n, p + 32768);
+          if (end < n) {
+            const code = val.charCodeAt(end - 1);
+            /* 不要把 UTF-16 代理对从中间切开，否则 TextEncoder 会编成替换字符 */
+            if (code >= 0xD800 && code <= 0xDBFF) end++;
+          }
+          const part = JSON.stringify(val.slice(p, end));
+          yield enc.encode(part.slice(1, -1));
+          p = end;
+        }
+        yield enc.encode('"');
+      }
+      yield enc.encode(tail);
+    }
+    const it = gen();
+    const stream = new ReadableStream({
+      pull(controller) {
+        try {
+          const next = it.next();
+          if (next.done) { controller.close(); return; }
+          const bytes = next.value;
+          crc = crc32Step(crc, bytes);
+          size += bytes.length;
+          controller.enqueue(bytes);
+        } catch (e) {
+          controller.error(e);
+        }
+      }
+    });
+    return {
+      stream: stream,
+      stats: function () { return { crc: (crc ^ 0xFFFFFFFF) >>> 0, size: size }; }
+    };
+  }
+  async function prepareStreamedJsonZipEntry(meta, ls) {
+    const made = makeBackupJsonStream(meta, ls);
+    const comp = made.stream.pipeThrough(new CompressionStream('deflate-raw'));
+    const blob = await new Response(comp).blob();
+    const st = made.stats();
+    return { method: 8, blob: blob, crc: st.crc, size: st.size, storedSize: blob.size };
+  }
   async function buildZipBlob(entries, onProgress) {
     if (entries.length > 65535) throw new Error('备份文件数量太多，暂不支持超过 65535 个文件');
     const enc = new TextEncoder();
@@ -2903,47 +3163,70 @@
       const nameBytes = enc.encode(String(e.name));
       let data = e.data;
       let size = 0, crc = 0;
-      if (typeof data === 'string') {
-        data = enc.encode(data);
-        size = data.length;
-        crc = (crc32Step(0xFFFFFFFF, data) ^ 0xFFFFFFFF) >>> 0;
-      } else if (data instanceof Uint8Array) {
-        size = data.length;
-        crc = (crc32Step(0xFFFFFFFF, data) ^ 0xFFFFFFFF) >>> 0;
-      } else if (data && typeof data.size === 'number') {
-        size = data.size;
-        crc = await crc32Blob(data);
+      let method = 0;
+      let storedData = null;
+      let storedSize = 0;
+      if (e.prepared) {
+        /* 已经流式压好的条目（backup.json）：直接拿结果写头 */
+        method = Number(e.prepared.method) || 0;
+        storedData = e.prepared.blob;
+        storedSize = e.prepared.storedSize != null ? Number(e.prepared.storedSize) : storedData.size;
+        size = Number(e.prepared.size) || 0;
+        crc = Number(e.prepared.crc) >>> 0;
       } else {
-        continue;
+        if (typeof data === 'string') {
+          data = enc.encode(data);
+          size = data.length;
+          crc = (crc32Step(0xFFFFFFFF, data) ^ 0xFFFFFFFF) >>> 0;
+        } else if (data instanceof Uint8Array) {
+          size = data.length;
+          crc = (crc32Step(0xFFFFFFFF, data) ^ 0xFFFFFFFF) >>> 0;
+        } else if (data && typeof data.size === 'number') {
+          size = data.size;
+          crc = await crc32Blob(data);
+        } else {
+          continue;
+        }
+        storedData = data;
+        storedSize = size;
+        /* 文本类条目（书库 / 封面 JSON）用 DEFLATE 压缩；媒体和字体保持原样 */
+        if (e.compress && canDeflateZip() && size > 128 && (data instanceof Uint8Array)) {
+          const comp = await deflateRawBytes(data);
+          if (comp && comp.length < size) {
+            method = 8;
+            storedData = comp;
+            storedSize = comp.length;
+          }
+        }
       }
-      if (size > 0xFFFFFFFF || offset > 0xFFFFFFFF) throw new Error('备份超过 4GB，暂不支持 ZIP64');
+      if (storedSize > 0xFFFFFFFF || offset > 0xFFFFFFFF) throw new Error('备份超过 4GB，暂不支持 ZIP64');
       fileCount++;
       const lh = new Uint8Array(30 + nameBytes.length);
       const lv = new DataView(lh.buffer);
       lv.setUint32(0, 0x04034b50, true);
       lv.setUint16(4, 20, true);
       lv.setUint16(6, 0x0800, true);
-      lv.setUint16(8, 0, true);
+      lv.setUint16(8, method, true);
       lv.setUint16(10, dt.time, true);
       lv.setUint16(12, dt.date, true);
       lv.setUint32(14, crc, true);
-      lv.setUint32(18, size, true);
+      lv.setUint32(18, storedSize, true);
       lv.setUint32(22, size, true);
       lv.setUint16(26, nameBytes.length, true);
       lv.setUint16(28, 0, true);
       lh.set(nameBytes, 30);
-      parts.push(lh, data);
+      parts.push(lh, storedData);
       const cd = new Uint8Array(46 + nameBytes.length);
       const cv = new DataView(cd.buffer);
       cv.setUint32(0, 0x02014b50, true);
       cv.setUint16(4, 20, true);
       cv.setUint16(6, 20, true);
       cv.setUint16(8, 0x0800, true);
-      cv.setUint16(10, 0, true);
+      cv.setUint16(10, method, true);
       cv.setUint16(12, dt.time, true);
       cv.setUint16(14, dt.date, true);
       cv.setUint32(16, crc, true);
-      cv.setUint32(20, size, true);
+      cv.setUint32(20, storedSize, true);
       cv.setUint32(24, size, true);
       cv.setUint16(28, nameBytes.length, true);
       cv.setUint16(30, 0, true);
@@ -2954,7 +3237,7 @@
       cv.setUint32(42, offset, true);
       cd.set(nameBytes, 46);
       central.push(cd);
-      offset += 30 + nameBytes.length + size;
+      offset += 30 + nameBytes.length + storedSize;
       if (onProgress) { try { onProgress(i + 1, entries.length, e.name); } catch (er) {} }
     }
     let cdSize = 0;
@@ -3042,7 +3325,19 @@
       const item = blobs.get(name);
       if (item && item.type) mediaTypes[name] = item.type;
     });
-    entries.push({ name: 'backup.json', data: new TextEncoder().encode(JSON.stringify(doc)) });
+    if (canStreamDeflate()) {
+      try {
+        const prepared = await prepareStreamedJsonZipEntry({
+          exportedAt: doc.exportedAt,
+          mediaTypes: mediaTypes
+        }, state.ls);
+        entries.push({ name: 'backup.json', prepared: prepared });
+      } catch (e) {
+        entries.push({ name: 'backup.json', compress: true, data: new TextEncoder().encode(JSON.stringify(doc)) });
+      }
+    } else {
+      entries.push({ name: 'backup.json', compress: true, data: new TextEncoder().encode(JSON.stringify(doc)) });
+    }
     mediaNames.forEach(function (name) {
       const item = blobs.get(name);
       entries.push({ name: 'media/' + encodeURIComponent(name), data: item.blob });
@@ -3050,6 +3345,7 @@
     Object.keys(extra.reading.books || {}).forEach(function (id) {
       entries.push({
         name: 'reading/books/' + encodeURIComponent(id) + '.json',
+        compress: true,
         data: new TextEncoder().encode(JSON.stringify(extra.reading.books[id]))
       });
     });
@@ -3074,6 +3370,7 @@
     Object.keys((extra.music && extra.music.covers) || {}).forEach(function (id) {
       entries.push({
         name: 'music/covers/' + encodeURIComponent(id) + '.json',
+        compress: true,
         data: new TextEncoder().encode(JSON.stringify(String(extra.music.covers[id])))
       });
     });
@@ -3082,6 +3379,28 @@
 
   async function readBlobSlice(file, start, end) {
     return blobArrayBuffer(file.slice(start, end));
+  }
+  async function readZipEntryBlob(file, e) {
+    if (e.method !== 0 && e.method !== 8) throw new Error('这个备份包用了不支持的压缩方式');
+    const lhBuf = await readBlobSlice(file, e.localOff, e.localOff + 30);
+    if (lhBuf.byteLength < 30) throw new Error('备份压缩包损坏');
+    const lh = new DataView(lhBuf);
+    if (lh.getUint32(0, true) !== 0x04034b50) throw new Error('备份压缩包损坏');
+    const nameLen = lh.getUint16(26, true);
+    const extraLen = lh.getUint16(28, true);
+    const start = e.localOff + 30 + nameLen + extraLen;
+    const blob = file.slice(start, start + e.compSize);
+    if (blob.size !== e.compSize) throw new Error('备份压缩包不完整');
+    if (e.method === 0) {
+      const got = await crc32Blob(blob);
+      if (got !== e.crc) throw new Error('备份文件校验失败，压缩包可能损坏');
+      return blob;
+    }
+    const bytes = await inflateRawBlob(blob);
+    if (bytes.length !== e.uncompSize) throw new Error('备份文件解压后大小不对，压缩包可能损坏');
+    const got8 = (crc32Step(0xFFFFFFFF, bytes) ^ 0xFFFFFFFF) >>> 0;
+    if (got8 !== e.crc) throw new Error('备份文件校验失败，压缩包可能损坏');
+    return new Blob([bytes]);
   }
   S.readBackupZip = async function (file, opts) {
     opts = opts || {};
@@ -3115,33 +3434,19 @@
       const method = cv.getUint16(p + 10, true);
       const crc = cv.getUint32(p + 16, true);
       const compSize = cv.getUint32(p + 20, true);
+      const uncompSize = cv.getUint32(p + 24, true);
       const nameLen = cv.getUint16(p + 28, true);
       const extraLen = cv.getUint16(p + 30, true);
       const commentLen = cv.getUint16(p + 32, true);
       const localOff = cv.getUint32(p + 42, true);
       const name = decoder.decode(cd.subarray(p + 46, p + 46 + nameLen));
-      entries.push({ name: name, method: method, crc: crc, compSize: compSize, localOff: localOff });
+      entries.push({ name: name, method: method, crc: crc, compSize: compSize, uncompSize: uncompSize, localOff: localOff });
       p += 46 + nameLen + extraLen + commentLen;
       if (entries.length >= total) break;
     }
-    async function entryBlob(e) {
-      if (e.method !== 0) throw new Error('这个备份包用了不支持的压缩方式');
-      const lhBuf = await readBlobSlice(file, e.localOff, e.localOff + 30);
-      if (lhBuf.byteLength < 30) throw new Error('备份压缩包损坏');
-      const lh = new DataView(lhBuf);
-      if (lh.getUint32(0, true) !== 0x04034b50) throw new Error('备份压缩包损坏');
-      const nameLen = lh.getUint16(26, true);
-      const extraLen = lh.getUint16(28, true);
-      const start = e.localOff + 30 + nameLen + extraLen;
-      const blob = file.slice(start, start + e.compSize);
-      if (blob.size !== e.compSize) throw new Error('备份压缩包不完整');
-      const got = await crc32Blob(blob);
-      if (got !== e.crc) throw new Error('备份文件校验失败，压缩包可能损坏');
-      return blob;
-    }
     const backupEntry = entries.filter(function (e) { return e.name === 'backup.json'; })[0];
     if (!backupEntry) throw new Error('不是 yanio 的备份压缩包');
-    const backupBlob = await entryBlob(backupEntry);
+    const backupBlob = await readZipEntryBlob(file, backupEntry);
     const backupText = decoder.decode(await blobArrayBuffer(backupBlob));
     let data = null;
     try { data = JSON.parse(backupText); } catch (e) { throw new Error('备份内容读不出来'); }
@@ -3149,16 +3454,29 @@
     const mediaBlobs = {};
     const mediaTypes = data.mediaTypes && typeof data.mediaTypes === 'object' ? data.mediaTypes : {};
     const mediaEntries = entries.filter(function (e) { return e.name.indexOf('media/') === 0; });
-    for (let i = 0; i < mediaEntries.length; i++) {
-      const e = mediaEntries[i];
-      let name = '';
-      try { name = decodeURIComponent(e.name.slice(6)); } catch (er) { name = ''; }
-      if (!name) continue;
-      const blob = await entryBlob(e);
-      const mime = String(mediaTypes[name] || '');
-      mediaBlobs[name] = mime ? blob.slice(0, blob.size, mime) : blob;
-      if (onProgress) { try { onProgress(i + 1, mediaEntries.length, name); } catch (er) {} }
-      if (i % 8 === 7) await new Promise(function (r) { setTimeout(r, 0); });
+    const deferMedia = !!opts.deferMedia;
+    const mediaList = [];
+    if (deferMedia) {
+      /* 图片先只收集条目派生信息，等用户确认导入后再逐条解包写入，避免整包图片同时占内存 */
+      for (let i = 0; i < mediaEntries.length; i++) {
+        const e = mediaEntries[i];
+        let name = '';
+        try { name = decodeURIComponent(e.name.slice(6)); } catch (er) { name = ''; }
+        if (!name) continue;
+        mediaList.push({ name: name, entry: e, mime: String(mediaTypes[name] || '') });
+      }
+    } else {
+      for (let i = 0; i < mediaEntries.length; i++) {
+        const e = mediaEntries[i];
+        let name = '';
+        try { name = decodeURIComponent(e.name.slice(6)); } catch (er) { name = ''; }
+        if (!name) continue;
+        const blob = await readZipEntryBlob(file, e);
+        const mime = String(mediaTypes[name] || '');
+        mediaBlobs[name] = mime ? blob.slice(0, blob.size, mime) : blob;
+        if (onProgress) { try { onProgress(i + 1, mediaEntries.length, name); } catch (er) {} }
+        if (i % 8 === 7) await new Promise(function (r) { setTimeout(r, 0); });
+      }
     }
     let extras = null;
     if (data.extras === true) {
@@ -3173,12 +3491,12 @@
           let id = '';
           try { id = decodeURIComponent(e.name.slice('music/audio/'.length, -4)); } catch (er) { id = ''; }
           if (id) {
-            try { extras.music.audio[id] = await entryBlob(e); } catch (er) {}
+            try { extras.music.audio[id] = await readZipEntryBlob(file, e); } catch (er) {}
           }
           if (i % 2 === 1) await new Promise(function (r) { setTimeout(r, 0); });
           continue;
         }
-        const buf = await blobArrayBuffer(await entryBlob(e));
+        const buf = await blobArrayBuffer(await readZipEntryBlob(file, e));
         if (e.name.indexOf('reading/books/') === 0 && /\.json$/.test(e.name)) {
           let id = '';
           try { id = decodeURIComponent(e.name.slice('reading/books/'.length, -5)); } catch (er) { id = ''; }
@@ -3206,12 +3524,17 @@
         if (i % 8 === 7) await new Promise(function (r) { setTimeout(r, 0); });
       }
     }
-    return {
+    const outPayload = {
       app: 'yanio', version: 3, exportedAt: Number(data.exportedAt) || Date.now(),
       ls: data.ls && typeof data.ls === 'object' ? data.ls : {},
       mediaBlobs: mediaBlobs,
       extras: extras
     };
+    if (deferMedia && mediaList.length) {
+      outPayload.mediaList = mediaList;
+      outPayload._zipFile = file;
+    }
+    return outPayload;
   };
 
   /* MiniMax 语音持久缓存（IndexedDB yanio-voice）：清空全部数据 / 导入覆盖时一起抹掉 */
@@ -3357,14 +3680,39 @@
         mediaItems.push({ name: name, blob: payload.mediaBlobs[name] });
       });
     }
+    const streamList = Array.isArray(payload.mediaList) ? payload.mediaList : [];
+    streamList.forEach(function (it) { if (it && it.name) mediaNames.push(it.name); });
+    const totalMedia = mediaItems.length + streamList.length;
+    let mediaDone = 0;
+    const reportMedia = function () {
+      if (onProgress) { try { onProgress('media', mediaDone, totalMedia); } catch (e) {} }
+    };
     if (mediaItems.length) {
       /* 批量还原：分块写入媒体库（大备份在手机上不会一次撑爆事务） */
       await S.media.putMany(mediaItems, {
         keepName: true, force: true,
-        onProgress: function (done, total) {
-          if (onProgress) { try { onProgress('media', done, total); } catch (e) {} }
-        }
+        onProgress: function (done) { mediaDone = done; reportMedia(); }
       });
+      mediaDone = mediaItems.length;
+      reportMedia();
+    }
+    if (streamList.length) {
+      /* 流式导入图片：确认后才逐条从压缩包解包，每 4 张一批写入后释放，不把整包图片同时装进内存 */
+      if (!payload._zipFile) throw new Error('备份文件读不出来');
+      let batch = [];
+      for (let i = 0; i < streamList.length; i++) {
+        const it = streamList[i];
+        const blob = await readZipEntryBlob(payload._zipFile, it.entry);
+        const typed = it.mime ? blob.slice(0, blob.size, it.mime) : blob;
+        batch.push({ name: it.name, blob: typed });
+        if (batch.length >= 4 || i === streamList.length - 1) {
+          await S.media.putMany(batch, { keepName: true, force: true });
+          mediaDone += batch.length;
+          batch = [];
+          reportMedia();
+          await new Promise(function (r) { setTimeout(r, 0); });
+        }
+      }
     }
     /* v2：整份覆盖，备份里没有的本机 yanio.* 键也一起收掉 */
     if (payload.ls && typeof payload.ls === 'object') {
@@ -3742,6 +4090,29 @@
       }
       return out;
     }
+    function firstViewAva(st, field) {
+      const views = st && st.idViews && typeof st.idViews === 'object' ? st.idViews : null;
+      if (!views) return '';
+      const order = ['chat', 'sms', 'moments'];
+      for (let i = 0; i < order.length; i++) {
+        const v = views[order[i]];
+        if (v && typeof v[field] === 'string' && v[field]) return v[field];
+      }
+      return '';
+    }
+    function firstViewName(st, who) {
+      const views = st && st.idViews && typeof st.idViews === 'object' ? st.idViews : null;
+      if (!views) return '';
+      const order = ['chat', 'sms', 'moments'];
+      for (let i = 0; i < order.length; i++) {
+        const v = views[order[i]];
+        if (!v) continue;
+        const n = clean(v[who], NICK_MAX);
+        if (!n) continue;
+        if (who === 'me' ? !isDefaultMe(n) : !isDefaultPeer(n)) return n;
+      }
+      return '';
+    }
     function gatherPeerNick(st, bucket) {
       const out = [];
       function add(list) {
@@ -3788,7 +4159,8 @@
     }
     function ensureModel(st) {
       let changed = false;
-      if (!st.contactCards || typeof st.contactCards !== 'object') { st.contactCards = {}; changed = true; }
+      const legacyInit = !st.contactCards || typeof st.contactCards !== 'object';
+      if (legacyInit) { st.contactCards = {}; changed = true; }
       if (!Array.isArray(st.meNickLib)) {
         st.meNickLib = gatherMeNick(st);
         changed = true;
@@ -3803,13 +4175,19 @@
         const n = normAvaList(st.meAvaLib, 'me');
         if (n.length !== st.meAvaLib.length) { st.meAvaLib = n; changed = true; }
       }
-      /* 全局「我」 */
-      if (typeof st.me !== 'string' || !st.me || isDefaultMe(st.me)) {
-        const uiName = clean(uiRaw().name);
+      /* 全局「我」：旧版昵称只在首次收敛时从旧 x.ui / 旧场景带过来；
+         之后默认名「用户」就是用户选择的默认值，不能再被旧 x.ui.name 顶回旧名字 */
+      if (typeof st.me !== 'string' || !st.me || (legacyInit && isDefaultMe(st.me))) {
+        let uiName = legacyInit ? clean(uiRaw().name) : '';
+        if ((!uiName || isDefaultMe(uiName)) && legacyInit) uiName = firstViewName(st, 'me');
         const next = uiName && !isDefaultMe(uiName) ? uiName : DEFAULT_ME;
         if (st.me !== next) { st.me = next; changed = true; }
       }
       if (typeof st.meAvatar !== 'string') { st.meAvatar = ''; changed = true; }
+      if (!st.meAvatar && legacyInit) {
+        const legacyMeAva = firstViewAva(st, 'meAvatar');
+        if (legacyMeAva) { st.meAvatar = legacyMeAva; changed = true; }
+      }
       /* 联系人名片：先按通讯录列表补齐，再迁移旧字段 */
       const C = contactsApi();
       let ids = [];
@@ -3825,8 +4203,17 @@
           if (cid === 'ta') {
             const chat = chatRaw();
             const p = (chat && chat.profile) || {};
-            card.name = !isDefaultPeer(st.peer) ? clean(st.peer) : (!isDefaultPeer(p.name) ? clean(p.name) : (meta.name || DEFAULT_PEER));
-            card.avatar = typeof st.peerAvatar === 'string' && st.peerAvatar ? st.peerAvatar : (meta.avatar || '');
+            let legacyPeerName = legacyInit ? firstViewName(st, 'peer') : '';
+            if (!legacyPeerName && legacyInit) {
+              const sn = clean(st.smsName);
+              if (sn && !isDefaultPeer(sn)) legacyPeerName = sn;
+            }
+            const legacyPeerAva = legacyInit ? firstViewAva(st, 'peerAvatar') : '';
+            card.name = !isDefaultPeer(st.peer) ? clean(st.peer)
+              : (legacyPeerName ? legacyPeerName
+                : (!isDefaultPeer(p.name) ? clean(p.name) : (meta.name || DEFAULT_PEER)));
+            card.avatar = (typeof st.peerAvatar === 'string' && st.peerAvatar) ? st.peerAvatar
+              : (legacyPeerAva || (meta.avatar || ''));
             card.nickLib = gatherPeerNick(st, null);
             card.avaLib = gatherPeerAva(st);
           } else {

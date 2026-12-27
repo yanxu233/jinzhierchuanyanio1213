@@ -29,6 +29,7 @@
             { id: 'mg-merge-plays', val: String(st0.plays), label: '局数' }
           ]
         }) +
+        '<div class="mg-duo" id="mg-merge-duo"></div>' +
         '<div class="mg-stage mg-merge-stage">' +
           '<div class="mg-merge-wrap"><canvas class="mg-merge-cv" id="mg-merge-cv" aria-label="合成画布"></canvas></div>' +
           '<div class="mg-overlay" id="mg-merge-over" hidden></div>' +
@@ -51,6 +52,7 @@
     const nextDot = root.querySelector('#mg-merge-next-dot');
     const nextName = root.querySelector('#mg-merge-next-name');
     const restartBtn = root.querySelector('#mg-merge-restart');
+    M.bindSound(root);
 
     let balls = [], fx = [];
     let cur = 0, next = 1, score = 0, over = false, dangerT = 0;
@@ -58,6 +60,108 @@
     let raf = 0, lastTs = 0, acc = 0;
     let forcedEnd = false;
     let savedBest = st0.best;
+    let dangerWarned = false, lastBounce = 0;
+    let contrib = { me: 0, ta: 0 };
+    let lastDropBy = 'me';
+    let saveTimer = 0;
+
+    const duo = M.createDuo({
+      root: root,
+      el: root.querySelector('#mg-merge-duo'),
+      game: 'merge',
+      soloHint: '自己拖动瞄准落果，或邀请联系人轮流落果',
+      duoHint: '轮流落果，分数一起算',
+      sheetSub: '选一位联系人，同意后你们轮流往同一个罐子里落果，分数一起算。',
+      delayMs: 860,
+      onStart: function () {
+        if (over) { restart(); return; }
+        aim = false;
+        duo.setTurn('me', { sound: false });
+        saveDuo();
+      },
+      onExit: function () {
+        aim = false;
+        M.duoSet('merge', null);
+        const note = overEl.querySelector('.mg-over-duo');
+        if (note) note.remove();
+        const cb = overEl.querySelector('.mg-over-contrib');
+        if (cb) cb.remove();
+        const sb = overEl.querySelector('#mg-merge-send');
+        if (sb) sb.remove();
+      },
+      onTaTurn: function () { taDrop(); }
+    });
+    function canPlay() { return !over && duo.canPlay(); }
+    function clearSaveTimer() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; } }
+    function saveDuo() {
+      clearSaveTimer();
+      if (!duo.active() || over) { M.duoSet('merge', null); return; }
+      const c = duo.contact();
+      if (!c) { M.duoSet('merge', null); return; }
+      M.duoSet('merge', {
+        cid: c.id,
+        turn: duo.who(),
+        at: Date.now(),
+        state: {
+          balls: balls.filter(function (b) { return b && !b.dead; }).map(function (b) {
+            return { x: Math.round(b.x * 100) / 100, y: Math.round(b.y * 100) / 100, vx: Math.round((b.vx || 0) * 1000) / 1000, vy: Math.round((b.vy || 0) * 1000) / 1000, tier: b.tier, born: b.born || Date.now() };
+          }),
+          cur: cur, next: next, score: score,
+          contrib: { me: contrib.me, ta: contrib.ta },
+          lastDropBy: lastDropBy
+        }
+      });
+    }
+    function queueSave() {
+      if (saveTimer) return;
+      saveTimer = setTimeout(function () { saveTimer = 0; if (duo.active() && !over) saveDuo(); }, 220);
+    }
+    function tryRestore() {
+      const saved = M.duoLoad('merge');
+      if (!saved) return false;
+      if (!saved.state || !Array.isArray(saved.state.balls)) { M.duoSet('merge', null); return false; }
+      const st = saved.state;
+      const restored = [];
+      for (let i = 0; i < st.balls.length; i++) {
+        const b = st.balls[i];
+        if (!b || typeof b !== 'object') continue;
+        const t = Number(b.tier);
+        if (!(t >= 0 && t < FRUITS.length)) continue;
+        const x = Number(b.x), y = Number(b.y);
+        if (!isFinite(x) || !isFinite(y)) continue;
+        restored.push({
+          x: clamp(x, 0, W), y: clamp(y, 0, HGT),
+          vx: Number(b.vx) || 0, vy: Number(b.vy) || 0,
+          tier: t, born: Number(b.born) || Date.now(),
+          sq: 0, sqv: 0, sqA: 0, rot: 0, va: 0
+        });
+      }
+      balls = restored;
+      fx = [];
+      cur = ((Math.floor(Number(st.cur) || 0) % 5) + 5) % 5;
+      next = ((Math.floor(Number(st.next) || 0) % 5) + 5) % 5;
+      score = Math.max(0, Math.floor(Number(st.score) || 0));
+      contrib = {
+        me: Math.max(0, Math.floor(Number(st.contrib && st.contrib.me) || 0)),
+        ta: Math.max(0, Math.floor(Number(st.contrib && st.contrib.ta) || 0))
+      };
+      lastDropBy = st.lastDropBy === 'ta' ? 'ta' : 'me';
+      over = false; dangerT = 0; dangerWarned = false; lastBounce = 0; cool = 0; aim = false; dropX = W / 2;
+      forcedEnd = false;
+      overEl.hidden = true;
+      overEl.innerHTML = '';
+      updateScore();
+      updateNext();
+      fit();
+      if (!duo.restore(saved.cid, saved.turn)) {
+        M.duoSet('merge', null);
+        balls = [];
+        return false;
+      }
+      draw();
+      startLoop();
+      return true;
+    }
 
     function fit() {
       const cssW = Math.max(180, cv.clientWidth || 300);
@@ -78,13 +182,15 @@
     }
     function radiusOf(tier) { return FRUITS[tier].r * (W / 340); }
 
-    function spawnBall(x, tier) {
+    function spawnBall(x, tier, by) {
       const r = radiusOf(tier);
+      lastDropBy = by === 'ta' ? 'ta' : 'me';
       balls.push({
         x: clamp(x, r + 1, W - r - 1), y: 30 + r,
         vx: 0, vy: 0.5, tier: tier, born: Date.now(),
         sq: 0, sqv: 0, sqA: 0, rot: 0, va: 0
       });
+      M.sfx('drop');
     }
     function addFxRing(tier, x, y, r) {
       const big = tier === 10;
@@ -104,8 +210,24 @@
     }
     function hitSquash(b, axis, power) {
       if (power < 1.4) return;
+      const now = Date.now();
+      if (power >= 1.8 && now - lastBounce > 90) {
+        lastBounce = now;
+        M.sfx('bounce', { p: power });
+      }
       const amt = Math.min(0.32, power * 0.05);
       if (amt > Math.abs(b.sq || 0)) { b.sq = amt; b.sqv = 0; b.sqA = axis; }
+    }
+    function taDrop() {
+      if (over || !duo.active() || duo.who() !== 'ta') return;
+      const x = M.aiMergeX(balls, cur, W);
+      spawnBall(x, cur, 'ta');
+      cur = next;
+      next = Math.floor(Math.random() * 5);
+      cool = Date.now() + 420;
+      updateNext();
+      if (!over) duo.setTurn('me');
+      saveDuo();
     }
     function supported(b) {
       const rb = radiusOf(b.tier);
@@ -179,8 +301,12 @@
               const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
               balls.push({ x: mx, y: my, vx: (Math.random() - 0.5) * 1.2, vy: -1, tier: nt, born: Date.now(), sq: 0, sqv: 0, sqA: 0, rot: 0, va: 0 });
               addFxRing(nt, mx, my, radiusOf(nt));
-              score += M.MERGE_SCORE[nt] || 0;
+              M.sfx('merge', { tier: nt });
+              const pts = M.MERGE_SCORE[nt] || 0;
+              score += pts;
+              if (lastDropBy === 'ta') contrib.ta += pts; else contrib.me += pts;
               updateScore();
+              queueSave();
               continue;
             }
             const push = (rr - dist) / 2;
@@ -223,9 +349,10 @@
         if (Date.now() - (b.born || 0) > 1200 && b.y - radiusOf(b.tier) < LINE_Y) danger = true;
       }
       if (danger) {
+        if (!dangerWarned) { dangerWarned = true; M.sfx('invalid'); }
         dangerT += 16.67;
         if (dangerT > 2000 && !over) finish();
-      } else dangerT = 0;
+      } else { dangerT = 0; dangerWarned = false; }
     }
 
     function drawFruit(tier, x, y, r, rot, sq, sqA, born) {
@@ -286,7 +413,7 @@
       ctx.textAlign = 'right';
       ctx.textBaseline = 'alphabetic';
       ctx.fillText(danger ? '警戒线 · 快满了' : '警戒线', W - 10, LINE_Y - 5);
-      if (!over && now >= cool) {
+      if (!over && now >= cool && duo.canPlay() && (!duo.active() || duo.who() === 'me')) {
         const r = radiusOf(cur);
         const x = clamp(dropX, r, W - r);
         const y = 30 + r;
@@ -335,18 +462,37 @@
     function finish() {
       if (over) return;
       over = true;
+      duo.halt();
+      clearSaveTimer();
+      M.duoSet('merge', null);
+      M.sfx('over');
       const rec = M.record('merge', score);
       savedBest = rec.best;
       playsEl.textContent = String(rec.plays);
       bestEl.textContent = M.fmtScore(rec.best);
       overEl.innerHTML =
         '<b>罐子满了</b>' +
+        duo.noteHtml() +
+        M.contribHtml(duo, contrib) +
         '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
         (rec.newBest ? ' · 新纪录' : '') + '</span>' +
-        '<button type="button" class="mg-btn primary" id="mg-merge-again">再来一罐</button>';
+        '<div class="mg-over-btns">' +
+          '<button type="button" class="mg-btn primary" id="mg-merge-again">再来一罐</button>' +
+          M.sendBtnHtml('mg-merge-send', duo) +
+        '</div>';
       overEl.hidden = false;
       const again = overEl.querySelector('#mg-merge-again');
-      if (again) again.addEventListener('click', restart);
+      if (again) again.addEventListener('click', function () { M.sfx('click'); restart(); });
+      const send = overEl.querySelector('#mg-merge-send');
+      if (send) send.addEventListener('click', function () {
+        const c = duo.contact();
+        const ok = !!(c && M.sendChatLine(c.id,
+          '刚才一起玩合成，罐子满了，我们一起拿了 ' + M.fmtScore(score) + ' 分（你 ' +
+          M.fmtScore(contrib.me) + ' · 我 ' + M.fmtScore(contrib.ta) + '）～'));
+        send.disabled = true;
+        send.textContent = ok ? '已发到聊天' : '发送失败';
+        try { if (H.toast) H.toast(ok ? '战绩已发到聊天' : '发送失败，稍后再试'); } catch (e) {}
+      });
       draw();
     }
     function restart() {
@@ -354,9 +500,15 @@
       cur = Math.floor(Math.random() * 5);
       next = Math.floor(Math.random() * 5);
       score = 0; over = false; dangerT = 0; cool = 0; aim = false; dropX = W / 2;
-      forcedEnd = false;
+      forcedEnd = false; dangerWarned = false; lastBounce = 0;
+      contrib = { me: 0, ta: 0 };
+      lastDropBy = 'me';
       overEl.hidden = true;
       overEl.innerHTML = '';
+      if (duo.active()) {
+        duo.setTurn('me', { sound: false });
+        saveDuo();
+      }
       updateScore();
       updateNext();
       fit();
@@ -399,14 +551,14 @@
       dropX = clamp((e.clientX - rect.left) / rect.width * W, r + 1, W - r - 1);
     }
     cv.addEventListener('pointerdown', function (e) {
-      if (over || e.isPrimary === false) return;
+      if (over || e.isPrimary === false || !canPlay()) return;
       aim = true;
       setDropX(e);
       try { if (cv.setPointerCapture) cv.setPointerCapture(e.pointerId); } catch (err) {}
       e.preventDefault();
     });
     cv.addEventListener('pointermove', function (e) {
-      if (over) return;
+      if (over || !canPlay()) return;
       if (aim || e.pointerType === 'mouse') setDropX(e);
     });
     cv.addEventListener('pointercancel', function () { aim = false; });
@@ -414,15 +566,19 @@
     cv.addEventListener('pointerup', function (e) {
       if (!aim) return;
       aim = false;
-      if (over || Date.now() < cool) return;
+      if (over || Date.now() < cool || !canPlay()) return;
       setDropX(e);
-      spawnBall(dropX, cur);
+      spawnBall(dropX, cur, 'me');
       cur = next;
       next = Math.floor(Math.random() * 5);
       cool = Date.now() + 420;
       updateNext();
+      if (duo.active()) {
+        duo.setTurn('ta');
+        saveDuo();
+      }
     });
-    restartBtn.addEventListener('click', restart);
+    restartBtn.addEventListener('click', function () { M.sfx('click'); restart(); });
     overEl.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('#mg-merge-again')) return;
     });
@@ -430,10 +586,13 @@
     window.addEventListener('resize', onResize);
     M.onClose(root, function () {
       window.removeEventListener('resize', onResize);
+      if (!over) saveDuo(); else { clearSaveTimer(); M.duoSet('merge', null); }
+      clearSaveTimer();
+      duo.destroy();
       stopLoop();
     });
 
-    restart();
+    if (!tryRestore()) restart();
   }
 
   H.register('merge', { title: '合成', build: build });

@@ -1803,7 +1803,7 @@
       '<span class="rp-badge" data-id-lib-count="' + key + '">' + lib.length + ' 张</span></div>' +
       '<div class="id-lib" data-id-lib="' + key + '">' + libHtml(ctx, lib, libWho) + '</div>' +
       '<p class="id-hint">' +
-        (libWho === 'me' ? '只属于「我」，所有联系人和场景共用；通讯录默认固定使用当前昵称和头像，不启用自动更换时不会从库里随机换。点「上传头像」可一次选多张图片，全部自动收进这里、首张设为当前头像；点「使用」可手动换上，× 只从库里删掉。'
+        (libWho === 'me' ? '只属于「我」，六个聊天框（聊天 / 短信 / 动态私信 / qchat / vchat / 音乐私信）与所有联系人共用；不启用自动更换时不会从库里随机换。点「上传头像」可一次选多张图片，全部自动收进这里、首张设为当前头像；点「使用」可手动换上，× 只从库里删掉。'
           : '只属于当前联系人；通讯录默认固定使用上面的昵称和头像，不启用自动更换时不会从库里随机换。点「上传头像」可一次选多张图片，全部自动收进这里、首张设为当前头像；点「使用」可手动换上，× 只从库里删掉。') +
       '</p>' +
     '</div>';
@@ -1871,7 +1871,7 @@
         const nm = identContactName(c.id);
         return '<button type="button" class="id-contact-chip' + (c.id === cid ? ' on' : '') + '" data-id-contact="' + esc(c.id) + '">' + esc(nm) + '</button>';
       }).join('') + '</div>' +
-      '<p class="id-hint">「我」的名片全局一份，所有联系人共用；每位联系人各自一张名片（昵称 / 头像 / 昵称库 / 头像库），互不影响。</p>' +
+      '<p class="id-hint">「我」的名片全局一份，六个聊天框与所有联系人共用；每位联系人各自一张名片（昵称 / 头像 / 昵称库 / 头像库），互不影响。</p>' +
     '</div>';
   }
   function identityHtml() {
@@ -1884,7 +1884,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">IDENTITY</span>' +
         '<h3 class="rp-hero-t">头像和昵称库</h3>' +
-        '<p class="rp-hero-p">「我」的昵称、头像、昵称库与头像库全局一份，所有联系人共用；每位联系人各自一张名片，聊天 / 短信 / 私信 / 动态 / 通讯录 / 抢手机都显示对应联系人的名片。</p>' +
+        '<p class="rp-hero-p">「我」的昵称、头像、昵称库与头像库全局一份，六个聊天框（聊天 / 短信 / 动态私信 / qchat / vchat / 音乐私信）与所有联系人共用；每位联系人各自一张名片，各聊天框都显示对应联系人的名片。</p>' +
       '</div>' +
       identityContactBarHtml(cid) +
       '<div class="rp-jump">' +
@@ -1893,10 +1893,10 @@
         '<button type="button" data-id-jump="id-g-swap">自动更换</button>' +
       '</div>' +
       group('id-g-me', '01', '我的名片（全局）',
-        identCard('chat', 'me', '我的昵称', '所有联系人和场景共用；聊天 / 短信 / 私信 / 动态都显示这个名字', '用户', cid) +
+        identCard('chat', 'me', '我的昵称', '六个聊天框与所有联系人共用；在 qchat / vchat / 音乐私信里改名字也会同步到这里', '用户', cid) +
         libCard('chat', 'me', cid)) +
       group('id-g-peer', '02', '联系人名片 · ' + esc(cname),
-        identCard('chat', 'peer', '通讯录昵称（固定）', '所有页面都显示这个昵称；在通讯录 / 短信 / 联系人里修改，抢手机发消息也显示这个名字', '联系人', cid) +
+        identCard('chat', 'peer', '通讯录昵称（固定）', '所有聊天框与页面都显示这个昵称；在通讯录 / 短信 / 联系人里修改，抢手机发消息也显示这个名字', '联系人', cid) +
         libCard('chat', 'peer', cid)) +
       group('id-g-swap', '03', '自动更换',
         swapCard('peer', 'TA 会自己换（每位联系人独立触发，只换账号昵称）', sw.peer) +

@@ -28,16 +28,12 @@
     /* 自动把你说的话复制到别的聊天框默认关闭：避免正常聊天时短信 / 私信里凭空多出副本。
        需要时可在 设置 → 查岗 → 跨页转发 手动打开。 */
     fwd: { on: false, pct: 20, chat: true, sms: true, cool: 15, coolUnit: 'min' },
-    /* 独立查岗：按间隔与概率自动发起（auto），或设置里手动发起；
-       checks 是最近 20 条查岗生命周期记录（pending / replied + 联动结果）。 */
+    /* 被查岗：独立查岗（自动间隔 + 概率 / TA 主动 / 手动），雪迹作品多框外发也会进入同一查岗流程；
+       没有查岗模式之分（mode 仅兼容旧档保留，不再读取）。checks 是最近 50 条文字查岗记录。 */
     check: {
-      /* 查岗模式：text＝普通文字查岗（字卡库查岗文案）；snow＝雪迹查岗（联系人留一份雪迹作品一次发 2~3 框） */
-      mode: 'text',
       on: true, auto: true, every: 30, everyUnit: 'min', pct: 30, twoPct: 20, threePct: 5,
       nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: false, lastRollAt: 0, lastAt: 0,
-      /* TA 主动查岗：发现我刚发过消息 / 动态就自己过来查岗并留一条历史 */
       probeOn: true, probePct: 20, probeCool: 20, probeCoolUnit: 'min', lastProbeAt: 0, lastProbeSeen: 0,
-      /* 多联系人：查岗选谁（权重）/ 允许多个联系人同时等回复 / 发到各渠道权重 / 联动概率 */
       contactWeights: {}, multiPending: true,
       chatPct: 100, smsPct: 100, dmPct: 100, linkStealPct: 100, linkStatusPct: 100
     },
@@ -67,7 +63,6 @@
     const legacy = c.migratedCheckV2 !== true;
     const probeCoolUnit = U.timeUnitOf(c.probeCoolUnit);
     return {
-      mode: c.mode === 'snow' ? 'snow' : 'text',
       on: bool(c.on, d.on),
       auto: bool(c.auto, d.auto),
       every: U.timeNorm(c.every, everyUnit, d.every, d.everyUnit),
@@ -77,8 +72,6 @@
       threePct: num(c.threePct, d.threePct, 0, 100),
       nudgeCool: U.timeNorm(c.nudgeCool, nudgeCoolUnit, d.nudgeCool, d.nudgeCoolUnit),
       nudgeCoolUnit: nudgeCoolUnit,
-      /* 旧默认是「首次回复后把这条回复复制到其他查岗框」；升级后未迁移过的配置关闭它，
-         避免正常聊天时自己的话被复制到短信 / 私信；设置里可重新打开。 */
       syncReply: legacy ? false : bool(c.syncReply, d.syncReply),
       migratedCheckV2: true,
       lastRollAt: num(c.lastRollAt, d.lastRollAt, 0, 9e15),
@@ -410,18 +403,6 @@
     }
     return allow[Math.floor(Math.random() * allow.length)];
   }
-  function plainPayload(item, source) {
-    const p = payload(item);
-    if (!p) return null;
-    if (p.kind === 'image' || p.kind === 'pic' || p.kind === 'gif' || p.kind === 'sticker') {
-      if (p.img) return { kind: 'image', img: p.img, caption: p.text || '图片', text: p.text || '图片' };
-      if (p.text) return { kind: 'text', text: quoteText(source, p.text) };
-    }
-    if (p.kind === 'voice') return { kind: 'text', text: quoteText(source, '[语音]') };
-    if (p.kind === 'card') return { kind: 'text', text: quoteText(source, p.text || (p.card && p.card.quote) || p.url) };
-    if (!p.text) return null;
-    return { kind: 'text', text: quoteText(source, p.text) };
-  }
   function deliverForward(target, cid, item, source, who) {
     if (!target) return false;
     const ta = boxApp(target);
@@ -429,31 +410,68 @@
     const label = source || '消息';
     if (target === 'chat') return toChat(item, label, who, cid);
     if (target === 'sms' || target === 'dm') return toThread(item, label, who, { channel: target, cid: cid });
-    if (H.chatBox && typeof H.chatBox.deliver === 'function') {
-      const pl = plainPayload(item, label);
-      if (!pl) return false;
-      return H.chatBox.deliver(target, cid, pl, { from: who === 'me' ? 'me' : 'ta', fwd: label });
-    }
+    if (target === 'qchat') return toQchat(item, label, who, cid);
+    if (target === 'vchat') return toVchat(item, label, who, cid);
+    if (target === 'music') return toMusic(item, label, who, cid);
     return false;
   }
 
-  /* 转发时按原始类型带走内容：图片 / GIF / 表情包 / 语音 / 网页卡都不再压成文字 */
+  /* 转发时按原始类型带走内容：图片 / GIF / 表情包 / 语音 / 网页卡 / 表情 / 卡片都不再压成文字 */
+  function fwdCardOf(item, rawKind) {
+    if (!item || typeof item !== 'object') return null;
+    const s = function (v, n) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 120); };
+    if (rawKind === 'packet') return { kind: 'packet', title: '红包', sub: s(item.packet && item.packet.bless, 80) };
+    if (rawKind === 'transfer') return { kind: 'transfer', title: '转账', sub: s(item.transfer && item.transfer.note, 80) };
+    if (rawKind === 'family') return { kind: 'family', title: '亲属卡', sub: '' };
+    if (rawKind === 'gift') {
+      const g = (item.gift && typeof item.gift === 'object') ? item.gift : {};
+      return { kind: 'gift', title: '礼物', sub: s(g.name || g.note || String(item.text || '').replace(/^\[礼物\]\s*/, ''), 100) };
+    }
+    if (rawKind === 'file') {
+      const f = (item.file && typeof item.file === 'object') ? item.file : {};
+      return { kind: 'file', title: '文件', sub: s(f.name, 100) };
+    }
+    if (rawKind === 'music') {
+      const mu = (item.music && typeof item.music === 'object') ? item.music : {};
+      return { kind: 'music', title: '分享音乐', sub: [s(mu.title, 80), s(mu.artist, 60)].filter(Boolean).join(' · ') };
+    }
+    if (rawKind === 'wenxin') {
+      const wq = (item.wenxin && typeof item.wenxin === 'object') ? item.wenxin : {};
+      return { kind: 'wenxin', title: '问心题卡', sub: s(String(wq.qtext || item.text || '').replace(/^\[问心\]\s*/, ''), 100) };
+    }
+    if (rawKind === 'touch') {
+      const tc = (item.touch && typeof item.touch === 'object') ? item.touch : {};
+      const acts = Array.isArray(tc.actions) ? tc.actions.filter(Boolean).map(String).join(' / ') : '';
+      return { kind: 'touch', title: '触碰', sub: s(acts || tc.note || item.text, 100) };
+    }
+    if (rawKind === 'track') return { kind: 'track', title: '分享歌曲', sub: [s(item.trackTitle, 80), s(item.trackArtist, 60)].filter(Boolean).join(' · ') };
+    if (rawKind === 'invite') return { kind: 'invite', title: '一起听', sub: s(item.trackTitle || item.text, 100) };
+    if (rawKind === 'dice') { const dv = item.dice && Number(item.dice.value); return { kind: 'dice', title: '骰子', sub: dv ? (dv + ' 点') : '' }; }
+    return null;
+  }
   function payload(item) {
     if (!item) return null;
     if (typeof item === 'string') item = { kind: 'text', text: item };
     if (typeof item !== 'object') return null;
+    const v = (item.voice && typeof item.voice === 'object') ? item.voice : {};
+    const rawKind = String(item.kind || item.type || 'text');
+    let kind = rawKind;
+    if (kind === 'img') kind = 'image';
     const p = {
-      kind: String(item.kind || 'text'),
+      kind: kind,
+      rawKind: rawKind,
       text: String(item.text == null ? '' : item.text).trim(),
       img: String(item.img || item.src || ''),
       url: String(item.url || ''),
-      dur: Number(item.dur) || 0,
-      audio: String(item.audio || '')
+      dur: Number(item.dur || v.dur) || 0,
+      audio: String(item.audio || v.audio || '')
     };
     if (item.card && typeof item.card === 'object') p.card = item.card;
     if (item.alt) p.alt = String(item.alt);
-    if (item.sticker) p.sticker = 1;
+    if (item.sticker || rawKind === 'sticker') p.sticker = 1;
     if (item.big) p.big = 1;
+    const fc = fwdCardOf(item, rawKind);
+    if (fc) p.fwdCard = fc;
     /* 原消息是跨手机发的：转发时带一个 via 小标，注明原消息由谁发送 */
     if (item.viaPhone) p.fwdVia = (item.rawFrom || item.from) === 'me' ? 'contact' : 'user';
     else if (item.fwdVia) p.fwdVia = item.fwdVia;
@@ -462,126 +480,214 @@
   /* 这条消息里有没有可以转发的内容 */
   function hasContent(p) {
     if (!p) return false;
+    if (p.fwdCard) return true;
     if (p.kind === 'image' || p.kind === 'pic' || p.kind === 'gif') return !!p.img;
     if (p.kind === 'sticker') return !!(p.img || p.text);
     if (p.kind === 'voice') return true;
     if (p.kind === 'card') return !!(p.url || p.text || (p.card && p.card.quote));
     return !!p.text;
   }
-  function quoteText(source, text) {
-    return '【转发 · ' + (source || '消息') + '】 ' + text;
+  function cardText(card) {
+    if (!card) return '';
+    return String(card.title || '转发消息') + (card.sub ? ' · ' + card.sub : '');
+  }
+  function uidOf(prefix) {
+    if (H && typeof H.uid === 'function') return H.uid(prefix);
+    return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function rawBoxDoc(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const obj = JSON.parse(raw);
+        if (obj && typeof obj === 'object') return obj;
+      }
+    } catch (e) {}
+    return fallback;
+  }
+  function saveBoxDoc(key, doc) {
+    let raw = '';
+    try { raw = JSON.stringify(doc); } catch (e) { return false; }
+    let ok = false;
+    try {
+      if (window.Y && Y.store && typeof Y.store.saveRaw === 'function') ok = Y.store.saveRaw(key, doc) !== false;
+    } catch (e) { ok = false; }
+    if (!ok) {
+      try { localStorage.setItem(key, raw); ok = true; } catch (e2) { ok = false; }
+    }
+    if (ok) {
+      try {
+        window.dispatchEvent(new StorageEvent('storage', {
+          key: key, newValue: raw, oldValue: null, storageArea: localStorage, url: location.href
+        }));
+      } catch (e3) {}
+    }
+    return ok;
+  }
+  function targetCid(cid) {
+    if (cid) return String(cid);
+    try {
+      const C = window.Y && window.Y.contacts;
+      if (C && typeof C.activeId === 'function') {
+        const id = C.activeId();
+        if (id) return String(id);
+      }
+    } catch (e) {}
+    return 'ta';
   }
 
-  function toChat(item, source, who, cid) {
-    if (appOff('chat')) return false;
-    const p = payload(item);
-    if (!hasContent(p)) return false;
-    const d = chatDoc(cid);
-    const id = H.uid('fwd-');
-    const m = {
-      id: id,
-      from: (who === 'them' || who === 'ta') ? 'ta' : 'me',
-      at: Date.now(),
-      fwd: source || '消息'
-    };
+  function buildChatMsg(p, source, who, opts) {
+    const m = { id: uidOf('fwd-'), from: (who === 'them' || who === 'ta') ? 'ta' : 'me', at: Date.now(), fwd: source || '消息' };
+    if (opts && opts.viaPhone) m.viaPhone = 1;
     if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
-    /* 短信 / 私信的 GIF 在聊天里就是一张会动的图 */
     if (kind === 'gif' || kind === 'pic') kind = 'image';
-    if (kind === 'image') {
+    if (kind === 'image' || (kind === 'sticker' && p.img)) {
       m.kind = 'image';
       m.img = p.img;
-      if (p.sticker) m.sticker = 1;
+      if (p.sticker || kind === 'sticker') m.sticker = 1;
       m.text = '';
     } else if (kind === 'sticker') {
-      if (p.img) {
-        m.kind = 'image';
-        m.img = p.img;
-        m.sticker = 1;
-        m.text = '';
-      } else {
-        m.kind = 'sticker';
-        m.text = p.text;
-      }
+      m.kind = 'sticker'; m.text = p.text;
     } else if (kind === 'voice') {
-      m.kind = 'voice';
-      m.dur = p.dur || 4;
+      m.kind = 'voice'; m.dur = p.dur || 4;
       if (p.audio) m.audio = p.audio;
       m.text = '';
     } else if (kind === 'card') {
-      /* 对面没有卡片模型：文字原样带过来，有网址的再出链接卡 */
-      m.kind = 'text';
-      m.text = quoteText(source, p.text || (p.card && p.card.quote) || p.url);
+      m.kind = 'text'; m.text = p.text || (p.card && p.card.quote) || p.url || '';
     } else if (kind === 'emoji') {
-      m.kind = 'emoji';
-      m.text = p.text;
+      m.kind = 'emoji'; m.text = p.text;
       if (p.big) m.big = 1;
     } else {
-      m.kind = 'text';
-      m.text = quoteText(source, p.text);
+      m.kind = 'text'; m.text = p.text;
     }
-    d.messages.push(m);
-    if (!d.meta) d.meta = {};
-    saveChat(d, cid);
-    seen.add(id);
-    return true;
+    if (!m.text && !m.img && !m.audio && !m.fwdCard) return null;
+    return m;
   }
 
-  function toThread(item, source, who, opts) {
-    const p = payload(item);
-    if (!hasContent(p)) return false;
-    /* 短信 / 私信已各自独立：指定渠道和联系人就落到那位联系人的对应会话，否则落在最近说过话的那条线 */
+  function buildThreadMsg(p, source, who, opts) {
+    const m = { from: who === 'me' ? 'me' : 'them', at: Date.now(), fwd: source || '消息' };
+    if (opts && opts.viaPhone) m.viaPhone = 1;
+    if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
+    let kind = p.kind;
+    if (kind === 'pic' || kind === 'gif') kind = 'image';
+    if (kind === 'image' || (kind === 'sticker' && p.img)) {
+      m.kind = 'image';
+      m.img = p.img;
+      m.text = p.text || (p.sticker || kind === 'sticker' ? '表情包' : '图片');
+      if (p.sticker || kind === 'sticker') m.sticker = 1;
+    } else if (kind === 'sticker') {
+      m.kind = 'sticker'; m.text = p.text;
+    } else if (kind === 'voice') {
+      m.kind = 'voice'; m.dur = p.dur || 4;
+      if (p.audio) m.audio = p.audio;
+      m.text = '';
+    } else if (kind === 'card') {
+      m.kind = 'text'; m.text = p.url || p.text || (p.card && p.card.quote) || '';
+    } else if (kind === 'emoji') {
+      m.kind = 'emoji'; m.text = p.text;
+      if (p.big) m.big = 1;
+    } else {
+      m.kind = 'text'; m.text = p.text;
+    }
+    if (!m.text && !m.img && !m.audio && !m.fwdCard) return null;
+    return m;
+  }
+
+  function buildQchatMsg(p, source, who, opts) {
+    const m = { id: uidOf('fwd-q-'), from: who === 'me' ? 'me' : 'ta', at: Date.now(), read: who === 'me', fwd: source || '消息' };
+    if (opts && opts.viaPhone) m.viaPhone = 1;
+    if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
+    let kind = p.kind;
+    if (kind === 'pic' || kind === 'gif') kind = 'image';
+    if (kind === 'image' || (kind === 'sticker' && p.img)) {
+      m.kind = 'image';
+      m.src = p.img;
+      m.text = p.text || (p.sticker || kind === 'sticker' ? '表情包' : '图片');
+      if (p.sticker || kind === 'sticker') m.sticker = 1;
+    } else if (kind === 'voice') {
+      m.kind = 'voice';
+      m.dur = Math.max(1, Math.min(60, Math.round(p.dur || 3)));
+      if (p.audio) m.audio = p.audio;
+      m.text = '语音';
+    } else if (kind === 'emoji') {
+      m.kind = 'emoji'; m.text = p.text;
+      if (p.big) m.big = 1;
+    } else if (kind === 'card') {
+      m.kind = 'text'; m.text = p.text || (p.card && p.card.quote) || p.url || '';
+    } else {
+      m.kind = 'text'; m.text = p.text || (kind === 'sticker' ? '[表情]' : '');
+    }
+    if (!m.text && !m.src) return null;
+    return m;
+  }
+
+  function buildVchatMsg(p, source, who, opts) {
+    const m = { id: uidOf('fwd-v-'), from: who === 'me' ? 'me' : 'them', at: Date.now(), fwd: source || '消息' };
+    if (opts && opts.viaPhone) m.viaPhone = 1;
+    if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
+    let kind = p.kind;
+    if (kind === 'pic' || kind === 'gif') kind = 'image';
+    if (kind === 'image' || (kind === 'sticker' && p.img)) {
+      m.kind = 'img'; m.img = p.img;
+      if (p.sticker || kind === 'sticker') m.sticker = 1;
+      m.text = '';
+    } else if (kind === 'voice') {
+      m.kind = 'voice'; m.text = '';
+      m.voice = { dur: Math.max(1, Math.min(60, Math.round(p.dur || 3))) };
+      if (p.audio) m.voice.audio = p.audio;
+    } else if (kind === 'emoji') {
+      m.kind = 'emoji'; m.text = p.text;
+      if (p.big) m.big = 1;
+    } else if (kind === 'card') {
+      m.kind = 'text'; m.text = p.text || (p.card && p.card.quote) || p.url || '';
+    } else {
+      m.kind = 'text'; m.text = p.text || (kind === 'sticker' ? '[表情]' : '');
+    }
+    if (!m.text && !m.img && m.kind !== 'voice') return null;
+    return m;
+  }
+
+  function buildMusicMsg(p, source, who, opts) {
+    const m = { id: uidOf('fwd-m-'), from: who === 'me' ? 'me' : 'ta', at: Date.now(), read: who === 'me', fwd: source || '消息' };
+    if (opts && opts.viaPhone) m.viaPhone = 1;
+    if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard) { m.type = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
+    let kind = p.kind;
+    if (kind === 'image' || kind === 'pic' || kind === 'gif' || (kind === 'sticker' && p.img)) {
+      m.type = 'img'; m.img = p.img; m.text = p.text || '图片';
+    } else {
+      m.type = 'text';
+      if (kind === 'voice') m.text = '[语音]';
+      else if (kind === 'emoji') m.text = p.text;
+      else if (kind === 'sticker') m.text = p.text || '[表情]';
+      else if (kind === 'card') m.text = p.url || p.text || (p.card && p.card.quote) || '';
+      else m.text = p.text || '';
+    }
+    if (!m.text && !m.img) return null;
+    return m;
+  }
+
+  function resolveThreadTarget(opts) {
     const C = window.Y && window.Y.contacts;
     const cid = String((opts && (opts.cid || opts.contactId)) || (C && C.activeId ? C.activeId() : '') || '');
     const ch = String((opts && (opts.channel || opts.ch)) || '');
-    if (ch && appOff(ch === 'dm' ? 'moments' : 'sms')) return false;
+    if (ch && appOff(ch === 'dm' ? 'moments' : 'sms')) return null;
     let t = null;
     const targeted = !!(ch && cid);
     if (ch === 'sms' && cid && typeof H.ensureContactThread === 'function') t = H.ensureContactThread(cid);
     else if (ch === 'dm' && cid && typeof H.ensureDmThread === 'function') t = H.ensureDmThread(cid);
     if (!t && !targeted) t = H.activeThread ? H.activeThread() : (H.ensureContactThread ? H.ensureContactThread() : null);
-    if (!t) return false;
+    if (!t) return null;
     const tApp = (t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0) ? 'moments' : 'sms';
-    if (appOff(tApp)) return false;
-    const m = { from: who === 'me' ? 'me' : 'them', at: Date.now(), fwd: source || '消息' };
-    if (p.fwdVia) m.fwdVia = p.fwdVia;
-    let kind = p.kind;
-    if (kind === 'pic' || kind === 'gif') kind = 'image';
-    if (kind === 'image') {
-      m.kind = 'image';
-      m.img = p.img;
-      m.text = p.text || (p.sticker ? '表情包' : '图片');
-      if (p.sticker) m.sticker = 1;
-    } else if (kind === 'sticker') {
-      if (p.img) {
-        /* 图片表情包和聊天里一样存 kind:'image' + sticker，短信 / 私信才按图渲染而不是文字气泡 */
-        m.kind = 'image';
-        m.img = p.img;
-        m.sticker = 1;
-        m.text = p.text || '表情包';
-      } else {
-        m.kind = 'sticker';
-        m.text = p.text;
-      }
-    } else if (kind === 'voice') {
-      m.kind = 'voice';
-      m.dur = p.dur || 4;
-      if (p.audio) m.audio = p.audio;
-      m.text = '';
-    } else if (kind === 'card') {
-      /* 网页卡转成短信 / 私信里的原生链接卡 */
-      m.kind = 'text';
-      m.text = p.url || p.text || (p.card && p.card.quote) || '';
-    } else if (kind === 'emoji') {
-      m.kind = 'emoji';
-      m.text = p.text;
-      if (p.big) m.big = 1;
-    } else {
-      m.kind = 'text';
-      m.text = quoteText(source, p.text);
-    }
-    t.msgs.push(m);
-    H.save();
+    if (appOff(tApp)) return null;
+    return t;
+  }
+  function emitThreadMsg(t, m) {
     try {
       window.dispatchEvent(new CustomEvent('yanio:contact-message', {
         detail: {
@@ -592,10 +698,205 @@
         }
       }));
     } catch (e) {}
-    return true;
   }
 
-  /* 手动转发：我转的，落在对方页面里显示成我说的；opts 可指定 channel(chat/sms/dm) 与 cid */
+  function toChat(item, source, who, cid, opts) {
+    if (appOff('chat')) return false;
+    const p = payload(item);
+    if (!hasContent(p)) return false;
+    const m = buildChatMsg(p, source, who, opts);
+    if (!m) return false;
+    const d = chatDoc(cid);
+    d.messages.push(m);
+    if (!d.meta) d.meta = {};
+    saveChat(d, cid || (d.profile && d.profile.id));
+    seen.add(m.id);
+    return true;
+  }
+  function toChatMany(items, source, who, cid, opts) {
+    if (appOff('chat')) return 0;
+    const msgs = [];
+    (items || []).forEach(function (item) {
+      const p = payload(item);
+      if (!hasContent(p)) return;
+      const m = buildChatMsg(p, source, who, opts);
+      if (m) msgs.push(m);
+    });
+    if (!msgs.length) return 0;
+    const d = chatDoc(cid);
+    msgs.forEach(function (m) { d.messages.push(m); seen.add(m.id); });
+    if (!d.meta) d.meta = {};
+    saveChat(d, cid || (d.profile && d.profile.id));
+    return msgs.length;
+  }
+  function toThread(item, source, who, opts, mopts) {
+    const p = payload(item);
+    if (!hasContent(p)) return false;
+    const t = resolveThreadTarget(opts);
+    if (!t) return false;
+    const m = buildThreadMsg(p, source, who, mopts);
+    if (!m) return false;
+    t.msgs.push(m);
+    H.save();
+    emitThreadMsg(t, m);
+    return true;
+  }
+  function toThreadMany(items, source, who, opts, mopts) {
+    const t = resolveThreadTarget(opts);
+    if (!t) return 0;
+    const msgs = [];
+    (items || []).forEach(function (item) {
+      const p = payload(item);
+      if (!hasContent(p)) return;
+      const m = buildThreadMsg(p, source, who, mopts);
+      if (m) msgs.push(m);
+    });
+    if (!msgs.length) return 0;
+    msgs.forEach(function (m) { t.msgs.push(m); });
+    H.save();
+    emitThreadMsg(t, msgs[msgs.length - 1]);
+    return msgs.length;
+  }
+
+  function qchatThreadOf(doc, id) {
+    if (!doc.v) doc.v = 1;
+    if (!doc.threads || typeof doc.threads !== 'object') doc.threads = {};
+    let th = doc.threads[id];
+    if (!th || typeof th !== 'object') th = doc.threads[id] = { msgs: [], pending: [], unread: 0, draft: '', updatedAt: 0, lastReadAt: 0 };
+    if (!Array.isArray(th.msgs)) th.msgs = [];
+    return th;
+  }
+  function toQchat(item, source, who, cid, opts) {
+    if (appOff('qchat')) return false;
+    const p = payload(item);
+    if (!hasContent(p)) return false;
+    const m = buildQchatMsg(p, source, who, opts);
+    if (!m) return false;
+    const id = targetCid(cid);
+    const doc = rawBoxDoc('yanio.qchat.v1', null) || { v: 1 };
+    const th = qchatThreadOf(doc, id);
+    th.msgs.push(m);
+    if (th.msgs.length > 240) th.msgs.splice(0, th.msgs.length - 240);
+    th.updatedAt = Math.max(Number(th.updatedAt) || 0, m.at);
+    return saveBoxDoc('yanio.qchat.v1', doc);
+  }
+  function toQchatMany(items, source, who, cid, opts) {
+    if (appOff('qchat')) return 0;
+    const msgs = [];
+    (items || []).forEach(function (item) {
+      const p = payload(item);
+      if (!hasContent(p)) return;
+      const m = buildQchatMsg(p, source, who, opts);
+      if (m) msgs.push(m);
+    });
+    if (!msgs.length) return 0;
+    const id = targetCid(cid);
+    const doc = rawBoxDoc('yanio.qchat.v1', null) || { v: 1 };
+    const th = qchatThreadOf(doc, id);
+    msgs.forEach(function (m) {
+      th.msgs.push(m);
+      th.updatedAt = Math.max(Number(th.updatedAt) || 0, m.at);
+    });
+    if (th.msgs.length > 240) th.msgs.splice(0, th.msgs.length - 240);
+    return saveBoxDoc('yanio.qchat.v1', doc) ? msgs.length : 0;
+  }
+
+  function vchatChatOf(doc, id) {
+    if (!doc.v) doc.v = 1;
+    if (!doc.chats || typeof doc.chats !== 'object') doc.chats = {};
+    if (!Array.isArray(doc.chats[id])) doc.chats[id] = [];
+    if (!doc.unread || typeof doc.unread !== 'object') doc.unread = {};
+    return doc.chats[id];
+  }
+  function toVchat(item, source, who, cid, opts) {
+    if (appOff('vchat')) return false;
+    const p = payload(item);
+    if (!hasContent(p)) return false;
+    const m = buildVchatMsg(p, source, who, opts);
+    if (!m) return false;
+    const id = targetCid(cid);
+    const doc = rawBoxDoc('yanio.vchat.v1', null) || { v: 1 };
+    const arr = vchatChatOf(doc, id);
+    arr.push(m);
+    if (arr.length > 400) arr.splice(0, arr.length - 400);
+    return saveBoxDoc('yanio.vchat.v1', doc);
+  }
+  function toVchatMany(items, source, who, cid, opts) {
+    if (appOff('vchat')) return 0;
+    const msgs = [];
+    (items || []).forEach(function (item) {
+      const p = payload(item);
+      if (!hasContent(p)) return;
+      const m = buildVchatMsg(p, source, who, opts);
+      if (m) msgs.push(m);
+    });
+    if (!msgs.length) return 0;
+    const id = targetCid(cid);
+    const doc = rawBoxDoc('yanio.vchat.v1', null) || { v: 1 };
+    const arr = vchatChatOf(doc, id);
+    msgs.forEach(function (m) { arr.push(m); });
+    if (arr.length > 400) arr.splice(0, arr.length - 400);
+    return saveBoxDoc('yanio.vchat.v1', doc) ? msgs.length : 0;
+  }
+
+  function musicThreadOf(doc, id) {
+    if (!doc.v) doc.v = 1;
+    if (!doc.dms || typeof doc.dms !== 'object') doc.dms = {};
+    let th = doc.dms[id];
+    if (!th || typeof th !== 'object') th = doc.dms[id] = { messages: [], unread: 0, draft: '', pending: [], lastAt: 0 };
+    if (!Array.isArray(th.messages)) th.messages = [];
+    return th;
+  }
+  function toMusic(item, source, who, cid, opts) {
+    if (appOff('music')) return false;
+    const p = payload(item);
+    if (!hasContent(p)) return false;
+    const m = buildMusicMsg(p, source, who, opts);
+    if (!m) return false;
+    const id = targetCid(cid);
+    const doc = rawBoxDoc('yanio.music.v1', null) || { v: 1 };
+    const th = musicThreadOf(doc, id);
+    th.messages.push(m);
+    if (th.messages.length > 200) th.messages = th.messages.slice(-200);
+    th.lastAt = Math.max(Number(th.lastAt) || 0, m.at);
+    return saveBoxDoc('yanio.music.v1', doc);
+  }
+  function toMusicMany(items, source, who, cid, opts) {
+    if (appOff('music')) return 0;
+    const msgs = [];
+    (items || []).forEach(function (item) {
+      const p = payload(item);
+      if (!hasContent(p)) return;
+      const m = buildMusicMsg(p, source, who, opts);
+      if (m) msgs.push(m);
+    });
+    if (!msgs.length) return 0;
+    const id = targetCid(cid);
+    const doc = rawBoxDoc('yanio.music.v1', null) || { v: 1 };
+    const th = musicThreadOf(doc, id);
+    msgs.forEach(function (m) {
+      th.messages.push(m);
+      th.lastAt = Math.max(Number(th.lastAt) || 0, m.at);
+    });
+    if (th.messages.length > 200) th.messages = th.messages.slice(-200);
+    return saveBoxDoc('yanio.music.v1', doc) ? msgs.length : 0;
+  }
+
+  function forwardNativeCount(items, source, opts) {
+    opts = opts || {};
+    const ch = String(opts.channel || opts.ch || 'chat');
+    const cid = opts.cid || opts.contactId || '';
+    const who = opts.who === 'ta' ? 'ta' : 'me';
+    const mopts = { viaPhone: !!opts.viaPhone };
+    if (ch === 'chat') return toChatMany(items, source, who, cid || undefined, mopts);
+    if (ch === 'sms' || ch === 'dm') return toThreadMany(items, source, who, { channel: ch, cid: cid }, mopts);
+    if (ch === 'qchat') return toQchatMany(items, source, who, cid, mopts);
+    if (ch === 'vchat') return toVchatMany(items, source, who, cid, mopts);
+    if (ch === 'music') return toMusicMany(items, source, who, cid, mopts);
+    return 0;
+  }
+
+  /* 手动转发：我转的，落在对方页面里显示成我说的；opts 可指定 channel(chat/sms/dm/qchat/vchat/music) 与 cid */
   H.forwardToChat = function (item, source, opts) {
     const cid = typeof opts === 'string' ? opts : (opts && (opts.cid || opts.contactId));
     return toChat(item, source, 'me', cid || undefined);
@@ -604,6 +905,13 @@
     if (opts && (opts.channel === 'chat' || opts.ch === 'chat')) return H.forwardToChat(item, source, opts);
     return toThread(item, source, 'me', opts);
   };
+  H.forwardNative = function (item, source, opts) {
+    return forwardNativeCount([item], source, opts) > 0;
+  };
+  H.forwardNativeMany = function (items, source, opts) {
+    return forwardNativeCount(Array.isArray(items) ? items : [items], source, opts);
+  };
+  H.forwardNative.channels = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'];
 
   /* 短信 / 私信里我发的消息 → 按权限转到目标框 */
   function autoFromThread(source, item, cid) {

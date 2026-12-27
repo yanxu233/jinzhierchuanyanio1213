@@ -136,7 +136,7 @@ html.night .sms-nav-line:not(:has(.sms-contact-switch)){background:transparent}
 .sms-more:active{opacity:.65}
 
 /* ---------------- 气泡 ---------------- */
-.sms-row{display:flex;max-width:100%;margin-top:1px}
+.sms-row{display:flex;max-width:100%;margin-top:3px}
 .sms-row.me{justify-content:flex-end}
 .sms-row.first{margin-top:12px}
 .sms-row.new{animation:smsIn .34s cubic-bezier(.2,.82,.3,1) both}
@@ -1507,8 +1507,10 @@ html.night .psms-top{background:rgba(10,10,10,.92)}
 
 /* 顶部状态栏与短信顶栏用同一底色，避免最顶和顶栏出现色差 */
 .panel[data-app="sms"] .panel-status{
-  min-height:calc(36px + var(--safe-t, env(safe-area-inset-top, 0px)));
-  padding:calc(3px + var(--safe-t, env(safe-area-inset-top, 0px))) 20px 1px;
+  /* 同 panel.css：safe-t 已是状态栏 / 刘海高度，不再叠加 36px 也不塞进 padding，
+     否则真机全屏下顶部会空出一截、状态栏和短信顶栏整体偏下 */
+  min-height:max(36px, var(--safe-t, env(safe-area-inset-top, 0px)));
+  padding:3px 20px 1px;
   background:rgba(247,246,249,.96);color:#000;
   -webkit-backdrop-filter:blur(20px) saturate(1.4);
   backdrop-filter:blur(20px) saturate(1.4);
@@ -1691,3 +1693,182 @@ html.night .sms-decor-toggle{color:#f1f1ee}
 html.night .sms-decor-foot{border-top-color:rgba(255,255,255,.08);background:rgba(28,29,31,.96)}
 html.night .sms-decor-toggle i{background:rgba(120,120,128,.45)}
 html.night .sms-decor-toggle.on i{background:#0a84ff}
+
+/* ============================================================
+   短信输入栏「+」快捷面板（相册 / 拍摄 / 红包 / 转账 / 拍一拍 /
+   表情包 / 礼物 / 音乐 / 雪迹 / 问心 / 触碰）
+   ============================================================ */
+.sms-plus-panel{
+  flex:none;max-height:min(292px,46vh);overflow-y:auto;
+  padding:12px 10px calc(12px + var(--safe-b, env(safe-area-inset-bottom, 0px)));
+  background:#f7f6f9;border-top:1px solid rgba(60,60,67,.14);
+  animation:seUp .2s ease both;
+  scrollbar-width:none;
+}
+.sms-plus-panel::-webkit-scrollbar{display:none}
+.sms-plus-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 0;justify-items:center}
+.sms-plus-item{
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+  width:100%;padding:8px 4px;border:0;border-radius:12px;background:none;
+  font:inherit;color:#1c1c1e;cursor:pointer;-webkit-appearance:none;appearance:none;
+}
+.sms-plus-ic{
+  width:52px;height:52px;flex:none;border-radius:14px;
+  display:grid;place-items:center;background:#e9e9eb;color:#1c1c1e;
+  transition:background .14s ease,transform .14s ease;
+}
+.sms-plus-ic svg{
+  width:25px;height:25px;display:block;
+  fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;
+}
+.sms-plus-item em{font-style:normal;font-size:12px;line-height:1.2;color:#3a3a3c}
+.sms-plus-item:active .sms-plus-ic{background:#dcdce0;transform:scale(.95)}
+
+/* 红包 / 转账卡片 */
+.sms-card{
+  display:flex;align-items:center;gap:10px;
+  min-width:196px;max-width:min(260px,78vw);padding:11px 12px;
+  border:0;border-radius:16px;text-align:left;font:inherit;cursor:pointer;
+  -webkit-appearance:none;appearance:none;
+  transition:transform .12s ease,opacity .12s ease;
+}
+.sms-card:active{transform:scale(.98)}
+.sms-card-ic{
+  width:38px;height:38px;flex:none;border-radius:11px;
+  display:grid;place-items:center;font-size:18px;font-weight:700;
+  background:rgba(255,255,255,.22);
+}
+.sms-card-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sms-card-main b{font-size:13.5px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sms-card-main em{font-style:normal;font-size:11.5px;line-height:1.3;opacity:.78;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sms-card-st{flex:none;font-size:11px;font-weight:600;opacity:.88;padding:4px 7px;border-radius:999px;background:rgba(255,255,255,.2)}
+.sms-packet-card{background:linear-gradient(135deg,#ff9f0a 0%,#ff6b22 100%);color:#fff}
+.sms-packet-card.opened{background:linear-gradient(135deg,#f3c99b 0%,#e9b07a 100%);color:#6b3a10}
+.sms-packet-card.opened .sms-card-ic{background:rgba(255,255,255,.5)}
+.sms-packet-card.opened .sms-card-st{background:rgba(107,58,16,.12)}
+.sms-transfer-card{background:#fff7e6;color:#1c1c1e;box-shadow:inset 0 0 0 1px rgba(255,149,0,.3)}
+.sms-transfer-card .sms-card-ic{background:#ff9f0a;color:#fff}
+.sms-transfer-card .sms-card-st{background:rgba(255,149,0,.14);color:#b45309}
+.sms-transfer-card.accepted{background:#f1f1f2;box-shadow:inset 0 0 0 1px rgba(60,60,67,.08)}
+.sms-transfer-card.accepted .sms-card-ic{background:#b8b8bd;color:#fff}
+.sms-transfer-card.accepted .sms-card-st{background:rgba(60,60,67,.08);color:#6c6c70}
+
+/* 礼物 / 音乐 / 问心 / 触碰：落在短信气泡里的快捷卡片 */
+.sms-bubble.sms-qcard{
+  display:flex;flex-direction:column;align-items:stretch;gap:4px;
+  min-width:184px;max-width:min(260px,76vw);padding:10px 12px;text-align:left;
+}
+.sms-qc-row{display:flex;align-items:center;gap:9px;min-width:0}
+.sms-qc-ic{
+  width:36px;height:36px;flex:none;border-radius:11px;display:grid;place-items:center;
+  background:rgba(255,255,255,.34);font-size:18px;line-height:1;
+}
+.sms-bubble.them .sms-qc-ic{background:rgba(0,0,0,.06)}
+.sms-qc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sms-qc-main b{font-size:13.5px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sms-qc-main em{font-style:normal;font-size:11.5px;line-height:1.3;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sms-qc-tag{flex:none;font-size:10px;opacity:.72;padding:3px 7px;border-radius:999px;background:rgba(255,255,255,.26)}
+.sms-bubble.them .sms-qc-tag{background:rgba(0,0,0,.06)}
+.sms-qc-top{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.3}
+.sms-qc-badge{
+  width:19px;height:19px;flex:none;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.34);font-size:11px;font-weight:700;
+}
+.sms-bubble.them .sms-qc-badge{background:rgba(0,0,0,.08)}
+.sms-qc-q{font-size:14px;line-height:1.45;word-break:break-word}
+.sms-qc-opts{display:flex;flex-wrap:wrap;gap:4px}
+.sms-qc-opts > span{
+  padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.5;
+  background:rgba(255,255,255,.3);
+}
+.sms-bubble.them .sms-qc-opts > span{background:rgba(0,0,0,.06)}
+.sms-qc-note{font-size:12px;line-height:1.4;opacity:.84;word-break:break-word}
+
+/* 金额弹层 / 详情弹层 */
+.sms-dlg{
+  position:absolute;inset:0;z-index:120;
+  display:flex;align-items:center;justify-content:center;
+  padding:22px;box-sizing:border-box;
+}
+.sms-dlg-mask{
+  position:absolute;inset:0;background:rgba(0,0,0,.42);
+  -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
+}
+.sms-dlg-box{
+  position:relative;z-index:1;width:100%;max-width:322px;box-sizing:border-box;
+  padding:16px 16px 14px;border-radius:22px;background:#fff;color:#1c1c1e;
+  box-shadow:0 24px 60px -24px rgba(0,0,0,.5);
+  animation:seUp .18s ease both;
+}
+.sms-dlg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.sms-dlg-head b{font-size:16px;font-weight:600;letter-spacing:.02em}
+.sms-dlg-x{
+  width:28px;height:28px;border:0;border-radius:50%;background:#f2f2f7;color:#8e8e93;
+  font-size:17px;line-height:1;display:grid;place-items:center;cursor:pointer;
+}
+.sms-dlg-to{font-size:12px;color:#8e8e93;margin:2px 0 10px}
+.sms-dlg-to b{color:#1c1c1e;font-weight:600}
+.sms-dlg-amt{
+  display:flex;align-items:center;gap:6px;margin:6px 0 10px;padding:4px 4px 8px;
+  border-bottom:1px solid rgba(60,60,67,.12);
+}
+.sms-dlg-amt span{font-size:22px;font-weight:700;color:#1c1c1e}
+.sms-dlg-amt input{
+  flex:1;min-width:0;border:0;outline:none;background:transparent;
+  font:inherit;font-size:30px;font-weight:700;letter-spacing:.01em;color:#1c1c1e;
+  -webkit-appearance:none;appearance:none;
+}
+.sms-dlg-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.sms-dlg-chip{
+  height:28px;padding:0 11px;border:1px solid rgba(60,60,67,.1);border-radius:999px;
+  background:#f7f6f9;color:#3a3a3c;font:inherit;font-size:11.5px;cursor:pointer;
+}
+.sms-dlg-chip.on{background:#007aff;border-color:#007aff;color:#fff}
+.sms-dlg-field{display:block;margin-bottom:10px}
+.sms-dlg-field input{
+  width:100%;height:38px;box-sizing:border-box;border:1px solid rgba(60,60,67,.1);
+  border-radius:12px;padding:0 12px;background:#f7f6f9;color:#1c1c1e;
+  font:inherit;font-size:13px;outline:none;-webkit-appearance:none;appearance:none;
+}
+.sms-dlg-field input:focus{border-color:#007aff;background:#fff}
+.sms-dlg-hint{margin:0 0 10px;font-size:10.5px;line-height:1.5;color:#8e8e93;text-align:center}
+.sms-dlg-err{margin:0 0 8px;font-size:11.5px;color:#ff3b30;text-align:center}
+.sms-dlg-primary{
+  width:100%;height:44px;border:0;border-radius:14px;background:#007aff;color:#fff;
+  font:inherit;font-size:14px;font-weight:600;letter-spacing:.02em;cursor:pointer;
+}
+.sms-dlg-primary:active{transform:scale(.985);opacity:.92}
+.sms-dlg-info{text-align:center}
+.sms-dlg-info .sms-dlg-head{text-align:left}
+.sms-dlg-infoico{
+  width:52px;height:52px;margin:8px auto 8px;border-radius:16px;
+  display:grid;place-items:center;font-size:23px;font-weight:700;
+}
+.sms-dlg-infoico.packet{background:linear-gradient(135deg,#ff9f0a,#ff6b22);color:#fff}
+.sms-dlg-infoico.transfer{background:#fff1d6;color:#f57c00;box-shadow:inset 0 0 0 1px rgba(255,149,0,.3)}
+.sms-dlg-infolabel{display:block;font-size:15px;font-weight:600;line-height:1.4}
+.sms-dlg-infoamt{font-size:30px;font-weight:700;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.sms-dlg-infosub{margin:0 0 14px;font-size:12px;color:#8e8e93}
+
+html.night .sms-plus-panel{background:#1c1c1e;border-top-color:rgba(84,84,88,.65)}
+html.night .sms-plus-item{color:#f1f1ee}
+html.night .sms-plus-ic{background:#2c2d30;color:#c8ccd4}
+html.night .sms-plus-item:active .sms-plus-ic{background:#3a3b3f}
+html.night .sms-plus-item em{color:rgba(235,235,245,.72)}
+html.night .sms-transfer-card{background:#2c2c2e;color:#f1f1ee;box-shadow:inset 0 0 0 1px rgba(255,159,10,.3)}
+html.night .sms-transfer-card.accepted{background:#262628;color:rgba(235,235,245,.7)}
+html.night .sms-dlg-box{background:#1c1c1e;color:#f1f1ee}
+html.night .sms-dlg-x{background:#2c2c2e;color:#a8a8a3}
+html.night .sms-dlg-to{color:rgba(235,235,245,.55)}
+html.night .sms-dlg-to b,
+html.night .sms-dlg-amt span,
+html.night .sms-dlg-amt input{color:#f1f1ee}
+html.night .sms-dlg-amt{border-bottom-color:rgba(84,84,88,.65)}
+html.night .sms-dlg-chip{background:#2c2c2e;border-color:rgba(84,84,88,.65);color:#d1d1d6}
+html.night .sms-dlg-chip.on{background:#0a84ff;border-color:#0a84ff;color:#fff}
+html.night .sms-dlg-field input{background:#2c2c2e;border-color:rgba(84,84,88,.65);color:#f1f1ee}
+html.night .sms-dlg-field input:focus{border-color:#0a84ff;background:#242426}
+html.night .sms-dlg-transfer{background:#2c2c2e}
+html.night .sms-dlg-primary{background:#0a84ff}
+html.night .sms-dlg-hint,
+html.night .sms-dlg-infosub{color:rgba(235,235,245,.55)}

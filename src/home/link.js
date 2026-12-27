@@ -37,6 +37,7 @@
             { id: 'mg-link-plays', val: String(st0.plays), label: '局数' }
           ]
         }) +
+        '<div class="mg-duo" id="mg-link-duo"></div>' +
         '<div class="mg-stage mg-link-stage">' +
           '<div class="mg-link-grid" id="mg-link-grid" aria-label="连连看棋盘"></div>' +
           '<div class="mg-overlay" id="mg-link-over" hidden></div>' +
@@ -57,10 +58,97 @@
     const bestEl = root.querySelector('#mg-link-best');
     const playsEl = root.querySelector('#mg-link-plays');
     const restartBtn = root.querySelector('#mg-link-restart');
+    M.bindSound(root);
 
     let kinds = [];
     let score = 0, left = ROWS * COLS, sel = null, over = false, busy = false;
     let streakAt = 0, reshuffles = 0;
+    let contrib = { me: 0, ta: 0 };
+    let lastBy = 'me';
+
+    const duo = M.createDuo({
+      root: root,
+      el: root.querySelector('#mg-link-duo'),
+      game: 'link',
+      soloHint: '自己连牌，或邀请联系人轮流连对',
+      duoHint: '轮流连牌，共用棋盘和分数',
+      sheetSub: '选一位联系人，同意后你们轮流连同一盘牌，分数一起算。',
+      delayMs: 620,
+      onStart: function () {
+        if (over) { restart(); return; }
+        sel = null;
+        renderGrid();
+        duo.setTurn('me', { sound: false });
+        saveDuo();
+      },
+      onExit: function () {
+        M.duoSet('link', null);
+        const note = overEl.querySelector('.mg-over-duo');
+        if (note) note.remove();
+        const cb = overEl.querySelector('.mg-over-contrib');
+        if (cb) cb.remove();
+        const sb = overEl.querySelector('#mg-link-send');
+        if (sb) sb.remove();
+        sel = null;
+        renderGrid();
+      },
+      onTaTurn: function () { taMove(); }
+    });
+    function saveDuo() {
+      if (!duo.active() || over) { M.duoSet('link', null); return; }
+      if (busy) return;
+      const c = duo.contact();
+      if (!c) { M.duoSet('link', null); return; }
+      M.duoSet('link', {
+        cid: c.id,
+        turn: duo.who(),
+        at: Date.now(),
+        state: {
+          kinds: kinds.map(function (k) { return (k == null || k < 0) ? -1 : k; }),
+          score: score,
+          left: left,
+          streakAt: streakAt,
+          reshuffles: reshuffles,
+          contrib: { me: contrib.me, ta: contrib.ta },
+          lastBy: lastBy
+        }
+      });
+    }
+    function tryRestore() {
+      const saved = M.duoLoad('link');
+      if (!saved) return false;
+      const st = saved.state;
+      if (!st || !Array.isArray(st.kinds) || st.kinds.length !== ROWS * COLS) { M.duoSet('link', null); return false; }
+      const ks = st.kinds.map(function (v) {
+        const n = Math.floor(Number(v));
+        return (v == null || !(n >= 0 && n < FACES.length)) ? -1 : n;
+      });
+      const live = ks.filter(function (k) { return k >= 0; }).length;
+      if (!live) { M.duoSet('link', null); return false; }
+      kinds = M.linkMatches(ks, ROWS, COLS).length ? ks : M.shuffleLinkKinds(ks, ROWS, COLS);
+      left = live;
+      score = Math.max(0, Math.floor(Number(st.score) || 0));
+      streakAt = Math.max(0, Number(st.streakAt) || 0);
+      reshuffles = Math.max(0, Math.floor(Number(st.reshuffles) || 0));
+      contrib = {
+        me: Math.max(0, Math.floor(Number(st.contrib && st.contrib.me) || 0)),
+        ta: Math.max(0, Math.floor(Number(st.contrib && st.contrib.ta) || 0))
+      };
+      lastBy = st.lastBy === 'ta' ? 'ta' : 'me';
+      sel = null;
+      over = false;
+      busy = false;
+      overEl.hidden = true;
+      overEl.innerHTML = '';
+      renderGrid();
+      updateHud();
+      if (!duo.restore(saved.cid, saved.turn)) {
+        M.duoSet('link', null);
+        kinds = [];
+        return false;
+      }
+      return true;
+    }
 
     function updateHud() {
       scoreEl.textContent = M.fmtScore(score);
@@ -127,7 +215,11 @@
       if (over) return;
       over = true;
       busy = false;
+      duo.halt();
+      M.duoSet('link', null);
       score += CLEAR_PT;
+      contrib[lastBy === 'ta' ? 'ta' : 'me'] += CLEAR_PT;
+      M.sfx('win');
       updateHud();
       const g = geometry();
       if (g.W) floatText('全清 +' + CLEAR_PT, 0, ROWS * COLS - 1);
@@ -136,14 +228,33 @@
       playsEl.textContent = String(rec.plays);
       overEl.innerHTML =
         '<b>整盘连完了！</b>' +
+        duo.noteHtml() +
+        M.contribHtml(duo, contrib) +
         '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
         (rec.newBest ? ' · 新纪录' : '') + (reshuffles ? ' · 洗牌 ' + reshuffles + ' 次' : '') + '</span>' +
-        '<button type="button" class="mg-btn primary" id="mg-link-again">再来一局</button>';
+        '<div class="mg-over-btns">' +
+          '<button type="button" class="mg-btn primary" id="mg-link-again">再来一局</button>' +
+          M.sendBtnHtml('mg-link-send', duo) +
+        '</div>';
       overEl.hidden = false;
       const again = overEl.querySelector('#mg-link-again');
-      if (again) again.addEventListener('click', restart);
+      if (again) again.addEventListener('click', function () { M.sfx('click'); restart(); });
+      const send = overEl.querySelector('#mg-link-send');
+      if (send) send.addEventListener('click', function () {
+        const c = duo.contact();
+        const ok = !!(c && M.sendChatLine(c.id,
+          '刚才一起把连连看连完了！一共拿了 ' + M.fmtScore(score) + ' 分（你 ' +
+          M.fmtScore(contrib.me) + ' · 我 ' + M.fmtScore(contrib.ta) + '）～'));
+        send.disabled = true;
+        send.textContent = ok ? '已发到聊天' : '发送失败';
+        try { if (H.toast) H.toast(ok ? '战绩已发到聊天' : '发送失败，稍后再试'); } catch (e) {}
+      });
     }
-    function doMatch(a, b, path) {
+    function doMatch(a, b, path, by) {
+      const isTa = by === 'ta';
+      if (isTa) {
+        if (!duo.active() || duo.who() !== 'ta') return;
+      } else if (!duo.canPlay()) return;
       busy = true;
       sel = null;
       const kind = kinds[a];
@@ -155,6 +266,10 @@
       if (chained) score += COMBO_PT;
       streakAt = now;
       score += PAIR_PT;
+      const who = isTa ? 'ta' : 'me';
+      contrib[who] += PAIR_PT + (chained ? COMBO_PT : 0);
+      lastBy = who;
+      M.sfx('match', { chained: chained });
       drawLine(path.pts, FACES[kind % FACES.length] && FACES[kind % FACES.length].b);
       const ea = gridEl.querySelector('.mg-link-tile[data-lidx="' + a + '"]');
       const eb = gridEl.querySelector('.mg-link-tile[data-lidx="' + b + '"]');
@@ -170,21 +285,44 @@
         if (!M.linkMatches(kinds, ROWS, COLS).length) {
           kinds = M.shuffleLinkKinds(kinds, ROWS, COLS);
           reshuffles++;
+          M.sfx('shuffle');
           try { if (H.toast) H.toast('没有能连的了，自动洗了一轮牌'); } catch (e) {}
         }
         busy = false;
         renderGrid();
+        if (duo.active()) {
+          duo.setTurn(isTa ? 'me' : 'ta');
+          saveDuo();
+        }
       }, 290);
+    }
+    function taMove() {
+      if (over || busy || !duo.active() || duo.who() !== 'ta') return;
+      let pair = M.linkBestPair(kinds, ROWS, COLS);
+      if (!pair) {
+        const any = kinds.some(function (k) { return k != null && k >= 0; });
+        if (!any) { renderGrid(); finish(); return; }
+        kinds = M.shuffleLinkKinds(kinds, ROWS, COLS);
+        reshuffles++;
+        M.sfx('shuffle');
+        try { if (H.toast) H.toast('没有能连的了，自动洗了一轮牌'); } catch (e) {}
+        renderGrid();
+        pair = M.linkBestPair(kinds, ROWS, COLS);
+        if (!pair) { duo.setTurn('me'); return; }
+      }
+      doMatch(pair.a, pair.b, pair.path, 'ta');
     }
     function tap(i) {
       if (over || busy || kinds[i] == null || kinds[i] < 0) return;
-      if (sel === i) { sel = null; renderGrid(); return; }
-      if (sel == null) { sel = i; renderGrid(); return; }
+      if (!duo.canPlay()) return;
+      if (sel === i) { sel = null; M.sfx('tap'); renderGrid(); return; }
+      if (sel == null) { sel = i; M.sfx('select'); renderGrid(); return; }
       const a = sel;
       if (kinds[a] === kinds[i]) {
         const path = M.linkFindPath(kinds, ROWS, COLS, a, i);
         if (path) { doMatch(a, i, path); return; }
       }
+      M.sfx('invalid');
       sel = i;
       renderGrid();
       const el = gridEl.querySelector('.mg-link-tile[data-lidx="' + i + '"]');
@@ -205,10 +343,14 @@
       busy = false;
       streakAt = 0;
       reshuffles = 0;
+      contrib = { me: 0, ta: 0 };
+      lastBy = 'me';
       overEl.hidden = true;
       overEl.innerHTML = '';
+      if (duo.active()) duo.setTurn('me', { sound: false });
       renderGrid();
       updateHud();
+      if (duo.active()) saveDuo();
       const st = M.stat('link');
       bestEl.textContent = M.fmtScore(st.best);
       playsEl.textContent = String(st.plays);
@@ -220,13 +362,16 @@
       const i = Number(b.dataset.lidx);
       if (isFinite(i)) tap(i);
     });
-    restartBtn.addEventListener('click', restart);
+    restartBtn.addEventListener('click', function () { M.sfx('click'); restart(); });
     overEl.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('#mg-link-again')) return;
     });
-    M.onClose(root, function () {});
+    M.onClose(root, function () {
+      saveDuo();
+      duo.destroy();
+    });
 
-    restart();
+    if (!tryRestore()) restart();
   }
 
   H.register('link', { title: '连连看', build: build });

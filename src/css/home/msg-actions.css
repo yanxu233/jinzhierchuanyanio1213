@@ -119,6 +119,12 @@ html.night .ymm-selacts button.danger{color:#e08a82;background:rgba(224,138,130,
   .ymm-selacts button{padding:6px 10px}
 }
 
+/* 转发面板：共用浏览器分享面板外观，固定在视口并让 6 个聊天框折成两行 */
+.share-layer.ymm-fwd-layer{position:fixed;inset:0;z-index:13500}
+.ymm-fwd-layer .ymm-fwd-channels{flex-wrap:wrap}
+.ymm-fwd-layer .ymm-fwd-channels button{flex:1 1 calc(33.33% - 4px);min-width:0;padding:0 4px}
+.ymm-fwd-contacts .share-contacts{padding-bottom:2px}
+
 /* ---- 各聊天框：引用块 / 引用条 / 收藏标 / 撤回行 ---- */
 .sms-recalled,.x-dm-recalled{font-style:normal;opacity:.72}
 .vc-fav-star,.qc-fav-star,.mu-fav-star{
@@ -193,3 +199,15 @@ body.night .mu-dm-quote-x{background:rgba(255,255,255,.16)}
 html.night .mu-dm-quote{background:rgba(255,255,255,.07);border-left-color:rgba(255,255,255,.22)}
 html.night .mu-dm-quote-bar{background:rgba(255,255,255,.1)}
 html.night .mu-dm-quote-x{background:rgba(255,255,255,.16)}
+
+/* 转发消息来源小标 / 转发卡片（原生降级：只展示内容，不带金额与操作状态） */
+.fwd-badge{
+  display:inline-block;flex:none;align-self:center;margin:0 4px;
+  font-size:9px;line-height:1.4;letter-spacing:.04em;white-space:nowrap;
+  color:rgba(38,36,31,.48);
+}
+.fwd-card{display:flex;flex-direction:column;gap:2px;min-width:132px;max-width:240px;text-align:left}
+.fwd-card-k{display:block;font-size:9px;line-height:1.4;letter-spacing:.08em;opacity:.62}
+.fwd-card b{display:block;font-size:13px;font-weight:600;line-height:1.45;word-break:break-word}
+.fwd-card em{display:block;font-style:normal;font-size:11px;line-height:1.5;opacity:.78;word-break:break-word}
+html.night .fwd-badge{color:rgba(236,235,231,.55)}

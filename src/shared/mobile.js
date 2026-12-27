@@ -13,9 +13,9 @@
      · 静止基线 restLayoutH / restViewBottom 只在没有键盘时记录，
        宽度变化（转屏 / 分屏）重置；
      · visShrink    = 静止可视区高 - 当前可视区高（键盘一共占了多少）；
-     · layoutShrink = 静止布局高度 - 当前布局高度（浏览器自己让了多少）；
-     · --kb         = max(0, visShrink - layoutShrink)，只补「还没让出的那截」，
-       两种内核都不会叠两份；
+     · --kb         = max(0, 当前 100dvh - 当前可视区高)：给相对布局口定位的浮层补缺口；
+     · --app-h      = 当前可视区像素高（visualViewport.height）：键盘期 .home /
+       .view-frame 直接按它定高，布局口 / 100dvh 自己就不准的机型也不留灰带；
      · offsetTop 不参与补偿计算，也不驱动布局位移，只用于把焦点框滚进可视带；
      · 首次从 0 跳到正值先记一拍，下一帧仍成立才写入——挡住
        「可视区先缩、布局口下一帧才缩」的交错帧假峰。
@@ -28,6 +28,10 @@
   var root = document.documentElement;
   var vv = window.visualViewport || null;
   var kb = 0, last = -1, queued = false, pendingPx = -1, pendingFrame = -1;
+  /* 当前可视区高度（--app-h）：键盘期 .home / .view-frame 直接按它定高。
+     某些内核 100dvh / 布局口本身就和实际可视区差一截（工具栏收起或键盘弹起时），
+     只靠 calc(100dvh - --kb) 消不掉那截，直接给像素高度最稳。 */
+  var appH = -1;
   /* 同一帧可能有多个 rAF 回调（schedule / trackTick）各自调 measure，
      用回调时间戳划帧，保证「下一拍确认」真的是下一帧，不是同一帧的第二次调用。 */
   var frameSeq = 0, lastRafTs = null;
@@ -264,6 +268,14 @@
     var viewBottom = visibleHeight();
     var vw = Number(vv.width) || window.innerWidth || 0;
 
+    /* 可视区高度每拍现写：键盘弹起时即使 100dvh 自己没缩够或被工具栏压小，
+       .home / .view-frame 用 var(--app-h) 定高也始终贴着键盘上缘。 */
+    var appHNow = Math.max(0, Math.round(viewBottom));
+    if (appHNow && appHNow !== appH) {
+      appH = appHNow;
+      root.style.setProperty('--app-h', appHNow + 'px');
+    }
+
     /* 转屏 / 分屏：宽度变了，静止基线与贴底列表全部作废 */
     if (vw && lastVvW && Math.abs(vw - lastVvW) > 1) {
       restLayoutH = 0; restViewBottom = 0; pinned = [];
@@ -278,19 +290,21 @@
     }
     /* 两条基线各自独立：某些内核 100dvh（或 100vh 回退）与
        visualViewport.height 差一个浏览器地址栏高度（例如 950 对 880）。
-       以前这里把 restViewBottom 抬到 restLayoutH，弹键盘后这个差值会算进 --kb，
-       输入栏与键盘之间就多出一条地址栏高度的空白。 */
+       基线只用于判断「可视区是不是真的被键盘压矮了」，不再拿来做减法。 */
     if (!restLayoutH) restLayoutH = layoutH || window.innerHeight || 0;
     if (!restViewBottom) restViewBottom = viewBottom || restLayoutH;
 
     var visShrink = focused ? Math.max(0, restViewBottom - viewBottom) : 0;
-    var layoutShrink = focused ? Math.max(0, restLayoutH - layoutH) : 0;
     /* 键盘级高度变化才计入：焦点落在 iframe 时 activeElement 一直是 <iframe>，
        地址栏 / 底部工具栏显隐只缩几十像素，若也当成键盘就会写出一截 --kb，
        让聊天视图底部空出来露出桌面底栏。120px 以下的一律视为浏览器 UI 变化。 */
     var kbShrink = focused && visShrink > 120;
-    /* 唯一补偿量：浏览器自己让出的扣掉，只补剩下的那一截 */
-    var px = kbShrink ? Math.max(0, Math.round(visShrink - layoutShrink)) : 0;
+    /* 唯一补偿量：当前 100dvh 到可视下缘的缺口。
+       旧口径用「静止可视区 - 当前可视区」再扣布局收缩，会把两条静止基线的差
+       （工具栏收起后 100dvh 未同步，例如 685 对 800）原样带进 --kb，
+       .home 被多减一截，qchat / 面板底栏和键盘之间就空出一条灰带。
+       直接量当前布局口与可视区，两种内核、基线是否一致都对得齐。 */
+    var px = kbShrink ? Math.max(0, Math.round(layoutH - viewBottom)) : 0;
     if (!isFinite(px)) px = 0;
     /* 输入法候选条 / 工具栏也会计入差值；键盘最多占四分之三屏 */
     px = Math.min(px, Math.round((restLayoutH || layoutH) * 0.75));

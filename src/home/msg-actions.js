@@ -308,6 +308,26 @@
     }
   }
 
+  /* 我在聊天框里发出的图片自动进相册：静默去重，不弹提示 */
+  function autoSaveToAlbum(ref, caption) {
+    ref = String(ref || '').trim();
+    if (!ref) return false;
+    let doc = null;
+    try {
+      doc = H.S && typeof H.S === 'object' ? H.S : JSON.parse(localStorage.getItem(HOME_KEY) || 'null');
+    } catch (e) { doc = null; }
+    if (!doc || typeof doc !== 'object') return false;
+    if (!Array.isArray(doc.photos)) doc.photos = [];
+    if (doc.photos.some(function (p) { return p && p.src === ref; })) return false;
+    const id = 'from-sent-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    doc.photos.unshift({ id: id, src: ref, cap: caption || '聊天图片', cat: '', at: Date.now() });
+    try {
+      if (doc === H.S && typeof H.save === 'function') return H.save() !== false;
+      localStorage.setItem(HOME_KEY, JSON.stringify(doc));
+      return true;
+    } catch (e) { return false; }
+  }
+
   function forwardToChat(payload, source) {
     if (!H.forwardToChat) { toast('转发功能还没准备好'); return false; }
     if (H.forwardToChat(payload, source || '消息')) { toast('已转发到聊天'); return true; }
@@ -316,7 +336,7 @@
   }
 
   /* ---------------- 多选底栏 ----------------
-     opts: { container, itemSelector, confirmDelete(n), onFav(els), onDelete(els), onExit() }
+     opts: { container, itemSelector, confirmDelete(n), onFav(els), onForward(els), onDelete(els), onExit() }
      返回 { start(startEl), stop(), active(), selected() } */
   function startSelect(container, opts) {
     if (!container) return null;
@@ -330,6 +350,7 @@
     bar.innerHTML =
       '<span class="ymm-selcount"><b>0</b> 条已选</span>' +
       '<div class="ymm-selacts">' +
+        (typeof opts.onForward === 'function' ? '<button type="button" data-ymm-selact="fwd">转发</button>' : '') +
         '<button type="button" data-ymm-selact="fav">收藏</button>' +
         '<button type="button" data-ymm-selact="del" class="danger">删除</button>' +
         '<button type="button" data-ymm-selact="cancel">取消</button>' +
@@ -339,7 +360,7 @@
       const n = selected.size;
       const b = bar.querySelector('.ymm-selcount b');
       if (b) b.textContent = String(n);
-      bar.querySelectorAll('[data-ymm-selact="fav"],[data-ymm-selact="del"]').forEach(function (btn) {
+      bar.querySelectorAll('[data-ymm-selact="fwd"],[data-ymm-selact="fav"],[data-ymm-selact="del"]').forEach(function (btn) {
         btn.disabled = n === 0;
       });
     }
@@ -382,6 +403,11 @@
       if (actName === 'fav') {
         stop();
         if (typeof opts.onFav === 'function') opts.onFav(els);
+        return;
+      }
+      if (actName === 'fwd') {
+        stop();
+        if (typeof opts.onForward === 'function') opts.onForward(els);
         return;
       }
       if (actName === 'del') {
@@ -456,6 +482,201 @@
     };
   }
 
+  /* ---------------- 转发面板（选联系人 + 目标聊天框，按原消息原生内容转发） ---------------- */
+  const FWD_BOX_APP = { chat: 'chat', sms: 'sms', dm: 'moments', qchat: 'qchat', vchat: 'vchat', music: 'music' };
+  const FWD_BOX_LABEL = { chat: '聊天', sms: '短信', dm: '动态私信', qchat: 'qchat', vchat: 'vchat', music: '音乐私信' };
+  let fwdSheet = null;
+  let fwdLastCid = '';
+  let fwdLastChannel = '';
+  const fwdRecentCids = [];
+  function closeForwardPicker() {
+    if (!fwdSheet) return;
+    const s = fwdSheet;
+    fwdSheet = null;
+    document.removeEventListener('keydown', s.onKey, true);
+    if (s.layer && s.layer.parentNode) s.layer.parentNode.removeChild(s.layer);
+    try { if (s.prevFocus && s.prevFocus.focus && s.prevFocus.isConnected) s.prevFocus.focus(); } catch (e) {}
+  }
+  function contactsApi() {
+    try {
+      const C = window.Y && window.Y.contacts;
+      if (C) return C;
+    } catch (e) {}
+    try {
+      const p = window.parent;
+      if (p && p !== window && p.Y && p.Y.contacts) return p.Y.contacts;
+    } catch (e) {}
+    return null;
+  }
+  function pickerContacts() {
+    const C = contactsApi();
+    let list = [];
+    let active = '';
+    if (C) {
+      try { active = C.activeId ? String(C.activeId() || '') : ''; } catch (e) {}
+      try {
+        if (typeof C.list === 'function') {
+          list = (C.list() || []).map(function (c) {
+            return { id: String(c.id), name: String(c.name || '联系人') };
+          });
+        }
+      } catch (e) { list = []; }
+    }
+    const pov = H && H.pov === 'ta';
+    if (pov && active) {
+      const hit = list.filter(function (c) { return c.id === active; })[0];
+      list = [hit || { id: active, name: (C && C.name && C.name(active, 'chat')) || '联系人' }];
+    }
+    if (!list.length) {
+      let name = '联系人';
+      try { if (C && C.name && active) name = C.name(active, 'chat') || name; } catch (e) {}
+      list = [{ id: active || 'ta', name: name }];
+    }
+    /* 最近转发过的联系人排在前面，其余保持通讯录顺序 */
+    if (fwdRecentCids.length > 1) {
+      list = list.slice().sort(function (a, b) {
+        const ia = fwdRecentCids.indexOf(a.id);
+        const ib = fwdRecentCids.indexOf(b.id);
+        if (ia < 0 && ib < 0) return 0;
+        if (ia < 0) return 1;
+        if (ib < 0) return -1;
+        return ia - ib;
+      });
+    }
+    return { list: list, active: active || list[0].id };
+  }
+  function pickerContactName(list, cid, fallback) {
+    const C = contactsApi();
+    const hit = list.filter(function (c) { return c.id === String(cid); })[0];
+    if (hit) return hit.name;
+    try { if (C && C.name) { const n = C.name(cid, 'chat'); if (n) return String(n); } } catch (e) {}
+    return fallback || '联系人';
+  }
+  function pickerChannels() {
+    const all = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'];
+    const installed = function (id) {
+      try { return !H.appInstalled || H.appInstalled(id); } catch (e) { return true; }
+    };
+    return all.filter(function (ch) { return installed(FWD_BOX_APP[ch]); });
+  }
+  function deliverForwardOne(item, source, channel, cid) {
+    if (!item) return false;
+    try {
+      if (typeof H.forwardNative === 'function') {
+        return !!H.forwardNative(item, source, { channel: channel, cid: cid });
+      }
+      if (channel === 'chat' && typeof H.forwardToChat === 'function') {
+        return !!H.forwardToChat(item, source, { cid: cid });
+      }
+      if (channel !== 'chat' && typeof H.forwardToThread === 'function') {
+        return !!H.forwardToThread(item, source, { channel: channel, cid: cid });
+      }
+    } catch (e) {}
+    return false;
+  }
+  function pickForward(items, source, opts) {
+    items = (Array.isArray(items) ? items : [items]).filter(Boolean);
+    if (!items.length) { toast('这些内容转发不了'); return; }
+    const channels = pickerChannels();
+    if (!channels.length) { toast('没有可以转发的聊天框'); return; }
+    closeForwardPicker();
+    const C = pickerContacts();
+    let cid = fwdLastCid && C.list.some(function (c) { return c.id === fwdLastCid; }) ? fwdLastCid : C.active;
+    if (!C.list.some(function (c) { return c.id === cid; })) cid = C.list[0].id;
+    const layer = document.createElement('div');
+    layer.className = 'share-layer ymm-fwd-layer';
+    layer.innerHTML =
+      '<div class="share-backdrop" data-ymm-fwd-cancel></div>' +
+      '<section class="share-sheet" role="dialog" aria-modal="true" aria-label="转发消息" tabindex="-1">' +
+        '<div class="share-grab"></div>' +
+        '<div class="share-head"><b></b><span>' + (items.length > 1 ? ('已选 ' + items.length + ' 条消息') : '1 条消息') + '</span></div>' +
+        '<div class="share-channels ymm-fwd-channels" role="group" aria-label="转发到">' +
+          channels.map(function (ch) {
+            return '<button type="button" data-ymm-fwd-ch="' + ch + '"' + (ch === fwdLastChannel ? ' class="on" aria-current="true"' : '') + '>' + esc(FWD_BOX_LABEL[ch] || ch) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="ymm-fwd-contacts"></div>' +
+        '<p class="share-tip">先选联系人，再点要转发到的聊天框即可发送；按原消息的原生内容转发。</p>' +
+        '<div class="share-actions"><button type="button" class="ghost" data-ymm-fwd-cancel>取消</button></div>' +
+      '</section>';
+    const shell = (H && H.overlayRoot) ? H.overlayRoot : document.body;
+    shell.appendChild(layer);
+    const headB = layer.querySelector('.share-head b');
+    const contactsEl = layer.querySelector('.ymm-fwd-contacts');
+    function paint() {
+      const name = pickerContactName(C.list, cid, C.list[0] && C.list[0].name);
+      if (headB) headB.textContent = '转发给 ' + name;
+      if (contactsEl) {
+        contactsEl.innerHTML = C.list.length > 1
+          ? '<div class="share-contacts" role="group" aria-label="选择联系人">' +
+              C.list.map(function (c) {
+                return '<button type="button" class="share-contact' + (c.id === cid ? ' on' : '') + '" data-ymm-fwd-cid="' + esc(c.id) + '">' +
+                  esc(c.name) + '</button>';
+              }).join('') +
+            '</div>'
+          : '';
+      }
+    }
+    paint();
+    const sheetEl = layer.querySelector('.share-sheet');
+    function focusables() {
+      if (!sheetEl) return [];
+      return Array.prototype.slice.call(sheetEl.querySelectorAll('button:not([disabled])'));
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeForwardPicker(); return; }
+      if (e.key !== 'Tab') return;
+      const list = focusables();
+      if (!list.length) return;
+      const first = list[0], last = list[list.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !sheetEl.contains(document.activeElement)) { e.preventDefault(); last.focus(); }
+      } else if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    function finish(channel) {
+      const pickedCid = cid;
+      const name = pickerContactName(C.list, pickedCid);
+      closeForwardPicker();
+      let okN = 0;
+      try {
+        if (typeof H.forwardNativeMany === 'function') {
+          okN = Number(H.forwardNativeMany(items, source, { channel: channel, cid: pickedCid })) || 0;
+        } else {
+          items.forEach(function (it) {
+            if (deliverForwardOne(it, source, channel, pickedCid)) okN++;
+          });
+        }
+      } catch (e) { okN = 0; }
+      fwdLastCid = pickedCid;
+      fwdLastChannel = channel;
+      const ri = fwdRecentCids.indexOf(pickedCid);
+      if (ri >= 0) fwdRecentCids.splice(ri, 1);
+      fwdRecentCids.unshift(pickedCid);
+      if (fwdRecentCids.length > 8) fwdRecentCids.length = 8;
+      if (okN) {
+        toast('已转发 ' + okN + ' 条到 ' + name + ' 的' + (FWD_BOX_LABEL[channel] || channel));
+        if (typeof opts.onDone === 'function') opts.onDone(okN);
+      } else {
+        toast('这些内容转发不了');
+      }
+    }
+    layer.addEventListener('click', function (e) {
+      if (e.target.closest('[data-ymm-fwd-cancel]')) { closeForwardPicker(); return; }
+      const cbtn = e.target.closest('[data-ymm-fwd-cid]');
+      if (cbtn) { cid = cbtn.getAttribute('data-ymm-fwd-cid') || cid; paint(); return; }
+      const chbtn = e.target.closest('[data-ymm-fwd-ch]');
+      if (chbtn) {
+        const ch = chbtn.getAttribute('data-ymm-fwd-ch');
+        if (ch && channels.indexOf(ch) >= 0) finish(ch);
+      }
+    });
+    document.addEventListener('keydown', onKey, true);
+    fwdSheet = { layer: layer, onKey: onKey, prevFocus: document.activeElement };
+    try {
+      if (sheetEl && typeof sheetEl.focus === 'function') sheetEl.focus();
+    } catch (e) {}
+  }
+
   H.msgActions = {
     open: open,
     close: closeMenu,
@@ -464,7 +685,9 @@
     voiceAvailable: voiceAvailable,
     speak: speak,
     saveToAlbum: saveToAlbum,
+    autoSaveToAlbum: autoSaveToAlbum,
     forwardToChat: forwardToChat,
+    pickForward: pickForward,
     startSelect: startSelect
   };
 })();

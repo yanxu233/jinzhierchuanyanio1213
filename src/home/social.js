@@ -266,17 +266,17 @@
     try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
     if (H.current !== app && typeof H.openApp === 'function') H.openApp(app);
   }
-  /* vchat 朋友圈通知点进来要落到朋友圈页签，而不是默认的「微信」聊天列表 */
-  function openVchatFromBanner(target) {
+  /* vchat 朋友圈 / qchat 动态通知点进来要落到对应页签，而不是默认聊天列表 */
+  function openChatBoxFromBanner(box, cid, opts) {
     const H = window.Home;
     if (!H) return;
     try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
-    const t = Object.assign({ view: 'moments' }, target || {});
-    if (!t.at) t.at = Date.now();
-    if (typeof H.openVchatTarget === 'function') { H.openVchatTarget(t); return; }
-    H._vchatTarget = t;
-    if (H.current !== 'vchat' && typeof H.openApp === 'function') H.openApp('vchat');
-    else { try { window.dispatchEvent(new CustomEvent('yanio:vchat-route', { detail: t })); } catch (e) {} }
+    const t = Object.assign({ at: Date.now() }, opts || {});
+    if (typeof H.openChatBoxTarget === 'function') { H.openChatBoxTarget(box, cid || '', t); return; }
+    if (H.current !== box && typeof H.openApp === 'function') H.openApp(box);
+  }
+  function openVchatFromBanner(target) {
+    openChatBoxFromBanner('vchat', '', Object.assign({ view: 'moments' }, target || {}));
   }
 
   /* 发圈 / 评论通知：control.js 比本文件后加载，慢网下开机第一波 flush
@@ -295,7 +295,9 @@
         sys.notify('social', name, body, {
           action: r === 'vchat'
             ? function () { openVchatFromBanner(target || {}); }
-            : (r === 'moments' ? openMomentsFromBanner : function () { openAppFromBanner(r); }),
+            : (r === 'qchat'
+              ? function () { openChatBoxFromBanner('qchat', '', { view: 'zone' }); }
+              : (r === 'moments' ? openMomentsFromBanner : function () { openAppFromBanner(r); })),
           at: Number(at) || Date.now(),
           contactId: cid ? String(cid) : '', route: r
         });
@@ -687,7 +689,7 @@
           });
         }
       }
-      H.save();
+      H.saveFields(['moments']);
       queueSelfComment(post, ev);
       return true;
     }
@@ -697,7 +699,7 @@
       m.hidden = 1;
       m.hiddenMode = ev.mode === 'delete' ? 'delete' : 'hide';
       m.hiddenAt = Number(ev.due) || Date.now();
-      H.save();
+      H.saveFields(['moments']);
       return true;
     }
     if (ev.kind === 'shot') {
@@ -727,7 +729,7 @@
           if (photos.length > 1) shotPost.photos = photos;
         }
         H.S.moments.unshift(shotPost);
-        H.save();
+        H.saveFields(['moments']);
         queueSelfComment(shotPost, ev);
         did = true;
       }

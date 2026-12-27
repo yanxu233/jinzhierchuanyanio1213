@@ -99,5 +99,66 @@ console.log('合成大西瓜');
   eq('合成得分表对应档位', [M.MERGE_SCORE[1], M.MERGE_SCORE[10]], [4, 2048]);
 }
 
+console.log('音效设置 / 双人 AI');
+{
+  const d0 = M.parseStats(null);
+  eq('默认音效开、音量 70', [d0.sound, d0.vol], [true, 70]);
+  const d1 = M.parseStats({ v: 1, sound: false, vol: 35, games: { merge: { best: 120, plays: 2 } } });
+  eq('读写保留音效设置与战绩', [d1.sound, d1.vol, d1.games.merge.best], [false, 35, 120]);
+  eq('音量夹在 0–100', M.parseStats({ vol: 999 }).vol, 100);
+
+  const ax = M.aiMergeX([{ x: 60, y: 200, tier: 1 }, { x: 250, y: 120, tier: 0 }], 0, 340, function () { return 0; });
+  ok('合成 AI 瞄准同档水果（x≈250）', ax > 200 && ax <= 262);
+  eq('空罐时 AI 落在中间带', M.aiMergeX([], 0, 340, function () { return 0.5; }), 170);
+  ok('AI 落点不越界', M.aiMergeX([{ x: 999, y: 10, tier: 0 }], 0, 340, function () { return 1; }) <= 322);
+
+  const g = new Array(16).fill(0);
+  g[0] = 2; g[1] = 2;
+  const dir = M.ai2048Move(g);
+  ok('2048 AI 选一个能滑动的方向', !!dir && M.slide2048(g, dir).moved);
+  eq('2048 无路可走时 AI 返回 null', M.ai2048Move([2, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 4, 4, 2, 4, 2]), null);
+
+  const pg = new Array(100).fill(-1);
+  pg[0] = 0; pg[1] = 0; pg[2] = 0; pg[10] = 1; pg[11] = 1;
+  const bestGrp = M.popBestGroup(pg, 10, function () { return 0; });
+  ok('消灭星星 AI 选最大连片（3 连）', !!bestGrp && bestGrp.length === 3);
+  eq('无连片时 AI 返回 null', M.popBestGroup(new Array(100).fill(-1), 10), null);
+
+  const lk = new Array(4).fill(-1);
+  lk[0] = 0; lk[1] = 0;
+  const pair = M.linkBestPair(lk, 2, 2, function () { return 0; });
+  ok('连连看 AI 返回可连对与路径', !!pair && pair.a === 0 && pair.b === 1 && pair.path.turns <= 2);
+  eq('无同牌可连时 AI 返回 null', M.linkBestPair([0, 1, -1, -1], 2, 2), null);
+}
+
+console.log('双人续玩 / 三档音量 / 结算贡献');
+{
+  const d = M.parseStats({
+    v: 1,
+    duo: {
+      merge: { cid: 'ta', turn: 'ta', state: { score: 120 } },
+      pop: { cid: '' },
+      bad: { cid: 'x' }
+    },
+    games: {}
+  });
+  ok('parseStats 保留有效双人存档', !!d.duo.merge && d.duo.merge.cid === 'ta' && d.duo.merge.state.score === 120);
+  ok('丢弃无 cid / 未知游戏的双人存档', !d.duo.pop && !d.duo.bad);
+  ok('空文档默认 duo 为空对象', Object.keys(M.parseStats(null).duo).length === 0);
+
+  eq('三档音量标签', M.VOL_LEVELS.map(function (x) { return x.label; }), ['轻', '中', '响']);
+  eq('70 归到中档', M.volLabel(70), '中');
+  eq('35 归到轻档', M.volLabel(35), '轻');
+  eq('100 归到响档', M.volLabel(100), '响');
+  eq('异常音量回落到中档', M.volLabel('abc'), '中');
+
+  const fakeDuo = { active: function () { return true; }, contact: function () { return { id: 'ta', name: '小A' }; } };
+  const chtml = M.contribHtml(fakeDuo, { me: 1200, ta: 800 });
+  ok('结算贡献条显示双方分数与昵称', chtml.indexOf('小A') >= 0 && chtml.indexOf('1,200') >= 0 && chtml.indexOf('800') >= 0);
+  eq('单人不显示贡献条', M.contribHtml({ active: function () { return false; } }, { me: 1, ta: 2 }), '');
+  ok('双人结算渲染发聊天按钮', M.sendBtnHtml('mg-merge-send', fakeDuo).indexOf('发给 小A') >= 0);
+  eq('单人结算不渲染发聊天按钮', M.sendBtnHtml('mg-merge-send', { active: function () { return false; } }), '');
+}
+
 console.log('\n' + (fail ? '失败 ' + fail + ' 项 / ' : '') + '全部通过（' + pass + ' 项）');
 process.exit(fail ? 1 : 0);

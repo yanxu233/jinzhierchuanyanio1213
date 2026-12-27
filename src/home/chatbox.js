@@ -98,6 +98,19 @@
     } catch (e) {}
   }
 
+  function emitBoxMessage(box, cid, msg, item) {
+    try {
+      window.dispatchEvent(new CustomEvent('yanio:chatbox-message', {
+        detail: Object.assign({
+          box: box, cid: String(cid || ''), contactId: String(cid || '')
+        }, msg || {}, {
+          fwd: (item && item.fwd) || undefined,
+          silent: !!(item && item.silent)
+        })
+      }));
+    } catch (e) {}
+  }
+
   function deliverChat(cid, item) {
     const C = Y.contacts;
     let d = null;
@@ -139,6 +152,12 @@
       if (String(cid) === curCid) {
         const C2 = Y.contacts;
         if (!C2 || !C2.chatDoc) fireStorage('yanio.chat.v1', JSON.stringify(d));
+      } else if (m.from === 'ta' && !item.silent && !item.fwd) {
+        /* 非当前联系人的聊天档案收不到顶层 storage 监听，单独发投递事件给通知层 */
+        emitBoxMessage('chat', cid, {
+          at: at, kind: m.kind === 'image' ? 'image' : m.kind,
+          text: m.text || '', img: m.img || '', sticker: m.sticker ? 1 : 0
+        }, item);
       }
     } catch (e) {}
     return true;
@@ -195,7 +214,14 @@
        那是自己刚发的内容回显，不算新收到的未读，避免列表出现「自己的话 + 未读」 */
     if (m.from === 'ta' && !item.silent && !item.fwd) th.unread = Math.min(999, (Number(th.unread) || 0) + 1);
     doc.v = doc.v || 1;
-    return writeJSON('yanio.qchat.v1', doc);
+    const ok = writeJSON('yanio.qchat.v1', doc);
+    if (ok && m.from === 'ta' && !item.silent && !item.fwd) {
+      emitBoxMessage('qchat', cid, {
+        at: at, kind: m.kind || 'text', text: m.text || '', img: m.src || '', sticker: m.sticker ? 1 : 0,
+        mute: !!(doc.prefs && Array.isArray(doc.prefs.muted) && doc.prefs.muted.indexOf(cid) >= 0)
+      }, item);
+    }
+    return ok;
   }
 
   function deliverVchat(cid, item) {
@@ -223,7 +249,14 @@
     out.chats[cid].push(m);
     if (out.chats[cid].length > 400) out.chats[cid].splice(0, out.chats[cid].length - 400);
     if (m.from === 'them' && !item.silent && !item.fwd) out.unread[cid] = (Number(out.unread[cid]) || 0) + 1;
-    return writeJSON('yanio.vchat.v1', out);
+    const ok = writeJSON('yanio.vchat.v1', out);
+    if (ok && m.from === 'them' && !item.silent && !item.fwd) {
+      emitBoxMessage('vchat', cid, {
+        at: at, kind: m.kind === 'img' ? 'image' : (m.kind || 'text'),
+        text: m.text || '', img: m.img || '', sticker: m.sticker ? 1 : 0
+      }, item);
+    }
+    return ok;
   }
 
   function deliverMusic(cid, item) {
@@ -259,7 +292,17 @@
     if (th.messages.length > 200) th.messages = th.messages.slice(-200);
     th.lastAt = Math.max(Number(th.lastAt) || 0, at);
     if (m.from === 'ta' && !item.silent && !item.fwd) th.unread = Math.min(99, (Number(th.unread) || 0) + 1);
-    return writeJSON('yanio.music.v1', out);
+    const ok = writeJSON('yanio.music.v1', out);
+    if (ok && m.from === 'ta' && !item.silent && !item.fwd && m.type !== 'sys') {
+      const preview = m.type === 'track'
+        ? ('分享了《' + (m.trackTitle || '一首歌') + '》')
+        : (m.type === 'invite' ? ('邀请你一起听' + (m.trackTitle ? '《' + m.trackTitle + '》' : '')) : (m.text || ''));
+      emitBoxMessage('music', cid, {
+        at: at, kind: m.type === 'img' ? 'image' : (m.type || 'text'),
+        text: preview, img: m.img || '', trackTitle: m.trackTitle || ''
+      }, item);
+    }
+    return ok;
   }
 
   /* payload: { text, img, caption, fwd, snow, at }；opts: { from:'ta'|'me', silent } */
@@ -278,12 +321,16 @@
       silent: !!opts.silent,
       extra: p.extra
     };
-    if (box === 'chat') return deliverChat(id, item);
-    if (box === 'sms' || box === 'dm') return deliverThread(box, id, item);
-    if (box === 'qchat') return deliverQchat(id, item);
-    if (box === 'vchat') return deliverVchat(id, item);
-    if (box === 'music') return deliverMusic(id, item);
-    return false;
+    let ok = false;
+    if (box === 'chat') ok = deliverChat(id, item);
+    else if (box === 'sms' || box === 'dm') ok = deliverThread(box, id, item);
+    else if (box === 'qchat') ok = deliverQchat(id, item);
+    else if (box === 'vchat') ok = deliverVchat(id, item);
+    else if (box === 'music') ok = deliverMusic(id, item);
+    if (ok && item.from === 'me' && item.img && H && H.msgActions && typeof H.msgActions.autoSaveToAlbum === 'function') {
+      try { H.msgActions.autoSaveToAlbum(item.img, item.caption || item.text || '聊天图片'); } catch (e) {}
+    }
+    return ok;
   }
 
   function deliverAny(boxes, cid, payload, opts) {

@@ -40,8 +40,17 @@
      manifest 存在原键上 { __yanio_chunks: 1, hashes: [...] }，块存在 __yanio_chunk:<key>:<hash>。 */
   var CHUNK_PREFIX = '__yanio_chunk:';
   var CHUNK_MIN_CHARS = 262144;
-  var CHUNK_SIZE = 32768;
+  /* 内容定义分块（Gear hash）：切点由内容决定，不按固定偏移切，
+     在靠前位置插入 / 删除后后面的块会重新对齐，只重写受影响附近的一两块。
+     平均约 32K 字符一块，最小 4K、最大 64K，避免重复内容产生超大块。 */
+  var CHUNK_SIZE_MIN = 4096;
+  var CHUNK_SIZE_MAX = 65536;
+  var CHUNK_MASK = 0x7fff;
+  var chunkGear = null;
+  /* key -> { hashes: [], lens: [] } 已落盘分块清单；chunkLastRaw 存对应已落盘完整字符串，
+     便于下次写入只对改动区间重新分块，未变的前后块直接复用哈希。 */
   var chunkIndex = new Map();
+  var chunkLastRaw = new Map();
   var TX_TIMEOUT = 15000;
   var nativeLS = null;
   try { nativeLS = window.localStorage; } catch (e) {}
@@ -244,8 +253,35 @@
       if (!childOps) return;
       childOps.clear(ownerId);
     },
+    __cas: function (ownerId, key, baseRaw, nextRaw, quiet) {
+      if (!childOps) return false;
+      return childOps.cas(ownerId, key, baseRaw, nextRaw, quiet);
+    },
+    cas: function (key, baseRaw, nextRaw, quiet) {
+      if (mode === 'idb' && childOps) return childOps.cas(null, key, baseRaw, nextRaw, quiet);
+      try {
+        var base = baseRaw == null ? null : String(baseRaw);
+        if (localStorage.getItem(String(key)) !== base) return false;
+        localStorage.setItem(String(key), String(nextRaw));
+        return true;
+      } catch (e) { return false; }
+    },
+    version: function (key) {
+      if (mode !== 'idb') return 0;
+      key = String(key);
+      return keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0;
+    },
+    gcChunks: function () { return gcOrphanChunks(); },
     mode: function () { return mode; },
     dbName: DB_NAME,
+    /* 纯逻辑测试钩子（tools/test-storage.js 用） */
+    __test: {
+      mergeRawValues: function (b, l, r) { return mergeRawValues(b, l, r); },
+      splitValueChunks: function (s) { return splitValueChunks(s); },
+      chunkHash: function (s) { return chunkHash(s); },
+      diffValueChunks: function (oldRaw, oldEntry, newStr) { return diffValueChunks(oldRaw, oldEntry, newStr); },
+      isRelaxedKey: function (k) { return isRelaxedKey(k); }
+    },
     /* 仅在 IndexedDB 内存 shim 生效时提供键版本号；退回原生模式返回 null，调用方走字符串指纹。 */
     rev: function (key) {
       if (mode !== 'idb') return null;
@@ -320,15 +356,19 @@
   };
 
   function emitStorageState() {
+    var detail = {
+      mode: mode, ok: health.ok, failures: health.failures,
+      retryCount: retryMap.size, pending: pending.size,
+      lastFailAt: health.lastFailAt, lastOkAt: health.lastOkAt, message: health.message
+    };
     try {
-      window.dispatchEvent(new CustomEvent('yanio-storage-state', {
-        detail: {
-          mode: mode, ok: health.ok, failures: health.failures,
-          retryCount: retryMap.size, pending: pending.size,
-          lastFailAt: health.lastFailAt, lastOkAt: health.lastOkAt, message: health.message
-        }
-      }));
+      window.dispatchEvent(new CustomEvent('yanio-storage-state', { detail: detail }));
     } catch (e) {}
+    if (clientSubs.size) {
+      clientSubs.forEach(function (fn) {
+        try { fn({ storageState: detail }); } catch (e) {}
+      });
+    }
   }
 
   function notifyFail(msg) {
@@ -340,9 +380,6 @@
     var now = Date.now();
     if (now - failNotifiedAt < 3000) return;
     failNotifiedAt = now;
-    try {
-      if (window.Y && Y.util && typeof Y.util.saveFail === 'function') Y.util.saveFail(msg);
-    } catch (e) {}
     try { console.warn('[yanio-storage] ' + msg); } catch (e) {}
   }
 
@@ -365,7 +402,7 @@
       if (pending.has(k)) return; /* 已有更新的待写值 */
       var cur = mem.has(k) ? mem.get(k) : null;
       var val = rec.value;
-      if (val != null && rec.base != null && cur != null && cur !== val) {
+      if (val != null && cur != null && cur !== val) {
         /* 失败期间其它窗口可能写过新值：合并后再重试，别把远端改动盖掉 */
         val = mergeRawValues(rec.base, val, cur);
       }
@@ -453,11 +490,125 @@
   function chunkKeyFor(key, hash) {
     return CHUNK_PREFIX + encodeURIComponent(String(key)) + ':' + hash;
   }
+  function gearTable() {
+    if (chunkGear) return chunkGear;
+    var t = new Int32Array(65536);
+    var x = 0x9e3779b9;
+    for (var i = 0; i < 65536; i++) {
+      x = (Math.imul(x ^ (i + 0x9e3779b9), 0x85ebca6b) + 0xc2b2ae35) | 0;
+      x ^= x >>> 15;
+      x = Math.imul(x, 0x2c1b3c6d);
+      x ^= x >>> 12;
+      t[i] = x;
+    }
+    chunkGear = t;
+    return t;
+  }
   function splitValueChunks(s) {
+    var len = s.length;
+    if (!len) return [''];
+    var table = gearTable();
     var out = [];
-    for (var i = 0; i < s.length; i += CHUNK_SIZE) out.push(s.slice(i, i + CHUNK_SIZE));
-    if (!out.length) out.push('');
+    var start = 0;
+    var h = 0;
+    for (var i = 0; i < len; i++) {
+      h = ((h << 1) + table[s.charCodeAt(i)]) | 0;
+      var clen = i - start + 1;
+      if ((clen >= CHUNK_SIZE_MIN && (h & CHUNK_MASK) === 0) ||
+          clen >= CHUNK_SIZE_MAX || i === len - 1) {
+        out.push(s.slice(start, i + 1));
+        start = i + 1;
+        h = 0;
+      }
+    }
+    if (start < len) out.push(s.slice(start));
     return out;
+  }
+  /* 用分块比较 + 二分找最长公共前缀，避免整串逐字符循环 */
+  function commonPrefixLen(a, b) {
+    var n = Math.min(a.length, b.length);
+    var step = 65536, i = 0;
+    while (i + step <= n && a.slice(i, i + step) === b.slice(i, i + step)) i += step;
+    var end = Math.min(n, i + step);
+    var lo = i, hi = end;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (a.slice(i, mid) === b.slice(i, mid)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+  function commonSuffixLen(a, b, maxLen) {
+    var la = a.length, lb = b.length;
+    var max = Math.max(0, Math.min(la, lb, maxLen));
+    var step = 65536, s = 0;
+    while (s + step <= max && a.slice(la - s - step, la - s) === b.slice(lb - s - step, lb - s)) s += step;
+    var end = Math.min(max, s + step);
+    var lo = s, hi = end;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (a.slice(la - mid, la - s) === b.slice(lb - mid, lb - s)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+  /* 生成新值的分块计划：公共前缀 / 后缀里完整的旧块直接复用（text=null，不重写），
+     只对改动中段重新切块。任何索引对不上都返回 null 走全量切块。 */
+  function diffValueChunks(oldRaw, oldEntry, newStr) {
+    if (!oldEntry || oldRaw == null) return null;
+    var oldHashes = oldEntry.hashes, oldLens = oldEntry.lens;
+    if (!Array.isArray(oldHashes) || !Array.isArray(oldLens) || oldHashes.length !== oldLens.length) return null;
+    var oldLen = oldRaw.length, newLen = newStr.length;
+    var sum = 0;
+    for (var si = 0; si < oldLens.length; si++) sum += oldLens[si];
+    if (sum !== oldLen) return null;
+    var P = commonPrefixLen(oldRaw, newStr);
+    var S = commonSuffixLen(oldRaw, newStr, Math.min(oldLen, newLen) - P);
+    var items = [];
+    var off = 0, i = 0;
+    while (i < oldLens.length) {
+      var end = off + oldLens[i];
+      if (end <= P) {
+        items.push({ hash: oldHashes[i], len: oldLens[i], text: null });
+        off = end;
+        i++;
+      } else break;
+    }
+    var suffixItems = [];
+    var sufOff = oldLen;
+    var j = oldLens.length - 1;
+    var suffixStart = oldLen - S;
+    while (j >= i) {
+      var chunkStart = sufOff - oldLens[j];
+      if (chunkStart >= suffixStart) {
+        suffixItems.unshift({ hash: oldHashes[j], len: oldLens[j], text: null });
+        sufOff = chunkStart;
+        j--;
+      } else break;
+    }
+    var delta = newLen - oldLen;
+    var midStart = off;
+    var midEnd = sufOff + delta;
+    if (midEnd < midStart) return null;
+    var midStr = newStr.slice(midStart, midEnd);
+    if (midStr.length) {
+      var midParts = splitValueChunks(midStr);
+      for (var mi = 0; mi < midParts.length; mi++) {
+        items.push({ hash: chunkHash(midParts[mi]), len: midParts[mi].length, text: midParts[mi] });
+      }
+    }
+    for (var k = 0; k < suffixItems.length; k++) items.push(suffixItems[k]);
+    return items;
+  }
+  function buildChunkItems(oldRaw, oldEntry, str) {
+    var diff = diffValueChunks(oldRaw, oldEntry, str);
+    if (diff) return diff;
+    var parts = splitValueChunks(str);
+    var items = [];
+    for (var i = 0; i < parts.length; i++) {
+      items.push({ hash: chunkHash(parts[i]), len: parts[i].length, text: parts[i] });
+    }
+    return items;
   }
 
   function readAll(database) {
@@ -467,8 +618,8 @@
         var store = tx.objectStore(STORE);
         var out = new Map();
         var manifests = new Map();
-        var chunks = new Map();
         chunkIndex.clear();
+        chunkLastRaw.clear();
         var req = store.openCursor();
         req.onsuccess = function () {
           var cur = req.result;
@@ -476,7 +627,7 @@
             var k = String(cur.key);
             var v = cur.value;
             if (k.indexOf(CHUNK_PREFIX) === 0) {
-              chunks.set(k, v == null ? '' : String(v));
+              /* 分块记录先不装内存：下面对每个 manifest 逐个取块组装，降低启动时双份峰值 */
             } else if (v && typeof v === 'object' && v.__yanio_chunks) {
               manifests.set(k, Array.isArray(v.hashes) ? v.hashes.slice() : []);
             } else {
@@ -484,20 +635,52 @@
             }
             try { cur.continue(); } catch (e) { resolve(out); }
           } else {
-            manifests.forEach(function (hashes, key) {
-              var parts = [];
-              var complete = true;
-              for (var i = 0; i < hashes.length; i++) {
-                var ck = chunkKeyFor(key, hashes[i]);
-                if (!chunks.has(ck)) { complete = false; break; }
-                parts.push(chunks.get(ck));
+            var keys = Array.from(manifests.keys());
+            function next(i) {
+              if (i >= keys.length) { resolve(out); return; }
+              var key = keys[i];
+              var hashes = manifests.get(key);
+              if (!hashes.length) {
+                out.set(key, '');
+                chunkIndex.set(key, { hashes: [], lens: [] });
+                chunkLastRaw.set(key, '');
+                next(i + 1);
+                return;
               }
-              if (complete) {
-                out.set(key, parts.join(''));
-                chunkIndex.set(key, hashes);
-              }
-            });
-            resolve(out);
+              var finished = false;
+              var finishOne = function (ok) {
+                if (finished) return;
+                finished = true;
+                if (ok) {
+                  var lens = [];
+                  for (var li = 0; li < parts.length; li++) lens.push(parts[li].length);
+                  var raw = parts.join('');
+                  out.set(key, raw);
+                  chunkIndex.set(key, { hashes: hashes, lens: lens });
+                  chunkLastRaw.set(key, raw);
+                }
+                next(i + 1);
+              };
+              var parts = new Array(hashes.length);
+              try {
+                var tx2 = database.transaction(STORE, 'readonly');
+                var st2 = tx2.objectStore(STORE);
+                var left = hashes.length;
+                var failed = false;
+                hashes.forEach(function (h, idx) {
+                  var rq = st2.get(chunkKeyFor(key, h));
+                  rq.onsuccess = function () {
+                    if (finished || failed) return;
+                    if (rq.result == null) { failed = true; finishOne(false); return; }
+                    parts[idx] = String(rq.result);
+                    if (--left === 0) finishOne(true);
+                  };
+                  rq.onerror = function () { if (!finished && !failed) { failed = true; finishOne(false); } };
+                });
+                tx2.onabort = function () { if (!finished && !failed) { failed = true; finishOne(false); } };
+              } catch (e) { finishOne(false); }
+            }
+            next(0);
           }
         };
         req.onerror = function () { resolve(null); };
@@ -506,7 +689,25 @@
     });
   }
 
-  function makeTx(database, modeName) {
+  /* 非关键偏好类键不需要严格刷盘：事务统一放宽为 relaxed，移动端连续写更顺滑 */
+  var RELAXED_KEY_PREFIXES = [
+    'yanio.prefs.v1', 'yanio.stk.v1', 'yanio.usage.v1',
+    'yanio.watch.ui', 'yanio.backup.v1', 'yanio.beta.v1'
+  ];
+  function isRelaxedKey(key) {
+    key = String(key);
+    if (key.indexOf('__') === 0) return false;
+    for (var i = 0; i < RELAXED_KEY_PREFIXES.length; i++) {
+      if (key === RELAXED_KEY_PREFIXES[i] || key.indexOf(RELAXED_KEY_PREFIXES[i] + '.') === 0) return true;
+    }
+    return false;
+  }
+
+  function makeTx(database, modeName, relaxed) {
+    if (modeName === 'readwrite' && relaxed) {
+      try { return database.transaction(STORE, modeName, { durability: 'relaxed' }); }
+      catch (e) {}
+    }
     try { return database.transaction(STORE, modeName, { durability: 'strict' }); }
     catch (e) { return database.transaction(STORE, modeName); }
   }
@@ -680,19 +881,32 @@
         if (timer) clearTimeout(timer);
         if (ok) {
           plan.forEach(function (p) {
-            if (p.hashes) chunkIndex.set(p.key, p.hashes);
-            else chunkIndex.delete(p.key);
+            if (p.hashes) {
+              chunkIndex.set(p.key, { hashes: p.hashes, lens: p.lens });
+              if (p.raw != null) chunkLastRaw.set(p.key, p.raw);
+              else chunkLastRaw.delete(p.key);
+            } else {
+              chunkIndex.delete(p.key);
+              chunkLastRaw.delete(p.key);
+            }
           });
         }
         resolve(ok);
       }
       try {
-        tx = makeTx(database, 'readwrite');
+        var allRelaxed = batch.length > 0;
+        if (allRelaxed) {
+          for (var ri = 0; ri < batch.length; ri++) {
+            if (!isRelaxedKey(batch[ri][0])) { allRelaxed = false; break; }
+          }
+        }
+        tx = makeTx(database, 'readwrite', allRelaxed);
         var store = tx.objectStore(STORE);
         batch.forEach(function (entry) {
           var key = String(entry[0]);
           var value = entry[1];
-          var oldHashes = chunkIndex.get(key) || null;
+          var oldEntry = chunkIndex.get(key) || null;
+          var oldHashes = oldEntry ? oldEntry.hashes : null;
           if (value == null) {
             if (oldHashes) {
               var oldSet = Object.create(null);
@@ -706,24 +920,27 @@
           }
           var str = typeof value === 'string' ? value : String(value);
           if (str.length >= CHUNK_MIN_CHARS) {
-            var parts = splitValueChunks(str);
+            var oldRaw = chunkLastRaw.get(key);
+            var items = buildChunkItems(oldRaw, oldEntry, str);
             var hashes = [];
+            var lens = [];
             var newSet = Object.create(null);
             var oldSet2 = Object.create(null);
             if (oldHashes) oldHashes.forEach(function (h) { oldSet2[h] = 1; });
-            for (var i = 0; i < parts.length; i++) {
-              var h = chunkHash(parts[i]);
-              hashes.push(h);
-              newSet[h] = 1;
-              if (!oldSet2[h]) store.put(parts[i], chunkKeyFor(key, h));
+            for (var i = 0; i < items.length; i++) {
+              var it = items[i];
+              hashes.push(it.hash);
+              lens.push(it.len);
+              newSet[it.hash] = 1;
+              if (!oldSet2[it.hash] && it.text != null) store.put(it.text, chunkKeyFor(key, it.hash));
             }
             if (oldHashes) {
               oldHashes.forEach(function (oh) {
                 if (!newSet[oh]) store.delete(chunkKeyFor(key, oh));
               });
             }
-            store.put({ __yanio_chunks: 1, hashes: hashes }, key);
-            plan.push({ key: key, hashes: hashes });
+            store.put({ __yanio_chunks: 1, hashes: hashes, lens: lens }, key);
+            plan.push({ key: key, hashes: hashes, lens: lens, raw: str });
           } else {
             if (oldHashes) {
               var oldSet3 = Object.create(null);
@@ -744,6 +961,59 @@
           finish(false);
         }, TX_TIMEOUT);
       } catch (e) { finish(false); }
+    });
+  }
+
+  /* 回收没有任何 manifest 引用的孤立分块（读写在同一个事务里，跨标签页与正常写入串行，
+     不会删到别的窗口正在提交的新块）。 */
+  function gcOrphanChunks() {
+    return new Promise(function (resolve) {
+      if (mode !== 'idb' || !db) return resolve({ ok: false, removed: 0, bytes: 0 });
+      var done = false;
+      var timer = setTimeout(function () { finish({ ok: false, removed: 0, bytes: 0 }); }, 15000);
+      function finish(res) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(res);
+      }
+      try {
+        var tx = db.transaction(STORE, 'readwrite');
+        var store = tx.objectStore(STORE);
+        var chunkRecs = [];
+        var referenced = Object.create(null);
+        var result = { ok: true, removed: 0, bytes: 0 };
+        var req = store.openCursor();
+        req.onsuccess = function () {
+          var cur = req.result;
+          if (cur) {
+            var k = String(cur.key);
+            if (k.indexOf(CHUNK_PREFIX) === 0) {
+              var sv = cur.value == null ? '' : String(cur.value);
+              chunkRecs.push({ k: k, bytes: (k.length + sv.length) * 2 });
+            } else {
+              var v = cur.value;
+              if (v && typeof v === 'object' && v.__yanio_chunks && Array.isArray(v.hashes)) {
+                var prefix = CHUNK_PREFIX + encodeURIComponent(k) + ':';
+                for (var i = 0; i < v.hashes.length; i++) referenced[prefix + v.hashes[i]] = 1;
+              }
+            }
+            try { cur.continue(); } catch (e) {}
+          } else {
+            for (var j = 0; j < chunkRecs.length; j++) {
+              var rec = chunkRecs[j];
+              if (!referenced[rec.k]) {
+                store.delete(rec.k);
+                result.removed++;
+                result.bytes += rec.bytes;
+              }
+            }
+          }
+        };
+        tx.oncomplete = function () { finish(result); };
+        tx.onerror = function () { finish({ ok: false, removed: 0, bytes: 0 }); };
+        tx.onabort = function () { finish({ ok: false, removed: 0, bytes: 0 }); };
+      } catch (e) { finish({ ok: false, removed: 0, bytes: 0 }); }
     });
   }
 
@@ -928,6 +1198,7 @@
         });
         scheduleRetry(retryDelay);
         retryDelay = Math.min(retryDelay * 2, 60000);
+        emitStorageState();
       }
       /* 大值 / 安静写入：成功落盘后才发失效信号，让其它窗口能安全地回读最新值；
          落盘失败（退回原生）时仍把值内联广播出去，保持与旧行为一致 */
@@ -1217,7 +1488,11 @@
                 parts[idx] = String(rq.result);
                 if (--left === 0) {
                   done = true;
-                  resolve({ ok: true, value: parts.join('') });
+                  var raw = parts.join('');
+                  var lens = parts.map(function (p) { return p.length; });
+                  chunkIndex.set(key, { hashes: hashes, lens: lens });
+                  chunkLastRaw.set(key, raw);
+                  resolve({ ok: true, value: raw });
                 }
               };
               rq.onerror = fail;
@@ -1225,6 +1500,9 @@
             tx2.onabort = fail;
             return;
           }
+          /* 远端把它从大值改回了普通字符串：本地旧分块清单作废 */
+          chunkIndex.delete(key);
+          chunkLastRaw.delete(key);
           resolve({ ok: true, value: v == null ? null : String(v) });
         };
         req.onerror = function () { resolve({ ok: false }); };
@@ -1405,6 +1683,11 @@
     }
     if (rts) keyTs.set(key, Math.max(Number(keyTs.get(key)) || 0, rts));
     if (lw && (!baseTsValid || baseTs >= lw.ts || rts >= lw.ts)) lastWrite.delete(key);
+    /* 内联广播的远端更新不会带回 manifest；本地旧分块索引可能已过期，先作废 */
+    if (!d.invalidate && chunkIndex.has(key)) {
+      chunkIndex.delete(key);
+      chunkLastRaw.delete(key);
+    }
     applyRemoteValue(d, remoteRaw);
   }
 
@@ -1438,6 +1721,8 @@
       inflightBase.clear();
       retryMap.clear();
       staleInval.clear();
+      chunkIndex.clear();
+      chunkLastRaw.clear();
       notifyClients('remote', null, null, null, false, true);
       return;
     }
@@ -1574,6 +1859,10 @@
     subId = rootYS.__subscribe(function (ev) {
       if (!ev) return;
       if (ev.reload) { try { location.reload(); } catch (e) {} return; }
+      if (ev.storageState) {
+        try { window.dispatchEvent(new CustomEvent('yanio-storage-state', { detail: ev.storageState })); } catch (e) {}
+        return;
+      }
       if (ev.quiet) return;
       if (ev.clear) {
         pViewBase.clear();
@@ -1608,6 +1897,15 @@
     window.YanioStorage.retry = function () { try { if (typeof rootYS.retry === 'function') rootYS.retry(); } catch (e) {} };
     window.YanioStorage.bulkBegin = function () { try { rootYS.bulkBegin(); } catch (e) {} };
     window.YanioStorage.bulkEnd = function () { try { rootYS.bulkEnd(); } catch (e) {} };
+    window.YanioStorage.cas = function (key, baseRaw, nextRaw, quiet) {
+      return rootYS.__cas(owner, key, baseRaw, nextRaw, quiet);
+    };
+    window.YanioStorage.version = function (key) {
+      return typeof rootYS.version === 'function' ? rootYS.version(key) : 0;
+    };
+    window.YanioStorage.gcChunks = function () {
+      return typeof rootYS.gcChunks === 'function' ? rootYS.gcChunks() : Promise.resolve({ ok: false, removed: 0, bytes: 0 });
+    };
     return true;
   }
 
@@ -1762,7 +2060,17 @@
           ownerId);
       },
       remove: function (ownerId, key) { removeKey(String(key), ownerId); },
-      clear: function (ownerId) { clearAll(ownerId); }
+      clear: function (ownerId) { clearAll(ownerId); },
+      cas: function (ownerId, key, baseRaw, nextRaw, quiet) {
+        key = String(key);
+        var base = baseRaw == null ? null : String(baseRaw);
+        var cur = mem.has(key) ? mem.get(key) : null;
+        if (cur !== base) return false;
+        var baseTsVal = keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0;
+        writeKey(key, nextRaw == null ? '' : String(nextRaw), !!quiet,
+          { seen: true, raw: base, ts: baseTsVal }, ownerId || null);
+        return true;
+      }
     };
     if (!defineLocalStorage(shim)) return false;
     window.YanioStorage.shim = shim;

@@ -1,6 +1,6 @@
 /* toast */
 .toast{
-  position:absolute;left:50%;bottom:calc(34px + var(--safe-b) + var(--kb, 0px));z-index:80;
+  position:absolute;left:50%;bottom:calc(34px + var(--safe-b));z-index:80;
   transform:translate(-50%,8px);opacity:0;pointer-events:none;
   max-width:calc(100% - 32px);width:max-content;box-sizing:border-box;
   padding:9px 16px;border-radius:16px;
@@ -12,9 +12,11 @@
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* 输入弹层（H.ask）：与字卡库导入同款纸白卡 */
+/* 固定定位按整页居中，键盘期底部垫 --kb 把卡片压到可视区中间（不靠布局口自缩） */
 .ask-mask{
   position:fixed;inset:0;z-index:96;
-  display:flex;align-items:center;justify-content:center;padding:22px;
+  display:flex;align-items:center;justify-content:center;
+  padding:22px 22px calc(22px + var(--kb, 0px));
   background:rgba(30,30,28,.34);animation:askIn .18s ease both;
 }
 @keyframes askIn{from{opacity:0}to{opacity:1}}

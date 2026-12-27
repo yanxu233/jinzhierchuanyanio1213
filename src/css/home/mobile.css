@@ -36,7 +36,9 @@
    · body 平时是居中放手机框的，键盘期必须改成顶对齐，否则缩小后的 .home
      会垂直居中浮到屏幕中间，顶部空一大截、输入栏反而看不见。
    · .panel 是 .home 的子元素，跟着 .home 缩即可，不再单独扣 --kb 叠两份。
-   · 聊天 / 查手机是 fixed iframe，不吃 .home 尺寸，由自己的 bottom 让出 --kb。
+   · 聊天 / 查手机是 fixed iframe，不吃 .home 尺寸，键盘期同样按 --app-h 定高
+     （不靠固定定位容器的 bottom 差值），可视区高度与 100dvh 基线不一致时
+     也不会把 iframe 底部压到键盘后面。
    · 绝不用 visualViewport.offsetTop 去改 top：iOS 弹键盘动画期它会瞬时跳一下
      再回 0，顶栏跟着一上一下就是肉眼可见的抽搐。 */
 /* 手机宽度下 body 本来就满屏，顶对齐与居中视觉无差；
@@ -44,11 +46,20 @@
    .home 先垂直居中跳到屏幕中间再落回来（闪屏）。 */
 @media (max-width:519px){body{place-items:start center}}
 html.kb-open body{place-items:start center}
-html.kb-open .home{height:calc(100vh - var(--kb,0px));height:calc(100dvh - var(--kb,0px))}
-/* 聊天 / 查手机视图只有确认键盘占屏（html.kb-open）时才让出 --kb；
+/* 键盘期直接按 mobile.js 写出的可视区像素高 --app-h 定高；
+   旧内核没有该变量时退回 calc(100dvh - --kb)。 */
+html.kb-open .home{
+  height:calc(100vh - var(--kb,0px));height:calc(100dvh - var(--kb,0px));
+  height:var(--app-h, calc(100dvh - var(--kb,0px)));
+}
+/* 聊天 / 查手机视图只有确认键盘占屏（html.kb-open）时才改用可视区高度；
    地址栏 / 工具栏显隐、旧缓存残留的 --kb 都不能把视图底部空出来露出桌面底栏。 */
 .view-frame{bottom:0}
-html.kb-open .view-frame{bottom:var(--kb,0px)}
+html.kb-open .view-frame{
+  bottom:auto;
+  height:calc(100vh - var(--kb,0px));height:calc(100dvh - var(--kb,0px));
+  height:var(--app-h, calc(100dvh - var(--kb,0px)));
+}
 
 /* 键盘弹起时收起底部页签（触碰 / 问心 / 雪迹 / 动态 / 通话）：
    不然它们会被顶到键盘上方占掉一截，压住正在看的页面和输入框。

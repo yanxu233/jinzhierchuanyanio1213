@@ -274,14 +274,20 @@
   /* ---------------- 桌面通讯录（唯一联系人来源） ---------------- */
   let CONTACTS = [];
   let ME_AVATAR = '';
+  function identityApi() {
+    try { return (window.Y && window.Y.store && window.Y.store.identity) || null; } catch (e) { return null; }
+  }
+  function identityMe() {
+    const ID = identityApi();
+    if (!ID || typeof ID.get !== 'function') return null;
+    try { return ID.get('chat') || null; } catch (e) { return null; }
+  }
   function refreshContacts() {
     CONTACTS = [];
     ME_AVATAR = '';
     try {
-      const ID = window.Y && window.Y.store && window.Y.store.identity;
-      if (ID && typeof ID.get === 'function') {
-        try { const v = ID.get('chat'); if (v && v.meAvatar) ME_AVATAR = String(v.meAvatar); } catch (e) {}
-      }
+      const iv = identityMe();
+      if (iv && (iv.meAvatar || iv.meAvatarRef)) ME_AVATAR = String(iv.meAvatar || iv.meAvatarRef);
     } catch (e) {}
     try {
       const C = window.Y && window.Y.contacts;
@@ -386,6 +392,13 @@
       if (!cid) return;
       const R = window.Y && window.Y.reply;
       if (R && typeof R.markActiveBox === 'function') R.markActiveBox('vchat', cid);
+    } catch (e) {}
+  }
+  function clearVchatNotify(cid) {
+    try {
+      if (window.YanioControl && typeof window.YanioControl.clearNotify === 'function') {
+        window.YanioControl.clearNotify('vchat-chat', '', Date.now(), cid);
+      }
     } catch (e) {}
   }
   function relayOutgoing(cid, m) {
@@ -607,6 +620,12 @@
       if (m.recalledAt) o.recalledAt = Number(m.recalledAt) || 0;
     }
     if (m && m.fwd) o.fwd = String(m.fwd).slice(0, 20);
+    if (m && m.viaPhone) o.viaPhone = 1;
+    if (m && m.fwdVia) o.fwdVia = String(m.fwdVia).slice(0, 12);
+    if (m && m.fwdCard && typeof m.fwdCard === 'object') {
+      const ft = String(m.fwdCard.title || '').slice(0, 40);
+      if (ft) o.fwdCard = { kind: String(m.fwdCard.kind || '').slice(0, 20), title: ft, sub: String(m.fwdCard.sub || '').slice(0, 160) };
+    }
     return o;
   }
 
@@ -843,6 +862,32 @@
     return out;
   }
 
+  function syncIdentityProfile() {
+    const ID = identityApi();
+    if (!ID || !DB || !DB.profile) return false;
+    const v = identityMe() || {};
+    let dirty = false;
+    if (DB.profile.avatar) {
+      if (!v.meAvatarRef && typeof ID.setAvatar === 'function') {
+        try { if (ID.setAvatar('chat', 'me', DB.profile.avatar, { silent: true })) { DB.profile.avatar = ''; dirty = true; } } catch (e) {}
+      } else if (v.meAvatarRef) {
+        DB.profile.avatar = '';
+        dirty = true;
+      }
+    }
+    const pn = String(DB.profile.name || '').trim();
+    const vName = String(v.me || '').trim();
+    const isDef = function (n) { return !n || n === '用户' || n === '我' || n === '序'; };
+    if (!isDef(pn)) {
+      /* 旧版 vchat 自己的名字只迁一次到全局名片；之后设置里恢复默认不再被本地副本顶回来 */
+      if (isDef(vName) && typeof ID.setName === 'function') {
+        try { ID.setName('chat', 'me', pn, { remember: true, silent: true }); } catch (e) {}
+      }
+      DB.profile.name = '我';
+      dirty = true;
+    }
+    return dirty;
+  }
   function loadDb() {
     refreshContacts();
     let raw = null;
@@ -850,6 +895,8 @@
     let parsed = null;
     if (raw) { try { parsed = JSON.parse(raw); } catch (e) { parsed = null; } }
     DB = normalize(parsed);
+    if (syncIdentityProfile()) saveNow();
+    refreshContacts();
     if (!raw || !parsed || parsed.v !== VERSION) saveNow();
   }
   function saveNow() {
@@ -869,15 +916,21 @@
   }
 
   /* ---------------- 工具 ---------------- */
+  function meName() {
+    const v = identityMe();
+    const n = v && v.me ? String(v.me).trim() : '';
+    if (n && n !== '用户' && n !== '我' && n !== '序') return n;
+    return (DB && DB.profile && DB.profile.name) || '我';
+  }
   function contactName(id) {
-    if (id === 'me') return DB.profile.name;
+    if (id === 'me') return meName();
     const c = findContact(id);
     return c ? c.name : '联系人';
   }
   function avatarHtml(who, cls) {
     const w = who || {};
     const isMe = w === DB.profile || (!w.id && w.handle === DB.profile.handle);
-    const raw = w.avatarSrc ? String(w.avatarSrc) : (isMe ? (DB.profile.avatar || ME_AVATAR) : '');
+    const raw = w.avatarSrc ? String(w.avatarSrc) : (isMe ? (ME_AVATAR || DB.profile.avatar || '') : '');
     const klass = 'vc-ava ' + (raw ? 'has-img ' : '') + (cls ? cls + ' ' : '');
     if (raw) {
       const direct = resolveMediaRef(raw);
@@ -1344,7 +1397,7 @@
         '<button type="button" class="vc-me-ava-btn" data-vc="go" data-go="profile" aria-label="个人资料">' + avatarHtml(DB.profile, 'xl') + '<span class="vc-me-online" aria-hidden="true"></span></button>' +
         '<div class="vc-me-info">' +
           '<button type="button" class="vc-me-namebtn" data-vc="go" data-go="profile">' +
-            '<b>' + esc(DB.profile.name) + '</b>' +
+            '<b>' + esc(meName()) + '</b>' +
             '<small>微信号：' + esc(DB.profile.handle) + '</small>' +
           '</button>' +
           '<div class="vc-me-statusrow">' +
@@ -1593,12 +1646,15 @@
   function commentBarHtml() {
     if (!UI.commentFor) return '';
     const replyWho = UI.commentReply && UI.commentReply.cid ? contactName(UI.commentReply.cid) : '';
+    const epOn = UI.panel === 'emoji';
     return '<div class="vc-comment-bar">' +
+      '<button type="button" class="vc-comment-emoji-btn' + (epOn ? ' on' : '') + '" data-vc="comment-toggle-emoji" aria-label="' + (epOn ? '切换键盘' : '表情') + '" aria-expanded="' + (epOn ? 'true' : 'false') + '" aria-pressed="' + (epOn ? 'true' : 'false') + '">' + (epOn ? ICO.keyboard : ICO.smile) + '</button>' +
       (replyWho ? '<span class="vc-comment-rep">回复 ' + esc(replyWho) +
         '<button type="button" data-vc="comment-cancel-reply" aria-label="取消回复">×</button></span>' : '') +
       '<input id="vc-comment-input" class="vc-comment-input" type="text" maxlength="120" data-vc-comment value="' + esc(UI.commentDraft || '') + '" placeholder="' + esc(replyWho ? '回复 ' + replyWho : '评论') + '" aria-label="评论" autocomplete="off" enterkeyhint="send">' +
       '<button type="button" class="vc-comment-send" data-vc="post-comment-send" data-pid="' + esc(UI.commentFor) + '">发送</button>' +
-    '</div>';
+    '</div>' +
+    (epOn ? '<div class="vc-panel vc-emoji-panel vc-comment-emoji-panel" data-vc-panel="emoji">' + epPanelHtml() + '</div>' : '');
   }
   function visiblePosts(list) {
     const arr = (list || []).slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
@@ -1640,7 +1696,7 @@
         coverHtml() +
         '<div class="vc-moment-me">' +
           avatarHtml(DB.profile, 'moment-ava') +
-          '<span>' + esc(DB.profile.name) + '</span>' +
+          '<span>' + esc(meName()) + '</span>' +
         '</div>' +
       '</div>' +
       '<div class="vc-moment-signrow">' + sign + '</div>' +
@@ -1666,7 +1722,7 @@
       ? (DB.profile.sign
           ? '<button type="button" class="vc-moment-sign" data-vc="go" data-go="profile">' + esc(DB.profile.sign) + '</button>'
           : '<button type="button" class="vc-moment-sign muted" data-vc="go" data-go="profile">写一句个性签名</button>')
-      : '<span class="vc-moment-sign muted"></span>';
+      : '';
     const stSid = stNow && stNow.id !== 'me-profile' ? String(stNow.id) : '';
     const nowBtn = stNow
       ? '<button type="button" class="vc-author-status-now" data-vc="open-status" data-cid="' + esc(cid) + '" data-sid="' + esc(stSid) + '">' +
@@ -1708,7 +1764,7 @@
           '<span>' + esc(who.name || '联系人') + '</span>' +
         '</div>' +
       '</div>' +
-      '<div class="vc-moment-signrow">' + sign + '</div>' +
+      (sign ? '<div class="vc-moment-signrow">' + sign + '</div>' : '') +
       tabs + body +
       (DB.settings.days3 && tab === 'posts' ? '<div class="vc-foot-note">仅展示最近三天的朋友圈</div>' : '') +
     '</div>';
@@ -1937,7 +1993,7 @@
           '<span class="vc-set-main"><b>头像</b></span>' +
           '<span class="vc-chev">' + ICO.chev + '</span>' +
         '</button>' +
-        profileFieldRow('name', '名字', DB.profile.name) +
+        profileFieldRow('name', '名字', meName()) +
         profileFieldRow('handle', '微信号', DB.profile.handle) +
         profileFieldRow('sign', '个性签名', DB.profile.sign || '未填写') +
         '<button type="button" class="vc-set-row vc-set-btn" data-vc="open-myqr">' +
@@ -1945,7 +2001,7 @@
           '<span class="vc-chev">' + ICO.chev + '</span>' +
         '</button>' +
       '</div>' +
-      '<div class="vc-foot-note">资料只保存在本机，仅影响 vchat 里的「我」</div>' +
+      '<div class="vc-foot-note">头像和名字与「回复设置 → 形象」同步，六个聊天框共用；其余资料只影响 vchat 里的「我」</div>' +
     '</div>';
   }
 
@@ -2065,7 +2121,7 @@
     if (!UI.root) return;
     if (typeof H.ask !== 'function') { safeToast('当前版本不支持编辑资料'); return; }
     const map = {
-      name: { title: '修改名字', placeholder: '给自己起个名字', maxLen: 12, value: DB.profile.name },
+      name: { title: '修改名字', placeholder: '给自己起个名字', maxLen: 12, value: meName() },
       handle: { title: '修改微信号', placeholder: 'vchat_me', maxLen: 20, value: DB.profile.handle },
       sign: { title: '修改个性签名', placeholder: '写一句个性签名', maxLen: 30, value: DB.profile.sign }
     };
@@ -2077,7 +2133,14 @@
       if (field === 'name') {
         v = v.slice(0, 12);
         if (!v) { safeToast('名字不能为空'); return; }
-        DB.profile.name = v;
+        const ID = identityApi();
+        if (ID && typeof ID.setName === 'function') {
+          if (!ID.setName('chat', 'me', v, { remember: true })) { safeToast('名字没保存上，请稍后再试'); return; }
+          DB.profile.name = '我';
+        } else {
+          DB.profile.name = v;
+        }
+        refreshContacts();
       } else if (field === 'handle') {
         v = v.replace(/\s+/g, '').slice(0, 20) || 'vchat_me';
         DB.profile.handle = v;
@@ -2290,7 +2353,10 @@
     const isCard = m.kind === 'packet' || m.kind === 'transfer' || m.kind === 'family' || m.kind === 'gift' || m.kind === 'file' || m.kind === 'music' || m.kind === 'wenxin' || m.kind === 'touch' || m.kind === 'dice';
     const qHtml = vcQuoteHtml(m, c);
     let content;
-    if (m.kind === 'img' && m.img) {
+    if (m.fwdCard) {
+      const fcHtml = window.Y && Y.util && Y.util.fwdCardHtml ? Y.util.fwdCardHtml(m.fwdCard, m.fwd) : '';
+      content = '<div class="vc-bubble vc-fwd-card">' + fcHtml + '</div>';
+    } else if (m.kind === 'img' && m.img) {
       content = '<button type="button" class="vc-bubble-img' + (m.sticker ? ' sticker' : '') + '" data-vc="preview" data-mid="' + mid + '" aria-label="' + (m.sticker ? '查看表情包' : '查看图片') + '">' +
         (postImgTag(m.img) || '<img src="' + esc(m.img) + '" alt="聊天图片">') + '</button>';
     } else if (m.kind === 'dice') {
@@ -2317,7 +2383,8 @@
         ? V.btnHTML(text, mine) : '';
       content = '<div class="vc-bubble">' + esc(text) + speak + '</div>';
     }
-    const favMark = m.fav ? '<span class="vc-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
+    const fwdMark = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
+    const favMark = fwdMark + (m.fav ? '<span class="vc-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '');
     return '<div class="vc-msg ' + (mine ? 'me' : 'them') + (isCard ? ' kind-' + m.kind : '') + (merged ? ' merged' : '') + (qHtml ? ' has-quote' : '') + '" data-mid="' + mid + '">' +
       avatarHtml(who, 'sm') +
       '<div class="vc-msg-body">' + content + qHtml + favMark + '</div>' +
@@ -2556,8 +2623,19 @@
       '<div class="vc-ep-tabs" role="tablist" aria-label="表情分类">' + tabs + '</div>';
   }
   function epSendItem(it, key) {
+    if (!it) return;
+    if (UI.commentFor) {
+      if (it.src) {
+        insertTextAtCursor(key === 'image' ? '[图片]' : '[表情]');
+        return;
+      }
+      if (!it.text) return;
+      if (key === 'emoji') insertEmoji(it.text);
+      else insertTextAtCursor(String(it.text).slice(0, 120));
+      return;
+    }
     const cid = UI.cid;
-    if (!it || !cid || UI.view !== 'chat') return;
+    if (!cid || UI.view !== 'chat') return;
     if (it.src) {
       const msg = appendMsg(cid, { from: 'me', kind: 'img', img: it.src, sticker: it.type === 'sticker' ? 1 : 0 });
       if (!msg) return;
@@ -2858,9 +2936,9 @@
         '<div class="vc-modal-body">' +
           '<div class="vc-qr-card">' +
             '<span class="vc-qr-ava">' + avatarHtml(DB.profile, 'xl') + '</span>' +
-            '<b>' + esc(DB.profile.name || '我') + '</b>' +
+            '<b>' + esc(meName()) + '</b>' +
             '<small>微信号：' + esc(handle) + '</small>' +
-            '<div class="vc-qr-box">' + pseudoQrSvg(handle + '|' + DB.profile.name) + '</div>' +
+            '<div class="vc-qr-box">' + pseudoQrSvg(handle + '|' + meName()) + '</div>' +
             '<p>扫一扫上面的二维码图案，加我为朋友。</p>' +
             '<em>示意二维码，仅本地展示</em>' +
           '</div>' +
@@ -3007,7 +3085,7 @@
     if (UI.sheet === 'status') {
       const cid = UI.statusCid || UI.cid || 'me';
       const rec = findStatusRecord(cid, UI.statusSid || '');
-      const whoName = cid === 'me' ? (DB.profile.name || '我') : contactName(cid);
+      const whoName = cid === 'me' ? meName() : contactName(cid);
       if (!rec) {
         return '<div class="vc-sheet vc-status-sheet" data-vc="sheet-mask">' +
           '<div class="vc-sheet-panel"><div class="vc-status-detail vc-status-detail-empty"><b>没有状态</b><span>当前没有设置状态。</span></div></div>' +
@@ -3124,7 +3202,9 @@
     const look = DB.look || {};
     const darkCls = look.dark === 'on' ? ' is-dark' : (look.dark === 'off' ? ' is-light' : '');
     const animCls = UI.navAnim === 'push' ? ' vc-push' : (UI.navAnim === 'fade' ? ' vc-enter' : '');
+    const commentEp = !!(UI.commentFor && UI.panel === 'emoji');
     const cls = 'vc-app' + (isChat ? ' is-chat' : '') + (isRoot ? '' : ' is-sub') + darkCls + animCls +
+      (commentEp ? ' is-comment-emoji' : '') +
       ((UI.view === 'moments' || UI.view === 'author') ? ' is-moments' : '') + (UI.view === 'contacts' ? ' is-contacts' : '') +
       (UI.view === 'me' ? ' is-me' : '') + (UI.view === 'chats' ? ' is-chats' : '');
     const homebar = isRoot ? '<button type="button" class="vc-homebar" data-vc="exit" aria-label="返回桌面" title="返回桌面"><i></i></button>' : '';
@@ -3227,20 +3307,27 @@
   }
   function onFocusIn(e) {
     const t = e && e.target;
-    if (!t || !t.matches || !t.matches('[data-vc-input]')) return;
+    const isComment = !!(t && t.matches && t.matches('[data-vc-comment]'));
+    if (!t || !t.matches || (!isComment && !t.matches('[data-vc-input]'))) return;
     if (UI.panel !== 'emoji' || !isCoarse() || !UI.root) return;
     UI.panel = '';
-    const panel = UI.root.querySelector('.vc-emoji-panel');
+    const panel = UI.root.querySelector(isComment ? '.vc-comment-emoji-panel' : '.vc-emoji-panel');
     if (panel) panel.hidden = true;
-    const btn = UI.root.querySelector('[data-vc="toggle-emoji"]');
+    const btn = UI.root.querySelector(isComment ? '[data-vc="comment-toggle-emoji"]' : '[data-vc="toggle-emoji"]');
     if (btn) {
       btn.classList.remove('on');
       btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-pressed', 'false');
       btn.setAttribute('aria-label', '表情');
       btn.innerHTML = ICO.smile;
     }
-    const chat = UI.root.querySelector('.vc-chat');
-    if (chat) chat.classList.remove('has-panel');
+    if (isComment) {
+      const app = UI.root.querySelector('.vc-app');
+      if (app) app.classList.remove('is-comment-emoji');
+    } else {
+      const chat = UI.root.querySelector('.vc-chat');
+      if (chat) chat.classList.remove('has-panel');
+    }
   }
 
   function paint(opts) {
@@ -3360,12 +3447,24 @@
     if (!m) return null;
     if (m.kind === 'img' && m.img && String(m.img).indexOf('data:') === 0) m.img = vcHoldMedia(m.img, 'chat');
     if (m.quote && m.quote.img && String(m.quote.img).indexOf('data:') === 0) m.quote.img = vcHoldMedia(m.quote.img, 'chat');
+    if (m.from === 'me' && m.kind === 'img' && m.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
+      try { H.msgActions.autoSaveToAlbum(m.img, m.text || '聊天图片'); } catch (e) {}
+    }
     arr.push(m);
     if (arr.length > 400) arr.splice(0, arr.length - 400);
     saveSoon();
     if (m.from === 'me') {
       markVchatActive(cid);
       relayOutgoing(cid, m);
+    } else if (m.kind !== 'sys' && !m.fwd && !m.recalled) {
+      /* 聊天框来消息统一通知：桌面横幅 / 后台系统通知 / 未读角标 */
+      try {
+        window.dispatchEvent(new CustomEvent('yanio:chatbox-message', { detail: {
+          box: 'vchat', cid: cid, contactId: cid, at: m.at,
+          kind: m.kind, text: m.text || '', img: m.img || '', sticker: m.sticker ? 1 : 0,
+          giftName: (m.gift && m.gift.name) || '', localApp: true
+        } }));
+      } catch (e) {}
     }
     return m;
   }
@@ -3555,6 +3654,7 @@
     UI.navAnim = 'push';
     markVchatActive(cid);
     clearTransient();
+    clearVchatNotify(cid);
     if (DB.unread[cid]) {
       delete DB.unread[cid];
       saveSoon();
@@ -3618,9 +3718,20 @@
     if (!t || typeof t !== 'object') return '';
     const at = Number(t.at) || 0;
     if (at && Date.now() - at > 60000) return '';
-    if (H && H._vchatTarget && Number(H._vchatTarget.at) === at) H._vchatTarget = null;
+    if (H && H._chatboxTarget && Number(H._chatboxTarget.at) === at) H._chatboxTarget = null;
     const view = String(t.view || 'moments');
     const cid = String(t.cid || '');
+    if (view === 'chat' && cid && findContact(cid)) {
+      enterTab('chats');
+      UI.view = 'chat';
+      UI.cid = cid;
+      UI.stack = ['chats'];
+      UI.navAnim = '';
+      markVchatActive(cid);
+      if (DB.unread[cid]) { delete DB.unread[cid]; saveSoon(); }
+      clearVchatNotify(cid);
+      return '';
+    }
     if (view === 'author' && cid && (cid === 'me' || findContact(cid))) {
       enterTab('moments');
       UI.view = 'author';
@@ -3639,6 +3750,15 @@
   }
   function applyVchatRouteTarget(t) {
     if (!UI.root || !DB || !t) return false;
+    if (String(t.view || '') === 'chat') {
+      const cid = String(t.cid || '');
+      if (!cid || !findContact(cid)) return false;
+      if (H && H._chatboxTarget && Number(H._chatboxTarget.at) === Number(t.at)) H._chatboxTarget = null;
+      UI.modal = null; UI.sheet = ''; UI.preview = ''; UI.previewList = []; UI.previewIdx = 0;
+      UI.plusMenu = false; UI.postMenu = '';
+      openChat(cid, 'chats');
+      return true;
+    }
     const pid = applyVchatTargetState(t);
     paint({ scrollBody: 0 });
     if (pid) scrollVchatPost(pid);
@@ -4129,7 +4249,14 @@
       Promise.resolve(compAva).then(function (src) {
         if (!src || String(src).indexOf('data:image/') !== 0) throw new Error('bad image');
         if (!UI.root || !DB) return;
-        DB.profile.avatar = vcHoldMedia(String(src), 'img');
+        const ID = identityApi();
+        if (ID && typeof ID.setAvatar === 'function') {
+          if (!ID.setAvatar('chat', 'me', String(src), {})) throw new Error('save fail');
+          DB.profile.avatar = '';
+        } else {
+          DB.profile.avatar = vcHoldMedia(String(src), 'img');
+        }
+        refreshContacts();
         saveNow();
         paint();
         safeToast('头像已更新');
@@ -4202,6 +4329,24 @@
 
   function insertTextAtCursor(text) {
     if (!text) return;
+    const ci = UI.commentFor && UI.root ? UI.root.querySelector('#vc-comment-input') : null;
+    if (ci) {
+      const focused = document.activeElement === ci;
+      const start = focused && typeof ci.selectionStart === 'number' ? ci.selectionStart : ci.value.length;
+      const end = focused && typeof ci.selectionEnd === 'number' ? ci.selectionEnd : ci.value.length;
+      const v = ci.value;
+      const next = (v.slice(0, start) + text + v.slice(end)).slice(0, 120);
+      ci.value = next;
+      UI.commentDraft = next;
+      const pos = Math.min(next.length, start + text.length);
+      if (!isCoarse()) {
+        try {
+          ci.focus({ preventScroll: true });
+          ci.setSelectionRange(pos, pos);
+        } catch (e) {}
+      }
+      return;
+    }
     const ta = UI.root && UI.root.querySelector('[data-vc-input]');
     if (!ta) return;
     const focused = document.activeElement === ta;
@@ -4255,6 +4400,7 @@
     UI.commentFor = pid;
     if (reply && reply.cid) UI.commentReply = { cid: String(reply.cid) };
     UI.postMenu = '';
+    UI.panel = '';
     UI.commentFocus = true;
     paint();
   }
@@ -4279,6 +4425,7 @@
     UI.commentReply = null;
     UI.commentDraft = '';
     UI.commentFocus = false;
+    UI.panel = '';
     saveNow();
     try {
       if (H && H.social && typeof H.social.onMyVchatComment === 'function') H.social.onMyVchatComment(p, cmt);
@@ -4767,6 +4914,13 @@
     }
     paint();
   }
+  function onIdentityChanged() {
+    if (!UI.root) { refreshContacts(); return; }
+    refreshContacts();
+    if (syncIdentityProfile()) saveSoon();
+    refreshContacts();
+    paint();
+  }
 
   function jumpToLetter(letter) {
     if (!UI.root) return;
@@ -4804,6 +4958,20 @@
     if (!box) return;
     const ctl = md.startSelect(box, {
       itemSelector: '.vc-msg[data-mid]',
+      onForward: function (els) {
+        const picked = [];
+        els.forEach(function (el) {
+          const m = vcFindMsgById(el.getAttribute('data-mid'));
+          if (m && m.kind !== 'sys' && !m.recalled) picked.push(m);
+        });
+        if (!picked.length) return;
+        if (md.pickForward) md.pickForward(picked, 'vchat');
+        else {
+          let ok = 0;
+          picked.forEach(function (p) { if (H.forwardToChat && H.forwardToChat(p, 'vchat')) ok++; });
+          safeToast(ok ? '已转发到聊天' : '这些内容转发不了');
+        }
+      },
       onFav: function (els) {
         const arr = DB && DB.chats ? DB.chats[UI.cid] || [] : [];
         const now = Date.now();
@@ -4856,24 +5024,6 @@
         }
       });
     }
-    items.push({
-      key: 'fwd', icon: '↗', label: '转发',
-      onClick: function () {
-        let payload = { kind: 'text', text: text || '[消息]' };
-        if (m.kind === 'img' && m.img) payload = { kind: 'image', img: m.img, text: m.text || '图片' };
-        else if (m.kind === 'voice' && m.voice) payload = { kind: 'voice', dur: m.voice.dur || 3, audio: m.voice.audio || '', text: '[语音]' };
-        md.forwardToChat(payload, 'vchat');
-      }
-    });
-    items.push({
-      key: 'fav', icon: '★', label: m.fav ? '取消收藏' : '收藏',
-      onClick: function () {
-        if (m.fav) delete m.fav; else m.fav = Date.now();
-        saveNow();
-        paint();
-        safeToast(m.fav ? '已收藏' : '已取消收藏');
-      }
-    });
     if (m.kind === 'text' && md.voiceAvailable && md.voiceAvailable(mine, m.text || '')) {
       items.push({ key: 'speak', icon: '♪', label: '朗读', onClick: function () { md.speak(m.text || ''); } });
     }
@@ -4934,7 +5084,7 @@
         UI.lastAvaTap = { mid: mid, at: now };
       }
     }
-    if (UI.panel && t && t.closest && !t.closest('.vc-inputbar') && !t.closest('.vc-panel')) {
+    if (UI.panel && t && t.closest && !t.closest('.vc-inputbar') && !t.closest('.vc-panel') && !t.closest('.vc-comment-bar')) {
       UI.panel = '';
       paint({ scrollBottom: true });
     }
@@ -4945,13 +5095,16 @@
       const mb = UI.root.querySelector('.vc-post-more.on');
       if (mb) { mb.classList.remove('on'); mb.setAttribute('aria-expanded', 'false'); }
     }
-    if (UI.commentFor && t && t.closest && !t.closest('.vc-comment-bar') && !t.closest('[data-vc="post-comment"]') && !t.closest('[data-vc="reply-comment"]')) {
+    if (UI.commentFor && t && t.closest && !t.closest('.vc-comment-bar') && !t.closest('.vc-comment-emoji-panel') && !t.closest('[data-vc="post-comment"]') && !t.closest('[data-vc="reply-comment"]')) {
       UI.commentFor = '';
       UI.commentReply = null;
       UI.commentDraft = '';
       UI.commentFocus = false;
+      UI.panel = '';
       const cb = UI.root.querySelector('.vc-comment-bar');
       if (cb) cb.remove();
+      const cp = UI.root.querySelector('.vc-comment-emoji-panel');
+      if (cp) cp.remove();
     }
     const el = t && t.closest ? t.closest('[data-vc]') : null;
     if (!el) return;
@@ -5130,6 +5283,24 @@
           if (isCoarse()) {
             const inp = UI.root.querySelector('[data-vc-input]');
             if (inp) { try { inp.blur(); } catch (err) {} }
+          }
+        }
+        return;
+      }
+      case 'comment-toggle-emoji': {
+        if (!UI.commentFor) return;
+        if (UI.panel === 'emoji') {
+          UI.panel = '';
+          UI.commentFocus = true;
+          paint();
+        } else {
+          UI.panel = 'emoji';
+          UI.commentFocus = false;
+          epOpen('emoji');
+          paint();
+          if (isCoarse()) {
+            const ci = UI.root.querySelector('#vc-comment-input');
+            if (ci) { try { ci.blur(); } catch (err) {} }
           }
         }
         return;
@@ -5919,7 +6090,8 @@
       if (pvOpen) { closePreview(); e.preventDefault(); return; }
       if (UI.plusMenu) { UI.plusMenu = false; paint(); e.preventDefault(); return; }
       if (UI.postMenu) { UI.postMenu = ''; paint(); e.preventDefault(); return; }
-      if (UI.commentFor) { UI.commentFor = ''; UI.commentReply = null; UI.commentDraft = ''; paint(); e.preventDefault(); return; }
+      if (UI.commentFor && UI.panel === 'emoji') { UI.panel = ''; UI.commentFocus = false; paint(); e.preventDefault(); return; }
+      if (UI.commentFor) { UI.commentFor = ''; UI.commentReply = null; UI.commentDraft = ''; UI.commentFocus = false; UI.panel = ''; paint(); e.preventDefault(); return; }
       if (UI.view === 'chat' && UI.panel) { UI.panel = ''; paint(); e.preventDefault(); }
       if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) < 0) { goBack(); e.preventDefault(); }
     }
@@ -6091,9 +6263,9 @@
     root.addEventListener('focusin', onFocusIn);
     UI.quote = null;
     let routePostId = '';
-    const routeT = H && H._vchatTarget;
-    if (routeT && typeof routeT === 'object' && (!Number(routeT.at) || Date.now() - Number(routeT.at) <= 60000)) {
-      H._vchatTarget = null;
+    const routeT = H && H._chatboxTarget;
+    if (routeT && routeT.box === 'vchat' && (!Number(routeT.at) || Date.now() - Number(routeT.at) <= 60000)) {
+      H._chatboxTarget = null;
       routePostId = applyVchatTargetState(routeT);
     }
     if (H.msgActions && H.msgActions.bindLongPress) {
@@ -6165,12 +6337,14 @@
   }
 
   if (H && typeof window !== 'undefined') {
-    window.addEventListener('yanio:vchat-route', function (e) {
-      if (e && e.detail) applyVchatRouteTarget(e.detail);
+    window.addEventListener('yanio:chatbox-route', function (e) {
+      const d = e && e.detail;
+      if (d && d.box === 'vchat') applyVchatRouteTarget(d);
     });
     window.addEventListener('yanio:panel-close', function () { if (UI.root) teardown(); });
     window.addEventListener('pagehide', function () { if (UI.root) teardown(); });
     window.addEventListener('yanio:contacts-changed', onContactsChanged);
+    window.addEventListener('yanio:identity', onIdentityChanged);
     window.addEventListener('yanio:vchat-changed', syncFromExternal);
     document.addEventListener('visibilitychange', function () {
       if (!UI.camOpen || UI.camShot) return;
@@ -6188,6 +6362,16 @@
       if (UI.root) { try { hydratePostMedia(UI.root); if (H && H.hydrateShotCards) H.hydrateShotCards(UI.root); } catch (e) {} }
     });
 
+    H.chatboxView = H.chatboxView || {};
+    H.chatboxView.vchat = function (cid) {
+      return !!(UI.root && UI.root.isConnected && H.current === 'vchat' && UI.view === 'chat' &&
+        UI.cid && String(UI.cid) === String(cid) && (!H.panel || !H.panel.hidden));
+    };
+    H.chatboxMarkRead = H.chatboxMarkRead || {};
+    H.chatboxMarkRead.vchat = function (cid) {
+      if (!DB) return;
+      if (DB.unread && DB.unread[cid]) { delete DB.unread[cid]; saveSoon(); }
+    };
     H.register('vchat', { title: 'vchat', build: build });
   }
 })();

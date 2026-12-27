@@ -676,7 +676,7 @@
     const parsed = RK.parseQuery(statsState.query);
     return favSectionBody(s.favMine, 'mine', s,
         '<div class="st-sub">我收藏的 · ' + fmtNum(s.favMine.length) + ' 条</div>',
-        '还没有我收藏的消息。在聊天里长按一条消息选「收藏」会出现在这里。', parsed) +
+        '还没有我收藏的消息。在聊天里长按消息进入多选再点「收藏」会出现在这里。', parsed) +
       favSectionBody(s.favTa, 'ta', s,
         '<div class="st-sub">' + esc(s.peerName) + ' 收藏的 · ' + fmtNum(s.favTa.length) + ' 条</div>',
         esc(s.peerName) + ' 还没有收藏消息。', parsed);
@@ -693,7 +693,7 @@
         placeholder: '搜收藏的句子、说话人或日期… 多词/“短语”/-排除'
       }) +
       '<div id="st-favs-body">' + favsBodyHtml(s) + '</div>' +
-      '<p class="rp-hint">数据来自本机聊天记录里的真实星标；在聊天里长按消息可以收藏或取消。</p>' +
+      '<p class="rp-hint">数据来自本机聊天记录里的真实星标；在聊天里长按消息进入多选可以收藏或取消。</p>' +
     '</div>';
   }
 

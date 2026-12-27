@@ -1180,7 +1180,14 @@
     if(item.kind === 'image' || item.kind === 'sticker' || item.kind === 'packet') article.dataset.yfReady = '1';
     let inner = '';
     let pendingImg = '';
-    if(item.kind === 'image'){
+    if(item.fwdCard){
+      const fc = item.fwdCard || {};
+      inner = '<div class="bubble fwd-card" role="note">' +
+        '<span class="fwd-card-k">转发 · ' + escHtml(item.fwd || '消息') + '</span>' +
+        '<b>' + escHtml(fc.title || '转发消息') + '</b>' +
+        (fc.sub ? '<em>' + escHtml(fc.sub) + '</em>' : '') +
+      '</div>';
+    } else if(item.kind === 'image'){
       /* 地址还没取到（IndexedDB 里的 mref）时先不写 src，避免 <img src=""> 请求当前页 */
       const raw = String(item.src || '');
       const pic = /^mref:/.test(raw) ? mediaSrcSync(raw) : raw;
@@ -1258,7 +1265,9 @@
     } else {
       inner = textInner(item, cid);
     }
-    const meta = '<div class="meta"><span class="mtime">' + now + '</span>' +
+    const fwdTag = (item.fwd && !item.fwdCard && !/^【转发 · /.test(String(item.text || '')))
+      ? '<span class="fwd-badge">转发 · ' + escHtml(item.fwd) + '</span>' : '';
+    const meta = '<div class="meta">' + fwdTag + '<span class="mtime">' + now + '</span>' +
       (side === 'me' ? '<span class="receipt">已送达</span>' : '<span class="receipt">已读</span>') + '</div>';
     article.innerHTML = (side === 'me' ? AVA_ME : AVA_TA) +
       '<div class="body">' + inner + meta + '</div>';
@@ -2097,6 +2106,36 @@
     return makeMsg('ta', Object.assign({}, item, { viaPhone: 1 }), cid);
   }
 
+  /* 我在聊天里发出的图片自动收进桌面相册：优先走父页 Home.msgActions，保证写的是同一份 H.S */
+  function autoAlbumAdd(ref, caption){
+    ref = String(ref || '').trim();
+    if(!ref) return;
+    try {
+      var w = window;
+      for(var i = 0; i < 5 && w.parent && w.parent !== w; i++){
+        w = w.parent;
+        try {
+          var PH = w.Home;
+          if(PH && PH.msgActions && typeof PH.msgActions.autoSaveToAlbum === 'function'){
+            PH.msgActions.autoSaveToAlbum(ref, caption || '聊天图片');
+            return;
+          }
+        } catch(err){}
+      }
+    } catch(e) {}
+    try {
+      var doc = JSON.parse(localStorage.getItem('yanio.glass.home.v1') || 'null');
+      if(!doc || typeof doc !== 'object') return;
+      if(!Array.isArray(doc.photos)) doc.photos = [];
+      if(doc.photos.some(function(p){ return p && p.src === ref; })) return;
+      doc.photos.unshift({
+        id: 'from-chat-sent-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        src: ref, cap: caption || '聊天图片', cat: '', at: Date.now()
+      });
+      localStorage.setItem('yanio.glass.home.v1', JSON.stringify(doc));
+    } catch(e) {}
+  }
+
   function sendCustom(payload, sessArg){
     if(!payload || !payload.kind) return;
     const sess = sessArg && sessArg.cid ? sessArg : activeSession();
@@ -2105,6 +2144,10 @@
     if(active) dropEmpty();
     const at = Date.now();
     const item = Object.assign({ at: at }, payload);
+    if(!POV && !PREVIEW && item.kind === 'image'){
+      const albumRef = String(item.src || item.img || '');
+      if(albumRef) autoAlbumAdd(albumRef, item.text || '聊天图片');
+    }
     if(POV) item.viaPhone = 1;
     let el = null;
     if(active){
@@ -2677,6 +2720,7 @@
         chat.insertBefore(el, typing);
       }
       const rec = recordMessage(POV ? 'ta' : 'me', stored, el, at, cid);
+      if(!POV && !PREVIEW) autoAlbumAdd(ref, '聊天图片');
       if(active) scrollBottom(true);
       if(POV){
         if(barrierActive(cid)) releaseBarrier(cid);
@@ -2875,15 +2919,213 @@
     if(cid && !isActiveCid(cid)) return;
     try { document.dispatchEvent(new CustomEvent('yanio-chat-persisted')); } catch(e) {}
   }
+
+  /* ---------- 追加式写入 ----------
+     新增一条消息时不再整份 JSON.parse + JSON.stringify：
+     扫描出顶层 messages 数组末尾 / meta 对象位置（只做一次，之后按插入长度增量更新缓存），
+     直接把新消息的 JSON 拼到数组末尾并只重写很小的 meta 对象。
+     任何结构对不上（其它模块刚改过存档、字段被删、非标准 JSON）自动退回原来的整份读写。 */
+  const chatAppendCache = new Map(); // key -> { raw, msgStart, msgEnd, hasItems, metaStart, metaEnd }
+  function chatKeyFor(cid){
+    cid = String(cid || '');
+    return (!cid || cid === activeCid()) ? CHAT_KEY : (ARCHIVE_PREFIX + cid);
+  }
+  function findJsonStringEnd(s, i){
+    i++;
+    while(i < s.length){
+      const c = s.charCodeAt(i);
+      if(c === 92){ i += 2; continue; }
+      if(c === 34) return i + 1;
+      i++;
+    }
+    return -1;
+  }
+  function findJsonValueEnd(s, i){
+    while(i < s.length){
+      const c = s.charCodeAt(i);
+      if(c === 32 || c === 9 || c === 10 || c === 13){ i++; continue; }
+      break;
+    }
+    if(i >= s.length) return -1;
+    const first = s[i];
+    if(first === '"') return findJsonStringEnd(s, i);
+    if(first === '{' || first === '['){
+      let depth = 0;
+      while(i < s.length){
+        const ch = s[i];
+        if(ch === '"'){
+          i = findJsonStringEnd(s, i);
+          if(i < 0) return -1;
+          continue;
+        }
+        if(ch === '{' || ch === '[') depth++;
+        else if(ch === '}' || ch === ']'){
+          depth--;
+          if(depth === 0) return i + 1;
+        }
+        i++;
+      }
+      return -1;
+    }
+    while(i < s.length && s[i] !== ',' && s[i] !== '}' && s[i] !== ']' && s[i] !== ' ' && s[i] !== '\n' && s[i] !== '\r' && s[i] !== '\t') i++;
+    return i;
+  }
+  function scanChatLayout(raw){
+    if(typeof raw !== 'string' || !raw.length) return null;
+    let i = 0;
+    function skipWs(){
+      while(i < raw.length){
+        const c = raw[i];
+        if(c === ' ' || c === '\n' || c === '\r' || c === '\t') i++;
+        else break;
+      }
+    }
+    skipWs();
+    if(raw[i] !== '{') return null;
+    i++;
+    const out = { raw: raw, msgStart: -1, msgEnd: -1, hasItems: false, metaStart: -1, metaEnd: -1 };
+    while(i < raw.length){
+      skipWs();
+      if(raw[i] === '}') break;
+      if(raw[i] === ','){ i++; skipWs(); }
+      if(raw[i] !== '"') return null;
+      const kEnd = findJsonStringEnd(raw, i);
+      if(kEnd < 0) return null;
+      let key;
+      try { key = JSON.parse(raw.slice(i, kEnd)); } catch(e) { return null; }
+      i = kEnd;
+      skipWs();
+      if(raw[i] !== ':') return null;
+      i++;
+      skipWs();
+      const vStart = i;
+      const vEnd = findJsonValueEnd(raw, i);
+      if(vEnd < 0) return null;
+      if(key === 'messages' && raw[vStart] === '['){
+        out.msgStart = vStart;
+        out.msgEnd = vEnd - 1;
+        let p = vStart + 1;
+        while(p < out.msgEnd && (raw[p] === ' ' || raw[p] === '\n' || raw[p] === '\r' || raw[p] === '\t')) p++;
+        out.hasItems = p < out.msgEnd;
+      } else if(key === 'meta' && raw[vStart] === '{'){
+        out.metaStart = vStart;
+        out.metaEnd = vEnd;
+      }
+      i = vEnd;
+    }
+    if(out.msgEnd < 0 || out.msgStart < 0 || raw[out.msgEnd] !== ']') return null;
+    return out;
+  }
+  function appendChatMessageFast(cid, m, ts){
+    try {
+      const key = chatKeyFor(cid);
+      const raw = localStorage.getItem(key);
+      if(!raw) return false;
+      let layout = chatAppendCache.get(key);
+      if(!layout || layout.raw !== raw){
+        layout = scanChatLayout(raw);
+        if(!layout || layout.metaStart < 0) return false;
+      }
+      const meta = JSON.parse(raw.slice(layout.metaStart, layout.metaEnd));
+      if(!meta || typeof meta !== 'object' || Array.isArray(meta)) return false;
+      meta.lastReplyAt = ts;
+      const metaNew = JSON.stringify(meta);
+      const insert = (layout.hasItems ? ',' : '') + JSON.stringify(m);
+      let out, next;
+      if(layout.msgEnd < layout.metaStart){
+        /* 常见结构：messages 在 meta 前，插入数组末尾后 meta 整体后移 */
+        out = raw.slice(0, layout.msgEnd) + insert + raw.slice(layout.msgEnd, layout.metaStart) +
+          metaNew + raw.slice(layout.metaEnd);
+        const metaStart = layout.metaStart + insert.length;
+        next = {
+          raw: out, msgStart: layout.msgStart, msgEnd: layout.msgEnd + insert.length,
+          hasItems: true, metaStart: metaStart, metaEnd: metaStart + metaNew.length
+        };
+      } else {
+        /* meta 在 messages 前：替换 meta 会改变后续索引 */
+        const delta = metaNew.length - (layout.metaEnd - layout.metaStart);
+        out = raw.slice(0, layout.metaStart) + metaNew + raw.slice(layout.metaEnd, layout.msgEnd) +
+          insert + raw.slice(layout.msgEnd);
+        next = {
+          raw: out, msgStart: layout.msgStart + delta,
+          msgEnd: layout.msgEnd + delta + insert.length, hasItems: true,
+          metaStart: layout.metaStart, metaEnd: layout.metaStart + metaNew.length
+        };
+      }
+      writeChatRawKey(key, out, null);
+      chatAppendCache.set(key, next);
+      return true;
+    } catch(e) {
+      return false;
+    }
+  }
+  function writeChatRawKey(key, raw, opts){
+    try {
+      if (opts && opts.quiet && window.YanioStorage && typeof window.YanioStorage.setItemQuiet === 'function') {
+        window.YanioStorage.setItemQuiet(key, raw);
+      } else {
+        localStorage.setItem(key, raw);
+      }
+      return true;
+    } catch(e) {
+      try { console.warn('[yanio] chat save failed'); } catch(_) {}
+      return false;
+    }
+  }
+  /* 只改 meta 字段（草稿等）时也走轻量改写：只重写 meta 这一小段 JSON，不动 messages */
+  function patchChatMetaFast(cid, mutate, opts){
+    try {
+      const key = chatKeyFor(cid);
+      const raw = localStorage.getItem(key);
+      if(!raw) return false;
+      let layout = chatAppendCache.get(key);
+      if(!layout || layout.raw !== raw){
+        layout = scanChatLayout(raw);
+        if(!layout || layout.metaStart < 0) return false;
+      }
+      const meta = JSON.parse(raw.slice(layout.metaStart, layout.metaEnd));
+      if(!meta || typeof meta !== 'object' || Array.isArray(meta)) return false;
+      const changed = !!mutate(meta);
+      if(!changed){ chatAppendCache.set(key, layout); return true; }
+      const metaNew = JSON.stringify(meta);
+      const delta = metaNew.length - (layout.metaEnd - layout.metaStart);
+      const out = raw.slice(0, layout.metaStart) + metaNew + raw.slice(layout.metaEnd);
+      const next = {
+        raw: out, msgStart: layout.msgStart, msgEnd: layout.msgEnd,
+        hasItems: layout.hasItems, metaStart: layout.metaStart,
+        metaEnd: layout.metaStart + metaNew.length
+      };
+      if(layout.msgStart > layout.metaEnd){
+        next.msgStart += delta;
+        next.msgEnd += delta;
+      }
+      if(!writeChatRawKey(key, out, opts)) return false;
+      chatAppendCache.set(key, next);
+      return true;
+    } catch(e) {
+      return false;
+    }
+  }
   /* 输入草稿按联系人存进各自聊天文档的 meta.draft：切换联系人再回来还能接着打 */
   let draftTimer = 0;
   function saveDraftNow(){
     if(draftTimer){ clearTimeout(draftTimer); draftTimer = 0; }
     if(POV || PREVIEW || !input) return;
+    const val = String(input.value || '');
+    const handled = patchChatMetaFast('', function(meta){
+      if(val){
+        if(meta.draft === val) return false;
+        meta.draft = val.slice(0, 4000);
+        return true;
+      }
+      if(!('draft' in meta)) return false;
+      delete meta.draft;
+      return true;
+    }, { quiet: true });
+    if(handled) return;
     const doc = readChatDoc();
     if(!doc) return;
     if(!doc.meta || typeof doc.meta !== 'object') doc.meta = {};
-    const val = String(input.value || '');
     if(val){
       if(doc.meta.draft === val) return;
       doc.meta.draft = val.slice(0, 4000);
@@ -3102,12 +3344,6 @@
   /* 一条消息落库：id / 时间 / 类型 / 引用 / 字卡都带上 */
   function recordMessage(from, item, el, at, cid){
     cid = String(cid || activeCid());
-    const doc = readChatDocFor(cid) || {
-      v: 1,
-      profile: { id: cid, name: '联系人', me: '用户', status: 'yanio · 在线' },
-      messages: [],
-      meta: {}
-    };
     const ts = Number(at || item.at) || Date.now();
     const m = { id: newMsgId(), from: from, kind: item.kind || 'text', text: item.text || '', at: ts };
     if(item.dur) m.dur = item.dur;
@@ -3131,10 +3367,18 @@
     if(item.big) m.big = 1;
     /* 联系人什么时候标星不在这里定：favorites.js 会按时间区间安排，
        过一阵（或 TA 事后翻聊天记录时）才写 taFav 亮星。 */
-    doc.messages.push(m);
-    if(!doc.meta) doc.meta = {};
-    doc.meta.lastReplyAt = ts;
-    writeChatDocFor(cid, doc);
+    if(!appendChatMessageFast(cid, m, ts)){
+      const doc = readChatDocFor(cid) || {
+        v: 1,
+        profile: { id: cid, name: '联系人', me: '用户', status: 'yanio · 在线' },
+        messages: [],
+        meta: {}
+      };
+      doc.messages.push(m);
+      if(!doc.meta) doc.meta = {};
+      doc.meta.lastReplyAt = ts;
+      writeChatDocFor(cid, doc);
+    }
     if(el){
       el.dataset.mid = m.id;
       el.dataset.at = String(ts);
@@ -3235,7 +3479,7 @@
     const fast = mediaSrcSync(m.img || m.src);
     const sticker = isStickerImage(m, cid);
     /* 表情包不懒加载：图还没加载时容器是 0×0，懒加载会一直不触发 */
-    const el = makeMsg(side, { kind: 'image', src: fast, at: ts, lazy: lazy && !sticker, viaPhone: m.viaPhone, fwdVia: m.fwdVia, sticker: sticker, snow: m.snow }, cid);
+    const el = makeMsg(side, { kind: 'image', src: fast, at: ts, lazy: lazy && !sticker, viaPhone: m.viaPhone, fwdVia: m.fwdVia, sticker: sticker, snow: m.snow, fwd: m.fwd }, cid);
     if(!fast){
       /* 大图在 IndexedDB：先留一条消息占位，取到地址再补；取不到也保留消息，不整条删掉 */
       camSrc(m).then(function(src){
@@ -3297,7 +3541,7 @@
         /* 只有素材编号的示例图（TA 手机里那些）；拿不到素材就不渲染空图 */
         const art = artPhoto(m.art);
         if(!art) return null;
-        const el = makeMsg(side, { kind: 'image', src: '', at: ts, viaPhone: m.viaPhone, fwdVia: m.fwdVia }, cid);
+        const el = makeMsg(side, { kind: 'image', src: '', at: ts, viaPhone: m.viaPhone, fwdVia: m.fwdVia, fwd: m.fwd }, cid);
         const fig = el.querySelector('.msg-pic');
         if(fig) fig.innerHTML = art;
         return el;
@@ -3308,7 +3552,7 @@
       kind: m.kind || 'text', text: m.text || '', dur: m.dur, audio: m.audio,
       quote: m.quote, kao: m.kao, card: m.card, packet: m.packet, gift: m.gift, url: m.url, big: m.big, at: ts,
       music: m.music, wenxin: m.wenxin, touch: m.touch, snow: m.snow,
-      viaPhone: m.viaPhone, fwdVia: m.fwdVia
+      viaPhone: m.viaPhone, fwdVia: m.fwdVia, fwd: m.fwd, fwdCard: m.fwdCard
     }, cid);
     if(!POV && m.blocked && m.from === 'me'){
       const r = el.querySelector('.receipt');
