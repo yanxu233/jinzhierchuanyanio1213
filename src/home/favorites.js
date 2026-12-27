@@ -33,7 +33,8 @@
     return raw.length + ':' + raw.slice(0, 24) + ':' + raw.slice(-32);
   }
   function favDataSig() {
-    const parts = [favKeyRev(HOME_KEY), favKeyRev(CHAT_KEY), favKeyRev('yanio.contacts.v1')];
+    const parts = [favKeyRev(HOME_KEY), favKeyRev(CHAT_KEY), favKeyRev('yanio.contacts.v1'),
+      favKeyRev('yanio.qchat.v1'), favKeyRev('yanio.vchat.v1'), favKeyRev('yanio.music.v1')];
     try {
       if (window.Y && Y.contacts && Y.contacts.list) {
         (Y.contacts.list() || []).forEach(function (c) {
@@ -42,6 +43,19 @@
       }
     } catch (e) {}
     return parts.join('|');
+  }
+  function readJsonKey(key) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function writeJsonKey(key, doc) {
+    try {
+      const raw = JSON.stringify(doc);
+      localStorage.setItem(key, raw);
+      try {
+        window.dispatchEvent(new StorageEvent('storage', { key: key, newValue: raw, oldValue: null, storageArea: localStorage, url: location.href }));
+      } catch (e) {}
+      return true;
+    } catch (e) { return false; }
   }
 
   function chatStore(){
@@ -258,6 +272,20 @@
   /* 清掉一条收藏；返回是否成功 */
   function clearFav(it, mode){
     if(!it) return false;
+    if(it.store === 'qchat' || it.store === 'vchat' || it.store === 'music'){
+      const key = it.store === 'qchat' ? 'yanio.qchat.v1' : (it.store === 'vchat' ? 'yanio.vchat.v1' : 'yanio.music.v1');
+      const doc = readJsonKey(key);
+      let arr = null;
+      if(it.store === 'qchat') arr = doc && doc.threads && doc.threads[it.cid] && doc.threads[it.cid].msgs;
+      else if(it.store === 'vchat') arr = doc && doc.chats && doc.chats[it.cid];
+      else arr = doc && doc.dms && doc.dms[it.cid] && doc.dms[it.cid].messages;
+      if(!Array.isArray(arr)) return false;
+      const m = arr.filter(function(x){ return x && x.id === it.ref.id; })[0];
+      if(!m) return false;
+      if(mode === 'user') delete m.fav;
+      else { delete m.taFav; delete m.taFavBy; delete m.taSelfFav; delete m.taSelfFavBy; }
+      return writeJsonKey(key, doc);
+    }
     if(it.store === 'chat'){
       const docs = allChatDocs();
       let hitDoc = null, hitMsg = null;
@@ -302,6 +330,88 @@
     return saveHome();
   }
 
+  /* qchat / VChat / 音乐私信 里收藏的消息：各自存自己的本地库，这里汇总进桌面收藏 */
+  function qchatText(m){
+    if(!m || m.recalled) return '';
+    if(m.kind === 'image') return m.text ? '[图片] ' + m.text : '[图片]';
+    if(m.kind === 'voice') return '[语音 ' + (m.dur || 4) + '″]';
+    if(m.kind === 'poke') return '[拍一拍] ' + (m.text || '');
+    if(m.kind === 'packet') return '[红包] ' + ((m.packet && m.packet.bless) || m.text || '');
+    if(m.kind === 'transfer') return '[转账] ' + ((m.transfer && m.transfer.note) || m.text || '');
+    return String(m.text || '').trim() || '[消息]';
+  }
+  function vchatText(m){
+    if(!m || m.recalled) return '';
+    if(m.kind === 'img') return m.text ? '[图片] ' + m.text : '[图片]';
+    if(m.kind === 'voice') return '[语音 ' + ((m.voice && m.voice.dur) || 1) + '″]';
+    if(m.kind === 'packet') return '[红包] ' + ((m.packet && m.packet.bless) || '');
+    if(m.kind === 'transfer') return '[转账] ' + ((m.transfer && m.transfer.note) || '');
+    if(m.kind === 'family') return '[亲属卡]';
+    if(m.kind === 'gift') return '[礼物] ' + ((m.gift && m.gift.note) || '');
+    if(m.kind === 'file') return '[文件] ' + ((m.file && m.file.name) || '');
+    return String(m.text || '').trim() || '[消息]';
+  }
+  function musicDmText(m){
+    if(!m || m.from === 'sys' || m.type === 'sys') return '';
+    if(m.type === 'track') return '[分享歌曲] ' + (m.trackTitle || m.text || '');
+    if(m.type === 'invite') return '[一起听] ' + (m.trackTitle || m.text || '');
+    if(m.type === 'img') return m.text ? '[图片] ' + m.text : '[图片]';
+    return String(m.text || '').trim() || '[消息]';
+  }
+  function collectOtherBoxes(all, nm){
+    if (POV) return;
+    const defaultName = (nm && nm.taName) || '联系人';
+    function add(store, source, m, cid, text, fallbackName){
+      if(!m || !m.fav || !text) return;
+      const cname = contactNameOf(cid, '') || fallbackName || defaultName;
+      all.push({
+        type: 'msg', store: store, source: source,
+        ref: m, thread: store + ':' + cid, idx: -1,
+        contactName: cname, cid: cid || '',
+        senderUser: m.from === 'me', viaPhone: false,
+        at: Number(m.at) || 0, text: text,
+        favAtUser: Number(m.fav) || 0, favAtTaMine: 0, favAtTaSelf: 0, byUser: false
+      });
+    }
+    try {
+      const q = readJsonKey('yanio.qchat.v1');
+      const threads = q && q.threads && typeof q.threads === 'object' ? q.threads : {};
+      Object.keys(threads).forEach(function(cid){
+        const th = threads[cid];
+        if(!th || !Array.isArray(th.msgs)) return;
+        const remark = q.contacts && q.contacts[cid] && q.contacts[cid].remark;
+        th.msgs.forEach(function(m){
+          if(!m || !m.fav || m.recalled) return;
+          add('qchat', 'qchat', m, cid, qchatText(m), remark);
+        });
+      });
+    } catch(e) {}
+    try {
+      const v = readJsonKey('yanio.vchat.v1');
+      const chats = v && v.chats && typeof v.chats === 'object' ? v.chats : {};
+      Object.keys(chats).forEach(function(cid){
+        const arr = chats[cid];
+        if(!Array.isArray(arr)) return;
+        arr.forEach(function(m){
+          if(!m || !m.fav || m.recalled || m.kind === 'sys') return;
+          add('vchat', 'VChat', m, cid, vchatText(m));
+        });
+      });
+    } catch(e) {}
+    try {
+      const u = readJsonKey('yanio.music.v1');
+      const dms = u && u.dms && typeof u.dms === 'object' ? u.dms : {};
+      Object.keys(dms).forEach(function(cid){
+        const th = dms[cid];
+        if(!th || !Array.isArray(th.messages)) return;
+        th.messages.forEach(function(m){
+          if(!m || !m.fav || m.from === 'sys' || m.type === 'sys') return;
+          add('music', '音乐私信', m, cid, musicDmText(m));
+        });
+      });
+    } catch(e) {}
+  }
+
   function favGroupsData(){
     const sig = favDataSig();
     if (favDataCache && favDataCache.sig === sig) return favDataCache.data;
@@ -317,6 +427,7 @@
       col.items.forEach(function(it){ all.push(it); });
     });
     if (!nm) nm = names(chatStore() || {});
+    collectOtherBoxes(all, nm);
     const myItems = all.filter(function(it){ return it.favAtUser > 0; }).sort(byFav('user'));
     const taMineMsgs = all.filter(function(it){ return it.type === 'msg' && it.senderUser && it.favAtTaMine > 0; }).sort(byFav('mine'));
     const taSelfMsgs = all.filter(function(it){ return it.type === 'msg' && !it.senderUser && it.favAtTaSelf > 0; }).sort(byFav('self'));
@@ -456,6 +567,14 @@
         } catch (e) {}
         if(window.YanioShell) window.YanioShell.open('chat');
         else location.href = 'index.html';
+        return;
+      }
+      if(it.store === 'qchat' || it.store === 'vchat' || it.store === 'music'){
+        try {
+          H._hubAccountTarget = { app: it.store, cid: it.cid, at: Date.now() };
+        } catch (e) {}
+        if(H.closePanel) H.closePanel();
+        if(H.openApp) H.openApp(it.store);
         return;
       }
       if((it.store === 'sms' || it.store === 'dm') && it.cid){

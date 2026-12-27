@@ -102,25 +102,12 @@
     '<circle cx="12" cy="8.4" r="3.2"/><path d="M5.6 20c.8-3.9 3.3-5.9 6.4-5.9s5.6 2 6.4 5.9"/></svg>';
 
   /* ---------------- 照片墙 ---------------- */
-  function contactAvatarUrl(id) {
-    const ID = window.Y && window.Y.store && window.Y.store.identity;
-    if (ID && typeof ID.get === 'function') {
-      try {
-        const v = ID.get('chat', id);
-        if (v && v.peerAvatar) return v.peerAvatar;
-      } catch (e) {}
-    }
-    const C = window.Y && window.Y.contacts;
-    if (C && typeof C.avatarSrc === 'function') {
-      try { return C.avatarSrc(id) || ''; } catch (e) {}
-    }
-    return '';
-  }
-  /* 每位联系人各自保存桌面头像：显式存过（含清空）就按存的来，否则用该联系人自己的头像 */
+  /* 每位联系人各自保存桌面头像：完全独立，只显示在小组件里显式选过（上传 / 相册 / 头像库）的照片，
+     不自动跟随头像和昵称库；没选或清除后显示默认人像 */
   function peerWallValue(w, cid) {
     const by = w.wall && w.wall.peerBy;
     if (by && Object.prototype.hasOwnProperty.call(by, cid)) return by[cid];
-    return contactAvatarUrl(cid);
+    return '';
   }
   function paintWall() {
     const w = store();
@@ -647,6 +634,9 @@
     loading: false, live: false, name: DEFAULT_CITY.name, kind: 'sun', text: '晴',
     temp: null, hi: null, lo: null, humid: null, wind: null, windDir: '', at: 0
   };
+  function emitWeather() {
+    try { window.dispatchEvent(new CustomEvent('yanio:weather')); } catch (e) {}
+  }
 
   function fallbackWx(name) {
     const s = weatherOf();
@@ -714,6 +704,7 @@
       wx.loading = false;
     }
     paintWeather();
+    emitWeather();
   }
 
   function bootWeather() {
@@ -880,6 +871,24 @@
       return '<button class="w-thumb" type="button" data-wpick="' + esc(p.id) + '" aria-label="使用这张照片">' +
         '<img src="' + esc(H.photoSrc(p)) + '" alt="" loading="lazy"></button>';
     }).join('');
+    /* 头像库：只列出对应名片的头像库，点一张才应用到小组件，不会自动同步 */
+    const cid = side === 'peer' ? noteSource().id : '';
+    const w = store();
+    const cur = side === 'me' ? w.wall.me : peerWallValue(w, cid);
+    let avaEntries = [];
+    const ID = window.Y && window.Y.store && window.Y.store.identity;
+    if (ID && typeof ID.get === 'function') {
+      try {
+        const v = ID.get('chat', side === 'peer' ? cid : undefined);
+        avaEntries = (side === 'me' ? v.myAvaLib : v.contactAvaLib) || [];
+      } catch (e) { avaEntries = []; }
+    }
+    avaEntries = avaEntries.filter(function (e) { return e && e.src; });
+    const avaThumbs = avaEntries.map(function (e, i) {
+      const url = e.url || resolve(e.src);
+      return '<button class="w-thumb' + (e.src === cur ? ' on' : '') + '" type="button" data-wava="' + i + '" aria-label="使用头像库里的这张头像">' +
+        '<img src="' + esc(url) + '" alt="" loading="lazy"></button>';
+    }).join('');
     const el = openSheet(
       '<div class="w-sheet-head"><b>桌面头像 · ' + esc(name) + '</b>' +
         '<button class="w-sheet-x" type="button" data-wclose aria-label="关闭">×</button></div>' +
@@ -888,7 +897,9 @@
         '<label class="w-choice">上传照片<input type="file" accept="image/*" id="w-file" class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
         '<button class="w-choice" type="button" data-wbg>卡片背景</button>' +
       '</div>' +
-      '<div class="w-sheet-note">桌面头像按联系人分别保存，点「换人」会跟着切到对应联系人的头像；没单独设置时先用该联系人的头像，清除后显示默认人像。想给这张卡加背景图、调图片浓度，点「卡片背景」。</div>' +
+      '<div class="w-sheet-note">桌面小组件完全独立：不会自动跟着头像和昵称库变化，只显示在这里选过的照片（从头像库选 / 上传照片 / 从相册选）；清除后显示默认人像。桌面头像按联系人分别保存，点「换人」会跟着切到对应联系人的头像。想给这张卡加背景图、调图片浓度，点「卡片背景」。</div>' +
+      '<div class="w-sheet-sub">从头像库选</div>' +
+      (avaThumbs ? '<div class="w-album">' + avaThumbs + '</div>' : '<div class="w-empty">头像库里还没有头像</div>') +
       '<div class="w-sheet-sub">从相册选</div>' +
       (thumbs ? '<div class="w-album">' + thumbs + '</div>' : '<div class="w-empty">相册里还没有照片</div>')
     );
@@ -921,6 +932,26 @@
       } catch (e) {
         H.toast('这张照片读不出来');
       }
+    });
+
+    el.querySelectorAll('[data-wava]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        const e = avaEntries[Number(b.dataset.wava)];
+        if (!e || !e.src) return;
+        let src = e.src;
+        /* 旧 dataURL 头像复制到桌面自己的 wall- 引用，不跟头像库共用存储对象 */
+        if (/^data:image\//i.test(src)) {
+          try {
+            const M = media();
+            if (M) {
+              const ref = await M.put('wall-' + side + '-' + Date.now(), src);
+              if (ref) src = ref;
+            }
+          } catch (err) {}
+        }
+        setWall(side, src);
+        H.toast('已使用头像库里的头像');
+      });
     });
 
     el.querySelectorAll('[data-wpick]').forEach(function (b) {
@@ -1130,7 +1161,15 @@
     paintWeather();
     paintCal();
   }
-  H.widgets = { refresh: refresh, setWall: setWall, openWallSheet: openWallSheet, wallInfo: wallInfo };
+  H.widgets = {
+    refresh: refresh, setWall: setWall, openWallSheet: openWallSheet, wallInfo: wallInfo,
+    openWeatherSheet: openWeatherSheet,
+    weather: function () { return Object.assign({}, wx); },
+    weatherCity: function () { const p = store().weather; return { name: p.name || '', lat: p.lat, lon: p.lon }; },
+    weatherCode: function (code) { return Object.assign({}, codeInfo(Number(code))); },
+    weatherFetch: fetchWeather,
+    weatherRefresh: bootWeather
+  };
 
   /* 首帧先让开屏层 / 其它模块把 DOM 挂完，下一帧再画，避免启动阶段多次强制排版 */
   requestAnimationFrame(refresh);

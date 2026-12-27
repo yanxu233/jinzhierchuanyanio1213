@@ -9,6 +9,10 @@
   const uid = H.uid;
   const CHANNELS = ['chat', 'sms', 'dm'];
   const LABEL = { chat: '聊天', sms: '短信', dm: '私信' };
+  function appOff(id) {
+    try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
+  }
+  function channelApp(ch) { return ch === 'dm' ? 'moments' : ch; }
 
   /* 查岗文案不再写死在模块里：统一读字卡库「查岗 · 查岗文案」分类（系统预设 + 自行添加），
      分组决定用在哪：开场查岗 / 未回追问 / 收网反馈；自行添加未选分组时默认算开场。 */
@@ -127,10 +131,11 @@
         if (at > probe.lastAt) { probe.lastAt = at; probe.lastCh = ch; probe.lastText = replyPreview(m); }
       });
     }
-    try { eat(channelMessages('chat', cid), 'chat'); } catch (e) {}
-    try { eat(channelMessages('sms', cid), 'sms'); } catch (e) {}
-    try { eat(channelMessages('dm', cid), 'dm'); } catch (e) {}
+    try { if (!appOff('chat')) eat(channelMessages('chat', cid), 'chat'); } catch (e) {}
+    try { if (!appOff('sms')) eat(channelMessages('sms', cid), 'sms'); } catch (e) {}
+    try { if (!appOff('moments')) eat(channelMessages('dm', cid), 'dm'); } catch (e) {}
     try {
+      if (appOff('moments')) return probe.lastAt ? normProbe(probe) : null;
       const ms = (H.S && Array.isArray(H.S.moments)) ? H.S.moments : [];
       ms.forEach(function (p) {
         if (!p || p.by) return;
@@ -453,6 +458,7 @@
     return false;
   }
   function scanChecks() {
+    if (appOff('checkin')) return;
     const o = relayDoc();
     if (!o || !Array.isArray(o.checks) || !o.checks.length) return;
     const cfg = o.check || {};
@@ -736,9 +742,10 @@
       dm: isFinite(Number(c && c.dmPct)) ? Number(c.dmPct) : 100
     };
     const allowed = checkAllowedBoxes(cid);
-    const pool = CHANNELS.filter(function (ch) { return w[ch] > 0 && allowed.indexOf(ch) >= 0; });
+    const alive = function (ch) { return !appOff(channelApp(ch)); };
+    const pool = CHANNELS.filter(function (ch) { return w[ch] > 0 && allowed.indexOf(ch) >= 0 && alive(ch); });
     if (!pool.length) {
-      const fb = CHANNELS.filter(function (ch) { return allowed.indexOf(ch) >= 0; });
+      const fb = CHANNELS.filter(function (ch) { return allowed.indexOf(ch) >= 0 && alive(ch); });
       return fb.length ? [fb[0]] : [];
     }
     const sx = mode === 'snow' ? snowExtFor(cid) : null;
@@ -762,6 +769,7 @@
   }
   function startCheck(opts) {
     opts = opts || {};
+    if (appOff('checkin')) return { ok: false, reason: 'off' };
     const target = opts.contactId ? String(opts.contactId) : '';
     const o = relayDoc(target || undefined);
     if (!o || !o.check) return { ok: false, reason: 'store' };
@@ -771,6 +779,7 @@
     if (!proactive && !opts.manual && !c.auto) return { ok: false, reason: 'auto-off' };
     const cid = target || pickCheckContact(c, opts);
     const mode = c.mode === 'snow' ? 'snow' : 'text';
+    if (mode === 'snow' && appOff('xueji')) return { ok: false, reason: 'off' };
     if (pendingAny(mode, o, cid)) return { ok: false, reason: 'pending' };
     if (!opts.manual && !proactive && dndOn()) return { ok: false, reason: 'dnd' };
     const source = proactive ? 'proactive' : (opts.manual ? 'manual' : 'auto');
@@ -831,7 +840,7 @@
     }, 80);
   }
   function maybeAuto() {
-    if (dndOn()) return;
+    if (appOff('checkin') || dndOn()) return;
     const C = contactsApi();
     const ids = C && C.list ? C.list().map(function (x) { return x.id; }) : [activeCid()];
     const now = Date.now();
@@ -856,7 +865,7 @@
      不是新的定时器：先读我最近 6 小时的聊天 / 短信 / 私信 / 动态记录，
      只有出现比上次更晚的新动静（且 30 分钟内）才掷概率；冷却与「自动查岗」独立。 */
   function maybeProbe() {
-    if (dndOn()) return;
+    if (appOff('checkin') || dndOn()) return;
     const C = contactsApi();
     const ids = C && C.list ? C.list().map(function (x) { return x.id; }) : [activeCid()];
     const now = Date.now();
@@ -894,6 +903,7 @@
     });
   }
   function tick() {
+    if (appOff('checkin')) return;
     try { scanChecks(); } catch (e) {}
     try { maybeAuto(); } catch (e) {}
     try { maybeProbe(); } catch (e) {}

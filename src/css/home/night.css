@@ -210,6 +210,9 @@ body.night .panel-back{
   box-shadow:0 3px 8px -6px rgba(0,0,0,.7);
 }
 body.night .panel-back:active{background:#2a2c34;border-color:rgba(255,255,255,.12)}
+body.night .panel-act-btn{background:#23252c;color:#ece9e1;border-color:rgba(255,255,255,.08);box-shadow:0 3px 8px -6px rgba(0,0,0,.7)}
+body.night .panel-act-btn:active{background:#2a2c34;border-color:rgba(255,255,255,.12)}
+body.night .panel-act-btn[aria-pressed="true"]{background:#ece9e1;border-color:#ece9e1;color:#1d1e22}
 body.night .panel-status{background:rgba(16,17,21,.92);color:#eee}
 body.night .panel-status svg{color:#eee}
 body.night .panel h4{color:var(--ink-3)}

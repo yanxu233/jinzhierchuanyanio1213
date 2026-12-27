@@ -275,15 +275,12 @@
 
   /* 四页顶部总高对齐：
      第一页＝留言卡 + 天气 / 日历小组件；第二页＝动态主页卡在上 + 向日葵在下；
-     第三页＝「慢慢记」纸页卡；第四页＝「玩一会儿」纸页卡。
-     第二页两张卡一起补到第一页顶部总高（xprof 吃掉向日葵与间距之外的剩余高度），
-     第三、四页只补各自顶卡，应用宫格在四页落在同一水平线；
-     窄屏 / 超矮窗口保持自然高度，由页面自身滚动。 */
+     第三页已去掉顶部「慢慢记」纸页卡，直接从应用宫格开始；
+     第四页＝「玩一会儿」纸页卡。第二页两张卡一起补到第一页顶部总高。 */
   const wallEl = document.querySelector('.home-wall');
   const widgetsEl = document.querySelector('.home-widgets');
   const xprofEl = document.querySelector('#p2-xprof');
   const sunEl = document.querySelector('#p2-sun');
-  const p3Brief = document.querySelector('#p3-brief');
   const p4Brief = document.querySelector('#p4-brief');
   let rowsRaf = 0;
   function alignRows() {
@@ -291,12 +288,11 @@
     const wr = wallEl.getBoundingClientRect();
     const target = widgetsEl.getBoundingClientRect().bottom - wr.top;
     if (!(target > 40)) return;
-    [p3Brief, p4Brief].forEach(function (el) {
-      if (!el) return;
-      el.style.minHeight = '';
-      const cur = el.getBoundingClientRect().height;
-      if (cur < target - 0.5) el.style.minHeight = target.toFixed(2) + 'px';
-    });
+    if (p4Brief) {
+      p4Brief.style.minHeight = '';
+      const cur = p4Brief.getBoundingClientRect().height;
+      if (cur < target - 0.5) p4Brief.style.minHeight = target.toFixed(2) + 'px';
+    }
     if (xprofEl) {
       xprofEl.style.minHeight = '';
       if (sunEl) sunEl.style.minHeight = '';
@@ -343,7 +339,7 @@
   });
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(scheduleRows);
-    [wallEl, widgetsEl, xprofEl, sunEl, p3Brief, p4Brief].forEach(function (el) { if (el) ro.observe(el); });
+    [wallEl, widgetsEl, xprofEl, sunEl, p4Brief].forEach(function (el) { if (el) ro.observe(el); });
   }
 
   H.homePage = setPage;

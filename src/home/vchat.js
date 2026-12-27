@@ -9,6 +9,9 @@
   const esc = H && typeof H.esc === 'function' ? H.esc : function (v) { return String(v == null ? '' : v); };
   const KEY = 'yanio.vchat.v1';
   const VERSION = 3;
+  function appOff(id) {
+    try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
+  }
 
   /* ---------------- 小图标（内联 SVG，统一描边） ---------------- */
   const ICO = {
@@ -53,6 +56,12 @@
     chatTab: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 4.5c-3.1 0-5.6 2.1-5.6 4.7 0 1.2.5 2.2 1.3 3l-.7 2.3 2.6-.9c.8.3 1.6.4 2.4.4 3.1 0 5.6-2.1 5.6-4.8S12.3 4.5 9.2 4.5z"/><path d="M15.1 8.9c2.7.2 4.9 2.1 4.9 4.5 0 1-.4 1.9-1.1 2.7l.8 2.3-2.7-.9c-.7.2-1.4.3-2.1.3-2.4 0-4.4-1.2-5-3"/></svg>',
     contactsTab: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.8 19.5c.5-3.2 2.6-5 5.2-5s4.7 1.8 5.2 5"/><circle cx="17" cy="9.8" r="2.2"/><path d="M16.2 14.9c2.2.2 3.7 1.6 4.3 4.2"/></svg>',
     discoverTab: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5 13.6 13.6 8.5 15.5 10.4 10.4Z"/></svg>',
+    video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="12.6" height="12" rx="2.4"/><path d="m16.1 10.4 4.4-2.6v8.4l-4.4-2.6z"/><path d="M8 10.2l3.6 1.8-3.6 1.8z" fill="currentColor" stroke="none"/></svg>',
+    scan: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9V5.5H8M16 5.5h3.5V9M19.5 15v3.5H16M8 18.5H4.5V15"/><path d="M4.5 12h15"/></svg>',
+    shake: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.8" width="8" height="16.4" rx="2"/><path d="M4.5 9v6M2.4 10.2v3.6M19.5 9v6M21.6 10.2v3.6"/></svg>',
+    look: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 12c1.8-3.3 4.8-5.2 8.6-5.2S18.8 8.7 20.6 12c-1.8 3.3-4.8 5.2-8.6 5.2S5.2 15.3 3.4 12z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    nearby: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.4s6-5 6-10a6 6 0 1 0-12 0c0 5 6 10 6 10z"/><circle cx="12" cy="10.2" r="2"/></svg>',
+    qr: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h1.5M20 14v1.5"/></svg>',
     meTab: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.4"/><path d="M5 20c.7-3.8 3.3-6 7-6s6.3 2.2 7 6"/></svg>'
   };
 
@@ -61,16 +70,25 @@
     chats: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><path d="M9.3 4.4c-3.2 0-5.8 2.1-5.8 4.8 0 1.3.6 2.4 1.6 3.3l-.8 2.5 2.9-1.1c.6.1 1.3.2 2.1.2 3.2 0 5.8-2.2 5.8-4.9S12.5 4.4 9.3 4.4z"/><path class="vc-fill-gap" d="M15.8 10.4c-2.5 0-4.5 1.8-4.5 4.1 0 1.1.5 2 1.3 2.7l-.6 2.1 2.4-.9c.4.1.9.1 1.4.1 2.5 0 4.5-1.8 4.5-4s-2-4.1-4.5-4.1z"/></svg>',
     contacts: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><path d="M9 5.2a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4zM3.6 19.6c.3-3.4 2.4-5.6 5.4-5.6s5.1 2.2 5.4 5.6z"/><path d="M16.8 8.4a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM14.4 14.6c.7-.4 1.5-.6 2.4-.6 2.2 0 3.7 1.6 4.1 4.3z"/></svg>',
     moments: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><rect x="3.2" y="4.8" width="17.6" height="14.4" rx="3.2"/><circle class="vc-fill-cut" cx="8.7" cy="9.6" r="1.6"/><path class="vc-fill-cut" d="M5.1 17.5l4.7-4.6 3.1 3 2.4-2.3 4 3.8z"/></svg>',
+    discover: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><circle cx="12" cy="12" r="8.6"/><path class="vc-fill-cut" d="M15.8 8.2 13.8 13.8 8.2 15.8 10.2 10.2Z"/></svg>',
     me: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20c.6-4 3.2-6.2 7.2-6.2s6.6 2.2 7.2 6.2z"/></svg>'
   };
 
-  const EMOJIS = [
-    '😀', '😄', '😁', '😂', '🤣', '😊', '😍', '🥰',
-    '😘', '😎', '🤔', '😅', '🥹', '😭', '😡', '🙃',
-    '🥺', '😴', '🤗', '😇', '👍', '👌', '🙏', '👏',
-    '❤️', '💔', '✨', '🎉', '🌙', '☀️', '🌸', '🍰',
-    '☕', '🍜', '🐱', '🐶', '🔥', '💤', '🫶', '🌿'
+  const EMOJI_GROUPS = [
+    { id: 'smile', label: '表情', icon: '😊', list: [
+      '😀', '😄', '😁', '😂', '🤣', '😊', '😍', '🥰',
+      '😘', '😎', '🤔', '😅', '🥹', '😭', '😡', '🙃',
+      '🥺', '😴', '🤗', '😇'
+    ] },
+    { id: 'gesture', label: '手势', icon: '👍', list: ['👍', '👌', '🙏', '👏', '🫶'] },
+    { id: 'heart', label: '爱心', icon: '❤️', list: ['❤️', '💔', '✨', '🎉'] },
+    { id: 'life', label: '生活', icon: '🍰', list: ['🌙', '☀️', '🌸', '🍰', '☕', '🍜', '🔥', '💤'] },
+    { id: 'animal', label: '动物', icon: '🐱', list: ['🐱', '🐶', '🌿'] }
   ];
+  const EMOJI_TABS = [{ id: 'recent', label: '最近', icon: '🕘' }].concat(EMOJI_GROUPS.map(function (g) {
+    return { id: g.id, label: g.label, icon: g.icon };
+  }));
+  const EMOJIS = EMOJI_GROUPS.reduce(function (all, g) { return all.concat(g.list); }, []);
 
   const BLESSINGS = [
     '恭喜发财', '万事顺意', '平安喜乐', '天天开心', '好运连连', '一切都好'
@@ -337,7 +355,7 @@
   function blankState() {
     return {
       v: VERSION,
-      profile: { name: '我', handle: 'vchat_me', sign: '', status: '', statusId: '', cover: '' },
+      profile: { name: '我', handle: 'vchat_me', sign: '', status: '', statusId: '', cover: '', avatar: '' },
       chats: {},
       unread: {},
       posts: [],
@@ -345,16 +363,22 @@
       paySlips: [],
       payUnread: 0,
       settings: { enterSend: true, days3: true },
+      look: { dark: 'auto', fontScale: 1, chatBg: '', chatBgBy: {}, momentsSeenAt: 0 },
       seededAt: Date.now()
     };
   }
 
-  function normMessage(m) {
+  function normMessageBase(m) {
     if (!m || typeof m !== 'object') return null;
     const id = String(m.id || uid('m'));
     const from = m.from === 'me' ? 'me' : 'them';
     const at = Number(m.at) || Date.now();
     const kind = m.kind;
+    if (kind === 'sys') {
+      const t = String(m.text == null ? '' : m.text).trim();
+      if (!t) return null;
+      return { id: id, from: 'them', kind: 'sys', text: t.slice(0, 200), img: '', at: at };
+    }
     if (kind === 'img') {
       if (!m.img) return null;
       return { id: id, from: from, kind: 'img', text: '', img: String(m.img), at: at };
@@ -423,13 +447,32 @@
     if (kind === 'voice') {
       const v = m.voice || {};
       const dur = Math.min(60, Math.max(1, Math.round(Number(v.dur) || 1)));
-      return {
-        id: id, from: from, kind: 'voice', text: '', img: '', at: at,
-        voice: { dur: dur }
-      };
+      const audio = String(v.audio == null ? '' : v.audio).trim();
+      const out = { id: id, from: from, kind: 'voice', text: '', img: '', at: at, voice: { dur: dur } };
+      if (audio && /^(data:audio\/|blob:|https?:\/\/|mref:)/i.test(audio)) out.voice.audio = audio.slice(0, 4000000);
+      return out;
     }
     if (m.text == null) return null;
     return { id: id, from: from, kind: 'text', text: String(m.text), img: '', at: at };
+  }
+
+  /* 消息附加字段（引用 / 收藏 / 撤回 / 转发来源）：旧数据缺省不影响 */
+  function normMessage(m) {
+    const o = normMessageBase(m);
+    if (!o) return null;
+    if (m && m.quote && typeof m.quote === 'object' && (m.quote.text || m.quote.img)) {
+      const q = { from: m.quote.from === 'me' ? 'me' : 'them', text: String(m.quote.text || '').slice(0, 200) };
+      if (m.quote.kind === 'img') q.kind = 'img';
+      if (m.quote.img) q.img = String(m.quote.img);
+      o.quote = q;
+    }
+    if (m && m.fav) o.fav = Number(m.fav) || 1;
+    if (m && m.recalled) {
+      o.recalled = 1;
+      if (m.recalledAt) o.recalledAt = Number(m.recalledAt) || 0;
+    }
+    if (m && m.fwd) o.fwd = String(m.fwd).slice(0, 20);
+    return o;
   }
 
   function normCard(raw, cid) {
@@ -489,6 +532,7 @@
     out.profile.status = String(out.profile.status == null ? '' : out.profile.status).slice(0, 20);
     out.profile.statusId = out.profile.status ? String(out.profile.statusId == null ? '' : out.profile.statusId).slice(0, 24) : '';
     out.profile.cover = (typeof out.profile.cover === 'string' && /^(data:image\/|blob:|https?:\/\/)/i.test(out.profile.cover)) ? out.profile.cover : '';
+    out.profile.avatar = (typeof out.profile.avatar === 'string' && /^data:image\//i.test(out.profile.avatar)) ? out.profile.avatar : '';
     delete out.profile.tone;
 
     if (!out.chats || typeof out.chats !== 'object') out.chats = {};
@@ -581,6 +625,22 @@
     out.settings = out.settings && typeof out.settings === 'object' ? out.settings : {};
     if (typeof out.settings.enterSend !== 'boolean') out.settings.enterSend = true;
     if (typeof out.settings.days3 !== 'boolean') out.settings.days3 = true;
+    if (!out.look || typeof out.look !== 'object') out.look = {};
+    if (['auto', 'on', 'off'].indexOf(out.look.dark) < 0) out.look.dark = 'auto';
+    const fs = Number(out.look.fontScale);
+    out.look.fontScale = isFinite(fs) ? Math.min(1.3, Math.max(0.9, Math.round(fs * 100) / 100)) : 1;
+    function validBg(v) {
+      return typeof v === 'string' && /^data:image\//i.test(v) && v.length <= 4000000;
+    }
+    out.look.chatBg = validBg(out.look.chatBg) ? out.look.chatBg : '';
+    const bgBy = {};
+    if (out.look.chatBgBy && typeof out.look.chatBgBy === 'object') {
+      Object.keys(out.look.chatBgBy).forEach(function (k) {
+        if (known(k) && validBg(out.look.chatBgBy[k])) bgBy[k] = out.look.chatBgBy[k];
+      });
+    }
+    out.look.chatBgBy = bgBy;
+    out.look.momentsSeenAt = Number(out.look.momentsSeenAt) || 0;
     return out;
   }
 
@@ -618,7 +678,7 @@
   function avatarHtml(who, cls) {
     const w = who || {};
     const isMe = w === DB.profile || (!w.id && w.handle === DB.profile.handle);
-    const src = w.avatarSrc ? String(w.avatarSrc) : (isMe ? ME_AVATAR : '');
+    const src = w.avatarSrc ? String(w.avatarSrc) : (isMe ? (DB.profile.avatar || ME_AVATAR) : '');
     const klass = 'vc-ava ' + (src ? 'has-img ' : '') + (cls ? cls + ' ' : '');
     if (src) {
       return '<span class="' + klass + '" aria-hidden="true"><img src="' + esc(src) + '" alt=""></span>';
@@ -660,9 +720,81 @@
     }
     return String(m.text || '').replace(/\s+/g, ' ').trim();
   }
+
+  /* 字卡库回话计划（纯逻辑，供单测）：联系人在 VChat 里也从字卡库抽卡回复。
+     pools 由页面从 Y.materials.pool 收集：text 主字卡 / 内置回话，kao 颜文字，emoji，
+     sticker / image 表情包图片，voice 语音字卡。一轮最多追加一种媒体卡，替换最后一条文字气泡。 */
+  function planCardReply(pools, opts) {
+    pools = pools || {};
+    opts = opts || {};
+    const rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
+    const count = Math.max(1, Math.min(5, Math.round(Number(opts.count) || 1)));
+    const clean = function (arr) {
+      return (Array.isArray(arr) ? arr : []).map(function (x) {
+        return typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '';
+      }).filter(Boolean);
+    };
+    const text = clean(pools.text);
+    const kao = clean(pools.kao);
+    const emoji = clean(pools.emoji);
+    const pics = (Array.isArray(pools.sticker) ? pools.sticker : [])
+      .concat(Array.isArray(pools.image) ? pools.image : [])
+      .filter(function (x) { return x && x.src; });
+    const voices = (Array.isArray(pools.voice) ? pools.voice : [])
+      .filter(function (x) { return x && (x.audio || x.src); });
+    if (!text.length && !kao.length && !emoji.length && !pics.length && !voices.length) return [];
+    const rand = function (arr) {
+      const i = Math.floor(Math.min(0.999999, Math.max(0, rng())) * arr.length);
+      return arr[Math.max(0, Math.min(arr.length - 1, i))];
+    };
+    const used = {};
+    const pickText = function (arr) {
+      if (!arr || !arr.length) return '';
+      for (let i = 0; i < 8; i++) {
+        const v = rand(arr);
+        if (!used[v]) { used[v] = 1; return v; }
+      }
+      return rand(arr);
+    };
+    const mediaVoice = function (v) {
+      return {
+        from: 'them', kind: 'voice',
+        voice: {
+          dur: Math.max(1, Math.min(60, Math.round(Number(v.dur) || 3))),
+          audio: String(v.audio || v.src || '')
+        }
+      };
+    };
+    const items = [];
+    const textPool = text.length ? text : kao.concat(emoji);
+    for (let i = 0; i < count; i++) {
+      const t = pickText(textPool);
+      if (!t) break;
+      items.push({ from: 'them', kind: 'text', text: t });
+    }
+    if (!items.length) {
+      if (pics.length) {
+        const p = rand(pics);
+        items.push({ from: 'them', kind: 'img', img: String(p.src) });
+      } else if (voices.length) {
+        items.push(mediaVoice(rand(voices)));
+      }
+      return items;
+    }
+    const roll = rng() * 100;
+    let media = null;
+    if (roll < 12 && emoji.length) media = { from: 'them', kind: 'text', text: pickText(emoji) };
+    else if (roll < 21 && kao.length) media = { from: 'them', kind: 'text', text: pickText(kao) };
+    else if (roll < 29 && pics.length) { const p = rand(pics); media = { from: 'them', kind: 'img', img: String(p.src) }; }
+    else if (roll < 36 && voices.length) media = mediaVoice(rand(voices));
+    if (media) items[items.length - 1] = media;
+    return items;
+  }
+
   const VChatCore = {
     KEY: KEY, VERSION: VERSION, blankState: blankState, normalize: normalize,
     unreadTotalOf: unreadTotalOf, previewOf: previewOf, normMessage: normMessage,
+    planCardReply: planCardReply,
     uid: uid, pad2: pad2, timeLabel: timeLabel, msgTimeLabel: msgTimeLabel,
     round2: round2, formatMoney: formatMoney, formatSize: formatSize, parseYuan: parseYuan,
     pinyinLetter: pinyinLetter, cardRemaining: cardRemaining
@@ -683,11 +815,14 @@
     chatSearch: false,
     voiceMode: false, holdStart: 0, holdEl: null, expandStack: '',
     authorCid: '',
+    quote: null, selectCtl: null, lpDetach: null,
     postMenu: '', plusMenu: false,
     sheet: '', preview: '', slipId: '',
     compose: { text: '', imgs: [] },
     statusBusy: false,
-    lastView: '', prevView: '',
+    lastView: '', prevView: '', navAnim: '',
+    emojiTab: 'smile', recentEmojis: [],
+    bgScope: 'global',
     modal: null,
     pending: {}, timers: []
   };
@@ -707,7 +842,7 @@
     }
     if (UI.view === 'moments') {
       return '<header class="vc-top vc-top-cover">' +
-        '<span class="vc-top-sp" aria-hidden="true"></span>' +
+        '<button type="button" class="vc-top-backtext vc-top-backicon" data-vc="back" aria-label="返回">' + ICO.back + '</button>' +
         '<button type="button" class="vc-top-btn" data-vc="new-post" aria-label="发布动态">' + ICO.camera + '</button>' +
       '</header>';
     }
@@ -730,9 +865,8 @@
           '<button type="button" class="vc-search-cancel" data-vc="close-chat-search">取消</button>' +
         '</header>';
       }
-      return '<header class="vc-top vc-top-main vc-top-chats">' +
-        '<button type="button" class="vc-top-icon vc-top-star" data-vc="go" data-go="collection" aria-label="收藏">' + ICO.star + '</button>' +
-        '<b class="vc-top-title">微信</b>' +
+      return '<header class="vc-top vc-top-chats">' +
+        '<b class="vc-top-title vc-top-left">微信</b>' +
         '<div class="vc-top-actions">' +
           '<button type="button" class="vc-top-icon" data-vc="open-chat-search" aria-label="搜索聊天记录">' + ICO.search + '</button>' +
           '<button type="button" class="vc-top-icon" data-vc="toggle-plus-menu" aria-label="更多">' + ICO.plus + '</button>' +
@@ -746,11 +880,21 @@
         '<button type="button" class="vc-top-icon" data-vc="contacts-info" aria-label="添加朋友">' + ICO.plus + '</button>' +
       '</header>';
     }
+    if (UI.view === 'discover') {
+      return '<header class="vc-top vc-top-main">' +
+        '<span class="vc-top-sp" aria-hidden="true"></span>' +
+        '<b class="vc-top-title">发现</b>' +
+        '<span class="vc-top-sp" aria-hidden="true"></span>' +
+      '</header>';
+    }
     const titles = {
       collection: '收藏', settings: '设置', profile: '个人资料',
       pay: '微信支付', cards: '亲属卡', works: '作品', emojis: '表情',
       newfriends: '新的朋友', groups: '群聊', tags: '标签',
-      slip: '账单详情'
+      slip: '账单详情', chatbg: '聊天背景', darkmode: '深色模式',
+      fontsize: '字体大小', about: '关于 VChat',
+      video: '视频号', live: '直播', scan: '扫一扫', shake: '摇一摇',
+      look: '看一看', search: '搜一搜', nearby: '附近'
     };
     let title = titles[UI.view] || '';
     if (UI.view === 'official' || UI.view === 'service') title = UI.subTitle || '公众号';
@@ -769,7 +913,7 @@
     const list = [
       { id: 'chats', label: '微信', line: ICO.chatTab, fill: TAB_FILL.chats, badge: unread },
       { id: 'contacts', label: '通讯录', line: ICO.contactsTab, fill: TAB_FILL.contacts },
-      { id: 'moments', label: '朋友圈', line: ICO.image, fill: TAB_FILL.moments },
+      { id: 'discover', label: '发现', line: ICO.discoverTab, fill: TAB_FILL.discover },
       { id: 'me', label: '我', line: ICO.meTab, fill: TAB_FILL.me }
     ];
     return '<nav class="vc-tabs" aria-label="VChat 导航">' + list.map(function (t) {
@@ -822,14 +966,53 @@
     const un = Number(DB.payUnread) || 0;
     const preview = '亲属卡扣款凭证';
     return '<button type="button" class="vc-conv vc-conv-pay" data-vc="go" data-go="pay" data-search="' + esc('微信支付 ' + preview) + '">' +
-      '<span class="vc-conv-ava"><span class="vc-ava vc-ava-pay" aria-hidden="true">' + ICO.payBig + '</span>' +
-        (un ? '<i class="vc-badge">' + (un > 99 ? '99+' : un) + '</i>' : '') +
-      '</span>' +
+      '<span class="vc-conv-ava"><span class="vc-ava vc-ava-pay" aria-hidden="true">' + ICO.payBig + '</span></span>' +
       '<span class="vc-conv-main">' +
         '<span class="vc-conv-top"><b>微信支付</b><em>' + esc(timeLabel(last.at)) + '</em></span>' +
-        '<span class="vc-conv-bot"><span class="vc-preview">' + esc(preview) + '</span></span>' +
+        '<span class="vc-conv-bot"><span class="vc-preview">' + esc(preview) + '</span>' +
+          (un ? '<i class="vc-badge" aria-label="' + un + ' 条未读">' + (un > 99 ? '99+' : un) + '</i>' : '') +
+        '</span>' +
       '</span>' +
     '</button>';
+  }
+
+  function latestContactPostAt() {
+    let latest = 0;
+    (DB.posts || []).forEach(function (p) {
+      if (p && p.cid !== 'me' && findContact(p.cid)) latest = Math.max(latest, Number(p.at) || 0);
+    });
+    return latest;
+  }
+  function discoverTemplate() {
+    const dot = latestContactPostAt() > (Number(DB.look && DB.look.momentsSeenAt) || 0);
+    function row(go, title, ic, cls, extra) {
+      return '<button type="button" class="vc-row vc-disc-row" data-vc="go" data-go="' + esc(go) + '" data-title="' + esc(title) + '">' +
+        '<span class="vc-row-ic ' + cls + '">' + ic + '</span>' +
+        '<span class="vc-row-main"><b>' + esc(title) + '</b></span>' +
+        (extra || '') +
+        '<span class="vc-chev">' + ICO.chev + '</span>' +
+      '</button>';
+    }
+    return '<div class="vc-body vc-discover-body">' +
+      '<div class="vc-card-list">' +
+        row('moments', '朋友圈', ICO.image, 'd-moments', dot ? '<i class="vc-row-dot" aria-label="有新动态"></i>' : '') +
+      '</div>' +
+      '<div class="vc-card-list">' +
+        row('video', '视频号', ICO.video, 'd-video') +
+        row('live', '直播', ICO.camera, 'd-live') +
+      '</div>' +
+      '<div class="vc-card-list">' +
+        row('scan', '扫一扫', ICO.scan, 'd-scan') +
+        row('shake', '摇一摇', ICO.shake, 'd-shake') +
+      '</div>' +
+      '<div class="vc-card-list">' +
+        row('look', '看一看', ICO.look, 'd-look') +
+        row('search', '搜一搜', ICO.search, 'd-search') +
+      '</div>' +
+      '<div class="vc-card-list">' +
+        row('nearby', '附近', ICO.nearby, 'd-nearby') +
+      '</div>' +
+    '</div>';
   }
 
   function chatsTemplate() {
@@ -846,12 +1029,12 @@
       const preview = previewText(c.id, last);
       const search = [c.name, preview].join(' ');
       return '<button type="button" class="vc-conv" data-vc="open-chat" data-cid="' + esc(c.id) + '" data-from="chats" data-search="' + esc(search) + '">' +
-        '<span class="vc-conv-ava">' + avatarHtml(c) +
-          (unread ? '<i class="vc-badge">' + (unread > 99 ? '99+' : unread) + '</i>' : '') +
-        '</span>' +
+        '<span class="vc-conv-ava">' + avatarHtml(c) + '</span>' +
         '<span class="vc-conv-main">' +
           '<span class="vc-conv-top"><b>' + esc(c.name) + '</b><em>' + esc(timeLabel(last.at)) + '</em></span>' +
-          '<span class="vc-conv-bot">' + previewRowHtml(c.id, last) + '</span>' +
+          '<span class="vc-conv-bot">' + previewRowHtml(c.id, last) +
+            (unread ? '<i class="vc-badge" aria-label="' + unread + ' 条未读">' + (unread > 99 ? '99+' : unread) + '</i>' : '') +
+          '</span>' +
         '</span>' +
       '</button>';
     }).join('');
@@ -864,7 +1047,12 @@
           '<button type="button" class="vc-link-btn" data-vc="tab" data-tab="contacts">打开通讯录</button></div>';
       }
     }
+    const searchBtn = UI.chatSearch ? '' :
+      '<div class="vc-search-wrap vc-chats-searchwrap">' +
+        '<button type="button" class="vc-searchbar vc-chats-searchbtn" data-vc="open-chat-search">' + ICO.search + '<span>搜索</span></button>' +
+      '</div>';
     return '<div class="vc-body vc-chats-body">' +
+      searchBtn +
       (list ? '<div class="vc-list vc-conv-list">' + list + '</div>' : empty) +
       '<div class="vc-empty vc-empty-tall" data-vc-search-empty hidden><b>没有找到相关聊天</b><span>换个关键词试试。</span></div>' +
     '</div>';
@@ -1021,6 +1209,50 @@
       if (m && typeof m.src === 'function') return m.src(r) || '';
     } catch (e) {}
     return '';
+  }
+  function resolveMediaRefAsync(ref) {
+    const r = String(ref || '');
+    if (!r) return Promise.resolve('');
+    if (r.indexOf('mref:') !== 0) return Promise.resolve(r);
+    const direct = resolveMediaRef(r);
+    if (direct) return Promise.resolve(direct);
+    const m = window.Y && window.Y.store && window.Y.store.media;
+    if (m && m.getRaw && m.nameFrom) {
+      return m.getRaw(m.nameFrom(r)).then(function (v) {
+        if (!v) return '';
+        if (typeof v === 'string') return v;
+        if (window.URL && v instanceof Blob) return URL.createObjectURL(v);
+        return '';
+      }).catch(function () { return ''; });
+    }
+    return Promise.resolve('');
+  }
+  /* 字卡库语音卡的真实音频播放（mref / dataURL / 链接） */
+  let vcVoiceAudio = null;
+  let vcVoiceBtn = null;
+  function stopChatVoice() {
+    if (vcVoiceAudio) { try { vcVoiceAudio.pause(); } catch (e) {} vcVoiceAudio = null; }
+    if (vcVoiceBtn) { try { vcVoiceBtn.classList.remove('playing'); } catch (e) {} vcVoiceBtn = null; }
+  }
+  function playChatVoice(m, btn) {
+    const raw = String((m && m.voice && m.voice.audio) || '').trim();
+    if (!raw) return;
+    if (vcVoiceAudio && vcVoiceBtn === btn && !vcVoiceAudio.paused) { stopChatVoice(); return; }
+    stopChatVoice();
+    resolveMediaRefAsync(raw).then(function (src) {
+      if (!src) { safeToast('语音播放失败'); return; }
+      try {
+        const audio = new Audio(src);
+        vcVoiceAudio = audio;
+        vcVoiceBtn = btn;
+        if (btn && btn.isConnected) btn.classList.add('playing');
+        const done = function () { if (vcVoiceAudio === audio) stopChatVoice(); };
+        audio.onended = done;
+        audio.onerror = function () { done(); safeToast('语音播放失败'); };
+        const pr = audio.play();
+        if (pr && pr.catch) pr.catch(function () { done(); });
+      } catch (e) { safeToast('语音播放失败'); }
+    });
   }
   function postImgTag(src) {
     const r = String(src || '');
@@ -1308,63 +1540,233 @@
     '</div>';
   }
 
+  function darkModeLabel() {
+    const v = DB.look && DB.look.dark;
+    return v === 'on' ? '开启' : (v === 'off' ? '关闭' : '跟随全站');
+  }
+  function fontScaleValue() {
+    const n = Number(DB.look && DB.look.fontScale);
+    return isFinite(n) ? Math.min(1.3, Math.max(0.9, n)) : 1;
+  }
+  function fontScaleLabel(v) {
+    const n = Number(v) || 1;
+    if (n < 0.97) return '小';
+    if (n <= 1.06) return '标准';
+    if (n <= 1.18) return '大';
+    return '超大';
+  }
+  function settingsSwitchRow(title, desc, act, on) {
+    return '<div class="vc-set-row">' +
+      '<span class="vc-set-main"><b>' + esc(title) + '</b><small>' + esc(desc) + '</small></span>' +
+      '<button type="button" class="vc-switch' + (on ? ' on' : '') + '" data-vc="' + act + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(title) + '"><i></i></button>' +
+    '</div>';
+  }
+  function settingsLinkRow(title, desc, go, value) {
+    return '<button type="button" class="vc-set-row vc-set-btn" data-vc="go" data-go="' + esc(go) + '" data-title="' + esc(title) + '">' +
+      '<span class="vc-set-main"><b>' + esc(title) + '</b>' + (desc ? '<small>' + esc(desc) + '</small>' : '') + '</span>' +
+      (value ? '<span class="vc-set-val">' + esc(value) + '</span>' : '') +
+      '<span class="vc-chev">' + ICO.chev + '</span>' +
+    '</button>';
+  }
+  function settingsActionRow(title, desc, act) {
+    return '<button type="button" class="vc-set-row vc-set-btn" data-vc="' + act + '">' +
+      '<span class="vc-set-main"><b>' + esc(title) + '</b>' + (desc ? '<small>' + esc(desc) + '</small>' : '') + '</span>' +
+      '<span class="vc-chev">' + ICO.chev + '</span>' +
+    '</button>';
+  }
   function settingsTemplate() {
     const enter = !!DB.settings.enterSend;
     const days3 = !!DB.settings.days3;
-    return '<div class="vc-body">' +
+    const bgText = DB.look && DB.look.chatBg ? '已自定义' : '默认';
+    return '<div class="vc-body vc-settings-body">' +
       '<div class="vc-card-list">' +
-        '<div class="vc-set-row">' +
-          '<span class="vc-set-main"><b>回车发送消息</b><small>关闭后按回车换行，用发送按钮发出</small></span>' +
-          '<button type="button" class="vc-switch' + (enter ? ' on' : '') + '" data-vc="toggle-enter" aria-pressed="' + (enter ? 'true' : 'false') + '" aria-label="回车发送消息"><i></i></button>' +
-        '</div>' +
-        '<div class="vc-set-row">' +
-          '<span class="vc-set-main"><b>仅展示最近三天的朋友圈</b><small>超过三天的动态在朋友圈里隐藏，收藏与作品仍可见</small></span>' +
-          '<button type="button" class="vc-switch' + (days3 ? ' on' : '') + '" data-vc="toggle-days3" aria-pressed="' + (days3 ? 'true' : 'false') + '" aria-label="仅展示最近三天的朋友圈"><i></i></button>' +
-        '</div>' +
-        (DB.profile.cover
-          ? '<button type="button" class="vc-set-row vc-set-btn" data-vc="clear-cover"><span class="vc-set-main"><b>恢复默认朋友圈封面</b><small>移除已上传的封面图片</small></span><span class="vc-chev">' + ICO.chev + '</span></button>'
-          : '') +
+        settingsLinkRow('账号与安全', '', 'profile') +
       '</div>' +
       '<div class="vc-card-list">' +
-        '<button type="button" class="vc-set-row vc-set-btn" data-vc="clear-chats">' +
-          '<span class="vc-set-main"><b>清空全部聊天记录</b><small>只删除 VChat 里的会话消息，联系人仍跟随桌面通讯录</small></span>' +
+        settingsLinkRow('聊天背景', '全部聊天使用的背景', 'chatbg', bgText) +
+        settingsSwitchRow('回车发送消息', '关闭后按回车换行，用发送按钮发出', 'toggle-enter', enter) +
+        settingsActionRow('清空全部聊天记录', '只删除 VChat 里的会话消息', 'clear-chats') +
+      '</div>' +
+      '<div class="vc-card-list">' +
+        settingsLinkRow('深色模式', '跟随全站夜间模式，或单独开启 / 关闭', 'darkmode', darkModeLabel()) +
+        settingsLinkRow('字体大小', '调整聊天文字与会话列表字号', 'fontsize', fontScaleLabel(fontScaleValue())) +
+      '</div>' +
+      '<div class="vc-card-list">' +
+        settingsSwitchRow('仅展示最近三天的朋友圈', '超过三天的动态在朋友圈里隐藏', 'toggle-days3', days3) +
+        (DB.profile.cover ? settingsActionRow('恢复默认朋友圈封面', '移除已上传的封面图片', 'clear-cover') : '') +
+      '</div>' +
+      '<div class="vc-card-list">' +
+        settingsLinkRow('关于 VChat', '', 'about') +
+        settingsActionRow('重置 VChat', '清空聊天、动态、亲属卡与个人资料', 'reset-vchat') +
+      '</div>' +
+      '<div class="vc-foot-note">VChat 是本站的独立本地小应用，与腾讯 / 微信官方无关。</div>' +
+    '</div>';
+  }
+
+  function profileFieldRow(field, label, value) {
+    return '<button type="button" class="vc-set-row vc-set-btn" data-vc="edit-profile" data-field="' + esc(field) + '">' +
+      '<span class="vc-set-main"><b>' + esc(label) + '</b></span>' +
+      '<span class="vc-set-val">' + esc(value || '') + '</span>' +
+      '<span class="vc-chev">' + ICO.chev + '</span>' +
+    '</button>';
+  }
+  function profileTemplate() {
+    return '<div class="vc-body vc-profile-body">' +
+      '<div class="vc-card-list">' +
+        '<button type="button" class="vc-set-row vc-set-btn vc-profile-ava-row" data-vc="pick-profile-avatar">' +
+          '<span class="vc-profile-ava">' + avatarHtml(DB.profile, 'sm') + '</span>' +
+          '<span class="vc-set-main"><b>头像</b></span>' +
           '<span class="vc-chev">' + ICO.chev + '</span>' +
         '</button>' +
-        '<button type="button" class="vc-set-row vc-set-btn" data-vc="reset-vchat">' +
-          '<span class="vc-set-main"><b>重置 VChat</b><small>清空聊天、动态、亲属卡与个人资料，恢复默认设置</small></span>' +
+        profileFieldRow('name', '名字', DB.profile.name) +
+        profileFieldRow('handle', '微信号', DB.profile.handle) +
+        profileFieldRow('sign', '个性签名', DB.profile.sign || '未填写') +
+        '<button type="button" class="vc-set-row vc-set-btn" data-vc="open-myqr">' +
+          '<span class="vc-set-main"><b>我的二维码</b></span>' +
           '<span class="vc-chev">' + ICO.chev + '</span>' +
         '</button>' +
       '</div>' +
+      '<div class="vc-foot-note">资料只保存在本机，仅影响 VChat 里的「我」</div>' +
+    '</div>';
+  }
+
+  function chatBgTemplate() {
+    const bg = (DB.look && DB.look.chatBg) || '';
+    return '<div class="vc-body vc-look-body">' +
+      '<div class="vc-chatbg-preview' + (bg ? ' has-bg' : '') + '"' + (bg ? ' style="background-image:url(' + esc(bg) + ')"' : '') + '>' +
+        '<span class="vc-chatbg-demo-bubble them">今天天气不错</span>' +
+        '<span class="vc-chatbg-demo-bubble me">是呀，出去走走？</span>' +
+      '</div>' +
+      '<div class="vc-card-list">' +
+        '<button type="button" class="vc-set-row vc-set-btn" data-vc="pick-chat-bg" data-scope="global">' +
+          '<span class="vc-set-main"><b>从相册选择</b><small>设为全部聊天的背景</small></span>' +
+          '<span class="vc-chev">' + ICO.chev + '</span>' +
+        '</button>' +
+        (bg ? '<button type="button" class="vc-set-row vc-set-btn" data-vc="clear-chat-bg" data-scope="global">' +
+          '<span class="vc-set-main"><b>恢复默认背景</b><small>使用微信默认的浅灰聊天底</small></span>' +
+          '<span class="vc-chev">' + ICO.chev + '</span>' +
+        '</button>' : '') +
+      '</div>' +
+      '<p class="vc-foot-note">进入某个聊天后，点右上角「···」→「设置聊天背景」可以单独设置这个聊天的背景。</p>' +
+    '</div>';
+  }
+  function darkModeTemplate() {
+    const cur = DB.look && DB.look.dark || 'auto';
+    const opts = [
+      { val: 'auto', title: '跟随全站', desc: '跟着控制中心的夜间模式一起切换' },
+      { val: 'on', title: '深色', desc: 'VChat 始终保持深色外观' },
+      { val: 'off', title: '浅色', desc: 'VChat 始终保持浅色外观' }
+    ];
+    return '<div class="vc-body vc-look-body">' +
+      '<div class="vc-card-list">' + opts.map(function (o) {
+        return '<button type="button" class="vc-set-row vc-set-btn vc-dark-row" data-vc="set-dark" data-val="' + o.val + '">' +
+          '<span class="vc-set-main"><b>' + o.title + '</b><small>' + o.desc + '</small></span>' +
+          '<span class="vc-check' + (cur === o.val ? ' on' : '') + '" aria-hidden="true">' + (cur === o.val ? ICO.pay : '') + '</span>' +
+        '</button>';
+      }).join('') + '</div>' +
+      '<p class="vc-foot-note">深色模式只影响 VChat，不会改变桌面或其他应用的夜间模式。</p>' +
+    '</div>';
+  }
+  function fontSizeTemplate() {
+    const scale = fontScaleValue();
+    return '<div class="vc-body vc-look-body">' +
+      '<div class="vc-font-preview"><div class="vc-bubble vc-font-bubble">字体大小预览：晚上一起吃饭吗？</div></div>' +
+      '<div class="vc-card-list vc-font-card">' +
+        '<div class="vc-font-slider-row">' +
+          '<span>小</span>' +
+          '<input type="range" min="0.9" max="1.3" step="0.05" value="' + scale + '" data-vc-font-scale aria-label="字体大小">' +
+          '<span>大</span>' +
+        '</div>' +
+        '<div class="vc-set-row"><span class="vc-set-main"><b>当前字号</b></span><span class="vc-set-val" data-vc-font-label>' + fontScaleLabel(scale) + '</span></div>' +
+      '</div>' +
+      '<p class="vc-foot-note">字体大小会同时调整聊天气泡、会话列表与输入框文字。</p>' +
+    '</div>';
+  }
+  function aboutTemplate() {
+    return '<div class="vc-body vc-about-body">' +
       '<div class="vc-about-card">' +
         '<b>关于 VChat</b>' +
         '<p>VChat 是本站的独立本地聊天小应用，联系人与头像直接读取桌面通讯录；与腾讯 / 微信官方无关。红包、转账与亲属卡均为本地界面模拟，不会产生真实交易，所有数据只保存在本机、不上传。</p>' +
       '</div>' +
+      '<div class="vc-about-card">' +
+        '<b>数据与隐私</b>' +
+        '<p>聊天记录、朋友圈、亲属卡、聊天背景与个人资料独立保存在 yanio.vchat.v1，不读写站内聊天，也不会上传到服务器。</p>' +
+      '</div>' +
     '</div>';
   }
-
-  function profileTemplate() {
-    return '<div class="vc-body">' +
-      '<div class="vc-profile-head">' +
-        avatarHtml(DB.profile, 'xl') +
-        '<b>' + esc(DB.profile.name) + '</b>' +
-        '<small>修改后只影响 VChat 里的「我」</small>' +
-      '</div>' +
-      '<div class="vc-form-card">' +
-        '<label class="vc-field"><span>昵称</span>' +
-          '<input type="text" id="vc-profile-name" maxlength="12" value="' + esc(DB.profile.name) + '" autocomplete="off" placeholder="给自己起个名字">' +
-        '</label>' +
-        '<label class="vc-field"><span>微信号</span>' +
-          '<input type="text" id="vc-profile-handle" maxlength="20" value="' + esc(DB.profile.handle) + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vchat_me">' +
-        '</label>' +
-        '<label class="vc-field"><span>状态</span>' +
-          '<input type="text" id="vc-profile-status" maxlength="20" value="' + esc(DB.profile.status) + '" autocomplete="off" placeholder="此刻的状态">' +
-        '</label>' +
-        '<label class="vc-field"><span>个性签名</span>' +
-          '<input type="text" id="vc-profile-sign" maxlength="30" value="' + esc(DB.profile.sign) + '" autocomplete="off" placeholder="写一句个性签名">' +
-        '</label>' +
-      '</div>' +
-      '<button type="button" class="vc-primary" data-vc="save-profile">保存资料</button>' +
-    '</div>';
+  function pseudoQrSvg(text) {
+    const n = 25;
+    let h = 2166136261;
+    const str = String(text || 'vchat');
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    function rand() {
+      h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+      return h / 4294967296;
+    }
+    const grid = [];
+    for (let y = 0; y < n; y++) {
+      const row = [];
+      for (let x = 0; x < n; x++) row.push(false);
+      grid.push(row);
+    }
+    function finder(ox, oy) {
+      for (let y = -1; y <= 7; y++) {
+        for (let x = -1; x <= 7; x++) {
+          const gx = ox + x, gy = oy + y;
+          if (gx < 0 || gy < 0 || gx >= n || gy >= n) continue;
+          if (x < 0 || x > 6 || y < 0 || y > 6) { grid[gy][gx] = false; continue; }
+          const edge = x === 0 || x === 6 || y === 0 || y === 6;
+          const core = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+          grid[gy][gx] = edge || core;
+        }
+      }
+    }
+    finder(0, 0); finder(n - 7, 0); finder(0, n - 7);
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if ((x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8)) continue;
+        grid[y][x] = rand() > 0.52;
+      }
+    }
+    let cells = '';
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if (grid[y][x]) cells += '<rect x="' + x + '" y="' + y + '" width="1" height="1"/>';
+      }
+    }
+    return '<svg class="vc-qr-svg" viewBox="0 0 25 25" shape-rendering="crispEdges" aria-hidden="true">' +
+      '<rect width="25" height="25" fill="#fff"/><g fill="#111">' + cells + '</g></svg>';
+  }
+  function editProfileField(field) {
+    if (!UI.root) return;
+    if (typeof H.ask !== 'function') { safeToast('当前版本不支持编辑资料'); return; }
+    const map = {
+      name: { title: '修改名字', placeholder: '给自己起个名字', maxLen: 12, value: DB.profile.name },
+      handle: { title: '修改微信号', placeholder: 'vchat_me', maxLen: 20, value: DB.profile.handle },
+      sign: { title: '修改个性签名', placeholder: '写一句个性签名', maxLen: 30, value: DB.profile.sign }
+    };
+    const cfg = map[field];
+    if (!cfg) return;
+    H.ask(cfg.title, { placeholder: cfg.placeholder, maxLen: cfg.maxLen, value: cfg.value, okLabel: '保存' }).then(function (val) {
+      if (val == null || !UI.root) return;
+      let v = String(val).replace(/\s+/g, ' ').trim();
+      if (field === 'name') {
+        v = v.slice(0, 12);
+        if (!v) { safeToast('名字不能为空'); return; }
+        DB.profile.name = v;
+      } else if (field === 'handle') {
+        v = v.replace(/\s+/g, '').slice(0, 20) || 'vchat_me';
+        DB.profile.handle = v;
+      } else {
+        DB.profile.sign = v.slice(0, 30);
+      }
+      saveNow();
+      paint();
+      safeToast('已保存');
+    });
   }
 
   /* ---------------- 模板：聊天详情 ---------------- */
@@ -1443,26 +1845,54 @@
     return '';
   }
 
+  function vcMsgPreview(m) {
+    if (!m) return '';
+    if (m.kind === 'img') return '[图片]';
+    if (m.kind === 'voice') return '[语音 ' + Math.max(1, Math.round(Number(m.voice && m.voice.dur) || 1)) + '″]';
+    if (m.kind === 'packet') return '[红包] ' + ((m.packet && m.packet.bless) || '');
+    if (m.kind === 'transfer') return '[转账]' + ((m.transfer && m.transfer.note) ? ' ' + m.transfer.note : '');
+    if (m.kind === 'family') return '[亲属卡]';
+    if (m.kind === 'gift') return '[礼物] ' + ((m.gift && m.gift.note) || '');
+    if (m.kind === 'file') return '[文件] ' + ((m.file && m.file.name) || '');
+    return String(m.text == null ? '' : m.text);
+  }
+  function vcQuoteHtml(m, c) {
+    if (!m || !m.quote) return '';
+    const q = m.quote;
+    const who = q.from === 'me' ? '我' : ((c && c.name) || '对方');
+    return '<div class="vc-quote"><b>' + esc(who) + '</b><span>' + esc(String(q.text || '').slice(0, 120)) + '</span></div>';
+  }
   function msgRow(m, c, merged) {
     const mine = m.from === 'me';
     const who = mine ? DB.profile : c;
     const mid = esc(m.id || '');
     const isCard = m.kind === 'packet' || m.kind === 'transfer' || m.kind === 'family' || m.kind === 'gift' || m.kind === 'file';
+    const qHtml = vcQuoteHtml(m, c);
     let content;
     if (m.kind === 'img' && m.img) {
       content = '<button type="button" class="vc-bubble-img" data-vc="preview" data-mid="' + mid + '" aria-label="查看图片">' +
-        '<img src="' + esc(m.img) + '" alt="聊天图片"></button>';
+        (postImgTag(m.img) || '<img src="' + esc(m.img) + '" alt="聊天图片">') + '</button>';
     } else if (m.kind === 'voice') {
       const dur = Math.max(1, Math.round(Number(m.voice && m.voice.dur) || 1));
-      content = '<div class="vc-bubble vc-voice-bubble"><span class="vc-voice-wave" aria-hidden="true">' + ICO.wave + '</span><span>' + dur + '″</span></div>';
+      const inner = '<span class="vc-voice-wave" aria-hidden="true">' + ICO.wave + '</span><span>' + dur + '″</span>';
+      const vw = Math.round(Math.min(204, 78 + Math.min(60, dur) * 2.1));
+      const vstyle = ' style="min-width:' + vw + 'px"';
+      content = (m.voice && m.voice.audio)
+        ? '<button type="button" class="vc-bubble vc-voice-bubble vc-voice-play" style="min-width:' + vw + 'px" data-vc="play-voice" data-mid="' + mid + '" aria-label="播放语音 ' + dur + ' 秒">' + inner + '</button>'
+        : '<div class="vc-bubble vc-voice-bubble"' + vstyle + '>' + inner + '</div>';
     } else if (isCard) {
       content = cardMessageHtml(m, c);
     } else {
-      content = '<div class="vc-bubble">' + esc(String(m.text == null ? '' : m.text)) + '</div>';
+      const text = String(m.text == null ? '' : m.text);
+      const V = window.YanioVoiceUI;
+      const speak = (V && typeof V.btnHTML === 'function' && (!mine || (V.allowMine && V.allowMine())))
+        ? V.btnHTML(text, mine) : '';
+      content = '<div class="vc-bubble">' + qHtml + esc(text) + speak + '</div>';
     }
+    const favMark = m.fav ? '<span class="vc-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
     return '<div class="vc-msg ' + (mine ? 'me' : 'them') + (isCard ? ' kind-' + m.kind : '') + (merged ? ' merged' : '') + '" data-mid="' + mid + '">' +
       avatarHtml(who, 'sm') +
-      '<div class="vc-msg-body">' + content + '</div>' +
+      '<div class="vc-msg-body">' + content + favMark + '</div>' +
     '</div>';
   }
 
@@ -1488,12 +1918,13 @@
   function plusPanelHtml() {
     const items = [
       { act: 'pick-img', label: '相册', ic: ICO.image },
+      { act: 'pick-camera', label: '拍摄', ic: ICO.camera },
       { act: 'pick-file', label: '文件', ic: ICO.file },
       { act: 'open-packet', label: '红包', ic: ICO.packet },
       { act: 'open-transfer', label: '转账', ic: ICO.transfer },
       { act: 'open-family', label: '亲属卡', ic: ICO.familyCard },
       { act: 'open-gift', label: '礼物', ic: ICO.gift },
-      { act: 'panel-emoji', label: '表情', ic: ICO.smile }
+      { act: 'panel-voice', label: '语音输入', ic: ICO.voice }
     ];
     return items.map(function (it) {
       return '<button type="button" class="vc-plus-item" data-vc="' + it.act + '">' +
@@ -1508,6 +1939,16 @@
     let prev = null;
     for (let i = 0; i < msgs.length; i++) {
       const m = msgs[i];
+      if (m.kind === 'sys') {
+        body += '<div class="vc-sys-line">' + esc(m.text || '') + '</div>';
+        prev = null;
+        continue;
+      }
+      if (m.recalled) {
+        body += '<div class="vc-sys-line">' + (m.from === 'me' ? '你' : esc(c.name || '对方')) + '撤回了一条消息</div>';
+        prev = null;
+        continue;
+      }
       let newSep = false;
       if (!prev || dayKey(m.at) !== dayKey(prev.at) || (m.at - prev.at) > 6 * 60000) {
         body += '<div class="vc-msgs-time">' + esc(msgTimeLabel(m.at)) + '</div>';
@@ -1540,13 +1981,40 @@
     }
     const draft = UI.draft[UI.cid] || '';
     const canSend = draft.trim().length > 0 && !UI.voiceMode;
-    const emojiHtml = EMOJIS.map(function (e) {
-      return '<button type="button" data-vc="emoji" data-emoji="' + esc(e) + '" aria-label="表情 ' + esc(e) + '">' + e + '</button>';
+    const tabId = UI.emojiTab || 'smile';
+    let emojiList = UI.recentEmojis || [];
+    if (tabId !== 'recent') {
+      let found = false;
+      for (let gi = 0; gi < EMOJI_GROUPS.length; gi++) {
+        if (EMOJI_GROUPS[gi].id === tabId) { emojiList = EMOJI_GROUPS[gi].list; found = true; break; }
+      }
+      if (!found) emojiList = EMOJI_GROUPS[0].list;
+    }
+    const emojiHtml = emojiList.length
+      ? emojiList.map(function (e) {
+          return '<button type="button" data-vc="emoji" data-emoji="' + esc(e) + '" aria-label="表情 ' + esc(e) + '">' + e + '</button>';
+        }).join('')
+      : '<div class="vc-emoji-empty">' + (tabId === 'recent' ? '还没有用过的表情' : '暂无表情') + '</div>';
+    const emojiTabsHtml = EMOJI_TABS.map(function (t) {
+      return '<button type="button" class="vc-emoji-tab' + (t.id === tabId ? ' on' : '') + '" data-vc="emoji-tab" data-tab="' + esc(t.id) + '" aria-label="' + esc(t.label) + '">' +
+        '<span>' + t.icon + '</span><em>' + esc(t.label) + '</em></button>';
     }).join('');
-    return '<div class="vc-chat">' +
+    const bg = (DB.look && DB.look.chatBgBy && DB.look.chatBgBy[UI.cid]) || (DB.look && DB.look.chatBg) || '';
+    const chatStyle = bg ? ' style="background-image:url(' + esc(bg) + ')"' : '';
+    const q = UI.quote;
+    const quoteBar = (q && q.text)
+      ? '<div class="vc-quote-bar"><span class="vc-quote-label">引用 ' + esc(q.who || '') + '</span>' +
+        '<span class="vc-quote-text">' + esc(String(q.text || '').slice(0, 120)) + '</span>' +
+        '<button type="button" class="vc-quote-x" data-vc="quote-cancel" aria-label="取消引用">×</button></div>'
+      : '';
+    return '<div class="vc-chat' + (bg ? ' has-bg' : '') + '"' + chatStyle + '>' +
       '<div class="vc-msgs" data-vc-msgs>' + body + '</div>' +
-      '<div class="vc-panel vc-emoji" data-vc-panel="emoji"' + (UI.panel === 'emoji' ? '' : ' hidden') + '>' + emojiHtml + '</div>' +
+      '<div class="vc-panel vc-emoji-panel" data-vc-panel="emoji"' + (UI.panel === 'emoji' ? '' : ' hidden') + '>' +
+        '<div class="vc-emoji">' + emojiHtml + '</div>' +
+        '<div class="vc-emoji-tabs">' + emojiTabsHtml + '</div>' +
+      '</div>' +
       '<div class="vc-panel vc-plus" data-vc-panel="plus"' + (UI.panel === 'plus' ? '' : ' hidden') + '>' + plusPanelHtml() + '</div>' +
+      quoteBar +
       '<div class="vc-inputbar' + (UI.voiceMode ? ' is-voice' : '') + '">' +
         '<button type="button" class="vc-inp-btn vc-inp-voice' + (UI.voiceMode ? ' on' : '') + '" data-vc="toggle-voice" aria-label="' + (UI.voiceMode ? '切换键盘输入' : '语音输入') + '" aria-pressed="' + (UI.voiceMode ? 'true' : 'false') + '">' + (UI.voiceMode ? ICO.keyboard : ICO.voice) + '</button>' +
         (UI.voiceMode
@@ -1737,6 +2205,20 @@
           '</div>' +
           '<button type="button" class="vc-modal-ok" data-vc="peer-save">保存</button>';
       }
+    } else if (m.type === 'myqr') {
+      const handle = DB.profile.handle || 'vchat_me';
+      inner = head('我的二维码') +
+        '<div class="vc-modal-body">' +
+          '<div class="vc-qr-card">' +
+            '<span class="vc-qr-ava">' + avatarHtml(DB.profile, 'xl') + '</span>' +
+            '<b>' + esc(DB.profile.name || '我') + '</b>' +
+            '<small>微信号：' + esc(handle) + '</small>' +
+            '<div class="vc-qr-box">' + pseudoQrSvg(handle + '|' + DB.profile.name) + '</div>' +
+            '<p>扫一扫上面的二维码图案，加我为朋友。</p>' +
+            '<em>示意二维码，仅本地展示</em>' +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="vc-modal-ok" data-vc="modal-close">关闭</button>';
     }
     if (!inner) return '';
     return '<div class="vc-modal-mask" data-vc="modal-mask"><div class="vc-modal" role="dialog" aria-modal="true">' + inner + '</div></div>';
@@ -1759,7 +2241,18 @@
         '<div class="vc-sheet-panel">' +
           '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="edit-contact">修改昵称和头像</button>' +
           '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="family">' + (card ? '重新设置亲属卡' : '赠送亲属卡') + '</button>' +
+          '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="chat-bg">设置聊天背景</button>' +
           '<button type="button" class="vc-sheet-btn danger" data-vc="sheet-act" data-act="clear-chat">清空聊天记录</button>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
+      '</div>';
+    }
+    if (UI.sheet === 'chatbg') {
+      const own = !!(DB.look && DB.look.chatBgBy && DB.look.chatBgBy[UI.cid]);
+      return '<div class="vc-sheet" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel">' +
+          '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="chat-bg-pick">从相册选择（仅当前聊天）</button>' +
+          (own ? '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="chat-bg-clear">恢复默认聊天背景</button>' : '') +
         '</div>' +
         '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
       '</div>';
@@ -1779,7 +2272,9 @@
     let content;
     switch (UI.view) {
       case 'chat': content = chatTemplate(); break;
+      case 'chats': content = chatsTemplate(); break;
       case 'contacts': content = contactsTemplate(); break;
+      case 'discover': content = discoverTemplate(); break;
       case 'me': content = meTemplate(); break;
       case 'status': content = statusTemplate(); break;
       case 'moments': content = momentsTemplate(); break;
@@ -1787,6 +2282,10 @@
       case 'collection': content = collectionTemplate(); break;
       case 'settings': content = settingsTemplate(); break;
       case 'profile': content = profileTemplate(); break;
+      case 'chatbg': content = chatBgTemplate(); break;
+      case 'darkmode': content = darkModeTemplate(); break;
+      case 'fontsize': content = fontSizeTemplate(); break;
+      case 'about': content = aboutTemplate(); break;
       case 'pay': content = payTemplate(); break;
       case 'cards': content = cardsTemplate(); break;
       case 'works': content = worksTemplate(); break;
@@ -1797,23 +2296,35 @@
       case 'official':
       case 'service': content = officialTemplate(); break;
       case 'slip': content = slipTemplate(); break;
-      default: content = chatsTemplate();
+      default:
+        if (['video', 'live', 'scan', 'shake', 'look', 'search', 'nearby'].indexOf(UI.view) >= 0) {
+          content = emptySubTemplate((UI.subTitle || '这个功能') + '暂未开放', 'VChat 目前把重点放在聊天和朋友圈，这个入口先保留在这里。');
+        } else {
+          content = chatsTemplate();
+        }
     }
     const isChat = UI.view === 'chat';
-    const isRoot = ['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) >= 0;
-    const cls = 'vc-app' + (isChat ? ' is-chat' : '') + (isRoot ? '' : ' is-sub') +
+    const ROOTS = ['chats', 'contacts', 'discover', 'me'];
+    const isRoot = ROOTS.indexOf(UI.view) >= 0;
+    const look = DB.look || {};
+    const darkCls = look.dark === 'on' ? ' is-dark' : (look.dark === 'off' ? ' is-light' : '');
+    const animCls = UI.navAnim === 'push' ? ' vc-push' : (UI.navAnim === 'fade' ? ' vc-enter' : '');
+    const cls = 'vc-app' + (isChat ? ' is-chat' : '') + (isRoot ? '' : ' is-sub') + darkCls + animCls +
       ((UI.view === 'moments' || UI.view === 'author') ? ' is-moments' : '') + (UI.view === 'contacts' ? ' is-contacts' : '') +
       (UI.view === 'me' ? ' is-me' : '') + (UI.view === 'chats' ? ' is-chats' : '') +
-      (UI.view !== UI.prevView ? ' vc-enter' : '');
+      (UI.view === 'discover' ? ' is-discover' : '');
     const homebar = isRoot ? '<button type="button" class="vc-homebar" data-vc="exit" aria-label="返回桌面" title="返回桌面"><i></i></button>' : '';
-    return '<div class="' + cls + '" data-vc-app>' +
+    return '<div class="' + cls + '" data-vc-app style="--vc-scale:' + fontScaleValue() + '">' +
       topTemplate() + content + (isRoot ? tabsTemplate() + homebar : '') +
       plusMenuHtml() + modalHtml() + sheetHtml() + previewHtml() +
       '<input type="file" accept="image/*" data-vc-file hidden>' +
+      '<input type="file" accept="image/*" capture="environment" data-vc-camera hidden>' +
       '<input type="file" data-vc-file-doc hidden>' +
       '<input type="file" accept="image/*" multiple data-vc-post-imgs hidden>' +
       '<input type="file" accept="image/*" data-vc-cover hidden>' +
       '<input type="file" accept="image/*" data-vc-peer-avatar hidden>' +
+      '<input type="file" accept="image/*" data-vc-profile-avatar hidden>' +
+      '<input type="file" accept="image/*" data-vc-chatbg hidden>' +
     '</div>';
   }
 
@@ -1871,6 +2382,7 @@
   function paint(opts) {
     if (!UI.root) return;
     opts = opts || {};
+    if (UI.selectCtl) { const c = UI.selectCtl; UI.selectCtl = null; c.stop(); }
     const active = document.activeElement;
     let focusSel = '', selStart = null, selEnd = null;
     if (active && UI.root.contains(active) && active.matches) {
@@ -1890,13 +2402,17 @@
     UI.prevView = UI.lastView;
     UI.lastView = UI.view;
     UI.root.innerHTML = appHtml();
+    UI.navAnim = '';
     UI.app = UI.root.querySelector('[data-vc-app]');
     try { hydratePostMedia(UI.root); } catch (e) {}
     try { if (H && typeof H.hydrateShotCards === 'function') H.hydrateShotCards(UI.root); } catch (e) {}
     if (H.panel) {
+      const lookDark = DB && DB.look ? DB.look.dark : 'auto';
       H.panel.classList.toggle('vchat-moments', UI.view === 'moments' || UI.view === 'author');
       H.panel.classList.toggle('vchat-me', UI.view === 'me');
       H.panel.classList.toggle('vchat-status', UI.view === 'status');
+      H.panel.classList.toggle('vchat-dark', lookDark === 'on');
+      H.panel.classList.toggle('vchat-light', lookDark === 'off');
     }
     if (UI.search) filterRows();
 
@@ -2023,9 +2539,10 @@
   }
 
   function scheduleSpecialAck(cid, msgId) {
+    if (appOff('vchat')) return;
     if (!chatPermCan('reply', 'vchat', cid)) return;
     const timer = setTimeout(function () {
-      if (!UI.root || !DB) return;
+      if (appOff('vchat') || !UI.root || !DB) return;
       const arr = DB.chats[cid] || [];
       let m = null;
       for (let i = 0; i < arr.length; i++) if (arr[i].id === msgId) { m = arr[i]; break; }
@@ -2059,11 +2576,13 @@
     return true;
   }
   function scheduleCardPacket(cid) {
+    if (appOff('vchat')) return false;
     if (!chatPermCan('reply', 'vchat', cid)) return false;
     if (UI.pending[cid]) return false;
     UI.pending[cid] = true;
     showTyping(cid, true);
     const timer = setTimeout(function () {
+      if (appOff('vchat')) { delete UI.pending[cid]; return; }
       delete UI.pending[cid];
       if (!UI.root || !DB) return;
       const card = DB.cards && DB.cards[cid];
@@ -2095,6 +2614,7 @@
     UI.expandStack = '';
     UI.holdStart = 0;
     UI.holdEl = null;
+    UI.quote = null;
     UI.postMenu = '';
     UI.plusMenu = false;
     UI.sheet = '';
@@ -2102,12 +2622,14 @@
     UI.modal = null;
   }
   function enterTab(tab) {
+    if (['chats', 'contacts', 'discover', 'me'].indexOf(tab) < 0) tab = 'chats';
     UI.stack = [];
     UI.tab = tab;
     UI.view = tab;
     UI.cid = '';
     UI.authorCid = '';
     UI.subTitle = '';
+    UI.navAnim = '';
     clearTransient();
   }
   function openChat(cid, from) {
@@ -2116,6 +2638,7 @@
     UI.view = 'chat';
     UI.cid = cid;
     UI.authorCid = '';
+    UI.navAnim = 'push';
     clearTransient();
     if (DB.unread[cid]) {
       delete DB.unread[cid];
@@ -2127,14 +2650,23 @@
     UI.stack.push(UI.view);
     UI.subTitle = title || '';
     UI.view = view;
+    UI.navAnim = 'push';
     clearTransient();
     if (view === 'pay') markPayRead();
     paint({ scrollBody: 0 });
+  }
+  function openMoments() {
+    if (DB.look) {
+      DB.look.momentsSeenAt = Date.now();
+      saveSoon();
+    }
+    openSub('moments', '朋友圈');
   }
   function openSlip(sid) {
     UI.stack.push(UI.view);
     UI.slipId = sid;
     UI.view = 'slip';
+    UI.navAnim = 'push';
     clearTransient();
     paint({ scrollBody: 0 });
   }
@@ -2148,6 +2680,7 @@
       UI.stack.push(UI.view);
       UI.view = 'author';
       UI.authorCid = cid;
+      UI.navAnim = 'push';
     }
     UI.search = ''; UI.postMenu = ''; UI.panel = ''; UI.sheet = ''; UI.preview = ''; UI.plusMenu = false; UI.modal = null;
     paint({ scrollBody: 0 });
@@ -2161,8 +2694,9 @@
     if (UI.preview) { UI.preview = ''; paint(); return; }
     if (UI.plusMenu) { UI.plusMenu = false; paint(); return; }
     if (UI.panel) { UI.panel = ''; paint(); return; }
+    UI.navAnim = '';
     if (!UI.stack.length) {
-      if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) >= 0) return;
+      if (['chats', 'contacts', 'discover', 'me'].indexOf(UI.view) >= 0) return;
       UI.view = UI.tab || 'chats';
       paint({ scrollBody: 0 });
       return;
@@ -2174,7 +2708,7 @@
     UI.voiceMode = false; UI.expandStack = ''; UI.holdStart = 0; UI.holdEl = null;
     if (UI.view !== 'author') UI.authorCid = '';
     if (wasChat) UI.cid = '';
-    if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) >= 0) UI.tab = UI.view;
+    if (['chats', 'contacts', 'discover', 'me'].indexOf(UI.view) >= 0) UI.tab = UI.view;
     if (wasChat && UI.view === 'contacts') paint({ scrollBody: 0 });
     else if (UI.view === 'chat') paint({ scrollBottom: true });
     else paint({ scrollBody: 0 });
@@ -2213,6 +2747,60 @@
     return pick(REPLY_GENERIC);
   }
 
+  /* 字卡库：联系人回话同样从字卡库抽卡（和短信 / qchat 同源） */
+  function vcMaterialPool(cid, path) {
+    const M = window.Y && window.Y.materials;
+    if (!M || typeof M.pool !== 'function') return [];
+    try {
+      if (M.invalidate) M.invalidate();
+      return M.pool(cid, path) || [];
+    } catch (e) { return []; }
+  }
+  function vcCardText(x) {
+    const t = String(x && (x.text || x.title || x.name) || '').replace(/\s+/g, ' ').trim();
+    if (!t || /^(data:|mref:|https?:)/i.test(t)) return '';
+    return t;
+  }
+  function buildCardReplyPools(cid) {
+    const out = { text: [], kao: [], emoji: [], sticker: [], image: [], voice: [] };
+    const addText = function (path, key, skipSystem) {
+      vcMaterialPool(cid, path).forEach(function (x) {
+        if (!x || (skipSystem && x.system)) return;
+        const t = vcCardText(x);
+        if (t && out[key].indexOf(t) < 0) out[key].push(t);
+      });
+    };
+    /* 自行添加的主字卡优先；一张都没加（或全关了）时回落到内置 reply.* 回话卡 */
+    addText('import.主字卡', 'text', true);
+    if (!out.text.length) {
+      const M = window.Y && window.Y.materials;
+      const paths = ((M && M.PATHS) || []).filter(function (p) {
+        return p && typeof p.path === 'string' && p.path.indexOf('reply.') === 0;
+      }).map(function (p) { return p.path; });
+      paths.forEach(function (path) { addText(path, 'text', false); });
+    }
+    addText('import.颜文字', 'kao', false);
+    addText('import.emoji', 'emoji', false);
+    const addMedia = function (path, key, voice) {
+      const seen = {};
+      vcMaterialPool(cid, path).forEach(function (x) {
+        if (!x) return;
+        const src = String((voice ? (x.audio || x.src) : x.src) || '').trim();
+        if (!src || seen[src]) return;
+        seen[src] = 1;
+        if (voice) {
+          out.voice.push({ audio: src, dur: Math.max(1, Math.min(60, Math.round(Number(x.dur) || 3))), text: String(x.text || '语音') });
+        } else {
+          out[key].push({ src: src, text: String(x.text || (path === 'import.表情包' ? '表情包' : '图片')) });
+        }
+      });
+    };
+    addMedia('import.表情包', 'sticker', false);
+    addMedia('import.图片', 'image', false);
+    addMedia('import.语音', 'voice', true);
+    return out;
+  }
+
   /* 桌面设置 → 回复节奏：VChat 渠道的等待区间与一轮条数 */
   function replyPace(cid) {
     try {
@@ -2225,6 +2813,7 @@
     return null;
   }
   function scheduleReply(cid) {
+    if (appOff('vchat')) return;
     if (!cid || !findContact(cid) || UI.pending[cid]) return;
     if (!chatPermCan('reply', 'vchat', cid)) return;
     UI.pending[cid] = true;
@@ -2239,13 +2828,25 @@
       maxB = Math.max(1, Math.min(5, Number(pace.bubbles) || 1));
     }
     let left = 1 + Math.floor(Math.random() * maxB);
+    let planned = null;
+    const cannedKind = function (last) {
+      return !!(last && (last.kind === 'packet' || last.kind === 'transfer' || last.kind === 'family' || last.kind === 'gift' || last.kind === 'file'));
+    };
+    function nextReply(last) {
+      /* 红包 / 转账等卡片先回固定客套；其余消息从字卡库抽卡，字卡库空了再退回内置兜底话术 */
+      if (cannedKind(last)) return { from: 'them', kind: 'text', text: makeReply(last) };
+      if (!planned) planned = planCardReply(buildCardReplyPools(cid), { count: Math.max(1, left) });
+      if (planned && planned.length) return planned.shift();
+      return { from: 'them', kind: 'text', text: makeReply(last) };
+    }
     function deliver() {
+      if (appOff('vchat')) { delete UI.pending[cid]; return; }
       if (!UI.root || !DB) { delete UI.pending[cid]; showTyping(cid, false); return; }
       if (!chatPermCan('reply', 'vchat', cid)) { delete UI.pending[cid]; showTyping(cid, false); return; }
       const arr = DB.chats[cid] || [];
       const last = arr[arr.length - 1];
-      const reply = makeReply(last);
-      appendMsg(cid, { from: 'them', kind: 'text', text: reply });
+      const reply = nextReply(last);
+      appendMsg(cid, reply);
       if (!(UI.view === 'chat' && UI.cid === cid)) {
         DB.unread[cid] = (Number(DB.unread[cid]) || 0) + 1;
       }
@@ -2270,7 +2871,14 @@
     const text = inp ? String(inp.value || '').trim() : '';
     if (!text) return;
     const cid = UI.cid;
-    const sent = appendMsg(cid, { from: 'me', kind: 'text', text: text.slice(0, 1000) });
+    const q = UI.quote;
+    const payload = { from: 'me', kind: 'text', text: text.slice(0, 1000) };
+    if (q && q.text) {
+      payload.quote = { from: q.from === 'me' ? 'me' : 'them', text: String(q.text).slice(0, 120) };
+      if (q.kind === 'img' && q.img) { payload.quote.kind = 'img'; payload.quote.img = q.img; }
+    }
+    UI.quote = null;
+    const sent = appendMsg(cid, payload);
     if (sent) {
       try {
         if (H && H.social && typeof H.social.onUserMessage === 'function') {
@@ -2304,6 +2912,8 @@
     const isDoc = input.matches && input.matches('[data-vc-file-doc]');
     const isPostImgs = input.matches && input.matches('[data-vc-post-imgs]');
     const isPeerAvatar = input.matches && input.matches('[data-vc-peer-avatar]');
+    const isProfileAvatar = input.matches && input.matches('[data-vc-profile-avatar]');
+    const isChatBg = input.matches && input.matches('[data-vc-chatbg]');
     if (isPostImgs) {
       const files = Array.prototype.slice.call(input.files || []);
       try { input.value = ''; } catch (err) {}
@@ -2337,6 +2947,55 @@
     const file = input && input.files && input.files[0];
     if (!file) return;
     try { input.value = ''; } catch (err) {}
+    if (isChatBg) {
+      const okBg = /^image\//i.test(String(file.type || '')) ||
+        /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(String(file.name || ''));
+      if (!okBg) { safeToast('请选择图片文件'); return; }
+      const scope = UI.bgScope === 'chat' ? 'chat' : 'global';
+      const targetCid = UI.cid;
+      if (scope === 'chat' && (!targetCid || !findContact(targetCid))) { safeToast('联系人信息不可用'); return; }
+      safeToast('正在处理图片…', 800);
+      const compBg = (window.Y && Y.util && typeof Y.util.compressImage === 'function')
+        ? Y.util.compressImage(file, 1400, 0.78) : readFileDataUrl(file);
+      Promise.resolve(compBg).then(function (src) {
+        if (!src || String(src).indexOf('data:image/') !== 0) throw new Error('bad image');
+        if (String(src).length > 3600000) throw new Error('too large');
+        if (!UI.root || !DB) return;
+        if (!DB.look) DB.look = {};
+        if (scope === 'chat') {
+          if (!DB.look.chatBgBy) DB.look.chatBgBy = {};
+          if (!targetCid || !findContact(targetCid)) return;
+          DB.look.chatBgBy[targetCid] = String(src);
+        } else {
+          DB.look.chatBg = String(src);
+        }
+        saveNow();
+        paint();
+        safeToast(scope === 'chat' ? '当前聊天背景已更新' : '聊天背景已更新');
+      }).catch(function () {
+        safeToast('这张图片没读出来，换一张试试');
+      });
+      return;
+    }
+    if (isProfileAvatar) {
+      const okImg = /^image\//i.test(String(file.type || '')) ||
+        /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(String(file.name || ''));
+      if (!okImg) { safeToast('请选择图片文件'); return; }
+      safeToast('正在处理图片…', 800);
+      const compAva = (window.Y && Y.util && typeof Y.util.compressImage === 'function')
+        ? Y.util.compressImage(file, 320, 0.86) : readFileDataUrl(file);
+      Promise.resolve(compAva).then(function (src) {
+        if (!src || String(src).indexOf('data:image/') !== 0) throw new Error('bad image');
+        if (!UI.root || !DB) return;
+        DB.profile.avatar = String(src);
+        saveNow();
+        paint();
+        safeToast('头像已更新');
+      }).catch(function () {
+        safeToast('这张图片没读出来，换一张试试');
+      });
+      return;
+    }
     if (isPeerAvatar) {
       const cid = UI.modal && UI.modal.type === 'contact-edit' ? UI.modal.cid : '';
       const C = window.Y && window.Y.contacts;
@@ -2401,6 +3060,7 @@
 
   function insertEmoji(emoji) {
     if (!emoji) return;
+    UI.recentEmojis = [emoji].concat((UI.recentEmojis || []).filter(function (x) { return x !== emoji; })).slice(0, 24);
     const ta = UI.root && UI.root.querySelector('[data-vc-input]');
     if (!ta) return;
     const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
@@ -2499,6 +3159,7 @@
     UI.statusBusy = false;
     UI.stack.push(UI.view);
     UI.view = 'status';
+    UI.navAnim = 'fade';
     UI.search = ''; UI.postMenu = ''; UI.panel = ''; UI.plusMenu = false; UI.sheet = ''; UI.preview = ''; UI.modal = null;
     paint({ scrollBody: 0 });
   }
@@ -2512,7 +3173,8 @@
     if (UI.view === 'status') prev = UI.stack.pop() || prev;
     else prev = UI.view || prev;
     UI.view = prev;
-    if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) >= 0) UI.tab = UI.view;
+    UI.navAnim = '';
+    if (['chats', 'contacts', 'discover', 'me'].indexOf(UI.view) >= 0) UI.tab = UI.view;
     UI.search = ''; UI.postMenu = ''; UI.panel = ''; UI.sheet = ''; UI.preview = ''; UI.plusMenu = false; UI.modal = null;
     UI.voiceMode = false; UI.expandStack = ''; UI.holdStart = 0; UI.holdEl = null;
     if (UI.view !== 'author') UI.authorCid = '';
@@ -2565,33 +3227,6 @@
       safeToast('已重置 VChat');
     });
   }
-  function saveProfile() {
-    if (!UI.root) return;
-    const nameEl = UI.root.querySelector('#vc-profile-name');
-    const handleEl = UI.root.querySelector('#vc-profile-handle');
-    const statusEl = UI.root.querySelector('#vc-profile-status');
-    const signEl = UI.root.querySelector('#vc-profile-sign');
-    const name = String(nameEl && nameEl.value || '').trim().slice(0, 12);
-    let handle = String(handleEl && handleEl.value || '').trim().replace(/\s+/g, '').slice(0, 20);
-    const status = String(statusEl && statusEl.value || '').trim().slice(0, 20);
-    const sign = String(signEl && signEl.value || '').trim().slice(0, 30);
-    if (!name) {
-      safeToast('昵称不能为空');
-      if (nameEl) { try { nameEl.focus(); } catch (e) {} }
-      return;
-    }
-    if (!handle) handle = 'vchat_me';
-    DB.profile.name = name;
-    DB.profile.handle = handle;
-    const sd = status ? findStatusDef('', status) : null;
-    DB.profile.status = status;
-    DB.profile.statusId = sd ? sd.id : '';
-    DB.profile.sign = sign;
-    saveNow();
-    paint();
-    safeToast('资料已保存');
-  }
-
   function openModal(m) {
     UI.modal = m;
     UI.panel = '';
@@ -2756,8 +3391,8 @@
     }
     if (UI.view === 'author' && UI.authorCid !== 'me' && !findContact(UI.authorCid)) {
       UI.stack = [];
-      UI.view = 'moments';
-      UI.tab = 'moments';
+      UI.view = 'discover';
+      UI.tab = 'discover';
       UI.authorCid = '';
     }
     if (DB) {
@@ -2771,6 +3406,11 @@
       Object.keys(DB.cards || {}).forEach(function (k) {
         if (!findContact(k)) { delete DB.cards[k]; changed = true; }
       });
+      if (DB.look && DB.look.chatBgBy) {
+        Object.keys(DB.look.chatBgBy).forEach(function (k) {
+          if (!findContact(k)) { delete DB.look.chatBgBy[k]; changed = true; }
+        });
+      }
       if (Array.isArray(DB.paySlips)) {
         const before = DB.paySlips.length;
         DB.paySlips = DB.paySlips.filter(function (s) { return findContact(s.cid); });
@@ -2823,9 +3463,140 @@
     } catch (e) { safeToast('已复制 ' + emoji); }
   }
 
+  /* 消息长按菜单 / 多选 / 撤回 / 删除 */
+  function vcFindMsgById(id) {
+    if (!DB || !DB.chats || !UI.cid || !id) return null;
+    const arr = DB.chats[UI.cid] || [];
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i] && arr[i].id === id) return arr[i];
+    }
+    return null;
+  }
+  function vcStartSelect(startEl) {
+    const md = H.msgActions;
+    if (!md || !md.startSelect || !UI.root || !UI.cid) return;
+    if (UI.selectCtl) { const old = UI.selectCtl; UI.selectCtl = null; old.stop(); }
+    const box = UI.root.querySelector('[data-vc-msgs]');
+    if (!box) return;
+    const ctl = md.startSelect(box, {
+      itemSelector: '.vc-msg[data-mid]',
+      onFav: function (els) {
+        const arr = DB && DB.chats ? DB.chats[UI.cid] || [] : [];
+        const now = Date.now();
+        els.forEach(function (el) {
+          const mid = el.getAttribute('data-mid');
+          for (let i = 0; i < arr.length; i++) {
+            if (arr[i] && arr[i].id === mid) { arr[i].fav = now; break; }
+          }
+        });
+        saveNow();
+        paint();
+        safeToast('已收藏');
+      },
+      onDelete: function (els) {
+        const ids = {};
+        els.forEach(function (el) {
+          const mid = el.getAttribute('data-mid');
+          if (mid) ids[mid] = 1;
+        });
+        if (DB && DB.chats && DB.chats[UI.cid]) {
+          DB.chats[UI.cid] = (DB.chats[UI.cid] || []).filter(function (x) { return !x || !ids[x.id]; });
+        }
+        saveNow();
+        paint();
+        safeToast('已删除');
+      },
+      onExit: function () { if (UI.selectCtl === ctl) UI.selectCtl = null; }
+    });
+    if (!ctl) return;
+    UI.selectCtl = ctl;
+    ctl.start(startEl || null);
+  }
+  function vcOpenMsgMenu(el, x, y) {
+    const md = H.msgActions;
+    if (!md || !md.open) return;
+    const m = vcFindMsgById(el.getAttribute('data-mid'));
+    if (!m || m.kind === 'sys' || m.recalled) return;
+    const mine = m.from === 'me';
+    const c = findContact(UI.cid);
+    const text = vcMsgPreview(m);
+    const items = [];
+    if (text) {
+      items.push({
+        key: 'quote', icon: '❝', label: '引用',
+        onClick: function () {
+          UI.quote = { from: mine ? 'me' : 'them', who: mine ? '我' : ((c && c.name) || '对方'), text: text.slice(0, 90) };
+          if (m.kind === 'img' && m.img) { UI.quote.kind = 'img'; UI.quote.img = m.img; }
+          paint({ scrollBottom: true, focusInput: true });
+        }
+      });
+      items.push({ key: 'copy', icon: '⧉', label: '复制', onClick: function () { md.copy(text); } });
+    }
+    if (m.kind === 'text' && md.voiceAvailable && md.voiceAvailable(mine, m.text || '')) {
+      items.push({ key: 'speak', icon: '♪', label: '朗读', onClick: function () { md.speak(m.text || ''); } });
+    }
+    items.push({
+      key: 'fwd', icon: '↗', label: '转发到聊天',
+      onClick: function () {
+        let payload = { kind: 'text', text: text || '[消息]' };
+        if (m.kind === 'img' && m.img) payload = { kind: 'image', img: m.img, text: m.text || '图片' };
+        else if (m.kind === 'voice' && m.voice) payload = { kind: 'voice', dur: m.voice.dur || 3, audio: m.voice.audio || '', text: '[语音]' };
+        md.forwardToChat(payload, 'VChat');
+      }
+    });
+    items.push({
+      key: 'fav', icon: '★', label: m.fav ? '取消收藏' : '收藏',
+      onClick: function () {
+        if (m.fav) delete m.fav; else m.fav = Date.now();
+        saveNow();
+        paint();
+        safeToast(m.fav ? '已收藏' : '已取消收藏');
+      }
+    });
+    if (m.kind === 'img' && m.img) {
+      items.push({ key: 'album', icon: '▣', label: '存相册', onClick: function () { md.saveToAlbum(m.img, m.text || '聊天图片'); } });
+    }
+    items.push({ key: 'select', icon: '☰', label: '多选', onClick: function () { vcStartSelect(el); } });
+    if (mine) {
+      items.push({
+        key: 'recall', icon: '↺', label: '撤回', danger: true,
+        onClick: function () {
+          m.recalled = 1;
+          m.recalledAt = Date.now();
+          saveNow();
+          paint();
+          safeToast('已撤回');
+        }
+      });
+    }
+    items.push({
+      key: 'del', icon: '⌫', label: '删除', danger: true,
+      onClick: function () {
+        const go = function () {
+          if (DB && DB.chats && DB.chats[UI.cid]) {
+            DB.chats[UI.cid] = (DB.chats[UI.cid] || []).filter(function (x) { return x !== m && (!x || x.id !== m.id); });
+          }
+          saveNow();
+          paint();
+          safeToast('已删除');
+        };
+        if (typeof askConfirm === 'function') {
+          askConfirm('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) go(); });
+        } else if (H.util && typeof H.util.confirm === 'function') {
+          H.util.confirm('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) go(); });
+        } else if (window.confirm && window.confirm('删除这条消息？')) go();
+      }
+    });
+    md.open(el, items, { x: x, y: y });
+  }
+
   function onClick(e) {
     if (!UI.root) return;
     const t = e.target;
+    if (UI.panel && t && t.closest && !t.closest('.vc-inputbar') && !t.closest('.vc-panel')) {
+      UI.panel = '';
+      paint({ scrollBottom: true });
+    }
     const el = t && t.closest ? t.closest('[data-vc]') : null;
     if (!el) return;
     const act = el.getAttribute('data-vc');
@@ -2838,7 +3609,7 @@
         return;
       case 'tab': {
         const tab = el.getAttribute('data-tab');
-        if (tab && ['chats', 'contacts', 'moments', 'me'].indexOf(tab) >= 0) {
+        if (tab && ['chats', 'contacts', 'discover', 'me'].indexOf(tab) >= 0) {
           enterTab(tab);
           paint({ scrollBody: 0 });
         }
@@ -2856,8 +3627,7 @@
         const title = el.getAttribute('data-title') || '';
         UI.plusMenu = false;
         if (go === 'moments') {
-          enterTab('moments');
-          paint({ scrollBody: 0 });
+          openMoments();
           return;
         }
         openSub(go, title);
@@ -2929,6 +3699,27 @@
         if (el.getAttribute('data-act') === 'family') {
           UI.sheet = '';
           openModal({ type: 'family', cid: UI.cid, limit: '3000.00' });
+          return;
+        }
+        if (el.getAttribute('data-act') === 'chat-bg') {
+          UI.sheet = 'chatbg';
+          paint();
+          return;
+        }
+        if (el.getAttribute('data-act') === 'chat-bg-pick') {
+          UI.sheet = '';
+          UI.bgScope = 'chat';
+          paint();
+          const bf = UI.root.querySelector('[data-vc-chatbg]');
+          if (bf) { try { bf.value = ''; } catch (err) {} bf.click(); }
+          return;
+        }
+        if (el.getAttribute('data-act') === 'chat-bg-clear') {
+          UI.sheet = '';
+          if (DB.look && DB.look.chatBgBy && UI.cid) delete DB.look.chatBgBy[UI.cid];
+          saveNow();
+          paint();
+          safeToast('已恢复默认聊天背景');
           return;
         }
         if (el.getAttribute('data-act') === 'clear-chat') {
@@ -3093,11 +3884,31 @@
       case 'send':
         sendText();
         return;
+      case 'quote-cancel':
+        UI.quote = null;
+        paint({ scrollBottom: true });
+        return;
+      case 'play-voice': {
+        const mid = el.getAttribute('data-mid');
+        const msgs = DB.chats[UI.cid] || [];
+        for (let i = 0; i < msgs.length; i++) {
+          if (msgs[i].id === mid && msgs[i].kind === 'voice') { playChatVoice(msgs[i], el); break; }
+        }
+        return;
+      }
       case 'preview': {
         const mid = el.getAttribute('data-mid');
         const msgs = DB.chats[UI.cid] || [];
         for (let i = 0; i < msgs.length; i++) {
-          if (msgs[i].id === mid && msgs[i].img) { UI.preview = msgs[i].img; paint(); break; }
+          if (msgs[i].id === mid && msgs[i].img) {
+            const raw = String(msgs[i].img);
+            const src = resolveMediaRef(raw);
+            if (src) { UI.preview = src; paint(); }
+            else resolveMediaRefAsync(raw).then(function (u) {
+              if (u && UI.root) { UI.preview = u; paint(); }
+            });
+            break;
+          }
         }
         return;
       }
@@ -3221,8 +4032,59 @@
       case 'reset-vchat':
         resetVchat();
         return;
-      case 'save-profile':
-        saveProfile();
+      case 'edit-profile':
+        editProfileField(el.getAttribute('data-field'));
+        return;
+      case 'pick-profile-avatar': {
+        const pf = UI.root.querySelector('[data-vc-profile-avatar]');
+        if (pf) { try { pf.value = ''; } catch (err) {} pf.click(); }
+        return;
+      }
+      case 'open-myqr':
+        openModal({ type: 'myqr' });
+        return;
+      case 'set-dark': {
+        const val = el.getAttribute('data-val');
+        if (['auto', 'on', 'off'].indexOf(val) < 0) return;
+        if (!DB.look) DB.look = {};
+        DB.look.dark = val;
+        saveNow();
+        paint();
+        safeToast(val === 'on' ? '已开启深色模式' : (val === 'off' ? '已关闭深色模式' : '已跟随全站夜间模式'));
+        return;
+      }
+      case 'pick-chat-bg': {
+        UI.bgScope = el.getAttribute('data-scope') === 'chat' ? 'chat' : 'global';
+        const cf = UI.root.querySelector('[data-vc-chatbg]');
+        if (cf) { try { cf.value = ''; } catch (err) {} cf.click(); }
+        return;
+      }
+      case 'clear-chat-bg': {
+        const scope = el.getAttribute('data-scope') === 'chat' ? 'chat' : 'global';
+        if (!DB.look) DB.look = {};
+        if (scope === 'chat') {
+          if (DB.look.chatBgBy && UI.cid) delete DB.look.chatBgBy[UI.cid];
+        } else {
+          DB.look.chatBg = '';
+        }
+        saveNow();
+        paint();
+        safeToast('已恢复默认聊天背景');
+        return;
+      }
+      case 'pick-camera': {
+        const cam = UI.root.querySelector('[data-vc-camera]');
+        if (cam) { try { cam.value = ''; } catch (err) {} cam.click(); }
+        return;
+      }
+      case 'panel-voice':
+        UI.panel = '';
+        UI.voiceMode = true;
+        paint({ scrollBottom: true });
+        return;
+      case 'emoji-tab':
+        UI.emojiTab = el.getAttribute('data-tab') || 'smile';
+        paint({ scrollBottom: true });
         return;
       default:
         return;
@@ -3232,6 +4094,17 @@
   function onInput(e) {
     const t = e.target;
     if (!t || !t.matches) return;
+    if (t.matches('[data-vc-font-scale]')) {
+      const v = Math.min(1.3, Math.max(0.9, Math.round((parseFloat(t.value) || 1) * 100) / 100));
+      if (!DB.look) DB.look = {};
+      DB.look.fontScale = v;
+      const app = UI.root && UI.root.querySelector('[data-vc-app]');
+      if (app) app.style.setProperty('--vc-scale', String(v));
+      const lbl = UI.root && UI.root.querySelector('[data-vc-font-label]');
+      if (lbl) lbl.textContent = fontScaleLabel(v);
+      saveSoon();
+      return;
+    }
     if (t.matches('#vc-post-text')) {
       if (UI.compose) UI.compose.text = t.value || '';
       return;
@@ -3254,7 +4127,8 @@
 
   function onChange(e) {
     const t = e.target;
-    if (t && t.matches && (t.matches('[data-vc-file]') || t.matches('[data-vc-file-doc]') || t.matches('[data-vc-post-imgs]') || t.matches('[data-vc-cover]') || t.matches('[data-vc-peer-avatar]'))) onFileChange(e);
+    if (t && t.matches && t.matches('[data-vc-font-scale]')) { saveNow(); return; }
+    if (t && t.matches && (t.matches('[data-vc-file]') || t.matches('[data-vc-camera]') || t.matches('[data-vc-file-doc]') || t.matches('[data-vc-post-imgs]') || t.matches('[data-vc-cover]') || t.matches('[data-vc-peer-avatar]') || t.matches('[data-vc-profile-avatar]') || t.matches('[data-vc-chatbg]'))) onFileChange(e);
   }
 
   function onPointerDown(e) {
@@ -3303,12 +4177,17 @@
       if (UI.plusMenu) { UI.plusMenu = false; paint(); e.preventDefault(); return; }
       if (UI.postMenu) { UI.postMenu = ''; paint(); e.preventDefault(); return; }
       if (UI.view === 'chat' && UI.panel) { UI.panel = ''; paint(); e.preventDefault(); return; }
-      if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) < 0) { goBack(); e.preventDefault(); }
+      if (['chats', 'contacts', 'discover', 'me'].indexOf(UI.view) < 0) { goBack(); e.preventDefault(); }
     }
   }
 
   /* ---------------- 生命周期 ---------------- */
   function teardown() {
+    stopChatVoice();
+    if (UI.selectCtl) { const c = UI.selectCtl; UI.selectCtl = null; c.stop(); }
+    if (UI.lpDetach) { try { UI.lpDetach(); } catch (e) {} UI.lpDetach = null; }
+    if (H.msgActions && H.msgActions.close) { try { H.msgActions.close(); } catch (e) {} }
+    UI.quote = null;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
     if (UI.root && DB) saveNow();
     UI.timers.forEach(function (t) { clearTimeout(t); });
@@ -3336,6 +4215,8 @@
       H.panel.classList.remove('vchat-moments');
       H.panel.classList.remove('vchat-me');
       H.panel.classList.remove('vchat-status');
+      H.panel.classList.remove('vchat-dark');
+      H.panel.classList.remove('vchat-light');
     }
     UI.preview = '';
     UI.sheet = '';
@@ -3398,6 +4279,22 @@
     UI.statusBusy = false;
     UI.prevView = '';
     UI.lastView = '';
+    UI.navAnim = '';
+    UI.emojiTab = 'smile';
+    UI.recentEmojis = [];
+    UI.bgScope = 'global';
+    const hubT = H && H._hubAccountTarget;
+    if (hubT && hubT.app === 'vchat') {
+      H._hubAccountTarget = null;
+      const wantCid = String(hubT.cid || '');
+      if (Date.now() - (Number(hubT.at) || 0) < 30000 && wantCid && findContact(wantCid)) {
+        UI.stack = ['chats'];
+        UI.tab = 'chats';
+        UI.view = 'chat';
+        UI.cid = wantCid;
+        if (DB.unread[wantCid]) { delete DB.unread[wantCid]; saveSoon(); }
+      }
+    }
     root.onclick = onClick;
     root.oninput = onInput;
     root.onchange = onChange;
@@ -3405,6 +4302,20 @@
     root.onpointerdown = onPointerDown;
     root.onpointerup = onPointerUp;
     root.onpointercancel = onPointerCancel;
+    UI.quote = null;
+    if (H.msgActions && H.msgActions.bindLongPress) {
+      UI.lpDetach = H.msgActions.bindLongPress(root, {
+        itemSelector: '.vc-msg[data-mid]',
+        ignoreSelector: '.sms-voice-btn',
+        skip: function (el) {
+          if (!UI.root || UI.view !== 'chat' || !UI.cid) return true;
+          if (UI.selectCtl && UI.selectCtl.active()) return true;
+          const m = vcFindMsgById(el.getAttribute('data-mid'));
+          return !m || m.kind === 'sys' || !!m.recalled;
+        },
+        onOpen: function (el, x, y) { vcOpenMsgMenu(el, x, y); }
+      });
+    }
     paint({ scrollBody: 0 });
   }
 

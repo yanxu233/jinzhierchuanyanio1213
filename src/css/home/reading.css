@@ -1134,7 +1134,8 @@ body.night .rd-now-cover::before{background:linear-gradient(155deg,#30333a,#2123
 .rd-shelf-head em{font-size:10px}
 
 /* 阅读页：平时顶栏透明，展开工具时才落玻璃底 */
-.rd-reader{background:var(--rd-bg);animation:rdPageIn .22s ease both}
+.rd-reader{background:var(--rd-bg)}
+.rd-reader.rd-enter{animation:rdPageIn .22s ease both}
 @keyframes rdPageIn{from{opacity:.25;transform:translateY(5px)}to{opacity:1;transform:none}}
 .rd-top{transition:background .18s ease,border-color .18s ease,box-shadow .18s ease}
 .rd-reader:not(.rd-tools-open) .rd-top{background:transparent;border-bottom-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
@@ -1257,7 +1258,7 @@ body.night .rd-now-cover::before{background:linear-gradient(155deg,#30333a,#2123
   .rd-contact-card{flex-basis:138px;min-width:138px}
 }
 @media (prefers-reduced-motion:reduce){
-  .rd-reader,.rd-tool-btn.rd-pop{animation:none}
+  .rd-reader.rd-enter,.rd-tool-btn.rd-pop{animation:none}
   .rd-skeleton i{animation:none}
 }
 

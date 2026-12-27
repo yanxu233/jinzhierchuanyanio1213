@@ -239,6 +239,7 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
   aspect-ratio:1/1;border-radius:10px;overflow:hidden;
   background:#e8e4da;border:1px solid rgba(38,36,31,.06);
 }
+.w-thumb.on{border-color:var(--ink);box-shadow:0 0 0 2px rgba(38,36,31,.14)}
 .w-thumb img{width:100%;height:100%;object-fit:cover}
 .w-empty{padding:14px 2px;font-size:11.5px;color:var(--ink-3)}
 .w-date{

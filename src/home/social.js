@@ -8,6 +8,23 @@
   const KEY = 'yanio.x.social.v1';
   const VCHAT_KEY = 'yanio.vchat.v1';
   const QCHAT_KEY = 'yanio.qchat.v1';
+  function appOff(id) {
+    try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
+  }
+  /* 事件归属的桌面应用：已卸载后不再排队 / 触发联系人发圈、点赞、评论 */
+  function eventApp(ev) {
+    if (!ev) return '';
+    const k = String(ev.kind || '');
+    if (k === 'vchat-post' || k === 'vchat-like' || k === 'vchat-comment') return 'vchat';
+    if (k === 'qchat-post' || k === 'qchat-like' || k === 'qchat-comment') return 'qchat';
+    if (k === 'post' || k === 'like' || k === 'comment' || k === 'vanish') return 'moments';
+    if (k === 'shot') {
+      const t = (ev.targets && typeof ev.targets === 'object') ? ev.targets : { moment: 1 };
+      const alive = (t.moment && !appOff('moments')) || (t.vchat && !appOff('vchat')) || (t.qchat && !appOff('qchat'));
+      return alive ? '' : 'moments';
+    }
+    return '';
+  }
   const PLATFORM_FEED = {
     moments: {
       enabled: 'postEnabled', prob: 'publishProbability', daily: 'dailyMaxMoments',
@@ -341,6 +358,8 @@
 
   function queue(ev) {
     if (!ev || !isFinite(Number(ev.due))) return;
+    const a = eventApp(ev);
+    if (a && appOff(a)) return;
     ev.due = Number(ev.due);
     if (!ev.id) ev.id = H.uid('se');
     state.pending.push(ev);
@@ -573,8 +592,8 @@
       byId: cid, by: ev.by, text: text, images: photos || [], shots: list, at: ev.due || Date.now(),
       flags: { shot: 1 }, selfComment: true, notify: false, test: ev.test
     };
-    if (targets.vchat) pushExternalPost('vchat', Object.assign({}, base));
-    if (targets.qchat) pushExternalPost('qchat', Object.assign({}, base));
+    if (targets.vchat && !appOff('vchat')) pushExternalPost('vchat', Object.assign({}, base));
+    if (targets.qchat && !appOff('qchat')) pushExternalPost('qchat', Object.assign({}, base));
     emit();
   }
 
@@ -808,6 +827,8 @@
     let changed = false;
     due.forEach(function (ev) {
       try {
+        const a = eventApp(ev);
+        if (a && appOff(a)) return;
         if (apply(ev)) {
           changed = true;
           if (ev.test) return;

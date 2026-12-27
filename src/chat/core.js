@@ -12,6 +12,14 @@
   const RK = (window.Y && window.Y.recordkit) || {};
   /* 真实预览容器：只 hydrate / 排版 / 应用外观，不响应任何会写数据的操作 */
   const PREVIEW = !!window.YANIO_PREVIEW;
+  /* 桌面应用中心卸载「聊天」后：即使聊天 iframe 已在后台预热，也停止自动回复与领取红包 */
+  function appOffChat(){
+    try {
+      var top = window.top || window.parent || window;
+      var H = top && top.Home;
+      return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('chat'));
+    } catch(e) { return false; }
+  }
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -1270,6 +1278,7 @@
   }
 
   function deliverItem(item){
+    if(appOffChat()) return null;
     const stick = nearBottom();
     const el = makeReply(item);
     chat.insertBefore(el, typing);
@@ -1341,7 +1350,7 @@
     target.parentNode.replaceChild(sys, target);
     if(!again) return;
     setTimeout(function(){
-      if(seq !== turnSeq) return;
+      if(appOffChat() || seq !== turnSeq) return;
       const now = replyCfg();
       const one = composeOne(now, bankFor(lastMineText), null);
       if(!one) return;
@@ -1676,6 +1685,7 @@
   }
 
   async function respond(job){
+    if(appOffChat()){ hideTyping(); setStatus('', false); return; }
     const epoch = chatEpoch;
     const cfg = replyCfg();
     /* 桌面设置 → 聊天框：关闭「聊天」自动回复后，TA 不再接话 */
@@ -1980,7 +1990,7 @@
     if(!mid || POV || PREVIEW) return;
     var epoch = chatEpoch;
     setTimeout(function(){
-      if(epoch !== chatEpoch) return;
+      if(appOffChat() || epoch !== chatEpoch) return;
       var doc = readChatDoc();
       if(!doc || !Array.isArray(doc.messages)) return;
       var m = null;

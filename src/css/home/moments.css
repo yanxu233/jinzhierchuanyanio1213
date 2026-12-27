@@ -1045,7 +1045,6 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 .x-dm-bigemoji{
   padding:2px 6px 4px;
   font-size:62px;line-height:1;letter-spacing:0;
-  filter:drop-shadow(0 10px 16px rgba(0,0,0,.28));
   -webkit-user-select:none;user-select:none;
 }
 .x-dm-bubble{

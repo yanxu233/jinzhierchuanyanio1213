@@ -219,6 +219,8 @@
     let addGrp = '';
     /* 添加面板是否用小字（一行一张批量粘贴时一屏能看更多行） */
     let addSmall = false;
+    /* 短信贴纸分类的添加方式：一个 emoji / 透明底图片 */
+    let stickerAddMode = 'emoji';
     let gmPath = '';
     let editingAct = null;
     let editingMsg = null;
@@ -347,11 +349,15 @@
         const scope = box.dataset.linkScope;
         const sel = $('#' + (scope === 'cards' ? 'add-card-cat' : 'add-phone-cat'), wrap);
         const path = sel ? (scope === 'cards' && cardPick() ? cardPick().path : selV(sel)) : '';
-        box.hidden = !(scope === 'cards' ? isChatImageCat(path) : isPhoneImageCat(path));
+        box.hidden = !(scope === 'cards'
+          ? (isChatStickerCat(path) ? stickerAddMode === 'image' : isChatImageCat(path))
+          : isPhoneImageCat(path));
       });
       wrap.querySelectorAll('[data-img-tools]').forEach(function(box){
         const pick = cardPick();
-        box.hidden = !(pick && isChatImageCat(pick.path));
+        const path = pick && pick.path;
+        const stickerEmoji = isChatStickerCat(path) && stickerAddMode !== 'image';
+        box.hidden = !(pick && isChatImageCat(path) && !stickerEmoji);
       });
       wrap.querySelectorAll('[data-voice-tools]').forEach(function(box){
         const pick = cardPick();
@@ -939,29 +945,50 @@
       const isActCat = curPath === 'import.触碰动作';
       const isVoiceCat = isChatVoiceCat(curPath);
       const isStickerCat = isChatStickerCat(curPath);
+      const isStickerImage = isStickerCat && stickerAddMode === 'image';
+      const isEmojiCat = curPath === 'import.emoji';
       const isTouch = grp === 'touch';
+      const ph = isVoiceCat ? '语音字卡请在下方上传音频文件…'
+        : (isStickerCat
+          ? (isStickerImage ? '透明底图片请用下方上传（PNG / WebP 最佳）…' : '写一个 emoji（如 😊，一行一个）…')
+          : (isEmojiCat ? '写一个 emoji（如 😊，一行一个）…'
+            : (isActCat ? '写动作名，如 捏捏脸…（可贴多行，一行一张）' : '写一张字卡…（可贴多行，一行一张）')));
+      const note = isVoiceCat
+        ? '选到「└ 分组」就把语音加进分组；只写文字不会发给联系人，真实语音请在下方上传音频。'
+        : (isStickerCat
+          ? (isStickerImage
+            ? '透明底图片：每张图算一枚短信贴纸，下方可多选 PNG / WebP（保留透明通道）；emoji 请切到「一个 emoji」。'
+            : '一个 emoji：一行一个（如 😊 / ❤️），只收单个 emoji；短信贴纸面板只显示这里添加的 emoji 和上传的透明底图片，不读取「emoji」分类。')
+          : (isEmojiCat
+            ? 'emoji 分类只收单个 emoji（如 😊 / ❤️），一行一个；不会显示在短信贴纸面板里，短信贴纸请到「短信贴纸」分类添加。'
+            : (isActCat
+              ? '选到「└ 分组」就把动作字卡加进分组；一行一个动作名（如 捏捏脸），会自动拼成触碰句和申请问法；想自定义说法，保存后点 ✎ 再改。'
+              : '选到「└ 分组」就把字卡加进分组；可整段粘贴，一行一张自动去重；「分组管理…」可新建 / 改名 / 删除。')));
+      const modeSwitch = isStickerCat
+        ? '<div class="add-row add-stk-switch"><span class="rp-hint add-note">添加类型</span>' +
+            '<button class="lib-app' + (isStickerImage ? '' : ' on') + '" type="button" data-stk-mode="emoji">一个 emoji</button>' +
+            '<button class="lib-app' + (isStickerImage ? ' on' : '') + '" type="button" data-stk-mode="image">透明底图片</button>' +
+          '</div>'
+        : '';
       return '<div class="rp-card add-card"><div class="rp-top"><span class="rp-name">' + (isTouch ? '添加触碰字卡' : '添加聊天字卡') + '</span>' +
         '<span class="rp-top-r"><button class="id-btn fs-btn" type="button" data-add-full>全屏批量</button>' +
         '<span class="rp-badge">' + (isTouch ? '动作 / 留言' : '文字 / 图片 / 语音') + '</span></span></div>' +
         '<div class="rp-fields">' +
           '<button class="id-input" type="button" id="add-card-cat" data-v="' + esc(curV) + '">' +
             esc(cardPickLabel(curV)) + '</button>' +
-          '<textarea class="id-input add-multi' + (addSmall ? ' is-small' : '') + '" id="add-card-text" rows="3" spellcheck="false" placeholder="' + (isVoiceCat ? '语音字卡请在下方上传音频文件…' : (isStickerCat ? '透明底贴纸请用下方上传（PNG / WebP 最佳）…' : (isActCat ? '写动作名，如 捏捏脸…（可贴多行，一行一张）' : '写一张字卡…（可贴多行，一行一张）'))) + '"></textarea>' +
-          '<div class="add-ta-meta"><span class="add-lines" id="add-card-count" aria-live="polite"></span>' +
-          '<button class="id-btn add-small-btn' + (addSmall ? ' on' : '') + '" type="button" data-add-small aria-pressed="' + (addSmall ? 'true' : 'false') + '">小字</button></div>' +
-          '<div class="add-row"><span class="rp-hint add-note">' + (isVoiceCat
-            ? '选到「└ 分组」就把语音加进分组；只写文字不会发给联系人，真实语音请在下方上传音频。'
-            : (isStickerCat
-              ? '选到「└ 分组」就把贴纸加进分组；透明底 PNG / WebP 请在下方上传，上传后会出现在短信消息的贴纸选择面板里。'
-              : (isActCat
-                ? '选到「└ 分组」就把动作字卡加进分组；一行一个动作名（如 捏捏脸），会自动拼成触碰句和申请问法；想自定义说法，保存后点 ✎ 再改。'
-                : '选到「└ 分组」就把字卡加进分组；可整段粘贴，一行一张自动去重；「分组管理…」可新建 / 改名 / 删除。'))) + '</span>' +
-          '<button class="id-btn" type="button" data-add="cards">添加</button></div>' +
+          modeSwitch +
+          (isStickerImage
+            ? '<div class="add-row"><span class="rp-hint add-note">' + note + '</span></div>'
+            : '<textarea class="id-input add-multi' + (addSmall ? ' is-small' : '') + '" id="add-card-text" rows="3" spellcheck="false" placeholder="' + ph + '"></textarea>' +
+              '<div class="add-ta-meta"><span class="add-lines" id="add-card-count" aria-live="polite"></span>' +
+              '<button class="id-btn add-small-btn' + (addSmall ? ' on' : '') + '" type="button" data-add-small aria-pressed="' + (addSmall ? 'true' : 'false') + '">小字</button></div>' +
+              '<div class="add-row"><span class="rp-hint add-note">' + note + '</span>' +
+              '<button class="id-btn" type="button" data-add="cards">添加</button></div>') +
         '</div>' +
         '<div class="add-row img-tools" data-img-tools hidden>' +
-          '<label class="id-btn">' + (isStickerCat ? '上传透明底贴纸' : '上传图片') + '<input type="file" id="add-card-file" accept="image/*" multiple data-srcmenu="1" class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
+          '<label class="id-btn">' + (isStickerCat ? '上传透明底图片' : '上传图片') + '<input type="file" id="add-card-file" accept="image/*" multiple data-srcmenu="1" class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
           '<span class="rp-hint add-note">' + (isStickerCat
-            ? '可多选透明底 PNG / WebP（保留透明通道）；上传后点短信消息长按「贴表情」即可贴到气泡上。'
+            ? '每张图算一枚贴纸，可多选透明底 PNG / WebP（保留透明通道）；上传后点短信消息长按「贴表情」即可贴到气泡上。'
             : '可多选，图片会压缩后存在本机；手机上可点「文件管理」按文件夹批量选。') + '</span>' +
         '</div>' +
         '<div class="add-row img-tools" data-voice-tools hidden>' +
@@ -1299,6 +1326,25 @@
         (dups ? '，自动去重跳过 ' + dups + ' 个重复' : ''), dups ? 3000 : 1800);
     }
 
+    /* 一个 emoji 判定：组合 emoji 算一个，并排多个或夹其他文字不算 */
+    function isSingleEmoji(raw){
+      const s = String(raw == null ? '' : raw).trim();
+      if(!s) return false;
+      let parts = null;
+      try {
+        if(typeof Intl !== 'undefined' && Intl.Segmenter){
+          parts = [];
+          const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s);
+          for(const it of seg) parts.push(it.segment);
+        }
+      } catch(e) { parts = null; }
+      if(!parts){
+        parts = s.match(/(?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:\uFE0F|\u200D(?:\p{Extended_Pictographic}|\p{Regional_Indicator})|[\u{E0020}-\u{E007F}])*/gu) || [];
+        if(parts.join('') !== s) return false;
+      }
+      if(parts.length !== 1) return false;
+      return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(parts[0]);
+    }
     /* 添加面板的「一行一张」：整段粘贴后按换行拆开，空行忽略 */
     function addLines(raw){
       return String(raw || '').split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
@@ -1428,8 +1474,15 @@
       if(!pick || !pick.path || !ta) return;
       const lines = ta.value.split('\n').map(function(x){ return x.trim().slice(0, 180); }).filter(Boolean);
       if(isChatVoiceCat(pick.path)){ H.toast('语音字卡请回到添加面板上传音频文件'); return; }
-      if(isChatStickerCat(pick.path)){ H.toast('短信贴纸请用下方上传透明底图片'); return; }
       if(!lines.length){ H.toast('先写几张字卡，一行一张'); ta.focus(); return; }
+      if(isChatStickerCat(pick.path) && lines.some(function(t){ return !isSingleEmoji(t); })){
+        H.toast('短信贴纸批量添加只支持一行一个 emoji；透明底图片请回到添加面板上传', 3600);
+        return;
+      }
+      if(pick.path === 'import.emoji' && lines.some(function(t){ return !isSingleEmoji(t); })){
+        H.toast('emoji 分类一行只能写一个 emoji（多个 emoji 或文字不行）', 3000);
+        return;
+      }
       if(pick.path === 'import.触碰动作'){
         const builtinLabels = {};
         (MAT.builtin(pick.path) || []).forEach(function(it){ builtinLabels[cardText(it)] = 1; });
@@ -1491,9 +1544,19 @@
       if(!pick || !ta) return;
       const path = pick.path;
       if(isChatVoiceCat(path)){ H.toast('语音字卡请在下方上传音频文件'); ta.focus(); return; }
-      if(isChatStickerCat(path)){ H.toast('短信贴纸请在下方上传透明底图片'); ta.focus(); return; }
+      if(isChatStickerCat(path) && stickerAddMode === 'image'){ H.toast('透明底图片请用下方「上传透明底图片」添加'); ta.focus(); return; }
       const lines = addLines(ta.value);
-      if(!lines.length){ H.toast('先写一张字卡'); ta.focus(); return; }
+      if(!lines.length){ H.toast(isChatStickerCat(path) ? '写一个 emoji' : '先写一张字卡'); ta.focus(); return; }
+      if(isChatStickerCat(path) && lines.some(function(t){ return !isSingleEmoji(t); })){
+        H.toast('短信贴纸 emoji 只能写一个 emoji（多个 emoji 或文字不行）', 3000);
+        ta.focus();
+        return;
+      }
+      if(path === 'import.emoji' && lines.some(function(t){ return !isSingleEmoji(t); })){
+        H.toast('emoji 分类只能写一个 emoji（多个 emoji 或文字不行）', 3000);
+        ta.focus();
+        return;
+      }
       const isActPath = path === 'import.触碰动作';
       const parsedLines = [];
       lines.forEach(function(t){
@@ -2142,6 +2205,7 @@
       const isCheck = path === 'check.查岗文案';
       const isVoice = path === 'import.语音';
       const isImage = path === 'import.图片' || path === 'import.表情包' || path === 'import.短信贴纸';
+      const isStickerEmoji = path === 'import.短信贴纸' && !it.src;
       prepareCardEditModal();
       editingGen = {
         path: path,
@@ -2149,7 +2213,7 @@
         text: cardText(it),
         group: isCheck ? normCheckEditGroup(groupOfItem(it)) : ''
       };
-      const meta = genEditMeta(path);
+      const meta = isStickerEmoji ? ['编辑短信贴纸 emoji', '只改这一个 emoji'] : genEditMeta(path);
       const grpHtml = isCheck
         ? '<div class="act-edit-field"><span>分组</span><div class="edit-chips" role="group" aria-label="查岗分组">' +
             ['开场查岗', '未回追问', '收网反馈'].map(function(g){
@@ -2173,7 +2237,7 @@
         fields = '<label class="act-edit-field"><span>查岗文案</span><textarea class="id-input edit-text-area" id="edit-gen-text" rows="3" maxlength="180" spellcheck="false">' + esc(cardText(it)) + '</textarea></label>';
       } else {
         const single = isVoice || isImage;
-        fields = '<label class="act-edit-field"><span>' + (isVoice ? '显示名称' : isImage ? '名称' : '内容') + '</span>' +
+        fields = '<label class="act-edit-field"><span>' + (isStickerEmoji ? 'emoji' : (isVoice ? '显示名称' : isImage ? '名称' : '内容')) + '</span>' +
           (single
             ? '<input class="id-input" id="edit-gen-text" maxlength="180" value="' + esc(cardText(it)) + '">'
             : '<textarea class="id-input edit-text-area" id="edit-gen-text" rows="3" maxlength="180" spellcheck="false">' + esc(cardText(it)) + '</textarea>') +
@@ -2241,6 +2305,8 @@
       } else {
         const text = modalText('#edit-gen-text', 180);
         if(!text){ H.toast('字卡内容不能为空'); return; }
+        if(path === 'import.emoji' && !isSingleEmoji(text)){ H.toast('emoji 分类只能保留一个 emoji（多个 emoji 或文字不行）', 3000); return; }
+        if(path === 'import.短信贴纸' && !current.src && !isSingleEmoji(text)){ H.toast('短信贴纸 emoji 只能保留一个 emoji（多个 emoji 或文字不行）', 3000); return; }
         newText = text;
         patch.text = text;
         const gEl = $('#edit-gen-group', wrap);
@@ -3106,6 +3172,12 @@
       if(e.target.closest('[data-add-small]')){
         addSmall = !addSmall;
         syncAddSmall();
+        return;
+      }
+      const stkModeBtn = e.target.closest('[data-stk-mode]');
+      if(stkModeBtn){
+        stickerAddMode = stkModeBtn.dataset.stkMode === 'image' ? 'image' : 'emoji';
+        draw();
         return;
       }
       if(e.target.closest('[data-add-full]')){ openFullAdd(); return; }

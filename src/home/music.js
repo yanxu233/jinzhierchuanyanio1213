@@ -78,9 +78,14 @@
     plId: '',
     selCid: '',
     dmCid: '',
+    dmSeenCid: '',
+    dmSeenIds: null,
     dmFocus: false,
     dmScroll: false,
     dmPickKw: '',
+    dmQuote: null,
+    dmSelectCtl: null,
+    lpDetach: null,
     profileDraft: null,
     addText: '',
     addDropVip: true,
@@ -471,7 +476,7 @@
       updatedAt: Number(src.updatedAt) || 0
     };
   }
-  function normDmMsg(raw) {
+  function normDmMsgBase(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'ta' ? 'ta' : (raw.from === 'sys' ? 'sys' : 'me');
     const types = ['text', 'invite', 'track', 'sys', 'img'];
@@ -495,6 +500,22 @@
     }
     if (!msg.text && type !== 'track' && type !== 'invite') return null;
     return msg;
+  }
+  /* 音乐私信消息附加字段：引用 / 收藏 / 撤回（旧数据缺省不影响） */
+  function normDmMsg(m) {
+    const o = normDmMsgBase(m);
+    if (!o) return null;
+    if (m && m.quote && typeof m.quote === 'object' && (m.quote.text || m.quote.img)) {
+      const q = { from: m.quote.from === 'me' ? 'me' : 'ta', text: String(m.quote.text || '').slice(0, 200) };
+      if (m.quote.img) q.img = String(m.quote.img);
+      o.quote = q;
+    }
+    if (m && m.fav) o.fav = Number(m.fav) || 1;
+    if (m && m.recalled) {
+      o.recalled = 1;
+      if (m.recalledAt) o.recalledAt = Number(m.recalledAt) || 0;
+    }
+    return o;
   }
   function normDmThread(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
@@ -2312,7 +2333,11 @@
     const text = String(inp ? inp.value : (th ? th.draft : '') || '').trim().slice(0, 500);
     if (!text) return;
     th.draft = '';
-    dmPush(cid, { from: 'me', type: 'text', text: text });
+    const q = UI.dmQuote;
+    const msg = { from: 'me', type: 'text', text: text };
+    if (q && q.from) msg.quote = { from: q.from, text: q.text || '' };
+    UI.dmQuote = null;
+    dmPush(cid, msg);
     dmQueueReply(cid, text, 'text');
     saveSoon();
     UI.dmFocus = true;
@@ -2784,7 +2809,7 @@
       UI.trackUrls = {};
       UI.lyricCache = {}; UI.lyricPromises = {}; UI.lyricState = {};
       UI.modal = null; UI.plId = ''; UI.modalCoverId = '';
-      UI.dmCid = ''; UI.profileDraft = null; UI.dmFocus = false; UI.dmPickKw = '';
+      UI.dmCid = ''; UI.profileDraft = null; UI.dmFocus = false; UI.dmPickKw = ''; UI.dmQuote = null;
       UI.searchRows = []; UI.search = ''; UI.searchInput = ''; UI.searchSay = ''; UI.searchDone = false;
       DB = normState(defaultState());
       Object.keys(coverMem).forEach(function (k) { delete coverMem[k]; });
@@ -3502,10 +3527,21 @@
   }
 
   /* ---------------- 私信页 ---------------- */
-  function renderDmMsgHtml(cid, m) {
+  function dmMsgPreview(m) {
+    if (!m || m.from === 'sys' || m.type === 'sys') return '';
+    if (m.type === 'track') return '[分享歌曲] ' + (m.trackTitle || m.text || '');
+    if (m.type === 'invite') return '[一起听] ' + (m.trackTitle || m.text || '');
+    if (m.type === 'img') return m.text || '[图片]';
+    return String(m.text || '').trim();
+  }
+  function renderDmMsgHtml(cid, m, mi, isNew) {
+    if (m.recalled) return '<div class="mu-dm-sys">' + (m.from === 'me' ? '你' : esc(contactName(cid))) + '撤回了一条消息</div>';
     if (m.from === 'sys' || m.type === 'sys') return '<div class="mu-dm-sys">' + esc(m.text || '') + '</div>';
     const mine = m.from === 'me';
     let inner = '';
+    const qHtml = (m.quote && (m.quote.text || m.quote.img))
+      ? '<div class="mu-dm-quote"><b>' + esc(m.quote.from === 'me' ? '我' : contactName(cid)) + '</b><span>' + esc(String(m.quote.text || '').slice(0, 120)) + '</span></div>'
+      : '';
     if (m.type === 'track') {
       const tr = dmTrackForMsg(m);
       inner = '<div class="mu-dm-card mu-dm-track">' +
@@ -3539,16 +3575,22 @@
     } else if (m.type === 'img') {
       inner = '<div class="mu-dm-bubble mu-dm-imgwrap"><img class="mu-dm-img" src="' + esc(m.img || '') + '" alt="' + esc(m.text || '图片') + '" loading="lazy"></div>';
     } else {
-      inner = '<div class="mu-dm-bubble">' + esc(m.text || '').replace(/\n/g, '<br>') + '</div>';
+      const V = window.YanioVoiceUI;
+      const speak = (V && typeof V.btnHTML === 'function' && !mine) || (V && typeof V.btnHTML === 'function' && V.allowMine && V.allowMine() && mine)
+        ? V.btnHTML(m.text || '', mine) : '';
+      inner = '<div class="mu-dm-bubble">' + qHtml + esc(m.text || '').replace(/\n/g, '<br>') + speak + '</div>';
     }
-    return '<div class="mu-dm-msg ' + (mine ? 'from-me' : 'from-ta') + '">' +
-      (!mine ? avatarHtml(cid, 'mu-ava sm') : '') + inner + '</div>';
+    const favMark = m.fav ? '<span class="mu-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
+    return '<div class="mu-dm-msg' + (isNew ? ' mu-dm-new' : '') + ' ' + (mine ? 'from-me' : 'from-ta') + '" data-mi="' + mi + '">' +
+      (!mine ? avatarHtml(cid, 'mu-ava sm') : '') + inner + favMark + '</div>';
   }
   function renderDmMessages(cid) {
     const th = dmOf(cid, false);
     const msgs = th && th.messages ? th.messages : [];
     const pending = th && th.pending ? th.pending : [];
     if (!msgs.length && !pending.length) {
+      UI.dmSeenCid = String(cid);
+      UI.dmSeenIds = {};
       const t = currentTrack();
       const hasLib = DB.tracks.length > 0;
       return '<div class="mu-dm-empty">' +
@@ -3562,15 +3604,21 @@
           '<button type="button" class="mu-btn ghost sm" data-mu="dm-invite">' + ico('headphones') + '邀请一起听</button>' +
         '</div></div>';
     }
+    const seenIds = UI.dmSeenCid === String(cid) && UI.dmSeenIds ? UI.dmSeenIds : null;
+    const nextSeen = {};
     let html = '';
     let prevAt = 0;
-    msgs.forEach(function (m) {
+    msgs.forEach(function (m, mi) {
+      const isNew = !!(seenIds && m.id && !seenIds[m.id]);
+      if (m.id) nextSeen[m.id] = 1;
       if (!prevAt || m.at - prevAt > 8 * 60 * 1000) {
         html += '<div class="mu-dm-day">' + esc(dayTime(m.at)) + '</div>';
       }
       prevAt = m.at;
-      html += renderDmMsgHtml(cid, m);
+      html += renderDmMsgHtml(cid, m, mi, isNew);
     });
+    UI.dmSeenCid = String(cid);
+    UI.dmSeenIds = nextSeen;
     if (pending.length) {
       html += '<div class="mu-dm-msg from-ta">' + avatarHtml(cid, 'mu-ava sm') +
         '<div class="mu-dm-bubble mu-dm-typing" aria-label="对方正在输入"><i></i><i></i><i></i></div></div>';
@@ -3604,6 +3652,12 @@
         '<span class="mu-dm-together-txt"><b>' + esc(curT ? curT.title : '一起听') + '</b></span>' +
         '<button type="button" class="mu-btn ghost sm" data-mu="end-together">结束</button></div>'
       : '';
+    const q = UI.dmQuote;
+    const qbar = (q && q.from)
+      ? '<div class="mu-dm-quote-bar"><span class="mu-dm-quote-k">引用 ' + esc(q.from === 'me' ? '我' : contactName(cid)) + '</span>' +
+        '<span class="mu-dm-quote-t">' + esc(String(q.text || '').slice(0, 90)) + '</span>' +
+        '<button type="button" class="mu-dm-quote-x" data-mu="dm-quote-cancel" aria-label="取消引用">×</button></div>'
+      : '';
     return '<div class="mu-dm-thread" data-cid="' + esc(cid) + '">' +
       '<div class="mu-dm-thread-head">' +
         '<span class="mu-dm-thread-ava">' + avatarHtml(cid, 'mu-ava') + '<i class="mu-dm-online" aria-hidden="true"></i></span>' +
@@ -3617,6 +3671,7 @@
         '<button type="button" class="mu-dm-chip" data-mu="dm-share-track">' + ico('note') + '分享当前</button>' +
         '<button type="button" class="mu-dm-chip" data-mu="dm-invite">' + ico('headphones') + '邀请一起听</button>' +
       '</div>' +
+      qbar +
       '<div class="mu-dm-compose">' +
         '<input id="mu-dm-input" type="text" maxlength="500" value="' + esc(th.draft || '') + '" placeholder="给 ' + esc(contactName(cid)) + ' 发消息…" autocomplete="off" enterkeyhint="send" aria-label="私信输入框">' +
         '<button type="button" class="mu-dm-send" data-mu="dm-send" aria-label="发送">' + ico('send') + '</button>' +
@@ -4061,6 +4116,7 @@
     if (!alive() || UI.tab !== 'dm' || !UI.dmCid) return;
     const box = UI.root.querySelector('#mu-dm-msgs');
     if (!box) return;
+    if (UI.dmSelectCtl) { const c = UI.dmSelectCtl; UI.dmSelectCtl = null; c.stop(); }
     box.innerHTML = renderDmMessages(UI.dmCid);
     box.scrollTop = box.scrollHeight;
     paintNavBadge();
@@ -4068,6 +4124,7 @@
   function render(opts) {
     if (!alive()) return;
     opts = opts || {};
+    if (UI.dmSelectCtl) { const c = UI.dmSelectCtl; UI.dmSelectCtl = null; c.stop(); }
     applyLook();
     const body = UI.root.querySelector('#mu-body');
     if (!body) return;
@@ -4083,6 +4140,10 @@
     else if (UI.tab === 'me') html = renderMe();
     else html = renderSet();
     body.classList.toggle('mu-dm-body', inDmThread);
+    /* 切页微动效只在真正换页时播一次，同页内点击重绘不再闪 */
+    const viewKey = UI.tab + '|' + (UI.libSeg || '') + '|' + (UI.plId || '') + '|' + (UI.dmCid || '');
+    body.classList.toggle('mu-enter', UI._paintKey !== viewKey);
+    UI._paintKey = viewKey;
     body.innerHTML = html;
     body.scrollTop = inDmThread ? 0 : scroll;
     if (inDmThread) {
@@ -4169,6 +4230,128 @@
     playTrack(t.id, { queueIds: [t.id].concat(rest) });
     toast('正在播放《' + t.title + '》', 1500);
   }
+  /* 音乐私信长按菜单 / 多选 / 删除 / 撤回 */
+  function dmDeleteMessage(cid, m) {
+    if (!DB || !cid || !m) return;
+    const th = dmOf(cid, false);
+    if (!th) return;
+    const go = function () {
+      const cur = dmOf(cid, false);
+      if (!cur) return;
+      cur.messages = cur.messages.filter(function (x) { return x !== m && (!x || x.id !== m.id); });
+      saveNow();
+      render();
+      toast('已删除');
+    };
+    if (typeof confirmBox === 'function') {
+      confirmBox('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) go(); }, function () {});
+    } else if (typeof H.util !== 'undefined' && H.util && typeof H.util.confirm === 'function') {
+      H.util.confirm('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) go(); });
+    } else if (window.confirm && window.confirm('删除这条消息？')) {
+      go();
+    }
+  }
+  function musicStartDmSelect(startEl) {
+    const md = H.msgActions;
+    if (!md || !md.startSelect || !UI.root || !UI.dmCid) return;
+    if (UI.dmSelectCtl) { const c = UI.dmSelectCtl; UI.dmSelectCtl = null; c.stop(); }
+    const box = UI.root.querySelector('#mu-dm-msgs');
+    const cid = UI.dmCid;
+    if (!box) return;
+    const ctl = md.startSelect(box, {
+      itemSelector: '.mu-dm-msg[data-mi]',
+      onFav: function (els) {
+        const th = dmOf(cid, false);
+        if (!th) return;
+        const now = Date.now();
+        els.forEach(function (el) {
+          const m = th.messages[Number(el.getAttribute('data-mi'))];
+          if (m) m.fav = now;
+        });
+        saveNow();
+        render();
+        toast('已收藏');
+      },
+      onDelete: function (els) {
+        const th = dmOf(cid, false);
+        if (!th) return;
+        const ids = {};
+        els.forEach(function (el) {
+          const m = th.messages[Number(el.getAttribute('data-mi'))];
+          if (m) ids[m.id] = 1;
+        });
+        th.messages = th.messages.filter(function (m) { return !m || !ids[m.id]; });
+        saveNow();
+        render();
+        toast('已删除');
+      },
+      onExit: function () { if (UI.dmSelectCtl === ctl) UI.dmSelectCtl = null; }
+    });
+    if (!ctl) return;
+    UI.dmSelectCtl = ctl;
+    ctl.start(startEl);
+  }
+  function musicOpenDmMenu(el, x, y) {
+    const md = H.msgActions;
+    if (!md || !md.open || !UI.dmCid) return;
+    const cid = UI.dmCid;
+    const th = dmOf(cid, false);
+    const m = th && th.messages ? th.messages[Number(el.getAttribute('data-mi'))] : null;
+    if (!m || m.from === 'sys' || m.type === 'sys' || m.recalled) return;
+    const mine = m.from === 'me';
+    const prev = dmMsgPreview(m);
+    const items = [];
+    if (prev && (m.type === 'text' || m.type === 'img' || m.type === 'track' || m.type === 'invite')) {
+      items.push({
+        key: 'quote', icon: '❝', label: '引用',
+        onClick: function () {
+          UI.dmQuote = { from: mine ? 'me' : 'ta', text: prev.slice(0, 90) };
+          UI.dmFocus = true;
+          render();
+        }
+      });
+    }
+    if (prev) items.push({ key: 'copy', icon: '⧉', label: '复制', onClick: function () { md.copy(prev); } });
+    if (m.type === 'text' && md.voiceAvailable && md.voiceAvailable(mine, m.text || '')) {
+      items.push({ key: 'speak', icon: '♪', label: '朗读', onClick: function () { md.speak(m.text || ''); } });
+    }
+    items.push({
+      key: 'fwd', icon: '↗', label: '转发到聊天',
+      onClick: function () {
+        let payload = { kind: 'text', text: prev || '[消息]' };
+        if (m.type === 'img' && m.img) payload = { kind: 'image', img: m.img, text: m.text || '图片' };
+        md.forwardToChat(payload, '音乐私信');
+      }
+    });
+    items.push({
+      key: 'fav', icon: '★', label: m.fav ? '取消收藏' : '收藏',
+      onClick: function () {
+        if (m.fav) delete m.fav; else m.fav = Date.now();
+        saveNow();
+        render();
+        toast(m.fav ? '已收藏' : '已取消收藏');
+      }
+    });
+    if (m.type === 'img' && m.img) {
+      items.push({ key: 'album', icon: '▣', label: '存相册', onClick: function () { md.saveToAlbum(m.img, m.text || '私信图片'); } });
+    }
+    items.push({ key: 'select', icon: '☰', label: '多选', onClick: function () { musicStartDmSelect(el); } });
+    if (mine) {
+      items.push({
+        key: 'recall', icon: '↺', label: '撤回', danger: true,
+        onClick: function () {
+          m.recalled = 1;
+          m.recalledAt = Date.now();
+          saveNow();
+          render();
+          toast('已撤回');
+        }
+      });
+    }
+    items.push({ key: 'del', icon: '⌫', label: '删除', danger: true, onClick: function () { dmDeleteMessage(cid, m); } });
+    md.open(el, items, { x: x, y: y });
+  }
+
   function onAppClick(e) {
     const tabBtn = e.target.closest('[data-mu-tab]');
     if (tabBtn) {
@@ -4217,12 +4400,14 @@
         return;
       case 'dm-back':
         UI.dmCid = '';
+        UI.dmQuote = null;
         render({ scroll: 0 });
         return;
       case 'dm-open': {
         const cid = validCid(el.getAttribute('data-id'));
         UI.tab = 'dm';
         UI.dmCid = cid;
+        UI.dmQuote = null;
         UI.selCid = cid;
         dmMarkRead(cid);
         saveSoon();
@@ -4245,6 +4430,10 @@
         return;
       case 'dm-send':
         sendDmText();
+        return;
+      case 'dm-quote-cancel':
+        UI.dmQuote = null;
+        render();
         return;
       case 'dm-invite':
         userInviteContact(UI.dmCid || selectedCid());
@@ -4954,6 +5143,9 @@
   /* 只退出界面，不打断正在播放的音频：音频元素、本地 Blob URL 与播放进度都保留 */
   function detachUI() {
     if (!UI.root) return;
+    if (UI.dmSelectCtl) { const c = UI.dmSelectCtl; UI.dmSelectCtl = null; c.stop(); }
+    if (UI.lpDetach) { try { UI.lpDetach(); } catch (e) {} UI.lpDetach = null; }
+    if (H.msgActions && H.msgActions.close) { try { H.msgActions.close(); } catch (e) {} }
     savePlaybackNow();
     stopTimers(true);
     UI.root = null;
@@ -5017,6 +5209,8 @@
     UI.dmFocus = false;
     UI.dmScroll = false;
     UI.dmPickKw = '';
+    UI.dmQuote = null;
+    UI.dmSelectCtl = null;
     UI.profileDraft = null;
     UI.plId = '';
     UI.libFilter = 'all';
@@ -5036,10 +5230,37 @@
     UI.selCid = activeCid();
     if (!contactExists(UI.selCid)) UI.selCid = validCid('');
     if (DB.together && DB.together.cid && contactExists(DB.together.cid)) UI.selCid = DB.together.cid;
+    const hubT = H && H._hubAccountTarget;
+    if (hubT && hubT.app === 'music') {
+      H._hubAccountTarget = null;
+      const wantCid = String(hubT.cid || '');
+      if (Date.now() - (Number(hubT.at) || 0) < 30000 && wantCid && contactExists(wantCid)) {
+        UI.tab = 'dm';
+        UI.dmCid = wantCid;
+        UI.selCid = wantCid;
+        if (dmOf(wantCid, true)) dmMarkRead(wantCid);
+        saveSoon();
+      }
+    }
     root.innerHTML = shellTemplate();
     UI.app = root.querySelector('.mu-app');
     applyLook();
     bindAppEvents(UI.app);
+    if (UI.lpDetach) { try { UI.lpDetach(); } catch (e) {} UI.lpDetach = null; }
+    if (H.msgActions && H.msgActions.bindLongPress) {
+      UI.lpDetach = H.msgActions.bindLongPress(UI.app, {
+        itemSelector: '.mu-dm-msg[data-mi]',
+        ignoreSelector: '.mu-dm-card-acts button, .mu-dm-chip, .mu-dm-head-btn, .sms-voice-btn, #mu-dm-input, .mu-dm-send',
+        skip: function (el) {
+          if (!alive() || UI.tab !== 'dm' || !UI.dmCid) return true;
+          if (UI.dmSelectCtl && UI.dmSelectCtl.active()) return true;
+          const th = dmOf(UI.dmCid, false);
+          const m = th && th.messages ? th.messages[Number(el.getAttribute('data-mi'))] : null;
+          return !m || m.from === 'sys' || m.type === 'sys' || !!m.recalled;
+        },
+        onOpen: function (el, x, y) { musicOpenDmMenu(el, x, y); }
+      });
+    }
     if (DB.currentId && !trackById(DB.currentId)) {
       DB.currentId = ''; DB.currentTime = 0;
       try { if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); audioEl.dataset.tid = ''; } } catch (e) {}

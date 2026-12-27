@@ -48,6 +48,8 @@
     'yanio.monopoly.v1': '大富翁（战绩 / 房间 / 设置）',
     'yanio.flychess.v1': '飞行棋（战绩 / 房间 / 对局）',
     'yanio.maze.v1': '迷宫（战绩 / 房间 / 对局）',
+    'yanio.gift.v1': '礼物（小小心意铺 / 心意余额 / 手作 / 礼物册）',
+    'yanio.appcenter.v1': '应用中心（已卸载应用）',
     'yanio.backup.v1': '备份记录'
   };
 
@@ -1227,7 +1229,7 @@
     } catch (e) {}
     /* 其它入口的用户内容：雪迹 / 触碰 / 问心 / 相机 / 装修 / TA 的手机与截图 */
     try {
-      const extra = ['yanio.snow.v1', 'yanio.touch.v1', 'yanio.wenxin.v1', 'yanio.camera.v1', 'yanio.decor.v1', 'yanio.music.v1', 'yanio.mailbox.v1', 'yanio.vchat.v1', 'yanio.qchat.v1', 'yanio.reading.v1', 'yanio.compass.v1', 'yanio.ddz.v1', 'yanio.monopoly.v1', 'yanio.flychess.v1', 'yanio.maze.v1'];
+      const extra = ['yanio.snow.v1', 'yanio.touch.v1', 'yanio.wenxin.v1', 'yanio.camera.v1', 'yanio.decor.v1', 'yanio.music.v1', 'yanio.mailbox.v1', 'yanio.vchat.v1', 'yanio.qchat.v1', 'yanio.reading.v1', 'yanio.compass.v1', 'yanio.ddz.v1', 'yanio.monopoly.v1', 'yanio.flychess.v1', 'yanio.maze.v1', 'yanio.gift.v1'];
       for (let i = 0; i < extra.length; i++) {
         if (localStorage.getItem(extra[i])) return true;
       }

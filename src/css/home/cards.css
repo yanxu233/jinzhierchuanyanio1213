@@ -184,6 +184,8 @@
 .add-card .rp-line.col{margin-top:10px}
 .add-card .img-tools{margin-top:9px}
 .add-card .img-tools[hidden]{display:none}
+.add-stk-switch{flex-wrap:wrap;gap:6px}
+.add-stk-switch .lib-app{height:26px;font-size:10px;padding:0 10px}
 .add-card .act-tpl{display:flex;flex-direction:column;gap:6px;margin-top:2px}
 .add-card .act-tpl[hidden]{display:none}
 .add-card .act-tpl input.id-input{height:32px;font-size:11px;min-width:0}

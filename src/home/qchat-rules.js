@@ -215,6 +215,7 @@
     if (kind === 'image') msg.src = src;
     if (raw.big) msg.big = 1;
     if (raw.sticker) msg.sticker = 1;
+    if (raw.fav) msg.fav = Number(raw.fav) || 1;
     const quote = normQuote(raw.quote);
     if (quote && (kind === 'text' || kind === 'emoji')) msg.quote = quote;
     if (kind === 'voice') {

@@ -886,7 +886,7 @@
         const msgs = d && Array.isArray(d.messages) ? d.messages : [];
         for (let i = 0; i < msgs.length; i++) {
           const m = msgs[i];
-          if (!m || m.from !== 'ta' || m.viaPhone) continue;
+          if (!m || m.from !== 'ta' || m.viaPhone || m.fwd) continue;
           const at = numAt(m.at);
           if (at) times.push(at);
         }
@@ -950,8 +950,9 @@
           const dmTimes = [];
           const smsTimes = [];
           for (let j = 0; j < arr.length; j++) {
+            if (arr[j].fwd) continue;
             dmTimes.push(arr[j].at);
-            if (!arr[j].fwd) smsTimes.push(arr[j].at);
+            smsTimes.push(arr[j].at);
           }
           map[String(t.id)] = {
             list: arr,

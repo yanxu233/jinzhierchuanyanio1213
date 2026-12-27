@@ -2755,10 +2755,11 @@
     return startCall(mode === 'video' ? 'video' : 'voice', cid ? String(cid) : '');
   };
   H.register('calls', { title: '通话', build: buildCalls });
-  /* 第二页「联系人」入口：直接打开同一套通讯录管理（复用通话面板，不另写一份数据逻辑） */
+  /* 第二页「联系人」入口：优先用独立的联系人中心（六个账号视图）；未加载时退回通话里的通讯录页 */
   H.register('contacts', {
     title: '联系人',
     build: function (el) {
+      if (typeof H.buildContactsHub === 'function') { H.buildContactsHub(el); return; }
       H._callsStartTab = 'contacts';
       buildCalls(el);
     }

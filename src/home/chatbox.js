@@ -191,7 +191,9 @@
     th.msgs.push(m);
     if (th.msgs.length > 240) th.msgs.splice(0, th.msgs.length - 240);
     th.updatedAt = Math.max(Number(th.updatedAt) || 0, at);
-    if (m.from === 'ta' && !item.silent) th.unread = Math.min(999, (Number(th.unread) || 0) + 1);
+    /* 跨页转发会把我说过的话以 TA 名义复制进 qchat（带 fwd 来源）；
+       那是自己刚发的内容回显，不算新收到的未读，避免列表出现「自己的话 + 未读」 */
+    if (m.from === 'ta' && !item.silent && !item.fwd) th.unread = Math.min(999, (Number(th.unread) || 0) + 1);
     doc.v = doc.v || 1;
     return writeJSON('yanio.qchat.v1', doc);
   }
@@ -220,7 +222,7 @@
     if (m.kind === 'text' && !m.text) return false;
     out.chats[cid].push(m);
     if (out.chats[cid].length > 400) out.chats[cid].splice(0, out.chats[cid].length - 400);
-    if (m.from === 'them' && !item.silent) out.unread[cid] = (Number(out.unread[cid]) || 0) + 1;
+    if (m.from === 'them' && !item.silent && !item.fwd) out.unread[cid] = (Number(out.unread[cid]) || 0) + 1;
     return writeJSON('yanio.vchat.v1', out);
   }
 
@@ -256,7 +258,7 @@
     th.messages.push(m);
     if (th.messages.length > 200) th.messages = th.messages.slice(-200);
     th.lastAt = Math.max(Number(th.lastAt) || 0, at);
-    if (m.from === 'ta' && !item.silent) th.unread = Math.min(99, (Number(th.unread) || 0) + 1);
+    if (m.from === 'ta' && !item.silent && !item.fwd) th.unread = Math.min(99, (Number(th.unread) || 0) + 1);
     return writeJSON('yanio.music.v1', out);
   }
 

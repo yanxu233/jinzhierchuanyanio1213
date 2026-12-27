@@ -276,8 +276,12 @@
       if (layoutH > restLayoutH) restLayoutH = layoutH;
       if (viewBottom > restViewBottom) restViewBottom = viewBottom;
     }
-    if (!restLayoutH) restLayoutH = Math.max(layoutH, window.innerHeight || 0);
-    if (!restViewBottom) restViewBottom = Math.max(viewBottom, restLayoutH);
+    /* 两条基线各自独立：某些内核 100dvh（或 100vh 回退）与
+       visualViewport.height 差一个浏览器地址栏高度（例如 950 对 880）。
+       以前这里把 restViewBottom 抬到 restLayoutH，弹键盘后这个差值会算进 --kb，
+       输入栏与键盘之间就多出一条地址栏高度的空白。 */
+    if (!restLayoutH) restLayoutH = layoutH || window.innerHeight || 0;
+    if (!restViewBottom) restViewBottom = viewBottom || restLayoutH;
 
     var visShrink = focused ? Math.max(0, restViewBottom - viewBottom) : 0;
     var layoutShrink = focused ? Math.max(0, restLayoutH - layoutH) : 0;
@@ -477,10 +481,71 @@
     });
   }
 
+  /* ---------- 文本输入统一 search：躲开键盘上方自动填充白条 ----------
+     Chrome Android 对 text / password 输入会在键盘上方挂一条自动填充栏
+     （密码 / 卡 / 地址图标），把输入栏和键盘之间顶出一条白条；
+     全站静态输入已改 type=search，这里再兜住后续动态生成的输入框，
+     并保持密码框的圆点遮挡。 */
+  var maskStyleDone = false;
+  function ensureMaskStyle() {
+    if (maskStyleDone) return;
+    maskStyleDone = true;
+    try {
+      var st = document.createElement('style');
+      st.textContent = 'input[type=search][data-yanio-mask]{-webkit-text-security:disc;text-security:disc}';
+      (document.head || root).appendChild(st);
+    } catch (e) {}
+  }
+  function hardenInput(el) {
+    if (!el || String(el.tagName || '').toUpperCase() !== 'INPUT') return;
+    var typ = String(el.getAttribute('type') || 'text').toLowerCase();
+    if (typ === 'text') {
+      el.setAttribute('type', 'search');
+      if (!el.hasAttribute('autocomplete')) el.setAttribute('autocomplete', 'off');
+    } else if (typ === 'password') {
+      ensureMaskStyle();
+      el.setAttribute('type', 'search');
+      el.setAttribute('data-yanio-mask', '1');
+      el.setAttribute('autocomplete', 'off');
+    }
+  }
+  function hardenInputs(scope) {
+    if (!scope) return;
+    if (scope.nodeType === 1) hardenInput(scope);
+    if (scope.querySelectorAll) {
+      var list = scope.querySelectorAll('input');
+      for (var i = 0; i < list.length; i++) hardenInput(list[i]);
+    }
+  }
+  function installInputGuard() {
+    hardenInputs(document.body || root);
+    function onTouch(e) {
+      var t = e.target;
+      if (t && t.closest) t = t.closest('input');
+      hardenInput(t);
+    }
+    document.addEventListener('focusin', onTouch, true);
+    document.addEventListener('pointerdown', onTouch, true);
+    document.addEventListener('touchstart', onTouch, true);
+    try {
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var m = muts[i];
+          if (m.type === 'childList') {
+            for (var j = 0; j < m.addedNodes.length; j++) hardenInputs(m.addedNodes[j]);
+          } else if (m.type === 'attributes') {
+            hardenInput(m.target);
+          }
+        }
+      }).observe(document.body || root, { childList: true, subtree: true, attributes: true, attributeFilter: ['type'] });
+    } catch (e) {}
+  }
+
   /* ---------- 启动 ---------- */
   function boot() {
     measure();
     refreshSafe();
+    if (touch) installInputGuard();
     if (!isFrame) broadcastSafe();
     /* 安全区变化（转屏 / 分屏 / 独立窗口）时重读并同步给 iframe */
     function onSafeChange() {

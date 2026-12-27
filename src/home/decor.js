@@ -1624,7 +1624,7 @@
     const photoRow = function (side, label, src) {
       return '<button class="dc-row" type="button" data-dc-photo="' + side + '">' +
         thumbHtml(src, true) +
-        '<span class="dc-txt">' + label + '<em>点一下：上传 / 相册 / 用聊天头像</em></span>' +
+        '<span class="dc-txt">' + label + '<em>点一下：上传 / 相册 / 头像库</em></span>' +
         '<span class="dc-chev">›</span>' +
       '</button>';
     };

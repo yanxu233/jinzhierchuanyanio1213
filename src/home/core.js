@@ -171,8 +171,9 @@
   });
 
   /* ---------------- 面板 ---------------- */
-  const panel = $('#panel'), panelTitle = $('#panel-title'), panelBody = $('#panel-body');
+  const panel = $('#panel'), panelTitle = $('#panel-title'), panelBody = $('#panel-body'), panelActs = $('#panel-acts');
   let current = null;
+  function clearPanelActs(){ if(panelActs) panelActs.innerHTML = ''; }
 
   function stopVoice(){
     try { if (window.YanioSystem && typeof window.YanioSystem.stopSpeak === 'function') window.YanioSystem.stopSpeak(); } catch(e) {}
@@ -184,6 +185,7 @@
     panel.classList.remove('panel-x', 'x-dark', 'x-light');
     panel.removeAttribute('data-app');
     current = null;
+    clearPanelActs();
     panelBody.innerHTML = '';
     panelBody.onclick = null;
     panelBody.onpointerdown = null;
@@ -191,7 +193,7 @@
   }
 
   const apps = {};
-  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'VChat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', cards: '字卡库', settings: '设置', camera: '相机' };
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'VChat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', redpacket: '红包', gift: '礼物', weather: '天气', cards: '字卡库', settings: '设置', camera: '相机' };
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
   const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], music: [], vchat: [], qchat: [], calendar: [], maze: [], mailbox: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
   let lazyOpening = '';
@@ -221,6 +223,7 @@
     panel.dataset.app = id;
     panel.classList.remove('panel-x', 'x-dark', 'x-light');
     panelTitle.textContent = LAZY_TITLES[id] || '';
+    clearPanelActs();
     panelBody.scrollTop = 0;
     panelBody.onclick = null;
     panelBody.onpointerdown = null;
@@ -247,6 +250,14 @@
   }
 
   function openApp(id){
+    /* 应用已被卸载：不加载、不打开，提示去应用中心重新下载 */
+    if(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)){
+      try {
+        const nm = typeof window.Home.appName === 'function' ? window.Home.appName(id) : id;
+        window.Home.toast && window.Home.toast('「' + nm + '」已卸载，请到应用中心重新下载');
+      } catch(e) {}
+      return;
+    }
     /* 打开任何应用前先退出桌面装修模式，否则装修中的点击拦截会盖在面板上导致无法操作 / 返回 */
     try { if(window.Home && window.Home.decor && typeof window.Home.decor.close === 'function') window.Home.decor.close(); } catch(e) {}
     if(id === 'chat'){ stopVoice(); if(window.YanioShell) window.YanioShell.open('chat'); return; }
@@ -262,6 +273,7 @@
     panel.classList.toggle('panel-x', def.theme === 'x');
     if(def.theme !== 'x') panel.classList.remove('x-dark', 'x-light');
     panelTitle.textContent = def.title;
+    clearPanelActs();
     panelBody.innerHTML = '';
     panelBody.onclick = null;
     panelBody.onpointerdown = null;

@@ -949,7 +949,8 @@ body.night .mu-dm-together{border-color:rgba(255,255,255,.07)}
 .mu-dm-msgs::-webkit-scrollbar{display:none}
 .mu-dm-day{align-self:center;font-size:9px;color:var(--mu-faint);padding:2px 9px;border-radius:999px;background:var(--mu-soft);letter-spacing:.02em}
 .mu-dm-sys{align-self:center;max-width:86%;text-align:center;font-size:9.5px;line-height:1.5;color:var(--mu-sub);padding:3px 10px;border-radius:999px;background:var(--mu-soft);border:1px solid var(--mu-line)}
-.mu-dm-msg{display:flex;align-items:flex-end;gap:6px;max-width:88%;animation:muDmIn .18s ease both}
+.mu-dm-msg{display:flex;align-items:flex-end;gap:6px;max-width:88%}
+.mu-dm-msg.mu-dm-new{animation:muDmIn .18s ease both}
 @keyframes muDmIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .mu-dm-msg.from-me{align-self:flex-end;justify-content:flex-end}
 .mu-dm-msg.from-ta{align-self:flex-start}
@@ -1214,7 +1215,7 @@ body.night .mu-pl-tracks{border-color:rgba(255,255,255,.07)}
 
 
 /* 切页微动效 */
-.mu-body>div{animation:muPageIn .24s cubic-bezier(.22,.8,.3,1) both}
+.mu-body.mu-enter>div{animation:muPageIn .24s cubic-bezier(.22,.8,.3,1) both}
 .mu-body.mu-dm-body>div{animation:none}
 @keyframes muPageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 

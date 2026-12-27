@@ -8,6 +8,9 @@
   "use strict";
   const H = window.Home;
   if (!H) return;
+  function appOff(id) {
+    try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
+  }
   const esc = H.esc;
   const uid = H.uid;
   const baseDayLabel = typeof H.dayLabel === 'function'
@@ -1261,6 +1264,7 @@
   }
   const lastActiveTickAt = {};
   function activeTick() {
+    if (appOff('touch')) return false;
     if (!DATA.settings.activeOn) return false;
     const now = Date.now();
     const tickCid = dataCid || activeCid();
@@ -1333,6 +1337,7 @@
     });
   }
   function processDecisions() {
+    if (appOff('touch')) return false;
     const now = Date.now();
     let changed = false;
     let notifyList = [];
@@ -1375,6 +1380,7 @@
   /* 用户每发一条留言回复，稍后按「回复留言概率」决定联系人回一句还是显示「TA 这次没回复」；
      未读结果计入角标，不在触碰页时通知 */
   function processCardReplies() {
+    if (appOff('touch')) return false;
     const now = Date.now();
     const pct = clampNum(DATA.settings.replyPct, 80, 0, 100);
     const visible = dataCid === activeCid() && isVisible();
@@ -1462,6 +1468,7 @@
     });
   }
   function tickAllContacts() {
+    if (appOff('touch')) return;
     const active = activeCid();
     let changedAny = false;
     let changedActive = false;

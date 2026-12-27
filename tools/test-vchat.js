@@ -112,8 +112,42 @@ ok('联系人动态支持 mref 配图与截图 / 雪迹标记', mp.posts.length 
 ok('联系人动态保留联系人点赞与评论', mp.posts[0].likes.indexOf('ta') >= 0 && mp.posts[0].comments[0].cid === 'ta');const vsp = V.normalize({ posts: [{ id: 'vs1', cid: 'ta', text: '', shots: [{ source: 'vchat', at: 10, msgs: [{ from: 'me', kind: 'text', text: '在吗' }] }], at: 10 }] }, ['ta']);
 ok('截图动态允许无文字并保留 shot 快照', vsp.posts.length === 1 && vsp.posts[0].shot && vsp.posts[0].shot.source === 'vchat' && vsp.posts[0].shot.msgs.length === 1);
 
+console.log('字卡库回话');
+const vcp = {
+  text: ['早上好', '吃了吗'], kao: ['(｡･ω･｡)'], emoji: ['😊'],
+  sticker: [{ src: 'data:image/png;base64,aa', text: '猫猫' }], image: [], voice: [{ audio: 'mref:voice-1', dur: 3.6 }]
+};
+const vr = function (v) { return function () { return v; }; };
+const rText = V.planCardReply(vcp, { count: 1, rng: vr(0.5) });
+ok('文字字卡直接回复', rText.length === 1 && rText[0].kind === 'text' && rText[0].text === '吃了吗');
+const rEmoji = V.planCardReply(vcp, { count: 1, rng: vr(0) });
+ok('小概率替换为 emoji 字卡', rEmoji.length === 1 && rEmoji[0].kind === 'text' && rEmoji[0].text === '😊');
+const rKao = V.planCardReply(vcp, { count: 1, rng: vr(0.15) });
+ok('小概率替换为颜文字字卡', rKao.length === 1 && rKao[0].kind === 'text' && rKao[0].text === '(｡･ω･｡)');
+const rPic = V.planCardReply(vcp, { count: 1, rng: vr(0.25) });
+ok('小概率发出表情包 / 图片卡', rPic.length === 1 && rPic[0].kind === 'img' && rPic[0].img === 'data:image/png;base64,aa');
+const rVoice = V.planCardReply(vcp, { count: 1, rng: vr(0.33) });
+ok('小概率发出语音卡（带音频与时长）', rVoice.length === 1 && rVoice[0].kind === 'voice' && rVoice[0].voice.audio === 'mref:voice-1' && rVoice[0].voice.dur === 4);
+let vi = 0; const vseq = [0, 0, 0.5, 0.5];
+const rMulti = V.planCardReply(vcp, { count: 2, rng: function () { return vseq[Math.min(vi++, vseq.length - 1)]; } });
+ok('多条回复不重复且不超一轮条数', rMulti.length === 2 && rMulti[0].text === '早上好' && rMulti[1].text === '吃了吗');
+ok('空字卡池返回空计划', V.planCardReply({}, { count: 2 }).length === 0);
+const rOnlyPic = V.planCardReply({ sticker: vcp.sticker }, { count: 2, rng: vr(0.5) });
+ok('只有图片卡也能回话', rOnlyPic.length === 1 && rOnlyPic[0].kind === 'img');
+const vAm = V.normMessage({ kind: 'voice', voice: { dur: 2, audio: 'mref:voice-1' } });
+ok('语音消息保留音频引用', vAm.kind === 'voice' && vAm.voice.audio === 'mref:voice-1');
+ok('语音消息拒绝非音频地址', !V.normMessage({ kind: 'voice', voice: { dur: 2, audio: 'javascript:alert(1)' } }).voice.audio);
+
 ok('时间标签有值', typeof V.timeLabel(Date.now()) === 'string' && V.msgTimeLabel(Date.now()).length >= 4);
 ok('uid 不重复', V.uid('m') !== V.uid('m'));
+
+console.log('外观与资料');
+const lk = V.blankState();
+ok('默认外观字段', lk.look.dark === 'auto' && lk.look.fontScale === 1 && lk.look.chatBg === '' && !!lk.look.chatBgBy && lk.look.momentsSeenAt === 0);
+const nl = V.normalize({ profile: { name: 'A', avatar: 'data:image/png;base64,xx' }, look: { dark: 'on', fontScale: 2, chatBg: 'javascript:x', chatBgBy: { ta: 'data:image/png;base64,aa', ghost: 'data:image/png;base64,bb', bad: 'no' }, momentsSeenAt: 123 } }, ['ta']);
+ok('外观与头像归一', nl.look.dark === 'on' && nl.look.fontScale === 1.3 && nl.look.chatBg === '' && Object.keys(nl.look.chatBgBy).join(',') === 'ta' && nl.look.momentsSeenAt === 123 && nl.profile.avatar.indexOf('data:image/') === 0);
+const nl2 = V.normalize({ look: { dark: 'x', fontScale: 'bad', chatBg: 'data:image/png;base64,aa' } }, []);
+ok('外观坏值回落', nl2.look.dark === 'auto' && nl2.look.fontScale === 1 && nl2.look.chatBg.indexOf('data:image/') === 0);
 
 console.log(failed ? 'VChat 规则单测失败 ' + failed + ' 项' : 'VChat 规则单测全部通过');
 process.exit(failed ? 1 : 0);

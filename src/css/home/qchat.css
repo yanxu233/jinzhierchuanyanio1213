@@ -233,9 +233,15 @@ body.night .qc-homebar i{background:rgba(255,255,255,.28)}
 .qc-msg-list{padding:0 0 8px;}
 .qc-group-strip{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
-  line-height:1.4;
+  line-height:1.4;padding:12px 16px 5px;
+  font-size:12px;font-weight:500;letter-spacing:.02em;
+  color:var(--qc-wx-sub);background:var(--qc-wx-card);
 }
-.qc-group-strip em{font-style:normal;font-size:12px;color:var(--qc-sub)}
+.qc-group-strip > span{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.qc-group-strip svg{width:12px;height:12px;stroke-width:1.9;flex:none}
+.qc-group-pin > span{color:var(--qc-wx-sub)}
+.qc-group-pin svg{color:var(--qc-accent)}
+.qc-group-strip em{font-style:normal;font-weight:400;font-size:11px;color:var(--qc-wx-faint)}
 .qc-pin-gap{height:8px;background:var(--qc-wx-bg)}
 .qc-row{position:relative;}
 .qc-row-hit{
@@ -252,11 +258,6 @@ body.night .qc-row-hit:active{background:#2A2A2A}
 .qc-ava.sq.xs,.qc-ava.sq.md{border-radius:5px}
 .qc-ava.sq i{font-size:19px}
 .qc-row-ava .qc-ava, .qc-crow-ava .qc-ava{border-radius:6px}
-.qc-ava-badge{
-  position:absolute;top:-5px;right:-6px;min-width:16px;height:16px;padding:0 4px;box-sizing:content-box;
-  border-radius:9px;background:#c45b4d;color:#fff;font-style:normal;font-weight:500;font-size:10px;
-  line-height:16px;text-align:center;border:2px solid var(--qc-page);white-space:nowrap;
-}
 .qc-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .qc-row-top{display:flex;align-items:center;gap:8px;min-width:0}
 .qc-row-top b{
@@ -769,22 +770,24 @@ body.night .qc-tool:active,body.night .qc-tool.active,body.night .qc-plus-btn:ac
   display:flex;flex-direction:column;overflow:hidden;
   background:var(--qc-card);border-top:.5px solid var(--qc-divider);
 }
-.qc-emoji-body{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none}
+.qc-emoji-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 .qc-emoji-body::-webkit-scrollbar{display:none}
-.qc-emoji-grid{padding:6px 8px;box-sizing:border-box;align-content:start}
-.qc-emoji-grid.emoji{display:grid;grid-template-columns:repeat(7,1fr)}
+.qc-emoji-grid{padding:6px 8px;box-sizing:border-box;align-content:start;width:100%;min-width:0;overflow-x:hidden}
+.qc-emoji-grid.emoji{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.qc-eitem{min-width:0}
 .qc-eitem-emoji{
-  height:44px;display:grid;place-items:center;border-radius:0;background:none;
-  font-size:27px;line-height:1;padding:0;font-family:inherit;
+  width:100%;height:44px;display:block;border-radius:0;background:none;
+  font-size:27px;line-height:44px;text-align:center;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;padding:0 2px;box-sizing:border-box;font-family:inherit;
 }
 .qc-eitem-emoji:active{background:rgba(0,0,0,.05)}
-.qc-emoji-grid.sticker{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.qc-emoji-grid.sticker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .qc-eitem-sticker{
   aspect-ratio:1;display:grid;place-items:center;overflow:hidden;padding:5px;box-sizing:border-box;
   border-radius:8px;background:var(--qc-chat-bg);
 }
 .qc-stk-img{max-width:100%;max-height:100%;object-fit:contain;display:block}
-.qc-emoji-grid.kao{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.qc-emoji-grid.kao{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .qc-eitem-txt{
   padding:8px 10px;border-radius:6px;background:var(--qc-chat-bg);color:var(--qc-text);
   font-size:13px;line-height:1.45;text-align:center;word-break:break-word;font-family:inherit;
@@ -1140,7 +1143,7 @@ body.night .qc-call-opt span{border-color:rgba(255,255,255,.08)}
   .qc-call-hang{margin-top:24px}
 }
 @media (max-width:340px){
-  .qc-emoji-grid.emoji{grid-template-columns:repeat(6,1fr)}
+  .qc-emoji-grid.emoji{grid-template-columns:repeat(6,minmax(0,1fr))}
   .qc-plus-ic{width:48px;height:48px}
 }
 
@@ -1511,13 +1514,7 @@ body.night .qc-amt-field:focus-within{border-color:rgba(255,255,255,.22);box-sha
 
 .qc-me-about{margin-top:4px}
 
-/* 联系人分组条更轻 */
-.qc-group-strip{padding:8px 16px 5px;font-size:11.5px;letter-spacing:.02em;}
 .qc-contact-foot{padding:16px 12px 6px}
-
-/* 切页过渡 */
-@keyframes qcPaneIn{from{opacity:.55;transform:translateY(4px)}to{opacity:1;transform:none}}
-.qc-tab-pane:not([hidden]){animation:qcPaneIn .18s ease both}
 
 /* ============================================================
    QQ 真机参考稿：白底/纯黑夜间 + QQ 蓝气泡与卡片 + 天空海面空间背景
@@ -1609,7 +1606,7 @@ body.night .qc-search:focus-within{background:var(--qc-wx-card);box-shadow:inset
 
 .qc-nav-badge{background:#ff3b30;box-shadow:0 0 0 2px var(--qc-nav)}
 .qc-row,.qc-msg-list,#qc-pane-msg,#qc-pane-contacts{background:var(--qc-wx-card)}
-.qc-group-strip{background:var(--qc-wx-bar);color:var(--qc-wx-sub)}
+.qc-group-strip{color:var(--qc-wx-sub)}
 #qc-pane-me{background:var(--qc-wx-bg)}
 
 /* 聊天页 */
@@ -1991,9 +1988,9 @@ body.night .qc-input-wrap textarea::placeholder,body.night .qc-search input::pla
 
 /* 气泡出现轻过渡（只作用于新渲染的消息容器，不阻塞滚动） */
 @keyframes qcBubbleIn{from{opacity:.55;transform:translateY(5px) scale(.985)}to{opacity:1;transform:none}}
-.qc-msg .qc-bubble,.qc-msg .qc-voice,.qc-msg .qc-transfer-card,.qc-msg .qc-packet-card{animation:qcBubbleIn .18s ease both}
+.qc-msg.qc-msg-new .qc-bubble,.qc-msg.qc-msg-new .qc-voice,.qc-msg.qc-msg-new .qc-transfer-card,.qc-msg.qc-msg-new .qc-packet-card{animation:qcBubbleIn .18s ease both}
 @media (prefers-reduced-motion:reduce){
-  .qc-msg .qc-bubble,.qc-msg .qc-voice,.qc-msg .qc-transfer-card,.qc-msg .qc-packet-card,.qc-panel-emoji,.qc-panel-plus{animation:none}
+  .qc-msg.qc-msg-new .qc-bubble,.qc-msg.qc-msg-new .qc-voice,.qc-msg.qc-msg-new .qc-transfer-card,.qc-msg.qc-msg-new .qc-packet-card,.qc-panel-emoji,.qc-panel-plus{animation:none}
 }
 
 /* 搜索空态 / 列表空态更精致 */
@@ -2054,8 +2051,7 @@ body.night .qc-app.has-home-bg .qc-row{background:rgba(18,18,20,.72)}
   -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
 }
 body.night .qc-app.has-home-bg .qc-empty{background:rgba(0,0,0,.45)}
-.qc-app.has-home-bg .qc-group-strip{background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-body.night .qc-app.has-home-bg .qc-group-strip{background:rgba(18,18,20,.7)}
+.qc-app.has-home-bg .qc-group-strip{background:transparent}
 
 /* 说说多图九宫格 */
 .qc-zp-imgs{display:grid;gap:4px;margin:8px 0 2px;max-width:330px}

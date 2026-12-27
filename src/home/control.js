@@ -495,6 +495,21 @@
   function isFull() {
     return !!(document.fullscreenElement || document.webkitFullscreenElement);
   }
+  /* 真全屏：全屏 API 或独立应用以 fullscreen 方式运行。standalone（添加到主屏）不算——
+     系统原生状态栏仍会显示，此时非桌面页不能重复画模拟状态栏（样式见 panel.css）。 */
+  function isRealFs() {
+    if (isFull()) return true;
+    try { return !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches); } catch (e) { return false; }
+  }
+  function syncRealFs() {
+    document.documentElement.classList.toggle('real-fs', isRealFs());
+  }
+  syncRealFs();
+  try {
+    const fsMq = window.matchMedia && window.matchMedia('(display-mode: fullscreen)');
+    if (fsMq && fsMq.addEventListener) fsMq.addEventListener('change', syncRealFs);
+    else if (fsMq && fsMq.addListener) fsMq.addListener(syncRealFs);
+  } catch (e) {}
 
   /* ================= 夜间免打扰（23:00–07:00） ================= */
   const NIGHT_FROM = 23, NIGHT_TO = 7, ASK_GRACE = 2;
@@ -5985,9 +6000,11 @@
   setTimeout(dndTick, 800);
 
   document.addEventListener('fullscreenchange', function () {
+    syncRealFs();
     paintGrid();
     if (H.current === 'fullscreen') H.openApp('fullscreen');
   });
+  document.addEventListener('webkitfullscreenchange', syncRealFs);
   applyNight();
 
   /* ================= 对外接口 ================= */

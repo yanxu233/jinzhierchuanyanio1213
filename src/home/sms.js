@@ -73,7 +73,27 @@
     '🎉', '✨', '🔥', '💯', '💗', '💔', '👏', '🤗',
     '🌹', '🍀', '☕', '🎵'
   ];
-  /* 短信贴纸面板的字卡库内容：字卡库「聊天」里添加的 emoji + 上传的透明底「短信贴纸」 */
+  /* 只认「一个 emoji」：肤色 / ZWJ 组合 / 国旗 / 键帽都算一个，并排多个或夹文字都不算 */
+  function isSingleEmoji(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return false;
+    let parts = null;
+    try {
+      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+        parts = [];
+        const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s);
+        for (const it of seg) parts.push(it.segment);
+      }
+    } catch (e) { parts = null; }
+    if (!parts) {
+      parts = s.match(/(?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:\uFE0F|\u200D(?:\p{Extended_Pictographic}|\p{Regional_Indicator})|[\u{E0020}-\u{E007F}])*/gu) || [];
+      if (parts.join('') !== s) return false;
+    }
+    if (parts.length !== 1) return false;
+    return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(parts[0]);
+  }
+  /* 短信贴纸面板的字卡库内容：全部来自字卡库「短信贴纸」分类（单个 emoji + 上传的透明底图片）；
+     不再读取「emoji」分类的内容，避免聊天 emoji 混进短信贴纸 */
   function reactLibrary(cidArg) {
     const out = { emojis: [], stickers: [] };
     const M = window.Y && window.Y.materials;
@@ -81,40 +101,41 @@
     const cid = cidArg || (contact() || {}).id || 'ta';
     try { if (M.invalidate) M.invalidate(); } catch (e) {}
     try {
-      const seen = {};
-      const added = [], preset = [];
-      (M.pool(cid, 'import.emoji') || []).forEach(function (x) {
-        if (!x || x.src) return;
-        const t = String(x.text || x.title || x.name || '').trim();
-        if (!t || seen[t]) return;
-        seen[t] = 1;
-        (x.system ? preset : added).push(t);
-      });
-      out.emojis = added.concat(preset);
-    } catch (e) {}
-    try {
+      const seenEm = {};
       (M.pool(cid, 'import.短信贴纸') || []).forEach(function (x) {
-        if (!x || !x.src) return;
-        const ref = String(x.src);
-        if (out.stickers.some(function (s) { return s.src === ref; })) return;
-        out.stickers.push({ src: ref, name: String(x.text || x.title || x.name || '贴纸') });
+        if (!x) return;
+        if (x.src) {
+          const ref = String(x.src);
+          if (out.stickers.some(function (s) { return s.src === ref; })) return;
+          out.stickers.push({ src: ref, name: String(x.text || x.title || x.name || '贴纸') });
+          return;
+        }
+        const t = String(x.text || x.title || x.name || '').trim();
+        if (!t || seenEm[t] || !isSingleEmoji(t)) return;
+        seenEm[t] = 1;
+        out.emojis.push(t);
       });
     } catch (e) {}
     return out;
   }
-  /* 一条消息可叠最多 3 个贴纸：m.reacts 数组为准，同时把第一枚同步到旧字段 m.react */
+  /* 一条消息只贴一枚贴纸（iMessage Tapback 同款）：m.reacts 数组保留兼容，最多一枚并同步到旧字段 m.react；
+     旧数据里叠了多枚时只显示最后贴上的那枚 */
   function getReacts(m) {
     if (!m) return [];
-    if (Array.isArray(m.reacts)) return m.reacts.filter(function (r) { return r && (r.emoji || r.img); }).slice(0, 3);
+    if (Array.isArray(m.reacts)) {
+      const list = m.reacts.filter(function (r) { return r && (r.emoji || r.img); });
+      return list.length ? [list[list.length - 1]] : [];
+    }
     if (m.react && (m.react.emoji || m.react.img)) return [m.react];
     return [];
   }
   function setReacts(m, list) {
     if (!m) return;
-    list = (list || []).filter(function (r) { return r && (r.emoji || r.img); }).slice(-3);
-    if (list.length) {
-      m.reacts = list;
-      m.react = list[0];
+    const valid = (list || []).filter(function (r) { return r && (r.emoji || r.img); });
+    const one = valid.length ? [valid[valid.length - 1]] : [];
+    if (one.length) {
+      m.reacts = one;
+      m.react = one[0];
     } else {
       delete m.reacts;
       delete m.react;
@@ -203,20 +224,12 @@
             (Number(x.at) || 0) === targetAt && String(x.text || '') === targetText) { m = x; break; }
       }
       if (!m) return;
-      let list = getReacts(m).slice();
-      const avail = pool.filter(function (it) {
-        return !list.some(function (r) {
-          return it.img ? String(r.img || '') === it.img : (!r.img && String(r.emoji || '') === it.emoji);
-        });
-      });
-      const cand = avail.length ? avail : pool;
-      const pick = cand[Math.floor(Math.random() * cand.length)];
+      if (getReacts(m).length) return;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
       if (!pick) return;
       const rec = { from: 'them', at: Date.now() };
       if (pick.img) rec.img = pick.img; else rec.emoji = pick.emoji;
-      list.push(rec);
-      if (list.length > 3) list = list.slice(-3);
-      setReacts(m, list);
+      setReacts(m, [rec]);
       H.save();
       if (channel === 'sms') {
         if (active && active.thread && active.thread.id === t.id) paintActive();
@@ -668,6 +681,7 @@
   function paintActive(keepScroll) {
     const a = active;
     if (!a || !a.log || !a.log.isConnected) return;
+    if (a.selectCtl) { const c = a.selectCtl; a.selectCtl = null; c.stop(); }
     const live = resolveThread(a.thread);
     if (live && live !== a.thread) a.thread = live;
     const t = a.thread;
@@ -711,20 +725,17 @@
       return favOn(m, POV) ? '<span class="sms-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
     };
     const reactHtml = function(m){
-      const list = getReacts(m);
-      if (!list.length) return '';
-      return list.map(function (r, idx) {
-        const freshPop = r.at && (Date.now() - Number(r.at) < 900);
-        const ri = idx ? ' style="--ri:' + idx + '"' : '';
-        if (r.img) {
-          const ref = String(r.img);
-          const src = smsQuoteRefSrc(ref);
-          return '<span class="sms-react has-img' + (freshPop ? ' pop' : '') + '"' + ri + ' role="button" tabindex="0" aria-label="贴纸">' +
-            '<img' + (src ? ' src="' + esc(src) + '"' : ' data-sms-qref="' + esc(ref) + '"') + ' alt="" decoding="async"></span>';
-        }
-        if (!r.emoji) return '';
-        return '<span class="sms-react' + (freshPop ? ' pop' : '') + '"' + ri + ' role="button" tabindex="0" aria-label="贴纸 ' + esc(r.emoji) + '">' + esc(r.emoji) + '</span>';
-      }).join('');
+      const r = getReacts(m)[0];
+      if (!r) return '';
+      const freshPop = r.at && (Date.now() - Number(r.at) < 900);
+      if (r.img) {
+        const ref = String(r.img);
+        const src = smsQuoteRefSrc(ref);
+        return '<span class="sms-react has-img' + (freshPop ? ' pop' : '') + '" role="button" tabindex="0" aria-label="贴纸">' +
+          '<img' + (src ? ' src="' + esc(src) + '"' : ' data-sms-qref="' + esc(ref) + '"') + ' alt="" decoding="async"></span>';
+      }
+      if (!r.emoji) return '';
+      return '<span class="sms-react' + (freshPop ? ' pop' : '') + '" role="button" tabindex="0" aria-label="贴纸 ' + esc(r.emoji) + '">' + esc(r.emoji) + '</span>';
     };
     const reactCls = function(m){
       const list = getReacts(m);
@@ -810,6 +821,12 @@
         if (i === 0 && start === 0) html += '<div class="sms-imessage-mark">iMessage</div>';
         html += '<div class="sms-time" data-day="' + esc(smsDayKey(r.at)) + '"' + (r.dayChange ? ' data-day-change="1"' : '') + '>' +
           esc((r.dayChange || i === 0) ? day + ' ' + hm(r.at) : hm(r.at)) + '</div>';
+      }
+      /* 撤回：居中一行系统话，不套气泡；引用它的消息点开会找不到原消息 */
+      if (r.m.recalled) {
+        const who = r.mine ? '你' : (POV ? (a.c.me || '用户') : (a.c.name || '联系人'));
+        html += '<div class="sms-poke-line sms-recalled' + isNew + '" data-i="' + ai + '">' + esc(who + '撤回了一条消息') + '</div>';
+        return;
       }
       /* 拍一拍：居中一行系统话，动作原文按发送时的格式现拼；不套气泡 */
       const legacyPoke = r.m.kind === 'poke' ? null : legacyPokeOf(r.m, legacyPokeCards, renderConf);
@@ -1262,7 +1279,8 @@
         }
         if (ev.target.closest('[data-spc-edit]')) {
           closeProfileCard();
-          if (H.openApp) H.openApp('contacts');
+          if (typeof H.openContactsHub === 'function') H.openContactsHub(c.id);
+          else if (H.openApp) H.openApp('contacts');
         }
       });
       setTimeout(function () {
@@ -2137,26 +2155,18 @@
       if (!m) return;
       emoji = String(emoji || '');
       img = String(img || '');
-      let list = getReacts(m).slice();
+      let list = [];
       let added = false;
-      if (mode === 'clear') {
-        list = [];
-      } else if (emoji || img) {
-        const idx = list.findIndex(function (r) {
-          return img ? String(r.img || '') === img : (!r.img && String(r.emoji || '') === emoji);
-        });
-        if (idx >= 0) {
-          list.splice(idx, 1);
-        } else {
+      if (mode !== 'clear' && (emoji || img)) {
+        const cur = getReacts(m)[0];
+        const same = cur && (img ? String(cur.img || '') === img : (!cur.img && String(cur.emoji || '') === emoji));
+        if (!same) {
           const rec = { from: POV ? 'them' : 'me', at: Date.now() };
           if (img) rec.img = img;
           else rec.emoji = emoji.slice(0, 12);
-          list.push(rec);
-          if (list.length > 3) list = list.slice(-3);
+          list = [rec];
           added = true;
         }
-      } else {
-        list = [];
       }
       setReacts(m, list);
       if (added) pushReactRecent(img ? 'i:' + img : 'e:' + emoji);
@@ -2200,23 +2210,26 @@
       const recentEmoji = [];
       const recentStick = [];
       const seenRecent = {};
+      const allowedRecentEmoji = {};
+      libEmoji.forEach(function (em) { allowedRecentEmoji[em] = 1; });
+      defaults.forEach(function (em) { allowedRecentEmoji[em] = 1; });
       recent.forEach(function (key) {
         if (seenRecent[key]) return;
         seenRecent[key] = 1;
         if (key.indexOf('i:') === 0) {
           const ref = key.slice(2);
-          const st = stickersByRef[ref] || { src: ref, name: '贴纸' };
-          recentStick.push(st);
+          const st = stickersByRef[ref];
+          if (st) recentStick.push(st);
         } else if (key.indexOf('e:') === 0) {
           const em = key.slice(2);
-          if (em) recentEmoji.push(em);
+          if (em && allowedRecentEmoji[em]) recentEmoji.push(em);
         }
       });
       reactPick = document.createElement('div');
       reactPick.className = 'sms-react-pick';
       reactPick.setAttribute('role', 'dialog');
       reactPick.setAttribute('aria-label', '贴表情或贴纸');
-      let html = '<div class="srp-head"><b>贴到这条消息' + (curList.length ? ' · ' + curList.length + '/3' : '') + '</b>' +
+      let html = '<div class="srp-head"><b>' + (curList.length ? '换个贴纸（每条一枚）' : '贴个贴纸（每条一枚）') + '</b>' +
         (curList.length ? '<button type="button" class="srp-del" data-react-del>移除</button>' : '') + '</div>' +
         '<div class="srp-search-wrap"><input class="srp-search" type="search" placeholder="搜索 emoji / 贴纸" autocomplete="off" aria-label="搜索 emoji 或贴纸"></div>' +
         '<div class="srp-scroll">';
@@ -2231,15 +2244,16 @@
           recentEmoji.map(function (em) { return emojiBtn(em); }).join('') +
           recentStick.map(function (st) { return stickerBtn(st, ''); }).join(''));
       }
-      if (libEmoji.length) html += section('字卡库 emoji', libEmoji.length, '', libEmoji.map(function (em) { return emojiBtn(em); }).join(''));
+      if (libEmoji.length) html += section('emoji 贴纸', libEmoji.length, '', libEmoji.map(function (em) { return emojiBtn(em); }).join(''));
       if (defaults.length) html += section('常用 emoji', defaults.length, '', defaults.map(function (em) { return emojiBtn(em); }).join(''));
-      if (lib.stickers && lib.stickers.length) {
-        html += section('短信贴纸', lib.stickers.length, 'srp-stk-grid', lib.stickers.map(function (st) { return stickerBtn(st); }).join(''));
-      } else if (!POV) {
-        html += '<div class="srp-empty">还没有短信贴纸，可在 字卡库 → 聊天 → 短信贴纸 上传透明底贴纸。</div>';
+      if (lib.stickers.length) {
+        html += section('透明底贴纸', lib.stickers.length, 'srp-stk-grid', lib.stickers.map(function (st) { return stickerBtn(st); }).join(''));
+      }
+      if (!lib.stickers.length && !libEmoji.length && !POV) {
+        html += '<div class="srp-empty">还没有短信贴纸，可在 字卡库 → 聊天 → 短信贴纸 添加单个 emoji 或上传透明底图片。</div>';
       }
       html += '</div>';
-      if (!POV) html += '<div class="srp-foot"><button type="button" class="srp-link" data-react-manage>去字卡库添加 emoji / 短信贴纸</button></div>';
+      if (!POV) html += '<div class="srp-foot"><button type="button" class="srp-link" data-react-manage>去字卡库添加 emoji / 透明底贴纸</button></div>';
       reactPick.innerHTML = html;
       reactPickTarget = m;
       reactPickBub = bub;
@@ -2277,7 +2291,8 @@
         ev.stopPropagation();
         const target = reactPickTarget;
         if (!target) return;
-        const oldBadges = reactPickBub ? Array.prototype.slice.call(reactPickBub.querySelectorAll('.sms-react')) : [];
+        const stack = reactPickBub && (reactPickBub.closest('.sms-stack') || reactPickBub.parentElement);
+        const oldBadges = stack ? Array.prototype.slice.call(stack.querySelectorAll('.sms-react')) : [];
         if (del) {
           oldBadges.forEach(function (b) { b.classList.add('out'); });
           closeReactPick();
@@ -2363,7 +2378,90 @@
       setTimeout(function () { document.addEventListener('pointerdown', onReactPickDown, true); }, 0);
     }
 
-    /* 长按 / 右键短信气泡：转发到聊天 */
+    /* 撤回 / 删除 / 多选（引用 / 复制 / 收藏 / 转发已有） */
+    function smsLiveThread() {
+      return (active && active.thread && resolveThread(active.thread)) || (active && active.thread) || null;
+    }
+    function smsRemoveMsg(m) {
+      const t = smsLiveThread();
+      if (!t || !Array.isArray(t.msgs) || !m) return false;
+      let idx = t.msgs.indexOf(m);
+      if (idx < 0) {
+        idx = t.msgs.findIndex(function (x) {
+          return x && x.at === m.at && String(x.text || '') === String(m.text || '') && x.from === m.from;
+        });
+      }
+      if (idx < 0) return false;
+      t.msgs.splice(idx, 1);
+      H.save();
+      return true;
+    }
+    function smsRecallMsg(m) {
+      if (!m) return;
+      m.recalled = 1;
+      m.recalledAt = Date.now();
+      H.save();
+      if (active) paintActive(true);
+      if (H.toast) H.toast('已撤回');
+    }
+    function smsDeleteMsg(m) {
+      if (!m) return;
+      const go = function () {
+        if (smsRemoveMsg(m)) {
+          if (active) paintActive();
+          if (H.toast) H.toast('已删除');
+        }
+      };
+      if (typeof H.confirm === 'function') {
+        H.confirm('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) go(); });
+      } else if (H.util && typeof H.util.confirm === 'function') {
+        H.util.confirm('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) go(); });
+      } else if (window.confirm && window.confirm('删除这条消息？')) go();
+    }
+    function smsStartSelect(startMsg) {
+      const md = H.msgActions;
+      if (!md || !md.startSelect || !active || !log) return;
+      if (active.selectCtl) { const old = active.selectCtl; active.selectCtl = null; old.stop(); }
+      const ctl = md.startSelect(log, {
+        itemSelector: '.sms-row[data-i]',
+        onFav: function (els) {
+          els.forEach(function (el) {
+            const m = active && active.msgs && active.msgs[Number(el.dataset.i)];
+            if (m && !favOn(m, POV)) toggleFav(m, POV);
+          });
+          H.save();
+          paintActive(true);
+          if (H.toast) H.toast('已收藏');
+        },
+        onDelete: function (els) {
+          const t = smsLiveThread();
+          if (!t || !Array.isArray(t.msgs)) return;
+          const kill = [];
+          els.forEach(function (el) {
+            const m = active && active.msgs && active.msgs[Number(el.dataset.i)];
+            if (m) kill.push(m);
+          });
+          kill.forEach(function (m) {
+            const idx = t.msgs.indexOf(m);
+            if (idx >= 0) t.msgs.splice(idx, 1);
+          });
+          H.save();
+          paintActive();
+          if (H.toast) H.toast('已删除');
+        },
+        onExit: function () { if (active && active.selectCtl === ctl) active.selectCtl = null; }
+      });
+      if (!ctl) return;
+      active.selectCtl = ctl;
+      let startEl = null;
+      if (startMsg && active.msgs) {
+        const idx = active.msgs.indexOf(startMsg);
+        if (idx >= 0) startEl = log.querySelector('.sms-row[data-i="' + idx + '"]');
+      }
+      ctl.start(startEl);
+    }
+
+    /* 长按 / 右键短信气泡：引用 / 复制 / 朗读 / 收藏 / 转发 / 撤回 / 删除 / 多选 */
     let fwdMenu = null;
     function closeFwdMenu() {
       if (fwdMenu) { fwdMenu.remove(); fwdMenu = null; }
@@ -2433,6 +2531,16 @@
           else H.toast('这条内容转发不了');
         } else H.toast('转发失败');
       });
+      const mediaRef = (m.kind === 'image' || m.kind === 'gif' || m.kind === 'sticker' || m.kind === 'pic')
+        ? String(m.img || m.src || '') : '';
+      if (mediaRef && H.msgActions) {
+        addBtn('存相册', function () { H.msgActions.saveToAlbum(mediaRef, m.text || '短信图片'); });
+      }
+      addBtn('多选', function () { smsStartSelect(m); });
+      if (row && row.classList.contains('me')) {
+        addBtn('撤回', function () { smsRecallMsg(m); });
+      }
+      addBtn('删除', function () { smsDeleteMsg(m); });
       el.appendChild(fwdMenu);
       const box = el.getBoundingClientRect();
       const w = fwdMenu.offsetWidth, h = fwdMenu.offsetHeight;
@@ -2457,6 +2565,7 @@
     }
     log.addEventListener('pointerdown', function (e) {
       if (e.button) return;
+      if (active && active.selectCtl && active.selectCtl.active()) return;
       const bub = e.target.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img');
       if (!bub || e.target.closest('.sms-bubstk') || e.target.closest('.sms-react')) return;
       fwdCancel();
@@ -2472,10 +2581,12 @@
       window.addEventListener('pointerup', fwdCancel, { once: true });
     });
     log.addEventListener('contextmenu', function (e) {
+      if (active && active.selectCtl && active.selectCtl.active()) return;
       const rt = e.target.closest('.sms-react');
       if (rt) {
         e.preventDefault();
-        const bub = rt.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img');
+        const bub = rt.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img') ||
+          (rt.parentElement && rt.parentElement.querySelector('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img'));
         const row = rt.closest('.sms-row');
         const m = row && active && active.msgs && active.msgs[Number(row.dataset.i)];
         if (bub && m) openReactPicker(bub, m);
@@ -2530,7 +2641,8 @@
       if (rbadge) {
         e.preventDefault();
         e.stopPropagation();
-        const rbub = rbadge.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img');
+        const rbub = rbadge.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img') ||
+          (rbadge.parentElement && rbadge.parentElement.querySelector('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img'));
         const rrow = rbadge.closest('.sms-row');
         const rm = rrow && active && active.msgs && active.msgs[Number(rrow.dataset.i)];
         if (rbub && rm) openReactPicker(rbub, rm);

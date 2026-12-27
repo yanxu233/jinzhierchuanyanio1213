@@ -6,6 +6,16 @@
   const H = window.Home;
   const U = (window.Y && window.Y.util) || {};
   const KEY = 'yanio.relay.v1';
+  function appOff(id) {
+    try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
+  }
+  function boxApp(box) {
+    if (box === 'chat') return 'chat';
+    if (box === 'sms') return 'sms';
+    if (box === 'dm') return 'moments';
+    if (box === 'qchat' || box === 'vchat' || box === 'music') return box;
+    return '';
+  }
 
   /* 主动消息间隔：数值 + 单位（s 秒 / min 分钟 / h 小时），默认 1~10 分钟；
      旧档只有 idle（小时）和 min/max（秒），语义不同，读到时恢复成新的默认区间。 */
@@ -378,7 +388,11 @@
     return 0;
   }
   function pickTarget(srcBox, cid) {
-    const allow = permAllowed('fwdIn', cid).filter(function (b) { return b !== srcBox; });
+    const allow = permAllowed('fwdIn', cid).filter(function (b) {
+      if (b === srcBox) return false;
+      const a = boxApp(b);
+      return !a || !appOff(a);
+    });
     if (!allow.length) return '';
     if (srcBox === 'chat') {
       /* 保持旧行为优先落到最近说过话的短信 / 动态私信；用户额外放开的框只作备选 */
@@ -410,6 +424,8 @@
   }
   function deliverForward(target, cid, item, source, who) {
     if (!target) return false;
+    const ta = boxApp(target);
+    if (ta && appOff(ta)) return false;
     const label = source || '消息';
     if (target === 'chat') return toChat(item, label, who, cid);
     if (target === 'sms' || target === 'dm') return toThread(item, label, who, { channel: target, cid: cid });
@@ -457,6 +473,7 @@
   }
 
   function toChat(item, source, who, cid) {
+    if (appOff('chat')) return false;
     const p = payload(item);
     if (!hasContent(p)) return false;
     const d = chatDoc(cid);
@@ -517,12 +534,15 @@
     const C = window.Y && window.Y.contacts;
     const cid = String((opts && (opts.cid || opts.contactId)) || (C && C.activeId ? C.activeId() : '') || '');
     const ch = String((opts && (opts.channel || opts.ch)) || '');
+    if (ch && appOff(ch === 'dm' ? 'moments' : 'sms')) return false;
     let t = null;
     const targeted = !!(ch && cid);
     if (ch === 'sms' && cid && typeof H.ensureContactThread === 'function') t = H.ensureContactThread(cid);
     else if (ch === 'dm' && cid && typeof H.ensureDmThread === 'function') t = H.ensureDmThread(cid);
     if (!t && !targeted) t = H.activeThread ? H.activeThread() : (H.ensureContactThread ? H.ensureContactThread() : null);
     if (!t) return false;
+    const tApp = (t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0) ? 'moments' : 'sms';
+    if (appOff(tApp)) return false;
     const m = { from: who === 'me' ? 'me' : 'them', at: Date.now(), fwd: source || '消息' };
     if (p.fwdVia) m.fwdVia = p.fwdVia;
     let kind = p.kind;
@@ -589,6 +609,7 @@
   function autoFromThread(source, item, cid) {
     const srcBox = source === '私信' ? 'dm' : (source === '短信' ? 'sms' : '');
     if (!srcBox) return;
+    if (appOff(boxApp(srcBox))) return;
     if (!permCan('fwdOut', srcBox, cid)) return;
     const s = load(cid);
     if (!ready(s) || !won(s.fwd.pct)) return;
@@ -601,6 +622,7 @@
   function outgoing(box, cid, item) {
     const srcBox = String(box || '');
     if (['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'].indexOf(srcBox) < 0) return false;
+    if (appOff(boxApp(srcBox))) return false;
     if (!permCan('fwdOut', srcBox, cid)) return false;
     const id = cidOf(cid);
     const s = load(id);
@@ -616,6 +638,7 @@
 
   /* 聊天里我发的消息 → 短信 / 私信，由 TA 转发过去 */
   function scanChat() {
+    if (appOff('chat')) return;
     const d = realChat();
     if (!d) return;
     /* 切换联系人后根聊天档案换成另一位：先把新档案里的旧消息全部标成已见，不能当新消息转发 */

@@ -10,7 +10,28 @@
   const uid = H && typeof H.uid === 'function' ? H.uid : function (p) { return (p || 'ml') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); };
   const Y = (typeof window !== 'undefined' && window.Y) || {};
   const KEY = 'yanio.mailbox.v1';
-  const REPLY_MIN = 6000, REPLY_MAX = 12000;
+  const BOX_NOTE = '信只存在本机；收件人与回信按当前联系人分开保存，不会写进聊天或短信。';
+  /* 字段与默认值对齐言字卡 / mochi 信箱设置（一联系人一份） */
+  const DEFAULT_CFG = {
+    minCardCount: 20,
+    maxCardCount: 50,
+    punctEnabled: false,
+    writeEnabled: true,
+    dailyMaxLetters: 1,
+    writeProbability: 60,
+    minWriteMinutes: 1,
+    maxWriteMinutes: 60,
+    replyProbability: 80,
+    minReplyMinutes: 1,
+    maxReplyMinutes: 480,
+    useKaomoji: true,
+    useEmoji: true,
+    attachSticker: true,
+    attachImage: true,
+    minAttachCount: 0,
+    maxAttachCount: 1
+  };
+  const SYMS_FALLBACK = ['，', '。', '！', '？', '……', '——', ' ', '\n'];
 
   const PAPERS = [
     { id: 'ivory', name: '纸白' },
@@ -24,6 +45,82 @@
     '最近天气变了，出门记得添件衣服。', '不用急着回信，我一直在。'
   ];
   const GREET = ['展信佳。', '信收到了。', '见字如面。', '读完了，想了很久才提笔。', '收到你的信，今天忽然就慢下来了。'];
+  const ACTIVE_TITLES = ['近来可好', '见字如面', '今天想起你', '随手写几句', '夜里想说的话'];
+
+  /* ---------------- 设置（按联系人存 byContact.<charId>.cfg） ---------------- */
+  function clampNum(v, lo, hi, def) {
+    const n = Number(v);
+    if (!isFinite(n)) return def;
+    return Math.max(lo, Math.min(hi, n));
+  }
+  function boolOr(v, def) { return v === undefined || v === null ? def : !!v; }
+  function numOr(v, def) { return (v === undefined || v === null || v === '') ? def : v; }
+  /* 兼容上一版短字段（replyPct / replyMinSec / activeOn…）：新字段缺省时从旧字段取值 */
+  function migrateOldCfg(c) {
+    if (!c || typeof c !== 'object') return {};
+    const out = Object.assign({}, c);
+    if (out.replyProbability === undefined && out.replyPct !== undefined) out.replyProbability = out.replyPct;
+    if (out.minReplyMinutes === undefined && out.replyMinSec !== undefined) out.minReplyMinutes = Math.max(1, Math.round(Number(out.replyMinSec) / 60));
+    if (out.maxReplyMinutes === undefined && out.replyMaxSec !== undefined) out.maxReplyMinutes = Math.max(1, Math.round(Number(out.replyMaxSec) / 60));
+    if (out.writeEnabled === undefined && out.activeOn !== undefined) out.writeEnabled = out.activeOn;
+    if (out.writeProbability === undefined && out.activePct !== undefined) out.writeProbability = out.activePct;
+    if (out.minWriteMinutes === undefined && out.activeMin !== undefined) out.minWriteMinutes = out.activeMin;
+    if (out.maxWriteMinutes === undefined && out.activeMax !== undefined) out.maxWriteMinutes = out.activeMax;
+    return out;
+  }
+  function normCfg(raw) {
+    const c = migrateOldCfg(raw && typeof raw === 'object' ? raw : {});
+    const minCardCount = Math.round(clampNum(numOr(c.minCardCount, DEFAULT_CFG.minCardCount), 1, 999, DEFAULT_CFG.minCardCount));
+    const maxCardCount = Math.max(minCardCount, Math.round(clampNum(numOr(c.maxCardCount, DEFAULT_CFG.maxCardCount), 1, 999, DEFAULT_CFG.maxCardCount)));
+    const minWriteMinutes = Math.round(clampNum(numOr(c.minWriteMinutes, DEFAULT_CFG.minWriteMinutes), 1, 1440, DEFAULT_CFG.minWriteMinutes));
+    const maxWriteMinutes = Math.max(minWriteMinutes, Math.round(clampNum(numOr(c.maxWriteMinutes, DEFAULT_CFG.maxWriteMinutes), 1, 1440, DEFAULT_CFG.maxWriteMinutes)));
+    const minReplyMinutes = Math.round(clampNum(numOr(c.minReplyMinutes, DEFAULT_CFG.minReplyMinutes), 1, 1440, DEFAULT_CFG.minReplyMinutes));
+    const maxReplyMinutes = Math.max(minReplyMinutes, Math.round(clampNum(numOr(c.maxReplyMinutes, DEFAULT_CFG.maxReplyMinutes), 1, 1440, DEFAULT_CFG.maxReplyMinutes)));
+    const minAttachCount = Math.round(clampNum(numOr(c.minAttachCount, DEFAULT_CFG.minAttachCount), 0, 9, DEFAULT_CFG.minAttachCount));
+    const maxAttachCount = Math.max(minAttachCount, Math.round(clampNum(numOr(c.maxAttachCount, DEFAULT_CFG.maxAttachCount), 0, 9, DEFAULT_CFG.maxAttachCount)));
+    return {
+      minCardCount: minCardCount,
+      maxCardCount: maxCardCount,
+      punctEnabled: boolOr(c.punctEnabled, DEFAULT_CFG.punctEnabled),
+      writeEnabled: boolOr(c.writeEnabled, DEFAULT_CFG.writeEnabled),
+      dailyMaxLetters: Math.round(clampNum(numOr(c.dailyMaxLetters, DEFAULT_CFG.dailyMaxLetters), 0, 99, DEFAULT_CFG.dailyMaxLetters)),
+      writeProbability: Math.round(clampNum(numOr(c.writeProbability, DEFAULT_CFG.writeProbability), 0, 100, DEFAULT_CFG.writeProbability)),
+      minWriteMinutes: minWriteMinutes,
+      maxWriteMinutes: maxWriteMinutes,
+      replyProbability: Math.round(clampNum(numOr(c.replyProbability, DEFAULT_CFG.replyProbability), 0, 100, DEFAULT_CFG.replyProbability)),
+      minReplyMinutes: minReplyMinutes,
+      maxReplyMinutes: maxReplyMinutes,
+      useKaomoji: boolOr(c.useKaomoji, DEFAULT_CFG.useKaomoji),
+      useEmoji: boolOr(c.useEmoji, DEFAULT_CFG.useEmoji),
+      attachSticker: boolOr(c.attachSticker, DEFAULT_CFG.attachSticker),
+      attachImage: boolOr(c.attachImage, DEFAULT_CFG.attachImage),
+      minAttachCount: minAttachCount,
+      maxAttachCount: maxAttachCount
+    };
+  }
+  function boxCfg(box) { return normCfg(box && box.cfg); }
+  function minutesDelayMs(lo, hi, rng) {
+    const a = Math.max(1, Math.round(Number(lo) || 1));
+    const b = Math.max(a, Math.round(Number(hi) || a));
+    const r = typeof rng === 'function' ? rng : Math.random;
+    return (a + Math.floor(r() * (b - a + 1))) * 60000;
+  }
+  function replyDelayMs(cfg, rng) {
+    const c = normCfg(cfg);
+    return minutesDelayMs(c.minReplyMinutes, c.maxReplyMinutes, rng);
+  }
+  function writeDelayMs(cfg, rng) {
+    const c = normCfg(cfg);
+    return minutesDelayMs(c.minWriteMinutes, c.maxWriteMinutes, rng);
+  }
+  /* 寄出时掷回信概率：命中给出 replyDue，没命中标记 noReply（可以点「让 TA 回信」强制回） */
+  function scheduleReply(cfg, now, rng) {
+    const c = normCfg(cfg);
+    const r = typeof rng === 'function' ? rng : Math.random;
+    const nowMs = Number(now) || Date.now();
+    if (!(r() * 100 < c.replyProbability)) return { due: 0, noReply: true };
+    return { due: nowMs + replyDelayMs(c, r), noReply: false };
+  }
 
   function activeCid() {
     try { if (Y.contacts && Y.contacts.activeId) return String(Y.contacts.activeId() || 'ta'); } catch (e) {}
@@ -41,6 +138,29 @@
   }
   function contactAvatar(cid) {
     try { if (Y.contacts && Y.contacts.avatarSrc) return Y.contacts.avatarSrc(cid) || ''; } catch (e) {}
+    return '';
+  }
+  function resolveMediaSrc(ref) {
+    const s = String(ref || '');
+    if (!s) return '';
+    if (s.indexOf('mref:') !== 0) return s;
+    try {
+      const m = Y.store && Y.store.media;
+      if (m && typeof m.src === 'function') return m.src(s) || '';
+    } catch (e) {}
+    return '';
+  }
+  function letterImgsOf(l) {
+    if (!l) return [];
+    if (Array.isArray(l.imgs)) return l.imgs.filter(function (x) { return typeof x === 'string' && x; });
+    return l.img ? [String(l.img)] : [];
+  }
+  function mediaImgHtml(ref, alt) {
+    const s = String(ref || '');
+    if (!s) return '';
+    const direct = resolveMediaSrc(s);
+    if (direct) return '<img src="' + esc(direct) + '" alt="' + esc(alt || '') + '" loading="lazy" decoding="async">';
+    if (s.indexOf('mref:') === 0) return '<img data-mb-mref="' + esc(s) + '" alt="' + esc(alt || '') + '" loading="lazy" decoding="async">';
     return '';
   }
   function myName() {
@@ -84,6 +204,7 @@
     if (!Array.isArray(b.letters)) b.letters = [];
     b.letters = b.letters.filter(function (x) { return x && typeof x === 'object' && x.id; });
     if (b.draft && typeof b.draft !== 'object') b.draft = null;
+    if (b.cfg && typeof b.cfg === 'object') b.cfg = normCfg(b.cfg);
     return b;
   }
   function seedBox(doc, cid) {
@@ -94,6 +215,8 @@
       const name = contactName(cid);
       b.letters.push({
         id: uid('ml'),
+        kind: 'proactive',
+        seed: true,
         from: 'contact',
         title: '见字如面',
         body: '第一次把话写进信里。\n\n这里没有已读，也不催你回。想到了就写一封，我会慢慢回。\n\n——' + name,
@@ -123,68 +246,260 @@
     paths.push('import.主字卡', 'reply.通用', 'reply.导入');
     return paths;
   }
-  function cardsFor(cid, keyword) {
+  function materialPool(cid, path) {
     const M = typeof window !== 'undefined' && window.Y && window.Y.materials;
     if (!M || typeof M.pool !== 'function') return [];
-    const paths = replyPaths(keyword);
-    for (let i = 0; i < paths.length; i++) {
-      let list = [];
-      try {
-        if (M.invalidate) M.invalidate();
-        list = M.pool(cid, paths[i]) || [];
-      } catch (e) { list = []; }
-      const out = [];
-      list.forEach(function (x) {
-        if (!x || x.src) return;
-        if (x.kind === 'voice' || x.media === '语音') return;
-        const txt = String(x.text || x.title || x.name || '').trim();
-        if (txt && txt.length <= 180) out.push(txt);
+    try {
+      if (M.invalidate) M.invalidate();
+      return M.pool(cid, path) || [];
+    } catch (e) { return []; }
+  }
+  function poolTexts(cid, path) {
+    const out = [];
+    materialPool(cid, path).forEach(function (x) {
+      if (!x || x.src) return;
+      if (x.kind === 'voice' || x.media === '语音') return;
+      const txt = String(x.text || x.title || x.name || '').trim();
+      if (txt && txt.length <= 180) out.push(txt);
+    });
+    return out;
+  }
+  /* TA 写信的字卡池：主字卡（回信优先关键词分类，再叠自行主字卡）+ 按开关叠加颜文字 / emoji */
+  function cardsFor(cid, cfg, keyword) {
+    const c = normCfg(cfg);
+    const out = [];
+    const seen = {};
+    const addPath = function (path) {
+      let added = 0;
+      poolTexts(cid, path).forEach(function (t) {
+        if (seen[t]) return;
+        seen[t] = 1;
+        out.push(t);
+        added++;
       });
-      if (out.length) return out;
+      return added > 0;
+    };
+    if (keyword) {
+      const paths = replyPaths(keyword);
+      for (let i = 0; i < paths.length; i++) {
+        if (addPath(paths[i])) break;
+      }
+      addPath('import.主字卡');
+    } else if (!addPath('import.主字卡')) {
+      if (!addPath('reply.通用')) addPath('reply.导入');
     }
-    return [];
+    if (c.useKaomoji) addPath('import.颜文字');
+    if (c.useEmoji) addPath('import.emoji');
+    return out;
+  }
+  function letterSyms() {
+    try {
+      if (Y.reply && Array.isArray(Y.reply.SYMS) && Y.reply.SYMS.length) return Y.reply.SYMS;
+    } catch (e) {}
+    return SYMS_FALLBACK;
+  }
+  function joinLetterParts(parts, cfg, rng) {
+    const list = (parts || []).filter(function (x) { return x !== '' && x != null; });
+    if (list.length <= 1) return list.join('');
+    const c = normCfg(cfg);
+    const r = typeof rng === 'function' ? rng : Math.random;
+    const syms = letterSyms();
+    const ends = '，。！？…—、；：';
+    let out = String(list[0]);
+    for (let i = 1; i < list.length; i++) {
+      let sym = ' ';
+      if (c.punctEnabled) sym = syms[Math.floor(r() * syms.length)] || ' ';
+      const prev = out.slice(-1);
+      if (sym !== ' ' && sym !== '\n' && ends.indexOf(prev) >= 0) sym = ' ';
+      out += sym + String(list[i]);
+    }
+    return out;
+  }
+  /* 一封信的正文：在 minCardCount~maxCardCount 张之间现抽，库里不够就按库里那么多张写 */
+  function composeLetterText(cid, cfg, keyword, opts) {
+    opts = opts || {};
+    const c = normCfg(cfg || opts.cfg);
+    const rnd = typeof opts.rng === 'function' ? opts.rng : Math.random;
+    let pool = Array.isArray(opts.pool) ? opts.pool.slice() : cardsFor(cid, c, keyword);
+    pool = pool.map(function (t) { return String(t == null ? '' : t).trim(); }).filter(Boolean);
+    if (!pool.length) pool = CARD_FALLBACK.slice();
+    const maxN = pool.length;
+    const wantMin = Math.min(Math.max(1, Number(c.minCardCount) || 1), maxN);
+    const wantMax = Math.min(Math.max(wantMin, Number(c.maxCardCount) || wantMin), maxN);
+    const n = wantMin + Math.floor(rnd() * (wantMax - wantMin + 1));
+    const parts = [];
+    for (let i = 0; i < n; i++) parts.push(pool[Math.floor(rnd() * maxN)]);
+    return joinLetterParts(parts, c, rnd);
+  }
+  function validImgSrc(src) {
+    if (!src) return false;
+    if (src.indexOf('mref:') === 0 || src.indexOf('idb:') === 0) return true;
+    return src.indexOf('data:image') === 0 && src.length > 600;
+  }
+  /* 信里夹的图：字卡库「表情包」+「图片」按开关各取一类去重 */
+  function mediaPool(cid, cfg) {
+    const c = normCfg(cfg);
+    const out = [];
+    const seen = {};
+    const take = function (path, on) {
+      if (!on) return;
+      materialPool(cid, path).forEach(function (x) {
+        const src = x && x.src ? String(x.src) : '';
+        if (!validImgSrc(src) || seen[src]) return;
+        seen[src] = 1;
+        out.push(src);
+      });
+    };
+    take('import.表情包', c.attachSticker);
+    take('import.图片', c.attachImage);
+    return out;
+  }
+  function pickLetterImgs(cid, cfg, opts) {
+    opts = opts || {};
+    const c = normCfg(cfg);
+    const r = typeof opts.rng === 'function' ? opts.rng : Math.random;
+    const raw = Array.isArray(opts.imgPool) ? opts.imgPool : mediaPool(cid, c);
+    const pool = [];
+    const seen = {};
+    raw.forEach(function (x) {
+      const src = String(x && typeof x === 'object' ? (x.src || '') : (x || '')).trim();
+      if (!validImgSrc(src) || seen[src]) return;
+      seen[src] = 1;
+      pool.push(src);
+    });
+    const lo = Math.max(0, c.minAttachCount);
+    const hi = Math.max(lo, c.maxAttachCount);
+    if (hi <= 0 || !pool.length) return [];
+    const want = Math.min(pool.length, lo + Math.floor(r() * (hi - lo + 1)));
+    const bag = pool.slice();
+    const picks = [];
+    for (let i = 0; i < want; i++) {
+      picks.push(bag.splice(Math.floor(r() * bag.length), 1)[0]);
+    }
+    return picks;
   }
   function makeReplyBody(cid, orig, opts) {
     opts = opts || {};
+    const c = normCfg(opts.cfg);
     const rnd = typeof opts.rng === 'function' ? opts.rng : Math.random;
     const pickFrom = function (arr) { return arr[Math.floor(rnd() * arr.length)]; };
-    const pool = Array.isArray(opts.pool) ? opts.pool : cardsFor(cid, (orig && orig.title || '') + ' ' + (orig && orig.body || ''));
-    const lines = [];
-    const used = {};
-    const source = pool.length ? pool.slice() : CARD_FALLBACK.slice();
-    for (let i = 0; i < source.length && lines.length < 2; i++) {
-      const t = pickFrom(source);
-      if (!t || used[t]) continue;
-      used[t] = 1;
-      lines.push(String(t).trim());
-    }
-    if (!lines.length) lines.push(pickFrom(CARD_FALLBACK));
+    const keyword = (orig && orig.title || '') + ' ' + (orig && orig.body || '');
+    const text = composeLetterText(cid, c, keyword, opts);
     const greet = pickFrom(GREET);
     const name = opts.name != null ? String(opts.name) : contactName(cid);
-    return greet + '\n\n' + lines.join('\n') + '\n\n——' + name;
+    return greet + '\n\n' + text + '\n\n——' + name;
   }
-  function makeReply(doc, cid, orig) {
+  function makeReply(doc, cid, orig, opts) {
+    opts = opts || {};
     const b = boxOf(doc, cid);
+    const cfg = boxCfg(b);
+    const at = Number(opts.now) || Date.now();
+    const imgs = pickLetterImgs(cid, cfg, opts);
     const letter = {
       id: uid('ml'),
+      kind: 'reply',
       from: 'contact',
       title: '回信 · ' + (String(orig.title || '').trim() || '无题'),
-      body: makeReplyBody(cid, orig),
-      at: Date.now(),
+      body: makeReplyBody(cid, orig, {
+        cfg: cfg, rng: opts.rng, pool: opts.pool,
+        name: opts.name != null ? String(opts.name) : undefined
+      }),
+      at: at,
       paper: orig.paper || 'ivory',
       read: false,
       fav: false,
       replyTo: orig.id
     };
+    if (imgs.length) { letter.imgs = imgs; letter.img = imgs[0]; }
     b.letters.push(letter);
     orig.replied = true;
+    orig.noReply = false;
     orig.replyId = letter.id;
     orig.repliedAt = letter.at;
     orig.replyDue = 0;
     saveDoc(doc);
     return letter;
   }
-  function processDue(doc) {
+  function makeActive(doc, cid, opts) {
+    opts = opts || {};
+    const rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
+    const b = boxOf(doc, cid);
+    const cfg = boxCfg(b);
+    const at = Number(opts.now) || Date.now();
+    const paper = PAPERS[Math.floor(rng() * PAPERS.length)] || PAPERS[0];
+    const title = ACTIVE_TITLES[Math.floor(rng() * ACTIVE_TITLES.length)] || ACTIVE_TITLES[0];
+    const imgs = pickLetterImgs(cid, cfg, { rng: rng, imgPool: opts.imgPool });
+    const letter = {
+      id: uid('ml'),
+      kind: 'proactive',
+      from: 'contact',
+      title: title,
+      body: makeReplyBody(cid, { title: title, body: '' }, {
+        cfg: cfg, rng: rng, pool: opts.pool,
+        name: opts.name != null ? String(opts.name) : contactName(cid)
+      }),
+      at: at,
+      paper: paper.id,
+      read: false,
+      fav: false,
+      replyTo: ''
+    };
+    if (imgs.length) { letter.imgs = imgs; letter.img = imgs[0]; }
+    b.letters.push(letter);
+    saveDoc(doc);
+    return letter;
+  }
+  function dayKeyOf(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+  function todayCountProactive(box, now) {
+    const k = dayKeyOf(now);
+    return ((box && box.letters) || []).filter(function (l) {
+      return l && l.kind === 'proactive' && !l.seed && dayKeyOf(l.at) === k;
+    }).length;
+  }
+  function activeDueAt(box) {
+    if (!box) return 0;
+    const cfg = boxCfg(box);
+    if (!cfg.writeEnabled || cfg.dailyMaxLetters <= 0) return 0;
+    const t = Number(box.nextActiveAt) || 0;
+    return t > 0 ? t : 0;
+  }
+  /* 主动来信调度：到点看每日上限与概率，命中就生成一封未读来信，然后排下一次 */
+  function processActive(doc, opts) {
+    opts = opts || {};
+    const rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
+    const now = Number(opts.now) || Date.now();
+    const added = [];
+    Object.keys(doc.byContact || {}).forEach(function (cid) {
+      const b = boxOf(doc, cid);
+      const cfg = boxCfg(b);
+      if (!cfg.writeEnabled || cfg.dailyMaxLetters <= 0) {
+        if (b.nextActiveAt) { b.nextActiveAt = 0; saveDoc(doc); }
+        return;
+      }
+      let due = Number(b.nextActiveAt) || 0;
+      if (!due) {
+        b.nextActiveAt = now + writeDelayMs(cfg, rng);
+        saveDoc(doc);
+        return;
+      }
+      if (due > now) return;
+      if (todayCountProactive(b, now) < cfg.dailyMaxLetters && rng() * 100 < cfg.writeProbability) {
+        const letter = makeActive(doc, cid, {
+          rng: rng, pool: opts.pool, imgPool: opts.imgPool, now: now,
+          name: opts.nameOf ? opts.nameOf(cid) : undefined
+        });
+        added.push(letter);
+      }
+      b.nextActiveAt = now + writeDelayMs(cfg, rng);
+      saveDoc(doc);
+    });
+    return added;
+  }
+  function processDue(doc, opts) {
+    opts = opts || {};
     let changed = false;
     const now = Date.now();
     Object.keys(doc.byContact).forEach(function (cid) {
@@ -193,7 +508,7 @@
         if (!l || l.from !== 'me' || l.replied) return;
         const due = Number(l.replyDue) || 0;
         if (!due || due > now) return;
-        makeReply(doc, cid, l);
+        makeReply(doc, cid, l, opts);
         changed = true;
       });
     });
@@ -212,10 +527,28 @@
     });
     return due;
   }
+  function nextTickAt(doc) {
+    let due = nextDueAt(doc);
+    Object.keys((doc && doc.byContact) || {}).forEach(function (k) {
+      const b = doc.byContact[k];
+      const t = activeDueAt(b);
+      if (t > 0 && (!due || t < due)) due = t;
+    });
+    return due;
+  }
   const MailboxCore = {
-    KEY: KEY, REPLY_MIN: REPLY_MIN, REPLY_MAX: REPLY_MAX, PAPERS: PAPERS,
-    replyPaths: replyPaths, boxOf: boxOf, nextDueAt: nextDueAt,
-    makeReplyBody: makeReplyBody, makeReply: makeReply, processDue: processDue
+    KEY: KEY, REPLY_MIN: 60000, REPLY_MAX: 480 * 60000, PAPERS: PAPERS,
+    DEFAULT_CFG: DEFAULT_CFG,
+    normCfg: normCfg, boxCfg: boxCfg, replyDelayMs: replyDelayMs, writeDelayMs: writeDelayMs,
+    scheduleReply: scheduleReply, joinLetterParts: joinLetterParts,
+    composeLetterText: composeLetterText, cardsFor: cardsFor,
+    mediaPool: mediaPool, pickLetterImgs: pickLetterImgs,
+    todayCountProactive: todayCountProactive,
+    replyPaths: replyPaths, boxOf: boxOf, nextDueAt: nextDueAt, nextTickAt: nextTickAt,
+    activeDueAt: activeDueAt,
+    makeReplyBody: makeReplyBody, makeReply: makeReply,
+    makeActive: makeActive, processActive: processActive,
+    processDue: processDue
   };
   if (typeof module === 'object' && module.exports) module.exports = MailboxCore;
   if (typeof window !== 'undefined') window.MailboxCore = MailboxCore;
@@ -233,6 +566,26 @@
     let draftTimer = 0;
     let dueTimer = 0;
     let rootEl = root;
+
+    function mountHeadAct() {
+      const acts = document.getElementById('panel-acts');
+      if (!acts) return;
+      acts.innerHTML = '<button type="button" class="panel-act-btn" id="mb-head-set" aria-label="信箱设置" aria-pressed="false" title="信箱设置">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg></button>';
+      const btn = acts.querySelector('#mb-head-set');
+      if (btn) btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (state.view === 'compose') flushDraft();
+        state.view = state.view === 'settings' ? 'list' : 'settings';
+        state.openId = '';
+        paint(true);
+        scheduleDue();
+      });
+    }
+    function syncHeadAct() {
+      const btn = document.getElementById('mb-head-set');
+      if (btn) btn.setAttribute('aria-pressed', state.view === 'settings' ? 'true' : 'false');
+    }
 
     function currentBox(doc) { return boxOf(doc || readDoc(), cid); }
     function lettersOf(doc) {
@@ -297,8 +650,10 @@
       const doc = readDoc();
       const b = boxOf(doc, cid);
       const now = Date.now();
+      const plan = scheduleReply(boxCfg(b), now, Math.random);
       const letter = {
         id: uid('ml'),
+        kind: 'sent',
         from: 'me',
         title: title,
         body: text,
@@ -308,7 +663,8 @@
         fav: false,
         replyTo: state.composeReplyTo || '',
         replied: false,
-        replyDue: now + REPLY_MIN + Math.floor(Math.random() * (REPLY_MAX - REPLY_MIN))
+        noReply: plan.noReply,
+        replyDue: plan.due
       };
       b.letters.push(letter);
       b.draft = null;
@@ -371,14 +727,19 @@
 
     function tabCounts(doc) {
       const list = boxOf(doc, cid).letters;
-      let inN = 0, outN = 0, favN = 0, unread = 0, pending = 0;
+      let inN = 0, outN = 0, favN = 0, unread = 0, pending = 0, silent = 0;
       list.forEach(function (l) {
         if (!l) return;
         if (l.from === 'contact') { inN++; if (!l.read) unread++; }
-        else { outN++; if (!l.replied) pending++; }
+        else {
+          outN++;
+          if (l.replied) {}
+          else if (l.noReply) silent++;
+          else pending++;
+        }
         if (l.fav) favN++;
       });
-      return { inN: inN, outN: outN, favN: favN, unread: unread, pending: pending };
+      return { inN: inN, outN: outN, favN: favN, unread: unread, pending: pending, silent: silent };
     }
 
     function contactBar(active) {
@@ -431,7 +792,7 @@
             '<span class="mb-item-tags">' +
               (unread ? '<i class="mb-tag new">未读</i>' : '') +
               (l.fav ? '<i class="mb-tag fav">★ 星标</i>' : '') +
-              (mine ? (l.replied ? '<i class="mb-tag ok">已回信</i>' : '<i class="mb-tag wait">等回信</i>') : '') +
+              (mine ? (l.replied ? '<i class="mb-tag ok">已回信</i>' : (l.noReply ? '<i class="mb-tag wait">未回信</i>' : '<i class="mb-tag wait">等回信</i>')) : '') +
             '</span>' +
           '</span>' +
         '</button>';
@@ -453,7 +814,7 @@
         '<div class="mb-summary">' +
           '<div class="mb-sum-ava">' + avatarHtml(cid, 'mb-ava') + '</div>' +
           '<div class="mb-sum-main"><b>' + esc(contactName(cid)) + ' 的信箱</b>' +
-            '<em>' + (cnt.unread ? '有 ' + cnt.unread + ' 封未读来信' : (cnt.pending ? '有 ' + cnt.pending + ' 封信在路上' : '信都读完了，安安静静的')) + '</em></div>' +
+            '<em>' + (cnt.unread ? '有 ' + cnt.unread + ' 封未读来信' : (cnt.pending ? '有 ' + cnt.pending + ' 封信在路上' : (cnt.silent ? '有 ' + cnt.silent + ' 封信没有等到回音' : '信都读完了，安安静静的'))) + '</em></div>' +
           '<span class="mb-sum-mark" aria-hidden="true">✉</span>' +
         '</div>' +
         '<div class="mb-tabs" role="tablist" aria-label="信箱分类">' +
@@ -462,7 +823,67 @@
           '<button type="button" class="' + (state.tab === 'fav' ? 'on' : '') + '" data-mb-tab="fav">星标' + (cnt.favN ? '<em>' + cnt.favN + '</em>' : '') + '</button>' +
         '</div>' +
         '<div class="mb-list">' + (items || '<div class="mb-empty"><span class="mb-empty-ico">✉</span><b>信箱里空空的</b><em>' + emptyText + '</em></div>') + '</div>' +
-        '<p class="mb-note">信只存在本机；收件人与回信按当前联系人分开保存，不会写进聊天或短信。</p>' +
+        '<p class="mb-note">' + BOX_NOTE + '</p>' +
+      '</div>';
+    }
+
+    /* ---------------- 设置视图 ---------------- */
+    function settingsHtml() {
+      const doc = readDoc();
+      const b = boxOf(doc, cid);
+      const cfg = boxCfg(b);
+      const list = contactList();
+      const who = contactName(cid);
+      function numInput(key, label, min, max) {
+        return '<input class="mb-set-num" type="number" inputmode="numeric" step="1" min="' + min + '" max="' + max +
+          '" value="' + esc(String(cfg[key])) + '" data-mb-cfg="' + key + '" aria-label="' + esc(who + ' ' + label) + '">';
+      }
+      function pctRow(label, desc, key) {
+        return '<label class="mb-set-row"><span class="mb-set-l"><b>' + esc(label) + '</b><em>' + esc(desc) + '</em></span>' +
+          '<span class="mb-set-ctrl">' + numInput(key, label, 0, 100) + '<em>%</em></span></label>';
+      }
+      function numRow(label, desc, key, min, max, unit) {
+        return '<label class="mb-set-row"><span class="mb-set-l"><b>' + esc(label) + '</b><em>' + esc(desc) + '</em></span>' +
+          '<span class="mb-set-ctrl">' + numInput(key, label, min, max) + '<em>' + esc(unit) + '</em></span></label>';
+      }
+      function rangeRow(label, desc, keyA, keyB, min, max, unit, labelA, labelB) {
+        return '<div class="mb-set-row"><span class="mb-set-l"><b>' + esc(label) + '</b><em>' + esc(desc) + '</em></span>' +
+          '<span class="mb-set-ctrl">' + numInput(keyA, labelA || (label + '最少'), min, max) + '<em>~</em>' +
+          numInput(keyB, labelB || (label + '最多'), min, max) + '<em>' + esc(unit) + '</em></span></div>';
+      }
+      function toggleRow(label, desc, key) {
+        const on = !!cfg[key];
+        return '<div class="mb-set-row"><span class="mb-set-l"><b>' + esc(label) + '</b><em>' + esc(desc) + '</em></span>' +
+          '<button type="button" class="mb-sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') +
+          '" aria-label="' + esc(label) + '" data-mb-cfg-toggle="' + key + '"><i></i></button></div>';
+      }
+      return '<div class="mb-app mb-set-app">' +
+        '<div class="mb-read-top">' +
+          '<button type="button" class="mb-back" data-mb-set-back>‹ 信箱</button>' +
+          '<span class="mb-compose-k">信箱设置 · ' + esc(who) + '</span>' +
+          '<button type="button" class="mb-mini" data-mb-set-reset>恢复默认</button>' +
+        '</div>' +
+        contactBar(cid) +
+        '<section class="mb-set-card">' +
+          '<div class="mb-set-sec"><span class="mb-set-sec-k">信件内容</span></div>' +
+          rangeRow('字卡条数', '这一位写的信最少~最多拼几张字卡，库里不够就按库里那么多张写', 'minCardCount', 'maxCardCount', 1, 999, '张', '最少字卡条数', '最多字卡条数') +
+          toggleRow('拼接随机标点', '关＝各张字卡之间只用空格相连；开＝每两条中间随机抽一枚连接符，抽到换行就另起一段', 'punctEnabled') +
+          toggleRow('颜文字', '把字卡库「颜文字」拼进 TA 写的信里', 'useKaomoji') +
+          toggleRow('emoji', '把字卡库「emoji」拼进 TA 写的信里', 'useEmoji') +
+          '<div class="mb-set-sec"><span class="mb-set-sec-k">TA 主动写信</span></div>' +
+          toggleRow('TA 会主动写信', '关掉＝这一位不再自己寄信；不影响你寄出后 TA 的回信', 'writeEnabled') +
+          numRow('每天最多', '按这一位自己计，填 0＝这一位不再自己寄信；回你的信不算在这封数里', 'dailyMaxLetters', 0, 99, '封') +
+          pctRow('概率', '到点时 TA 真的写一封信的概率', 'writeProbability') +
+          rangeRow('间隔', '两封主动来信之间隔多久', 'minWriteMinutes', 'maxWriteMinutes', 1, 1440, '分钟', '最短间隔（分钟）', '最长间隔（分钟）') +
+          '<div class="mb-set-sec"><span class="mb-set-sec-k">TA 回你的信</span></div>' +
+          pctRow('回信概率', '寄出的信到点后 TA 会回信的概率', 'replyProbability') +
+          rangeRow('回信延迟', '寄出后等多久 TA 才会回信', 'minReplyMinutes', 'maxReplyMinutes', 1, 1440, '分钟', '最快（分钟）', '最慢（分钟）') +
+          '<div class="mb-set-sec"><span class="mb-set-sec-k">信里夹的图</span></div>' +
+          toggleRow('表情包', 'TA 写信时可以从字卡库「表情包」里夹图', 'attachSticker') +
+          toggleRow('图片', 'TA 写信时可以从字卡库「图片」里夹图', 'attachImage') +
+          rangeRow('夹图张数', '最少填 0＝有时夹有时不夹；上下都填 0＝一封都不夹', 'minAttachCount', 'maxAttachCount', 0, 9, '张', '最少（张）', '最多（张）') +
+        '</section>' +
+        '<p class="mb-note">设置只作用于 ' + esc(who) + ' 这一位；改完立即生效，只存在本机，不会写进聊天或短信。</p>' +
       '</div>';
     }
 
@@ -485,6 +906,12 @@
               '<button type="button" class="mb-link" data-mb-jump="' + esc(r.id) + '">展开读这封回信 →</button>' +
             '</div>';
           }
+        } else if (l.noReply) {
+          thread = '<div class="mb-waiting is-noreply">' +
+            '<span class="mb-waiting-dot"></span>' +
+            '<div><b>TA 这次没有回信</b><em>信已经寄到了，只是没有等到回音。可以再轻轻请 TA 回一封。</em></div>' +
+            '<button type="button" class="mb-mini" data-mb-nudge="' + esc(l.id) + '">让 TA 回信</button>' +
+          '</div>';
         } else {
           thread = '<div class="mb-waiting">' +
             '<span class="mb-waiting-dot"></span>' +
@@ -509,6 +936,11 @@
           '<div class="mb-letter-to">' + (mine ? '致 · ' + esc(contactName(cid)) : '致 · ' + esc(myName())) + '</div>' +
           '<h4 class="mb-letter-title">' + esc(l.title || '无题') + '</h4>' +
           '<p class="mb-letter-body">' + esc(l.body || '') + '</p>' +
+          (function () {
+            const imgs = letterImgsOf(l).map(function (src) { return mediaImgHtml(src, '信里夹的图'); }).filter(Boolean);
+            if (!imgs.length) return '';
+            return '<div class="mb-letter-imgs' + (imgs.length === 1 ? ' one' : '') + '">' + imgs.join('') + '</div>';
+          })() +
           '<div class="mb-letter-foot"><span>' + esc(dateLabel(l.at)) + '</span><span>' + (mine ? '已寄出' : '已读') + '</span></div>' +
         '</article>' +
         thread +
@@ -549,24 +981,57 @@
           '<button type="button" class="mb-btn" data-mb-send>寄出这封信</button>' +
           '<button type="button" class="mb-btn ghost" data-mb-back>再想想</button>' +
         '</div>' +
-        '<p class="mb-note">寄出后 TA 会读信并按字卡库回一封，回信会在几秒到十几秒后落到收件箱。</p>' +
+        '<p class="mb-note">寄出后 TA 会按信箱设置里的概率与延迟回信，回信会落到收件箱；可在右上角设置里调整。</p>' +
       '</div>';
     }
 
     function render() {
+      if (state.view === 'settings') return settingsHtml();
       if (state.view === 'read') return readHtml();
       if (state.view === 'compose') return composeHtml();
       return listHtml();
+    }
+
+    function hydrateMedia(root) {
+      if (!root || !root.querySelectorAll) return;
+      const m = Y.store && Y.store.media;
+      if (!m) return;
+      const nodes = root.querySelectorAll('img[data-mb-mref]');
+      Array.prototype.forEach.call(nodes, function (img) {
+        if (img.dataset && img.dataset.hydrated === '1') return;
+        const ref = img.getAttribute('data-mb-mref') || '';
+        let s = '';
+        try { s = m.src ? (m.src(ref) || '') : ''; } catch (e) {}
+        if (s) { img.src = s; img.dataset.hydrated = '1'; return; }
+        if (m.getRaw && m.nameFrom) {
+          m.getRaw(m.nameFrom(ref)).then(function (v) {
+            if (!v || !img.isConnected) return;
+            let url = '';
+            if (typeof v === 'string') url = v;
+            else if (window.URL && v instanceof Blob) url = URL.createObjectURL(v);
+            if (url) { img.src = url; img.dataset.hydrated = '1'; }
+          }).catch(function () {});
+        }
+      });
     }
 
     function paint(resetScroll) {
       const top = rootEl.scrollTop || 0;
       rootEl.innerHTML = render();
       rootEl.scrollTop = resetScroll ? 0 : top;
+      syncHeadAct();
+      hydrateMedia(rootEl);
       if (state.view === 'compose') {
         const body = rootEl.querySelector('#mb-body');
         if (body) updateCounter();
       }
+    }
+
+    function syncCfgInputs(cfg) {
+      rootEl.querySelectorAll('[data-mb-cfg]').forEach(function (inp) {
+        const k = inp.dataset && inp.dataset.mbCfg;
+        if (k && Object.prototype.hasOwnProperty.call(cfg, k)) inp.value = String(cfg[k]);
+      });
     }
 
     /* ---------------- 交互 ---------------- */
@@ -576,12 +1041,54 @@
       const cidBtn = t.dataset && t.dataset.mbCid;
       if (cidBtn) {
         flushDraft();
+        const keepSettings = state.view === 'settings';
         cid = cidBtn;
-        state.view = 'list';
         state.openId = '';
+        if (!keepSettings) state.view = 'list';
         const doc = readDoc();
         seedBox(doc, cid);
+        const curBox = boxOf(doc, cid);
+        const curCfg = boxCfg(curBox);
+        if (curCfg.writeEnabled && curCfg.dailyMaxLetters > 0 && !curBox.nextActiveAt) {
+          curBox.nextActiveAt = Date.now() + writeDelayMs(curCfg, Math.random);
+          saveDoc(doc);
+        }
+        processActive(doc);
         paint(true);
+        scheduleDue();
+        return;
+      }
+      if (t.hasAttribute('data-mb-set-back')) {
+        state.view = 'list';
+        state.openId = '';
+        paint(true);
+        scheduleDue();
+        return;
+      }
+      if (t.hasAttribute('data-mb-set-reset')) {
+        const doc = readDoc();
+        const b = boxOf(doc, cid);
+        b.cfg = normCfg(null);
+        b.nextActiveAt = b.cfg.writeEnabled && b.cfg.dailyMaxLetters > 0 ? Date.now() + writeDelayMs(b.cfg, Math.random) : 0;
+        saveDoc(doc);
+        paint(false);
+        scheduleDue();
+        H.toast && H.toast('已恢复默认设置');
+        return;
+      }
+      const cfgToggle = t.dataset && t.dataset.mbCfgToggle;
+      if (cfgToggle) {
+        const doc = readDoc();
+        const b = boxOf(doc, cid);
+        const cfg = boxCfg(b);
+        cfg[cfgToggle] = !cfg[cfgToggle];
+        b.cfg = normCfg(cfg);
+        if (!b.cfg.writeEnabled || b.cfg.dailyMaxLetters <= 0) b.nextActiveAt = 0;
+        else if (!b.nextActiveAt) b.nextActiveAt = Date.now() + writeDelayMs(b.cfg, Math.random);
+        saveDoc(doc);
+        if (b.cfg.writeEnabled && b.cfg.dailyMaxLetters > 0) processActive(doc);
+        paint(false);
+        scheduleDue();
         return;
       }
       const tab = t.dataset && t.dataset.mbTab;
@@ -647,6 +1154,7 @@
         const b = boxOf(doc, cid);
         const l = b.letters.filter(function (x) { return x.id === nudge; })[0];
         if (l && !l.replied) {
+          l.noReply = false;
           l.replyDue = Date.now();
           saveDoc(doc);
           processDue(readDoc());
@@ -666,6 +1174,30 @@
         clearTimeout(draftTimer);
         draftTimer = setTimeout(flushDraft, 350);
       }
+    };
+
+    rootEl.onchange = function (e) {
+      if (state.view !== 'settings') return;
+      const field = e.target && e.target.dataset && e.target.dataset.mbCfg;
+      if (!field) return;
+      const doc = readDoc();
+      const b = boxOf(doc, cid);
+      const next = boxCfg(b);
+      const raw = String(e.target.value || '').trim();
+      if (raw === '' || !isFinite(Number(raw))) {
+        syncCfgInputs(next);
+        return;
+      }
+      next[field] = Number(raw);
+      const cfg = normCfg(next);
+      const timeChanged = field === 'minWriteMinutes' || field === 'maxWriteMinutes' || field === 'dailyMaxLetters';
+      const wasZero = b.nextActiveAt === 0;
+      b.cfg = cfg;
+      if (!cfg.writeEnabled || cfg.dailyMaxLetters <= 0) b.nextActiveAt = 0;
+      else if (timeChanged || wasZero || !b.nextActiveAt) b.nextActiveAt = Date.now() + writeDelayMs(cfg, Math.random);
+      saveDoc(doc);
+      syncCfgInputs(cfg);
+      scheduleDue();
     };
 
     rootEl.onkeydown = function (e) {
@@ -694,6 +1226,8 @@
       flushDraft();
       clearTimeout(draftTimer);
       clearDueTimer();
+      const btn = document.getElementById('mb-head-set');
+      if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('yanio:contacts-changed', onStateChange);
     };
@@ -702,11 +1236,20 @@
     function clearDueTimer() {
       if (dueTimer) { clearTimeout(dueTimer); dueTimer = 0; }
     }
-    /* 自动处理到点的回信：只按最近一封的 replyDue 挂一次定时器，没有待回信就不跑 */
+    function allUnread(doc) {
+      let n = 0;
+      Object.keys((doc && doc.byContact) || {}).forEach(function (k) {
+        const b = doc.byContact[k];
+        if (!b || !Array.isArray(b.letters)) return;
+        b.letters.forEach(function (l) { if (l && l.from === 'contact' && !l.read) n++; });
+      });
+      return n;
+    }
+    /* 自动处理到点的回信与主动来信：按最近到期时间挂一次定时器，没有待办就不跑 */
     function scheduleDue() {
       clearDueTimer();
       if (!rootEl.isConnected || H.current !== 'mailbox') return;
-      const due = nextDueAt(readDoc());
+      const due = nextTickAt(readDoc());
       if (!due) return;
       dueTimer = setTimeout(tickDue, Math.max(200, due - Date.now()));
     }
@@ -714,22 +1257,23 @@
       dueTimer = 0;
       if (!rootEl.isConnected || H.current !== 'mailbox') return;
       const doc = readDoc();
-      const before = boxOf(doc, cid).letters.filter(function (l) { return l.from === 'contact' && !l.read; }).length;
-      const changed = processDue(doc);
-      if (changed) {
-        const after = boxOf(doc, cid).letters.filter(function (l) { return l.from === 'contact' && !l.read; }).length;
-        if (after > before) {
-          H.toast && H.toast('信箱里有新的回信');
-        }
-        if (state.view !== 'compose') paint(false);
+      const before = allUnread(doc);
+      processDue(doc);
+      const added = processActive(doc);
+      const after = allUnread(doc);
+      if (after > before || added.length) {
+        H.toast && H.toast('信箱里有新的来信');
       }
+      if (state.view !== 'compose') paint(false);
       scheduleDue();
     }
 
-    /* 初始化：补种子信、补到点回信 */
+    /* 初始化：补种子信、补到点回信、排主动来信，并挂上顶栏设置按钮 */
+    mountHeadAct();
     const doc0 = readDoc();
     seedBox(doc0, cid);
     processDue(doc0);
+    processActive(doc0);
     paint(true);
     scheduleDue();
   }

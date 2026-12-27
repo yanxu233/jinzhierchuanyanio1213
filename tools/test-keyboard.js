@@ -28,11 +28,11 @@ function ok(name, cond, extra) {
 function makeEnv(opt) {
   opt = opt || {};
   const state = {
-    layoutH: 894,
-    vvH: 894,
+    layoutH: opt.layoutH != null ? opt.layoutH : 894,
+    vvH: opt.vvH != null ? opt.vvH : 894,
     vvW: 440,
     vvTop: 0,
-    innerH: 894,
+    innerH: opt.innerH != null ? opt.innerH : 894,
     innerW: 440,
     active: null,
     focused: false,
@@ -348,6 +348,45 @@ console.log('\n[8] 手机宽度 body 首帧顶对齐');
   ok('手机宽度下 body 无条件顶对齐（不等 kb-open 类切换）',
     /@media\s*\(max-width:519px\)\s*\{\s*body\{place-items:start center\}\s*\}/.test(css));
   ok('仍保留 html.kb-open 兜底', /html\.kb-open body\{place-items:start center\}/.test(css));
+}
+
+/* ---------- 8.5 地址栏高度差：100dvh / vv.height 基线不一致 ---------- */
+console.log('\n[8.5] 布局口与可视区差一个地址栏高度时，键盘不额外补出白条');
+{
+  /* 某些安卓内核 100dvh（100vh 回退）比 visualViewport.height 高一个地址栏（70px） */
+  const e = makeEnv({ layoutH: 950, vvH: 880, innerH: 880 });
+  ok('boot 时 --kb=0', e.kb() === '0px', e.kb());
+  e.focus(true);
+  /* 键盘 300px：resizes-content 两者各让 300，布局口与可视区仍差 70 */
+  e.state.layoutH = 650;
+  e.state.vvH = 580;
+  e.resize();
+  ok('resizes-content + 地址栏差：--kb 仍为 0（不补出 70px 白条）', e.kb() === '0px', e.kb());
+  ok('kb-open 正常置位', e.state.classes.has('kb-open'));
+
+  /* 反向对照：旧口径把 restViewBottom 抬到 restLayoutH 会算出 70px 假让位 */
+  const oldPx = (950 - 580) - (950 - 650);
+  ok('反向对照：旧口径误报 70px', oldPx === 70, String(oldPx));
+
+  /* resizes-visual：布局口不动，只补可视区缩的 300（不叠加地址栏差） */
+  const e2 = makeEnv({ layoutH: 950, vvH: 880, innerH: 880 });
+  e2.focus(true);
+  e2.state.vvH = 580;
+  e2.resize();
+  ok('resizes-visual + 地址栏差：--kb 只补键盘 300px', e2.kb() === '300px', e2.kb());
+
+  e2.focus(false);
+  e2.state.vvH = 880;
+  e2.resize();
+  ok('收起键盘后 --kb 归 0', e2.kb() === '0px', e2.kb());
+}
+
+/* ---------- 9. 文本输入统一 search：兜住动态生成的 text / password ---------- */
+console.log('\n[9] 文本输入自动转 search（躲开键盘自动填充白条）');
+{
+  const code = CODE;
+  ok('mobile.js 含输入框兜底', /installInputGuard/.test(code));
+  ok('密码框遮挡样式', /data-yanio-mask/.test(code) && /-webkit-text-security:disc/.test(code));
 }
 
 console.log('\n键盘让位量具：' + pass + ' PASS / ' + fail + ' FAIL');

@@ -782,7 +782,7 @@
   /* 「正在输入」按私信会话保存：切页 / 关掉动态面板时 DOM 会重建，状态和动画相位不能跟着丢 */
   const dmTyping = Object.create(null);
   let composeVis = null, composePhoto = '';
-  let dmFwdMenu = null, dmFwdPress = null, dmBubbleBound = false, dmVoiceAudio = null;
+  let dmFwdMenu = null, dmFwdPress = null, dmBubbleBound = false, dmVoiceAudio = null, dmSelectCtl = null;
   let povDraftsOpen = false;
   let dmQuery = '', gifOpen = false;
   let dmListState = RK.createState();
@@ -2714,21 +2714,20 @@
     } catch (e) {}
     const dmReactsHtml = function (m) {
       let list = Array.isArray(m && m.reacts) ? m.reacts : (m && m.react ? [m.react] : []);
-      list = list.filter(function (r) { return r && (r.emoji || r.img); }).slice(0, 3);
+      list = list.filter(function (r) { return r && (r.emoji || r.img); }).slice(-1);
       if (!list.length) return '';
-      return '<div class="x-dm-reacts">' + list.map(function (r, idx) {
+      return '<div class="x-dm-reacts">' + list.map(function (r) {
         const fresh = r.at && (Date.now() - Number(r.at) < 900);
-        const ri = idx ? ' style="--ri:' + idx + '"' : '';
         if (r.img) {
           const ref = String(r.img);
           let src = H.photoSrc ? H.photoSrc({ src: ref }) : ref;
           if (!src && ref && window.Y && window.Y.store && window.Y.store.media) {
             src = window.Y.store.media.raw(ref) || '';
           }
-          return '<span class="x-dm-react has-img' + (fresh ? ' pop' : '') + '"' + ri + '>' +
+          return '<span class="x-dm-react has-img' + (fresh ? ' pop' : '') + '">' +
             '<img' + (src ? ' src="' + esc(src) + '"' : '') + ' alt="" decoding="async"></span>';
         }
-        return '<span class="x-dm-react' + (fresh ? ' pop' : '') + '"' + ri + '>' + esc(r.emoji) + '</span>';
+        return '<span class="x-dm-react' + (fresh ? ' pop' : '') + '">' + esc(r.emoji) + '</span>';
       }).join('') + '</div>';
     };
     const lineOpen = function (side, m, mi) {
@@ -2741,7 +2740,12 @@
       if (d !== day) { day = d; html += '<div class="x-dm-day">' + esc(d) + '</div>'; }
       const me = POV ? m.from === 'them' : m.from === 'me';
       const side = me ? 'me' : 'them';
-      /* 回话字卡 / 跨页转发会把带图表情包存成 kind:'image'（可能带 src 或 img + sticker）；
+      if (m.recalled) {
+        const who = me ? '你' : (POV ? dataUserName() : dataContactName(t));
+        html += '<div class="x-dm-line"><div class="x-dm-poke-line x-dm-recalled" data-mi="' + mi + '">' + esc(who + '撤回了一条消息') + '</div></div>';
+        return;
+      }
+      /* 回话字卡 / 跨页转发会把带图表情包存成 kind='image'（可能带 src 或 img + sticker）；
          这类图要按表情包尺寸渲染，跟用户自己发的 kind:'sticker' 一致 */
       const cardSticker = dmIsSticker(m);
       if ((m.kind === 'image' || m.kind === 'gif') && !cardSticker) {
@@ -2882,6 +2886,7 @@
     if (page !== 'dm' || dmId !== t.id) return;
     const body = bodyEl && bodyEl.querySelector('.x-dm-body');
     if (!body) return;
+    if (dmSelectCtl) { const c = dmSelectCtl; dmSelectCtl = null; c.stop(); }
     const sc = dmScrollEl();
     const prevTop = sc ? sc.scrollTop : 0;
     const prevH = sc ? sc.scrollHeight : 0;
@@ -2960,13 +2965,85 @@
     b.textContent = n > 9 ? '9+' : n;
   }
 
-  /* 长按 / 右键私信气泡：转发到聊天 */
+  /* 长按 / 右键私信气泡：引用 / 复制 / 朗读 / 收藏 / 转发 / 存相册 / 多选 / 撤回 / 删除 */
   function closeDmFwd() {
     if (dmFwdMenu) { dmFwdMenu.remove(); dmFwdMenu = null; }
     document.removeEventListener('pointerdown', onDmFwdDown, true);
   }
   function onDmFwdDown(e) {
     if (dmFwdMenu && !dmFwdMenu.contains(e.target)) closeDmFwd();
+  }
+  function dmRecallMsg(m) {
+    if (!m) return;
+    m.recalled = 1;
+    m.recalledAt = Date.now();
+    H.save();
+    const t = threadOf(dmId);
+    if (t) refreshDmBody(t, true);
+    H.toast('已撤回');
+  }
+  function dmDeleteMsg(m) {
+    if (!m) return;
+    const t = threadOf(dmId);
+    if (!t || !Array.isArray(t.msgs)) return;
+    const go = function () {
+      let idx = t.msgs.indexOf(m);
+      if (idx < 0) {
+        idx = t.msgs.findIndex(function (x) {
+          return x && x.at === m.at && String(x.text || '') === String(m.text || '') && x.from === m.from;
+        });
+      }
+      if (idx >= 0) {
+        t.msgs.splice(idx, 1);
+        H.save();
+        refreshDmBody(t);
+        H.toast('已删除');
+      }
+    };
+    if (typeof H.confirm === 'function') {
+      H.confirm('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) go(); });
+    } else if (H.util && typeof H.util.confirm === 'function') {
+      H.util.confirm('删除消息', '删除这条消息？', '删除').then(function (ok) { if (ok) go(); });
+    } else if (window.confirm && window.confirm('删除这条消息？')) go();
+  }
+  function dmStartSelect(startMi) {
+    const md = H.msgActions;
+    const t = threadOf(dmId);
+    const body = bodyEl && bodyEl.querySelector('.x-dm-body');
+    if (!md || !md.startSelect || !t || !body) return;
+    if (dmSelectCtl) { const old = dmSelectCtl; dmSelectCtl = null; old.stop(); }
+    const ctl = md.startSelect(body, {
+      itemSelector: '.x-dm-line[data-mi]',
+      onFav: function (els) {
+        els.forEach(function (el) {
+          const m = t.msgs[Number(el.dataset.mi)];
+          if (m && !dmFavOn(m)) dmToggleFav(m);
+        });
+        H.save();
+        refreshDmBody(t, true);
+        H.toast('已收藏');
+      },
+      onDelete: function (els) {
+        const kill = [];
+        els.forEach(function (el) {
+          const m = t.msgs[Number(el.dataset.mi)];
+          if (m) kill.push(m);
+        });
+        kill.forEach(function (m) {
+          const idx = t.msgs.indexOf(m);
+          if (idx >= 0) t.msgs.splice(idx, 1);
+        });
+        H.save();
+        refreshDmBody(t);
+        H.toast('已删除');
+      },
+      onExit: function () { if (dmSelectCtl === ctl) dmSelectCtl = null; }
+    });
+    if (!ctl) return;
+    dmSelectCtl = ctl;
+    let startEl = null;
+    if (startMi != null && startMi !== '') startEl = body.querySelector('.x-dm-line[data-mi="' + startMi + '"]');
+    ctl.start(startEl);
   }
   function openDmFwd(bub, x, y) {
     if (!bub) return;
@@ -3020,6 +3097,19 @@
         else H.toast('这条内容转发不了');
       } else H.toast('转发失败');
     });
+    const mediaRef = (m && (m.kind === 'image' || m.kind === 'gif' || m.kind === 'sticker'))
+      ? String(m.img || m.src || '') : '';
+    if (mediaRef && H.msgActions) {
+      addBtn('存相册', function () { H.msgActions.saveToAlbum(mediaRef, (m && m.text) || '私信图片'); });
+    }
+    addBtn('多选', function () {
+      if (m && line) dmStartSelect(line.dataset.mi);
+    });
+    const ownVisual = !!(line && line.classList.contains('me')) || bub.classList.contains('me');
+    if (m && ownVisual) {
+      addBtn('撤回', function () { dmRecallMsg(m); });
+    }
+    addBtn('删除', function () { if (m) dmDeleteMsg(m); });
     bodyEl.appendChild(dmFwdMenu);
     const box = bodyEl.getBoundingClientRect();
     const w = dmFwdMenu.offsetWidth, h = dmFwdMenu.offsetHeight;
@@ -3068,6 +3158,7 @@
     }
     bodyEl.addEventListener('pointerdown', function (e) {
       if (e.button) return;
+      if (dmSelectCtl && dmSelectCtl.active()) return;
       if (H.current !== 'moments' || page !== 'dm' || !dmId) return;
       const bub = e.target.closest('.x-dm-bubble, .x-dm-bigemoji');
       if (!bub || bub.classList.contains('x-dm-typing')) return;
@@ -3084,6 +3175,7 @@
       window.addEventListener('pointerup', cancel, { once: true });
     });
     bodyEl.addEventListener('contextmenu', function (e) {
+      if (dmSelectCtl && dmSelectCtl.active()) return;
       if (H.current !== 'moments' || page !== 'dm' || !dmId) return;
       const bub = e.target.closest('.x-dm-bubble, .x-dm-bigemoji');
       if (!bub || bub.classList.contains('x-dm-typing')) return;
@@ -4629,6 +4721,7 @@
     if (dmId !== renderedDmId) { dmShown = DM_PAGE; renderedDmId = dmId; dmQuote = null; }
     const hideNav = page === 'settings' || page === 'bookmarks' || page === 'user' || page === 'editprofile' || page === 'edituser' || (page === 'dm' && !!dmId);
     const showFab = page !== 'settings' && page !== 'bookmarks' && page !== 'user' && page !== 'editprofile' && page !== 'edituser' && !(page === 'dm' && dmId) && !sheetOpen && !lightbox;
+    if (dmSelectCtl) { const c = dmSelectCtl; dmSelectCtl = null; c.stop(); }
     bodyEl.innerHTML = '<div class="x-shell">' +
       headerHtml() +
       '<div class="x-scroll" id="x-scroll">' + pageHtml() + '</div>' +

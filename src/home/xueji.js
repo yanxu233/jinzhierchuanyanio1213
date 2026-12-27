@@ -12,6 +12,9 @@
   const Y = window.Y || {};
   const RK = Y.recordkit || {};
   const KEY = 'yanio.snow.v1';
+  function appOff(id) {
+    try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
+  }
   function activeCid() {
     try {
       if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
@@ -2689,6 +2692,7 @@
     }
   }
   function scanAllChecks() {
+    if (appOff('xueji')) return;
     /* 没有任何待回复雪迹查岗时直接跳过：别为了一次聊天消息把每个联系人的雪迹数据都解析一遍 */
     try {
       const raw = localStorage.getItem(KEY) || '';
@@ -2699,6 +2703,7 @@
     });
   }
   function tickAllContacts() {
+    if (appOff('xueji')) return;
     allContactIds().forEach(function (cid) {
       try {
         withContactData(cid, function () {
@@ -2936,11 +2941,13 @@
   }
   function checkStart(opts) {
     opts = opts || {};
+    if (appOff('xueji')) return { ok: false, reason: 'off' };
     const cid = opts.contactId || activeCid();
     const allowedSnow = snowAllowed(cid);
     const channels = [];
     (Array.isArray(opts.channels) ? opts.channels : ['chat', 'sms', 'dm']).forEach(function (ch) {
-      if ((ch === 'chat' || ch === 'sms' || ch === 'dm') && channels.indexOf(ch) < 0 && allowedSnow.indexOf(ch) >= 0) channels.push(ch);
+      if ((ch === 'chat' || ch === 'sms' || ch === 'dm') && channels.indexOf(ch) < 0 && allowedSnow.indexOf(ch) >= 0 &&
+        !appOff(ch === 'dm' ? 'moments' : ch)) channels.push(ch);
     });
     if (!channels.length) return { ok: false, reason: 'perm' };
     let out = { ok: false, reason: 'empty' };

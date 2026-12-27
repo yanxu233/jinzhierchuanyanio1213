@@ -66,7 +66,8 @@
     shelfFilter: 'all',
     toolsTimer: 0,
     coverFor: '',
-    savedTimer: 0
+    savedTimer: 0,
+    readerEntered: false
   };
 
   function toast(msg, ms) {
@@ -755,7 +756,9 @@
         '<button class="rd-turn" type="button" data-rd="next" id="rd-next" aria-label="下一页">›</button>' +
       '</footer>';
     }
-    const html = '<div class="rd-reader' + (s.width === 'wide' ? ' rd-wide' : '') + (toolsOpen ? ' rd-tools-open' : '') + '" data-theme="' + s.theme + '" style="' + readerStyleVars(s) + '">' +
+    const entering = !UI.readerEntered;
+    UI.readerEntered = true;
+    const html = '<div class="rd-reader' + (entering ? ' rd-enter' : '') + (s.width === 'wide' ? ' rd-wide' : '') + (toolsOpen ? ' rd-tools-open' : '') + '" data-theme="' + s.theme + '" style="' + readerStyleVars(s) + '">' +
       '<header class="rd-top">' +
         '<button type="button" class="rd-top-ico" data-rd="back" aria-label="返回书架"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' +
         '<div class="rd-top-main"><b>' + esc(book.title) + '</b><em id="rd-top-ch">' + esc(topSub) + '</em></div>' +
@@ -1851,6 +1854,7 @@
     UI.view = 'reader';
     UI.bookId = book.id;
     UI.content = null;
+    UI.readerEntered = false;
     UI.contentEl = null;
     UI.viewport = null;
     UI.chapter = Math.max(0, Number(book.progress && book.progress.chapter) || 0);

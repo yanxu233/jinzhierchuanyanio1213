@@ -9,6 +9,13 @@
    - 两边都能收到 TA 的回复；长时间没动静时 TA 会主动发一条。 */
 (function () {
   const H = window.Home;
+  function appOff(id) {
+    try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
+  }
+  function threadAppOf(t) {
+    if (!t) return '';
+    return (t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0) ? 'moments' : 'sms';
+  }
 
 
 
@@ -195,6 +202,7 @@
   function push(t, item) {
     t = resolveThread(t);
     if (!t || !Array.isArray(t.msgs)) return;
+    if (appOff(threadAppOf(t))) return;
     const m = item && typeof item === 'object' ? Object.assign({}, item) : { text: String(item == null ? '' : item) };
     m.from = 'them';
     m.at = Date.now();
@@ -218,6 +226,7 @@
     setTimeout(function () {
       if (hooks && hooks.onTyping) hooks.onTyping(false);
       t = resolveThread(t);
+      if (appOff(threadAppOf(t))) return;
       push(t, lines[i]);
       if (hooks && hooks.onMessage) hooks.onMessage(lines[i]);
       deliver(t, lines, i + 1, hooks);
@@ -555,6 +564,7 @@
   H.stealMomentFromPhone = function (opts) {
     opts = opts || {};
     try {
+      if (appOff('moments')) return '';
       if (dndOn()) return '';
       const cfg0 = stealRootCfg();
       const s0 = (cfg0 && cfg0.steal) || {};
@@ -657,6 +667,7 @@
       if (!s.on) return { ok: false, reason: 'off' };
       const thread = channel === 'dm' ? ensureDmThread(cid) : ensureThread(cid);
       if (!thread || !Array.isArray(thread.msgs)) return { ok: false, reason: 'empty' };
+      if (appOff(channel === 'dm' ? 'moments' : 'sms')) return { ok: false, reason: 'off' };
       const cd = chatDocFor(cid) || {};
       const fake = { profile: cd.profile || { id: cid, name: contactNameOf(cid, 'chat'), me: '用户' }, messages: thread.msgs };
       let picked = null;
@@ -685,6 +696,7 @@
     const R = window.Y && window.Y.reply;
     if (!R || !R.pickSteal || !R.makeStealRecord) return false;
     const hasThread = !!(thread && Array.isArray(thread.msgs));
+    if (hasThread && appOff(threadAppOf(thread))) return false;
     const cfg0 = R.load ? R.load() : null;
     const s0 = (cfg0 && cfg0.steal) || {};
     const cid = resolveStealCid({ contactId: opts.contactId, thread: hasThread ? thread : null }, s0);
@@ -709,6 +721,10 @@
     } else {
       targetKind = pickStealChannel(s, 'sms');
     }
+    if (targetKind === 'chat' && appOff('chat')) return false;
+    if (targetKind === 'sms' && appOff('sms')) return false;
+    if (targetKind === 'dm' && appOff('moments')) return false;
+    if (targetKind === 'moment' && appOff('moments')) return false;
     let picked = null;
     let docForPick = chatDocFor(cid);
     let msgsForPick = [];
@@ -733,6 +749,10 @@
     setTimeout(function () {
       try {
         if (dndOn()) return;
+        if (targetKind === 'chat' && appOff('chat')) return;
+        if (targetKind === 'sms' && appOff('sms')) return;
+        if (targetKind === 'dm' && appOff('moments')) return;
+        if (doMoment && appOff('moments')) return;
         const cfg2 = R.load ? R.load(targetContact) : cfg;
         const s2 = (cfg2 && cfg2.steal) || {};
         if (!s2.on) return;
@@ -863,6 +883,7 @@
       ? (H.S.sms || []).filter(function (x) { return x && x.id === id; })[0]
       : ensureThread(cid);
     if (!t) return false;
+    if (appOff(threadAppOf(t))) return false;
     if (hooks.onTyping) hooks.onTyping(true);
     setTimeout(function () {
       if (hooks.onTyping) hooks.onTyping(false);
@@ -909,7 +930,11 @@
       if (P && typeof P.allowed === 'function') list = P.allowed('proact', cid);
       else list = list.filter(function (b) { return chatPermCan('proact', b, cid); });
     } catch (e) {}
-    return list.filter(function (b) { return b === 'sms' || b === 'dm'; });
+    return list.filter(function (b) {
+      if (b === 'sms') return !appOff('sms');
+      if (b === 'dm') return !appOff('moments');
+      return false;
+    });
   }
   function threadForContact(cid, allowed) {
     const allow = Array.isArray(allowed) ? allowed : ['sms', 'dm'];

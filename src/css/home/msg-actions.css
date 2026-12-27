@@ -1,0 +1,152 @@
+/* yanio · 五个聊天框共用的消息长按菜单 / 多选底栏 */
+.ymm-pop{position:fixed;left:0;top:0;z-index:12000;pointer-events:none}
+.ymm-card{
+  position:fixed;
+  display:flex;align-items:stretch;justify-content:center;flex-wrap:wrap;gap:2px;
+  width:max-content;max-width:calc(100vw - 16px);
+  padding:5px;border-radius:16px;
+  background:linear-gradient(160deg,rgba(255,255,255,.97),rgba(246,243,236,.92));
+  border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 18px 40px -20px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.95);
+  -webkit-backdrop-filter:blur(20px) saturate(1.5);
+  backdrop-filter:blur(20px) saturate(1.5);
+  color:#2a2823;pointer-events:auto;
+}
+.ymm-card button{
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  width:58px;padding:8px 4px 7px;border-radius:11px;
+  font-size:10.5px;letter-spacing:.03em;color:rgba(38,36,31,.82);
+  transition:background .14s ease,transform .12s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.ymm-card button:active{transform:scale(.94)}
+@media (hover:hover){.ymm-card button:hover{background:rgba(38,36,31,.06)}}
+.ymm-card i{font-style:normal;font-size:16px;line-height:1;color:rgba(38,36,31,.58)}
+.ymm-card button.danger,.ymm-card button.danger i{color:#a5524c}
+
+.ymm-selbar{
+  position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:12000;
+  transform:translateX(-50%);
+  display:flex;align-items:center;gap:10px;
+  padding:8px 10px 8px 14px;border-radius:999px;
+  background:linear-gradient(150deg,rgba(255,255,255,.96),rgba(246,243,236,.9));
+  border:1px solid rgba(255,255,255,.88);
+  box-shadow:0 16px 34px -18px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.95);
+  -webkit-backdrop-filter:blur(20px) saturate(1.5);
+  backdrop-filter:blur(20px) saturate(1.5);
+  color:#2a2823;white-space:nowrap;
+}
+.ymm-selbar[hidden]{display:none!important}
+.ymm-selcount{font-size:11px;letter-spacing:.04em;color:rgba(38,36,31,.62)}
+.ymm-selcount b{font-weight:600;color:rgba(38,36,31,.92)}
+.ymm-selacts{display:flex;align-items:center;gap:6px}
+.ymm-selacts button{
+  padding:7px 12px;border-radius:999px;
+  font-size:11.5px;letter-spacing:.04em;color:#2a2823;
+  background:rgba(38,36,31,.06);
+}
+.ymm-selacts button:disabled{opacity:.38}
+.ymm-selacts button.danger{color:#a5524c;background:rgba(165,82,76,.1)}
+.ymm-selacts button[data-ymm-selact="cancel"]{background:rgba(38,36,31,.1);color:rgba(38,36,31,.7)}
+
+/* 多选态：被选中的消息加描边，其余消息淡一点 */
+[data-ymm-sel="1"]{
+  position:relative;
+  box-shadow:0 0 0 2px rgba(47,45,40,.45);
+  border-radius:14px;
+}
+.ymm-selecting [data-ymm-sel="1"]{opacity:1}
+.ymm-selecting{cursor:pointer}
+
+html.night .ymm-card{
+  background:linear-gradient(160deg,rgba(42,43,46,.97),rgba(28,29,32,.94));
+  border-color:rgba(255,255,255,.12);
+  color:#ecebe7;
+  box-shadow:0 18px 40px -20px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.08);
+}
+html.night .ymm-card button{color:rgba(236,235,231,.86)}
+html.night .ymm-card button:hover{background:rgba(255,255,255,.08)}
+html.night .ymm-card i{color:rgba(236,235,231,.6)}
+html.night .ymm-card button.danger,html.night .ymm-card button.danger i{color:#e08a82}
+html.night .ymm-selbar{
+  background:linear-gradient(150deg,rgba(42,43,46,.97),rgba(28,29,32,.94));
+  border-color:rgba(255,255,255,.12);color:#ecebe7;
+}
+html.night .ymm-selcount{color:rgba(236,235,231,.68)}
+html.night .ymm-selcount b{color:#fff}
+html.night .ymm-selacts button{background:rgba(255,255,255,.1);color:#ecebe7}
+html.night .ymm-selacts button.danger{color:#e08a82;background:rgba(224,138,130,.14)}
+
+@media (max-width:400px){
+  .ymm-card button{width:52px;font-size:10px}
+  .ymm-selbar{gap:8px;padding:7px 8px 7px 12px}
+  .ymm-selacts button{padding:6px 10px}
+}
+
+/* ---- 各聊天框：引用块 / 引用条 / 收藏标 / 撤回行 ---- */
+.sms-recalled,.x-dm-recalled{font-style:normal;opacity:.72}
+.vc-fav-star,.qc-fav-star,.mu-fav-star{
+  flex:none;align-self:flex-end;margin:0 4px 6px;
+  font-size:11px;line-height:1;color:#e0a63a;
+}
+.qc-fav-star{align-self:center;margin:0 4px}
+.vc-quote{
+  display:flex;flex-direction:column;gap:2px;
+  margin-bottom:5px;padding:5px 8px;
+  border-left:2.5px solid rgba(0,0,0,.18);
+  border-radius:0 8px 8px 0;background:rgba(0,0,0,.045);
+  font-size:11.5px;line-height:1.45;color:#5c5c5c;
+}
+.vc-quote b{font-size:10px;font-weight:600;color:#8a8a8a}
+.vc-quote span{word-break:break-word}
+.vc-msg.me .vc-quote{border-left-color:rgba(255,255,255,.45);background:rgba(255,255,255,.16);color:inherit}
+.vc-msg.me .vc-quote b{color:inherit;opacity:.72}
+.vc-quote-bar{
+  display:flex;align-items:center;gap:8px;
+  margin:0 10px 6px;padding:7px 8px 7px 11px;
+  border-radius:12px;background:rgba(0,0,0,.055);
+  font-size:12px;color:#555;
+}
+.vc-quote-bar .vc-quote-label{flex:none;font-size:10px;font-weight:600;color:#888;letter-spacing:.04em}
+.vc-quote-bar .vc-quote-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vc-quote-x{
+  flex:none;width:22px;height:22px;border-radius:50%;
+  display:grid;place-items:center;font-size:14px;line-height:1;
+  background:rgba(0,0,0,.08);color:#666;
+}
+.vc-quote-x svg{width:11px;height:11px}
+
+.mu-dm-quote{
+  display:flex;flex-direction:column;gap:2px;
+  margin-bottom:5px;padding:5px 8px;
+  border-left:2.5px solid var(--mu-line);
+  border-radius:0 8px 8px 0;background:rgba(0,0,0,.04);
+  font-size:9.5px;line-height:1.45;color:var(--mu-sub);
+}
+.mu-dm-quote b{font-size:8.5px;font-weight:600;color:var(--mu-faint)}
+.mu-dm-quote span{word-break:break-word}
+.mu-dm-quote-bar{
+  flex:none;display:flex;align-items:center;gap:7px;
+  margin:0 10px 6px;padding:6px 8px 6px 10px;
+  border-radius:12px;background:rgba(0,0,0,.055);
+  font-size:10px;color:var(--mu-sub);
+}
+.mu-dm-quote-bar .mu-dm-quote-k{flex:none;font-weight:600;color:var(--mu-faint);font-size:9px}
+.mu-dm-quote-bar .mu-dm-quote-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-dm-quote-x{
+  flex:none;width:20px;height:20px;border-radius:50%;
+  display:grid;place-items:center;font-size:13px;line-height:1;
+  background:rgba(0,0,0,.08);color:var(--mu-sub);
+}
+
+html.night .vc-quote{background:rgba(255,255,255,.07);border-left-color:rgba(255,255,255,.25);color:rgba(236,235,231,.78)}
+html.night .vc-quote b{color:rgba(236,235,231,.55)}
+html.night .vc-quote-bar{background:rgba(255,255,255,.09);color:rgba(236,235,231,.78)}
+html.night .vc-quote-bar .vc-quote-label{color:rgba(236,235,231,.52)}
+html.night .vc-quote-x{background:rgba(255,255,255,.14);color:#e8e6e0}
+body.night .mu-dm-quote{background:rgba(255,255,255,.07);border-left-color:rgba(255,255,255,.22)}
+body.night .mu-dm-quote-bar{background:rgba(255,255,255,.1)}
+body.night .mu-dm-quote-x{background:rgba(255,255,255,.16)}
+html.night .mu-dm-quote{background:rgba(255,255,255,.07);border-left-color:rgba(255,255,255,.22)}
+html.night .mu-dm-quote-bar{background:rgba(255,255,255,.1)}
+html.night .mu-dm-quote-x{background:rgba(255,255,255,.16)}
