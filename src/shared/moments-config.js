@@ -82,6 +82,8 @@ window.Y = window.Y || {};
     shotChatProb: 10,
     shotSmsProb: 8,
     shotDmProb: 8,
+    shotVchatChatProb: 8,
+    shotQchatChatProb: 8,
     shotCooldownMin: 45,
     shotCooldownUnit: 'min',
     shotDailyMax: 3,
@@ -91,7 +93,50 @@ window.Y = window.Y || {};
 
     /* 截图除了发动态，还可以再存一份进 TA 手机的「截图」相册 */
     shotAlbumEnabled: true,
-    shotAlbumProb: 60
+    shotAlbumProb: 60,
+
+    /* 截图发到哪些平台：权限开关 + 独立概率（动态默认始终发，保持旧行为；
+       VChat 朋友圈 / qchat 动态默认关闭，打开后才会按概率一起发） */
+    shotMomentEnabled: true,
+    shotMomentProb: 100,
+    shotVchatEnabled: false,
+    shotVchatProb: 25,
+    shotQchatEnabled: false,
+    shotQchatProb: 25,
+
+    /* VChat 朋友圈：联系人自己发圈 + 回应我的朋友圈 */
+    vchatPostEnabled: true,
+    vchatPublishProbability: 30,
+    vchatDailyMax: 2,
+    vchatMinPublishIntervalMin: 90,
+    vchatMaxPublishIntervalMin: 480,
+    vchatPublishUnit: 'min',
+    vchatPublishCooldownMin: 60,
+    vchatPublishCooldownUnit: 'min',
+    vchatPostMomentCardProb: 30,
+    vchatPostChatCardProb: 70,
+    vchatPostImageProb: 35,
+    vchatPostImageMax: 3,
+    vchatLikeProbability: 70,
+    vchatCommentProbability: 70,
+    vchatReplyProbability: 70,
+
+    /* qchat 动态（QQ 空间）：联系人自己发说说 + 回应我的说说 */
+    qchatPostEnabled: true,
+    qchatPublishProbability: 30,
+    qchatDailyMax: 2,
+    qchatMinPublishIntervalMin: 90,
+    qchatMaxPublishIntervalMin: 480,
+    qchatPublishUnit: 'min',
+    qchatPublishCooldownMin: 60,
+    qchatPublishCooldownUnit: 'min',
+    qchatPostMomentCardProb: 30,
+    qchatPostChatCardProb: 70,
+    qchatPostImageProb: 35,
+    qchatPostImageMax: 3,
+    qchatLikeProbability: 70,
+    qchatCommentProbability: 70,
+    qchatReplyProbability: 70
   };
 
   const RANGE = {
@@ -131,11 +176,40 @@ window.Y = window.Y || {};
     shotChatProb: [0, 100],
     shotSmsProb: [0, 100],
     shotDmProb: [0, 100],
+    shotVchatChatProb: [0, 100],
+    shotQchatChatProb: [0, 100],
     shotCooldownMin: [0, 1440],
     shotDailyMax: [0, 99],
     shotMinSec: [1, 3600],
     shotMaxSec: [1, 3600],
-    shotAlbumProb: [0, 100]
+    shotAlbumProb: [0, 100],
+    shotMomentProb: [0, 100],
+    shotVchatProb: [0, 100],
+    shotQchatProb: [0, 100],
+    vchatPublishProbability: [0, 100],
+    vchatDailyMax: [0, 99],
+    vchatMinPublishIntervalMin: [1, 1440],
+    vchatMaxPublishIntervalMin: [1, 1440],
+    vchatPublishCooldownMin: [0, 1440],
+    vchatPostMomentCardProb: [0, 100],
+    vchatPostChatCardProb: [0, 100],
+    vchatPostImageProb: [0, 100],
+    vchatPostImageMax: [1, 9],
+    vchatLikeProbability: [0, 100],
+    vchatCommentProbability: [0, 100],
+    vchatReplyProbability: [0, 100],
+    qchatPublishProbability: [0, 100],
+    qchatDailyMax: [0, 99],
+    qchatMinPublishIntervalMin: [1, 1440],
+    qchatMaxPublishIntervalMin: [1, 1440],
+    qchatPublishCooldownMin: [0, 1440],
+    qchatPostMomentCardProb: [0, 100],
+    qchatPostChatCardProb: [0, 100],
+    qchatPostImageProb: [0, 100],
+    qchatPostImageMax: [1, 9],
+    qchatLikeProbability: [0, 100],
+    qchatCommentProbability: [0, 100],
+    qchatReplyProbability: [0, 100]
   };
 
   /* 时间字段按组共享一个单位：unitKey，字段默认单位与是否允许 0 */
@@ -155,14 +229,23 @@ window.Y = window.Y || {};
     replyMaxSec: { unit: 'replyUnit', defUnit: 's' },
     shotCooldownMin: { unit: 'shotCooldownUnit', defUnit: 'min', zero: true },
     shotMinSec: { unit: 'shotUnit', defUnit: 's' },
-    shotMaxSec: { unit: 'shotUnit', defUnit: 's' }
+    shotMaxSec: { unit: 'shotUnit', defUnit: 's' },
+    vchatMinPublishIntervalMin: { unit: 'vchatPublishUnit', defUnit: 'min' },
+    vchatMaxPublishIntervalMin: { unit: 'vchatPublishUnit', defUnit: 'min' },
+    vchatPublishCooldownMin: { unit: 'vchatPublishCooldownUnit', defUnit: 'min', zero: true },
+    qchatMinPublishIntervalMin: { unit: 'qchatPublishUnit', defUnit: 'min' },
+    qchatMaxPublishIntervalMin: { unit: 'qchatPublishUnit', defUnit: 'min' },
+    qchatPublishCooldownMin: { unit: 'qchatPublishCooldownUnit', defUnit: 'min', zero: true }
   };
   const UNIT_KEYS = ['publishUnit', 'publishCooldownUnit', 'hideUnit', 'selfCommentUnit',
-    'likeUnit', 'commentUnit', 'replyUnit', 'shotCooldownUnit', 'shotUnit'];
+    'likeUnit', 'commentUnit', 'replyUnit', 'shotCooldownUnit', 'shotUnit',
+    'vchatPublishUnit', 'vchatPublishCooldownUnit', 'qchatPublishUnit', 'qchatPublishCooldownUnit'];
   const UNIT_DEF = {
     publishUnit: 'min', publishCooldownUnit: 'min', hideUnit: 'min',
     selfCommentUnit: 's', likeUnit: 's', commentUnit: 's', replyUnit: 's',
-    shotCooldownUnit: 'min', shotUnit: 's'
+    shotCooldownUnit: 'min', shotUnit: 's',
+    vchatPublishUnit: 'min', vchatPublishCooldownUnit: 'min',
+    qchatPublishUnit: 'min', qchatPublishCooldownUnit: 'min'
   };
 
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
@@ -179,6 +262,11 @@ window.Y = window.Y || {};
     out.privateAccount = o.privateAccount == null ? DEFAULTS.privateAccount : !!o.privateAccount;
     out.shotEnabled = o.shotEnabled == null ? DEFAULTS.shotEnabled : !!o.shotEnabled;
     out.shotAlbumEnabled = o.shotAlbumEnabled == null ? DEFAULTS.shotAlbumEnabled : !!o.shotAlbumEnabled;
+    out.shotMomentEnabled = o.shotMomentEnabled == null ? DEFAULTS.shotMomentEnabled : !!o.shotMomentEnabled;
+    out.shotVchatEnabled = o.shotVchatEnabled == null ? DEFAULTS.shotVchatEnabled : !!o.shotVchatEnabled;
+    out.shotQchatEnabled = o.shotQchatEnabled == null ? DEFAULTS.shotQchatEnabled : !!o.shotQchatEnabled;
+    out.vchatPostEnabled = o.vchatPostEnabled == null ? DEFAULTS.vchatPostEnabled : !!o.vchatPostEnabled;
+    out.qchatPostEnabled = o.qchatPostEnabled == null ? DEFAULTS.qchatPostEnabled : !!o.qchatPostEnabled;
     out.defaultVisibility = o.defaultVisibility === 'contacts' ? 'contacts' : 'all';
     Object.keys(RANGE).forEach(function (k) {
       if (TIME_FIELDS[k]) return;
@@ -208,6 +296,8 @@ window.Y = window.Y || {};
     if (out.commentMaxSec < out.commentMinSec) out.commentMaxSec = out.commentMinSec;
     if (out.replyMaxSec < out.replyMinSec) out.replyMaxSec = out.replyMinSec;
     if (out.selfCommentMaxSec < out.selfCommentMinSec) out.selfCommentMaxSec = out.selfCommentMinSec;
+    if (out.vchatMaxPublishIntervalMin < out.vchatMinPublishIntervalMin) out.vchatMaxPublishIntervalMin = out.vchatMinPublishIntervalMin;
+    if (out.qchatMaxPublishIntervalMin < out.qchatMinPublishIntervalMin) out.qchatMaxPublishIntervalMin = out.qchatMinPublishIntervalMin;
     /* 旧版出厂默认（隐藏 30% / 自己追加评论 55% / 截图默认开）迁移到新版默认，
        用户改过的值保持不动；用 defaultsRev 标记只迁一次。 */
     if (!(Number(o.defaultsRev) >= 2)) {

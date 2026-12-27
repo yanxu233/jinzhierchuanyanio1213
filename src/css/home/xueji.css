@@ -1,4 +1,4 @@
-/* yanio · 桌面：雪迹（雪地画布 + 写字 + 画画 + 随机创作 + 双向发送 + 雪迹记录） */
+/* yanio · 桌面：雪迹 / 画板（雪地·白纸·牛皮纸·夜墨主题画布 + 写字 + 画画 + 随机创作 + 双向发送 + 记录） */
 .panel[data-app="xueji"] .panel-body{padding:0;overflow:hidden}
 .pg-xueji{
   height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden;
@@ -83,6 +83,39 @@
 .xj-canvbar em{flex:1;min-width:0;font-style:normal;font-size:9px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .xj-canvbar i{flex:none;font-style:normal;font-size:15px;line-height:1;color:var(--ink-3)}
 .xj-canvbar:active{transform:scale(.99);background:#eef4f8}
+
+/* 主题切换（首页主题条 + 设置页主题卡） */
+.xj-themebar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.xj-themebar-k{font-size:9px;color:var(--ink-3);letter-spacing:.08em;margin-right:2px}
+.xj-theme-chip{
+  display:inline-flex;align-items:center;gap:5px;padding:5px 10px 5px 7px;border-radius:999px;
+  font-size:10px;color:var(--ink-2);background:rgba(255,255,255,.62);border:1px solid rgba(38,36,31,.07);
+  transition:transform .12s ease,background .16s ease,color .16s ease;
+}
+.xj-theme-chip i{width:12px;height:12px;border-radius:50%;display:block;border:1px solid rgba(38,36,31,.12)}
+.xj-theme-chip.on{background:var(--ink);color:#fbfaf6;border-color:var(--ink);font-weight:600}
+.xj-theme-chip.on i{border-color:rgba(255,255,255,.35)}
+.xj-theme-chip:active{transform:scale(.96)}
+.xj-sw-snow{background:linear-gradient(160deg,#ffffff,#e8f2f8 60%,#cfe0ec)}
+.xj-sw-paper{background:linear-gradient(160deg,#fffefb,#f7f2e6)}
+.xj-sw-kraft{background:linear-gradient(160deg,#e6cfa9,#c9a677)}
+.xj-sw-night{background:linear-gradient(160deg,#2a3341,#141a22)}
+.xj-themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.xj-theme-opt{
+  display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:8px;border-radius:16px;text-align:left;
+  background:rgba(255,255,255,.66);border:1px solid var(--xj-line);color:var(--ink-2);
+  transition:transform .12s ease,border-color .16s ease,box-shadow .16s ease;
+}
+.xj-theme-opt.on{border-color:rgba(111,143,165,.55);box-shadow:0 0 0 2px rgba(111,143,165,.13);background:#fff}
+.xj-theme-opt:active{transform:scale(.985)}
+.xj-theme-swatch{width:100%;height:44px;border-radius:11px;display:block;position:relative;overflow:hidden;border:1px solid rgba(38,36,31,.08)}
+.xj-theme-swatch i{position:absolute;left:10px;bottom:9px;height:3px;width:20%;border-radius:2px;background:rgba(88,110,128,.62)}
+.xj-theme-swatch i:first-child{width:34%;bottom:16px}
+.xj-theme-swatch.xj-sw-paper i{background:rgba(44,59,72,.62)}
+.xj-theme-swatch.xj-sw-kraft i{background:rgba(59,42,27,.62)}
+.xj-theme-swatch.xj-sw-night i{background:rgba(232,241,248,.72)}
+.xj-theme-opt b{font-family:var(--serif);font-size:11.5px;font-weight:600;letter-spacing:.03em}
+.xj-theme-opt em{font-style:normal;font-size:9px;color:var(--ink-3)}
 
 /* 雪地列表 */
 .xj-canvases{display:flex;flex-direction:column;gap:0}
@@ -359,6 +392,15 @@
     inset 0 -30px 44px -34px rgba(98,128,152,.45);
   touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;
 }
+.xj-canvas.xj-theme-paper{background:#fbf8f0;border-color:rgba(120,105,80,.18)}
+.xj-canvas.xj-theme-kraft{background:#d8bc91;border-color:rgba(110,80,45,.22)}
+.xj-canvas.xj-theme-night{
+  background:#1b212c;border-color:rgba(255,255,255,.13);
+  box-shadow:0 24px 44px -30px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.08);
+}
+.xj-canvas.xj-theme-night .xj-sel rect:not(.xj-handle),.xj-canvas.xj-theme-night .xj-sel line{stroke:#cddbe8}
+.xj-canvas.xj-theme-night .xj-sel .xj-handle{stroke:#9cb7ce}
+.xj-canvas.xj-theme-night .xj-focus-rect{stroke:#cddbe8}
 .xj-defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
 .xj-snow-drift{animation:xjDrift 13s ease-in-out infinite alternate}
 @keyframes xjDrift{from{transform:translateY(0)}to{transform:translateY(-4px)}}
@@ -474,8 +516,12 @@
   font-weight:400;letter-spacing:.01em;user-select:none;-webkit-user-select:none;white-space:pre;
 }
 .xj-line{
-  fill:none;stroke:url(#xjInk);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;
+  fill:none;stroke:var(--xj-line-ink,url(#xjInk));stroke-width:3;stroke-linecap:round;stroke-linejoin:round;
 }
+.xj-theme-snow{--xj-line-ink:url(#xjInk)}
+.xj-theme-paper{--xj-line-ink:url(#xjInkPaper)}
+.xj-theme-kraft{--xj-line-ink:url(#xjInkKraft)}
+.xj-theme-night{--xj-line-ink:url(#xjInkNight)}
 .xj-strk{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:.96}
 .xj-obj{overflow:visible}
 .xj-obj[data-draft="1"]{cursor:grab;touch-action:none}
@@ -507,6 +553,9 @@
 .xj-focus-rect{fill:none;stroke:#7d9cb2;stroke-width:1.3;stroke-dasharray:5 4;opacity:.75;pointer-events:none}
 .xj-deco .xj-line{stroke-width:3.1}
 .xj-preview,.xj-thumb{background:linear-gradient(180deg,#fdfeff,#e9f1f6)}
+.xj-preview.xj-theme-paper,.xj-thumb.xj-theme-paper{background:linear-gradient(180deg,#fffefb,#f1ebdd)}
+.xj-preview.xj-theme-kraft,.xj-thumb.xj-theme-kraft{background:linear-gradient(180deg,#e6cfa9,#c5a171)}
+.xj-preview.xj-theme-night,.xj-thumb.xj-theme-night{background:linear-gradient(180deg,#242c39,#131820)}
 
 /* ---------------- 夜间档 ---------------- */
 body.night .pg-xueji{--xj-card:linear-gradient(180deg,#1e2026,#17191e);--xj-line:rgba(255,255,255,.07);--xj-soft:#1b1d23}
@@ -530,6 +579,10 @@ body.night .pg-xueji .xj-home-new{background:rgba(255,255,255,.04);border-color:
 body.night .pg-xueji .xj-home-new em{color:var(--ink-3)}
 body.night .pg-xueji .xj-canvbar{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.07)}
 body.night .pg-xueji .xj-canvbar span{color:var(--ink)}
+body.night .pg-xueji .xj-theme-chip{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.08);color:var(--ink-2)}
+body.night .pg-xueji .xj-theme-chip.on{background:#2f3a44;border-color:rgba(140,172,194,.4);color:#dce8f0}
+body.night .pg-xueji .xj-theme-opt{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.08)}
+body.night .pg-xueji .xj-theme-opt.on{background:rgba(255,255,255,.08);border-color:rgba(140,172,194,.4)}
 body.night .pg-xueji .xj-cvitem{background:linear-gradient(180deg,#1e2026,#17191e);border-color:rgba(255,255,255,.07);box-shadow:0 16px 34px -28px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.05)}
 body.night .pg-xueji .xj-cvitem.current{border-color:rgba(140,172,194,.35)}
 body.night .pg-xueji .xj-cvprev{background:#222630;border-color:rgba(255,255,255,.08)}

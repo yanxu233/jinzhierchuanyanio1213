@@ -228,9 +228,6 @@
      多联系人：按 steal.contactWeights 选一个联系人，消息落进这个联系人自己的聊天 / 短信 / 私信，
      发送者小标按「通讯录昵称」显示（viaSenderId / viaSenderName 一起落库，改名后仍能对上）。
      配置读 yanio.reply.v1.steal；每个联系人各自记冷却 yanio.chat.v1(.archive.<id>).meta.lastStealAt。 */
-  function contactsApi() {
-    try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; }
-  }
   function activeCid() {
     const C = contactsApi();
     if (C) return C.activeId();
@@ -784,7 +781,12 @@
   H.contactReply = function (thread, text, hooks) {
     hooks = hooks || {};
     const cid = (contactsApi() && contactsApi().contactFromThreadId && thread && thread.id ? (contactsApi().contactFromThreadId(thread.id) || {}).id : '') || activeCid();
+    if (chatPermDenied('reply', 'dm', cid)) return;
     const conf = cfg(cid);
+    /* TA 随机给我的消息贴贴纸（动态私信） */
+    if (String(text || '') !== '拍了拍你' && typeof H.smsAutoReact === 'function') {
+      try { H.smsAutoReact(thread, 'dm', cid, conf); } catch (e) {}
+    }
     const rn = conf.rn || { on: true, pct: 0 };
     const silent = rn.on && !dmLastSilent && Math.random() * 100 < (rn.pct || 0);
     dmLastSilent = silent;
@@ -891,12 +893,34 @@
     try { return !!(window.Y && window.Y.system && window.Y.system.isDnd && window.Y.system.isDnd()); }
     catch (e) { return false; }
   }
-  function threadForContact(cid) {
+  /* 桌面设置 → 聊天框：统一权限读取（缺省放行，老数据不变） */
+  function chatPermCan(cap, box, cid) {
+    try {
+      const P = window.YanioChatPerm || (window.Y && window.Y.chatPerm);
+      if (!P || typeof P.can !== 'function') return true;
+      return !!P.can(cap, box, cid || undefined);
+    } catch (e) { return true; }
+  }
+  function chatPermDenied(cap, box, cid) { return !chatPermCan(cap, box, cid); }
+  function proactiveBoxes(cid) {
+    let list = ['sms', 'dm'];
+    try {
+      const P = window.YanioChatPerm || (window.Y && window.Y.chatPerm);
+      if (P && typeof P.allowed === 'function') list = P.allowed('proact', cid);
+      else list = list.filter(function (b) { return chatPermCan('proact', b, cid); });
+    } catch (e) {}
+    return list.filter(function (b) { return b === 'sms' || b === 'dm'; });
+  }
+  function threadForContact(cid, allowed) {
+    const allow = Array.isArray(allowed) ? allowed : ['sms', 'dm'];
+    const wantS = allow.indexOf('sms') >= 0;
+    const wantD = allow.indexOf('dm') >= 0;
     let s = null, d = null;
-    try { s = ensureThread(cid); } catch (e) { s = null; }
-    try { d = ensureDmThread(cid); } catch (e) { d = null; }
+    if (wantS) { try { s = ensureThread(cid); } catch (e) { s = null; } }
+    if (wantD) { try { d = ensureDmThread(cid); } catch (e) { d = null; } }
     if (!d || !Array.isArray(d.msgs) || !d.msgs.length) return s;
-    const ls = s && s.msgs && s.msgs.length ? (Number(s.msgs[s.msgs.length - 1].at) || 0) : 0;
+    if (!s || !Array.isArray(s.msgs) || !s.msgs.length) return d;
+    const ls = Number(s.msgs[s.msgs.length - 1].at) || 0;
     const ld = Number(d.msgs[d.msgs.length - 1].at) || 0;
     return ld > ls ? d : s;
   }
@@ -927,7 +951,9 @@
     if (dndOn()) { clearPokeTimer(cid); pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
     const c = pcfg(cid);
     if (!c.on) { clearPokeTimer(cid); pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
-    const t = threadForContact(cid);
+    const boxes = proactiveBoxes(cid);
+    if (!boxes.length) { clearPokeTimer(cid); pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
+    const t = threadForContact(cid, boxes);
     if (!t || !Array.isArray(t.msgs)) return;
     const last = t.msgs[t.msgs.length - 1];
     const lastAt = last ? (Number(last.at) || 0) : 0;
@@ -967,7 +993,9 @@
     if (dndOn()) { pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
     const c = pcfg(cid);
     if (!c.on) { pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
-    const t = threadForContact(cid);
+    const boxes = proactiveBoxes(cid);
+    if (!boxes.length) { pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
+    const t = threadForContact(cid, boxes);
     if (!t || !Array.isArray(t.msgs)) return;
     const last = t.msgs[t.msgs.length - 1];
     const lastAt = last ? (Number(last.at) || 0) : 0;
@@ -1023,6 +1051,11 @@
   window.addEventListener('focus', function () {
     try { ensureThread(); ensureDmThread(); } catch (e) {}
     try { maybePoke(); } catch (e) {}
+  });
+  window.addEventListener('yanio:chatperm', function () { try { maybePoke(); } catch (e) {} });
+  window.addEventListener('storage', function (e) {
+    if (!e || e.key !== 'yanio.chatperm.v1') return;
+    try { maybePoke(); } catch (err) {}
   });
   setTimeout(maybePoke, 4000);
   /* 可见时每 15 秒对一次表；页面隐藏时降为每分钟一次，避免后台空转 */

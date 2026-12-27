@@ -88,6 +88,7 @@
    原来是半透明暖灰铺在半透明白顶栏上，没有边界，看着像一块糊住的灰渍，
    高 DPI / 缩放后边缘更虚；改成实心白后灰影彻底消失，靠描边立住形状。 */
 .panel-back{
+  position:relative;
   width:36px;height:36px;flex:none;border-radius:50%;
   display:grid;place-items:center;color:#39362f;
   background:#fdfcf9;
@@ -95,6 +96,8 @@
   box-shadow:0 3px 8px -6px rgba(0,0,0,.40);
   transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .12s ease;
 }
+/* 视觉 36px，点半透明隐形外扩到约 46px 方便手指点 */
+.panel-back::after{content:"";position:absolute;inset:-5px;border-radius:50%}
 .panel-back:active{
   transform:scale(.93);
   background:#f1f0eb;

@@ -782,7 +782,7 @@
   /* 「正在输入」按私信会话保存：切页 / 关掉动态面板时 DOM 会重建，状态和动画相位不能跟着丢 */
   const dmTyping = Object.create(null);
   let composeVis = null, composePhoto = '';
-  let dmFwdMenu = null, dmFwdPress = null, dmBubbleBound = false;
+  let dmFwdMenu = null, dmFwdPress = null, dmBubbleBound = false, dmVoiceAudio = null;
   let povDraftsOpen = false;
   let dmQuery = '', gifOpen = false;
   let dmListState = RK.createState();
@@ -1505,14 +1505,6 @@
     });
     if (changed) saveUI();
   }
-  /* 动态面板真的在眼前（聊天 / 查手机盖上来时不算） */
-  function momentsOnScreen() {
-    if (H.current !== 'moments' || document.hidden) return false;
-    const vc = document.getElementById('view-chat');
-    const vp = document.getElementById('view-phone');
-    return !(vc && !vc.hidden) && !(vp && !vp.hidden);
-  }
-
   /* ---------------- 复制 / 菜单 ---------------- */
   let curMenu = null, curWrap = null, curMenuId = null;
   function copyText(text) {
@@ -2002,7 +1994,7 @@
   }
   function shotHtml(shot, fallbackLook, viewId, postCid) {
     if (!shot || !Array.isArray(shot.msgs) || !shot.msgs.length) return '';
-    const how = shot.source === 'sms' ? 'sms' : shot.source === 'dm' ? 'dm' : 'chat';
+    const how = shot.source === 'sms' ? 'sms' : shot.source === 'dm' ? 'dm' : shot.source === 'vchat' ? 'vchat' : shot.source === 'qchat' ? 'qchat' : 'chat';
     const cid = shotCidOf(shot, postCid);
     const baseLook = (shot.look && typeof shot.look === 'object') ? shot.look
       : (fallbackLook && typeof fallbackLook === 'object' ? fallbackLook : null);
@@ -2032,15 +2024,22 @@
     const names = { me: meName, peer: peerName };
     const rows = shot.msgs.map(function (m) { return shotMsgHtml(m, styleLook, ava, names, how); }).join('');
     const custom = how === 'chat' ? shotCustomCss(cls, styleLook) : '';
+    const qchatAccent = /^#[0-9a-f]{6}$/i.test(String(styleLook.qchatAccent || '')) ? String(styleLook.qchatAccent) : '#2b6cf6';
+    const platformCss = how === 'qchat'
+      ? '.' + cls + ' .x-shot-msg.right .x-shot-bubble{background:' + qchatAccent + ';color:#fff;border-color:transparent}'
+      : '';
     const head = how === 'chat' ? shotStatusHtml(idLook)
       : how === 'dm' ? '<span class="x-shot-peer-status"><span class="x-shot-handle">' + esc('@' + (String(idLook.meHandle || '').trim() || meName)) + '</span></span>'
+      : how === 'vchat' ? '<span class="x-shot-peer-status"><span class="x-shot-st-chat">VChat</span></span>'
+      : how === 'qchat' ? '<span class="x-shot-peer-status"><span class="x-shot-st-chat">QQ</span></span>'
       : '';
-    return '<div class="x-shot src-' + how + (how === 'chat' && styleLook.night ? ' night' : '') + ' ' + cls + '"' + (viewId ? ' data-shotview="' + esc(viewId) + '"' : '') + '>' +
+    return '<div class="x-shot src-' + how + (styleLook.night ? ' night' : '') + ' ' + cls + '"' + (viewId ? ' data-shotview="' + esc(viewId) + '"' : '') + '>' +
       '<div class="x-shot-screen' + (bgSrc ? ' has-bg' : '') + '"' +
         (screenStyle ? ' style="' + esc(screenStyle) + '"' : '') +
         ' data-shot-bg="' + esc(styleLook.bgRef || '') + '"' +
         (styleLook.fontFile && how === 'chat' ? ' data-shot-font="' + esc(styleLook.fontFile) + '" data-shot-cls="' + cls + '"' : '') + '>' +
         (custom ? '<style>' + custom + '</style>' : '') +
+        (platformCss ? '<style>' + platformCss + '</style>' : '') +
         '<div class="x-shot-wall" style="' + esc(shotBgStyle(styleLook)) + '"></div>' +
         '<div class="x-shot-topbar">' +
           '<span></span>' +
@@ -2063,9 +2062,10 @@
     if (wall) wall.style.backgroundImage = 'url("' + String(src).replace(/"/g, '%22') + '")';
   }
   /* 壁纸 / 上传字体存在 IndexedDB：先同步取，取不到再异步补（结果按引用缓存） */
-  function paintShotAssets() {
-    if (!bodyEl) return;
-    bodyEl.querySelectorAll('.x-shot-screen[data-shot-bg]').forEach(function (el) {
+  function paintShotAssets(root) {
+    const scope = root || bodyEl;
+    if (!scope || !scope.querySelectorAll) return;
+    scope.querySelectorAll('.x-shot-screen[data-shot-bg]').forEach(function (el) {
       const ref = el.dataset.shotBg;
       if (!ref || String(ref).indexOf('mref:') !== 0) return;
       let sync = '';
@@ -2073,7 +2073,7 @@
       if (sync) { applyShotBg(el, sync); return; }
       shotLoadRef(ref).then(function (v) { if (v && el.isConnected) applyShotBg(el, v); });
     });
-    bodyEl.querySelectorAll('.x-shot-screen[data-shot-font]').forEach(function (el) {
+    scope.querySelectorAll('.x-shot-screen[data-shot-font]').forEach(function (el) {
       const ref = el.dataset.shotFont, cls = el.dataset.shotCls;
       if (!ref || !cls) return;
       const done = function (data) {
@@ -2092,7 +2092,7 @@
       shotLoadRef(ref).then(done);
     });
     /* 截图里的聊天图片 / 表情包 / 引用图 / 头像：引用在媒体库 IndexedDB 时异步补地址 */
-    bodyEl.querySelectorAll('img[data-shot-img]').forEach(function (img) {
+    scope.querySelectorAll('img[data-shot-img]').forEach(function (img) {
       const ref = img.dataset.shotImg;
       if (!ref || String(ref).indexOf('mref:') !== 0) return;
       let sync = '';
@@ -2102,7 +2102,7 @@
         if (v && img.isConnected) { img.src = v; img.removeAttribute('data-shot-img'); }
       });
     });
-    bodyEl.querySelectorAll('[data-shot-ava]').forEach(function (el) {
+    scope.querySelectorAll('[data-shot-ava]').forEach(function (el) {
       const ref = el.dataset.shotAva;
       if (!ref || String(ref).indexOf('mref:') !== 0) return;
       const apply = function (src) {
@@ -2144,8 +2144,8 @@
       return shotHtml(s, firstLook, pid + '|' + i, cid);
     }).join('') + '</div>';
   }
-  function postPhotosHtml(m) {
-    if (!m || !H.photoSrc) return '';
+  function postPhotoList(m) {
+    if (!m || !H.photoSrc) return [];
     const raw = [];
     if (Array.isArray(m.photos)) m.photos.forEach(function (s) { if (s) raw.push(String(s)); });
     if (m.photo) raw.push(String(m.photo));
@@ -2154,17 +2154,23 @@
       if (seen[s]) return;
       seen[s] = 1;
       const u = H.photoSrc({ src: s });
-      if (u) { if (!urls.some(function (x) { return x.u === u; })) urls.push({ u: u }); return; }
+      if (u) { if (!urls.some(function (x) { return x.u === u; })) urls.push({ ref: s, u: u }); return; }
       /* 媒体库还没加载到的 mref：留 data-mref 给媒体库就绪后原地补上，不用整页重画 */
-      if (String(s).indexOf('mref:') === 0) urls.push({ ref: s });
+      if (s.indexOf('mref:') === 0) urls.push({ ref: s });
     });
+    return urls;
+  }
+  function postPhotosHtml(m) {
+    const urls = postPhotoList(m);
     if (!urls.length) return '';
-    const imgTag = function (x) {
-      if (x.u) return '<img src="' + esc(x.u) + '" alt="" loading="lazy" decoding="async">';
-      return '<img data-mref="' + esc(x.ref) + '" alt="" loading="lazy" decoding="async">';
+    const pid = String(m.id || '');
+    const imgTag = function (x, i) {
+      const ref = ' data-xpostphoto="' + esc(pid + '|' + i) + '"';
+      if (x.u) return '<img src="' + esc(x.u) + '"' + ref + ' alt="" loading="lazy" decoding="async">';
+      return '<img data-mref="' + esc(x.ref) + '"' + ref + ' alt="" loading="lazy" decoding="async">';
     };
     if (urls.length === 1) {
-      return '<div class="x-post-photo' + (m.snow ? ' snow' : '') + '">' + imgTag(urls[0]) + '</div>';
+      return '<div class="x-post-photo' + (m.snow ? ' snow' : '') + '">' + imgTag(urls[0], 0) + '</div>';
     }
     const cols = urls.length >= 3 ? ' cols3' : '';
     return '<div class="x-post-photos' + cols + '">' + urls.map(imgTag).join('') + '</div>';
@@ -2413,10 +2419,34 @@
     const ts = dmThreads().slice().sort((a, b) => dmLastAt(b) - dmLastAt(a));
     return RK.filter(ts, { state: dmListState, ts: dmLastAt, fields: dmListFields }).list;
   }
-  function dmRowHtml(t, parsed) {
+  function dmUnreadCount(t) {
+    if (!t) return 0;
     const last = lastOf(t);
     const fromOther = POV ? last && last.from === 'me' : last && last.from === 'them';
-    const unread = fromOther && !last.viaPhone && !readThreads.has(t.id);
+    if (!fromOther || last.viaPhone || readThreads.has(t.id)) return 0;
+    if (!POV) {
+      const C = contactsApi();
+      const cid = threadCid(t);
+      if (C && typeof C.unreadDm === 'function' && cid) {
+        try {
+          const n = Math.floor(Number(C.unreadDm(cid)) || 0);
+          if (n > 0) return n;
+        } catch (e) {}
+      }
+    }
+    const since = Number(dmRead[t.id]) || 0;
+    let n = 0;
+    (t.msgs || []).forEach(function (m) {
+      if (!m) return;
+      const fromThem = POV ? m.from === 'me' : m.from === 'them';
+      if (!fromThem || m.viaPhone) return;
+      if ((Number(m.at) || 0) > since) n++;
+    });
+    return n;
+  }
+  function dmRowHtml(t, parsed) {
+    const last = lastOf(t);
+    const unread = dmUnreadCount(t);
     const nm = dmPeerName(t);
     const lc = last && last.kind !== 'image' && last.kind !== 'gif' && window.Y && window.Y.links ? window.Y.links.first(last.text || '') : '';
     const preview = last && last.kind === 'image'
@@ -2435,7 +2465,7 @@
           '<time>' + esc(last ? ago(last.at) : '') + '</time></span>' +
         '<span class="x-dm-last">' + hi(preview) + '</span>' +
       '</span>' +
-      (unread ? '<i class="x-dm-unread"></i>' : '') +
+      (unread ? '<b class="x-dm-unread" title="未读 ' + unread + ' 条">' + (unread > 99 ? '99+' : unread) + '</b>' : '') +
     '</button>';
   }
   function dmRowsHtml() {
@@ -2682,6 +2712,29 @@
         renderConf = R.cfgFor ? R.cfgFor('dm', allCfg) : allCfg;
       }
     } catch (e) {}
+    const dmReactsHtml = function (m) {
+      let list = Array.isArray(m && m.reacts) ? m.reacts : (m && m.react ? [m.react] : []);
+      list = list.filter(function (r) { return r && (r.emoji || r.img); }).slice(0, 3);
+      if (!list.length) return '';
+      return '<div class="x-dm-reacts">' + list.map(function (r, idx) {
+        const fresh = r.at && (Date.now() - Number(r.at) < 900);
+        const ri = idx ? ' style="--ri:' + idx + '"' : '';
+        if (r.img) {
+          const ref = String(r.img);
+          let src = H.photoSrc ? H.photoSrc({ src: ref }) : ref;
+          if (!src && ref && window.Y && window.Y.store && window.Y.store.media) {
+            src = window.Y.store.media.raw(ref) || '';
+          }
+          return '<span class="x-dm-react has-img' + (fresh ? ' pop' : '') + '"' + ri + '>' +
+            '<img' + (src ? ' src="' + esc(src) + '"' : '') + ' alt="" decoding="async"></span>';
+        }
+        return '<span class="x-dm-react' + (fresh ? ' pop' : '') + '"' + ri + '>' + esc(r.emoji) + '</span>';
+      }).join('') + '</div>';
+    };
+    const lineOpen = function (side, m, mi) {
+      const rr = dmReactsHtml(m);
+      return '<div class="x-dm-line ' + side + (rr ? ' has-react' : '') + '" data-mi="' + mi + '">' + rr;
+    };
     msgs.forEach((m, idx) => {
       const mi = start + idx;
       const d = dayOnly(m.at);
@@ -2697,7 +2750,7 @@
         if (!src && ref && window.Y && window.Y.store && window.Y.store.media) {
           src = window.Y.store.media.raw(ref) || '';
         }
-        html += '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">' +
+        html += lineOpen(side, m, mi) +
           '<div class="x-dm-bubble media ' + side + (m.kind === 'gif' ? ' gif' : '') + (m.snow ? ' snow' : '') + '">' +
             (src ? '<img src="' + esc(src) + '" alt="" decoding="async">' : '<span class="x-dm-media-ph">图片</span>') +
           '</div>' + dmFavMark(m) + '</div>';
@@ -2714,15 +2767,15 @@
           : ref
             ? '<img data-dm-sticker="' + esc(ref) + '" alt="' + esc(m.alt || m.text || '表情') + '" class="x-dm-sticker-pending">'
             : '<span>' + esc(m.text || '') + '</span>';
-        html += '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">' +
+        html += lineOpen(side, m, mi) +
           '<div class="x-dm-bubble sticker ' + side + '">' + body + '</div>' + dmFavMark(m) + '</div>';
         html += viaMark(m);
         return;
       }
       if (m.kind === 'voice') {
         const dur = String(Math.max(0, Number(m.dur) || 4)).padStart(2, '0');
-        html += '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">' +
-          '<div class="x-dm-bubble voice ' + side + '">' +
+        html += lineOpen(side, m, mi) +
+          '<div class="x-dm-bubble voice ' + side + '"' + (m.audio ? ' data-dm-voice="' + mi + '" role="button" tabindex="0"' : '') + '>' +
             '<span class="x-dm-voice-ic" aria-hidden="true">▶</span>' +
             '<em>0:' + dur + '</em>' +
           '</div>' + dmFavMark(m) + '</div>';
@@ -2731,7 +2784,7 @@
       }
       /* 大透明 emoji：不套气泡，整条就是一颗大表情（小气泡 emoji 就是普通文字消息） */
       if (m.kind === 'emoji' && m.big) {
-        html += '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">' +
+        html += lineOpen(side, m, mi) +
           '<div class="x-dm-bigemoji">' + esc(m.text || '') + '</div>' + dmFavMark(m) + '</div>';
         html += viaMark(m);
         return;
@@ -2753,19 +2806,22 @@
         html += viaMark(m, true);
         return;
       }
-      /* 文字里认出网址：文字照旧，下面补一张可点的链接卡；整条只发了网址就只留卡片 */
+      /* 文字里认出网址：气泡只留文字（去掉重复的原始网址），下面补一张可点的链接卡；整条只发了网址就只留卡片 */
       const url = L ? L.first(m.text || '') : '';
-      const onlyLink = !!(url && !L.split(m.text || '').rest);
+      const split = (url && L && L.split) ? L.split(m.text || '') : { rest: m.text || '' };
+      const rest = split.rest;
+      const onlyLink = !!(url && !rest);
       if (!onlyLink) {
+        const shown = rest || m.text || '';
         const V = window.YanioVoiceUI;
         const speak = (V && typeof V.btnHTML === 'function' && (side === 'them' || (V.allowMine && V.allowMine())))
-          ? V.btnHTML(m.text || '', side !== 'them') : '';
-        html += '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">' +
-          '<div class="x-dm-bubble ' + side + '">' + dmQuoteHtml(m, t) + esc(m.text || '') + speak + '</div>' + dmFavMark(m) + '</div>';
+          ? V.btnHTML(shown, side !== 'them') : '';
+        html += lineOpen(side, m, mi) +
+          '<div class="x-dm-bubble ' + side + '">' + dmQuoteHtml(m, t) + esc(shown) + speak + '</div>' + dmFavMark(m) + '</div>';
       }
       if (url) {
-        html += '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">' +
-          '<div class="x-dm-bubble ' + side + ' x-dm-lcard" data-fwd="' + esc(url) + '">' + L.html(url) + '</div>' +
+        html += (onlyLink ? lineOpen(side, m, mi) : '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">') +
+          '<div class="x-dm-bubble ' + side + ' x-dm-lcard" data-fwd="' + esc(url) + '">' + L.html(url, { title: m.linkTitle || '', desc: m.linkDesc || '' }) + '</div>' +
         '</div>';
       }
       html += viaMark(m);
@@ -2975,6 +3031,18 @@
     dmFwdMenu.style.top = top + 'px';
     setTimeout(function () { document.addEventListener('pointerdown', onDmFwdDown, true); }, 0);
   }
+  function playDmVoice(raw) {
+    let src = String(raw || '');
+    if (!src) return;
+    try {
+      if (src.indexOf('mref:') === 0) src = (H.photoSrc && H.photoSrc({ src: src })) || src;
+      if (dmVoiceAudio && dmVoiceAudio.src === src && !dmVoiceAudio.paused) { dmVoiceAudio.pause(); return; }
+      if (dmVoiceAudio) { try { dmVoiceAudio.pause(); } catch (e) {} }
+      dmVoiceAudio = new Audio(src);
+      const p = dmVoiceAudio.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
   function bindDmBubbles() {
     if (dmBubbleBound || !bodyEl) return;
     dmBubbleBound = true;
@@ -2983,6 +3051,17 @@
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', cancel);
     }
+    bodyEl.addEventListener('click', function (e) {
+      const vb = e.target.closest('[data-dm-voice]');
+      if (!vb) return;
+      const t = threadOf(dmId);
+      const m = t && t.msgs ? t.msgs[Number(vb.getAttribute('data-dm-voice'))] : null;
+      if (m && m.kind === 'voice' && m.audio) {
+        e.preventDefault();
+        e.stopPropagation();
+        playDmVoice(m.audio);
+      }
+    });
     function move(e) {
       if (!dmFwdPress) return;
       if (Math.abs(e.clientX - dmFwdPress.x) > 8 || Math.abs(e.clientY - dmFwdPress.y) > 8) cancel();
@@ -4390,6 +4469,33 @@
       '</div></div>';
   }
   function lightboxHtml() {
+    /* 动态配图：点开看大图，多张可左右翻 */
+    if (typeof lightbox === 'string' && lightbox.indexOf('postphoto:') === 0) {
+      const rest = lightbox.slice(10);
+      const cut = rest.lastIndexOf('|');
+      const pid = cut >= 0 ? rest.slice(0, cut) : rest;
+      const idx = Number(cut >= 0 ? rest.slice(cut + 1) : 0) || 0;
+      const post = (H.S.moments || []).filter(function (x) { return x && String(x.id || '') === pid; })[0];
+      const list = post ? postPhotoList(post) : [];
+      if (!list.length) return '';
+      const cur = Math.max(0, Math.min(idx, list.length - 1));
+      const item = list[cur];
+      const src = item.u || (H.photoSrc ? H.photoSrc({ src: item.ref }) : '');
+      const img = src
+        ? '<img src="' + esc(src) + '" alt="">'
+        : '<img data-mref="' + esc(item.ref) + '" alt="">';
+      const nav = list.length > 1
+        ? '<div class="x-shotview-nav">' +
+            '<button type="button" data-xphotostep="-1"' + (cur <= 0 ? ' disabled' : '') + ' aria-label="上一张">‹</button>' +
+            '<span>' + (cur + 1) + ' / ' + list.length + '</span>' +
+            '<button type="button" data-xphotostep="1"' + (cur >= list.length - 1 ? ' disabled' : '') + ' aria-label="下一张">›</button>' +
+          '</div>'
+        : '';
+      const cap = String(post && post.text || '').trim();
+      return '<div class="x-lightbox x-photoview">' +
+        '<div class="x-lightbox-top"><button class="x-lightbox-x" type="button" data-xlb-close aria-label="关闭">' + IC.close + '</button></div>' +
+        img + (cap ? '<p>' + esc(cap) + '</p>' : '') + nav + '</div>';
+    }
     /* 截图动态：点开大图看，点背景 / × / Esc 关闭 */
     if (typeof lightbox === 'string' && lightbox.indexOf('shot:') === 0) {
       const rest = lightbox.slice(5);
@@ -5100,6 +5206,20 @@
       if (ps[next]) { lightbox = 'shot:' + pid + '|' + next; renderKeepScroll(); }
       return;
     }
+    const photoStep = e.target.closest('[data-xphotostep]');
+    if (photoStep && typeof lightbox === 'string' && lightbox.indexOf('postphoto:') === 0) {
+      const rest = lightbox.slice(10);
+      const cut = rest.lastIndexOf('|');
+      const pid = cut >= 0 ? rest.slice(0, cut) : rest;
+      const cur = Number(cut >= 0 ? rest.slice(cut + 1) : 0) || 0;
+      const post = (H.S.moments || []).filter(function (x) { return x && String(x.id || '') === pid; })[0];
+      const list = post ? postPhotoList(post) : [];
+      const next = cur + (Number(photoStep.dataset.xphotostep) || 0);
+      if (list[next]) { lightbox = 'postphoto:' + pid + '|' + next; renderKeepScroll(); }
+      return;
+    }
+    const postPhoto = e.target.closest('[data-xpostphoto]');
+    if (postPhoto) { lightbox = 'postphoto:' + postPhoto.dataset.xpostphoto; renderKeepScroll(); return; }
     const shotCard = e.target.closest('[data-shotview]');
     if (shotCard) { lightbox = 'shot:' + shotCard.dataset.shotview; renderKeepScroll(); return; }
     const photo = e.target.closest('[data-xphoto]');
@@ -5621,12 +5741,13 @@
   });
   let mediaRefreshTimer = 0;
   window.addEventListener('yanio-media-loaded', function () {
-    if (!momentsOnScreen() || sheetOpen || lightbox) return;
+    if (!momentsOnScreen() || sheetOpen) return;
     if (mediaRefreshTimer) return;
     mediaRefreshTimer = setTimeout(function () {
       mediaRefreshTimer = 0;
-      if (!momentsOnScreen() || sheetOpen || lightbox) return;
-      /* 先把已加载的媒体补进现有 DOM，只有确实需要换头像 / 封面时才整页重画 */
+      if (!momentsOnScreen() || sheetOpen) return;
+      /* 先把已加载的媒体补进现有 DOM，只有确实需要换头像 / 封面时才整页重画；
+         正开着看图时也补一下，大图里的 data-mref 才能显示出来 */
       let needsRender = false;
       try {
         const imgs = bodyEl ? bodyEl.querySelectorAll('img') : [];
@@ -5640,11 +5761,19 @@
       } catch (e) {}
       paintShotAssets();
       paintDmStickers();
-      if (needsRender) identityChanged(true);
+      if (needsRender && !lightbox) identityChanged(true);
     }, 120);
   });
 
-  /* 通知层用：你是不是正盯着这条私信（是就不弹横幅） */
+  /* VChat / qchat 等桌面应用复用同一套原生截图卡渲染：传入 shot 数据与 root 后补媒体 */
+  H.shotCardHtml = function (shot, fallbackLook, viewId, postCid) {
+    try { return shotHtml(shot, fallbackLook, viewId, postCid); } catch (e) { return ''; }
+  };
+  H.hydrateShotCards = function (root) {
+    try { paintShotAssets(root || document); } catch (e) {}
+  };
+
+  /* 通知层用：你是不是正好盯着这条私信（是就不弹横幅） */
   H.momentsDmOpen = function (id) {
     return H.current === 'moments' && page === 'dm' && !!dmId && String(dmId) === String(id);
   };

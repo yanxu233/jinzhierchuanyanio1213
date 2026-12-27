@@ -88,6 +88,60 @@
     }
     return arr;
   }
+  /* 记录里保留的简短回复摘要：文字截断，图片 / 语音 / 表情给类型名 */
+  function replyPreview(m) {
+    if (!m) return '';
+    const kind = m.kind || 'text';
+    if (kind === 'image' || kind === 'pic' || kind === 'gif') return String(m.text || '').trim() || (m.sticker ? '[表情包]' : '[图片]');
+    if (kind === 'sticker') return String(m.text || '').trim() || (m.img ? '[表情包]' : '[表情]');
+    if (kind === 'voice') return '[语音]';
+    if (kind === 'emoji') return String(m.text || '[表情]').slice(0, 40);
+    if (kind === 'card') return String(m.text || (m.card && m.card.quote) || m.url || '').slice(0, 80);
+    return String(m.text || '').slice(0, 80);
+  }
+  function normProbe(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const n = function (v) { const x = Number(v); return isFinite(x) ? Math.max(0, Math.min(9999, Math.round(x))) : 0; };
+    const p = {
+      chat: n(raw.chat), sms: n(raw.sms), dm: n(raw.dm), moments: n(raw.moments),
+      lastAt: Math.max(0, Number(raw.lastAt) || 0)
+    };
+    if (raw.lastCh) p.lastCh = String(raw.lastCh).slice(0, 12);
+    if (raw.lastText) p.lastText = String(raw.lastText).slice(0, 80);
+    return (p.chat || p.sms || p.dm || p.moments || p.lastAt) ? p : null;
+  }
+  /* TA 主动查岗前先「看」一下我最近 6 小时的动静：
+     聊天 / 短信 / 私信里我发的消息 + 我发的动态。只读，不改任何数据。 */
+  function userActivitySince(cid, now) {
+    now = now || Date.now();
+    const floor = now - 6 * 3600e3;
+    const probe = { chat: 0, sms: 0, dm: 0, moments: 0, lastAt: 0, lastCh: '', lastText: '' };
+    function eat(list, ch) {
+      (list || []).forEach(function (m) {
+        if (!m || m.from !== 'me') return;
+        if (m.viaPhone || m.fwd || m.snow || m.checkReply || m.checkId) return;
+        if (m.kind === 'poke') return;
+        const at = Number(m.at) || 0;
+        if (!at || at < floor) return;
+        probe[ch] += 1;
+        if (at > probe.lastAt) { probe.lastAt = at; probe.lastCh = ch; probe.lastText = replyPreview(m); }
+      });
+    }
+    try { eat(channelMessages('chat', cid), 'chat'); } catch (e) {}
+    try { eat(channelMessages('sms', cid), 'sms'); } catch (e) {}
+    try { eat(channelMessages('dm', cid), 'dm'); } catch (e) {}
+    try {
+      const ms = (H.S && Array.isArray(H.S.moments)) ? H.S.moments : [];
+      ms.forEach(function (p) {
+        if (!p || p.by) return;
+        const at = Number(p.at) || 0;
+        if (!at || at < floor) return;
+        probe.moments += 1;
+        if (at > probe.lastAt) { probe.lastAt = at; probe.lastCh = 'moments'; probe.lastText = String(p.text || '').slice(0, 60); }
+      });
+    } catch (e) {}
+    return probe.lastAt ? normProbe(probe) : null;
+  }
   function dndOn() {
     try { return !!(window.Y && window.Y.system && window.Y.system.isDnd && window.Y.system.isDnd()); }
     catch (e) { return false; }
@@ -364,6 +418,7 @@
     rec.state = 'replied';
     rec.repliedIn = found.channel;
     rec.repliedAt = Number(found.at) || now;
+    rec.replyText = replyPreview(found.m);
     const targets = (rec.channels || []).filter(function (ch) { return ch !== found.channel; });
     if (cfg.syncReply !== false) {
       const item = replyPayload(found.m);
@@ -378,6 +433,7 @@
           pushText(ch, line, { from: 'contact', contactId: rec.contactId || activeCid(), fwd: '查岗', checkId: rec.id, checkFeedback: 1 });
         } catch (e) {}
       });
+      rec.feedbackText = line;
       rec.feedbackAt = now;
     }
   }
@@ -389,6 +445,7 @@
         if (pushText(pool[i], text, { from: 'contact', contactId: rec.contactId || activeCid(), checkId: rec.id, checkNudge: 1 })) {
           rec.nudged = true;
           rec.nudgedAt = now;
+          rec.nudgeText = String(text);
           return true;
         }
       } catch (e) {}
@@ -665,14 +722,25 @@
     if (!C) return activeCid();
     return C.weightedPick(c && c.contactWeights, activeCid());
   }
+  function checkAllowedBoxes(cid) {
+    try {
+      const P = window.YanioChatPerm || (window.Y && window.Y.chatPerm);
+      if (P && typeof P.allowed === 'function') return P.allowed('proact', cid) || [];
+    } catch (e) {}
+    return CHANNELS.slice();
+  }
   function pickChannels(c, mode, cid) {
     const w = {
       chat: isFinite(Number(c && c.chatPct)) ? Number(c.chatPct) : 100,
       sms: isFinite(Number(c && c.smsPct)) ? Number(c.smsPct) : 100,
       dm: isFinite(Number(c && c.dmPct)) ? Number(c.dmPct) : 100
     };
-    const pool = CHANNELS.filter(function (ch) { return w[ch] > 0; });
-    if (!pool.length) return CHANNELS.slice();
+    const allowed = checkAllowedBoxes(cid);
+    const pool = CHANNELS.filter(function (ch) { return w[ch] > 0 && allowed.indexOf(ch) >= 0; });
+    if (!pool.length) {
+      const fb = CHANNELS.filter(function (ch) { return allowed.indexOf(ch) >= 0; });
+      return fb.length ? [fb[0]] : [];
+    }
     const sx = mode === 'snow' ? snowExtFor(cid) : null;
     const src = (mode === 'snow' && sx && sx.twoPct != null) ? sx : c;
     const twoPct = Number(src.twoPct) || 0;
@@ -699,16 +767,20 @@
     if (!o || !o.check) return { ok: false, reason: 'store' };
     const c = o.check;
     if (!c.on) return { ok: false, reason: 'off' };
-    if (!opts.manual && !c.auto) return { ok: false, reason: 'auto-off' };
+    const proactive = opts.source === 'proactive';
+    if (!proactive && !opts.manual && !c.auto) return { ok: false, reason: 'auto-off' };
     const cid = target || pickCheckContact(c, opts);
     const mode = c.mode === 'snow' ? 'snow' : 'text';
     if (pendingAny(mode, o, cid)) return { ok: false, reason: 'pending' };
-    if (!opts.manual && dndOn()) return { ok: false, reason: 'dnd' };
+    if (!opts.manual && !proactive && dndOn()) return { ok: false, reason: 'dnd' };
+    const source = proactive ? 'proactive' : (opts.manual ? 'manual' : 'auto');
+    const probe = normProbe(opts.probe);
     if (mode === 'snow') {
       const SN = window.YanioSnow;
       if (!SN || typeof SN.checkStart !== 'function') return { ok: false, reason: 'snow' };
       const plan = pickChannels(c, 'snow', cid);
-      const res = SN.checkStart({ contactId: cid, channels: plan, manual: !!opts.manual });
+      if (!plan.length) return { ok: false, reason: 'perm' };
+      const res = SN.checkStart({ contactId: cid, channels: plan, manual: !!opts.manual, source: source, probe: probe });
       if (!res || !res.ok) return res || { ok: false, reason: 'send' };
       const at = Date.now();
       o.check.lastAt = at;
@@ -720,6 +792,7 @@
     const text = pickGroup(GROUPS.open, cid);
     if (!text) return { ok: false, reason: 'empty' };
     const plan = pickChannels(c, 'text', cid);
+    if (!plan.length) return { ok: false, reason: 'perm' };
     const id = uid('chk-');
     const at = Date.now();
     const sent = [];
@@ -732,11 +805,13 @@
     const rec = {
       id: id, at: at, text: text, primary: sent[0], channels: sent,
       contactId: cid, contactName: contactNameOf(cid),
+      source: source, probe: probe,
       state: 'pending', repliedIn: '', repliedAt: 0,
-      nudged: false, nudgedAt: 0, feedbackAt: 0, steal: '', statusAction: ''
+      nudged: false, nudgedAt: 0, feedbackAt: 0, steal: '', statusAction: '',
+      replyText: '', nudgeText: '', feedbackText: ''
     };
     o.checks = [rec].concat(Array.isArray(o.checks) ? o.checks : []);
-    if (o.checks.length > 20) o.checks = o.checks.slice(0, 20);
+    if (o.checks.length > 50) o.checks = o.checks.slice(0, 50);
     o.check.lastAt = at;
     if (opts.manual) o.check.lastRollAt = at;
     saveRelay(o, target || undefined);
@@ -752,6 +827,7 @@
     scanTimer = setTimeout(function () {
       scanTimer = 0;
       try { scanChecks(); } catch (e) {}
+      try { maybeProbe(); } catch (e) {}
     }, 80);
   }
   function maybeAuto() {
@@ -776,9 +852,51 @@
       } catch (e) {}
     });
   }
+  /* ---------------- TA 主动查岗：发现我刚发过消息 / 动态就自己来查一次 ----------------
+     不是新的定时器：先读我最近 6 小时的聊天 / 短信 / 私信 / 动态记录，
+     只有出现比上次更晚的新动静（且 30 分钟内）才掷概率；冷却与「自动查岗」独立。 */
+  function maybeProbe() {
+    if (dndOn()) return;
+    const C = contactsApi();
+    const ids = C && C.list ? C.list().map(function (x) { return x.id; }) : [activeCid()];
+    const now = Date.now();
+    ids.forEach(function (cid) {
+      try {
+        const o = relayDoc(cid);
+        if (!o || !o.check) return;
+        const c = o.check;
+        if (!c.on || c.probeOn === false) return;
+        const probe = userActivitySince(cid, now);
+        if (!probe || !probe.lastAt) return;
+        const seen = Number(c.lastProbeSeen) || 0;
+        if (probe.lastAt <= seen) return;
+        /* 第一次运行时把旧记录当作已看过，不因为旧消息突然查岗 */
+        if (!seen && now - probe.lastAt > 30 * 60e3) {
+          c.lastProbeSeen = probe.lastAt;
+          saveRelay(o, cid);
+          return;
+        }
+        c.lastProbeSeen = probe.lastAt;
+        const fresh = now - probe.lastAt <= 30 * 60e3;
+        const coolOk = !c.lastProbeAt || now - (Number(c.lastProbeAt) || 0) >= timeMs(c.probeCool, c.probeCoolUnit, 20);
+        const pct = isFinite(Number(c.probePct)) ? Number(c.probePct) : 20;
+        const mode = c.mode === 'snow' ? 'snow' : 'text';
+        /* 刚回完一条查岗不算「新动静」，别紧接着又主动查一次 */
+        const nearCheck = (Array.isArray(o.checks) ? o.checks : []).some(function (r) {
+          const at = Number(r && r.at) || 0;
+          return at && probe.lastAt >= at - 2000 && probe.lastAt <= at + 60e3;
+        });
+        const hit = fresh && coolOk && !nearCheck && !pendingAny(mode, o, cid) && Math.random() * 100 < pct;
+        if (hit) c.lastProbeAt = now;
+        saveRelay(o, cid);
+        if (hit) startCheck({ source: 'proactive', contactId: cid, probe: probe });
+      } catch (e) {}
+    });
+  }
   function tick() {
     try { scanChecks(); } catch (e) {}
     try { maybeAuto(); } catch (e) {}
+    try { maybeProbe(); } catch (e) {}
   }
   function installSaveWatcher() {
     try {
@@ -822,6 +940,8 @@
     start: startCheck,
     scan: scanChecks,
     pending: function (cid) { return hasPending(relayDoc(), cid); },
+    probeOf: function (cid) { return userActivitySince(cid || activeCid()); },
+    probe: maybeProbe,
     records: function () { const o = relayDoc(); return o && Array.isArray(o.checks) ? o.checks.slice() : []; }
   };
   boot();

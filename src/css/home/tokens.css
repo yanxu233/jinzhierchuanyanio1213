@@ -3,7 +3,8 @@
   --serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","Yu Mincho","SimSun",serif;
   --ink:#26241f;
   --ink-2:#5f5c54;
-  --ink-3:#8a867c;
+  /* 三级墨色：原 #8a867c 在纸白上对比约 3.4:1，压深到约 4.8:1 让说明小字真能读清 */
+  --ink-3:#726e64;
   --paper:#fbfaf6;
   --line:rgba(38,36,31,.1);
   --safe-b:0px;
@@ -61,4 +62,19 @@ svg{display:block}
     border:1px solid rgba(16,24,32,.07);
     border-radius:inherit;pointer-events:none;
   }
+}
+
+/* 键盘可达性：统一可见焦点环（仅 :focus-visible 触发，不影响鼠标 / 触屏点击）
+   输入框 / 文本域不套外圈：它们一聚焦就必然命中 :focus-visible，而输入栏本身
+   已有聚焦边框 / 底色 / 光标提示，强加 !important 灰框会在输入栏里再套一层方框。
+   各输入框自己的 focus 样式照旧生效。 */
+button:focus-visible,a:focus-visible,select:focus-visible,[tabindex]:focus-visible,summary:focus-visible{
+  outline:2px solid rgba(38,36,31,.55) !important;outline-offset:2px !important;
+}
+body.night button:focus-visible,body.night a:focus-visible,body.night select:focus-visible,
+body.night [tabindex]:focus-visible,body.night summary:focus-visible{outline-color:rgba(236,233,225,.65) !important}
+
+/* 降低动效偏好：新应用（qchat / vchat / 信箱 / 迷宫等）未单独写 reduce 规则时的总兜底 */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
 }

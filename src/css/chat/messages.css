@@ -200,6 +200,69 @@
   transform:rotate(-3deg);
 }
 
+/* 红包卡片：白纸页里的一点朱红；点开看详情 / 拆红包，已领取转灰玫瑰 */
+.msg .bubble.packet-card{
+  display:flex;align-items:center;gap:11px;
+  width:234px;max-width:100%;
+  padding:11px 12px;
+  text-align:left;
+  font:inherit;
+  cursor:pointer;
+  -webkit-appearance:none;appearance:none;
+  color:#fff9ef;
+  border-radius:18px;
+  background:linear-gradient(150deg,#c96052 0%,#a8473e 100%);
+  border:1px solid rgba(255,255,255,.3);
+  box-shadow:
+    0 16px 32px -20px rgba(80,24,18,.65),
+    inset 0 1px 0 rgba(255,255,255,.26);
+  -webkit-backdrop-filter:blur(14px) saturate(120%);
+  backdrop-filter:blur(14px) saturate(120%);
+  transition:transform .16s ease, box-shadow .16s ease;
+}
+.msg .bubble.packet-card:active{transform:scale(.985)}
+@media (hover:hover){
+  .msg .bubble.packet-card:hover{
+    box-shadow:0 20px 36px -20px rgba(80,24,18,.7), inset 0 1px 0 rgba(255,255,255,.3);
+  }
+}
+.msg .bubble.packet-card.opened{
+  background:linear-gradient(150deg,#b58f88 0%,#9b7770 100%);
+  box-shadow:0 12px 26px -20px rgba(60,32,28,.5), inset 0 1px 0 rgba(255,255,255,.2);
+}
+.packet-ic{
+  flex:none;width:36px;height:36px;border-radius:12px;
+  display:grid;place-items:center;
+  background:rgba(255,255,255,.16);
+  border:1px solid rgba(255,255,255,.24);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22);
+}
+.packet-ic svg{
+  width:20px;height:20px;display:block;
+  fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;
+}
+.packet-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.packet-bless{
+  font-size:12.5px;font-weight:600;line-height:1.3;letter-spacing:.02em;
+  color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.packet-sub{
+  font-size:9.5px;line-height:1.2;letter-spacing:.06em;
+  color:rgba(255,249,239,.76);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.packet-state{
+  flex:none;width:27px;height:27px;border-radius:50%;
+  display:grid;place-items:center;
+  font-family:var(--serif);font-size:12px;line-height:1;
+  color:#fff8ec;
+  border:1px solid rgba(255,255,255,.34);
+  background:rgba(255,255,255,.1);
+}
+.msg .bubble.packet-card.opened .packet-state{
+  font-family:inherit;font-size:8px;letter-spacing:0;
+  border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.06);
+}
+
 /* 消息里的链接卡：文字中认出的网址，整块可点，点开走站内浏览器 */
 .lcard{
   display:flex;align-items:stretch;gap:10px;
@@ -285,6 +348,11 @@
   flex:none;font-size:9.5px;letter-spacing:.08em;
   color:rgba(38,36,31,.46);font-variant-numeric:tabular-nums;
 }
+/* 没有音频文件的旧语音：不再假装播放，整条压淡、播放键置灰 */
+.bubble.voice.missing{opacity:.62}
+.voice.missing .play{color:rgba(38,36,31,.24);box-shadow:none}
+.voice.missing .wave i{background:rgba(38,36,31,.18)}
+.voice.missing .dur{color:rgba(38,36,31,.3)}
 
 /* 元信息 */
 .meta{

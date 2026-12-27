@@ -25,6 +25,8 @@
       mode: 'text',
       on: true, auto: true, every: 30, everyUnit: 'min', pct: 30, twoPct: 20, threePct: 5,
       nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: false, lastRollAt: 0, lastAt: 0,
+      /* TA 主动查岗：发现我刚发过消息 / 动态就自己过来查岗并留一条历史 */
+      probeOn: true, probePct: 20, probeCool: 20, probeCoolUnit: 'min', lastProbeAt: 0, lastProbeSeen: 0,
       /* 多联系人：查岗选谁（权重）/ 允许多个联系人同时等回复 / 发到各渠道权重 / 联动概率 */
       contactWeights: {}, multiPending: true,
       chatPct: 100, smsPct: 100, dmPct: 100, linkStealPct: 100, linkStatusPct: 100
@@ -53,6 +55,7 @@
       weights[k] = num(rawW[k], 100, 0, 100);
     });
     const legacy = c.migratedCheckV2 !== true;
+    const probeCoolUnit = U.timeUnitOf(c.probeCoolUnit);
     return {
       mode: c.mode === 'snow' ? 'snow' : 'text',
       on: bool(c.on, d.on),
@@ -70,6 +73,12 @@
       migratedCheckV2: true,
       lastRollAt: num(c.lastRollAt, d.lastRollAt, 0, 9e15),
       lastAt: num(c.lastAt, d.lastAt, 0, 9e15),
+      probeOn: bool(c.probeOn, d.probeOn),
+      probePct: num(c.probePct, d.probePct, 0, 100),
+      probeCool: U.timeNorm(c.probeCool, probeCoolUnit, d.probeCool, d.probeCoolUnit),
+      probeCoolUnit: probeCoolUnit,
+      lastProbeAt: num(c.lastProbeAt, d.lastProbeAt, 0, 9e15),
+      lastProbeSeen: num(c.lastProbeSeen, d.lastProbeSeen, 0, 9e15),
       contactWeights: weights,
       multiPending: bool(c.multiPending, d.multiPending),
       chatPct: num(c.chatPct, d.chatPct, 0, 100),
@@ -78,6 +87,19 @@
       linkStealPct: num(c.linkStealPct, d.linkStealPct, 0, 100),
       linkStatusPct: num(c.linkStatusPct, d.linkStatusPct, 0, 100)
     };
+  }
+  function normalizeProbe(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const p = {
+      chat: num(raw.chat, 0, 0, 9999),
+      sms: num(raw.sms, 0, 0, 9999),
+      dm: num(raw.dm, 0, 0, 9999),
+      moments: num(raw.moments, 0, 0, 9999),
+      lastAt: num(raw.lastAt, 0, 0, 9e15)
+    };
+    if (raw.lastCh) p.lastCh = String(raw.lastCh).slice(0, 12);
+    if (raw.lastText) p.lastText = String(raw.lastText).slice(0, 80);
+    return (p.chat || p.sms || p.dm || p.moments || p.lastAt) ? p : null;
   }
   function normalizeChecks(raw) {
     if (!Array.isArray(raw)) return [];
@@ -89,6 +111,7 @@
       }) : [];
       if (!chs.length) return;
       const primary = chs.indexOf(r.primary) >= 0 ? r.primary : chs[0];
+      const src = String(r.source || '');
       out.push({
         id: String(r.id).slice(0, 64),
         at: num(r.at, 0, 0, 9e15),
@@ -103,12 +126,18 @@
         feedbackAt: num(r.feedbackAt, 0, 0, 9e15),
         steal: String(r.steal || '').slice(0, 24),
         statusAction: String(r.statusAction || '').slice(0, 24),
+        /* 来源 / TA 看过的我的最近动静 / 我的回复 / 追问 / 收网反馈：旧记录缺省为空 */
+        source: (src === 'manual' || src === 'auto' || src === 'proactive' || src === 'snow') ? src : '',
+        probe: normalizeProbe(r.probe),
+        replyText: String(r.replyText || '').slice(0, 240),
+        nudgeText: String(r.nudgeText || '').slice(0, 240),
+        feedbackText: String(r.feedbackText || '').slice(0, 240),
         contactId: String(r.contactId || '').slice(0, 64),
         contactName: String(r.contactName || '').slice(0, 16)
       });
     });
     out.sort(function (a, b) { return b.at - a.at; });
-    return out.slice(0, 20);
+    return out.slice(0, 50);
   }
 
   function normalizeProactive(raw) {
@@ -316,6 +345,82 @@
   }
   function won(pct) { return Math.random() * 100 < Number(pct || 0); }
 
+  /* 桌面设置 → 聊天框：统一转发权限（来源 fwdOut / 目标 fwdIn） */
+  function permApi() {
+    try { return window.YanioChatPerm || (window.Y && window.Y.chatPerm) || null; } catch (e) { return null; }
+  }
+  function permCan(cap, box, cid) {
+    const P = permApi();
+    if (!P || typeof P.can !== 'function') return true;
+    try { return !!P.can(cap, box, cid || undefined); } catch (e) { return true; }
+  }
+  function permAllowed(cap, cid) {
+    const P = permApi();
+    if (P && typeof P.allowed === 'function') {
+      try { return P.allowed(cap, cid || undefined) || []; } catch (e) {}
+    }
+    return ['chat', 'sms', 'dm'];
+  }
+  function sourceLabelOf(box) {
+    return { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'VChat', music: '音乐私信' }[box] || '消息';
+  }
+  function threadLastAt(channel, cid) {
+    try {
+      if (channel === 'sms') {
+        const t = typeof H.ensureContactThread === 'function' ? H.ensureContactThread(cid) : null;
+        return t && t.msgs && t.msgs.length ? (Number(t.msgs[t.msgs.length - 1].at) || 0) : 0;
+      }
+      if (channel === 'dm') {
+        const t = typeof H.ensureDmThread === 'function' ? H.ensureDmThread(cid) : null;
+        return t && t.msgs && t.msgs.length ? (Number(t.msgs[t.msgs.length - 1].at) || 0) : 0;
+      }
+    } catch (e) {}
+    return 0;
+  }
+  function pickTarget(srcBox, cid) {
+    const allow = permAllowed('fwdIn', cid).filter(function (b) { return b !== srcBox; });
+    if (!allow.length) return '';
+    if (srcBox === 'chat') {
+      /* 保持旧行为优先落到最近说过话的短信 / 动态私信；用户额外放开的框只作备选 */
+      const legacy = allow.filter(function (b) { return b === 'sms' || b === 'dm'; });
+      if (legacy.length) {
+        if (legacy.length === 1) return legacy[0];
+        return threadLastAt('dm', cid) > threadLastAt('sms', cid) ? 'dm' : 'sms';
+      }
+      return allow[Math.floor(Math.random() * allow.length)];
+    }
+    if (allow.indexOf('chat') >= 0) return 'chat';
+    if (srcBox === 'sms' || srcBox === 'dm') {
+      const legacy = allow.filter(function (b) { return b === 'dm' || b === 'sms'; });
+      if (legacy.length) return legacy[Math.floor(Math.random() * legacy.length)];
+    }
+    return allow[Math.floor(Math.random() * allow.length)];
+  }
+  function plainPayload(item, source) {
+    const p = payload(item);
+    if (!p) return null;
+    if (p.kind === 'image' || p.kind === 'pic' || p.kind === 'gif' || p.kind === 'sticker') {
+      if (p.img) return { kind: 'image', img: p.img, caption: p.text || '图片', text: p.text || '图片' };
+      if (p.text) return { kind: 'text', text: quoteText(source, p.text) };
+    }
+    if (p.kind === 'voice') return { kind: 'text', text: quoteText(source, '[语音]') };
+    if (p.kind === 'card') return { kind: 'text', text: quoteText(source, p.text || (p.card && p.card.quote) || p.url) };
+    if (!p.text) return null;
+    return { kind: 'text', text: quoteText(source, p.text) };
+  }
+  function deliverForward(target, cid, item, source, who) {
+    if (!target) return false;
+    const label = source || '消息';
+    if (target === 'chat') return toChat(item, label, who, cid);
+    if (target === 'sms' || target === 'dm') return toThread(item, label, who, { channel: target, cid: cid });
+    if (H.chatBox && typeof H.chatBox.deliver === 'function') {
+      const pl = plainPayload(item, label);
+      if (!pl) return false;
+      return H.chatBox.deliver(target, cid, pl, { from: who === 'me' ? 'me' : 'ta', fwd: label });
+    }
+    return false;
+  }
+
   /* 转发时按原始类型带走内容：图片 / GIF / 表情包 / 语音 / 网页卡都不再压成文字 */
   function payload(item) {
     if (!item) return null;
@@ -480,11 +585,33 @@
     return toThread(item, source, 'me', opts);
   };
 
-  /* 短信 / 私信里我发的消息 → 聊天，由 TA 转发过去 */
+  /* 短信 / 私信里我发的消息 → 按权限转到目标框 */
   function autoFromThread(source, item, cid) {
+    const srcBox = source === '私信' ? 'dm' : (source === '短信' ? 'sms' : '');
+    if (!srcBox) return;
+    if (!permCan('fwdOut', srcBox, cid)) return;
     const s = load(cid);
-    if (!s.fwd.sms || !ready(s) || !won(s.fwd.pct)) return;
-    if (toChat(item, source, 'ta', cid)) mark(s, cid);
+    if (!ready(s) || !won(s.fwd.pct)) return;
+    const target = pickTarget(srcBox, cid);
+    if (!target) return;
+    if (deliverForward(target, cid, item, source, 'ta')) mark(s, cid);
+  }
+
+  /* qchat / VChat / 音乐私信等新聊天框里我发的消息：统一走这里 */
+  function outgoing(box, cid, item) {
+    const srcBox = String(box || '');
+    if (['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'].indexOf(srcBox) < 0) return false;
+    if (!permCan('fwdOut', srcBox, cid)) return false;
+    const id = cidOf(cid);
+    const s = load(id);
+    if (!ready(s) || !won(s.fwd.pct)) return false;
+    const target = pickTarget(srcBox, id);
+    if (!target) return false;
+    if (deliverForward(target, id, item, sourceLabelOf(srcBox), 'ta')) {
+      mark(s, id);
+      return true;
+    }
+    return false;
   }
 
   /* 聊天里我发的消息 → 短信 / 私信，由 TA 转发过去 */
@@ -512,9 +639,12 @@
       /* 拍一拍是聊天里的系统动作，不跟着监视转发当成一句话发去短信 / 私信 */
       if (m.kind === 'poke') return;
       if (!hasContent(payload(m))) return;
-      const s = load();
-      if (!s.fwd.chat || !ready(s) || !won(s.fwd.pct)) return;
-      if (toThread(m, '聊天', 'them')) mark(s);
+      if (!permCan('fwdOut', 'chat', cid)) return;
+      const s = load(cid);
+      if (!ready(s) || !won(s.fwd.pct)) return;
+      const target = pickTarget('chat', cid);
+      if (!target) return;
+      if (deliverForward(target, cid, m, '聊天', 'ta')) mark(s, cid);
     });
   }
 
@@ -530,6 +660,7 @@
     reset: reset,
     autoSms: autoFromThread,
     scanChat: scanChat,
+    outgoing: outgoing,
     toChat: toChat,
     toThread: toThread
   };

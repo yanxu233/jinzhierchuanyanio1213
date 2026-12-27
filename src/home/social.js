@@ -6,6 +6,81 @@
   const H = window.Home;
   const U = (window.Y && window.Y.util) || {};
   const KEY = 'yanio.x.social.v1';
+  const VCHAT_KEY = 'yanio.vchat.v1';
+  const QCHAT_KEY = 'yanio.qchat.v1';
+  const PLATFORM_FEED = {
+    moments: {
+      enabled: 'postEnabled', prob: 'publishProbability', daily: 'dailyMaxMoments',
+      min: 'minPublishIntervalMin', max: 'maxPublishIntervalMin', unit: 'publishUnit',
+      cool: 'publishCooldownMin', coolUnit: 'publishCooldownUnit',
+      cardProb: 'postMomentCardProb', chatProb: 'postChatCardProb',
+      imgProb: 'postImageProb', imgMax: 'postImageMax',
+      likeEvt: 'like', commentEvt: 'comment',
+      likeKey: 'likeProbability', commentKey: 'taCommentOnMyPostProbability', replyKey: 'taReplyToMyCommentProbability'
+    },
+    vchat: {
+      enabled: 'vchatPostEnabled', prob: 'vchatPublishProbability', daily: 'vchatDailyMax',
+      min: 'vchatMinPublishIntervalMin', max: 'vchatMaxPublishIntervalMin', unit: 'vchatPublishUnit',
+      cool: 'vchatPublishCooldownMin', coolUnit: 'vchatPublishCooldownUnit',
+      cardProb: 'vchatPostMomentCardProb', chatProb: 'vchatPostChatCardProb',
+      imgProb: 'vchatPostImageProb', imgMax: 'vchatPostImageMax',
+      likeEvt: 'vchat-like', commentEvt: 'vchat-comment',
+      likeKey: 'vchatLikeProbability', commentKey: 'vchatCommentProbability', replyKey: 'vchatReplyProbability'
+    },
+    qchat: {
+      enabled: 'qchatPostEnabled', prob: 'qchatPublishProbability', daily: 'qchatDailyMax',
+      min: 'qchatMinPublishIntervalMin', max: 'qchatMaxPublishIntervalMin', unit: 'qchatPublishUnit',
+      cool: 'qchatPublishCooldownMin', coolUnit: 'qchatPublishCooldownUnit',
+      cardProb: 'qchatPostMomentCardProb', chatProb: 'qchatPostChatCardProb',
+      imgProb: 'qchatPostImageProb', imgMax: 'qchatPostImageMax',
+      likeEvt: 'qchat-like', commentEvt: 'qchat-comment',
+      likeKey: 'qchatLikeProbability', commentKey: 'qchatCommentProbability', replyKey: 'qchatReplyProbability'
+    }
+  };
+  function rawDoc(key) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function saveDoc(key, doc, evt) {
+    let ok = false;
+    try {
+      if (window.Y && window.Y.store && typeof window.Y.store.saveRaw === 'function') ok = window.Y.store.saveRaw(key, doc) !== false;
+      else { localStorage.setItem(key, JSON.stringify(doc)); ok = true; }
+    } catch (e) { ok = false; }
+    if (ok && evt) {
+      try { window.dispatchEvent(new CustomEvent(evt, { detail: { key: key, at: Date.now() } })); } catch (e) {}
+    }
+    return ok;
+  }
+  function vchatBlankDoc() {
+    return {
+      v: 1,
+      profile: { name: '我', handle: 'vchat_me', sign: '', status: '', statusId: '', cover: '' },
+      chats: {}, unread: {}, posts: [], cards: {}, paySlips: [], payUnread: 0,
+      settings: { enterSend: true, days3: true }, seededAt: Date.now()
+    };
+  }
+  function loadVchatDoc() {
+    let d = rawDoc(VCHAT_KEY);
+    if (!d || typeof d !== 'object') d = vchatBlankDoc();
+    if (!d.profile || typeof d.profile !== 'object') d.profile = { name: '我', handle: 'vchat_me', sign: '', status: '', statusId: '', cover: '' };
+    if (!Array.isArray(d.posts)) d.posts = [];
+    if (!d.chats || typeof d.chats !== 'object') d.chats = {};
+    if (!d.unread || typeof d.unread !== 'object') d.unread = {};
+    if (!d.cards || typeof d.cards !== 'object') d.cards = {};
+    if (!Array.isArray(d.paySlips)) d.paySlips = [];
+    if (!d.settings || typeof d.settings !== 'object') d.settings = { enterSend: true, days3: true };
+    if (!d.v) d.v = 1;
+    return d;
+  }
+  function loadQchatDoc() {
+    let d = rawDoc(QCHAT_KEY);
+    if (!d || typeof d !== 'object') d = {};
+    if (!Array.isArray(d.zonePosts)) d.zonePosts = [];
+    if (!Array.isArray(d.zoneFeedPosts)) d.zoneFeedPosts = [];
+    if (!Array.isArray(d.zoneLikes)) d.zoneLikes = [];
+    if (!d.zoneComments || typeof d.zoneComments !== 'object') d.zoneComments = {};
+    return d;
+  }
 
   const MOMENT_PATHS = ['moments.日常', 'moments.外出', 'moments.工作', 'moments.兴趣', 'moments.休息', 'moments.特别'];
   const SHOT_CAPTION_PATHS = ['moments.截图配文'];
@@ -162,11 +237,18 @@
     if (typeof H.openMomentsNotifs === 'function') { H.openMomentsNotifs(); return; }
     if (H.current !== 'moments' && H.openApp) H.openApp('moments');
   }
+  function openAppFromBanner(app) {
+    const H = window.Home;
+    if (!H) return;
+    try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
+    if (H.current !== app && typeof H.openApp === 'function') H.openApp(app);
+  }
 
   /* 发圈 / 评论通知：control.js 比本文件后加载，慢网下开机第一波 flush
      可能赶在 Y.system.notify 挂上之前，不能吞掉（用户看到的就是「没弹窗」）。
      没有接口就每 300ms 再试，最多约 9 秒。 */
-  function notifySocial(by, body, at, cid, tries) {
+  function notifySocial(by, body, at, cid, tries, route) {
+    const r = route || 'moments';
     const sys = window.Y && window.Y.system;
     if (sys && typeof sys.notify === 'function') {
       try {
@@ -176,13 +258,14 @@
           if (p && p.name) name = p.name;
         } catch (e) {}
         sys.notify('social', name, body, {
-          action: openMomentsFromBanner, at: Number(at) || Date.now(),
-          contactId: cid ? String(cid) : '', route: 'moments'
+          action: r === 'moments' ? openMomentsFromBanner : function () { openAppFromBanner(r); },
+          at: Number(at) || Date.now(),
+          contactId: cid ? String(cid) : '', route: r
         });
       } catch (e) {}
       return;
     }
-    if ((tries || 0) < 30) setTimeout(function () { notifySocial(by, body, at, cid, (tries || 0) + 1); }, 300);
+    if ((tries || 0) < 30) setTimeout(function () { notifySocial(by, body, at, cid, (tries || 0) + 1, r); }, 300);
   }
 
   /* ---------------- 待触发队列 + 下一条动态的时间 ---------------- */
@@ -205,10 +288,22 @@
             if (isFinite(Number(raw.lastShotAtBy[k]))) lastShotBy[k] = Number(raw.lastShotAtBy[k]);
           });
         }
-        return { v: 2, pending: pending, next: next, lastShotAt: Number(raw.lastShotAt) || 0, lastShotAtBy: lastShotBy };
+        const nextVchat = {};
+        if (raw.nextVchat && typeof raw.nextVchat === 'object') {
+          Object.keys(raw.nextVchat).forEach(function (k) {
+            if (isFinite(Number(raw.nextVchat[k]))) nextVchat[k] = Number(raw.nextVchat[k]);
+          });
+        }
+        const nextQchat = {};
+        if (raw.nextQchat && typeof raw.nextQchat === 'object') {
+          Object.keys(raw.nextQchat).forEach(function (k) {
+            if (isFinite(Number(raw.nextQchat[k]))) nextQchat[k] = Number(raw.nextQchat[k]);
+          });
+        }
+        return { v: 2, pending: pending, next: next, nextVchat: nextVchat, nextQchat: nextQchat, lastShotAt: Number(raw.lastShotAt) || 0, lastShotAtBy: lastShotBy };
       }
     } catch (e) {}
-    return { v: 2, pending: [], next: {}, lastShotAt: 0, lastShotAtBy: {} };
+    return { v: 2, pending: [], next: {}, nextVchat: {}, nextQchat: {}, lastShotAt: 0, lastShotAtBy: {} };
   }
   let state = load();
   function save() {
@@ -217,6 +312,8 @@
         v: 2,
         pending: state.pending.slice(-120),
         next: state.next,
+        nextVchat: state.nextVchat || {},
+        nextQchat: state.nextQchat || {},
         lastShotAt: Number(state.lastShotAt) || 0,
         lastShotAtBy: state.lastShotAtBy || {}
       }));
@@ -264,6 +361,9 @@
       if (s && out.indexOf(s) < 0 && out.length < 9) out.push(s);
     });
     return out;
+  }
+  function shotSrcOf(v) {
+    return v === 'sms' ? 'sms' : v === 'dm' ? 'dm' : v === 'vchat' ? 'vchat' : v === 'qchat' ? 'qchat' : 'chat';
   }
   function normalizeShot(ev, shot) {
     if (!shot || !Array.isArray(shot.msgs) || !shot.msgs.length) return null;
@@ -332,12 +432,150 @@
     if (!msgs.length) return null;
     const shotCid = String(shot.contactId || (shot.look && shot.look.contactId) || ev.byId || '');
     return {
-      source: shot.source === 'sms' ? 'sms' : shot.source === 'dm' ? 'dm' : 'chat',
+      source: shotSrcOf(shot.source),
       at: Number(shot.at) || ev.due,
       msgs: msgs,
       look: shot.look && typeof shot.look === 'object' ? shot.look : null,
       contactId: shotCid || undefined
     };
+  }
+
+
+  /* ---------------- 跨平台动态：VChat 朋友圈 / qchat 动态 ---------------- */
+  function pushExternalPost(platform, opts) {
+    opts = opts || {};
+    const asMe = opts.asMe === true || String(opts.byId || '') === 'me';
+    const cid = String(opts.byId || opts.cid || activeCid() || 'ta');
+    if (!cid) return null;
+    const text = String(opts.text == null ? '' : opts.text).replace(/\s+/g, ' ').trim().slice(0, platform === 'qchat' ? 500 : 280);
+    const imgs = [];
+    (Array.isArray(opts.images) ? opts.images : [opts.images]).forEach(function (x) {
+      const v = String(x || '');
+      if (!v || !/^(data:image\/|mref:)/i.test(v)) return;
+      if (imgs.length < 9 && imgs.indexOf(v) < 0) imgs.push(v);
+    });
+    const shots = Array.isArray(opts.shots) ? opts.shots.filter(function (x) {
+      return x && Array.isArray(x.msgs) && x.msgs.length;
+    }).slice(0, 6) : [];
+    if (!text && !imgs.length && !shots.length) return null;
+    const at = Number(opts.at) || Date.now();
+    const flags = opts.flags || {};
+    let post = null;
+    if (platform === 'vchat') {
+      const doc = loadVchatDoc();
+      post = { id: H.uid(opts.test ? 'test' : 'p'), cid: asMe ? 'me' : cid, text: text, imgs: imgs, at: at, likes: [], liked: false, comments: [] };
+      if (flags.shot) post.shot = 1;
+      if (flags.snow) post.snow = 1;
+      if (flags.snowWorkId) post.snowWorkId = String(flags.snowWorkId).slice(0, 60);
+      if (shots.length) {
+        post.shot = shots[0];
+        if (shots.length > 1) post.shots = shots;
+      }
+      doc.posts.unshift(post);
+      if (doc.posts.length > 200) doc.posts.length = 200;
+      if (!saveDoc(VCHAT_KEY, doc, 'yanio:vchat-changed')) return null;
+    } else if (platform === 'qchat') {
+      const doc = loadQchatDoc();
+      if (asMe) {
+        post = { id: H.uid(opts.test ? 'test' : 'zp'), text: text, img: imgs[0] || '', imgs: imgs, at: at, likes: 0 };
+        if (flags.shot) post.shot = 1;
+        if (flags.snow) post.snow = 1;
+        if (flags.snowWorkId) post.snowWorkId = String(flags.snowWorkId).slice(0, 60);
+        if (shots.length) {
+          post.shot = shots[0];
+          if (shots.length > 1) post.shots = shots;
+        }
+        doc.zonePosts.push(post);
+        if (doc.zonePosts.length > 50) doc.zonePosts.length = 50;
+      } else {
+        post = { id: H.uid(opts.test ? 'test' : 'zp'), cid: cid, text: text, img: imgs[0] || '', imgs: imgs, at: at, likes: 0 };
+        if (flags.shot) post.shot = 1;
+        if (flags.snow) post.snow = 1;
+        if (flags.snowWorkId) post.snowWorkId = String(flags.snowWorkId).slice(0, 60);
+        if (shots.length) {
+          post.shot = shots[0];
+          if (shots.length > 1) post.shots = shots;
+        }
+        doc.zoneFeedPosts.unshift(post);
+        if (doc.zoneFeedPosts.length > 100) doc.zoneFeedPosts.length = 100;
+      }
+      if (!saveDoc(QCHAT_KEY, doc, 'yanio:qchat-changed')) return null;
+    } else return null;
+    if (opts.selfComment && post && !asMe) {
+      try {
+        const p = contact(cid);
+        queuePlatformSelfComment(platform, post, { byId: cid, by: p ? p.name : (opts.by || ''), due: at, test: opts.test ? 1 : 0 });
+      } catch (e) {}
+    }
+    if (opts.notify && !asMe) {
+      const p = contact(cid);
+      const name = p ? p.name : (opts.by || '联系人');
+      const route = platform === 'vchat' ? 'vchat' : 'qchat';
+      const label = platform === 'vchat' ? '朋友圈' : '动态';
+      notifySocial(name, '发了新' + label + (text ? '：' + text.slice(0, 60) : ''), at, cid, 0, route);
+    }
+    if (opts.react) {
+      try {
+        if (platform === 'vchat') onMyVchatPost(post, opts.reactCid);
+        else if (platform === 'qchat') onMyQchatPost(post, opts.reactCid);
+      } catch (e) {}
+    }
+    return post;
+  }
+
+  function queuePlatformSelfComment(platform, post, ev) {
+    if (!post) return;
+    const cid = String(ev.byId || post.cid || activeCid() || 'ta');
+    const c = conf(cid);
+    const pct = Number(c.selfCommentProbability);
+    if (!(pct > 0)) return;
+    if (!ev.test && !chance(pct)) return;
+    const text = commentText(cid, c, []);
+    if (!text) return;
+    const p = contact(cid);
+    const lo = timeMsOf(c, 'selfCommentMinSec', 'selfCommentUnit', 10, 's');
+    const hi = Math.max(lo, timeMsOf(c, 'selfCommentMaxSec', 'selfCommentUnit', 60, 's'));
+    const base = ev.test ? Date.now() : Math.max(Number(ev.due) || Date.now(), Date.now());
+    const due = ev.test ? base + 700 : base + rnd(lo, hi);
+    queue({
+      kind: platform === 'vchat' ? 'vchat-comment' : 'qchat-comment',
+      postId: post.id, by: p ? p.name : '', byId: cid, text: text,
+      selfComment: 1, due: due, test: ev.test ? 1 : 0
+    });
+    save();
+    schedule();
+  }
+
+  function shotRefForImage(svgOrData) {
+    let data = String(svgOrData || '');
+    if (!data) return '';
+    if (data.indexOf('data:') !== 0) {
+      if (data.indexOf('<svg') < 0) return '';
+      data = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data);
+    }
+    try {
+      const M = window.Y && window.Y.store && window.Y.store.media;
+      if (M && typeof M.hold === 'function') {
+        const ref = M.hold(data, 'shot');
+        if (ref) return ref;
+      }
+    } catch (e) {}
+    return data;
+  }
+
+  function deliverShotToApps(ev, shots, text, photos) {
+    const targets = (ev && ev.targets && typeof ev.targets === 'object') ? ev.targets : {};
+    if (!targets.vchat && !targets.qchat) return;
+    const cid = String(ev.byId || activeCid() || 'ta');
+    const list = shots.filter(function (x) { return x && Array.isArray(x.msgs) && x.msgs.length; });
+    if (!list.length) return;
+    const base = {
+      byId: cid, by: ev.by, text: text, images: photos || [], shots: list, at: ev.due || Date.now(),
+      flags: { shot: 1 }, selfComment: true, notify: false, test: ev.test
+    };
+    if (targets.vchat) pushExternalPost('vchat', Object.assign({}, base));
+    if (targets.qchat) pushExternalPost('qchat', Object.assign({}, base));
+    emit();
   }
 
   /* 联系人用自己的账号给自己的动态追加一条评论（不是偷拿手机） */
@@ -363,8 +601,19 @@
 
   /* 把到时间的互动写进动态数据 */
   function apply(ev) {
-    if (ev.kind === 'post') {
+    if (ev.kind === 'post' || ev.kind === 'vchat-post' || ev.kind === 'qchat-post') {
       if (!ev.text) return false;
+      const platform = ev.kind === 'vchat-post' ? 'vchat' : ev.kind === 'qchat-post' ? 'qchat' : 'moments';
+      const photos = eventPhotos(ev);
+      if (platform !== 'moments') {
+        const post = pushExternalPost(platform, {
+          byId: ev.byId, by: ev.by, text: ev.text, images: photos, at: ev.due,
+          flags: {}, notify: false, test: ev.test
+        });
+        if (!post) return false;
+        queuePlatformSelfComment(platform, post, ev);
+        return true;
+      }
       const post = {
         id: H.uid(ev.test ? 'test' : 'm'),
         text: String(ev.text).slice(0, 160),
@@ -372,7 +621,6 @@
         by: ev.by,
         byId: ev.byId
       };
-      const photos = eventPhotos(ev);
       if (photos.length) {
         post.photo = photos[0];
         if (photos.length > 1) post.photos = photos;
@@ -409,29 +657,96 @@
       const rawShots = Array.isArray(ev.shots) && ev.shots.length ? ev.shots : (ev.shot ? [ev.shot] : []);
       const shots = rawShots.map(function (s) { return normalizeShot(ev, s); }).filter(Boolean);
       if (!shots.length) return false;
-      const shotPost = {
-        id: H.uid(ev.test ? 'test' : 'm'),
-        text: String(ev.text || '').slice(0, 160),
-        at: ev.due,
-        by: ev.by,
-        byId: ev.byId,
-        shot: shots[0]
-      };
-      if (shots.length > 1) {
-        shotPost.shots = shots;
-        /* 旧字段保留第一张给旧读取方；look 快照只在 shots[0] 里存一份，避免壁纸 dataURL 重复膨胀 */
-        shotPost.shot = Object.assign({}, shots[0], { look: null });
-      }
+      const targets = (ev.targets && typeof ev.targets === 'object') ? ev.targets : { moment: 1 };
       const photos = eventPhotos(ev);
-      if (photos.length) {
-        shotPost.photo = photos[0];
-        if (photos.length > 1) shotPost.photos = photos;
+      const text = String(ev.text || '').slice(0, 160);
+      let did = false;
+      if (targets.moment) {
+        const shotPost = {
+          id: H.uid(ev.test ? 'test' : 'm'),
+          text: text,
+          at: ev.due,
+          by: ev.by,
+          byId: ev.byId,
+          shot: shots[0]
+        };
+        if (shots.length > 1) {
+          shotPost.shots = shots;
+          /* 旧字段保留第一张给旧读取方；look 快照只在 shots[0] 里存一份，避免壁纸 dataURL 重复膨胀 */
+          shotPost.shot = Object.assign({}, shots[0], { look: null });
+        }
+        if (photos.length) {
+          shotPost.photo = photos[0];
+          if (photos.length > 1) shotPost.photos = photos;
+        }
+        H.S.moments.unshift(shotPost);
+        H.save();
+        queueSelfComment(shotPost, ev);
+        did = true;
       }
-      H.S.moments.unshift(shotPost);
-      if (ev.saveAlbum) { try { saveShotToAlbum(ev); } catch (e) {} }
-      H.save();
-      queueSelfComment(shotPost, ev);
-      return true;
+      if (ev.saveAlbum) { try { saveShotToAlbum(ev); } catch (e) {} did = true; }
+      if (targets.vchat || targets.qchat) {
+        try { deliverShotToApps(ev, shots, text, photos); did = true; } catch (e) {}
+      }
+      return did;
+    }
+    if (ev.kind === 'vchat-like') {
+      const doc = loadVchatDoc();
+      const m = doc.posts.filter(function (x) { return x && x.id === ev.postId; })[0];
+      if (!m) return false;
+      const who = String(ev.byId || '');
+      if (!who) return false;
+      if (!Array.isArray(m.likes)) m.likes = [];
+      if (m.likes.indexOf(who) >= 0) return false;
+      m.likes.push(who);
+      return saveDoc(VCHAT_KEY, doc, 'yanio:vchat-changed');
+    }
+    if (ev.kind === 'vchat-comment') {
+      const doc = loadVchatDoc();
+      const m = doc.posts.filter(function (x) { return x && x.id === ev.postId; })[0];
+      if (!m) return false;
+      const text = String(ev.text || '').slice(0, 120);
+      if (!text) return false;
+      if (!Array.isArray(m.comments)) m.comments = [];
+      const who = String(ev.byId || '');
+      if (m.comments.some(function (c) { return c && String(c.cid || '') === who && c.at === ev.due; })) return false;
+      const cmt = { id: H.uid('c'), cid: who || 'ta', text: text, at: ev.due };
+      if (ev.to) cmt.to = String(ev.to);
+      if (ev.toText) cmt.toText = String(ev.toText).slice(0, 40);
+      m.comments.push(cmt);
+      return saveDoc(VCHAT_KEY, doc, 'yanio:vchat-changed');
+    }
+    if (ev.kind === 'qchat-like') {
+      const doc = loadQchatDoc();
+      const arr = doc.zonePosts.concat(doc.zoneFeedPosts || []);
+      const m = arr.filter(function (x) { return x && x.id === ev.postId; })[0];
+      if (!m) return false;
+      const who = String(ev.byId || '');
+      if (who) {
+        if (!Array.isArray(m.likers)) m.likers = [];
+        if (m.likers.indexOf(who) >= 0) return false;
+        m.likers.push(who);
+      }
+      m.likes = Math.max(0, Number(m.likes) || 0) + 1;
+      return saveDoc(QCHAT_KEY, doc, 'yanio:qchat-changed');
+    }
+    if (ev.kind === 'qchat-comment') {
+      const doc = loadQchatDoc();
+      const arr = doc.zonePosts.concat(doc.zoneFeedPosts || []);
+      const pid = String(ev.postId || '');
+      if (!arr.some(function (x) { return x && x.id === pid; }) && pid.indexOf('zone:') !== 0) return false;
+      const text = String(ev.text || '').slice(0, 120);
+      if (!text) return false;
+      if (!Array.isArray(doc.zoneComments[ev.postId])) doc.zoneComments[ev.postId] = [];
+      const list = doc.zoneComments[ev.postId];
+      const who = String(ev.byId || '');
+      if (list.some(function (c) { return c && String(c.cid || '') === who && c.at === ev.due; })) return false;
+      const cmt = { id: H.uid('zc'), cid: who || 'ta', text: text, at: ev.due };
+      if (ev.to) cmt.to = String(ev.to);
+      if (ev.toText) cmt.toText = String(ev.toText).slice(0, 40);
+      list.push(cmt);
+      if (list.length > 50) list.splice(0, list.length - 50);
+      return saveDoc(QCHAT_KEY, doc, 'yanio:qchat-changed');
     }
     const m = postById(ev.postId);
     if (!m) return false;
@@ -463,6 +778,7 @@
     }
     return false;
   }
+
 
   let timer = 0;
   function schedule() {
@@ -498,10 +814,17 @@
           const text = String(ev.text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
           if (ev.kind === 'post') {
             notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条新动态', Number(ev.due) || Date.now(), ev.byId);
+          } else if (ev.kind === 'vchat-post') {
+            notifySocial(ev.by, text ? '发了新朋友圈：' + text : '发了一条新朋友圈', Number(ev.due) || Date.now(), ev.byId, 0, 'vchat');
+          } else if (ev.kind === 'qchat-post') {
+            notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条新动态', Number(ev.due) || Date.now(), ev.byId, 0, 'qchat');
           } else if (ev.kind === 'comment') {
             /* 回我的评论、在我动态下评论、TA 给自己追加评论，都走桌面前台横幅 */
             const verb = ev.to ? '回复了你：' : (ev.selfComment ? '追加了一条评论：' : '评论了你的动态：');
             notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId);
+          } else if (ev.kind === 'vchat-comment' || ev.kind === 'qchat-comment') {
+            const verb = ev.to ? '回复了你：' : (ev.selfComment ? '追加了一条评论：' : '评论了你的动态：');
+            notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId, 0, ev.kind === 'vchat-comment' ? 'vchat' : 'qchat');
           }
         }
       } catch (e) {}
@@ -753,20 +1076,35 @@
   function shotProb(c, source) {
     if (source === 'sms') return Number(c.shotSmsProb) || 0;
     if (source === 'dm') return Number(c.shotDmProb) || 0;
+    if (source === 'vchat') return Number(c.shotVchatChatProb) || 0;
+    if (source === 'qchat') return Number(c.shotQchatChatProb) || 0;
     return Number(c.shotChatProb) || 0;
   }
   function shotCountToday(cid) {
     const key = dayKey(Date.now());
-    const who = cid || 'ta';
-    const done = (H.S.moments || []).filter(function (m) {
+    const who = String(cid || 'ta');
+    let done = (H.S.moments || []).filter(function (m) {
       return m && m.shot && Array.isArray(m.shot.msgs) && dayKey(m.at) === key && String(m.byId || 'ta') === who && !/^test/i.test(String(m.id || ''));
     }).length;
+    const vdoc = rawDoc(VCHAT_KEY);
+    if (vdoc && Array.isArray(vdoc.posts)) {
+      done += vdoc.posts.filter(function (m) {
+        return m && m.shot && dayKey(m.at) === key && String(m.cid || '') === who && !/^test/i.test(String(m.id || ''));
+      }).length;
+    }
+    const qdoc = rawDoc(QCHAT_KEY);
+    if (qdoc && Array.isArray(qdoc.zoneFeedPosts)) {
+      done += qdoc.zoneFeedPosts.filter(function (m) {
+        return m && m.shot && dayKey(m.at) === key && String(m.cid || '') === who && !/^test/i.test(String(m.id || ''));
+      }).length;
+    }
     /* 还在队列里没发出来的也算，免得概率/冷却调成 0 时一次塞太多 */
     const pending = (state.pending || []).filter(function (e) {
       return e && e.kind === 'shot' && dayKey(e.createdAt || e.due) === key && String(e.byId || 'ta') === who;
     }).length;
     return done + pending;
   }
+
   function buildShots(source, msg, threadMsgs, c, cid) {
     const list = Array.isArray(threadMsgs) && threadMsgs.length ? threadMsgs : [msg];
     /* 只倒着找最近 12 条可用消息：聊天记录很长时别每次截图都把整段历史过一遍 */
@@ -808,6 +1146,53 @@
       if (!ID) return null;
       return ID.get(source === 'sms' ? 'sms' : source === 'dm' ? 'moments' : 'chat', cid || undefined);
     } catch (e) { return null; }
+  }
+  /* 截图来源的显示 / 身份：VChat 与 qchat 用各自资料 + 通讯录头像 */
+  function capturePlatformLook(source, cid, base) {
+    if (source === 'vchat') {
+      let doc = null;
+      try { doc = JSON.parse(localStorage.getItem(VCHAT_KEY) || 'null'); } catch (e) { doc = null; }
+      const prof = (doc && doc.profile) || {};
+      let peerAv = '', peerName = '';
+      try {
+        const C = window.Y && window.Y.contacts;
+        if (C && typeof C.avatarSrc === 'function') peerAv = C.avatarSrc(cid) || '';
+        if (C && typeof C.name === 'function') peerName = C.name(cid, 'chat') || C.name(cid) || '';
+      } catch (e) {}
+      return {
+        meName: String(prof.name || base.meName || '我').slice(0, 16),
+        peerName: String(peerName || base.peerName || '联系人').slice(0, 16),
+        peerAvatar: peerAv ? (snapShotRef(peerAv) || base.peerAvatar || '') : (base.peerAvatar || '')
+      };
+    }
+    if (source === 'qchat') {
+      let doc = null;
+      try { doc = JSON.parse(localStorage.getItem(QCHAT_KEY) || 'null'); } catch (e) { doc = null; }
+      const prof = (doc && doc.profile) || {};
+      const look = (doc && doc.look) || {};
+      const THEME = { blue: '#2b6cf6', mono: '#1f1f1f', brown: '#8a5f3c', sakura: '#e46a96', violet: '#7566e8', teal: '#1e9e93' };
+      let accent = String((look.colors && look.colors.accent) || '');
+      if (!/^#[0-9a-f]{6}$/i.test(accent)) accent = THEME[look.theme] || '#2b6cf6';
+      let bubble = String(look.bubbleColor || '');
+      if (!/^#[0-9a-f]{6}$/i.test(bubble)) bubble = accent;
+      let peerAv = '', peerName = '';
+      try {
+        const C = window.Y && window.Y.contacts;
+        if (C && typeof C.avatarSrc === 'function') peerAv = C.avatarSrc(cid) || '';
+        if (C && typeof C.name === 'function') peerName = C.name(cid, 'chat') || C.name(cid) || '';
+      } catch (e) {}
+      let meAv = String(prof.avatar || '');
+      if (meAv) meAv = snapShotRef(meAv) || meAv;
+      return {
+        meName: String(prof.nick || base.meName || '我').slice(0, 16),
+        peerName: String(peerName || base.peerName || '联系人').slice(0, 16),
+        meAvatar: meAv || base.meAvatar || '',
+        peerAvatar: peerAv ? (snapShotRef(peerAv) || base.peerAvatar || '') : (base.peerAvatar || ''),
+        qchatAccent: bubble,
+        qchatPeerAccent: accent
+      };
+    }
+    return null;
   }
   /* 截图快照是否属于这位联系人：新截图带 contactId；旧截图没有 contactId，
      当时按当前主联系人取的，身份字段不可信。 */
@@ -923,7 +1308,7 @@
       out = { from: from, kind: 'sticker', text: String(m.text || '表情').slice(0, 40), at: at };
       if (img) out.img = img;
     } else if (kind === 'voice') {
-      out = { from: from, kind: 'voice', dur: Math.max(1, Number(m.dur) || 4), at: at };
+      out = { from: from, kind: 'voice', dur: Math.max(1, Number(m.dur || (m.voice && m.voice.dur)) || 4), at: at };
     } else if (kind === 'image' || kind === 'pic' || kind === 'gif') {
       const img = shotImgRaw(m);
       /* 聊天里图片表情包也是 kind:'image' + sticker:1，截图里按表情包画，不套图片气泡；
@@ -952,6 +1337,37 @@
       out = { from: from, kind: 'poke', text: String(m.text || '').slice(0, 160), at: at };
       if (m.pokeFmt) out.pokeFmt = String(m.pokeFmt).slice(0, 12);
       if (m.pokeTpl) out.pokeTpl = String(m.pokeTpl).slice(0, 160);
+    } else if (source === 'vchat' && (kind === 'img' || kind === 'packet' || kind === 'transfer' || kind === 'family' || kind === 'gift' || kind === 'file')) {
+      if (kind === 'img') {
+        const img = shotImgRaw(m);
+        out = { from: from, kind: 'image', at: at };
+        if (img) out.img = img;
+      } else {
+        let t = '';
+        try {
+          const VC = window.VChatCore;
+          if (VC && typeof VC.previewOf === 'function') t = VC.previewOf(m);
+        } catch (e) {}
+        if (!t) {
+          if (kind === 'packet') t = '[微信红包] ' + String((m.packet && m.packet.bless) || '');
+          else if (kind === 'transfer') t = '[转账] ¥' + (Number(m.transfer && m.transfer.amount) || 0).toFixed(2);
+          else if (kind === 'family') t = '[亲属卡]';
+          else if (kind === 'gift') t = '[礼物] ' + String((m.gift && m.gift.note) || '');
+          else t = '[文件] ' + String((m.file && m.file.name) || '');
+        }
+        out = { from: from, kind: 'text', text: String(t || '消息').slice(0, 200), at: at };
+      }
+    } else if (source === 'qchat' && (kind === 'packet' || kind === 'transfer')) {
+      let t = '';
+      try {
+        const QC = window.QChatCore;
+        if (QC && typeof QC.previewOf === 'function') t = QC.previewOf(m);
+      } catch (e) {}
+      if (!t) {
+        if (kind === 'packet') t = '[QQ红包] ' + String((m.packet && m.packet.bless) || '');
+        else t = '[转账] ¥' + (Number(m.transfer && m.transfer.amount) || 0).toFixed(2);
+      }
+      out = { from: from, kind: 'text', text: String(t || '消息').slice(0, 200), at: at };
     }
     if (out && quote) out.quote = quote;
     return out;
@@ -1038,7 +1454,7 @@
        头像与联系人昵称也一起存快照，之后换头像 / 改名不会改掉旧截图。
        必须按这条动态的联系人 cid 取，否则其他联系人的截图会串成当前主联系人。 */
     const v = shotIdent(source, cid) || {};
-    return Object.assign(captureMeLook(cid), {
+    const out = Object.assign(captureMeLook(cid), {
       contactId: cid,
       bgRef: bg,
       bgX: num2(st.bgX, 50, 0, 100),
@@ -1066,6 +1482,9 @@
       night: captureNight(),
       meHandle: captureMeHandle()
     });
+    const extra = capturePlatformLook(source, cid, out);
+    if (extra) Object.assign(out, extra);
+    return out;
   }
   /* 我的昵称：聊天档案里可能还留着默认的「用户」，这时用形象页 / 通讯录改过的名字 */
   function pickMeName(a, b) {
@@ -1241,8 +1660,11 @@
   async function buildShotSvg(shot, cidArg) {
     if (!shot || !Array.isArray(shot.msgs) || !shot.msgs.length) return '';
     const look = shot.look && typeof shot.look === 'object' ? shot.look : {};
-    const src = shot.source === 'sms' ? 'sms' : shot.source === 'dm' ? 'dm' : 'chat';
+    const src = shotSrcOf(shot.source);
     const isChat = src === 'chat';
+    const isVchat = src === 'vchat';
+    const isQchat = src === 'qchat';
+    const hasAva = isChat || isVchat || isQchat;
     const night = isChat && !!look.night;
     const W = 390, MAX_H = 585, MIN_H = 220;
     const shotCid = String(shot.contactId || look.contactId || cidArg || '');
@@ -1294,7 +1716,7 @@
     const lineH = Math.round(fs * 1.45);
     const maxTextW = isChat ? 250 : 292;
     const metaH = 15, gap = isChat ? 12 : 8, ava = 28;
-    const contentTop = src === 'chat' ? 96 : src === 'sms' ? 98 : 82;
+    const contentTop = src === 'chat' ? 96 : src === 'sms' ? 98 : (isVchat || isQchat) ? 94 : 82;
     const name = String((owned && look.meName) || (sv && sv.me) || look.meName || myName(shotCid) || '用户');
     const peerName = String((owned && look.peerName) || (sv && sv.peer) || look.peerName || '联系人');
     const handle = String(look.meHandle || '').trim();
@@ -1489,13 +1911,19 @@
     /* 顶栏：截图里不画返回键 */
     if (!isChat || hasBg) {
       const barH = src === 'sms' ? 52 : 56;
-      out += '<rect x="0" y="0" width="' + W + '" height="' + barH + '" fill="' +
-        (isChat ? (night ? 'rgba(16,17,21,.9)' : 'rgba(246,246,245,.9)') : src === 'sms' ? 'rgba(249,249,249,.97)' : '#ffffff') + '"/>' +
+      const barFill = isChat ? (night ? 'rgba(16,17,21,.9)' : 'rgba(246,246,245,.9)')
+        : src === 'sms' ? 'rgba(249,249,249,.97)'
+        : isVchat ? '#f7f7f7' : isQchat ? '#ffffff' : '#ffffff';
+      out += '<rect x="0" y="0" width="' + W + '" height="' + barH + '" fill="' + barFill + '"/>' +
         '<rect x="0" y="' + (barH - 1) + '" width="' + W + '" height="1" fill="' +
         (isChat ? (night ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)') : 'rgba(60,60,67,.16)') + '"/>';
     }
     if (src === 'sms') {
       out += '<text x="' + (W / 2) + '" y="33" text-anchor="middle" font-family="-apple-system,SF Pro Text,Helvetica,sans-serif" font-size="15" font-weight="600" fill="#000000">' + xmlEsc(name) + '</text>';
+    } else if (isVchat) {
+      out += '<text x="' + (W / 2) + '" y="33" text-anchor="middle" font-family="-apple-system,SF Pro Text,Helvetica,sans-serif" font-size="15" font-weight="600" fill="#111111">' + xmlEsc(name) + '</text>';
+    } else if (isQchat) {
+      out += '<text x="' + (W / 2) + '" y="33" text-anchor="middle" font-family="-apple-system,SF Pro Text,Helvetica,sans-serif" font-size="15" font-weight="600" fill="#1f1f1f">' + xmlEsc(name) + '</text>';
     } else if (src === 'dm') {
       out += '<g transform="translate(16 12)">' +
         '<circle cx="16" cy="16" r="16" fill="rgba(207,217,222,.9)"/>';
@@ -1542,6 +1970,7 @@
     function bubbleRadii(kind, mine) {
       if (src === 'sms') return mine ? [18, 18, 18, 5] : [18, 18, 5, 18];
       if (src === 'dm') return [18, 18, 18, 18];
+      if (isVchat || isQchat) return mine ? [18, 18, 18, 5] : [18, 18, 5, 18];
       if (look.bubbleOn && kind !== 'image' && kind !== 'sticker') {
         const r = Math.max(8, Math.min(28, Number(look.radius) || 18));
         const tail = Math.min(6, r);
@@ -1643,9 +2072,9 @@
         y += r.h + gap;
         return;
       }
-      const edge = isChat ? 48 : 14;
+      const edge = hasAva ? 48 : 14;
       const bxRow = r.mine ? edge : W - edge - r.w;
-      if (isChat) {
+      if (hasAva) {
         const ax = r.mine ? 14 : W - 14 - ava;
         const avaImg = r.mine ? meAva : peerAva;
         out += '<g transform="translate(' + ax + ' ' + (y + 2) + ')">' +
@@ -1666,6 +2095,14 @@
         bfill = r.mine ? '#eff3f4' : '#1d9bf0';
         bink = r.mine ? '#0f1419' : '#ffffff';
         bstroke = 'none';
+      } else if (isVchat) {
+        bfill = r.mine ? '#ffffff' : '#95ec69';
+        bink = '#111111';
+        bstroke = 'rgba(0,0,0,.06)';
+      } else if (isQchat) {
+        bfill = r.mine ? '#ffffff' : svgColor(look.qchatAccent || '#2b6cf6', 1);
+        bink = r.mine ? '#1f1f1f' : '#ffffff';
+        bstroke = r.mine ? 'rgba(0,0,0,.06)' : 'none';
       } else if (night) {
         bfill = r.mine ? 'rgba(38,40,48,.96)' : 'rgba(58,61,70,.95)';
         bink = r.mine ? '#ece9e1' : '#f3f0e8';
@@ -1751,7 +2188,7 @@
           }
         }
       }
-      const meta = isChat ? (svgTime(r.at || shot.at) + ' ' + (r.mine ? '已读' : '已送达')) : svgTime(r.at || shot.at);
+      const meta = (isChat || isVchat || isQchat) ? (svgTime(r.at || shot.at) + ' ' + (r.mine ? '已读' : '已送达')) : svgTime(r.at || shot.at);
       out += '<text x="' + (r.mine ? bxRow + 4 : bxRow + r.w - 4) + '" y="' + (y + r.h + 12) + '" text-anchor="' +
         (r.mine ? 'start' : 'end') + '" font-family="' + sansAttr + '" font-size="9" letter-spacing=".5" fill="' +
         metaFill + '">' + xmlEsc(meta) + '</text>';
@@ -1794,15 +2231,17 @@
       const src = await buildShotSvg(sh, p.id);
       if (!src) continue;
       const at = baseAt + idx;
-      const shotSrc = sh.source === 'sms' ? 'sms' : sh.source === 'dm' ? 'dm' : 'chat';
+      const shotSrc = shotSrcOf(sh.source);
       if (arr.some(function (x) { return x && x.shotAt === at && x.shotSrc === shotSrc; })) continue;
       const who = (shotLookOwned(look, p.id) && look.meName) || myName(p.id);
+      const shotSrcName = shotSrc === 'sms' ? '短信截图' : shotSrc === 'dm' ? '私信截图' : shotSrc === 'vchat' ? 'VChat 截图' : shotSrc === 'qchat' ? 'qchat 截图' : '聊天截图';
+      const shotSrcNote = shotSrc === 'sms' ? '的短信' : shotSrc === 'dm' ? '的私信' : shotSrc === 'vchat' ? '的 VChat 聊天' : shotSrc === 'qchat' ? '的 qchat 聊天' : '的聊天';
       const write = function (storedSrc) {
         arr.unshift({
           id: H.uid('ps'),
           album: '截图',
-          name: shotSrc === 'sms' ? '短信截图' : shotSrc === 'dm' ? '私信截图' : '聊天截图',
-          note: '和' + who + (shotSrc === 'sms' ? '的短信' : shotSrc === 'dm' ? '的私信' : '的聊天'),
+          name: shotSrcName,
+          note: '和' + who + shotSrcNote,
           at: at,
           src: storedSrc,
           shotAt: at,
@@ -1843,6 +2282,15 @@
     return any;
   }
 
+  function shotTargetsFor(c) {
+    const out = {};
+    const momentOn = c.shotMomentEnabled !== false;
+    const momentPct = c.shotMomentProb == null ? 100 : Number(c.shotMomentProb);
+    if (momentOn && chance(momentPct)) out.moment = 1;
+    if (c.shotVchatEnabled && chance(Number(c.shotVchatProb))) out.vchat = 1;
+    if (c.shotQchatEnabled && chance(Number(c.shotQchatProb))) out.qchat = 1;
+    return out;
+  }
   function onUserMessage(source, msg, threadMsgs, cid) {
     const p = contact(cid);
     if (!p) return false;
@@ -1853,6 +2301,9 @@
     const cool = timeMsOf(c, 'shotCooldownMin', 'shotCooldownUnit', 45, 'min', true);
     if (cool && Date.now() - lastShotAtOf(p.id) < cool) return false;
     if (!chance(shotProb(c, source))) return false;
+    const targets = shotTargetsFor(c);
+    const saveAlbum = !!c.shotAlbumEnabled && chance(Number(c.shotAlbumProb));
+    if (!targets.moment && !targets.vchat && !targets.qchat && !saveAlbum) return false;
     const shots = buildShots(source, msg, threadMsgs, c, p.id);
     if (!shots.length) return false;
     const caption = decorate(pickShotCaption(p.id, c, recentTexts(30)), c, false, p.id);
@@ -1865,7 +2316,8 @@
       kind: 'shot', by: p.name, byId: p.id,
       text: caption,
       shots: shots,
-      saveAlbum: !!c.shotAlbumEnabled && chance(Number(c.shotAlbumProb)),
+      targets: targets,
+      saveAlbum: saveAlbum,
       createdAt: Date.now(),
       due: Date.now() + rnd(lo, hi)
     };
@@ -1875,6 +2327,7 @@
     schedule();
     return true;
   }
+
 
   /* 聊天页新消息：只在「我」刚发出文字时触发一次。
      示例对话的时间可能比当前时间晚，所以按消息条数判断新消息，不按 at。 */
@@ -1933,66 +2386,133 @@
     catch (e) { return false; }
   }
 
-  function ensureFeedFor(p) {
+  function platformStateMap(platform) {
+    if (platform === 'vchat') {
+      if (!state.nextVchat || typeof state.nextVchat !== 'object') state.nextVchat = {};
+      return state.nextVchat;
+    }
+    if (platform === 'qchat') {
+      if (!state.nextQchat || typeof state.nextQchat !== 'object') state.nextQchat = {};
+      return state.nextQchat;
+    }
+    if (!state.next || typeof state.next !== 'object') state.next = {};
+    return state.next;
+  }
+  function platformNext(platform, c, posted, now) {
+    const F = PLATFORM_FEED[platform];
+    const lo = timeMsOf(c, F.min, F.unit, 90, 'min');
+    const hi = Math.max(lo, timeMsOf(c, F.max, F.unit, 480, 'min'));
+    let t = now + rnd(lo, hi);
+    if (posted) {
+      const cool = timeMsOf(c, F.cool, F.coolUnit, 60, 'min', true);
+      t = Math.max(t, now + cool);
+    }
+    return t;
+  }
+  function platformCountToday(platform, cid, today) {
+    const who = String(cid || 'ta');
+    if (platform === 'vchat') {
+      const doc = rawDoc(VCHAT_KEY);
+      return doc && Array.isArray(doc.posts) ? doc.posts.filter(function (m) {
+        return m && String(m.cid || '') === who && dayKey(m.at) === today && !/^test/i.test(String(m.id || ''));
+      }).length : 0;
+    }
+    if (platform === 'qchat') {
+      const doc = rawDoc(QCHAT_KEY);
+      return doc && Array.isArray(doc.zoneFeedPosts) ? doc.zoneFeedPosts.filter(function (m) {
+        return m && String(m.cid || '') === who && dayKey(m.at) === today && !/^test/i.test(String(m.id || ''));
+      }).length : 0;
+    }
+    return (H.S.moments || []).filter(function (m) {
+      return m && m.byId === who && dayKey(m.at) === today && !/^test/i.test(String(m.id || ''));
+    }).length;
+  }
+  function recentTextsFor(platform, cid, n) {
+    const who = String(cid || 'ta');
+    let list = [];
+    if (platform === 'vchat') {
+      const doc = rawDoc(VCHAT_KEY);
+      list = doc && Array.isArray(doc.posts) ? doc.posts.filter(function (m) { return m && String(m.cid || '') === who && !/^test/i.test(String(m.id || '')); }) : [];
+    } else if (platform === 'qchat') {
+      const doc = rawDoc(QCHAT_KEY);
+      list = doc && Array.isArray(doc.zoneFeedPosts) ? doc.zoneFeedPosts.filter(function (m) { return m && String(m.cid || '') === who && !/^test/i.test(String(m.id || '')); }) : [];
+    } else {
+      list = (H.S.moments || []).filter(function (m) { return m && String(m.byId || 'ta') === who && !/^test/i.test(String(m.id || '')); });
+    }
+    return list.slice(-n).map(function (m) { return String(m.text || ''); });
+  }
+  function pickPlatformPostText(platform, id, c, used) {
+    const F = PLATFORM_FEED[platform];
+    return pickCombinedText(id, c, used, {
+      momentPct: c[F.cardProb],
+      chatPct: c[F.chatProb]
+    });
+  }
+  function ensurePlatformFeedFor(platform, p) {
     if (!p) return;
+    const F = PLATFORM_FEED[platform];
     const c = conf(p.id);
     const now = Date.now();
-    const next = Number(state.next[p.id]);
-    const theirs = (H.S.moments || []).filter(function (m) {
-      return m && m.byId === p.id && !/^test/i.test(String(m.id || ''));
-    });
+    const map = platformStateMap(platform);
+    const next = Number(map[p.id]);
     const today = dayKey(now);
-    const todayCount = theirs.filter(function (m) { return dayKey(m.at) === today; }).length;
-
-    if (!c.postEnabled) {
+    const todayCount = platformCountToday(platform, p.id, today);
+    if (!c[F.enabled]) {
       if (!isFinite(next) || next <= now) {
-        state.next[p.id] = nextSlot(now, c, false);
+        map[p.id] = platformNext(platform, c, false, now);
         save();
       }
       return;
     }
-
     /* 言字卡首轮只摊起点、不当场投递：2~10 分钟后开始掷 */
     if (!isFinite(next)) {
-      state.next[p.id] = now + rnd(120, 600) * 1000;
+      map[p.id] = now + rnd(120, 600) * 1000;
       save();
       return;
     }
     if (now < next) return;
-
-    /* 离开太久（>24h）的账不再补，只重新排期 */
     const stale = now - next > 24 * 3600e3;
     let posted = false;
-    if (!stale && !dndOn() && todayCount < c.dailyMaxMoments && chance(c.publishProbability)) {
-      const text = decorate(pickPostText(p.id, c, recentTexts(30)), c, false, p.id);
+    if (!stale && !dndOn() && todayCount < Number(c[F.daily] || 0) && chance(c[F.prob])) {
+      const text = decorate(pickPlatformPostText(platform, p.id, c, recentTextsFor(platform, p.id, 30)), c, false, p.id);
       if (text) {
-        const postEv = { kind: 'post', by: p.name, byId: p.id, text: text, due: now };
-        const photos = pickCardPhotos(p.id, c.postImageProb, c.postImageMax);
-        if (photos.length) postEv.photos = photos;
-        queue(postEv);
+        const ev = {
+          kind: platform === 'moments' ? 'post' : (platform + '-post'),
+          by: p.name, byId: p.id, text: text, due: now
+        };
+        const photos = pickCardPhotos(p.id, c[F.imgProb], c[F.imgMax]);
+        if (photos.length) ev.photos = photos;
+        queue(ev);
         flush();
         posted = true;
       } else {
         remindEmptyCards('post');
       }
     }
-
     const total = todayCount + (posted ? 1 : 0);
-    state.next[p.id] = total >= c.dailyMaxMoments ? tomorrowAt(now) : nextSlot(now, c, posted);
+    map[p.id] = total >= Number(c[F.daily] || 0) ? tomorrowAt(now) : platformNext(platform, c, posted, now);
     save();
   }
+  function ensureFeedFor(p) { ensurePlatformFeedFor('moments', p); }
   function ensureFeed() {
     const list = contactListSafe();
     const seen = {};
+    const contacts = [];
     list.forEach(function (x) {
       if (!x || !x.id || seen[x.id]) return;
       seen[x.id] = 1;
-      try { ensureFeedFor(contact(x.id)); } catch (e) {}
+      const p = contact(x.id);
+      if (p) contacts.push(p);
     });
-    if (!list.length) {
+    if (!contacts.length) {
       const p = contact();
-      if (p) ensureFeedFor(p);
+      if (p) contacts.push(p);
     }
+    ['moments', 'vchat', 'qchat'].forEach(function (platform) {
+      contacts.forEach(function (p) {
+        try { ensurePlatformFeedFor(platform, p); } catch (e) {}
+      });
+    });
     schedule();
   }
 
@@ -2002,7 +2522,7 @@
     if (!p) return { ok: false, msg: '还没有联系人，先去聊天建立联系人' };
     const c = conf(p.id);
     const now = Date.now();
-    if (kind === 'shot') {
+    if (kind === 'shot' || kind === 'shot-vchat' || kind === 'shot-qchat') {
       const text = decorate(pickShotCaption(p.id, c, []), c, false, p.id);
       if (!text) {
         return { ok: false, msg: '没有可用的截图配文，请到字卡库添加或启用字卡' };
@@ -2015,42 +2535,57 @@
       ];
       const shots = buildShots('chat', thread[thread.length - 1], thread, c, p.id);
       if (!shots.length) return { ok: false, msg: '试发失败，请稍后再试' };
-      const ev = { kind: 'shot', by: p.name, byId: p.id, text: text, shots: shots, due: now, test: 1 };
+      const targets = kind === 'shot-vchat' ? { vchat: 1 } : kind === 'shot-qchat' ? { qchat: 1 } : { moment: 1 };
+      const ev = { kind: 'shot', by: p.name, byId: p.id, text: text, shots: shots, targets: targets, due: now, test: 1 };
       const photos = pickCardPhotos(p.id, c.shotImageProb, c.shotImageMax);
       if (photos.length) ev.photos = photos;
       if (!apply(ev)) return { ok: false, msg: '试发失败，请稍后再试' };
       emit();
+      const where = kind === 'shot-vchat' ? '去 VChat 朋友圈看看' : kind === 'shot-qchat' ? '去 qchat 动态看看' : '去动态页看看';
       return {
         ok: true,
-        msg: '已试发一条截图动态' +
+        msg: '已试发一条截图' + (kind === 'shot-vchat' ? '朋友圈' : kind === 'shot-qchat' ? '说说' : '动态') +
           (shots.length > 1 ? '（' + shots.length + ' 张截图）' : '') +
-          (photos.length ? '（带 ' + photos.length + ' 张图）' : '') + '，去动态页看看'
+          (photos.length ? '（带 ' + photos.length + ' 张图）' : '') + '，' + where
       };
     }
-    const text = decorate(pickPostText(p.id, c, []), c, false, p.id);
+    const platform = kind === 'vchat-post' || kind === 'vchat' ? 'vchat' : kind === 'qchat-post' || kind === 'qchat' ? 'qchat' : 'moments';
+    const F = PLATFORM_FEED[platform];
+    const text = decorate(pickPlatformPostText(platform, p.id, c, []), c, false, p.id);
     if (!text) {
       return { ok: false, msg: '没有可用的发圈文字，请到字卡库添加或启用字卡' };
     }
-    const ev = { kind: 'post', by: p.name, byId: p.id, text: text, due: now, test: 1 };
-    const photos = pickCardPhotos(p.id, c.postImageProb, c.postImageMax);
+    const ev = {
+      kind: platform === 'moments' ? 'post' : (platform + '-post'),
+      by: p.name, byId: p.id, text: text, due: now, test: 1
+    };
+    const photos = pickCardPhotos(p.id, c[F.imgProb], c[F.imgMax]);
     if (photos.length) ev.photos = photos;
     if (!apply(ev)) return { ok: false, msg: '试发失败，请稍后再试' };
     emit();
+    const where = platform === 'vchat' ? 'VChat 朋友圈' : platform === 'qchat' ? 'qchat 动态' : '动态页';
     return {
       ok: true,
-      msg: '已试发一条动态' + (photos.length ? '（带 ' + photos.length + ' 张图）' : '') + '，去动态页看看'
+      msg: '已试发一条' + (platform === 'moments' ? '动态' : platform === 'vchat' ? '朋友圈动态' : '说说') +
+        (photos.length ? '（带 ' + photos.length + ' 张图）' : '') + '，去' + where + '看看'
     };
   }
+
 
   /* 设置里刚打开「自己发动态」时，不用等满一轮间隔 */
   function kick(cid) {
     const list = cid ? [contact(cid)] : contactListSafe().map(function (x) { return contact(x.id); });
     list.forEach(function (p) {
-      if (p && p.id) state.next[p.id] = Date.now() + rnd(15, 45) * 1000;
+      if (!p || !p.id) return;
+      const t = Date.now() + rnd(15, 45) * 1000;
+      state.next[p.id] = t;
+      platformStateMap('vchat')[p.id] = t;
+      platformStateMap('qchat')[p.id] = t;
     });
     save();
     ensureFeed();
   }
+
 
   /* ---------------- 启动 ---------------- */
   /* 旧的图片字卡如果还是超长 data:image 内嵌图，分批转进 IndexedDB（mref），
@@ -2174,6 +2709,74 @@
     } catch (e) {}
   }, 60000);
 
+  /* ---------------- 我发 VChat / qchat 动态后：TA 点赞 / 评论 / 回评 ---------------- */
+  function likeDue(c, base) {
+    const lo = timeMsOf(c, 'likeMinSec', 'likeUnit', 2, 's');
+    const hi = Math.max(lo, timeMsOf(c, 'likeMaxSec', 'likeUnit', 120, 's'));
+    return base + rnd(lo, hi);
+  }
+  function commentDue(c, base) {
+    const lo = timeMsOf(c, 'commentMinSec', 'commentUnit', 1, 's');
+    const hi = Math.max(lo, timeMsOf(c, 'commentMaxSec', 'commentUnit', 60, 's'));
+    return base + rnd(lo, hi);
+  }
+  function replyDue(c, base) {
+    const lo = timeMsOf(c, 'replyMinSec', 'replyUnit', 20, 's');
+    const hi = Math.max(lo, timeMsOf(c, 'replyMaxSec', 'replyUnit', 240, 's'));
+    return base + rnd(lo, hi);
+  }
+  function onMyPlatformPost(platform, post, cid) {
+    if (!post || !post.id) return;
+    const list = cid ? [contact(cid)] : contactListSafe().map(function (x) { return contact(x.id); });
+    const seen = {};
+    const F = PLATFORM_FEED[platform];
+    list.forEach(function (p) {
+      if (!p || !p.id || seen[p.id]) return;
+      seen[p.id] = 1;
+      const c = conf(p.id);
+      const base = Date.now();
+      if (chance(c[F.likeKey])) {
+        queue({ kind: F.likeEvt, postId: post.id, by: p.name, byId: p.id, due: likeDue(c, base) });
+      }
+      if (chance(c[F.commentKey])) {
+        const text = commentText(p.id, c, []);
+        if (text) {
+          queue({ kind: F.commentEvt, postId: post.id, by: p.name, byId: p.id, text: text, due: commentDue(c, base) });
+        }
+      }
+    });
+    save();
+    schedule();
+  }
+  function onMyPlatformComment(platform, post, cmt, cid) {
+    if (!post || !post.id || !cmt) return;
+    const F = PLATFORM_FEED[platform];
+    const list = [];
+    if (post.cid && post.cid !== 'me') list.push(contact(post.cid));
+    else if (cid) list.push(contact(cid));
+    else contactListSafe().forEach(function (x) { list.push(contact(x.id)); });
+    const seen = {};
+    list.forEach(function (p) {
+      if (!p || !p.id || seen[p.id]) return;
+      seen[p.id] = 1;
+      const c = conf(p.id);
+      if (!chance(c[F.replyKey])) return;
+      const text = commentText(p.id, c, [cmt.text]);
+      if (!text) return;
+      queue({
+        kind: F.commentEvt, postId: post.id, by: p.name, byId: p.id,
+        text: text, to: myName(), toText: String(cmt.text || '').slice(0, 40),
+        due: replyDue(c, Date.now())
+      });
+    });
+    save();
+    schedule();
+  }
+  function onMyVchatPost(post, cid) { onMyPlatformPost('vchat', post, cid); }
+  function onMyVchatComment(post, cmt, cid) { onMyPlatformComment('vchat', post, cmt, cid); }
+  function onMyQchatPost(post, cid) { onMyPlatformPost('qchat', post, cid); }
+  function onMyQchatComment(post, cmt, cid) { onMyPlatformComment('qchat', post, cmt, cid); }
+
   H.social = {
     KEY: KEY,
     contact: contact,
@@ -2181,11 +2784,16 @@
     flush: flush,
     onMyPost: onMyPost,
     onMyComment: onMyComment,
+    onMyVchatPost: onMyVchatPost,
+    onMyVchatComment: onMyVchatComment,
+    onMyQchatPost: onMyQchatPost,
+    onMyQchatComment: onMyQchatComment,
+    pushExternalPost: pushExternalPost,
     onUserMessage: onUserMessage,
     testPost: testPost,
     kick: kick,
     reset: function () {
-      state = { v: 2, pending: [], next: {}, lastShotAt: 0, lastShotAtBy: {} };
+      state = { v: 2, pending: [], next: {}, nextVchat: {}, nextQchat: {}, lastShotAt: 0, lastShotAtBy: {} };
       try { localStorage.removeItem(KEY); } catch (e) {}
     },
     pendingCount: function () { return state.pending.length; }

@@ -15,14 +15,18 @@
   const PAGE = 'p3-checkin';
   const SNOW_KEY = 'yanio.snow.v1';
   const SNOW_DEFAULT = {
-    sendPct: 30, twoPct: 20, threePct: 5, momentPct: 20,
+    sendPct: 30, twoPct: 20, threePct: 5,
+    momentOn: true, momentPct: 20,
+    vchatOn: false, vchatPct: 20,
+    qchatOn: false, qchatPct: 20,
     remindPct: 60, syncReply: false, migratedSyncReplyV2: true, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45
   };
   const CHECK_DEFAULT = {
     mode: 'text', on: true, auto: true, every: 30, everyUnit: 'min', pct: 30,
     twoPct: 20, threePct: 5, nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: false,
     contactWeights: {}, multiPending: true, chatPct: 100, smsPct: 100, dmPct: 100,
-    linkStealPct: 100, linkStatusPct: 100
+    linkStealPct: 100, linkStatusPct: 100,
+    probeOn: true, probePct: 20, probeCool: 20, probeCoolUnit: 'min', lastProbeAt: 0, lastProbeSeen: 0
   };
   function checkDefaults() {
     try {
@@ -34,7 +38,7 @@
   const STEAL_NAME = { chat: '聊天偷发', sms: '短信偷发', dm: '私信偷发', like: '偷赞', comment: '偷评', repost: '偷转', post: '偷发动态' };
   const STATUS_NAME = { 'direct': '直接更换', 'request': '提出申请', 'request-direct': '申请已同意', 'request-declined': '申请被拒' };
   const TABS = [
-    { id: 'check', name: '查岗' },
+    { id: 'check', name: '被查岗' },
     { id: 'steal', name: '偷拿手机' },
     { id: 'status', name: '换状态' },
     { id: 'fwd', name: '转发' },
@@ -152,7 +156,12 @@
       sendPct: pct(x.sendPct, SNOW_DEFAULT.sendPct),
       twoPct: pct(x.twoPct, SNOW_DEFAULT.twoPct),
       threePct: pct(x.threePct, SNOW_DEFAULT.threePct),
+      momentOn: x.momentOn !== false,
       momentPct: pct(x.momentPct, SNOW_DEFAULT.momentPct),
+      vchatOn: x.vchatOn === true,
+      vchatPct: pct(x.vchatPct, SNOW_DEFAULT.vchatPct),
+      qchatOn: x.qchatOn === true,
+      qchatPct: pct(x.qchatPct, SNOW_DEFAULT.qchatPct),
       remindPct: pct(x.remindPct, SNOW_DEFAULT.remindPct),
       /* 旧默认会复制我的回复到其他查岗框；迁移后默认关闭，用户可手动打开 */
       syncReply: legacyReply ? false : x.syncReply !== false,
@@ -384,12 +393,36 @@
     if (r.state === 'closed') return '没有回复 · 已结束';
     return r.nudged ? '已追问 · 等回复' : '等回复';
   }
+  const SRC_NAME = { manual: '手动触发', auto: '自动查岗', proactive: 'TA 主动', snow: '雪迹查岗' };
+  function srcText(r) { return (r && SRC_NAME[r.source]) || ''; }
+  function relAgo(ts) {
+    const d = Date.now() - (Number(ts) || 0);
+    if (d < 60e3) return '刚刚';
+    if (d < 3600e3) return Math.max(1, Math.round(d / 60e3)) + ' 分钟前';
+    if (d < 86400e3) return Math.round(d / 3600e3) + ' 小时前';
+    return H.dayLabel ? H.dayLabel(Number(ts) || 0) : H.hm(Number(ts) || Date.now());
+  }
+  function probeText(r) {
+    const p = r && r.probe;
+    if (!p || typeof p !== 'object') return '';
+    const parts = [];
+    if (p.chat) parts.push('聊天 ' + p.chat + ' 条');
+    if (p.sms) parts.push('短信 ' + p.sms + ' 条');
+    if (p.dm) parts.push('私信 ' + p.dm + ' 条');
+    if (p.moments) parts.push('动态 ' + p.moments + ' 条');
+    if (!parts.length && !p.lastAt) return '';
+    let out = 'TA 看过：' + (parts.join(' · ') || '你的记录');
+    if (p.lastAt) out += ' · 最近活跃 ' + relAgo(p.lastAt);
+    if (p.lastText) out += ' · 「' + p.lastText + '」';
+    return out;
+  }
   function recFields(r) {
     const extra = [];
     if (r.steal) extra.push('偷拿：' + (STEAL_NAME[r.steal] || r.steal));
     if (r.statusAction) extra.push('换状态：' + (STATUS_NAME[r.statusAction] || r.statusAction));
     return [
       recordContactName(r), chsText(r, true), r.text || '', recStateText(r),
+      srcText(r), probeText(r), r.replyText || '', r.nudgeText || '', r.feedbackText || '',
       extra.join(' '), H.hm(Number(r.at) || Date.now()),
       RK.dayLabel ? RK.dayLabel(Number(r.at) || 0) : '', r.state === 'pending' ? '等回复 进行中' : '已回应 已结束'
     ];
@@ -401,13 +434,20 @@
     if (r.statusAction) extra.push('换状态：' + (STATUS_NAME[r.statusAction] || r.statusAction));
     const stateCls = r.state === 'pending' ? 'wait' : (r.state === 'replied' ? 'ok' : 'end');
     const recName = recordContactName(r);
+    const srcLab = srcText(r);
+    const prb = probeText(r);
     return '<div class="ck-rec' + (r.state === 'pending' ? ' is-pending' : '') + '">' +
       '<div class="ck-rec-top">' +
         '<span class="ck-rec-kind ' + mode + '">' + (mode === 'snow' ? '雪迹查岗' : '文字查岗') + '</span>' +
+        (srcLab ? '<span class="ck-rec-src">' + hi(srcLab) + '</span>' : '') +
         '<b>' + hi((recName ? recName + ' · ' : '') + chsText(r, true)) + '</b>' +
         '<em>' + esc(H.hm(Number(r.at) || Date.now())) + '</em>' +
       '</div>' +
       '<p class="ck-rec-text">「' + hi(r.text || '') + '」</p>' +
+      (prb ? '<p class="ck-rec-probe">' + hi(prb) + '</p>' : '') +
+      (r.replyText ? '<p class="ck-rec-line"><span>我的回复</span>「' + hi(r.replyText) + '」</p>' : '') +
+      (r.nudgeText ? '<p class="ck-rec-line"><span>追问</span>「' + hi(r.nudgeText) + '」</p>' : '') +
+      (r.feedbackText ? '<p class="ck-rec-line"><span>收网反馈</span>「' + hi(r.feedbackText) + '」</p>' : '') +
       '<div class="ck-rec-meta"><span class="ck-pill ' + stateCls + '">' + hi(recStateText(r)) + '</span>' +
         (extra.length ? '<span class="ck-rec-extra">' + hi(extra.join(' · ')) + '</span>' : '') +
       '</div>' +
@@ -423,7 +463,7 @@
     if (!filtered.length) {
       return '<p class="ck-empty">' + ((RK.stateHasFilter && RK.stateHasFilter(st))
         ? '没有匹配的查岗记录。'
-        : (mode === 'snow' ? '还没有雪迹查岗记录。切到「雪迹查岗」模式或点上面的按钮发起。' : '还没有文字查岗记录。点上面的按钮或等自动查岗发起。')) + '</p>';
+        : (mode === 'snow' ? '还没有雪迹查岗记录。切到「雪迹查岗」模式或点上面的按钮发起。' : '还没有文字查岗记录。点上面的按钮、等自动查岗，或让 TA 主动查岗（发现你有新动静时会来）。')) + '</p>';
     }
     if (!RK.groups || !RK.groupsHtml) return filtered.map(function (r) { return recCardHtml(r, mode, parsed); }).join('');
     const groups = RK.groups(filtered, { ts: function (r) { return r.at; }, state: st });
@@ -445,7 +485,7 @@
       state: st,
       total: list.length,
       shown: filtered.length,
-      placeholder: mode === 'snow' ? '搜联系人、文案、框、状态或日期… 多词/“短语”/-排除' : '搜查岗文案、框、状态或日期… 多词/“短语”/-排除'
+      placeholder: mode === 'snow' ? '搜联系人、来源、文案、我的回复、框或日期… 多词/“短语”/-排除' : '搜联系人、来源、文案、我的回复、框或日期… 多词/“短语”/-排除'
     }) : '';
     return bar + '<div data-ck-rec-list>' + recListInner(mode) + '</div>';
   }
@@ -482,8 +522,8 @@
           '<span>雪迹查岗</span><em>' + snowList.length + '</em></button>' +
       '</div>' +
       '<p class="ck-hint">' + (mode === 'snow'
-        ? '雪迹查岗单独记录：主框 / 查岗框、首次回复、追问与联动结果，不会和文字查岗混在一起。'
-        : '文字查岗单独记录：开场文案、发到的框、首次回复与追问 / 联动结果。') + '</p>' +
+        ? '雪迹查岗单独记录：来源、TA 看过的动静、主框 / 查岗框、我的回复、追问与联动结果都会写进历史。'
+        : '文字查岗单独记录：来源（手动 / 自动 / TA 主动）、TA 看过的动静、开场文案、发到的框、我的回复、追问与联动结果。') + '</p>' +
       '<div data-ck-recs-wrap>' + recWrapHtml(mode) + '</div>' +
     '</div>';
   }
@@ -506,6 +546,10 @@
     const mode = ck.mode === 'snow' ? 'snow' : 'text';
     const on = !!ck.on;
     const auto = !!ck.auto;
+    const probeOn = ck.probeOn !== false;
+    const probePct = ck.probePct == null ? 20 : ck.probePct;
+    const probeCool = ck.probeCool == null ? 20 : ck.probeCool;
+    const probeCoolUnit = ck.probeCoolUnit || 'min';
     const multi = contactList().length > 1;
     const twoPct = commonVal(cid, 'twoPct');
     const threePct = commonVal(cid, 'threePct');
@@ -526,8 +570,8 @@
     const master = '<div class="ck-master' + (on ? '' : ' is-off') + '">' +
       '<div class="ck-master-top">' +
         '<div class="ck-master-main">' +
-          '<span class="ck-kicker">CHECK · 查岗</span>' +
-          '<h3 class="ck-title">查岗</h3>' +
+          '<span class="ck-kicker">CHECK · 被查岗</span>' +
+          '<h3 class="ck-title">被查岗</h3>' +
           '<p class="ck-sub">' + (on
             ? ('当前是「' + modeLabel + '」模式。' + (mode === 'snow' ? 'TA 会留一份雪迹作品，一次发到 2~3 个聊天框等你回复。' : 'TA 会从字卡库挑一句查岗文案，发到聊天 / 短信 / 私信等你回复。'))
             : '查岗总开关已关闭：自动查岗、雪迹查岗和查岗联动都不会触发；已有待回复查岗也会暂停追问 / 收网。') + '</p>' +
@@ -561,6 +605,15 @@
             probRow('到点触发概率', '0–100%，越高越容易自动查岗；没掷中会再等一轮', pctCtrl('data-ck-relay-num', 'check.pct', ck.pct)) +
           '</div>' +
         '</div>' +
+        '<div class="ck-subhead">TA 主动查岗</div>' +
+        swRow('TA 主动查岗', '开着：TA 发现你最近发过消息 / 动态，会自己过来查岗；关着：只按自动间隔与手动按钮触发。每次都会留一条带「TA 看过什么」的历史记录。', 'data-ck-relay-sw', 'check.probeOn', probeOn) +
+        '<div class="ck-prob' + (probeOn ? '' : ' is-off') + '">' +
+          '<div class="ck-prob-head"><b>主动触发</b><em>' + (probeOn ? '只有发现 30 分钟内的新动静才掷一次；旧记录只当作看过' : '「TA 主动查岗」已关闭，下面数值暂不生效') + '</em></div>' +
+          '<div class="ck-grid">' +
+            probRow('主动查岗概率', '每次发现新动静时掷一次', pctCtrl('data-ck-relay-num', 'check.probePct', probePct)) +
+            probRow('主动查岗冷却', '主动查过一次后至少等这么久', timeCtrl('data-ck-relay-num', 'check.probeCool', probeCool, 'data-ck-relay-unit', 'check.probeCoolUnit', probeCoolUnit)) +
+          '</div>' +
+        '</div>' +
       '</div>'
     );
 
@@ -576,7 +629,7 @@
         probRow('私信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.dmPct', ck.dmPct == null ? 100 : ck.dmPct)) +
       '</div>' +
       '<p class="ck-hint">权重越高越容易被先选中；全部填 0 时按三个框等概率兜底。' +
-        (mode === 'snow' ? '雪迹查岗（手动 / 自动 / 联系人主动留下的雪迹多框外发）都会把作品图片发到选中的框，第一个框是主框，其余标为查岗转发。' : '文字查岗会把开场文案发到选中的框，第一个框是主框，其余标为查岗转发；雪迹多框外发目前只在「雪迹查岗」模式下进入查岗流程。') + '</p>' +
+        (mode === 'snow' ? '雪迹查岗（手动 / 自动 / 联系人主动留下的雪迹多框外发）都会把作品图片发到选中的框，第一个框是主框，其余标为查岗转发。' : '文字查岗会把开场文案发到选中的框，第一个框是主框，其余标为查岗转发；雪迹多框外发目前只在「雪迹查岗」模式下进入查岗流程。') + ' 桌面「设置 → 聊天框」里关闭了主动 / 雪迹权限的框不会收到查岗或雪迹作品。' + '</p>' +
       (mode === 'text'
         ? '<div class="ck-note-box"><b>查岗文案</b><p>开场查岗 / 未回追问 / 收网反馈都读字卡库「查手机 → 查岗 → 查岗文案」里启用的文案，系统预设和自行添加都能单张开关。</p>' +
           '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="manage-cards">管理查岗文案</button></div>' +
@@ -587,10 +640,17 @@
           ? '这是雪迹功能自己的外发 / 提醒概率，始终可调；「雪迹查岗」模式多框外发时同样按这里的概率发到聊天框 / 动态 / 只留雪迹提醒。'
           : '这是雪迹功能自己的外发 / 提醒概率，和当前「普通查岗」模式无关；切到「雪迹查岗」模式后，雪迹多框外发才会进入查岗流程。') + '</p>' +
         '<div class="ck-grid">' +
-          probRow('联系人作品发到聊天框', '按概率把雪迹作品发到聊天 / 短信 / 私信', pctCtrl('data-ck-snow-num', 'sendPct', sx.sendPct)) +
-          probRow('作品发动态', '按概率同时发成一条动态', pctCtrl('data-ck-snow-num', 'momentPct', sx.momentPct)) +
+          probRow('联系人作品发到聊天框', '按概率把雪迹作品发到聊天 / 短信 / 私信 / qchat / VChat', pctCtrl('data-ck-snow-num', 'sendPct', sx.sendPct)) +
           probRow('只留在雪迹时提醒查看', '没外发时按概率亮未读并提醒', pctCtrl('data-ck-snow-num', 'remindPct', sx.remindPct)) +
         '</div>' +
+        '<div class="ck-subhead">发到动态平台（权限 + 概率）</div>' +
+        swRow('作品发到动态', '开着才按概率把雪迹作品发成一条站内动态', 'data-ck-snow-sw', 'momentOn', sx.momentOn !== false) +
+        probRow('动态概率', '关掉权限或填 0% 就不会发到动态', pctCtrl('data-ck-snow-num', 'momentPct', sx.momentPct)) +
+        swRow('作品发到 VChat 朋友圈', '开着才按概率把雪迹图片发到 VChat 朋友圈', 'data-ck-snow-sw', 'vchatOn', sx.vchatOn) +
+        probRow('VChat 朋友圈概率', '和站内动态、qchat 动态各掷各的概率', pctCtrl('data-ck-snow-num', 'vchatPct', sx.vchatPct)) +
+        swRow('作品发到 qchat 动态', '开着才按概率把雪迹图片发到 qchat 说说', 'data-ck-snow-sw', 'qchatOn', sx.qchatOn) +
+        probRow('qchat 动态概率', '和站内动态、VChat 朋友圈各掷各的概率', pctCtrl('data-ck-snow-num', 'qchatPct', sx.qchatPct)) +
+        '<p class="ck-hint">这里的聊天框发送权限在 设置 → 聊天框 → 雪迹发送；动态平台去向与概率也可以到 设置 → 动态 → 雪迹图片发到动态平台 调同一份设置。</p>' +
         '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="open-snow">打开雪迹</button></div>' +
       '</div>' +
     '</div>';
@@ -761,13 +821,22 @@
   }
 
   /* ---------------- 跨页转发页 ---------------- */
+  function fwdPermRows(cid) {
+    const P = window.YanioChatPerm || (window.Y && window.Y.chatPerm);
+    if (!P || typeof P.summary !== 'function') return '';
+    return '<div class="ck-subhead">转发权限（桌面设置 → 聊天框）</div>' +
+      '<p class="ck-hint"><b>允许来源：</b>' + esc(P.summary('fwdOut', cid)) + '</p>' +
+      '<p class="ck-hint"><b>允许转发到：</b>' + esc(P.summary('fwdIn', cid)) + '</p>' +
+      '<p class="ck-hint">新聊天框（qchat / VChat / 音乐私信）默认不参与自动转发；需要时可在设置里单独勾选。雪迹作品的发送目标也在同一页（默认只发桌面聊天）。</p>' +
+      '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="fwd-perm">去设置 → 聊天框</button></div>';
+  }
   function fwdHtml() {
     const o = relayLoad(curCid());
     const f = o.fwd || {};
     const on = !!f.on;
     return '<div class="ck-page">' +
       '<div class="ck-hero"><span class="ck-kicker">RELAY</span><h3>跨页转发</h3>' +
-        '<p>你在聊天 / 短信 / 动态私信里说的话，TA 会按概率悄悄转到另一边。总开关关掉后只保留手动长按转发。</p></div>' +
+        '<p>你在聊天 / 短信 / 动态私信 / qchat / VChat / 音乐私信里说的话，TA 会按概率悄悄转到另一个允许的框。总开关关掉后只保留手动长按转发。</p></div>' +
       '<div class="ck-card">' +
         swRow('跨页转发', '总开关：关闭后不会自动跨页转发，手动长按转发仍可用。', 'data-ck-relay-sw', 'fwd.on', on) +
         '<div class="ck-prob' + (on ? '' : ' is-off') + '">' +
@@ -777,9 +846,7 @@
             probRow('冷却', '转发过一次后至少等这么久', timeCtrl('data-ck-relay-num', 'fwd.cool', f.cool == null ? 15 : f.cool, 'data-ck-relay-unit', 'fwd.coolUnit', f.coolUnit || 'min')) +
           '</div>' +
         '</div>' +
-        '<div class="ck-subhead">转发方向</div>' +
-        swRow('从聊天转到短信 / 私信', '你在聊天里说的话，按概率转到对面的短信 / 私信', 'data-ck-relay-sw', 'fwd.chat', f.chat !== false) +
-        swRow('从短信 / 私信转到聊天', '你在短信 / 私信里说的话，按概率转到聊天', 'data-ck-relay-sw', 'fwd.sms', f.sms !== false) +
+        fwdPermRows(curCid()) +
         '<p class="ck-hint">长按消息可以手动转发，不受概率和冷却影响。</p>' +
       '</div>' +
       '<button type="button" class="rp-reset" data-ck-act="fwd-reset">恢复转发默认值</button>' +
@@ -850,6 +917,7 @@
     else body = checkHtml();
     rootEl.innerHTML = '<div class="ck-app">' + contactBarHtml() + tabsHtml() + body + '</div>';
     rootEl.scrollTop = top;
+    try { if (H.labelSwitches) H.labelSwitches(rootEl); } catch (e) {}
     bindRecs();
     paintPageCard();
   }
@@ -967,6 +1035,16 @@
     relaySave(o, id);
     paint();
   }
+  function toggleSnowSwitch(key) {
+    const id = curCid();
+    const sx = snowExt(id);
+    if (key === 'momentOn') sx.momentOn = !(sx.momentOn !== false);
+    else if (key === 'vchatOn') sx.vchatOn = !sx.vchatOn;
+    else if (key === 'qchatOn') sx.qchatOn = !sx.qchatOn;
+    else return;
+    saveSnowExt(sx, id);
+    paint();
+  }
 
   function channelList(chs) {
     return (chs || []).map(function (ch) { return CH_LABEL[ch] || ch; }).join(' / ') || '聊天';
@@ -987,6 +1065,7 @@
     else if (res && res.reason === 'dnd') H.toast('免打扰中，稍后再试');
     else if (res && res.reason === 'empty') H.toast(ck.mode === 'snow' ? '雪迹里没有可用的字卡或图案' : '字卡库「查岗文案」里没有启用的开场文案，请添加或启用');
     else if (res && res.reason === 'snow') H.toast('雪迹查岗还没准备好');
+    else if (res && res.reason === 'perm') H.toast('雪迹发送权限里没有勾选聊天 / 短信 / 私信，请到 设置 → 聊天框 勾选');
     else H.toast('这次没发出去，请稍后再试');
   }
 
@@ -1085,6 +1164,15 @@
         paint();
         H.toast('偷拿手机已恢复默认');
       });
+      return;
+    }
+    if (act === 'fwd-perm') {
+      if (typeof H.openSettingsTab === 'function') H.openSettingsTab('boxes', id);
+      else if (typeof H.openApp === 'function') {
+        H.pendingSettingsTab = 'boxes';
+        H.pendingSettingsCid = id;
+        H.openApp('settings');
+      }
       return;
     }
     if (act === 'fwd-reset') {
@@ -1273,6 +1361,7 @@
     if ((el = t.closest('[data-ck-status-sw]'))) { toggleStatus(el.dataset.ckStatusSw, el); return; }
     if ((el = t.closest('[data-ck-common-sw]'))) { toggleCommonSwitch(el.dataset.ckCommonSw, el); return; }
     if ((el = t.closest('[data-ck-link]'))) { toggleLink(el.dataset.ckLink); return; }
+    if ((el = t.closest('[data-ck-snow-sw]'))) { toggleSnowSwitch(el.dataset.ckSnowSw); return; }
   }
 
   function onRootInput(e) {
@@ -1355,7 +1444,7 @@
     paint();
   }
 
-  H.register('checkin', { title: '查岗', build: build });
+  H.register('checkin', { title: '被查岗', build: build });
 
   function initPage() {
     const card = document.getElementById(PAGE);

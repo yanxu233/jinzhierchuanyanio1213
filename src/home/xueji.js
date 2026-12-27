@@ -64,6 +64,33 @@
   function normSize(id) { return BOARD_SIZE_MAP[id] ? id : 'medium'; }
   function ratioCfg(id) { return BOARD_RATIO_MAP[normRatio(id)] || BOARD_RATIOS[0]; }
   function sizeCfg(id) { return BOARD_SIZE_MAP[normSize(id)] || BOARD_SIZES[1]; }
+  /* 画板主题：外观可随时切换，作品与存储结构不变；主题是全局的（yanio.snow.v1 根 theme 优先，settings.theme 兼容） */
+  const BOARD_THEMES = [
+    { id: 'snow', name: '雪地', app: '雪迹', board: '雪地', work: '雪迹', kicker: 'SNOW TRACE',
+      desc: '在雪地上写字、画画，等一份从字卡、预设图案和代码随机线条里留下的作品。',
+      note: '雪面纹理、雪丘雪光与飘雪，字迹带压痕；原来的冬季雪地',
+      cardPool: '雪地短句' },
+    { id: 'paper', name: '白纸', app: '画板', board: '画板', work: '作品', kicker: 'PAPER BOARD',
+      desc: '干净的白纸画板，写字、画画，像随手在纸上留下的一点墨迹。',
+      note: '米白纸面与细方格纹，默认笔迹是平涂墨色',
+      cardPool: '日常短句' },
+    { id: 'kraft', name: '牛皮纸', app: '画板', board: '画板', work: '作品', kicker: 'KRAFT BOARD',
+      desc: '暖棕牛皮纸画板，像一本可以随时翻开的旧手账。',
+      note: '牛皮纸底色与纤维纹，默认笔迹平涂深褐墨色',
+      cardPool: '日常短句' },
+    { id: 'night', name: '夜墨', app: '画板', board: '画板', work: '作品', kicker: 'NIGHT BOARD',
+      desc: '深色画板上的浅色笔迹，像在夜色里留下一行粉笔字。',
+      note: '深蓝墨色底，默认笔迹是浅色粉笔',
+      cardPool: '日常短句' }
+  ];
+  const BOARD_THEME_MAP = {};
+  BOARD_THEMES.forEach(function (t) { BOARD_THEME_MAP[t.id] = t; });
+  function normTheme(id) { return (id && BOARD_THEME_MAP[id]) ? id : 'snow'; }
+  function curTheme() {
+    try { if (DATA && DATA.settings) return normTheme(DATA.settings.theme); } catch (e) {}
+    return 'snow';
+  }
+  function T() { return BOARD_THEME_MAP[curTheme()] || BOARD_THEMES[0]; }
   function dimsFromRatio(id) {
     const r = ratioCfg(id);
     return { w: r.w, h: r.h, ratio: r.id };
@@ -107,7 +134,7 @@
   ];
   const SIZE_LABEL = { small: '小', medium: '中', large: '大' };
   const TYPE_LABEL = { text: '写字', drawing: '画画', mixed: '混合' };
-  const CHANNEL_LABEL = { chat: '聊天', sms: '短信', dm: '私信', moment: '动态' };
+  const CHANNEL_LABEL = { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'VChat', music: '音乐私信', moment: '动态', vchatPost: 'VChat 朋友圈', qchatPost: 'qchat 动态' };
   /* 主动创作 / 回应作品的触发概率可在设置里调整（触发后写字 / 画画各半） */
   /* 联系人「画画」里代码随机线条的占比（其余抽预设图案） */
   const LINE_DOODLE_PCT = 40;
@@ -154,6 +181,49 @@
     { id: 'b38', cat: '其他', text: '今天也辛苦了。' },
     { id: 'b39', cat: '其他', text: '留一片雪给你。' }
   ];
+  /* 非雪地主题使用的通用短句池（不写入存储，数量与雪地池一致，方便设置页直接展示） */
+  const GENERAL_CARDS = [
+    { id: 'g01', cat: '日常分享', text: '今天的光很温柔。' },
+    { id: 'g02', cat: '日常分享', text: '刚喝完一杯热的。' },
+    { id: 'g03', cat: '日常分享', text: '路过一棵开满花的树。' },
+    { id: 'g04', cat: '日常分享', text: '窗外起风了。' },
+    { id: 'g05', cat: '日常分享', text: '今天的云很好看。' },
+    { id: 'g06', cat: '日常分享', text: '晚饭吃得很暖。' },
+    { id: 'g07', cat: '问候', text: '最近还好吗？' },
+    { id: 'g08', cat: '问候', text: '今天有好好吃饭吗？' },
+    { id: 'g09', cat: '问候', text: '出门记得带伞。' },
+    { id: 'g10', cat: '问候', text: '晚上好，今天累不累？' },
+    { id: 'g11', cat: '想念', text: '有点想你了。' },
+    { id: 'g12', cat: '想念', text: '今天也想起你了。' },
+    { id: 'g13', cat: '想念', text: '要是你在旁边就好了。' },
+    { id: 'g14', cat: '想念', text: '想和你一起散步。' },
+    { id: 'g15', cat: '想念', text: '把今天留给你。' },
+    { id: 'g16', cat: '喜欢与亲近', text: '喜欢你。' },
+    { id: 'g17', cat: '喜欢与亲近', text: '和你待在一起很安心。' },
+    { id: 'g18', cat: '喜欢与亲近', text: '想牵你的手。' },
+    { id: 'g19', cat: '喜欢与亲近', text: '有你在就很好。' },
+    { id: 'g20', cat: '喜欢与亲近', text: '悄悄靠近一点。' },
+    { id: 'g21', cat: '玩笑与可爱表达', text: '嘿嘿，被我画到了吧。' },
+    { id: 'g22', cat: '玩笑与可爱表达', text: '抓住你了。' },
+    { id: 'g23', cat: '玩笑与可爱表达', text: '给你留了一个小记号。' },
+    { id: 'g24', cat: '玩笑与可爱表达', text: '不许擦掉哦。' },
+    { id: 'g25', cat: '邀请与约定', text: '下次一起去散步吧。' },
+    { id: 'g26', cat: '邀请与约定', text: '周末一起出去玩？' },
+    { id: 'g27', cat: '邀请与约定', text: '有空来画板找我。' },
+    { id: 'g28', cat: '邀请与约定', text: '说好了，不见不散。' },
+    { id: 'g29', cat: '简短回应', text: '嗯，我在。' },
+    { id: 'g30', cat: '简短回应', text: '好呀。' },
+    { id: 'g31', cat: '简短回应', text: '看见啦。' },
+    { id: 'g32', cat: '简短回应', text: '晚安。' },
+    { id: 'g33', cat: '简短回应', text: '早安。' },
+    { id: 'g34', cat: '其他', text: '慢慢走，不着急。' },
+    { id: 'g35', cat: '其他', text: '今天也辛苦了。' },
+    { id: 'g36', cat: '其他', text: '留一份好心情给你。' },
+    { id: 'g37', cat: '其他', text: '把这一刻记下来。' },
+    { id: 'g38', cat: '其他', text: '这样就很好了。' },
+    { id: 'g39', cat: '其他', text: '下次见。' }
+  ];
+  function builtinCards() { return curTheme() === 'snow' ? BUILTIN_CARDS : GENERAL_CARDS; }
 
   /* ---------------- 预设图案（SVG 路径） ---------------- */
   function PL(d) { return '<path class="xj-line" pathLength="1" d="' + d + '"/>'; }
@@ -368,7 +438,7 @@
     return {
       v: 1,
       settings: {
-        activeOn: true, replyOn: true, animOn: true, snowBg: true,
+        activeOn: true, replyOn: true, animOn: true, snowBg: true, theme: 'snow',
         activeCool: 45, activeCoolUnit: 'min', replyCool: 10, replyCoolUnit: 'min', maxLen: 40,
         activePct: 70, replyPct: 80,
         /* 三类字卡来源：字卡库·系统预设聊天 / 字卡库·自行添加聊天 / 雪迹单独文字库 */
@@ -380,7 +450,7 @@
           recent: { pats: [], fams: [], cards: [] }
         },
         /* 雪迹发送：联系人留下作品时按概率再发到聊天框 / 发动态；一次发 2~3 个框进入查岗模式 */
-        ext: { sendPct: 30, twoPct: 20, threePct: 5, momentPct: 20, remindPct: 60, syncReply: false, migratedSyncReplyV2: true, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45 }
+        ext: { sendPct: 30, twoPct: 20, threePct: 5, momentOn: true, momentPct: 20, vchatOn: false, vchatPct: 20, qchatOn: false, qchatPct: 20, remindPct: 60, syncReply: false, migratedSyncReplyV2: true, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45 }
       },
       customCards: [],
       canvases: [{ id: 'c1', createdAt: Date.now(), ratio: '9:13', size: 'medium' }],
@@ -424,6 +494,18 @@
     if (!isFinite(n)) return def;
     return Math.max(min, Math.min(max, n));
   }
+  /* 查岗记录里「TA 看过的我的最近动静」：只保留计数与最近时间，存档归一化用 */
+  function normCheckProbe(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const n = function (v) { const x = Number(v); return isFinite(x) ? Math.max(0, Math.min(9999, Math.round(x))) : 0; };
+    const p = {
+      chat: n(raw.chat), sms: n(raw.sms), dm: n(raw.dm), moments: n(raw.moments),
+      lastAt: Math.max(0, Number(raw.lastAt) || 0)
+    };
+    if (raw.lastCh) p.lastCh = String(raw.lastCh).slice(0, 12);
+    if (raw.lastText) p.lastText = String(raw.lastText).slice(0, 80);
+    return (p.chat || p.sms || p.dm || p.moments || p.lastAt) ? p : null;
+  }
   function normalize(raw) {
     const def = defaults();
     const d = raw && typeof raw === 'object' ? raw : {};
@@ -433,6 +515,8 @@
     out.settings.replyOn = s.replyOn !== false;
     out.settings.animOn = s.animOn !== false;
     out.settings.snowBg = s.snowBg !== false;
+    /* 主题：新档直接读 theme；旧档把「关闭雪花背景」迁移为白纸画板 */
+    out.settings.theme = (s.theme && BOARD_THEME_MAP[s.theme]) ? s.theme : (s.snowBg === false ? 'paper' : 'snow');
     const acu = (window.Y && Y.util && Y.util.timeUnitOf) ? Y.util.timeUnitOf(s.activeCoolUnit) : 'min';
     const rcu = (window.Y && Y.util && Y.util.timeUnitOf) ? Y.util.timeUnitOf(s.replyCoolUnit) : 'min';
     out.settings.activeCoolUnit = acu;
@@ -486,7 +570,12 @@
       sendPct: Math.round(clampNum(extRaw.sendPct, 30, 0, 100)),
       twoPct: Math.round(clampNum(extRaw.twoPct, 20, 0, 100)),
       threePct: Math.round(clampNum(extRaw.threePct, 5, 0, 100)),
+      momentOn: extRaw.momentOn !== false,
       momentPct: Math.round(clampNum(extRaw.momentPct, 20, 0, 100)),
+      vchatOn: extRaw.vchatOn === true,
+      vchatPct: Math.round(clampNum(extRaw.vchatPct, 20, 0, 100)),
+      qchatOn: extRaw.qchatOn === true,
+      qchatPct: Math.round(clampNum(extRaw.qchatPct, 20, 0, 100)),
       remindPct: Math.round(clampNum(extRaw.remindPct, 60, 0, 100)),
       /* 旧默认会把我的首次回复复制到其他查岗框；迁移后默认关闭，可在设置里重新打开 */
       syncReply: extLegacy ? false : extRaw.syncReply !== false,
@@ -531,6 +620,7 @@
           const keepCi = chs.length > 1 || (w.trigger === 'check' && chs.length > 0);
           if (keepCi) {
             const primary = chs.indexOf(rawCi.primary) >= 0 ? rawCi.primary : chs[0];
+            const src = String(rawCi.source || '');
             ci = {
               at: Number(rawCi.at) || Number(w.createdAt) || Date.now(),
               primary: primary,
@@ -542,7 +632,12 @@
               nudgedAt: Number(rawCi.nudgedAt) || 0,
               steal: String(rawCi.steal || ''),
               statusAction: String(rawCi.statusAction || ''),
-              feedbackAt: Number(rawCi.feedbackAt) || 0
+              feedbackAt: Number(rawCi.feedbackAt) || 0,
+              source: (src === 'manual' || src === 'auto' || src === 'proactive' || src === 'snow') ? src : '',
+              probe: normCheckProbe(rawCi.probe),
+              replyText: String(rawCi.replyText || '').slice(0, 240),
+              nudgeText: String(rawCi.nudgeText || '').slice(0, 240),
+              feedbackText: String(rawCi.feedbackText || '').slice(0, 240)
             };
           }
         }
@@ -631,6 +726,13 @@
       const map = doc.byContact && typeof doc.byContact === 'object' ? doc.byContact : null;
       data = normalize(map && map[id] ? map[id] : null);
     }
+    if (doc) {
+      /* 主题跨联系人共用：优先看根级 theme；旧档没有时以默认联系人的设置迁移一次，避免切联系人外观跳变 */
+      const dt = (doc.theme && BOARD_THEME_MAP[doc.theme]) ? doc.theme
+        : (doc.settings && doc.settings.theme && BOARD_THEME_MAP[doc.settings.theme] ? doc.settings.theme
+          : (doc.settings && doc.settings.snowBg === false ? 'paper' : 'snow'));
+      data.settings.theme = dt;
+    }
     normCache.byCid[id] = data;
     return data;
   }
@@ -662,8 +764,14 @@
       return (Number(a && a.createdAt) || 0) - (Number(b && b.createdAt) || 0);
     });
     const drop = new Set();
-    const n = DATA.works.length - MAX_WORKS;
-    for (let i = 0; i < n; i++) if (sorted[i] && sorted[i].id) drop.add(sorted[i].id);
+    let over = DATA.works.length - MAX_WORKS;
+    /* 带查岗记录的旧作品保留下来，避免雪迹查岗的历史随着裁剪消失 */
+    for (let i = 0; i < sorted.length && over > 0; i++) {
+      const w = sorted[i];
+      if (!w || !w.id || w.checkInfo) continue;
+      drop.add(w.id);
+      over--;
+    }
     if (!drop.size) return false;
     DATA.works = DATA.works.filter(function (w) { return !w || !drop.has(w.id); });
     if (Array.isArray(DATA.messages)) DATA.messages = DATA.messages.filter(function (m) { return !m || !drop.has(m.workId); });
@@ -690,12 +798,20 @@
         if (!doc.byContact || typeof doc.byContact !== 'object') doc.byContact = {};
         doc.byContact[cid] = out;
       }
+      /* 主题是画板外观，跨联系人共用：写在根级 theme，settings.theme 保持镜像 */
+      const themeNow = normTheme(out.settings && out.settings.theme);
+      if (out.settings) out.settings.theme = themeNow;
+      doc.theme = themeNow;
       const nextRaw = JSON.stringify(doc);
       localStorage.setItem(KEY, nextRaw);
       if (normCache) {
         normCache.raw = nextRaw;
         normCache.doc = doc;
         normCache.byCid[cid] = DATA;
+        Object.keys(normCache.byCid).forEach(function (k) {
+          const one = normCache.byCid[k];
+          if (one && one.settings) one.settings.theme = themeNow;
+        });
       } else {
         normCache = { raw: nextRaw, doc: doc, byCid: Object.create(null) };
         normCache.byCid[cid] = DATA;
@@ -785,7 +901,7 @@
   function snowLibraryCards(maxLen) {
     const out = [];
     const seen = {};
-    BUILTIN_CARDS.forEach(function (c) {
+    builtinCards().forEach(function (c) {
       pushCard(out, seen, { id: 'snow:' + c.id, text: c.text, source: 'builtin_card', category: c.cat || '雪迹文字库', from: 'snow' }, maxLen);
     });
     snowCustomCards().forEach(function (c) {
@@ -897,9 +1013,40 @@
     const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
     return x - Math.floor(x);
   }
-  function paintColor(c) {
-    if (!c || c === LINE || String(c).toLowerCase() === '#8298aa') return 'url(#xjInk)';
-    return c;
+  function isDefaultColor(c) {
+    const raw = String(c == null ? '' : c);
+    return !raw || raw === 'snow' || raw === LINE || raw.toLowerCase() === '#8298aa';
+  }
+  function paintColor(c, theme) {
+    const th = normTheme(theme || curTheme());
+    if (th === 'snow') return isDefaultColor(c) ? 'url(#xjInk)' : String(c);
+    const raw = String(c == null ? '' : c).toLowerCase();
+    if (isDefaultColor(c)) return th === 'paper' ? 'url(#xjInkPaper)' : (th === 'kraft' ? 'url(#xjInkKraft)' : 'url(#xjInkNight)');
+    if (th === 'paper') {
+      if (raw === '#516779') return '#31485a';
+      if (raw === '#9c7560') return '#8f5d42';
+      if (raw === '#a87e88') return '#9e5f70';
+    } else if (th === 'kraft') {
+      if (raw === '#516779') return '#334453';
+      if (raw === '#9c7560') return '#7a492c';
+      if (raw === '#a87e88') return '#8c5660';
+    } else {
+      if (raw === '#516779') return '#a6c8e2';
+      if (raw === '#9c7560') return '#e5c19b';
+      if (raw === '#a87e88') return '#e8b6c2';
+    }
+    return String(c);
+  }
+  function colorLabel(c, theme) {
+    const th = normTheme(theme || curTheme());
+    if (th === 'snow') return c.label;
+    if (c.id === 'snow') return th === 'night' ? '粉笔' : '墨色';
+    return c.label;
+  }
+  function colorCss(c, theme) {
+    const th = normTheme(theme || curTheme());
+    if (isDefaultColor(c.value)) return th === 'snow' ? '#8298aa' : (th === 'paper' ? '#2c3b48' : (th === 'kraft' ? '#3b2a1b' : '#eef3f8'));
+    return paintColor(c.value, th);
   }
   function textSeed(raw, id) {
     const str = String(raw == null ? '' : raw) + '\u0001' + String(id || '');
@@ -1125,13 +1272,46 @@
           '<feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" seed="5" result="n"/>' +
           '<feColorMatrix in="n" type="matrix" values="0 0 0 0 .42  0 0 0 0 .56  0 0 0 0 .68  .55 .35 .2 0 -.46"/>' +
         '</filter>' +
+        /* 主题画板：白纸 / 牛皮纸 / 夜墨的背景与墨色 */
+        '<linearGradient id="xjInkPaper" gradientUnits="objectBoundingBox" x1="0" y1="0" x2="1" y2="1">' +
+          '<stop offset="0" stop-color="#24313c"/><stop offset=".5" stop-color="#3b4c59"/><stop offset="1" stop-color="#2b3844"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="xjInkKraft" gradientUnits="objectBoundingBox" x1="0" y1="0" x2="1" y2="1">' +
+          '<stop offset="0" stop-color="#3a2a1b"/><stop offset=".5" stop-color="#5a4029"/><stop offset="1" stop-color="#3d2c1d"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="xjInkNight" gradientUnits="objectBoundingBox" x1="0" y1="0" x2="1" y2="1">' +
+          '<stop offset="0" stop-color="#f7fafc"/><stop offset=".5" stop-color="#d5e0e9"/><stop offset="1" stop-color="#eef4f8"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="xjPaperGrad" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#fffefb"/><stop offset=".55" stop-color="#fbf8f0"/><stop offset="1" stop-color="#f1ebdd"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="xjKraftGrad" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#e6cfa9"/><stop offset=".55" stop-color="#d8bc91"/><stop offset="1" stop-color="#c5a171"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="xjNightGrad" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#242c39"/><stop offset=".55" stop-color="#1b212c"/><stop offset="1" stop-color="#131820"/>' +
+        '</linearGradient>' +
+        '<pattern id="xjPaperTex" width="48" height="48" patternUnits="userSpaceOnUse">' +
+          '<path d="M0 24 H48 M24 0 V48" stroke="#e6dcc8" stroke-width=".6" opacity=".55"/>' +
+          '<circle cx="8" cy="10" r=".8" fill="#d8ccb6" opacity=".5"/><circle cx="35" cy="39" r=".7" fill="#d2c5ad" opacity=".45"/>' +
+        '</pattern>' +
+        '<pattern id="xjKraftTex" width="46" height="46" patternUnits="userSpaceOnUse">' +
+          '<path d="M4 9 H19 M27 14 H42 M9 29 H24 M28 36 H40" stroke="#f1dfc0" stroke-width=".7" opacity=".35"/>' +
+          '<path d="M3 38 H16 M30 6 H44 M20 22 H33" stroke="#a98659" stroke-width=".6" opacity=".28"/>' +
+          '<circle cx="11" cy="20" r=".8" fill="#a98658" opacity=".35"/><circle cx="38" cy="26" r=".7" fill="#f3e4c8" opacity=".35"/>' +
+        '</pattern>' +
+        '<pattern id="xjNightTex" width="52" height="52" patternUnits="userSpaceOnUse">' +
+          '<path d="M0 26 H52 M26 0 V52" stroke="#8fa4b8" stroke-width=".5" opacity=".12"/>' +
+          '<circle cx="9" cy="12" r=".8" fill="#cfdae4" opacity=".35"/><circle cx="41" cy="37" r=".7" fill="#b9c9d8" opacity=".28"/>' +
+        '</pattern>' +
       '</defs></svg>';
   }
   function renderObject(o, opts) {
     opts = opts || {};
     const anim = !!opts.animate;
     const lite = !!opts.lite;
-    const groove = lite ? '' : ' filter="url(#xjGroove)"';
+    const th = normTheme(opts.theme || curTheme());
+    const groove = (!lite && th === 'snow') ? ' filter="url(#xjGroove)"' : '';
     if (!o) return '';
     const draftAttr = opts.draft ? ' data-obj="' + esc(o.id) + '" data-draft="1"' : '';
     if (o.kind === 'text') {
@@ -1177,7 +1357,7 @@
           const delay = Math.min(writeT, 1.9);
           texts += '<g transform="translate(' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ') rotate(' + rot.toFixed(2) + ') skewX(' + skew.toFixed(2) + ') scale(' + sx.toFixed(3) + ' ' + sy.toFixed(3) + ')">' +
             '<text x="0" y="0" text-anchor="middle" font-size="' + fs.toFixed(1) +
-            '" class="xj-txt' + (anim ? ' xj-ch-anim' : '') + '" fill="' + esc(paintColor(o.color)) + '"' +
+            '" class="xj-txt' + (anim ? ' xj-ch-anim' : '') + '" fill="' + esc(paintColor(o.color, th)) + '"' +
             (anim ? ' style="animation-delay:' + delay.toFixed(3) + 's"' : '') + '>' + esc(ch) + '</text></g>';
           /* 按字宽和标点停顿推进落笔节奏 */
           writeT += 0.06 + (cw / fs) * 0.03 + (punct ? 0.11 : 0);
@@ -1196,7 +1376,7 @@
       let decos = '';
       (o.decorations || []).forEach(function (d0) { decos += decoMarkup(d0, anim); });
       return '<g class="xj-obj xj-obj-stroke"' + draftAttr + groove + '>' +
-        '<path class="xj-strk' + (anim ? ' xj-strk-anim' : '') + '"' + (anim ? ' pathLength="1"' : '') + ' d="' + esc(d) + '" fill="none" stroke="' + esc(paintColor(o.color)) + '" stroke-width="' +
+        '<path class="xj-strk' + (anim ? ' xj-strk-anim' : '') + '"' + (anim ? ' pathLength="1"' : '') + ' d="' + esc(d) + '" fill="none" stroke="' + esc(paintColor(o.color, th)) + '" stroke-width="' +
         Number(o.strokeWidth || 3.6).toFixed(1) + '" stroke-linecap="round" stroke-linejoin="round"/>' + decos + '</g>';
     }
     if (o.kind === 'pattern') {
@@ -1220,8 +1400,9 @@
     opts = opts || {};
     const anim = !!opts.animate;
     const lite = !!opts.lite;
+    const th = normTheme(opts.theme || curTheme());
     let html = '<g class="xj-work" data-work="' + esc(w.id) + '" data-creator="' + esc(w.creator) + '">';
-    (w.objects || []).forEach(function (o) { html += renderObject(o, { animate: anim, lite: lite }); });
+    (w.objects || []).forEach(function (o) { html += renderObject(o, { animate: anim, lite: lite, theme: th }); });
     html += '</g>';
     return html;
   }
@@ -1296,6 +1477,48 @@
       '<rect class="xj-snow-tex" x="0" y="0" width="' + W + '" height="' + HGT + '" fill="url(#xjTex)"/>' +
       (opts.animate ? '<g class="xj-snowfall" aria-hidden="true">' + snowFlakesMarkup(d) + '</g>' : '');
   }
+  function paperSceneMarkup(lite, dims) {
+    const d = dims || { w: W, h: HGT };
+    const W = d.w, H = d.h;
+    let out = '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#xjPaperGrad)"/>';
+    if (!lite) out += '<ellipse cx="' + (W * 0.82).toFixed(1) + '" cy="' + (H * 0.12).toFixed(1) + '" rx="' + (W * 0.46).toFixed(1) + '" ry="' + (H * 0.2).toFixed(1) + '" fill="#ffffff" opacity=".55"/>';
+    out += '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#xjPaperTex)" opacity="' + (lite ? '.62' : '.8') + '"/>';
+    return out;
+  }
+  function kraftSceneMarkup(lite, dims) {
+    const d = dims || { w: W, h: HGT };
+    const W = d.w, H = d.h;
+    let out = '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#xjKraftGrad)"/>';
+    if (!lite) out += '<ellipse cx="' + (W * 0.2).toFixed(1) + '" cy="' + (H * 0.14).toFixed(1) + '" rx="' + (W * 0.5).toFixed(1) + '" ry="' + (H * 0.22).toFixed(1) + '" fill="#f7e7c8" opacity=".22"/>' +
+      '<ellipse cx="' + (W * 0.82).toFixed(1) + '" cy="' + (H * 0.88).toFixed(1) + '" rx="' + (W * 0.48).toFixed(1) + '" ry="' + (H * 0.2).toFixed(1) + '" fill="#9c7748" opacity=".18"/>';
+    out += '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#xjKraftTex)" opacity="' + (lite ? '.65' : '.85') + '"/>';
+    return out;
+  }
+  function nightSceneMarkup(lite, dims) {
+    const d = dims || { w: W, h: HGT };
+    const W = d.w, H = d.h;
+    let out = '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#xjNightGrad)"/>';
+    if (!lite) {
+      out += '<ellipse cx="' + (W * 0.24).toFixed(1) + '" cy="' + (H * 0.16).toFixed(1) + '" rx="' + (W * 0.5).toFixed(1) + '" ry="' + (H * 0.22).toFixed(1) + '" fill="#4d6380" opacity=".18"/>';
+      let stars = '';
+      for (let i = 0; i < 16; i++) {
+        const x = 12 + hash01(i * 3.31 + 2.1) * (W - 24);
+        const y = 12 + hash01(i * 5.17 + 1.7) * (H - 24);
+        const r = 0.8 + hash01(i * 7.13 + 4.4) * 1.1;
+        stars += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r.toFixed(2) + '" fill="#e7eef5" opacity="' + (0.18 + hash01(i * 2.9 + 6.1) * 0.3).toFixed(2) + '"/>';
+      }
+      out += '<g aria-hidden="true">' + stars + '</g>';
+    }
+    out += '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#xjNightTex)" opacity="' + (lite ? '.35' : '.55') + '"/>';
+    return out;
+  }
+  function sceneMarkup(lite, opts, dims, theme) {
+    const th = normTheme(theme || curTheme());
+    if (th === 'snow') return snowSceneMarkup(lite, opts, dims);
+    if (th === 'paper') return paperSceneMarkup(lite, dims);
+    if (th === 'kraft') return kraftSceneMarkup(lite, dims);
+    return nightSceneMarkup(lite, dims);
+  }
   function thumbSvg(w) {
     const d = workDims(w);
     const W = d.w, HGT = d.h;
@@ -1311,14 +1534,14 @@
     }
     const inner = (w.objects || []).map(function (o) { return renderObject(o, { animate: false, lite: true }); }).join('');
     const body = (ox || oy) ? '<g transform="translate(' + (-ox).toFixed(1) + ' ' + (-oy).toFixed(1) + ')">' + inner + '</g>' : inner;
-    return '<svg class="xj-thumb" viewBox="' + vb + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-      snowSceneMarkup(true, {}, d) + body + '</svg>';
+    return '<svg class="xj-thumb xj-theme-' + curTheme() + '" viewBox="' + vb + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      sceneMarkup(true, {}, d) + body + '</svg>';
   }
   function canvasPreviewSvg(canvasId) {
     const d = canvasDims(canvasId);
     const ws = DATA.works.filter(function (w) { return w.canvasId === canvasId; });
-    return '<svg class="xj-preview" viewBox="0 0 ' + d.w + ' ' + d.h + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-      snowSceneMarkup(true, {}, d) +
+    return '<svg class="xj-preview xj-theme-' + curTheme() + '" viewBox="0 0 ' + d.w + ' ' + d.h + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      sceneMarkup(true, {}, d) +
       ws.map(function (w) { return renderWork(w, { animate: false, lite: true }); }).join('') + '</svg>';
   }
   function avaHtml(src, name, which) {
@@ -1356,14 +1579,24 @@
     while (arr.length > max) arr.shift();
     rec[kind] = arr;
   }
+  function themePatterns() {
+    if (curTheme() === 'snow') return PATTERNS.slice();
+    const list = PATTERNS.filter(function (p) { return p.cat !== '冬日'; });
+    return list.length ? list : PATTERNS.slice();
+  }
   function allowedPatterns() {
     const art = artCfg();
-    if (art.selfPick) return PATTERNS.slice();
-    const list = PATTERNS.filter(function (p) {
+    const base = themePatterns();
+    if (art.selfPick) return base;
+    const list = base.filter(function (p) {
       const k = CAT_KEY[p.cat];
       return !k || art.cats[k] !== false;
     });
-    return list.length ? list : PATTERNS.slice();
+    return list.length ? list : base;
+  }
+  function pickDeco(list) {
+    const pool = curTheme() === 'snow' ? list : list.filter(function (x) { return x !== 'snowflake'; });
+    return pick(pool.length ? pool : list);
   }
   function pickPatternForArt() {
     const allowed = allowedPatterns();
@@ -1507,7 +1740,7 @@
     const first = makeLineStroke(canvasId, null, sc);
     if (!first) return out;
     if (Math.random() < 0.45) {
-      const d = makeDecoration(pick(['snowflake', 'star', 'heart', 'dot']), dims);
+      const d = makeDecoration(pickDeco(['snowflake', 'star', 'heart', 'dot']), dims);
       if (d) {
         d.x = clamp(first.bbox.x + (Math.random() < 0.5 ? 0 : first.bbox.w) + rnd(-8, 8), 12, W - 12);
         d.y = clamp(first.bbox.y + (Math.random() < 0.5 ? 0 : first.bbox.h) + rnd(-8, 8), 12, HGT - 12);
@@ -1587,7 +1820,7 @@
         ui.canvasId = canvasId;
         ui.undo = []; ui.redo = []; ui.selectedId = null; ui.focusWorkId = null; ui.crowdAsked = '';
       }
-      H.toast('雪地满了，联系人开启了新雪地');
+      H.toast(T().board + '满了，联系人开启了新' + T().board);
     }
     const dims = canvasDims(canvasId);
     const W = dims.w, HGT = dims.h;
@@ -1607,7 +1840,7 @@
       const pos = findSpot(m.w + 8, m.h + 8, canvasId);
       o.x = pos.x; o.y = pos.y;
       if (Math.random() < 0.26) {
-        const d = makeDecoration(pick(['snowflake', 'star', 'heart']), dims);
+        const d = makeDecoration(pickDeco(['snowflake', 'star', 'heart']), dims);
         if (d) {
           d.x = clamp(o.x + (Math.random() < 0.5 ? -1 : 1) * (m.w / 2 + rnd(10, 20)), 12, W - 12);
           d.y = clamp(o.y + (Math.random() < 0.5 ? -1 : 1) * (m.h / 2 + rnd(8, 18)), 12, HGT - 12);
@@ -1664,7 +1897,7 @@
       const dcRoll = Math.random();
       const dcCount = dcRoll < 0.3 ? 0 : (dcRoll < 0.62 ? 1 : (dcRoll < 0.86 ? 2 : 3));
       for (let i = 0; i < dcCount; i++) {
-        const d = makeDecoration(pick(DECO_IDS), dims);
+        const d = makeDecoration(pickDeco(DECO_IDS), dims);
         if (!d) continue;
         const ang = rnd(0, Math.PI * 2), dist = size * 0.55 + rnd(7, 26);
         d.x = clamp(o.x + Math.cos(ang) * dist, 10, W - 10);
@@ -1724,7 +1957,7 @@
     /* 去向和提醒先判定：外发到聊天框 / 动态的作品不进雪迹未读角标，但记录照常保留；
        只留在雪迹里的作品按「提醒查看概率」决定亮未读 + 弹通知，否则安静入库。 */
     const plan = deliveryPlan('contact');
-    const external = plan.channels.length > 0 || plan.moment;
+    const external = plan.channels.length > 0 || plan.moment || plan.vchat || plan.qchat;
     const extCfg = DATA.settings.ext || defaults().settings.ext;
     const remind = !external && (Math.random() * 100 < Number(extCfg.remindPct || 0));
     const quiet = external || !remind;
@@ -1739,7 +1972,7 @@
     if (external) {
       const cid = dataCid;
       deliverWork(work, 'contact', function (res) {
-        if ((!res || !res.channels.length) && !(res && res.moment)) {
+        if ((!res || !res.channels.length) && !(res && (res.moment || res.vchat || res.qchat))) {
           /* 外发全部失败：退回雪迹提醒，别让作品彻底悄无声息 */
           withContactData(cid, function () {
             const w = findWork(work.id) || work;
@@ -1819,7 +2052,7 @@
     const sys = Y.system;
     if (sys && typeof sys.notify === 'function') {
       try {
-        sys.notify('msg', id.peer || '联系人', '留下了一份新的雪迹', {
+        sys.notify('msg', id.peer || '联系人', '留下了一份新的' + T().work, {
           route: 'xueji',
           contactId: targetCid,
           dmId: work.id,
@@ -1833,7 +2066,7 @@
           }
         });
       } catch (e) {}
-    } else if (H.toast) H.toast('收到一份新的雪迹');
+    } else if (H.toast) H.toast('收到一份新的' + T().work);
   }
   /* 控制中心默认只认识聊天/短信/动态等路由：包一层，让后台系统通知点进来也落到雪迹对应作品 */
   function patchNotifyRoute() {
@@ -1887,10 +2120,11 @@
     return t;
   }
   function workCaption(w) {
-    if (!w) return '雪迹';
+    const tn = T();
+    if (!w) return tn.work;
     const t = workTextOf(w).trim();
     if (t) return t.slice(0, 120);
-    return '在雪地上留了一份雪迹 · ' + (TYPE_LABEL[w.type] || '作品');
+    return '在' + tn.board + '上留了一份' + tn.work + ' · ' + (TYPE_LABEL[w.type] || '作品');
   }
   function fireChatStorage(raw) {
     try {
@@ -1955,6 +2189,12 @@
     const contact = who === 'contact';
     const fwd = opts.fwd || '';
     const at = Date.now();
+    if (channel === 'qchat' || channel === 'vchat' || channel === 'music') {
+      if (!H.chatBox || typeof H.chatBox.deliver !== 'function') return false;
+      return !!H.chatBox.deliver(channel, dataCid || activeCid(), {
+        img: ref, caption: caption, text: caption, snow: 1, fwd: fwd || '雪迹', at: at
+      }, { from: contact ? 'ta' : 'me', fwd: fwd || '雪迹' });
+    }
     if (channel === 'chat') {
       const cid = dataCid || activeCid();
       const d = chatForDeliver(cid);
@@ -1992,7 +2232,13 @@
     const contact = who === 'contact';
     const fwd = opts.fwd || '';
     const at = Date.now();
-    const body = opts.raw ? String(text == null ? '' : text) : ('雪迹 · ' + text);
+    const body = opts.raw ? String(text == null ? '' : text) : (T().app + ' · ' + text);
+    if (channel === 'qchat' || channel === 'vchat' || channel === 'music') {
+      if (!H.chatBox || typeof H.chatBox.deliver !== 'function') return false;
+      return !!H.chatBox.deliver(channel, dataCid || activeCid(), {
+        text: body, snow: 1, fwd: fwd || '雪迹', at: at
+      }, { from: contact ? 'ta' : 'me', fwd: fwd || '雪迹' });
+    }
     const tag = function (m) {
       if (opts.snowCheck) m.snowCheck = String(opts.snowCheck);
       if (opts.checkFeedback) m.checkFeedback = 1;
@@ -2036,7 +2282,7 @@
     const contact = who === 'contact';
     const idn = identity();
     const postCid = String(dataCid || activeCid() || 'ta');
-    const text = String(caption || '雪迹').slice(0, 160);
+    const text = String(caption || T().work).slice(0, 160);
     const post = { id: uid('m'), text: text, at: Date.now(), snow: 1, snowWorkId: work && work.id || '' };
     if (ref) post.photo = ref;
     if (contact) {
@@ -2121,6 +2367,14 @@
     return '联系人';
   }
 
+  /* 联系人雪迹发送目标：桌面设置 → 聊天框 → 「雪迹发送」权限；默认只发桌面「聊天」 */
+  function snowAllowed(cid) {
+    try {
+      const P = window.YanioChatPerm || (Y && Y.chatPerm);
+      if (P && typeof P.allowed === 'function') return P.allowed('snow', cid || dataCid || activeCid()) || [];
+    } catch (e) {}
+    return ['chat'];
+  }
   function deliveryPlan(who) {
     const ext = DATA.settings.ext || defaults().settings.ext;
     const channels = [];
@@ -2138,40 +2392,57 @@
         else if (r < p3 + p2) count = 2;
       }
       let pool = ['chat', 'sms', 'dm'];
-      if (isContact && canCheck) {
-        /* 雪迹查岗（含联系人主动留下的雪迹多框外发）与手动 / 自动查岗共用渠道权重 */
-        const w = {
-          chat: ck.chatPct == null ? 100 : Number(ck.chatPct) || 0,
-          sms: ck.smsPct == null ? 100 : Number(ck.smsPct) || 0,
-          dm: ck.dmPct == null ? 100 : Number(ck.dmPct) || 0
-        };
-        const weighted = pool.filter(function (ch) { return w[ch] > 0; });
-        if (weighted.length) {
-          pool = weighted.sort(function (a, b) { return (w[b] - w[a]) || (Math.random() - 0.5); });
+      if (isContact) {
+        const allowed = snowAllowed(dataCid);
+        const legacy = allowed.filter(function (ch) { return ch === 'chat' || ch === 'sms' || ch === 'dm'; });
+        if (canCheck && legacy.length > 1) {
+          /* 雪迹查岗（含联系人主动留下的雪迹多框外发）与手动 / 自动查岗共用渠道权重 */
+          pool = legacy.slice();
+          const w = {
+            chat: ck.chatPct == null ? 100 : Number(ck.chatPct) || 0,
+            sms: ck.smsPct == null ? 100 : Number(ck.smsPct) || 0,
+            dm: ck.dmPct == null ? 100 : Number(ck.dmPct) || 0
+          };
+          const weighted = pool.filter(function (ch) { return w[ch] > 0; });
+          if (weighted.length) {
+            pool = weighted.sort(function (a, b) { return (w[b] - w[a]) || (Math.random() - 0.5); });
+          }
+          count = Math.min(count, pool.length);
+          if (count > 1 && pool.indexOf('chat') >= 0) {
+            pool.splice(pool.indexOf('chat'), 1);
+            pool.unshift('chat');
+          }
+        } else if (allowed.length) {
+          /* 普通雪迹分享：在权限勾选的框里随机挑 1 个；默认只勾了聊天 */
+          pool = allowed.slice();
+          count = 1;
+        } else {
+          pool = [];
+          count = 0;
         }
-        count = Math.min(count, pool.length);
-        if (count > 1 && pool.indexOf('chat') >= 0) {
-          pool.splice(pool.indexOf('chat'), 1);
-          pool.unshift('chat');
-        }
+        for (let k = 0; k < count && k < pool.length; k++) channels.push(pool[k]);
       } else {
         for (let i = pool.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
           const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
         }
+        for (let k = 0; k < count && k < pool.length; k++) channels.push(pool[k]);
       }
-      for (let k = 0; k < count && k < pool.length; k++) channels.push(pool[k]);
     }
-    const moment = Math.random() * 100 < Number(ext.momentPct || 0);
-    return { channels: channels, moment: moment, check: canCheck && channels.length > 1 };
+    const moment = ext.momentOn !== false && Math.random() * 100 < Number(ext.momentPct || 0);
+    const vchat = ext.vchatOn === true && Math.random() * 100 < Number(ext.vchatPct || 0);
+    const qchat = ext.qchatOn === true && Math.random() * 100 < Number(ext.qchatPct || 0);
+    return { channels: channels, moment: moment, vchat: vchat, qchat: qchat, check: canCheck && channels.length > 1 };
   }
   function deliverWork(work, who, cb, presetPlan) {
-    if (!work) { if (cb) cb({ channels: [], moment: false, check: false }); return; }
+    if (!work) { if (cb) cb({ channels: [], moment: false, vchat: false, qchat: false, check: false }); return; }
     const plan = presetPlan || deliveryPlan(who);
     const plannedTo = plan.channels.slice();
     if (plan.moment) plannedTo.push('moment');
+    if (plan.vchat) plannedTo.push('vchatPost');
+    if (plan.qchat) plannedTo.push('qchatPost');
     if (!plannedTo.length) {
-      if (cb) cb({ channels: [], moment: false, check: false });
+      if (cb) cb({ channels: [], moment: false, vchat: false, qchat: false, check: false });
       return;
     }
     work.to = plannedTo;
@@ -2198,16 +2469,36 @@
       if (plan.moment) {
         try { momentOk = pushMomentPost(who, ref, caption, work); } catch (e) {}
       }
+      let vchatOk = false;
+      let qchatOk = false;
+      const isContact = who === 'contact';
+      const extPostOpts = {
+        byId: cid, asMe: !isContact, text: caption, images: ref ? [ref] : [], at: Date.now(),
+        flags: { snow: 1, snowWorkId: work.id }, notify: isContact, react: !isContact,
+        selfComment: isContact
+      };
+      if (plan.vchat && H.social && typeof H.social.pushExternalPost === 'function') {
+        try { vchatOk = !!H.social.pushExternalPost('vchat', extPostOpts); } catch (e) {}
+      }
+      if (plan.qchat && H.social && typeof H.social.pushExternalPost === 'function') {
+        try { qchatOk = !!H.social.pushExternalPost('qchat', extPostOpts); } catch (e) {}
+      }
       work.to = sent.slice();
       if (momentOk) work.to.push('moment');
+      if (vchatOk) work.to.push('vchatPost');
+      if (qchatOk) work.to.push('qchatPost');
       const enterSnowCheck = who === 'contact' && sent.length > 1 && snowCheckActive(cid);
       work.check = who === 'user' ? sent.length > 1 : enterSnowCheck;
       let isNewCheck = false;
       if (enterSnowCheck && !work.checkInfo) {
+        let probe = null;
+        try { probe = (window.YanioCheck && window.YanioCheck.probeOf) ? window.YanioCheck.probeOf(cid) : null; } catch (e) {}
         work.checkInfo = {
           at: sendStart, primary: sent[0], channels: sent.slice(), state: 'pending',
           repliedIn: '', repliedAt: 0, nudged: false, nudgedAt: 0,
-          steal: '', statusAction: '', feedbackAt: 0
+          steal: '', statusAction: '', feedbackAt: 0,
+          source: 'proactive', probe: probe,
+          replyText: '', nudgeText: '', feedbackText: ''
         };
         isNewCheck = true;
       }
@@ -2217,7 +2508,7 @@
         try { scanChecksSoon(); } catch (e) {}
       }
       try { refreshIfVisible(); } catch (e) {}
-      if (cb) cb({ channels: sent, moment: momentOk, check: work.check });
+      if (cb) cb({ channels: sent, moment: momentOk, vchat: vchatOk, qchat: qchatOk, check: work.check });
       });
     });
   }
@@ -2307,14 +2598,25 @@
     return true;
   }
   function checkCloseLine() {
-    const P = window.YanioCheck && window.YanioCheck.pools ? window.YanioCheck.pools() : null;
+    const P = window.YanioCheck && window.YanioCheck.pools ? window.YanioCheck.pools(dataCid) : null;
     const pool = (P && Array.isArray(P.close)) ? P.close : [];
     return pool.length ? pick(pool) : '';
+  }
+  function checkReplyText(m) {
+    if (!m) return '';
+    const p = checkReplyPayload(m);
+    const kind = p.kind || 'text';
+    if (kind === 'image') return p.text || (p.sticker ? '[表情包]' : '[图片]');
+    if (kind === 'sticker') return p.text || (p.img ? '[表情包]' : '[表情]');
+    if (kind === 'voice') return '[语音]';
+    if (kind === 'emoji') return String(p.text || '[表情]').slice(0, 40);
+    return String(p.text || '').slice(0, 80);
   }
   function completeCheckReply(work, ci, found) {
     ci.state = 'replied';
     ci.repliedIn = found.channel;
     ci.repliedAt = Number(found.at) || Date.now();
+    ci.replyText = checkReplyText(found.m);
     save();
     const ext = DATA.settings.ext || defaults().settings.ext;
     const targets = (ci.channels || []).filter(function (ch) { return ch !== found.channel; });
@@ -2333,6 +2635,7 @@
           });
         } catch (e) {}
       });
+      ci.feedbackText = line;
       ci.feedbackAt = Date.now();
     }
     save();
@@ -2344,7 +2647,7 @@
     const coolMs = timeMsOf(ext.nudgeCool, ext.nudgeCoolUnit, 15);
     const due = (Number(ci.at) || 0) + coolMs;
     if (Date.now() < due) return false;
-    const P = window.YanioCheck && window.YanioCheck.pools ? window.YanioCheck.pools() : null;
+    const P = window.YanioCheck && window.YanioCheck.pools ? window.YanioCheck.pools(dataCid) : null;
     const nudgePool = (P && Array.isArray(P.nudge)) ? P.nudge : [];
     if (!nudgePool.length) return false;
     const text = pick(nudgePool);
@@ -2358,6 +2661,7 @@
         if (pushChannelText(pool[k], 'contact', text, { raw: true, snowCheck: work.id, checkNudge: 1 })) {
           ci.nudged = true;
           ci.nudgedAt = Date.now();
+          ci.nudgeText = String(text);
           save();
           return true;
         }
@@ -2633,11 +2937,12 @@
   function checkStart(opts) {
     opts = opts || {};
     const cid = opts.contactId || activeCid();
+    const allowedSnow = snowAllowed(cid);
     const channels = [];
     (Array.isArray(opts.channels) ? opts.channels : ['chat', 'sms', 'dm']).forEach(function (ch) {
-      if ((ch === 'chat' || ch === 'sms' || ch === 'dm') && channels.indexOf(ch) < 0) channels.push(ch);
+      if ((ch === 'chat' || ch === 'sms' || ch === 'dm') && channels.indexOf(ch) < 0 && allowedSnow.indexOf(ch) >= 0) channels.push(ch);
     });
-    if (!channels.length) channels.push('chat');
+    if (!channels.length) return { ok: false, reason: 'perm' };
     let out = { ok: false, reason: 'empty' };
     withContactData(cid, function () {
       const canText = poolCards().length > 0;
@@ -2647,6 +2952,8 @@
       const work = createContactWork(type, 'check', null);
       if (!work) { out = { ok: false, reason: 'empty' }; return; }
       const now = Date.now();
+      const srcVal = opts.source === 'proactive' ? 'proactive' : (opts.manual ? 'manual' : 'auto');
+      const probeVal = normCheckProbe(opts.probe);
       work.trigger = 'check';
       work.read = true;
       work.sent = true;
@@ -2655,20 +2962,24 @@
       work.checkInfo = {
         at: now, primary: channels[0], channels: channels.slice(), state: 'pending',
         repliedIn: '', repliedAt: 0, nudged: false, nudgedAt: 0,
-        steal: '', statusAction: '', feedbackAt: 0
+        steal: '', statusAction: '', feedbackAt: 0,
+        source: srcVal,
+        probe: probeVal,
+        replyText: '', nudgeText: '', feedbackText: ''
       };
       DATA.works.push(work);
       trimSnowWorks();
       DATA.messages.push({ id: uid('m'), workId: work.id, from: 'contact', createdAt: now, read: true });
       save();
       const workId = work.id;
-      const caption = workCaption(work) || '雪迹';
+      const caption = workCaption(work) || T().work;
       out = {
         ok: true,
         record: {
           id: workId, workId: workId, mode: 'snow', at: now, text: caption,
           primary: channels[0], channels: channels.slice(), state: 'pending',
-          contactId: cid, contactName: checkContactName(cid)
+          contactId: cid, contactName: checkContactName(cid),
+          source: work.checkInfo.source, probe: work.checkInfo.probe
         }
       };
       persistWorkImage(work, function (ref) {
@@ -2702,7 +3013,10 @@
           cur.checkInfo = {
             at: now, primary: sent[0], channels: sent.slice(), state: 'pending',
             repliedIn: '', repliedAt: 0, nudged: false, nudgedAt: 0,
-            steal: '', statusAction: '', feedbackAt: 0
+            steal: '', statusAction: '', feedbackAt: 0,
+            source: srcVal,
+            probe: probeVal,
+            replyText: '', nudgeText: '', feedbackText: ''
           };
           save();
           try { triggerCheckLinkage(cur); } catch (e) {}
@@ -2731,7 +3045,7 @@
           contactId: String(cid || ''),
           contactName: cname,
           at: Number(ci.at || w.createdAt) || 0,
-          text: workCaption(w) || '雪迹作品',
+          text: workCaption(w) || (T().app + '作品'),
           primary: ci.primary || ((ci.channels && ci.channels[0]) || ''),
           channels: Array.isArray(ci.channels) ? ci.channels.slice() : [],
           state: ci.state === 'replied' ? 'replied' : (ci.state === 'closed' ? 'closed' : 'pending'),
@@ -2741,7 +3055,12 @@
           nudgedAt: Number(ci.nudgedAt) || 0,
           feedbackAt: Number(ci.feedbackAt) || 0,
           steal: String(ci.steal || ''),
-          statusAction: String(ci.statusAction || '')
+          statusAction: String(ci.statusAction || ''),
+          source: String(ci.source || ''),
+          probe: normCheckProbe(ci.probe),
+          replyText: String(ci.replyText || ''),
+          nudgeText: String(ci.nudgeText || ''),
+          feedbackText: String(ci.feedbackText || '')
         });
       });
     });
@@ -2784,8 +3103,17 @@
   }
 
   /* ---------------- 首页 / 记录 / 设置 ---------------- */
+  function themeChipsHtml() {
+    const th = curTheme();
+    return '<div class="xj-themebar" role="group" aria-label="画板主题"><span class="xj-themebar-k">主题</span>' +
+      BOARD_THEMES.map(function (t) {
+        const on = t.id === th;
+        return '<button type="button" class="xj-theme-chip' + (on ? ' on' : '') + '" data-xjtheme="' + t.id + '" aria-pressed="' + on + '"><i class="xj-sw-' + t.id + '"></i>' + t.name + '</button>';
+      }).join('') + '</div>';
+  }
   function homeHtml() {
     const id = identity();
+    const t = T();
     const un = unreadCount();
     const ws = DATA.works;
     const myCount = ws.filter(function (w) { return w.creator === 'user'; }).length;
@@ -2796,56 +3124,57 @@
     const curDims = dimsFromRatio(curCv.ratio);
     const curBoardLabel = ratioCfg(curCv.ratio).label + ' ' + curDims.w + '×' + curDims.h + ' · ' + sizeCfg(curCv.size).label;
     const latest = DATA.messages.slice().sort(function (a, b) { return b.createdAt - a.createdAt; })[0];
-    const hint = un > 0 ? '这里有新的雪迹' : (curWorks.length ? '雪地上留着 ' + curWorks.length + ' 份作品' : '雪地还是空的，留第一笔吧');
+    const hint = un > 0 ? '这里有新的' + t.work : (curWorks.length ? t.board + '上留着 ' + curWorks.length + ' 份作品' : t.board + '还是空的，留第一笔吧');
     const msgs = DATA.messages.slice().sort(function (a, b) { return b.createdAt - a.createdAt; }).slice(0, 8);
     let msgHtml = '';
     if (msgs.length) {
-      msgHtml = '<div class="xj-group"><h4 class="rp-gt"><span>02</span>雪迹消息' + (un ? ' · ' + un + ' 条未读' : '') + '</h4><div class="xj-msgs">' +
+      msgHtml = '<div class="xj-group"><h4 class="rp-gt"><span>02</span>' + esc(t.work) + '消息' + (un ? ' · ' + un + ' 条未读' : '') + '</h4><div class="xj-msgs">' +
         msgs.map(function (m) {
           const w = findWork(m.workId);
           const fromContact = m.from === 'contact';
           const name = fromContact ? id.peer : id.me;
           const src = fromContact ? id.peerAv : id.meAv;
           const dest = w ? toLabels(w) : '';
-          const body = (fromContact ? '留下了一份新的雪迹' : '你发送了一份雪迹') +
+          const body = (fromContact ? '留下了一份新的' + t.work : '你发送了一份' + t.work) +
             (dest ? ' · ' + (w && w.check ? '查岗转发 ' : '发到 ') + dest : '');
-          const thumb = w ? '<span class="xj-msg-thumb">' + thumbSvg(w) + '</span>' : '<span class="xj-msg-thumb xj-msg-gone">这份雪迹已被清理</span>';
+          const thumb = w ? '<span class="xj-msg-thumb">' + thumbSvg(w) + '</span>' : '<span class="xj-msg-thumb xj-msg-gone">这份' + esc(t.work) + '已被清理</span>';
           return '<button type="button" class="xj-msg' + (!m.read ? ' unread' : '') + '" data-open-msg="' + esc(m.id) + '">' +
             avaHtml(src, name, fromContact ? 'peer' : 'me') +
             '<span class="xj-msg-info"><span class="xj-msg-name">' + esc(name) + (m.read ? '' : '<i class="xj-unread-dot"></i>') + '</span>' +
             '<span class="xj-msg-body">' + esc(body) + '</span>' +
             '<span class="xj-msg-time">' + esc(dayLabel(m.createdAt)) + '</span></span>' +
             thumb +
-            (w ? '<span class="xj-msg-go">查看雪迹</span>' : '') +
+            (w ? '<span class="xj-msg-go">查看' + esc(t.work) + '</span>' : '') +
             '</button>';
         }).join('') + '</div></div>';
     }
     return '<div class="xj-home">' +
-      '<div class="xj-head"><span class="xj-kicker">SNOW TRACE</span><h2>雪迹</h2>' +
-      '<p>在雪地上写字、画画，等一份从字卡、预设图案和代码随机线条里留下的作品。</p></div>' +
+      '<div class="xj-head"><span class="xj-kicker">' + esc(t.kicker) + '</span><h2>' + esc(t.app) + '</h2>' +
+      '<p>' + esc(t.desc) + '</p></div>' +
       '<button type="button" class="xj-current" data-open-canvas>' +
         '<span class="xj-current-preview">' + canvasPreviewSvg(DATA.currentCanvasId) +
-          (curWorks.length ? '' : '<span class="xj-empty-snow">雪地还是空的<br><em>写字或画画，留下第一笔痕迹</em></span>') +
+          (curWorks.length ? '' : '<span class="xj-empty-snow">' + esc(t.board) + '还是空的<br><em>写字或画画，留下第一笔</em></span>') +
         '</span>' +
         '<span class="xj-current-info">' +
-          '<span class="xj-current-k">当前雪地 · 第 ' + (curCanvasIdx + 1) + ' / ' + DATA.canvases.length + ' 块' + (un ? ' <i class="xj-unread-dot"></i>' : '') + '</span>' +
+          '<span class="xj-current-k">当前' + esc(t.board) + ' · 第 ' + (curCanvasIdx + 1) + ' / ' + DATA.canvases.length + ' 块' + (un ? ' <i class="xj-unread-dot"></i>' : '') + '</span>' +
           '<b>' + esc(hint) + '</b>' +
-          '<span class="xj-current-sub">画板 ' + esc(curBoardLabel) + (latest ? ' · ' + esc(dayLabel(latest.createdAt)) : '') + '</span>' +
+          '<span class="xj-current-sub">主题 · ' + esc(t.name) + ' · 画板 ' + esc(curBoardLabel) + (latest ? ' · ' + esc(dayLabel(latest.createdAt)) : '') + '</span>' +
         '</span>' +
       '</button>' +
-      '<button type="button" class="xj-canvbar" data-open-canvases><span>雪地列表</span><em>共 ' + DATA.canvases.length + ' 块 · 切换 / 删除空雪地</em><i aria-hidden="true">›</i></button>' +
+      themeChipsHtml() +
+      '<button type="button" class="xj-canvbar" data-open-canvases><span>' + esc(t.board) + '列表</span><em>共 ' + DATA.canvases.length + ' 块 · 切换 / 删除空' + esc(t.board) + '</em><i aria-hidden="true">›</i></button>' +
       '<div class="xj-create">' +
-        '<button type="button" class="xj-create-btn" data-new-text><span>写字</span><em>在当前雪地写下想说的话</em></button>' +
-        '<button type="button" class="xj-create-btn" data-new-draw><span>画画</span><em>在当前雪地随手画</em></button>' +
+        '<button type="button" class="xj-create-btn" data-new-text><span>写字</span><em>在当前' + esc(t.board) + '写下想说的话</em></button>' +
+        '<button type="button" class="xj-create-btn" data-new-draw><span>画画</span><em>在当前' + esc(t.board) + '随手画</em></button>' +
       '</div>' +
       '<div class="xj-new-pair">' +
-        '<button type="button" class="xj-home-new" data-home-new-text><span>＋ 新雪地写字</span><em>空白开始</em></button>' +
-        '<button type="button" class="xj-home-new" data-home-new-draw><span>＋ 新雪地画画</span><em>空白开始</em></button>' +
+        '<button type="button" class="xj-home-new" data-home-new-text><span>＋ 新' + esc(t.board) + '写字</span><em>空白开始</em></button>' +
+        '<button type="button" class="xj-home-new" data-home-new-draw><span>＋ 新' + esc(t.board) + '画画</span><em>空白开始</em></button>' +
       '</div>' +
-      '<div class="xj-group"><h4 class="rp-gt"><span>01</span>雪迹记录</h4>' +
+      '<div class="xj-group"><h4 class="rp-gt"><span>01</span>' + esc(t.work) + '记录</h4>' +
         '<div class="xj-links">' +
-          '<button type="button" data-open-records="mine"><b>我的雪迹</b><em>' + myCount + ' 份</em></button>' +
-          '<button type="button" data-open-records="ta"><b>联系人的雪迹</b><em>' + taCount + ' 份</em></button>' +
+          '<button type="button" data-open-records="mine"><b>我的' + esc(t.work) + '</b><em>' + myCount + ' 份</em></button>' +
+          '<button type="button" data-open-records="ta"><b>联系人的' + esc(t.work) + '</b><em>' + taCount + ' 份</em></button>' +
           '<button type="button" data-open-records="all"><b>全部记录</b><em>' + ws.length + ' 份</em></button>' +
         '</div>' +
       '</div>' +
@@ -2854,6 +3183,7 @@
   }
   function canvasesHtml() {
     const curId = DATA.currentCanvasId;
+    const t = T();
     const rows = DATA.canvases.map(function (c, idx) {
       const ws = DATA.works.filter(function (w) { return w.canvasId === c.id; });
       const latest = ws.slice().sort(function (a, b) { return b.createdAt - a.createdAt; })[0];
@@ -2863,20 +3193,20 @@
         '<button type="button" class="xj-cvopen" data-switch-canvas="' + esc(c.id) + '">' +
           '<span class="xj-cvprev">' + canvasPreviewSvg(c.id) + '</span>' +
           '<span class="xj-cvinfo">' +
-            '<span class="xj-cvrow"><b>雪地 ' + (idx + 1) + '</b>' +
+            '<span class="xj-cvrow"><b>' + esc(t.board) + ' ' + (idx + 1) + '</b>' +
               (c.id === curId ? '<em class="xj-tag">当前</em>' : '') +
               (dens >= 0.62 ? '<em class="xj-tag fav">较满</em>' : '') +
             '</span>' +
-            '<span class="xj-cvsub">' + ws.length + ' 份作品 · 画板 ' + esc(ratioCfg(c.ratio).label + ' ' + dimsFromRatio(c.ratio).w + '×' + dimsFromRatio(c.ratio).h + ' · ' + sizeCfg(c.size).label) + (latest ? ' · ' + esc(dayLabel(latest.createdAt)) : ' · 空雪地') + '</span>' +
-            '<span class="xj-cvsub">' + (c.id === curId ? '正在使用，点开继续追加' : '点一下切为当前雪地并进入') + '</span>' +
+            '<span class="xj-cvsub">' + ws.length + ' 份作品 · 画板 ' + esc(ratioCfg(c.ratio).label + ' ' + dimsFromRatio(c.ratio).w + '×' + dimsFromRatio(c.ratio).h + ' · ' + sizeCfg(c.size).label) + (latest ? ' · ' + esc(dayLabel(latest.createdAt)) : ' · 空' + esc(t.board)) + '</span>' +
+            '<span class="xj-cvsub">' + (c.id === curId ? '正在使用，点开继续追加' : '点一下切为当前' + esc(t.board) + '并进入') + '</span>' +
           '</span>' +
         '</button>' +
-        (canDel ? '<button type="button" class="xj-cvdel" data-del-canvas="' + esc(c.id) + '">删除空雪地</button>' : '') +
+        (canDel ? '<button type="button" class="xj-cvdel" data-del-canvas="' + esc(c.id) + '">删除空' + esc(t.board) + '</button>' : '') +
       '</div>';
     }).reverse().join('');
     return '<div class="xj-canvases">' +
-      '<div class="xj-head"><span class="xj-kicker">SNOWFIELDS</span><h2>雪地列表</h2>' +
-      '<p>每块雪地独立保存作品；点任意一块切为当前雪地并进入继续追加，空的雪地可以删除。</p></div>' +
+      '<div class="xj-head"><span class="xj-kicker">' + (curTheme() === 'snow' ? 'SNOWFIELDS' : 'BOARDS') + '</span><h2>' + esc(t.board) + '列表</h2>' +
+      '<p>每块' + esc(t.board) + '独立保存作品；点任意一块切为当前' + esc(t.board) + '并进入继续追加，空的' + esc(t.board) + '可以删除。</p></div>' +
       '<div class="xj-cvlist">' + rows + '</div>' +
     '</div>';
   }
@@ -2893,11 +3223,12 @@
     return [
       workTextOf(w), TYPE_LABEL[w.type] || '写字', who, dayLabel(w.createdAt),
       RK.dayLabel ? RK.dayLabel(w.createdAt) : '', canvasNo(w.canvasId),
-      toLabels(w), checkTrail(w), w.creator === 'user' ? '我的雪迹 我' : '联系人的雪迹 联系人'
+      toLabels(w), checkTrail(w), w.creator === 'user' ? '我的' + T().work + ' 我' : '联系人的' + T().work + ' 联系人'
     ];
   }
   function recordsListHtml() {
     const id = identity();
+    const t = T();
     const all = DATA.works.slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
     let base = all.filter(function (w) {
       if (ui.filter === 'mine') return w.creator === 'user';
@@ -2913,9 +3244,9 @@
     const hasFilter = RK.stateHasFilter(ui.recState) || !!ui.recCanvas || ui.filter !== 'all';
     if (!list.length) {
       if (hasFilter) {
-        return '<div class="xj-empty">没有符合条件的雪迹。<br>换个关键词或筛选试试。</div>';
+        return '<div class="xj-empty">没有符合条件的' + esc(t.work) + '。<br>换个关键词或筛选试试。</div>';
       }
-      return '<div class="xj-empty">雪迹记录还是空的。<br>去雪地留下第一份作品吧。</div>';
+      return '<div class="xj-empty">' + esc(t.work) + '记录还是空的。<br>去' + esc(t.board) + '留下第一份作品吧。</div>';
     }
     const parsed = RK.parseQuery(ui.recState.query);
     const groups = RK.groups(list, { ts: function (w) { return w.createdAt; }, state: ui.recState });
@@ -2937,7 +3268,7 @@
               '<span class="xj-rec-top"><b>' + RK.highlight(who, parsed) + '</b><em class="xj-tag">' + RK.highlight(typeLabel, parsed) + '</em>' +
                 (w.creator === 'contact' ? (w.read ? '<em class="xj-tag">已读</em>' : '<em class="xj-tag new">未读</em>') : '') +
                 (w.fav ? '<em class="xj-tag fav">收藏</em>' : '') + '</span>' +
-              '<span class="xj-rec-sub">' + esc(dayLabel(w.createdAt)) + ' · ' + esc(sentLabel) + ' · 雪地 ' + esc(canvasNo(w.canvasId)) + '</span>' +
+              '<span class="xj-rec-sub">' + esc(dayLabel(w.createdAt)) + ' · ' + esc(sentLabel) + ' · ' + esc(t.board) + ' ' + esc(canvasNo(w.canvasId)) + '</span>' +
               (trail ? '<span class="xj-rec-sub">' + RK.highlight(trail, parsed) + '</span>' : '') +
               (workTextOf(w) ? '<span class="xj-rec-sub xj-rec-text">' + RK.highlight(workTextOf(w).slice(0, 60), parsed) + '</span>' : '') +
             '</button>' +
@@ -2957,7 +3288,8 @@
   }
   function recordsHtml() {
     const id = identity();
-    const tabs = [['all', '全部'], ['mine', '我的雪迹'], ['ta', '联系人的雪迹']];
+    const t = T();
+    const tabs = [['all', '全部'], ['mine', '我的' + t.work], ['ta', '联系人的' + t.work]];
     const all = DATA.works.slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
     let base = all.filter(function (w) {
       if (ui.filter === 'mine') return w.creator === 'user';
@@ -2972,11 +3304,11 @@
     }).list;
     const curCanIdx = DATA.canvases.findIndex(function (c) { return c.id === ui.recCanvas; });
     const curCanLabel = curCanIdx >= 0
-      ? '雪地 ' + (curCanIdx + 1) + '（' + DATA.works.filter(function (w) { return w.canvasId === ui.recCanvas; }).length + ' 份）'
-      : '全部雪地';
+      ? t.board + ' ' + (curCanIdx + 1) + '（' + DATA.works.filter(function (w) { return w.canvasId === ui.recCanvas; }).length + ' 份）'
+      : '全部' + t.board;
     return '<div class="xj-records">' +
-      '<div class="xj-head"><span class="xj-kicker">RECORDS</span><h2>雪迹记录</h2>' +
-      '<p>每一份作品都保存为可还原的结构，点开可以重新回到那片雪地，也可以导出或存进相册。</p></div>' +
+      '<div class="xj-head"><span class="xj-kicker">RECORDS</span><h2>' + esc(t.work) + '记录</h2>' +
+      '<p>每一份作品都保存为可还原的结构，点开可以重新回到那片' + esc(t.board) + '，也可以导出或存进相册。</p></div>' +
       '<div class="xj-seg xj-filter" data-record-filter>' +
         tabs.map(function (t) { return '<button type="button" data-v="' + t[0] + '"' + (ui.filter === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>'; }).join('') +
       '</div>' +
@@ -2989,7 +3321,7 @@
         placeholder: '搜索文字 / 类型 / 人 / 日期… 多词/“短语”/-排除'
       }) +
       '<div class="xj-rec-tools">' +
-        '<button type="button" id="xj-rec-canvas" class="xj-rec-sel" data-v="' + esc(ui.recCanvas || '') + '" aria-label="按雪地筛选" aria-haspopup="listbox">' +
+        '<button type="button" id="xj-rec-canvas" class="xj-rec-sel" data-v="' + esc(ui.recCanvas || '') + '" aria-label="按' + esc(t.board) + '筛选" aria-haspopup="listbox">' +
           '<span>' + esc(curCanLabel) + '</span><i aria-hidden="true"></i></button>' +
       '</div>' +
       '<div id="xj-rec-list">' + recordsListHtml() + '</div>' +
@@ -3023,6 +3355,8 @@
   }
   function settingsHtml() {
     const st = DATA.settings;
+    const t = T();
+    const cards = builtinCards();
     const cs = st.cardSources || { preset: true, custom: true, snow: true };
     const presetCount = libraryPresetCards(st.maxLen).length;
     const customCount = libraryCustomCards(st.maxLen).length;
@@ -3033,16 +3367,30 @@
     const curCv = canvasOf(DATA.currentCanvasId) || { ratio: '9:13', size: 'medium' };
     const curDims = dimsFromRatio(curCv.ratio);
     const art = artCfg();
-    const ext = st.ext || { sendPct: 30, twoPct: 20, threePct: 5, momentPct: 20, remindPct: 60, syncReply: false, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45 };
+    const pats = themePatterns();
     const catCounts = {};
     PATTERNS.forEach(function (p) { const k = CAT_KEY[p.cat]; if (k) catCounts[k] = (catCounts[k] || 0) + 1; });
     return '<div class="xj-settings">' +
-      H.hero('SETTINGS', '雪迹设置', '随机创作从已有字卡、' + PATTERNS.length + ' 种预设图案和代码随机线条中生成，不调用 AI。') +
-      '<div class="xj-group"><h4 class="rp-gt"><span>01</span>联系人创作</h4>' +
-        '<div class="rp-card xj-set"><div class="xj-set-row"><span><b>允许联系人主动创作</b><em>没有新作品时也可能来雪地留一份</em></span>' + swHtml('activeOn', st.activeOn) + '</div>' +
+      H.hero('SETTINGS', t.app + '设置', '外观可切换为雪地 / 白纸 / 牛皮纸 / 夜墨；随机创作从已有字卡、' + pats.length + ' 种当前可用预设图案和代码随机线条中生成，不调用 AI。') +
+      '<div class="xj-group"><h4 class="rp-gt"><span>01</span>画板主题</h4>' +
+        '<div class="rp-card xj-set">' +
+          '<p class="xj-note">当前主题「' + esc(t.name) + '」：' + esc(t.note) + '。换主题只换外观，作品、记录和发送方式都不变。</p>' +
+          '<div class="xj-themes" role="group" aria-label="画板主题">' +
+            BOARD_THEMES.map(function (th) {
+              const on = th.id === curTheme();
+              return '<button type="button" class="xj-theme-opt' + (on ? ' on' : '') + '" data-xjtheme="' + th.id + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+                '<span class="xj-theme-swatch xj-sw-' + th.id + '"><i></i><i></i></span>' +
+                '<b>' + esc(th.name) + '</b><em>' + esc(th.id === 'snow' ? '雪迹' : '画板') + '</em>' +
+              '</button>';
+            }).join('') +
+          '</div>' +
+          '<p class="xj-note">非雪地主题下，联系人随机创作不会抽「冬日」图案和雪地短句；手动画笔、写字、作品记录与发送方式不变。旧数据关闭「雪花背景」会自动迁到白纸主题。</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="xj-group"><h4 class="rp-gt"><span>02</span>联系人创作</h4>' +
+        '<div class="rp-card xj-set"><div class="xj-set-row"><span><b>允许联系人主动创作</b><em>没有新作品时也可能来' + esc(t.board) + '留一份</em></span>' + swHtml('activeOn', st.activeOn) + '</div>' +
         '<div class="xj-set-row"><span><b>允许联系人回应我的作品</b><em>我发送后按概率写字或画画回应</em></span>' + swHtml('replyOn', st.replyOn) + '</div>' +
         '<div class="xj-set-row"><span><b>播放创作动画</b><em>逐字显现与图案描线动画</em></span>' + swHtml('animOn', st.animOn) + '</div>' +
-        '<div class="xj-set-row"><span><b>显示雪花背景</b><em>雪面纹理、雪丘雪光与飘雪</em></span>' + swHtml('snowBg', st.snowBg) + '</div>' +
         '<div class="xj-set-grid">' +
           '<label class="xj-field"><span>主动创作冷却</span><span class="xj-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-xjnum="activeCool" value="' + st.activeCool + '">' + unitSeg('data-xjnumunit', 'activeCoolUnit', st.activeCoolUnit) + '</span></label>' +
           '<label class="xj-field"><span>回应冷却</span><span class="xj-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-xjnum="replyCool" value="' + st.replyCool + '">' + unitSeg('data-xjnumunit', 'replyCoolUnit', st.replyCoolUnit) + '</span></label>' +
@@ -3053,8 +3401,8 @@
         '<div class="xj-src-title">字卡来源</div>' +
         '<div class="xj-set-row"><span><b>系统预设字卡</b><em>字卡库 · 系统预设字卡 · 聊天（不含图片 / 表情包 / 语音）· <span data-xjbind="presetCount">' + presetCount + '</span> 张</em></span>' + swHtml('cardSources.preset', cs.preset !== false) + '</div>' +
         '<div class="xj-set-row"><span><b>自行添加字卡（聊天）</b><em>字卡库 · 自行添加字卡 · 聊天（不含图片 / 表情包 / 语音）· <span data-xjbind="customCount">' + customCount + '</span> 张</em></span>' + swHtml('cardSources.custom', cs.custom !== false) + '</div>' +
-        '<div class="xj-set-row"><span><b>雪迹文字库</b><em>这个功能单独的文字库（内置短句 + 下方自增）· <span data-xjbind="snowCount">' + snowCount + '</span> 张</em></span>' + swHtml('cardSources.snow', cs.snow !== false) + '</div>' +
-        '<p class="xj-note">当前可用字卡 <span data-xjbind="poolCount">' + snowPool.length + '</span> 张；冷却到点后主动创作按 <span data-xjbind="activePct">' + st.activePct + '</span>% 触发、我发作品后回应按 <span data-xjbind="replyPct">' + st.replyPct + '</span>% 触发，触发后写字 / 画画各半。画画默认 <span data-xjbind="linePct">' + art.linePct + '</span>% 为代码随机线条，其余抽 ' + PATTERNS.length + ' 种预设图案。</p>' +
+        '<div class="xj-set-row"><span><b>' + esc(t.app) + '文字库</b><em>这个功能单独的文字库（内置' + esc(t.cardPool) + ' + 下方自增）· <span data-xjbind="snowCount">' + snowCount + '</span> 张</em></span>' + swHtml('cardSources.snow', cs.snow !== false) + '</div>' +
+        '<p class="xj-note">当前可用字卡 <span data-xjbind="poolCount">' + snowPool.length + '</span> 张；冷却到点后主动创作按 <span data-xjbind="activePct">' + st.activePct + '</span>% 触发、我发作品后回应按 <span data-xjbind="replyPct">' + st.replyPct + '</span>% 触发，触发后写字 / 画画各半。画画默认 <span data-xjbind="linePct">' + art.linePct + '</span>% 为代码随机线条，其余抽 ' + pats.length + ' 种当前可用预设图案' + (curTheme() === 'snow' ? '' : '（非雪地主题不抽「冬日」分类）') + '。</p>' +
         '<div class="xj-src-title">画画随机机制</div>' +
         '<div class="xj-set-row"><span><b>让联系人自己选</b><em>开启后不看下方设置，由联系人随机决定画线条还是图案、抽哪个类别</em></span>' + swHtml('art.selfPick', art.selfPick) + '</div>' +
         '<div class="xj-set-grid">' +
@@ -3063,37 +3411,37 @@
         '<div class="xj-art-cats" role="group" aria-label="图案类别">' +
           PAT_CATS.map(function (c) {
             const on = art.cats[c.key] !== false;
-            return '<button type="button" class="xj-art-cat' + (on ? ' on' : '') + '" data-xjartcat="' + c.key + '" aria-pressed="' + on + '">' + c.label + '<em>' + (catCounts[c.key] || 0) + '</em></button>';
+            return '<button type="button" class="xj-art-cat' + (on ? ' on' : '') + '" data-xjartcat="' + c.key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + c.label + '<em>' + (catCounts[c.key] || 0) + '</em></button>';
           }).join('') +
         '</div>' +
-        '<p class="xj-note">关闭类别后只从启用类别里抽，全部关闭时仍从全部图案里抽；连续创作会避开最近用过的图案、线型和字卡。</p>' +
+        '<p class="xj-note">关闭类别后只从启用类别里抽，全部关闭时仍从当前主题可用的图案里抽；连续创作会避开最近用过的图案、线型和字卡。</p>' +
       '</div></div>' +
-      '<div class="xj-group"><h4 class="rp-gt"><span>02</span>发送与查岗</h4>' +
+      '<div class="xj-group"><h4 class="rp-gt"><span>03</span>发送与查岗</h4>' +
         '<div class="rp-card xj-set">' +
-          '<p class="xj-note">雪迹作品发到聊天框 / 动态、2~3 个框概率、未回追问冷却、回复同步和偷拿手机优先动动态，都已并入桌面第三页「查岗」的「雪迹查岗」模式，和普通查岗一起统一设置。</p>' +
+          '<p class="xj-note">' + esc(t.app) + '作品发到聊天框 / 动态 / VChat 朋友圈 / qchat 动态、2~3 个框概率、未回追问冷却、回复同步和偷拿手机优先动动态，都已并入桌面第三页「查岗」的「雪迹作品外发与提醒」与「雪迹查岗」模式，和普通查岗一起统一设置。</p>' +
           '<div class="xj-acts"><button type="button" class="id-btn" data-open-check>打开桌面「查岗」</button></div>' +
         '</div>' +
       '</div>' +
-      '<div class="xj-group"><h4 class="rp-gt"><span>03</span>雪迹文字库</h4>' +
+      '<div class="xj-group"><h4 class="rp-gt"><span>04</span>' + esc(t.app) + '文字库</h4>' +
         '<div class="rp-card xj-set">' +
-          '<p class="xj-note">雪迹单独的文字库，与字卡库互不写入。内置 ' + BUILTIN_CARDS.length + ' 张雪地短句，另有在下方自行添加、启用的字卡' + (DATA.customCards.length ? '（' + DATA.customCards.length + ' 张）' : '') + '。</p>' +
-          '<details class="xj-lib-fold"><summary>查看内置文字库（' + BUILTIN_CARDS.length + ' 张）</summary><div class="xj-cardlist xj-builtin-list">' +
-            BUILTIN_CARDS.map(function (c) { return '<span class="xj-builtin-chip">' + esc(c.text) + '</span>'; }).join('') +
+          '<p class="xj-note">' + esc(t.app) + '单独的文字库，与字卡库互不写入。内置 ' + cards.length + ' 张' + esc(t.cardPool) + '，另有在下方自行添加、启用的字卡' + (DATA.customCards.length ? '（' + DATA.customCards.length + ' 张）' : '') + '。</p>' +
+          '<details class="xj-lib-fold"><summary>查看内置文字库（' + cards.length + ' 张）</summary><div class="xj-cardlist xj-builtin-list">' +
+            cards.map(function (c) { return '<span class="xj-builtin-chip">' + esc(c.text) + '</span>'; }).join('') +
           '</div></details>' +
-          '<div class="xj-add-row"><input class="id-input" id="xj-card-input" type="search" maxlength="80" placeholder="写一张雪迹字卡…" autocomplete="off"><button type="button" class="id-btn" data-add-card>添加</button></div>' +
+          '<div class="xj-add-row"><input class="id-input" id="xj-card-input" type="search" maxlength="80" placeholder="写一张' + esc(t.app) + '字卡…" autocomplete="off"><button type="button" class="id-btn" data-add-card>添加</button></div>' +
           (DATA.customCards.length ? '<div class="xj-cardlist">' + DATA.customCards.map(function (c) {
             return '<span class="xj-custom-card' + (c.enabled === false ? ' off' : '') + '">' +
               '<button type="button" data-toggle-card="' + esc(c.id) + '" title="启用 / 停用">' + esc(c.text) + '</button>' +
               '<button type="button" class="xj-card-x" data-del-card="' + esc(c.id) + '" aria-label="删除">×</button></span>';
-          }).join('') + '</div>' : '<p class="xj-note">还没有单独添加的雪迹字卡。</p>') +
+          }).join('') + '</div>' : '<p class="xj-note">还没有单独添加的' + esc(t.app) + '字卡。</p>') +
         '</div></div>' +
-      '<div class="xj-group"><h4 class="rp-gt"><span>04</span>雪地与记录</h4>' +
+      '<div class="xj-group"><h4 class="rp-gt"><span>05</span>' + esc(t.board) + '与记录</h4>' +
         '<div class="rp-card xj-set">' +
-          '<p class="xj-note">当前是第 ' + (curCanvasIdx + 1) + ' 块雪地，上面有 ' + curWorks + ' 份作品。画板比例 ' + esc(ratioCfg(curCv.ratio).label + '（' + curDims.w + '×' + curDims.h + '）') + '，大小 ' + esc(sizeCfg(curCv.size).label) + '；画布右上角「画板」可随时切换比例与大小。联系人新作品会按内容自动挑一块合适的画布并随机选比例，不会铺满整块雪地。写字 / 画画会追加到当前雪地；首页或画布右上角可新开雪地，旧作品保留在记录里。</p>' +
+          '<p class="xj-note">当前是第 ' + (curCanvasIdx + 1) + ' 块' + esc(t.board) + '，上面有 ' + curWorks + ' 份作品。画板比例 ' + esc(ratioCfg(curCv.ratio).label + '（' + curDims.w + '×' + curDims.h + '）') + '，大小 ' + esc(sizeCfg(curCv.size).label) + '；画布右上角「画板」可随时切换主题、比例与大小。联系人新作品会按内容自动挑一块合适的画布并随机选比例，不会铺满整块' + esc(t.board) + '。写字 / 画画会追加到当前' + esc(t.board) + '；首页或画布右上角可新开' + esc(t.board) + '，旧作品保留在记录里。</p>' +
           '<div class="xj-acts">' +
             '<button type="button" class="id-btn" data-board-from-settings>调整画板比例与大小</button>' +
-            '<button type="button" class="id-btn" data-open-canvases>雪地列表（' + DATA.canvases.length + ' 块）</button>' +
-            '<button type="button" class="id-btn" data-clear-canvas>清理当前画布（开启新雪地）</button>' +
+            '<button type="button" class="id-btn" data-open-canvases>' + esc(t.board) + '列表（' + DATA.canvases.length + ' 块）</button>' +
+            '<button type="button" class="id-btn" data-clear-canvas>清理当前画布（开启新' + esc(t.board) + '）</button>' +
             '<button type="button" class="id-btn danger" data-clear-records>清理作品记录</button>' +
           '</div>' +
           '<p class="xj-note">作品存放在浏览器本地，清理浏览器数据可能丢失；重要作品可在控制中心「数据」里导出备份。</p>' +
@@ -3105,9 +3453,11 @@
   /* ---------------- 画布界面 ---------------- */
   function renderCanvasView() {
     if (!appRoot) return;
+    const t = T();
+    const th = curTheme();
     const works = DATA.works.filter(function (w) { return w.canvasId === ui.canvasId; });
     const idx = DATA.canvases.findIndex(function (c) { return c.id === ui.canvasId; });
-    const name = '雪地 ' + (idx >= 0 ? idx + 1 : 1);
+    const name = t.board + ' ' + (idx >= 0 ? idx + 1 : 1);
     const curCv = canvasOf(ui.canvasId) || { ratio: '9:13', size: 'medium' };
     const curRatio = normRatio(curCv.ratio);
     const curSize = normSize(curCv.size);
@@ -3120,22 +3470,27 @@
     }).join('');
     const sheet = '<div class="xj-sheet-mask" id="xj-sheet"' + (ui.sheetOpen ? '' : ' hidden') + '>' +
       '<div class="xj-sheet">' +
-        '<div class="xj-sheet-t">写在雪地上</div>' +
+        '<div class="xj-sheet-t">写在' + esc(t.board) + '上</div>' +
         '<textarea class="xj-textarea" id="xj-text-input" maxlength="120" placeholder="写点什么…"></textarea>' +
         '<div class="xj-sheet-row"><span>大小</span><div class="xj-seg" data-sheet-size>' +
           '<button type="button" data-v="small">小</button><button type="button" data-v="medium" class="on">中</button><button type="button" data-v="large">大</button>' +
         '</div></div>' +
         '<div class="xj-sheet-row"><span>颜色</span><div class="xj-colors" data-sheet-color>' +
           COLORS.map(function (c, i) {
-            return '<button type="button" data-v="' + c.id + '"' + (i === 0 ? ' class="on"' : '') + ' style="--c:' + c.value + '"><i></i>' + c.label + '</button>';
+            return '<button type="button" data-v="' + c.id + '"' + (i === 0 ? ' class="on"' : '') + ' style="--c:' + colorCss(c, th) + '"><i></i>' + esc(colorLabel(c, th)) + '</button>';
           }).join('') +
         '</div></div>' +
-        '<div class="xj-sheet-btns"><button type="button" class="ghost" data-sheet-close>取消</button><button type="button" class="pri" data-sheet-ok>写在雪地上</button></div>' +
+        '<div class="xj-sheet-btns"><button type="button" class="ghost" data-sheet-close>取消</button><button type="button" class="pri" data-sheet-ok>写在' + esc(t.board) + '上</button></div>' +
       '</div>' +
     '</div>';
     const boardSheet = '<div class="xj-sheet-mask" id="xj-board-sheet"' + (ui.boardOpen ? '' : ' hidden') + '>' +
       '<div class="xj-sheet xj-board-sheet">' +
-        '<div class="xj-sheet-t">画板比例与大小</div>' +
+        '<div class="xj-sheet-t">画板主题、比例与大小</div>' +
+        '<div class="xj-sheet-row"><span>主题</span><div class="xj-seg xj-board-seg xj-board-themes">' +
+          BOARD_THEMES.map(function (b) {
+            return '<button type="button" data-xjtheme="' + b.id + '"' + (b.id === th ? ' class="on"' : '') + '>' + esc(b.name) + '</button>';
+          }).join('') +
+        '</div></div>' +
         '<div class="xj-sheet-row"><span>比例</span><div class="xj-seg xj-board-seg" data-board-ratio>' +
           BOARD_RATIOS.map(function (r) {
             return '<button type="button" data-v="' + r.id + '"' + (r.id === curRatio ? ' class="on"' : '') + '>' + r.label + '</button>';
@@ -3146,30 +3501,30 @@
             return '<button type="button" data-v="' + s.id + '"' + (s.id === curSize ? ' class="on"' : '') + '>' + s.label + '</button>';
           }).join('') +
         '</div></div>' +
-        '<p class="xj-board-note">当前画板 ' + curDims.w + '×' + curDims.h + '（' + esc(curRatioLabel) + ' · ' + esc(curSizeLabel) + '）。切换比例会把这块雪地上已有作品按新比例等比排好；联系人之后留下的新作品会贴合内容自动选画布（并在合理比例里随机挑一块），导出和发送的图片按作品自己的画布比例与大小生成。</p>' +
+        '<p class="xj-board-note">当前主题「' + esc(t.name) + '」：' + esc(t.note) + '。当前画板 ' + curDims.w + '×' + curDims.h + '（' + esc(curRatioLabel) + ' · ' + esc(curSizeLabel) + '）。换主题只换外观，已有作品和记录不变；切换比例会把这块' + esc(t.board) + '上已有作品按新比例等比排好，联系人之后留下的新作品会贴合内容自动选画布（并在合理比例里随机挑一块），导出和发送的图片按作品自己的画布比例、大小与当前主题生成。</p>' +
         '<div class="xj-sheet-btns"><button type="button" class="pri" data-board-close>完成</button></div>' +
       '</div>' +
     '</div>';
     appRoot.innerHTML = '<div class="xj-cv">' +
       contactBarHtml('xj-cid') +
       '<div class="xj-cv-bar">' +
-        '<button type="button" class="xj-back" data-cv-back>‹ ' + (ui.canvasReturn === 'records' ? '记录' : (ui.canvasReturn === 'canvases' ? '列表' : '雪地')) + '</button>' +
-        '<span class="xj-cv-title">' + name + (works.length ? ' · ' + works.length + ' 份' : '') + '</span>' +
+        '<button type="button" class="xj-back" data-cv-back>‹ ' + (ui.canvasReturn === 'records' ? '记录' : (ui.canvasReturn === 'canvases' ? '列表' : t.board)) + '</button>' +
+        '<span class="xj-cv-title">' + esc(name) + (works.length ? ' · ' + works.length + ' 份' : '') + '</span>' +
         '<button type="button" class="xj-mini" data-open-board>画板 · ' + esc(curRatioLabel) + '</button>' +
-        '<button type="button" class="xj-mini" data-cv-new>新雪地</button>' +
+        '<button type="button" class="xj-mini" data-cv-new>新' + esc(t.board) + '</button>' +
       '</div>' +
       '<div class="xj-stage-wrap">' +
-        '<svg class="xj-canvas xj-size-' + curSize + (DATA.settings.snowBg ? ' xj-snowbg' : '') + (DATA.settings.animOn ? ' xj-anim-bg' : '') + '" viewBox="0 0 ' + curDims.w + ' ' + curDims.h + '" style="--xj-ar:' + (curDims.w / curDims.h).toFixed(4) + ';--xj-scale:' + sizeCfg(curSize).scale + ';aspect-ratio:' + curDims.w + ' / ' + curDims.h + '" role="img" aria-label="雪地画布">' +
-          snowSceneMarkup(false, { animate: !!DATA.settings.animOn }, curDims) +
+        '<svg class="xj-canvas xj-theme-' + th + ' xj-size-' + curSize + (th === 'snow' ? ' xj-snowbg' : '') + (DATA.settings.animOn ? ' xj-anim-bg' : '') + '" viewBox="0 0 ' + curDims.w + ' ' + curDims.h + '" style="--xj-ar:' + (curDims.w / curDims.h).toFixed(4) + ';--xj-scale:' + sizeCfg(curSize).scale + ';aspect-ratio:' + curDims.w + ' / ' + curDims.h + '" role="img" aria-label="' + esc(t.board) + '画布">' +
+          sceneMarkup(false, { animate: !!DATA.settings.animOn }, curDims) +
           '<g id="xj-layer"></g>' +
         '</svg>' +
-        '<div class="xj-hint" id="xj-hint">雪地还是空的，先写一句话，或画一笔吧</div>' +
+        '<div class="xj-hint" id="xj-hint">' + esc(t.board) + '还是空的，先写一句话，或画一笔吧</div>' +
       '</div>' +
       (isDraw ?
         '<div class="xj-drawbar">' +
           '<div class="xj-brushes"><span>笔触</span>' + brushBtns +
           '<button type="button" data-eraser class="xj-eraser' + (ui.eraser ? ' on' : '') + '">橡皮</button></div>' +
-          '<span class="xj-drawhint">' + (ui.eraser ? '点按或划过笔迹把它擦掉' : '在雪地上按住拖动就能画') + '</span>' +
+          '<span class="xj-drawhint">' + (ui.eraser ? '点按或划过笔迹把它擦掉' : '在' + esc(t.board) + '上按住拖动就能画') + '</span>' +
         '</div>' : '') +
       '<div class="xj-opbar">' +
         '<button type="button" data-act="text">写字</button>' +
@@ -3532,11 +3887,11 @@
         }).sort(function (a, b) { return b.createdAt - a.createdAt; })[0];
         if (unsent) { sendSavedWork(unsent.id); return; }
       }
-      H.toast('雪地上还没有新作品');
+      H.toast(T().board + '上还没有新作品');
       return;
     }
     const objs = ui.draft.filter(function (o) { return o && (o.kind === 'text' || o.kind === 'stroke' || o.kind === 'pattern'); });
-    if (!objs.length) { H.toast('雪地上还没有新作品'); return; }
+    if (!objs.length) { H.toast(T().board + '上还没有新作品'); return; }
     const curDims = canvasDims(ui.canvasId);
     objs.forEach(function (o) { fitObject(o, curDims); });
     const hasText = objs.some(function (o) { return o.kind === 'text'; });
@@ -3563,7 +3918,7 @@
     if (send) DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: work.createdAt, read: true });
     save();
     ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null; ui.tool = 'select';
-    H.toast(send ? '已发送给联系人' : '已保存到雪迹记录');
+    H.toast(send ? '已发送给联系人' : '已保存到' + T().work + '记录');
     renderCanvasView();
     if (send) {
       queueReply(work.id);
@@ -3577,7 +3932,7 @@
   function sendSavedWork(id) {
     const w = findWork(id);
     if (!w || w.creator !== 'user') return;
-    if (w.sent) { H.toast('这份雪迹已经发送过了'); return; }
+    if (w.sent) { H.toast('这份' + T().work + '已经发送过了'); return; }
     w.sent = true;
     DATA.messages.push({ id: uid('m'), workId: w.id, from: 'user', createdAt: Date.now(), read: true });
     save();
@@ -3702,7 +4057,7 @@
   /* 首页「新雪地写字 / 画画」：当前雪地有作品时新开空白雪地，旧作品保留；空雪地直接复用 */
   function openFreshCanvas(tool) {
     let cid = DATA.currentCanvasId;
-    if (canvasHasWorks(cid)) { cid = pushCanvas(); save(); H.toast('已开启一块新雪地'); }
+    if (canvasHasWorks(cid)) { cid = pushCanvas(); save(); H.toast('已开启一块新' + T().board); }
     openCanvas(cid, tool ? { tool: tool } : {});
   }
   function switchCanvas(id) {
@@ -3711,24 +4066,24 @@
     if (DATA.currentCanvasId !== id) {
       DATA.currentCanvasId = id;
       save();
-      H.toast('已切换到雪地 ' + (idx + 1));
+      H.toast('已切换到' + T().board + ' ' + (idx + 1));
     }
     openCanvas(id, {});
   }
   function removeEmptyCanvas(id) {
     const idx = DATA.canvases.findIndex(function (c) { return c.id === id; });
     if (idx < 0) return;
-    if (DATA.canvases.length <= 1) { H.toast('至少保留一块雪地'); return; }
-    if (canvasHasWorks(id)) { H.toast('这块雪地还有作品，不能删除'); return; }
+    if (DATA.canvases.length <= 1) { H.toast('至少保留一块' + T().board); return; }
+    if (canvasHasWorks(id)) { H.toast('这块' + T().board + '还有作品，不能删除'); return; }
     const go = function () {
       DATA.canvases = DATA.canvases.filter(function (c) { return c.id !== id; });
       if (DATA.currentCanvasId === id) DATA.currentCanvasId = DATA.canvases[DATA.canvases.length - 1].id;
       if (ui.canvasId === id) ui.canvasId = DATA.currentCanvasId;
       save();
-      H.toast('已删除空雪地');
+      H.toast('已删除空' + T().board);
       renderApp();
     };
-    if (H.confirm) H.confirm('删除空雪地', '这块雪地还没有作品，确定删除吗？', '删除').then(function (ok) { if (ok) go(); }, function () {});
+    if (H.confirm) H.confirm('删除空' + T().board, '这块' + T().board + '还没有作品，确定删除吗？', '删除').then(function (ok) { if (ok) go(); }, function () {});
     else go();
   }
   function maybeSuggestNewCanvas() {
@@ -3737,14 +4092,14 @@
     if (ui.crowdAsked === cid) return;
     if (canvasDensity(cid) < 0.62) return;
     ui.crowdAsked = cid;
-    H.confirm('雪地快满了', '这块雪地作品有点多，要新开一块雪地吗？旧作品会留在记录里。', '新开').then(function (ok) {
+    H.confirm(T().board + '快满了', '这块' + T().board + '作品有点多，要新开一块' + T().board + '吗？旧作品会留在记录里。', '新开').then(function (ok) {
       if (!ok) return;
       const id = pushCanvas();
       save();
       ui.canvasId = id;
       ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null;
       ui.focusWorkId = null; ui.tool = 'select'; ui.eraser = false; ui.sheetOpen = false; ui.boardOpen = false; ui.crowdAsked = '';
-      H.toast('已开启一块新雪地');
+      H.toast('已开启一块新' + T().board);
       if (ui.screen === 'canvas') renderCanvasView(); else renderApp();
     }, function () {});
   }
@@ -3767,7 +4122,7 @@
   }
   function openWork(id) {
     const w = findWork(id);
-    if (!w) { H.toast('这份雪迹已被清理'); return; }
+    if (!w) { H.toast('这份' + T().work + '已被清理'); return; }
     markReadForWork(w.id);
     ui.canvasId = w.canvasId;
     ui.canvasReturn = ui.screen === 'records' ? 'records' : 'home';
@@ -3786,7 +4141,7 @@
       renderApp();
     };
     if (ui.draft.length && H.confirm) {
-      H.confirm('离开雪地', '还没保存的雪迹不会保留，确定离开吗？', '离开').then(function (ok) { if (ok) doLeave(); }, function () {});
+      H.confirm('离开' + T().board, '还没保存的' + T().work + '不会保留，确定离开吗？', '离开').then(function (ok) { if (ok) doLeave(); }, function () {});
     } else if (ui.draft.length) {
       doLeave();
     } else doLeave();
@@ -3798,18 +4153,20 @@
       ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null;
       ui.focusWorkId = null; ui.tool = 'select'; ui.eraser = false; ui.sheetOpen = false; ui.boardOpen = false;
       save();
-      H.toast('已开启一块新雪地');
+      H.toast('已开启一块新' + T().board);
       if (ui.screen === 'canvas') renderCanvasView(); else renderApp();
     };
     if (ui.draft.length && H.confirm) {
-      H.confirm('开启新雪地', '当前未保存的雪迹不会保留，确定开启新雪地吗？', '开启').then(function (ok) { if (ok) create(); }, function () {});
+      H.confirm('开启新' + T().board, '当前未保存的' + T().work + '不会保留，确定开启新' + T().board + '吗？', '开启').then(function (ok) { if (ok) create(); }, function () {});
     } else create();
   }
   /* ---------------- 导出 / 存相册 ---------------- */
   function workSvgString(w) {
     const defs = globalDefsMarkup().replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+    const themeNow = curTheme();
+    const inkRef = themeNow === 'paper' ? 'url(#xjInkPaper)' : (themeNow === 'kraft' ? 'url(#xjInkKraft)' : (themeNow === 'night' ? 'url(#xjInkNight)' : 'url(#xjInk)'));
     const style = '<style>' +
-      '.xj-line{fill:none;stroke:url(#xjInk);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}' +
+      '.xj-line{fill:none;stroke:' + inkRef + ';stroke-width:3;stroke-linecap:round;stroke-linejoin:round}' +
       '.xj-strk{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:.96}' +
       '.xj-deco .xj-line{stroke-width:3.1}' +
       '.xj-txt{font-family:' + HAND_FONT + ';font-weight:400}' +
@@ -3822,7 +4179,7 @@
     const px = workPixelSize(w);
     return '<?xml version="1.0" encoding="UTF-8"?>' +
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + d.w + ' ' + d.h + '" width="' + px.w + '" height="' + px.h + '">' +
-      defs + style + snowSceneMarkup(false, {}, d) + objs + '</svg>';
+      defs + style + sceneMarkup(false, {}, d) + objs + '</svg>';
   }
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
@@ -3839,7 +4196,7 @@
   }
   function exportWorkSvg(id) {
     const w = findWork(id);
-    if (!w) { H.toast('这份雪迹已被清理'); return; }
+    if (!w) { H.toast('这份' + T().work + '已被清理'); return; }
     const svg = workSvgString(w);
     downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), 'yanio-snow-' + w.id + '.svg');
     H.toast('已导出 SVG');
@@ -3871,7 +4228,7 @@
   }
   function exportWorkPng(id) {
     const w = findWork(id);
-    if (!w) { H.toast('这份雪迹已被清理'); return; }
+    if (!w) { H.toast('这份' + T().work + '已被清理'); return; }
     H.toast('正在生成 PNG…');
     workPngDataUrl(w, function (data) {
       if (!data) { H.toast('导出失败，请重试'); return; }
@@ -3884,7 +4241,7 @@
   }
   function saveWorkToAlbum(id) {
     const w = findWork(id);
-    if (!w) { H.toast('这份雪迹已被清理'); return; }
+    if (!w) { H.toast('这份' + T().work + '已被清理'); return; }
     H.toast('正在存入桌面相册…');
     workPngDataUrl(w, function (data) {
       if (!data) { H.toast('保存失败，请重试'); return; }
@@ -3893,7 +4250,7 @@
         const src = (M && typeof M.hold === 'function') ? M.hold(data, 'snow') : data;
         const S = H.S;
         if (!Array.isArray(S.photos)) S.photos = [];
-        S.photos.unshift({ id: uid('p'), src: src, cap: '雪迹 · ' + (TYPE_LABEL[w.type] || '作品'), cat: '', at: Date.now() });
+        S.photos.unshift({ id: uid('p'), src: src, cap: T().app + ' · ' + (TYPE_LABEL[w.type] || '作品'), cat: '', at: Date.now() });
         if (typeof H.save === 'function') H.save();
         H.toast('已存入桌面相册');
       } catch (e) {
@@ -3909,10 +4266,10 @@
       /* 连带清掉这份作品的消息，否则未读的旧消息会变成孤儿把桌面角标一直挂着 */
       DATA.messages = DATA.messages.filter(function (m) { return m.workId !== id; });
       save();
-      H.toast('已删除这份雪迹');
+      H.toast('已删除这份' + T().work);
       renderApp({ keepScroll: true });
     };
-    if (H.confirm) H.confirm('删除雪迹', '只删除这份作品记录，不会清空整块画布。', '删除').then(function (ok) { if (ok) go(); }, function () {});
+    if (H.confirm) H.confirm('删除' + T().work, '只删除这份作品记录，不会清空整块画布。', '删除').then(function (ok) { if (ok) go(); }, function () {});
     else go();
   }
 
@@ -4021,7 +4378,7 @@
         markMessageRead(msg);
         const w = findWork(msg.workId);
         if (w) openWork(w.id);
-        else { H.toast('这份雪迹已被清理'); renderApp({ keepScroll: true }); }
+        else { H.toast('这份' + T().work + '已被清理'); renderApp({ keepScroll: true }); }
         return;
       }
       if ((el = t.closest('[data-open-work]'))) {
@@ -4060,17 +4417,17 @@
       }
       if ((el = t.closest('#xj-rec-canvas'))) {
         if (!H.dropPick) return;
-        const items = [{ value: '', label: '全部雪地' }].concat(DATA.canvases.map(function (c, i) {
+        const items = [{ value: '', label: '全部' + T().board }].concat(DATA.canvases.map(function (c, i) {
           const n = DATA.works.filter(function (w) { return w.canvasId === c.id; }).length;
-          return { value: c.id, label: '雪地 ' + (i + 1) + '（' + n + ' 份）' };
+          return { value: c.id, label: T().board + ' ' + (i + 1) + '（' + n + ' 份）' };
         }));
         H.dropPick({ anchor: el, items: items, current: ui.recCanvas || '' }).then(function (v) {
           if (v === null || (v || '') === (ui.recCanvas || '')) return;
           ui.recCanvas = v || '';
           const idx = DATA.canvases.findIndex(function (c) { return c.id === ui.recCanvas; });
           const lab = idx >= 0
-            ? '雪地 ' + (idx + 1) + '（' + DATA.works.filter(function (w) { return w.canvasId === ui.recCanvas; }).length + ' 份）'
-            : '全部雪地';
+            ? T().board + ' ' + (idx + 1) + '（' + DATA.works.filter(function (w) { return w.canvasId === ui.recCanvas; }).length + ' 份）'
+            : '全部' + T().board;
           el.dataset.v = ui.recCanvas;
           const sp = el.querySelector('span');
           if (sp) sp.textContent = lab;
@@ -4086,6 +4443,10 @@
           save();
           syncSettingsUi();
         }
+        return;
+      }
+      if ((el = t.closest('[data-xjtheme]'))) {
+        setTheme(el.dataset.xjtheme);
         return;
       }
       if ((el = t.closest('[data-xjset]'))) {
@@ -4127,7 +4488,7 @@
           H.toast('作品记录已清理');
           renderApp({ keepScroll: true });
         };
-        if (H.confirm) H.confirm('清理作品记录', '会清空所有雪迹作品与消息记录，设置会保留。', '清理').then(function (ok) { if (ok) go(); }, function () {});
+        if (H.confirm) H.confirm('清理作品记录', '会清空所有' + T().work + '作品与消息记录，设置会保留。', '清理').then(function (ok) { if (ok) go(); }, function () {});
         else go();
         return;
       }
@@ -4307,11 +4668,12 @@
     else if (ui.screen === 'canvases') body = canvasesHtml();
     else body = homeHtml();
     const un = unreadCount();
+    const tn = T();
     const oldMain = opts && opts.keepScroll ? appRoot.querySelector('.xj-main') : null;
     const keepTop = oldMain ? oldMain.scrollTop : 0;
     appRoot.innerHTML = '<div class="xj-main">' + contactBarHtml('xj-cid') + body + '</div>' +
-      '<nav class="xj-nav" aria-label="雪迹导航">' +
-        '<button type="button" data-xjtab="home"' + (ui.screen === 'home' || ui.screen === 'canvases' ? ' class="on"' : '') + '><i></i>雪地' + (un ? '<b class="xj-nav-dot"></b>' : '') + '</button>' +
+      '<nav class="xj-nav" aria-label="' + esc(tn.app) + '导航">' +
+        '<button type="button" data-xjtab="home"' + (ui.screen === 'home' || ui.screen === 'canvases' ? ' class="on"' : '') + '><i></i>' + esc(tn.board) + (un ? '<b class="xj-nav-dot"></b>' : '') + '</button>' +
         '<button type="button" data-xjtab="records"' + (ui.screen === 'records' ? ' class="on"' : '') + '><i></i>记录</button>' +
         '<button type="button" data-xjtab="settings"' + (ui.screen === 'settings' ? ' class="on"' : '') + '><i></i>设置</button>' +
       '</nav>';
@@ -4389,6 +4751,40 @@
   }
 
   /* ---------------- 入口 ---------------- */
+  function syncThemeChrome() {
+    try {
+      const t = T();
+      document.querySelectorAll('.app[data-app="xueji"], .dock-app[data-app="xueji"]').forEach(function (btn) {
+        const nm = btn.querySelector('.app-name') || btn.querySelector('span');
+        if (nm) nm.textContent = t.app;
+        btn.setAttribute('aria-label', '打开' + t.app);
+      });
+      const mini = document.getElementById('p3-snow');
+      if (mini) {
+        const k = mini.querySelector('.p3-mini-kicker');
+        if (k) k.textContent = t.app;
+        mini.setAttribute('aria-label', '打开' + t.app);
+      }
+      const room = document.querySelector('.p3-room');
+      if (room) room.textContent = '统计 · ' + t.app + ' · 问心 · 触碰';
+      document.querySelectorAll('[data-home-page="2"]').forEach(function (b) {
+        b.setAttribute('aria-label', '第三页（统计、' + t.app + '、问心、触碰）');
+      });
+      const panelEl = document.getElementById('panel');
+      const pt = document.getElementById('panel-title');
+      if (pt && panelEl && panelEl.dataset.app === 'xueji') pt.textContent = t.app;
+    } catch (e) {}
+  }
+  function setTheme(id) {
+    const th = normTheme(id);
+    if (curTheme() === th) return;
+    DATA.settings.theme = th;
+    save();
+    syncThemeChrome();
+    if (ui && ui.screen === 'canvas') renderCanvasView();
+    else if (appRoot) renderApp({ keepScroll: true });
+    H.toast('已切换到「' + BOARD_THEME_MAP[th].name + '」主题');
+  }
   function build(el) {
     dataCid = activeCid();
     DATA = loadFor(dataCid);
@@ -4397,11 +4793,13 @@
     ui = freshUI();
     ptr = null; svgEl = null; layerEl = null;
     bindRoot(appRoot);
+    syncThemeChrome();
     renderApp();
     updateBadge();
     setTimeout(function () { try { tickAllContacts(); } catch (e) {} }, 400);
   }
   H.register('xueji', { title: '雪迹', build: build });
+  try { syncThemeChrome(); } catch (e) {}
 
   window.YanioSnow = {
     openWork: openWork,
@@ -4445,15 +4843,23 @@
         DATA = loadFor(dataCid);
         if (ui) ui = freshUI();
         updateBadge();
+        syncThemeChrome();
         if (appRoot && appRoot.isConnected) refreshIfVisible();
         return;
       }
       if (e.key !== KEY || !e.newValue) return;
       try {
+        const prevTheme = DATA && DATA.settings ? DATA.settings.theme : '';
         dataCid = activeCid();
         DATA = loadFor(dataCid);
         updateBadge();
-        if (appRoot && appRoot.isConnected) refreshIfVisible();
+        syncThemeChrome();
+        const nextTheme = DATA && DATA.settings ? DATA.settings.theme : '';
+        if (prevTheme !== nextTheme && ui) {
+          /* 别的标签页换了画板主题：当前画布背景/标题跟着换，而不是只重画笔迹 */
+          if (ui.screen === 'canvas') renderCanvasView();
+          else if (appRoot && appRoot.isConnected) renderApp({ keepScroll: true });
+        } else if (appRoot && appRoot.isConnected) refreshIfVisible();
       } catch (err) {}
     });
     window.addEventListener('yanio:contact-switched', function () {
@@ -4461,6 +4867,7 @@
       DATA = loadFor(dataCid);
       if (ui) ui = freshUI();
       updateBadge();
+      syncThemeChrome();
       if (appRoot && appRoot.isConnected) refreshIfVisible();
     });
     window.addEventListener('focus', function () {

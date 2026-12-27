@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+/* VChat 纯规则单测：node tools/test-vchat.js（不依赖浏览器 / 第三方包） */
+'use strict';
+const V = require('../src/home/vchat.js');
+let failed = 0;
+function ok(name, cond) {
+  if (cond) { console.log('  ✓ ' + name); return; }
+  console.log('  ✗ ' + name);
+  failed++;
+}
+
+console.log('空状态与归一化');
+const blank = V.blankState();
+ok('blankState 字段完整', blank.v === V.VERSION && blank.profile.name === '我' && blank.profile.handle && blank.settings.enterSend === true);
+ok('blankState 亲属卡与账单字段', blank.settings.days3 === true && Array.isArray(blank.paySlips) && blank.cards && blank.payUnread === 0);
+ok('unreadTotalOf 负数与字符串', V.unreadTotalOf({ unread: { a: 2, b: -1, c: '3' } }) === 5);
+ok('unreadTotalOf 含微信支付未读', V.unreadTotalOf({ unread: { a: 2 }, payUnread: 2 }) === 4);
+ok('unreadTotalOf 缺省安全', V.unreadTotalOf(null) === 0);
+const d = V.normalize({
+  v: 1,
+  profile: { name: '  ', handle: ' ', tone: 'old' },
+  contacts: [{ id: 'old' }],
+  chats: {
+    ta: [{ text: 'hi', at: 5 }, { kind: 'img', img: 'data:image/png;base64,xx', at: 6 }, { text: '  ', at: 7 }],
+    ghost: [{ text: 'x', at: 8 }]
+  },
+  unread: { ta: 3.9, ghost: 9, bad: -2 },
+  posts: [{ id: 'p1', cid: 'me', text: 'hello', at: 10, likes: ['me', 'ta', 'ghost', 'ta'], liked: true }],
+  settings: { enterSend: 'yes' }
+}, ['ta']);
+ok('更新版本并清理旧字段', d.v === V.VERSION && !d.contacts && !('tone' in d.profile));
+ok('空资料回落默认', d.profile.name === '我' && d.profile.handle === 'vchat_me');
+const ds = V.normalize({ profile: { name: 'A', status: '喝咖啡', statusId: 'coffee' } }, []);
+ok('状态保留图标 id', ds.profile.status === '喝咖啡' && ds.profile.statusId === 'coffee');
+const ds2 = V.normalize({ profile: { name: 'A', status: '', statusId: 'coffee' } }, []);
+ok('清空状态时清掉图标 id', ds2.profile.statusId === '');
+ok('只保留通讯录联系人的会话', Object.keys(d.chats).join(',') === 'ta');
+ok('会话消息字段归一', d.chats.ta.length === 3 && d.chats.ta[0].from === 'them' && d.chats.ta[1].kind === 'img' && d.chats.ta[1].img.indexOf('data:image/') === 0);
+ok('未读只留联系人并取整', d.unread.ta === 3 && !('ghost' in d.unread) && !('bad' in d.unread));
+ok('动态点赞清掉陌生人并补回 me', d.posts.length === 1 && d.posts[0].liked === true && d.posts[0].likes.indexOf('me') >= 0 && d.posts[0].likes.indexOf('ghost') < 0 && d.posts[0].likes.indexOf('ta') >= 0);
+ok('设置回落默认', d.settings.enterSend === true && d.settings.days3 === true);
+const d2 = V.normalize({ chats: { ta: 'bad' }, unread: {}, posts: [{ id: 'x', cid: 'ghost', text: 't' }] }, { ta: 1 });
+ok('坏会话变空数组 / 陌生人动态丢弃', Array.isArray(d2.chats.ta) && d2.chats.ta.length === 0 && d2.posts.length === 0);
+ok('坏输入不抛错', !!V.normalize(null, ['ta']).profile.name);
+
+console.log('红包 / 转账 / 亲属卡 / 礼物');
+const now = Date.now();
+const rich = V.normalize({
+  chats: {
+    ta: [
+      { from: 'me', kind: 'packet', at: 1, packet: { amount: 8.888, bless: '好运', opened: false, fromCard: '', cardId: '', openedBy: '' } },
+      { from: 'them', kind: 'packet', at: 2, packet: { amount: 52, bless: '请收下', opened: true, openedAt: 3, fromCard: 'fc1', cardId: 'fc1', openedBy: 'me' } },
+      { from: 'me', kind: 'packet', at: 4, packet: { amount: 0 } },
+      { from: 'me', kind: 'transfer', at: 5, transfer: { amount: 12.345, note: '  ', accepted: true } },
+      { from: 'me', kind: 'transfer', at: 6, transfer: { amount: -1 } },
+      { from: 'me', kind: 'family', at: 7, family: { cardId: 'fc1', limit: 3000, claimed: true, claimedAt: 8 } },
+      { from: 'them', kind: 'gift', at: 9, gift: { note: '小礼物' } }
+    ]
+  },
+  cards: {
+    ta: { id: 'fc1', cid: 'ta', limit: 3000, used: 52, state: 'active', createdAt: now - 100, acceptedAt: now - 90 },
+    ghost: { id: 'fc2', limit: 100, state: 'active' },
+    bad: { limit: 0 }
+  },
+  paySlips: [
+    { id: 's1', at: 10, amount: 52, scene: '红包', user: 'TA', cid: 'ta', cardId: 'fc1', read: false },
+    { id: 's2', at: 11, amount: 1, cid: 'ghost' },
+    { id: 's3', at: 12, amount: 0, cid: 'ta' }
+  ],
+  payUnread: 5
+}, ['ta']);
+ok('消息只保留有效红包/转账/亲属卡/礼物', rich.chats.ta.length === 5);
+ok('红包金额保留两位且字段干净', rich.chats.ta[0].packet.amount === 8.89 && rich.chats.ta[0].packet.bless === '好运' && rich.chats.ta[0].packet.opened === false);
+ok('亲属卡支付红包保留来源', rich.chats.ta[1].packet.fromCard === 'fc1' && rich.chats.ta[1].packet.openedBy === 'me');
+ok('转账保留说明与收款状态', rich.chats.ta[2].transfer.amount === 12.35 && rich.chats.ta[2].transfer.accepted === true);
+ok('亲属卡消息与礼物消息归一', rich.chats.ta[3].family.limit === 3000 && rich.chats.ta[3].family.cardId === 'fc1' && rich.chats.ta[4].gift.note === '小礼物');
+ok('亲属卡只留联系人并限制已用额度', rich.cards.ta && rich.cards.ta.used === 52 && !rich.cards.ghost && !rich.cards.bad);
+ok('微信支付凭证过滤陌生人与坏金额并补未读封顶', rich.paySlips.length === 1 && rich.paySlips[0].id === 's1' && rich.payUnread === 1);
+ok('亲属卡剩余额度计算', V.cardRemaining(rich.cards.ta) === 2948 && V.cardRemaining(null) === 0);
+ok('坏消息丢弃不抛错', V.normMessage({ kind: 'packet', packet: {} }) === null && V.normMessage({ kind: 'family', family: { limit: 0 } }) === null && V.normMessage({ kind: 'gift' }).gift.note.length > 0);
+const fm = V.normMessage({ kind: 'file', file: { name: '  方案  终稿.docx ', size: 11264 } });
+ok('文件消息归一名称与大小', fm.kind === 'file' && fm.file.name === '方案 终稿.docx' && fm.file.size === 11264 && V.normMessage({ kind: 'file', file: { name: ' ' } }) === null);
+ok('语音消息时长限制 1–60 秒', V.normMessage({ kind: 'voice', voice: { dur: 3.4 } }).voice.dur === 3 && V.normMessage({ kind: 'voice', voice: { dur: 999 } }).voice.dur === 60 && V.normMessage({ kind: 'voice', voice: { dur: 0 } }).voice.dur === 1);
+ok('文件大小格式化', V.formatSize(512) === '512 B' && V.formatSize(11264) === '11.0 KB' && V.formatSize(2097152) === '2.0 MB');
+const d3 = V.normalize({ cards: { ta: { limit: 500, state: 'pending', createdAt: now - 60000 } } }, ['ta']);
+ok('超时待领取亲属卡自动生效', d3.cards.ta.state === 'active');
+const d4 = V.normalize({ cards: { ta: { limit: 500, state: 'pending', createdAt: now } } }, ['ta']);
+ok('新待领取亲属卡保持待领取', d4.cards.ta.state === 'pending');
+
+console.log('金额 / 字母索引');
+ok('parseYuan 支持两位小数与符号', V.parseYuan('¥1,234.56') === 1234.56 && V.parseYuan(' 8.8 ') === 8.8);
+ok('parseYuan 拒绝非法金额', V.parseYuan('') === 0 && V.parseYuan('0') === 0 && V.parseYuan('-2') === 0 && V.parseYuan('1.234') === 0 && V.parseYuan('abc') === 0);
+ok('formatMoney 固定两位', V.formatMoney(52) === '¥52.00' && V.formatMoney(8.888) === '¥8.89' && V.formatMoney('x') === '¥0.00');
+ok('pinyinLetter 中文与英文', V.pinyinLetter('安安') === 'A' && V.pinyinLetter('小落') === 'X' && V.pinyinLetter('张三') === 'Z' && V.pinyinLetter('b') === 'B' && V.pinyinLetter('1号') === '#' && V.pinyinLetter('') === '#');
+
+console.log('预览与时间');
+ok('图片消息预览', V.previewOf({ kind: 'img' }) === '[图片]');
+ok('红包预览含祝福语', V.previewOf({ kind: 'packet', packet: { bless: '好运连连' } }) === '[微信红包] 好运连连');
+ok('转账预览含金额', V.previewOf({ kind: 'transfer', transfer: { amount: 9 } }) === '[转账] ¥9.00');
+ok('亲属卡与礼物预览', V.previewOf({ kind: 'family' }) === '[亲属卡]' && V.previewOf({ kind: 'gift', gift: { note: '小礼物' } }) === '[礼物] 小礼物');
+ok('文件与语音预览', V.previewOf({ kind: 'file', file: { name: 'a.txt' } }) === '[文件] a.txt' && V.previewOf({ kind: 'voice', voice: { dur: 5 } }) === '[语音] 5″');
+ok('文字预览压空白', V.previewOf({ kind: 'text', text: '  a  b\n c ' }) === 'a b c');
+ok('空消息预览为空', V.previewOf(null) === '' && V.previewOf({}) === '');
+const ip = V.normalize({ posts: [{ id: 'pi', cid: 'me', text: '', imgs: ['data:image/png;base64,aa', 'javascript:x', 'data:image/png;base64,bb'], at: 1 }] }, ['ta']);
+ok('动态支持 1–9 张图片且过滤非法项', ip.posts.length === 1 && ip.posts[0].imgs.length === 2 && ip.posts[0].imgs[0].indexOf('data:image/') === 0);
+ok('无文字无图片的动态被丢弃', V.normalize({ posts: [{ id: 'px', cid: 'me', text: '', imgs: [] }] }, []).posts.length === 0);
+const mp = V.normalize({ posts: [
+  { id: 'm1', cid: 'ta', text: '截图', imgs: ['mref:shot-1', 'data:image/png;base64,aa'], at: 5, shot: 1, likes: ['ta'], comments: [{ id: 'c1', cid: 'ta', text: '好', at: 6 }] },
+  { id: 'm2', cid: 'me', text: '', imgs: ['mref:shot-2'], at: 7, snow: 1, snowWorkId: 'w1' }
+] }, ['ta']);
+ok('联系人动态支持 mref 配图与截图 / 雪迹标记', mp.posts.length === 2 && mp.posts[1].imgs[0] === 'mref:shot-2' && mp.posts[1].snow === 1 && mp.posts[1].snowWorkId === 'w1' && mp.posts[0].shot === 1);
+ok('联系人动态保留联系人点赞与评论', mp.posts[0].likes.indexOf('ta') >= 0 && mp.posts[0].comments[0].cid === 'ta');const vsp = V.normalize({ posts: [{ id: 'vs1', cid: 'ta', text: '', shots: [{ source: 'vchat', at: 10, msgs: [{ from: 'me', kind: 'text', text: '在吗' }] }], at: 10 }] }, ['ta']);
+ok('截图动态允许无文字并保留 shot 快照', vsp.posts.length === 1 && vsp.posts[0].shot && vsp.posts[0].shot.source === 'vchat' && vsp.posts[0].shot.msgs.length === 1);
+
+ok('时间标签有值', typeof V.timeLabel(Date.now()) === 'string' && V.msgTimeLabel(Date.now()).length >= 4);
+ok('uid 不重复', V.uid('m') !== V.uid('m'));
+
+console.log(failed ? 'VChat 规则单测失败 ' + failed + ' 项' : 'VChat 规则单测全部通过');
+process.exit(failed ? 1 : 0);

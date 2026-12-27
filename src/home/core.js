@@ -191,9 +191,9 @@
   }
 
   const apps = {};
-  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', cards: '字卡库', settings: '设置', camera: '相机' };
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'VChat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', cards: '字卡库', settings: '设置', camera: '相机' };
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
-  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
+  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], music: [], vchat: [], qchat: [], calendar: [], maze: [], mailbox: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [] };
   let lazyOpening = '';
   function lazyPlan(id){
     const L = window.YanioLazy;
@@ -341,6 +341,26 @@
     });
   }
 
+  /* 给只有 role=switch 没有可访问名称的开关补 aria-label：
+     读屏从同一行（.rp-top / .rp-row / .rp-card / 查岗 .ck-swrow 等）的标签文字取名字；
+     优先显式标签，取不到再剥掉控件取整行文本。 */
+  function labelSwitches(root){
+    (root || document).querySelectorAll('button[role="switch"]:not([aria-label]):not([aria-labelledby])').forEach(function(btn){
+      const row = btn.closest('.rp-top,.rp-row,.rp-card,label,li,.ck-master-ctrl,.ck-swrow,.ck-link-head');
+      if (!row) return;
+      const nm = row.querySelector('.rp-name,.rp-label,.ck-row-name,.ck-master-k,.ck-swrow-t b,.ck-link-head b');
+      let txt = nm ? (nm.textContent || '') : '';
+      if (!txt) {
+        const clone = row.cloneNode(true);
+        clone.querySelectorAll('button,input,select,textarea,svg').forEach(function(n){ n.remove(); });
+        txt = clone.textContent || '';
+      }
+      txt = txt.replace(/\s+/g, ' ').trim();
+      if (!txt) return;
+      btn.setAttribute('aria-label', txt.slice(0, 48));
+    });
+  }
+
   window.Home = {
     $,
     get S(){ return S; },
@@ -354,6 +374,7 @@
     apps,
     register(id, def){ apps[id] = def; },
     dropPick, closeDropPick,
+    labelSwitches,
     endCall: null
   };
   /* 浏览器模块按需加载：其它模块（链接卡等）随时可能调用 H.openUrl，先接住并加载 browser.js */

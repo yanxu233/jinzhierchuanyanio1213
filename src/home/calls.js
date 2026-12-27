@@ -79,6 +79,7 @@
   }
   /* 通讯录昵称：独立库模式下就是通讯录（短信）这一套里的联系人昵称，不再只是跟随聊天的单字段 */
   function smsNameRaw() {
+    if (call && call.c && call.c.name) return String(call.c.name || '').trim();
     const v = smsIdent();
     if (v) return String(v.peer || '').trim();
     return String(contact().name || '').trim();
@@ -255,12 +256,12 @@
       return true;
     }).map(function (t) { return String(t).replace(/\s+/g, ' ').trim(); });
   }
-  function callPool() {
-    const c = contact();
+  function callPool(cidArg) {
+    const cid = cidArg ? String(cidArg) : (contact().id || 'ta');
     const M = window.Y && window.Y.materials;
     let main = [];
     if (M) {
-      main = M.pool(c.id, 'import.主字卡').map(function (x) {
+      main = M.pool(cid, 'import.主字卡').map(function (x) {
         return x && (x.text || x.title);
       }).filter(Boolean);
     }
@@ -270,7 +271,7 @@
     let back = [];
     if (M) {
       ['reply.通用', 'reply.导入', 'reply.闲聊', 'reply.晚安', 'reply.早安', 'reply.吃饭'].forEach(function (path) {
-        M.pool(c.id, path).forEach(function (x) {
+        M.pool(cid, path).forEach(function (x) {
           const t = x && (x.text || x.title);
           if (t) back.push(String(t));
         });
@@ -294,7 +295,20 @@
   let creditCacheCid = '';
   let callPrefsCacheCid = '';
   function creditCid() {
+    try { if (call && call.cid) return String(call.cid); } catch (e) {}
     try { return String((contact() || {}).id || 'ta'); } catch (e) { return 'ta'; }
+  }
+  /* 从短信页等外部入口直接拨打某位联系人：不切换聊天当前联系人，只针对这一通电话取联系人信息与字卡池 */
+  function contactForCall(cid) {
+    const info = contactRowInfo(cid);
+    const base = contact();
+    return {
+      id: info.id || String(cid),
+      name: info.name || base.name || '联系人',
+      me: base.me || '用户',
+      digits: info.number || base.digits || '520',
+      number: info.number || base.number || '520'
+    };
   }
   function readDoc(key) {
     try {
@@ -932,6 +946,12 @@
   let callsState = RK.createState();
 
   function buildCalls(el) {
+    if (H._callsStartTab) {
+      lastTab = H._callsStartTab === 'contacts' ? 'contacts' : 'recent';
+      contactView = 'list';
+      addingContact = false;
+      H._callsStartTab = '';
+    }
     /* 每次进入页面重新读话费 / 偏好与通话合并列表，避免拿到别的页面改盘前的旧缓存 */
     creditCache = null;
     callPrefsCache = null;
@@ -1860,13 +1880,13 @@
     return '通话中';
   }
 
-  function startCall(mode) {
+  function startCall(mode, cidArg) {
     if (call) return false;
-    const cid = creditCid();
+    const cid = cidArg ? String(cidArg) : creditCid();
     const cred = readCredit(cid);
     if (cred.me <= 0) {
       H.toast('我的话费不足，请先模拟充值');
-      openRecharge('me');
+      openRecharge('me', null, cid);
       return false;
     }
     if (cred.ta <= 0) {
@@ -1880,7 +1900,7 @@
     try { if (window.Y && window.Y.util && window.Y.util.audioWake) window.Y.util.audioWake(); } catch (e) {}
     releaseCallMic();
     callMic.denied = false;   // 新一通电话重新给麦克风一次机会（用户可能刚在系统里放行）
-    const c = contact();
+    const c = cidArg ? contactForCall(cid) : contact();
     call = {
       mode: mode === 'video' ? 'video' : 'voice',
       cid: cid,
@@ -1903,7 +1923,7 @@
       rec: null,
       talkMode: 'hold',
       transcript: [],
-      pool: callPool(),
+      pool: callPool(cid),
       bag: [],
       line: ''
     };
@@ -2499,16 +2519,9 @@
     if (redial) {
       const mode = redial.dataset.mode || 'voice';
       const rcid = redial.dataset.logCid ? String(redial.dataset.logCid) : '';
-      const C = contactsApi();
-      if (rcid && C && !POV && C.get(rcid) && rcid !== C.activeId()) {
-        try {
-          C.switchTo(rcid);
-          if (H.ensureContactThread) H.ensureContactThread();
-          if (H.ensureDmThread) H.ensureDmThread();
-        } catch (err) {}
-      }
       closeCallLog();
-      startCall(mode);
+      if (rcid && !POV) startCall(mode, rcid);
+      else startCall(mode);
       return;
     }
     const tm = e.target.closest('[data-talkmode]');
@@ -2733,5 +2746,21 @@
 
   H.endCall = endCall;
   H.closeCallLog = closeCallLog;
+  /* 给短信页等入口用：直接拨给指定联系人，不切当前聊天联系人 */
+  H.startCall = function (mode, cid) {
+    if (call) {
+      if (H.toast) H.toast('通话中，请先点击挂断');
+      return false;
+    }
+    return startCall(mode === 'video' ? 'video' : 'voice', cid ? String(cid) : '');
+  };
   H.register('calls', { title: '通话', build: buildCalls });
+  /* 第二页「联系人」入口：直接打开同一套通讯录管理（复用通话面板，不另写一份数据逻辑） */
+  H.register('contacts', {
+    title: '联系人',
+    build: function (el) {
+      H._callsStartTab = 'contacts';
+      buildCalls(el);
+    }
+  });
 })();

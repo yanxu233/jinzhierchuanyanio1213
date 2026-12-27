@@ -105,6 +105,7 @@
   background:#f7f7f6;border:1px dashed rgba(38,36,31,.1);
 }
 .lib-thumb{width:40px;height:40px;flex:none;border-radius:12px;object-fit:cover;background:#f1f1ef;border:1px solid rgba(38,36,31,.05)}
+.lib-thumb.sticker{object-fit:contain;background:transparent;border-style:dashed}
 .lib-group{order:-1;flex:none;margin:0}
 
 /* 聊天状态 / 心情 */

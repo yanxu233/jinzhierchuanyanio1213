@@ -14,8 +14,38 @@
   const BILI_SEARCH = 'https://m.bilibili.com/search?keyword=';
   const BILI_VIDEO = 'https://www.bilibili.com/video/';
   const BILI_OPEN = 'https://m.bilibili.com/video/';
-  const BILI_PLAYER = 'https://player.bilibili.com/player.html?bvid=';
-  const BILI_PLAYER_AID = 'https://player.bilibili.com/player.html?aid=';
+  /* 旧版 html5 移动播放器：支持 quality/qn 参数，能按请求切清晰度；
+     新版 player.bilibili.com 嵌入页会忽略 quality 且把站外嵌入锁在 360P */
+  const BILI_H5_PLAYER = 'https://www.bilibili.com/blackboard/html5mobileplayer.html?';
+  /* html5 播放器实际可用的档位只有 360P / 720P（最高由 B 站按视频/登录回落），不再放无效的 1080P/480P 假档位 */
+  const WATCH_QUALITY = [127, 64, 16];
+  const WATCH_QUALITY_LABEL = { 127: '最高', 64: '720P', 16: '360P' };
+  function watchCanAutoplay() {
+    try {
+      if (navigator.userActivation && typeof navigator.userActivation.isActive === 'boolean') return navigator.userActivation.isActive;
+    } catch (e) {}
+    return true;
+  }
+  function biliPlayerSrc(idObj, qn, opts) {
+    opts = opts || {};
+    const bvid = idObj && idObj.bvid ? String(idObj.bvid) : '';
+    const aid = idObj && idObj.aid ? String(idObj.aid) : '';
+    const page = Math.max(1, Number(idObj && idObj.page) || 1);
+    const q = WATCH_QUALITY.indexOf(Number(qn)) >= 0 ? Number(qn) : 127;
+    const params = [
+      bvid ? ('bvid=' + encodeURIComponent(bvid)) : ('aid=' + encodeURIComponent(aid)),
+      'page=' + encodeURIComponent(page),
+      'p=' + encodeURIComponent(page),
+      'quality=' + encodeURIComponent(q),
+      'high_quality=1',
+      'danmaku=0',
+      'hideCoverInfo=1',
+      'hideDanmakuButton=1',
+      'noFullScreenButton=1'
+    ];
+    if (opts.autoplay) params.push('autoplay=1');
+    return BILI_H5_PLAYER + params.join('&');
+  }
   const IS_MOBILE = /Mobile|Android|iPhone|iPad|HarmonyOS/i.test(navigator.userAgent || '');
   /* B 站 m 站按 UA 强跳 www：浏览器若开了「桌面版网站」，手机框里会变成电脑版用不了 */
   function isMobileBrowser() {
@@ -799,9 +829,15 @@
     done(fallbackCopy(s));
   }
   function compressShareImage(file, cb) {
+    const fname = String((file && file.name) || '');
+    const ftype = String((file && file.type) || '').toLowerCase();
+    const isGif = ftype === 'image/gif' || /\.gif$/i.test(fname);
+    const keepAlpha = /^image\/(png|webp|svg\+xml)$/.test(ftype) || /\.(png|webp|svg)$/i.test(fname);
     const reader = new FileReader();
     reader.onload = function () {
       const raw = String(reader.result || '');
+      /* GIF 原样保留动画，不经过 canvas 压成静态图 */
+      if (isGif) { cb(raw); return; }
       const img = new Image();
       img.onload = function () {
         try {
@@ -815,7 +851,7 @@
           if (!ctx) { cb(raw); return; }
           ctx.drawImage(img, 0, 0, w, h);
           let out = '';
-          try { out = cv.toDataURL('image/jpeg', 0.82); } catch (e) { out = raw; }
+          try { out = keepAlpha ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.82); } catch (e) { out = raw; }
           cb(out || raw);
         } catch (e) { cb(raw); }
       };
@@ -952,9 +988,11 @@
     const msg = {
       from: from,
       kind: 'text',
-      text: shareThreadText(title, note, url),
+      text: note ? (note + ' ' + url) : url,
+      linkTitle: title,
       at: at
     };
+    if (page.desc) msg.linkDesc = String(page.desc).slice(0, 80);
     if (POV) msg.viaPhone = 1;
     msgs.push(msg);
     const res = deliverToThread(channel, cid, msgs, { replyText: shareThreadText(title, note, url) });
@@ -977,6 +1015,7 @@
   function mountSheet(layer, onClose) {
     const shell = H.overlayRoot || document.querySelector('.home') || document.body;
     let closed = false;
+    let panelWatch = 0;
     shell.appendChild(layer);
     function onKey(e) {
       if (e.key !== 'Escape') return;
@@ -986,6 +1025,7 @@
     }
     function cleanup() {
       closed = true;
+      clearInterval(panelWatch);
       document.removeEventListener('keydown', onKey, true);
       layer._yanioClose = null;
       if (layer.parentNode) layer.remove();
@@ -996,6 +1036,11 @@
       if (typeof onClose === 'function') onClose();
     }
     layer._yanioClose = cleanup;
+    if (H.panel) {
+      panelWatch = setInterval(function () {
+        if (!layer.isConnected || (H.panel && H.panel.hidden)) close();
+      }, 500);
+    }
     document.addEventListener('keydown', onKey, true);
     layer.addEventListener('click', function (e) {
       if (e.target === layer || (e.target && e.target.classList && e.target.classList.contains('share-backdrop'))) close();
@@ -1398,6 +1443,24 @@
           if (H.toast) H.toast(fromSaved ? '已移出稍后再看' : '已删除这条浏览记录');
         });
       });
+      box.querySelectorAll('[data-web-clear]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const which = b.getAttribute('data-web-clear') || '';
+          const run = function () {
+            if (which === 'saved') saveWatchUi({ webSaved: [] });
+            else saveWatchUi({ webHist: [] });
+            renderWebSections();
+            if (H.toast) H.toast(which === 'saved' ? '已清空稍后再看' : '已清空最近浏览');
+          };
+          if (H.confirm) {
+            H.confirm(which === 'saved' ? '清空稍后再看' : '清空最近浏览',
+              which === 'saved' ? '会清空全部稍后再看网页，不影响聊天记录。继续？' : '会清空全部最近浏览网页，不影响搜索记录。继续？',
+              '清空').then(function (ok) { if (ok) run(); });
+          } else run();
+        });
+      });
     }
     function renderWebSections() {
       const box = out.querySelector('#b-web-sections');
@@ -1408,13 +1471,15 @@
       let html = '';
       if (saved.length) {
         html += '<div class="rp-group web-saved-group">' +
-          '<h4 class="rp-gt"><span>书签</span>稍后再看' + ' · ' + saved.length + '</h4>' +
+          '<h4 class="rp-gt"><span>书签</span>稍后再看' + ' · ' + saved.length +
+            '<button type="button" class="web-clear" data-web-clear="saved">清空</button></h4>' +
           '<div class="web-hist-list">' + saved.map(function (e) { return webRowItemHtml(e, true); }).join('') + '</div>' +
         '</div>';
       }
       if (hist.length) {
         html += '<div class="rp-group web-recent-group">' +
-          '<h4 class="rp-gt"><span>最近</span>最近浏览' + ' · ' + hist.length + '</h4>' +
+          '<h4 class="rp-gt"><span>最近</span>最近浏览' + ' · ' + hist.length +
+            '<button type="button" class="web-clear" data-web-clear="hist">清空</button></h4>' +
           '<div class="web-hist-list">' + hist.map(function (e) { return webRowItemHtml(e, false); }).join('') + '</div>' +
         '</div>';
       }
@@ -1600,6 +1665,7 @@
           return '<div class="rp-card hist-row">' +
             '<button class="hist-main" type="button" data-povrec="' + esc(s.id) + '">' + icon('clock') + '<span>' + hi + '</span></button>' +
             '<button class="hist-share" type="button" data-pov-share="' + esc(s.id) + '" aria-label="分享这条记录" title="分享这条记录">' + icon('share') + '</button>' +
+            '<button class="hist-del" type="button" data-pov-del="' + esc(s.id) + '" aria-label="删除这条搜索记录" title="删除">×</button>' +
           '</div>';
         }
       });
@@ -1617,6 +1683,17 @@
           e.stopPropagation();
           const rec = H.povBrowserList().filter(function (x) { return x.id === b.dataset.povShare; })[0];
           if (rec) shareSheet(povSharePage(rec));
+        });
+      });
+      out.querySelectorAll('[data-pov-del]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const rec = H.povBrowserList().filter(function (x) { return x.id === b.dataset.povDel; })[0];
+          if (!rec || typeof H.povSearchRemove !== 'function') return;
+          H.povSearchRemove(rec.q);
+          renderHistoryRoot();
+          if (H.toast) H.toast('已删除这条搜索记录');
         });
       });
     }
@@ -1766,6 +1843,8 @@
         stat.view != null ? fmtNum(stat.view) + ' 播放' : '',
         stat.danmaku != null ? fmtNum(stat.danmaku) + ' 弹幕' : ''
       ].filter(Boolean).join(' · ');
+      let biliQn = 127;
+      const biliSrc = biliPlayerSrc({ bvid: bvid, aid: idObj.aid, page: 1 }, biliQn, { autoplay: false });
 
       out.innerHTML =
         '<div class="web-top">' +
@@ -1781,16 +1860,17 @@
           (cover ? '<figure class="bili-cover"><img src="' + esc(cover) + '" alt="" referrerpolicy="no-referrer" onerror="this.closest(\'figure\').style.display=\'none\'"><span>' + esc(durText(info && info.duration)) + '</span></figure>' : '') +
           '<h1 class="bili-title">' + esc(title) + '</h1>' +
           (meta ? '<div class="bili-meta">' + esc(meta) + '</div>' : '') +
-          (bvid
-            ? '<div class="bili-player"><iframe src="' + esc(BILI_PLAYER + encodeURIComponent(bvid) + '&page=1&high_quality=1&quality=127&highQn=1&danmaku=0&autoplay=0') +
+          ((bvid || idObj.aid)
+            ? '<div class="bili-player"><iframe id="bili-frame" src="' + esc(biliSrc) +
               '" title="' + esc(title) + '" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe></div>'
             : '<p class="bili-wait">没取到视频信息，<a href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">在 B 站打开</a></p>') +
           '<div class="bili-actions">' +
+            '<button id="bili-qn" type="button">画质·最高</button>' +
             '<button id="bili-watch" type="button">' + icon('play') + '<span>一起看</span></button>' +
             '<button id="bili-share" type="button">' + icon('share') + '<span>发给 TA</span></button>' +
             '<a href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">在 B 站打开</a>' +
           '</div>' +
-          '<p class="bili-note">官方播放器嵌入 · 内容版权归 UP 主与 B 站，分享会带上标题、封面与链接</p>' +
+          '<p class="bili-note">官方播放器嵌入 · 默认请求最高画质（实际档位由 B 站按视频/登录决定）· 内容版权归 UP 主与 B 站</p>' +
         '</div>';
 
       $('#b-back', out).addEventListener('click', goBack);
@@ -1798,6 +1878,15 @@
       $('#b-share', out).addEventListener('click', () => shareSheet(current));
       $('#bili-share', out).addEventListener('click', () => shareSheet(current));
       $('#bili-watch', out).addEventListener('click', () => watch(info, idObj));
+      const biliQnBtn = $('#bili-qn', out);
+      if (biliQnBtn) biliQnBtn.addEventListener('click', function () {
+        const idx = WATCH_QUALITY.indexOf(biliQn);
+        biliQn = WATCH_QUALITY[(idx + 1) % WATCH_QUALITY.length];
+        biliQnBtn.textContent = '画质·' + (WATCH_QUALITY_LABEL[biliQn] || '最高');
+        const f = $('#bili-frame', out);
+        if (f) f.src = biliPlayerSrc({ bvid: bvid, aid: idObj.aid, page: 1 }, biliQn, { autoplay: true });
+        if (H.toast) H.toast('已切到画质·' + (WATCH_QUALITY_LABEL[biliQn] || '最高') + '（实际档位由 B 站决定）');
+      });
     }
 
     /* ---- 一起看：站内播放 + 联系人弹幕 + 聊天 ---- */
@@ -1835,8 +1924,6 @@
       let watchPages = (watchInfo && Array.isArray(watchInfo.pages) && watchInfo.pages.length)
         ? watchInfo.pages.slice()
         : (histEntry && Array.isArray(histEntry.pages) ? histEntry.pages.slice() : []);
-      const WATCH_QUALITY = [127, 80, 64, 32, 16];
-      const WATCH_QUALITY_LABEL = { 127: '最高', 80: '1080P', 64: '720P', 32: '480P', 16: '360P' };
       const DM_DEFAULT = { speed: 1, fs: 11, opacity: 0.9, density: 6, area: 70 };
       function clampNum(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
       function normDmCfg(v) {
@@ -1849,9 +1936,12 @@
           area: clampNum(Number(v.area) || 70, 20, 100)
         };
       }
-      let watchQn = WATCH_QUALITY.indexOf(Number(histEntry && histEntry.qn)) >= 0
-        ? Number(histEntry.qn)
-        : (WATCH_QUALITY.indexOf(Number(savedUi && savedUi.qn)) >= 0 ? Number(savedUi.qn) : 127);
+      /* 旧版嵌入播放器忽略 quality 参数，旧档里存的 qn 没有实际意义：首次升级统一回到最高 */
+      let watchQn = 127;
+      if (savedUi && savedUi.qnV2) {
+        if (WATCH_QUALITY.indexOf(Number(histEntry && histEntry.qn)) >= 0) watchQn = Number(histEntry.qn);
+        else if (WATCH_QUALITY.indexOf(Number(savedUi.qn)) >= 0) watchQn = Number(savedUi.qn);
+      }
       let scope = (histEntry && histEntry.scope) ? (histEntry.scope === 'all' ? 'all' : 'session')
         : ((savedUi && savedUi.scope === 'all') ? 'all' : 'session');
       let dmOn = (histEntry && histEntry.dm != null) ? histEntry.dm !== false : (!savedUi || savedUi.dm !== false);
@@ -1919,6 +2009,7 @@
           dm: dmOn,
           msgDm: msgDmOn,
           qn: watchQn,
+          qnV2: true,
           dur: duration || 0,
           dmCfg: dmCfg,
           dataSaver: dataSaver,
@@ -1932,11 +2023,7 @@
       saveUi();
       function buildWatchSrc() {
         const qn = effectiveWatchQn();
-        return (bvid ? (BILI_PLAYER + encodeURIComponent(bvid)) : (BILI_PLAYER_AID + encodeURIComponent(aid))) +
-          '&page=' + encodeURIComponent(watchPage) + '&p=' + encodeURIComponent(watchPage) +
-          '&high_quality=1&quality=' + encodeURIComponent(qn) + '&highQn=1&danmaku=0&autoplay=1&as_wide=1' +
-          '&hideCoverInfo=1&hideDanmakuButton=1&noFullScreenButton=1' +
-          '&noShareButton=1&noRecommendButton=1&noRelated=1&noEndPage=1&noLogo=1';
+        return biliPlayerSrc({ bvid: bvid, aid: aid, page: watchPage }, qn, { autoplay: watchCanAutoplay() });
       }
       let src = buildWatchSrc();
 
@@ -3003,7 +3090,79 @@
         });
       }
 
+      function currentChannelThread() {
+        if (sendChannel === 'chat') return null;
+        const cid = activeContactId();
+        const id = (sendChannel === 'dm' ? 'dm-' : 'sms-') + cid;
+        const list = (H.S && Array.isArray(H.S.sms)) ? H.S.sms : [];
+        for (let i = 0; i < list.length; i++) {
+          if (list[i] && list[i].id === id) return list[i];
+        }
+        return null;
+      }
+      function renderChannelMsgs(keepPos) {
+        const t = currentChannelThread();
+        const msgs = (t && Array.isArray(t.msgs) ? t.msgs : []).slice(-60);
+        lastRenderedMsgs = [];
+        const oldH = listEl.scrollHeight, oldTop = listEl.scrollTop;
+        const chName = sendChannelName(sendChannel);
+        const names = watchChatNames();
+        const head = '<div class="wc-channel-tip">当前在「' + esc(chName) + '」会话里和 ' + esc(who) + ' 聊天 · 发送和回复都会进' + esc(chName) + '</div>';
+        function rowHtml(m) {
+          const k = m.kind || 'text';
+          const mine = m.from === 'me';
+          const rowCls = 'wc-row ' + (mine ? 'me' : '');
+          const whoHtml = '<span class="who">' + (mine ? '我' : esc(who)) + '</span>';
+          const timeHtml = '<time>' + watchHms(m.at) + '</time>';
+          if (k === 'poke') {
+            return '<div class="wc-row sys"><span class="txt">' + esc(watchPokeLine(m, who, names)) + '</span>' + timeHtml + '</div>';
+          }
+          if (k === 'image' || k === 'pic' || k === 'gif' || (k === 'sticker' && (m.img || m.src))) {
+            const ref = String(m.img || m.src || '');
+            const fast = watchMediaSrc(ref);
+            if (!ref) return '<div class="' + rowCls + '">' + whoHtml + '<span class="txt">' + esc(m.text || '图片') + '</span>' + timeHtml + '</div>';
+            return '<div class="' + rowCls + '">' + whoHtml +
+              '<span class="txt wc-media"><span class="wc-pic-wrap' + (m.sticker ? ' sticker' : '') + '">' +
+                '<img' + (fast ? ' src="' + esc(fast) + '"' : ' data-wref="' + esc(ref) + '"') +
+                ' alt="图片" loading="lazy" decoding="async">' +
+              '</span></span>' + timeHtml + '</div>';
+          }
+          if (k === 'voice') {
+            const dur = Math.max(1, Math.round(Number(m.dur) || 4));
+            const durText = '0:' + String(Math.min(59, dur)).padStart(2, '0');
+            const audio = String(m.audio || '');
+            if (audio) {
+              return '<div class="' + rowCls + '">' + whoHtml +
+                '<span class="txt"><button type="button" class="wc-voice" data-waudio="' + esc(audio) + '">' +
+                  '<span class="wc-voice-ic">▶</span><span class="wc-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>' + durText + '</span>' +
+                '</button></span>' + timeHtml + '</div>';
+            }
+            return '<div class="' + rowCls + '">' + whoHtml + '<span class="txt wc-voice-off">语音 ' + durText + '</span>' + timeHtml + '</div>';
+          }
+          if (k === 'emoji') {
+            return '<div class="' + rowCls + '">' + whoHtml +
+              '<span class="txt' + (m.big ? ' wc-bigemoji' : '') + '">' + esc(m.text) + '</span>' + timeHtml + '</div>';
+          }
+          if (k === 'sticker') {
+            return '<div class="' + rowCls + '">' + whoHtml + '<span class="txt wc-sticker">' + esc(m.text || '表情') + '</span>' + timeHtml + '</div>';
+          }
+          const text = String(m.text || '');
+          return '<div class="' + rowCls + '">' + whoHtml + '<span class="txt">' + esc(text) + '</span>' + timeHtml + '</div>';
+        }
+        const bodyHtml = msgs.map(rowHtml).join('');
+        listEl.innerHTML = head + (bodyHtml || '<p class="wc-empty">还没有' + esc(chName) + '消息，发一句试试。</p>');
+        hydrateWatchImgs(listEl);
+        if (keepPos) {
+          requestAnimationFrame(function () {
+            if (!listEl.isConnected) return;
+            listEl.scrollTop = oldTop + (listEl.scrollHeight - oldH);
+          });
+        } else {
+          listEl.scrollTop = listEl.scrollHeight;
+        }
+      }
       function renderMsgs(keepPos) {
+        if (sendChannel !== 'chat') { renderChannelMsgs(keepPos); return; }
         const d = readChat();
         const names = watchChatNames();
         const oldH = listEl.scrollHeight;
@@ -3456,6 +3615,7 @@
         sendChannel = sendChannel === 'chat' ? 'sms' : sendChannel === 'sms' ? 'dm' : 'chat';
         saveUi();
         paintSendChannel();
+        renderMsgs();
         watchToast(sendChannel === 'chat' ? '发到聊天' : ('发到' + sendChannelName(sendChannel)));
       }
       function channelItemToThreadMsg(item) {
@@ -3496,6 +3656,7 @@
           return false;
         }
         watchToast('已发到' + sendChannelName(sendChannel) + '（' + who + '）');
+        try { renderMsgs(); } catch (e) {}
         return true;
       }
       function submitMyText(raw) {
@@ -4601,7 +4762,7 @@
         if (oldEff === nowEff) return;
         src = buildWatchSrc();
         const f = document.querySelector('#watch-frame');
-        if (f) f.src = src + '&autoplay=1&_=' + Date.now();
+        if (f) f.src = src + '&_=' + Date.now();
         watchToast('已按省流策略切到 ' + (WATCH_QUALITY_LABEL[nowEff] || '最高') + '（重播）');
       }
       function closeWatchSettings() {
@@ -4742,7 +4903,7 @@
         const eff = effectiveWatchQn();
         b.textContent = '画质·' + label + (dataSaver ? '·省' : '');
         b.title = (watchQn === 127
-          ? '当前请求最高可用画质（未登录由 B 站自动回落）'
+          ? '默认请求最高可用画质（实际档位由 B 站按视频/登录决定）'
           : '当前请求 ' + label) +
           (dataSaver ? '；省流：移动网络会降到 ' + (WATCH_QUALITY_LABEL[eff] || '720P') : '') +
           '；点击切换下一档';
@@ -4755,12 +4916,12 @@
         paintQnBtn();
         src = buildWatchSrc();
         const f = document.querySelector('#watch-frame');
-        if (f) f.src = src + '&autoplay=1&_=' + Date.now();
-        watchToast('已切到画质·' + (WATCH_QUALITY_LABEL[watchQn] || '最高') + '（重播，实际档位由 B 站决定）');
+        if (f) f.src = src + '&_=' + Date.now();
+        watchToast('已切到画质·' + (WATCH_QUALITY_LABEL[watchQn] || '最高') + '（重播，实际档位由 B 站按视频/登录决定）');
       });
       document.querySelector('#watch-reload').addEventListener('click', function () {
         const f = document.querySelector('#watch-frame');
-        if (f) f.src = src + '&autoplay=1&_=' + Date.now();
+        if (f) f.src = src + '&_=' + Date.now();
       });
       function toggleWatchChat() {
         document.querySelector('#watch').classList.toggle('chat-open');
@@ -4802,6 +4963,15 @@
         });
       }
 
+      function onWatchChannelMsg(e) {
+        if (sendChannel === 'chat') return;
+        const t = currentChannelThread();
+        const d = e && e.detail;
+        if (!t || !d || d.id !== t.id) return;
+        renderMsgs();
+      }
+      window.addEventListener('yanio:contact-message', onWatchChannelMsg);
+      watchStops.push(function () { window.removeEventListener('yanio:contact-message', onWatchChannelMsg); });
       if (!REDUCED) watchLater(ambient, 2600);
       const wd = setInterval(function () {
         if (!document.querySelector('#dm-layer') || (H.panel && H.panel.hidden)) { clearInterval(wd); watchStop(); }
@@ -4837,6 +5007,7 @@
             /* 不给 allow-downloads：不少分享页（如 xhslink.com）在移动端会直接拉 APK，沙箱里下载会被浏览器拦掉，只留页面本身 */
             '<iframe class="web-frame" id="b-frame" src="' + esc(st.url) + '" title="' + esc(st.q || st.title || hostOf(st.url)) + '" loading="eager" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-presentation"></iframe>' +
             '<div class="web-fail" id="b-fail" hidden>' +
+              '<button type="button" class="web-fail-x" id="b-fail-x" aria-label="关闭提示">×</button>' +
               '<b>这个页面没能嵌进站内</b>' +
               '<p>网站可能禁止被嵌套，或者网络太慢。</p>' +
               '<div class="web-fail-acts">' +
@@ -4845,28 +5016,41 @@
                 '<button type="button" id="b-fail-retry">重试</button>' +
               '</div>' +
             '</div>' +
+            '<button class="web-help" id="b-help" type="button" hidden>打不开？</button>' +
             '<button class="web-float-close" id="b-float-close" type="button" aria-label="关闭网页" title="关闭网页，回到搜索记录">×</button>' +
           '</div>' +
           '<p class="web-note">' + esc(st.note || '结果直接开在站内 · 个别网站不允许被嵌进来，打不开时点右上角「新标签」') + '</p>' +
         '</div>';
 
-      const frame = $('#b-frame', out), load = $('#b-load', out), fail = $('#b-fail', out);
+      const frame = $('#b-frame', out), load = $('#b-load', out), fail = $('#b-fail', out), help = $('#b-help', out);
       let hidden = false;
       let failTimer = 0;
+      let helpTimer = 0;
+      function showHelpSoon(ms) {
+        clearTimeout(helpTimer);
+        helpTimer = setTimeout(function () {
+          if (!frame.isConnected || !help) return;
+          if (fail && !fail.hidden) return;
+          help.hidden = false;
+        }, ms);
+      }
       function loaded() {
         if (hidden) return;
         hidden = true;
         clearTimeout(failTimer);
         if (load) load.classList.add('gone');
         if (fail) fail.hidden = true;
+        showHelpSoon(700);
       }
       function showFail() {
         if (hidden || !frame.isConnected) return;
         if (load) load.classList.add('gone');
         if (fail) fail.hidden = false;
+        if (help) help.hidden = true;
       }
       frame.addEventListener('load', () => setTimeout(loaded, 200));
       failTimer = setTimeout(showFail, 9000);
+      showHelpSoon(1800);
 
       $('#b-back', out).addEventListener('click', goBack);
       bindSaveButton($('#b-save', out), st);
@@ -4882,9 +5066,12 @@
       function reloadPage() {
         hidden = false;
         clearTimeout(failTimer);
+        clearTimeout(helpTimer);
         if (load) load.classList.remove('gone');
         if (fail) fail.hidden = true;
+        if (help) help.hidden = true;
         failTimer = setTimeout(showFail, 9000);
+        showHelpSoon(1800);
         frame.src = st.url;
       }
       $('#b-reload', out).addEventListener('click', reloadPage);
@@ -4896,6 +5083,15 @@
       if (failCopy) failCopy.addEventListener('click', function () { copyLinkText(st.url); });
       const failRetry = $('#b-fail-retry', out);
       if (failRetry) failRetry.addEventListener('click', reloadPage);
+      const failX = $('#b-fail-x', out);
+      if (failX) failX.addEventListener('click', function () {
+        if (fail) fail.hidden = true;
+        if (help) help.hidden = false;
+      });
+      if (help) help.addEventListener('click', function () {
+        if (fail) fail.hidden = false;
+        help.hidden = true;
+      });
       $('#b-share', out).addEventListener('click', () => shareSheet(st));
       const floatClose = $('#b-float-close', out);
       if (floatClose) floatClose.addEventListener('click', goBack);

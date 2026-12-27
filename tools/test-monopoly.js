@@ -99,26 +99,46 @@ ok('对手破产后用户获胜', gbw.players[1].bankrupt && gbw.phase === 'over
 ok('总资产含现金 + 买地 + 升级投入', R.netWorth(g, 0) > g.players[0].cash);
 
 console.log('随机事件（等概率抽取）');
-ok('事件数量 9 且按索引抽取', R.EVENTS.length === 9);
+const EV_N = R.EVENTS.length;
+const evRng = i => seq([(i + 0.5) / EV_N]);
+ok('事件数量 14 且按索引抽取', EV_N === 14);
 const ge = newGame(1);
-R.applyEvent(ge, 0, seq([0]));
+R.applyEvent(ge, 0, evRng(0));
 ok('意外之财 +500', ge.players[0].cash === R.START_CASH + 500);
-R.applyEvent(ge, 0, seq([0.28]));
+R.applyEvent(ge, 0, evRng(2));
 ok('生日红包 +600', ge.players[0].cash === R.START_CASH + 1100);
 const gh = newGame(1);
 gh.players[0].pos = 7;
-R.applyEvent(gh, 0, seq([5 / 9 + 0.01]));
+R.applyEvent(gh, 0, evRng(5));
 ok('顺路回家：回起点并领过路费', gh.players[0].pos === 0 && gh.players[0].cash === R.START_CASH + R.PASS_GO);
 const gr = newGame(1);
 gr.players[0].pos = 18;
-R.applyEvent(gr, 0, seq([6 / 9 + 0.01]));
+R.applyEvent(gr, 0, evRng(6));
 ok('搭顺风车前进 3 格并结算过起点', gr.players[0].pos === 1 && gr.players[0].cash === R.START_CASH + R.PASS_GO);
 const gco = newGame(2);
-R.applyEvent(gco, 0, seq([7 / 9 + 0.01]));
+R.applyEvent(gco, 0, evRng(7));
 ok('收租日：每人给 200', gco.players[0].cash === R.START_CASH + 400 && gco.players[1].cash === R.START_CASH - 200 && gco.players[2].cash === R.START_CASH - 200);
 const gtr = newGame(2);
-R.applyEvent(gtr, 0, seq([8 / 9 + 0.01]));
+R.applyEvent(gtr, 0, evRng(8));
 ok('请喝奶茶：每人扣 150', gtr.players[0].cash === R.START_CASH - 300 && gtr.players[1].cash === R.START_CASH + 150 && gtr.players[2].cash === R.START_CASH + 150);
+const gback = newGame(1);
+gback.players[0].pos = 5;
+R.applyEvent(gback, 0, evRng(9));
+ok('走错路了：往回走 3 格', gback.players[0].pos === 2 && gback.players[0].cash === R.START_CASH);
+const gstn = newGame(1);
+gstn.players[0].pos = 17;
+R.applyEvent(gstn, 0, evRng(10));
+ok('搭上列车：前往最近车站并结算过起点', gstn.players[0].pos === 9 && gstn.players[0].cash === R.START_CASH + R.PASS_GO);
+const gjail = newGame(1);
+gjail.players[0].pos = 3;
+R.applyEvent(gjail, 0, evRng(11));
+ok('违章罚款：进监狱并暂停一回合', gjail.players[0].pos === R.jailIndex(gjail) && gjail.players[0].jail === 1);
+const gfree = newGame(1);
+R.applyEvent(gfree, 0, evRng(12));
+ok('免租券：获得一张免租券', gfree.players[0].freeRent === 1);
+const gride5 = newGame(1);
+R.applyEvent(gride5, 0, evRng(13));
+ok('顺风车升级：前进 5 格', gride5.players[0].pos === 5);
 
 console.log('联系人随机行动（只看随机数，不评估策略）');
 ok('买地阈值 72%', R.BOT.buyPct === 0.72 && R.botWantsBuy(() => 0.71) && !R.botWantsBuy(() => 0.73));
@@ -204,6 +224,71 @@ R.buyProperty(gcol, 0, 1);
 gcol.players[0].cash = 50;
 R.applyEventDef(gcol, 1, R.eventById('collect'), { rng: seq([0]) });
 ok('收款事件里玩家缺钱也会自动卖地兜底', !gcol.players[0].bankrupt && gcol.players[0].cash === 210 && gcol.players[1].cash === R.START_CASH + 200);
+
+console.log('多地图（小 20 格 / 中 28 格 / 大 36 格）');
+ok('地图列表 small / medium / large', JSON.stringify(R.MAP_IDS) === '["small","medium","large"]');
+const bm = R.MAPS.medium.tiles;
+const bl = R.MAPS.large.tiles;
+ok('中地图 28 格 · 8×8 · 16 块地产 + 2 座车站', bm.length === 28 && R.MAPS.medium.size === 8 && bm.filter(t => t.type === 'prop').length === 16 && bm.filter(t => t.type === 'station').length === 2);
+ok('大地图 36 格 · 10×10 · 20 块地产 + 4 座车站', bl.length === 36 && R.MAPS.large.size === 10 && bl.filter(t => t.type === 'prop').length === 20 && bl.filter(t => t.type === 'station').length === 4);
+ok('中地图 8 组各 2 块地 / 大地图 10 组各 2 块地', ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].every(g => R.groupTiles(g, 'medium').length === 2) && ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].every(g => R.groupTiles(g, 'large').length === 2));
+ok('中地图四角 0/7/14/21 = 起点/监狱/停车/巡警', bm[0].type === 'start' && bm[7].type === 'jail' && bm[14].type === 'parking' && bm[21].type === 'police');
+ok('大地图四角 0/9/18/27 = 起点/监狱/停车/巡警', bl[0].type === 'start' && bl[9].type === 'jail' && bl[18].type === 'parking' && bl[27].type === 'police');
+ok('tilePos 按地图尺寸铺满外圈且不重复', (() => {
+  const check = (x, size) => {
+    const seen = {};
+    const tiles = R.boardOf(x);
+    for (let i = 0; i < tiles.length; i++) {
+      const p = R.tilePos(i, x);
+      if (!(p[0] >= 1 && p[0] <= size && p[1] >= 1 && p[1] <= size)) return false;
+      if (p[0] > 1 && p[0] < size && p[1] > 1 && p[1] < size) return false;
+      const k = p[0] + ',' + p[1];
+      if (seen[k]) return false;
+      seen[k] = 1;
+    }
+    return R.tilePos(0, x).join() === [size, size].join() &&
+      R.tilePos(size - 1, x).join() === [size, 1].join() &&
+      R.tilePos((size - 1) * 2, x).join() === [1, 1].join() &&
+      R.tilePos((size - 1) * 3, x).join() === [1, size].join();
+  };
+  return check('medium', 8) && check('large', 10) && check(R.BOARD, 6);
+})());
+const gm = R.createGame([{ name: '阿澈', contactId: 'c1' }], { rng: seq([0]), userName: '我', now: 1, map: 'medium' });
+const gl = R.createGame([{ name: '阿澈', contactId: 'c1' }], { rng: seq([0]), userName: '我', now: 1, map: 'large' });
+ok('createGame 记录地图并默认小地图', gm.map === 'medium' && gl.map === 'large' && newGame(1).map === 'small');
+ok('moveBy 按当前地图长度绕圈（中 28 / 大 36）', (() => {
+  const m = R.moveBy(26, 4, gm);
+  const l = R.moveBy(34, 4, gl);
+  return m.pos === 2 && m.passedStart && l.pos === 2 && l.passedStart && R.moveBy(0, 6, gm).pos === 6 && !R.moveBy(0, 6, gm).passedStart;
+})());
+ok('大地图 tileAt 取到对应格', R.tileAt(35, gl).group === 'J' && R.tileAt(35, gl).type === 'prop' && R.tileAt(29, gl).type === 'station');
+ok('中/大地图监狱索引分别为 7 / 9', R.jailIndex(gm) === 7 && R.jailIndex(gl) === 9 && R.jailIndex(newGame(1)) === 5);
+ok('中地图买地 / 集齐同组租金与地图绑定', (() => {
+  R.buyProperty(gm, 0, 1);
+  const single = R.rentForLevel(gm, 1, 0) === 480 && R.rentOf(gm, 1) === 480;
+  R.buyProperty(gm, 0, 3);
+  return single && R.ownsGroup(gm, 0, 'A') && R.rentOf(gm, 1) === 720 && gm.players[0].cash === R.START_CASH - 600 - 700;
+})());
+ok('中地图车站集齐 2 座租金 1600；大地图 4 座递进', (() => {
+  gm.players[0].cash = 99999;
+  gl.players[0].cash = 99999;
+  R.buyProperty(gm, 0, 12); R.buyProperty(gm, 0, 25);
+  const two = R.rentOf(gm, 12) === 1600 && R.stationTiles(gm).length === 2;
+  [7, 16, 29, 34].forEach(i => R.buyProperty(gl, 0, i));
+  return two && R.rentOf(gl, 7) === 3800 && R.stationRent(3) === 2600 && R.stationRent(4) === 3800 && R.stationTiles(gl).length === 4;
+})());
+ok('非法地图名回退小地图', R.createGame([{ name: '阿澈', contactId: 'c1' }], { rng: seq([0]), now: 1, map: 'huge' }).map === 'small' && R.mapOf('bad').id === 'small');
+
+console.log('回合上限 / 拍卖折扣');
+const glim = R.createGame([{ name: '阿澈', contactId: 'c1' }], { rng: seq([0]), userName: '我', now: 1, turnLimit: 2 });
+R.buyProperty(glim, 0, 1);
+R.endTurn(glim);
+ok('未到回合上限继续对局', glim.phase === 'play' && glim.turnCount === 1);
+R.endTurn(glim);
+ok('到回合上限按总资产结算', glim.phase === 'over' && glim.winner === 0 && glim.userWin === true && glim.log.some(x => x.includes('回合上限')));
+const gauc = newGame(1);
+ok('buyProperty 支持折扣价', R.buyProperty(gauc, 0, 1, 480) && gauc.players[0].cash === R.START_CASH - 480 && gauc.owners[1] === 0);
+ok('折扣价不够时买不了', (() => { const t = newGame(1); t.players[0].cash = 400; return !R.buyProperty(t, 0, 1, 480) && t.owners[1] === undefined; })());
 
 if (failed) {
   console.log('\n失败 ' + failed + ' 项');

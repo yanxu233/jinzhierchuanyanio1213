@@ -263,6 +263,10 @@
 .ck-rec-top b{flex:1;min-width:0;font-size:9.5px;font-weight:600;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ck-rec-top em{font-style:normal;font-variant-numeric:tabular-nums;flex:none}
 .ck-rec-text{margin:5px 0 0;font-size:11px;line-height:1.55;color:var(--ink-2);word-break:break-word}
+.ck-rec-src{flex:none;padding:1px 6px;border-radius:999px;font-size:8.5px;font-weight:600;background:rgba(199,154,79,.16);color:#8a6527}
+.ck-rec-probe{margin:4px 0 0;padding:5px 7px;border-radius:9px;background:rgba(38,36,31,.04);font-size:9px;line-height:1.55;color:var(--ink-3);word-break:break-word}
+.ck-rec-line{margin:4px 0 0;font-size:10px;line-height:1.55;color:var(--ink-2);word-break:break-word}
+.ck-rec-line span{display:inline-block;margin-right:4px;padding:0 5px;border-radius:999px;background:rgba(38,36,31,.06);font-size:8.5px;color:var(--ink-3)}
 .ck-rec-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:9px;line-height:1.5;color:var(--ink-3)}
 .ck-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:8.5px;font-weight:600}
 .ck-pill.wait{background:rgba(111,139,158,.14);color:#476a84}
@@ -285,8 +289,6 @@
 .p3-card.is-off .p3-ico{opacity:.62}
 .p3-card.is-off .p3-back{opacity:.55}
 .p3-checkin-art .p3-back{font-family:var(--serif);font-size:20px;font-weight:600}
-.p3-apps{gap:26px}
-.p3-apps .app[data-app="checkin"] .app-ic{color:#8a6527}
 
 /* 夜间模式 */
 body.night .ck-app{color:var(--ink)}
@@ -336,6 +338,9 @@ body.night .ck-rec{background:rgba(255,255,255,.04);border-color:rgba(255,255,25
 body.night .ck-rec.is-pending{background:rgba(111,139,158,.1);border-color:rgba(111,139,158,.28)}
 body.night .ck-rec-kind.text{background:rgba(255,255,255,.08);color:rgba(236,233,225,.72)}
 body.night .ck-rec-kind.snow{background:rgba(95,135,165,.22);color:#a8c6dc}
+body.night .ck-rec-src{background:rgba(199,154,79,.2);color:#e0b976}
+body.night .ck-rec-probe{background:rgba(255,255,255,.05);color:rgba(236,233,225,.55)}
+body.night .ck-rec-line span{background:rgba(255,255,255,.08);color:rgba(236,233,225,.58)}
 body.night .ck-pill.wait{background:rgba(111,139,158,.22);color:#a8c6db}
 body.night .ck-pill.ok{background:rgba(120,176,126,.18);color:#a3cba6}
 body.night .ck-pill.end{background:rgba(255,255,255,.08);color:rgba(236,233,225,.55)}

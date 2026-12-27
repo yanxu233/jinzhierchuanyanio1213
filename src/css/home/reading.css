@@ -3,10 +3,6 @@
    本地导入电子书 / 书架 / 分页阅读 / 目录书签 / 一起看
    ============================================================ */
 
-/* ---------- 第三页入口：五列自适应已在 compass.css 统一，这里只补阅读配色 ---------- */
-.home-apps .apps-page.p3-page .p3-apps .app[data-app="reading"] .app-ic{color:#58776a}
-body.night .home-apps .apps-page.p3-page .p3-apps .app[data-app="reading"] .app-ic{color:#9ab9aa}
-
 /* ---------- 面板外框 ---------- */
 /* 阅读器与装修全局字体隔离：面板内 UI 字体变量也恢复默认，正文只走 --rd-font */
 #panel[data-app="reading"]{
@@ -1064,4 +1060,390 @@ body.night .rd-empty-btn{background:#ece9e1;color:#191a1c}
 }
 @media (prefers-reduced-motion:reduce){
   .rd-tools,.rd-edge-note{transition:none;animation:none}
+}
+
+/* ============================================================
+   2026-12-24 UI 二轮细化：字号层级 / 书架筛选 / 自动收起 / 动效
+   ============================================================ */
+
+/* 整体字号与热区：不再出现 7~8px 的过小标签 */
+.rd-shelf{padding-bottom:calc(34px + var(--safe-b,0px))}
+.rd-kicker{font-size:10px}
+.rd-filter-pills{display:flex;gap:6px;margin-top:12px;overflow-x:auto;scrollbar-width:none;padding:1px 1px 2px}
+.rd-filter-pills::-webkit-scrollbar{display:none}
+.rd-filter-pill{
+  flex:none;display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 12px;
+  border-radius:999px;border:1px solid var(--rd-s-line);background:var(--rd-s-card);color:var(--rd-s-sub);
+  font:500 11px/1 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif;cursor:pointer;
+  -webkit-appearance:none;appearance:none;transition:background .14s ease,color .14s ease,transform .12s ease;
+}
+.rd-filter-pill:active{transform:scale(.96)}
+.rd-filter-pill b{font-size:10px;font-weight:600;color:var(--rd-s-ink);font-variant-numeric:tabular-nums}
+.rd-filter-pill.on{background:var(--rd-s-ink);border-color:var(--rd-s-ink);color:var(--rd-s-card2);font-weight:600}
+.rd-filter-pill.on b{color:inherit}
+body.night .rd-filter-pill.on{background:#ece9e1;border-color:#ece9e1;color:#17181d}
+.rd-filter-empty{margin-top:10px}
+
+/* 正在读：更像一本摊开的书 */
+.rd-now{padding:14px;gap:15px;border-radius:26px}
+.rd-now-cover{
+  width:82px;min-height:112px;border-radius:9px 13px 13px 9px;
+  box-shadow:0 16px 26px -18px rgba(38,36,31,.6),inset 3px 0 0 rgba(0,0,0,.14);
+  position:relative;
+}
+.rd-now-cover::before{
+  content:"";position:absolute;z-index:-1;left:5px;top:4px;right:-4px;bottom:-4px;border-radius:9px 13px 13px 9px;
+  background:linear-gradient(155deg,#fffdf8,#e7e0d1);border:1px solid rgba(38,36,31,.08);
+  transform:rotate(1.8deg);opacity:.85;
+}
+body.night .rd-now-cover::before{background:linear-gradient(155deg,#30333a,#212329);border-color:rgba(255,255,255,.07)}
+.rd-now-main>b{font-size:18px;letter-spacing:.03em}
+.rd-now-main>em{font-size:10.5px}
+.rd-now-kicker{font-size:9px}
+.rd-now-side>em{font-size:9.5px}
+.rd-now-ring,.rd-now-ring .rd-ring{width:46px;height:46px}
+.rd-now-ring>i{font-size:10px}
+
+/* 书架封面：去掉底部按钮，删除收进封面右上角 */
+.rd-cover-wrap{position:relative}
+.rd-cover-more{
+  position:absolute;top:6px;right:6px;z-index:4;width:28px;height:28px;border-radius:50%;
+  display:grid;place-items:center;border:1px solid rgba(255,255,255,.45);cursor:pointer;
+  background:rgba(255,255,255,.75);color:var(--cv-ink,#333);font:700 15px/1 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif;
+  box-shadow:0 4px 10px -7px rgba(0,0,0,.4);-webkit-appearance:none;appearance:none;
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+}
+.rd-cover-more:active{transform:scale(.92)}
+.rd-cover-unread,.rd-cover-done{top:38px;right:7px}
+.rd-cover-now{
+  position:absolute;left:0;right:0;bottom:3px;z-index:2;height:16px;line-height:16px;text-align:center;
+  font-size:8.5px;font-weight:700;letter-spacing:.08em;color:var(--cv-ink);
+  background:rgba(255,255,255,.42);opacity:0;transform:translateY(4px);transition:opacity .16s ease,transform .16s ease;
+}
+.rd-cover:hover .rd-cover-now,.rd-cover:focus-visible .rd-cover-now{opacity:1;transform:none}
+@media (hover:none){.rd-cover-now{opacity:.82;transform:none}}
+.rd-book-info{gap:4px;padding:0 2px}
+.rd-book-info>b{font-size:13px}
+.rd-book-info>em{font-size:10px}
+.rd-book-meta .rd-reader-state{font-size:9.5px}
+.rd-cover{border-radius:8px 12px 12px 8px;box-shadow:inset 4px 0 0 rgba(0,0,0,.14),0 16px 26px -18px rgba(38,36,31,.6)}
+.rd-books{gap:18px 12px}
+.rd-shelf-foot{font-size:10px}
+.rd-shelf-foot small{font-size:9.5px}
+.rd-shelf-head b{font-size:17px}
+.rd-shelf-head em{font-size:10px}
+
+/* 阅读页：平时顶栏透明，展开工具时才落玻璃底 */
+.rd-reader{background:var(--rd-bg);animation:rdPageIn .22s ease both}
+@keyframes rdPageIn{from{opacity:.25;transform:translateY(5px)}to{opacity:1;transform:none}}
+.rd-top{transition:background .18s ease,border-color .18s ease,box-shadow .18s ease}
+.rd-reader:not(.rd-tools-open) .rd-top{background:transparent;border-bottom-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
+.rd-reader.rd-tools-open .rd-top{box-shadow:0 8px 18px -18px rgba(0,0,0,.35)}
+.rd-top-main>b{font-size:14.5px}
+.rd-top-main>em{font-size:9.5px}
+.rd-tools{max-height:52px;padding-top:3px;padding-bottom:3px}
+.rd-tool-btn{min-height:36px;padding:0 14px;font-size:11.5px}
+.rd-tool-btn.rd-bm-btn{min-width:38px;padding:0 9px;font-size:16px}
+.rd-chat-btn i{min-width:16px;height:16px;font-size:9px}
+.rd-more-btn{width:36px;height:36px;font-size:17px}
+.rd-top-ico{width:36px;height:36px}
+.rd-tool-btn.rd-pop{animation:rdPop .46s ease}
+@keyframes rdPop{0%{transform:scale(1)}35%{transform:scale(1.35) rotate(-8deg)}100%{transform:scale(1)}}
+
+/* 章节标题：CHAPTER 小字 + 衬线标题 + 短装饰线 */
+.rd-ch-head{margin:0 0 1.2em;break-after:avoid;page-break-after:avoid}
+.rd-ch-kicker{
+  display:block;margin-bottom:.5em;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;
+  font-size:.42em;font-weight:700;letter-spacing:.29em;color:var(--rd-faint);
+}
+.rd-content .rd-ch-head .rd-ch-title{
+  margin:0;border:0;padding:0;font-family:var(--rd-font,var(--serif),Georgia,serif);
+  font-size:1.42em;font-weight:600;line-height:1.35;letter-spacing:.04em;color:var(--rd-ink);
+}
+.rd-ch-orn{display:block;width:34px;height:2px;border-radius:2px;margin-top:.85em;background:var(--rd-line)}
+
+/* 底部进度：平时只留一条细线，工具打开才出现滑块 */
+.rd-progress-range{height:20px}
+.rd-reader:not(.rd-tools-open) .rd-progress-range::-webkit-slider-thumb{background:transparent;box-shadow:none;border-color:transparent}
+.rd-reader:not(.rd-tools-open) .rd-progress-range::-moz-range-thumb{background:transparent;border-color:transparent}
+.rd-reader:not(.rd-tools-open) .rd-pageinfo{opacity:.65}
+.rd-progress-range::-webkit-slider-runnable-track{height:2px}
+.rd-progress-range::-moz-range-track,.rd-progress-range::-moz-range-progress{height:2px}
+.rd-pageinfo{font-size:9.5px}
+.rd-pct{font-size:10.5px}
+
+/* 纸张骨架加载 */
+.rd-skeleton{position:absolute;inset:0;padding:34px var(--rd-pad-x,26px);display:flex;flex-direction:column;gap:16px;box-sizing:border-box}
+.rd-skeleton i{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--rd-line) 25%,var(--rd-card2) 37%,var(--rd-line) 63%);background-size:400% 100%;animation:rdShimmer 1.25s ease infinite}
+.rd-skeleton i:nth-child(1){width:46%;height:24px;margin-bottom:8px}
+.rd-skeleton i:nth-child(2){width:92%}
+.rd-skeleton i:nth-child(3){width:86%}
+.rd-skeleton i:nth-child(4){width:90%}
+.rd-skeleton i:nth-child(5){width:64%}
+.rd-skeleton em{margin-top:8px;font-style:normal;text-align:center;font-size:10px;color:var(--rd-faint)}
+@keyframes rdShimmer{from{background-position:100% 0}to{background-position:0 0}}
+
+/* 抽屉高度：设置 / 一起看更轻，不再顶满屏 */
+.rd-drawer[data-kind="settings"]{max-height:74%}
+.rd-drawer[data-kind="chat"]{max-height:66%}
+.rd-drawer[data-kind="toc"]{max-height:80%}
+
+/* 设置：预览小巧、字体卡显示真实字形、主题卡做成小书页 */
+.rd-set-preview{padding:11px 12px 10px;border-radius:13px;background:linear-gradient(165deg,var(--rd-card2),var(--rd-card));font-size:1em}
+.rd-set-preview>b{font-size:15px}
+.rd-set-preview>p{font-size:13px;line-height:1.75}
+.rd-set-preview>i{font-size:9px;margin-bottom:4px}
+.rd-font-card{min-height:64px;padding:9px 10px;gap:9px}
+.rd-font-card>i{
+  width:36px;height:36px;border-radius:10px;font-family:var(--rd-font,var(--serif));
+  font-size:21px;font-weight:600;color:var(--rd-ink);
+}
+.rd-font-card>b{font-size:11px}
+.rd-font-upload{min-height:32px;padding:0 12px;font-size:10.5px}
+.rd-theme-card{padding:4px 3px 5px;font-size:9.5px}
+.rd-theme-thumb{
+  position:relative;display:block;width:100%;height:42px;border-radius:8px;background:var(--tc);
+  border:1px solid var(--rd-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 4px 8px -8px rgba(0,0,0,.4);
+  overflow:hidden;
+}
+.rd-theme-thumb::before,.rd-theme-thumb::after{
+  content:"";position:absolute;left:18%;right:18%;height:1.5px;border-radius:2px;background:rgba(40,36,30,.28);
+}
+.rd-theme-thumb::before{top:34%}
+.rd-theme-thumb::after{top:52%;left:28%;right:28%}
+.rd-theme-card[data-v="dark"] .rd-theme-thumb::before,.rd-theme-card[data-v="dark"] .rd-theme-thumb::after{background:rgba(240,236,228,.4)}
+.rd-range-val{
+  min-width:46px;padding:4px 7px;border-radius:999px;background:var(--rd-card2);border:1px solid var(--rd-line);
+  text-align:center;font-size:10px;color:var(--rd-ink);
+}
+.rd-reset{
+  margin-top:16px;min-height:32px;background:transparent;border:0;color:var(--rd-faint);
+  font-weight:500;text-decoration:underline;text-underline-offset:3px;
+}
+.rd-set-tabs button{min-height:34px;font-size:11.5px}
+.rd-toc-tab{min-height:32px;font-size:10.5px}
+.rd-toc-search input{height:38px;font-size:11.5px}
+
+/* 一起看：抽屉更矮、联系人横排、消息便签化 */
+.rd-chat-body{padding-bottom:0}
+.rd-contact-cards{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding:1px 1px 3px}
+.rd-contact-cards::-webkit-scrollbar{display:none}
+.rd-contact-card{flex:1 0 148px;min-width:148px;padding:8px 9px;border-radius:15px}
+.rd-contact-card .rd-ava.md{width:34px;height:34px}
+.rd-contact-main b{font-size:12px}
+.rd-c-line{font-size:9.5px}
+.rd-c-invite{min-height:32px;padding:0 11px;font-size:10px}
+.rd-c-state{font-size:9.5px}
+.rd-chat-hint{font-size:9.5px}
+.rd-msgs{gap:7px;padding:9px 8px}
+.rd-msg-bub{font-size:11px;padding:6px 9px 7px;border-radius:13px}
+.rd-msg-bub em{font-size:7.5px;opacity:.35;margin-top:1px}
+.rd-msg-who{font-size:9px}
+.rd-msg-sys{font-size:9px}
+.rd-chat-form{position:sticky;bottom:0;z-index:2;background:var(--rd-card2);box-shadow:0 -10px 18px -16px rgba(0,0,0,.35)}
+.rd-chat-form input{height:36px;font-size:12px}
+.rd-chat-form button{height:36px;padding:0 16px;font-size:11px}
+
+/* 夜间墨黑纸 */
+.rd-reader[data-theme="dark"]{--rd-bg:#18191d;--rd-top:rgba(24,25,29,.96);--rd-foot:rgba(24,25,29,.97)}
+
+/* 手机窄屏字号不缩太小 */
+@media (max-width:380px){
+  .rd-now-cover{width:72px;min-height:100px}
+  .rd-now-main>b{font-size:16px}
+  .rd-cover-in{font-size:28px}
+  .rd-font-card{min-height:58px}
+  .rd-theme-thumb{height:36px}
+  .rd-contact-card{flex-basis:138px;min-width:138px}
+}
+@media (prefers-reduced-motion:reduce){
+  .rd-reader,.rd-tool-btn.rd-pop{animation:none}
+  .rd-skeleton i{animation:none}
+}
+
+/* ============================================================
+   2026-12-24 UI 三轮质感：书脊书页 / 正文排版 / 抽屉抓手 / 动效反馈
+   ============================================================ */
+
+/* 统一暖纸底与阴影 */
+#panel[data-app="reading"]{
+  background:
+    radial-gradient(120% 65% at 50% -8%, #fffefb 0%, rgba(255,254,251,0) 62%),
+    linear-gradient(180deg,#f5f2ea 0%,#ece8de 100%);
+}
+.rd-shelf{
+  background:
+    radial-gradient(110% 43% at 50% 0%, rgba(255,255,255,.72), rgba(255,255,255,0) 70%);
+}
+.rd-now,.rd-book .rd-cover{box-shadow:var(--rd-s-shadow),inset 0 1px 0 rgba(255,255,255,.85)}
+.rd-book .rd-cover{
+  box-shadow:
+    inset 5px 0 0 rgba(0,0,0,.16),
+    inset 7px 0 0 rgba(255,255,255,.14),
+    1px 1px 0 rgba(255,255,255,.58),
+    4px 4px 0 rgba(238,233,220,.96),
+    5px 5px 0 rgba(0,0,0,.05),
+    0 18px 28px -20px rgba(38,36,31,.68);
+}
+body.night .rd-book .rd-cover{
+  box-shadow:
+    inset 5px 0 0 rgba(0,0,0,.34),
+    inset 7px 0 0 rgba(255,255,255,.06),
+    4px 4px 0 rgba(38,40,47,.96),
+    5px 5px 0 rgba(0,0,0,.22),
+    0 18px 28px -20px rgba(0,0,0,.9);
+}
+.rd-cover::after{
+  background:
+    radial-gradient(circle at 82% 12%, rgba(255,255,255,.34), rgba(255,255,255,0) 26%),
+    repeating-linear-gradient(135deg, rgba(255,255,255,.055) 0 1px, rgba(255,255,255,0) 1px 9px),
+    linear-gradient(125deg, rgba(255,255,255,.28), rgba(255,255,255,0) 56%);
+}
+.rd-cover.rd-cv-1 b{writing-mode:horizontal-tb;letter-spacing:.08em}
+.rd-cover.rd-cv-2 b{align-self:center;text-align:center}
+.rd-cover.rd-cv-3 b{padding-left:8px}
+
+/* 自定义封面 */
+.rd-cover-img{
+  position:absolute;inset:0;z-index:2;background-position:center;background-size:cover;background-repeat:no-repeat;
+  pointer-events:none;
+}
+.rd-cover.has-cover{background-image:none!important;background-color:#d8d2c5}
+.rd-cover.has-cover::after{
+  background:linear-gradient(180deg,rgba(0,0,0,.02) 30%,rgba(0,0,0,.46) 100%);
+  opacity:1;
+}
+.rd-cover.has-cover .rd-cover-in{display:none}
+.rd-cover.has-cover b,.rd-cover.has-cover em{position:relative;z-index:3;color:#fff;text-shadow:0 1px 5px rgba(0,0,0,.55)}
+.rd-cover.has-cover .rd-cover-fmt{z-index:3;background:rgba(0,0,0,.42);color:#fff}
+.rd-cover.has-cover .rd-cover-bar{z-index:4}
+.rd-cover.has-cover .rd-cover-now{color:#fff;background:rgba(0,0,0,.42);z-index:4}
+
+/* 正在读书：更细的进度环 + 纸页叠层 */
+.rd-now-cover{
+  width:84px;min-height:116px;
+  box-shadow:
+    inset 5px 0 0 rgba(0,0,0,.15),
+    inset 7px 0 0 rgba(255,255,255,.14),
+    4px 4px 0 rgba(238,233,220,.96),
+    5px 5px 0 rgba(0,0,0,.05),
+    0 18px 28px -18px rgba(38,36,31,.65);
+}
+body.night .rd-now-cover{box-shadow:inset 5px 0 0 rgba(0,0,0,.32),inset 7px 0 0 rgba(255,255,255,.05),4px 4px 0 rgba(38,40,47,.95),0 18px 28px -18px rgba(0,0,0,.9)}
+.rd-now-cover .rd-cover-img{z-index:2;border-radius:inherit}
+.rd-now-cover.has-cover b{color:#fff;text-shadow:0 1px 5px rgba(0,0,0,.55);position:relative;z-index:3}
+.rd-now-cover.has-cover .rd-cover-fmt{z-index:3;background:rgba(0,0,0,.42);color:#fff}
+.rd-now-cover.has-cover::after{background:linear-gradient(180deg,rgba(0,0,0,.02) 30%,rgba(0,0,0,.46) 100%);opacity:1}
+.rd-now-cover::before{left:6px;top:4px;right:-5px;bottom:-5px}
+.rd-now-ring .rd-ring-bg,.rd-now-ring .rd-ring-fg{stroke-width:2.2}
+.rd-now-ring>i{font-size:9.5px;letter-spacing:-.01em}
+.rd-now-main>em{color:var(--rd-s-sub)}
+.rd-now-foot{gap:7px}
+
+/* 阅读正文：两端对齐 + 章节装饰符号 + 页边光影 */
+.rd-content p{text-align:justify;text-justify:inter-ideograph;line-break:strict}
+.rd-content .rd-ch-head .rd-ch-title{margin:0;padding:0;border:0}
+.rd-ch-orn{
+  display:block;width:auto;height:auto;margin-top:.7em;background:none;
+  font-style:normal;font-size:.72em;line-height:1;letter-spacing:.34em;color:var(--rd-faint);
+  text-indent:0;
+}
+.rd-stage{
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(255,255,255,.22), rgba(255,255,255,0) 66%);
+}
+.rd-reader[data-theme="dark"] .rd-stage{
+  background:radial-gradient(120% 70% at 50% 0%, rgba(255,255,255,.028), rgba(255,255,255,0) 66%);
+}
+.rd-page-edge{transition:opacity .18s ease,width .18s ease}
+.rd-reader.rd-flash-left .rd-page-edge.left,
+.rd-reader.rd-flash-right .rd-page-edge.right{opacity:1;width:22px}
+.rd-reader{transition:background .18s ease,color .18s ease}
+.rd-content{transition:transform .24s cubic-bezier(.22,.72,.26,1),color .18s ease}
+
+/* 已保存提示 */
+.rd-saved{
+  position:absolute;left:50%;bottom:calc(54px + var(--safe-b,0px));z-index:12;
+  transform:translate(-50%,6px);opacity:0;pointer-events:none;
+  padding:5px 10px;border-radius:999px;background:var(--rd-card2);border:1px solid var(--rd-line);
+  color:var(--rd-sub);font:600 9.5px/1 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.04em;
+  box-shadow:0 8px 18px -16px rgba(0,0,0,.45);transition:opacity .18s ease,transform .18s ease;
+}
+.rd-saved.show{opacity:1;transform:translate(-50%,0)}
+
+/* 抽屉抓手与胶囊页签 */
+.rd-drawer{box-shadow:0 -26px 54px -32px rgba(0,0,0,.55)}
+.rd-drawer::before{
+  content:"";position:absolute;top:7px;left:50%;width:38px;height:4px;border-radius:4px;
+  transform:translateX(-50%);background:var(--rd-line);pointer-events:none;z-index:3;
+}
+.rd-drawer-head{padding-top:19px}
+.rd-set-tabs,.rd-toc-tabs{
+  background:rgba(38,36,31,.055);border-color:transparent;border-radius:999px;padding:3px;
+}
+body.night .rd-set-tabs,body.night .rd-toc-tabs{background:rgba(255,255,255,.07)}
+.rd-set-tabs button,.rd-toc-tab{border-radius:999px;min-height:32px}
+.rd-set-tabs button.on,.rd-toc-tab.on{
+  background:var(--rd-card2);box-shadow:0 4px 10px -8px rgba(0,0,0,.55),0 0 0 1px var(--rd-line);
+}
+.rd-theme-card{position:relative}
+.rd-theme-card.on::after{
+  content:"✓";position:absolute;top:-3px;right:-3px;width:17px;height:17px;border-radius:50%;
+  display:grid;place-items:center;background:var(--rd-ink);color:var(--rd-sheet);
+  font:700 9px/1 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif;
+}
+
+/* 一起看：浮动输入胶囊 / 消息时间只在最后一条 / 书签带 */
+.rd-msg:not(:last-child) .rd-msg-bub em{display:none}
+.rd-chat-form{
+  margin:10px 1px 2px;padding:4px 4px 4px 13px;border-radius:999px;
+  background:var(--rd-card2);border:1px solid var(--rd-line);
+  box-shadow:0 10px 24px -20px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.7);
+}
+body.night .rd-chat-form{box-shadow:0 10px 24px -20px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.06)}
+.rd-chat-form:focus-within{border-color:var(--rd-ink)}
+.rd-chat-form input{padding:0 5px}
+.rd-edge-note{
+  padding:12px 6px 10px 7px;border-radius:8px 0 0 8px;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.45),rgba(255,255,255,0) 34%),
+    linear-gradient(160deg,#fffaf0,#eadfc8);
+}
+.rd-edge-note::after{
+  content:"";position:absolute;right:0;top:100%;width:0;height:0;
+  border-style:solid;border-width:0 0 8px 19px;border-color:transparent transparent rgba(120,95,55,.22) transparent;
+  filter:brightness(.94);
+}
+.rd-comp-stack{box-shadow:0 0 0 2px rgba(111,154,127,.16)}
+.rd-comp-stack:has(.rd-ava)::before{
+  content:"";position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;
+  background:#6f9a7f;box-shadow:0 0 0 1.5px var(--rd-card2);
+}
+
+/* 统一按压反馈与焦点 */
+.rd-import-btn:active,.rd-now:active,.rd-book .rd-cover:active,.rd-filter-pill:active,
+.rd-empty-btn:active,.rd-btn:active,.rd-tool-btn:active,.rd-top-ico:active,.rd-shelf-back:active,
+.rd-mini-btn:active,.rd-c-invite:active,.rd-font-card:active,.rd-theme-card:active,
+.rd-reset:active,.rd-bm-tool:active,.rd-search-item:active,.rd-toc-item:active{
+  transform:scale(.97);
+}
+.rd-cover-more:active,.rd-bm-del:active,.rd-font-del:active{transform:scale(.9)}
+.rd-import-btn:focus-visible,.rd-filter-pill:focus-visible,.rd-tool-btn:focus-visible,
+.rd-top-ico:focus-visible,.rd-shelf-back:focus-visible,.rd-cover-more:focus-visible,
+.rd-set-tabs button:focus-visible,.rd-toc-tab:focus-visible,.rd-font-card:focus-visible,
+.rd-theme-card:focus-visible{
+  outline:2px solid var(--rd-ink,#2b2a25);outline-offset:2px;
+}
+/* 目录搜索框聚焦只改边框（已有 :focus 样式），不再套外圈方框 */
+
+/* 移动端细节 */
+@media (max-width:380px){
+  .rd-now-cover{width:76px;min-height:104px}
+  .rd-top-main>b{font-size:13.5px}
+  .rd-set-tabs button,.rd-toc-tab{min-height:31px}
+  .rd-drawer::before{width:34px}
+}
+@media (prefers-reduced-motion:reduce){
+  .rd-reader,.rd-content,.rd-saved,.rd-page-edge{transition:none;animation:none}
+  .rd-reader.rd-flash-left .rd-page-edge.left,.rd-reader.rd-flash-right .rd-page-edge.right{transition:none}
 }

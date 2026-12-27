@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 大富翁自动模拟：跑随机对局统计时长 / 破产 / 胜率，用于调平衡。
-   用法：node tools/simulate-monopoly.js [局数=1000] [最大回合=400] */
+   用法：node tools/simulate-monopoly.js [局数=1000] [最大回合=400] [地图=all|small|medium|large] */
 'use strict';
 const path = require('path');
 const RULES_PATH = process.env.MONOPOLY_RULES
@@ -10,11 +10,13 @@ const R = require(RULES_PATH);
 
 const GAMES = Math.max(1, parseInt(process.argv[2], 10) || 1000);
 const MAX_TURNS = Math.max(20, parseInt(process.argv[3], 10) || 400);
+const MAP_ARG = String(process.argv[4] || 'all').toLowerCase();
+const MAP_LIST = MAP_ARG === 'all' ? R.MAP_IDS.slice() : (R.MAPS[MAP_ARG] ? [MAP_ARG] : ['small']);
 
 function resolveLanding(g, idx) {
   const p = g.players[idx];
   if (!p || p.bankrupt || g.phase === 'over') return;
-  const tile = R.tileAt(p.pos);
+  const tile = R.tileAt(p.pos, g);
   if (!tile) return;
   if (tile.type === 'prop' || tile.type === 'station') {
     const owner = g.owners[tile.i];
@@ -29,6 +31,7 @@ function resolveLanding(g, idx) {
       return;
     }
     const rent = R.rentOf(g, tile.i);
+    if (p.freeRent > 0) { p.freeRent -= 1; return; }
     if (p.cash < rent) R.autoRaise(g, idx, rent, Math.random);
     R.charge(g, idx, rent, owner);
     return;
@@ -43,7 +46,7 @@ function resolveLanding(g, idx) {
     return;
   }
   if (tile.type === 'police') {
-    p.pos = 5;
+    p.pos = R.jailIndex(g);
     p.jail = 1;
     return;
   }
@@ -52,10 +55,10 @@ function resolveLanding(g, idx) {
   }
 }
 
-function simulateOne(playerCount) {
+function simulateOne(playerCount, mapId) {
   const opponents = [];
   for (let i = 1; i < playerCount; i++) opponents.push({ name: '对手' + i, contactId: 'c' + i });
-  const g = R.createGame(opponents, { userName: '我', now: 1, rng: Math.random });
+  const g = R.createGame(opponents, { userName: '我', now: 1, rng: Math.random, map: mapId });
   /* 模拟里所有座位都按联系人随机规则行动（买地 72% / 升级 55% / 缺钱随机卖地） */
   g.players.forEach(function (p) { p.isUser = false; });
   let turns = 0;
@@ -69,7 +72,7 @@ function simulateOne(playerCount) {
     if (!p || p.bankrupt) { R.endTurn(g); continue; }
     const dice = R.rollDice(Math.random);
     const steps = dice[0] + dice[1];
-    const moved = R.moveBy(p.pos, steps);
+    const moved = R.moveBy(p.pos, steps, g);
     p.pos = moved.pos;
     if (moved.passedStart) p.cash += R.PASS_GO;
     resolveLanding(g, idx);
@@ -85,13 +88,14 @@ function simulateOne(playerCount) {
     });
   }
   /* 不变量校验：负现金 / 越界位置 / 非法地产归属一旦出现直接报错 */
+  const board = R.boardOf(g);
   g.players.forEach(function (p) {
     if (!isFinite(p.cash) || p.cash < 0) throw new Error('invalid cash: ' + p.cash);
-    if (!(p.pos >= 0 && p.pos < R.BOARD.length)) throw new Error('invalid pos: ' + p.pos);
+    if (!(p.pos >= 0 && p.pos < board.length)) throw new Error('invalid pos: ' + p.pos);
   });
   Object.keys(g.owners || {}).forEach(function (k) {
     const ti = Number(k);
-    if (!(ti >= 0 && ti < R.BOARD.length) || !R.isBuyable(R.BOARD[ti])) throw new Error('invalid owner tile: ' + k);
+    if (!(ti >= 0 && ti < board.length) || !R.isBuyable(board[ti])) throw new Error('invalid owner tile: ' + k);
     const oi = g.owners[k];
     if (!(oi >= 0 && oi < g.players.length) || g.players[oi].bankrupt) throw new Error('invalid owner player: ' + oi);
   });
@@ -117,9 +121,9 @@ function stats(arr, pick) {
   };
 }
 
-function run(playerCount) {
+function run(playerCount, mapId) {
   const games = [];
-  for (let i = 0; i < GAMES; i++) games.push(simulateOne(playerCount));
+  for (let i = 0; i < GAMES; i++) games.push(simulateOne(playerCount, mapId));
   const turns = stats(games, function (x) { return x.turns; });
   const timeouts = games.filter(function (x) { return x.timedOut; }).length;
   const seats = new Array(playerCount).fill(0);
@@ -127,6 +131,7 @@ function run(playerCount) {
   games.forEach(function (x) { seats[x.winner]++; bankruptTotal += x.bankrupt; });
   const seatPct = seats.map(function (n) { return (n / GAMES * 100).toFixed(1) + '%'; });
   console.log(
+    '[' + R.MAPS[mapId].name + ' ' + R.MAPS[mapId].size + '×' + R.MAPS[mapId].size + ' / ' + R.MAPS[mapId].tiles.length + ' 格] ' +
     playerCount + ' 人局 × ' + GAMES + '：' +
     '回合数 平均 ' + turns.avg.toFixed(1) + ' / 中位 ' + turns.p50 + ' / P90 ' + turns.p90 + ' / 最长 ' + turns.max +
     '；人均行动 ' + (turns.avg / playerCount).toFixed(1) + ' 次' +
@@ -139,5 +144,7 @@ function run(playerCount) {
 
 console.log('大富翁随机模拟（联系人随机策略：买地 ' + Math.round(R.BOT.buyPct * 100) + '% / 升级 ' + Math.round(R.BOT.upgradePct * 100) + '% / 缺钱随机卖地）');
 console.log('初始现金 ¥' + R.START_CASH + ' · 经过起点 +¥' + R.PASS_GO + ' · 所得税 ¥' + R.TAX + ' · 租金倍率 ×' + R.RENT_SCALE + ' · 最大回合 ' + MAX_TURNS);
-for (let pc = 2; pc <= 4; pc++) run(pc);
+MAP_LIST.forEach(function (mapId) {
+  for (let pc = 2; pc <= 4; pc++) run(pc, mapId);
+});
 console.log('不变量校验通过（现金非负 / 位置有效 / 地产归属合法）');

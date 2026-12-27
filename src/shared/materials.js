@@ -494,6 +494,7 @@
     { path: 'import.颜文字', label: '聊天字卡 · 颜文字', kind: 'text' },
     { path: 'import.emoji', label: '聊天字卡 · emoji', kind: 'text' },
     { path: 'import.表情包', label: '聊天字卡 · 表情包', kind: 'text' },
+    { path: 'import.短信贴纸', label: '聊天字卡 · 短信贴纸', kind: 'text' },
     { path: 'import.拍一拍', label: '聊天字卡 · 拍一拍', kind: 'text' },
     { path: 'import.触碰动作', label: '聊天字卡 · 触碰动作', kind: 'text' },
     { path: 'import.触碰留言', label: '聊天字卡 · 触碰留言', kind: 'text' },
@@ -549,7 +550,7 @@
     touch: ['import.触碰动作', 'import.触碰留言'],
     /* 接龙词库是问心接龙题的内置功能，不再作为字卡库分类让用户自行添加；
        import.接龙 的预设词仍保留在 DEF 里，由 M.relayWords() 直接提供 */
-    cards: ['import.主字卡', 'import.颜文字', 'import.emoji', 'import.表情包', 'import.图片', 'import.拍一拍', 'import.语音'],
+    cards: ['import.主字卡', 'import.颜文字', 'import.emoji', 'import.表情包', 'import.短信贴纸', 'import.图片', 'import.拍一拍', 'import.语音'],
     phone: M.PATHS.filter((p) => p.path.indexOf('reply.') !== 0 && p.path.indexOf('status.') !== 0 && p.path.indexOf('import.') !== 0).map((p) => p.path)
   };
 
@@ -1138,7 +1139,7 @@
     if (rc) return 'reply.' + rc;
     /* 聊天字卡七类：未知格式里 key / group 写着「表情包 / 图片 / 颜文字 / emoji / 拍一拍 / 语音」
        的，以前一律落进 import.主字卡，导入后表情包分类还是 0 张。这里按名字归位。 */
-    if (name && /表情包|表情|贴图|meme|sticker|图片|image|photo|颜文字|kaomoji|拍一拍|poke|语音|voice|emoji|表情符号|主字卡/i.test(name)) {
+    if (name && /短信贴纸|sms\s*sticker|表情包|表情|贴图|meme|sticker|图片|image|photo|颜文字|kaomoji|拍一拍|poke|语音|voice|emoji|表情符号|主字卡/i.test(name)) {
       return importPathFor(name);
     }
     /* mochi / 言字卡 / 序字卡的聊天字卡：统一进「查手机 · 导入字卡」 */
@@ -1160,7 +1161,7 @@
     const path = catFor(base, cat);
     const meta = M.PATHS.find((p) => p.path === path) || { kind: 'text' };
     const mSrc = mediaCardSrc(raw);
-    const isImgPath = path === IMPORT_PATHS.sticker || path === IMPORT_PATHS.image;
+    const isImgPath = path === IMPORT_PATHS.sticker || path === IMPORT_PATHS.image || path === IMPORT_PATHS.smsSticker;
     if (!text && mSrc && isImgPath) text = mediaCardName(raw, '') || nextMediaName(out, path);
     if (!text) return null;
     const hint = String(groupHint || '').trim();
@@ -1195,8 +1196,8 @@
       if (!s) return;
       const base = appBase(ctx.baseHint || ctx.key);
       const path = catFor(base, ctx.catHint || (base === 'status' ? ctx.key : ''));
-      /* 表情包 / 图片分类下的纯图片地址（data: / http 图片链接，或 name|||地址）：别当成文字卡丢掉 */
-      if ((path === IMPORT_PATHS.sticker || path === IMPORT_PATHS.image) && mediaCardSrc(s)) {
+      /* 表情包 / 图片 / 短信贴纸分类下的纯图片地址（data: / http 图片链接，或 name|||地址）：别当成文字卡丢掉 */
+      if ((path === IMPORT_PATHS.sticker || path === IMPORT_PATHS.image || path === IMPORT_PATHS.smsSticker) && mediaCardSrc(s)) {
         pushMedia(out, s, ctx.groupHint, path, path.split('.')[1] || '图片');
         return;
       }
@@ -1282,6 +1283,7 @@
     emoji: 'import.emoji',
     chain: 'import.接龙',
     sticker: 'import.表情包',
+    smsSticker: 'import.短信贴纸',
     poke: 'import.拍一拍',
     image: 'import.图片',
     voice: 'import.语音'
@@ -1289,6 +1291,7 @@
 
   function importPathFor(raw) {
     const s = String(raw == null ? '' : raw);
+    if (/短信贴纸|短信.*贴纸|sms\s*sticker/i.test(s)) return IMPORT_PATHS.smsSticker;
     if (/颜文字|kaomoji/i.test(s)) return IMPORT_PATHS.kaomoji;
     if (/^emoji$|表情符号|emoticon/i.test(s)) return IMPORT_PATHS.emoji;
     if (/接龙|chain/i.test(s)) return IMPORT_PATHS.chain;
@@ -1300,7 +1303,7 @@
   }
 
   function isMediaPath(path) {
-    return path === IMPORT_PATHS.sticker || path === IMPORT_PATHS.image || path === IMPORT_PATHS.voice;
+    return path === IMPORT_PATHS.sticker || path === IMPORT_PATHS.image || path === IMPORT_PATHS.voice || path === IMPORT_PATHS.smsSticker;
   }
 
   /* 图片/语音内容指纹：去重只认内容不认文件名。
@@ -1430,7 +1433,7 @@
      以前跨分组同名会被按名去重吞掉，或者整批都叫「图片」分不清。 */
   const mediaNameStates = new WeakMap();
   function mediaBaseName(path) {
-    return path === IMPORT_PATHS.sticker ? '表情包' : path === IMPORT_PATHS.voice ? '语音' : '图片';
+    return path === IMPORT_PATHS.sticker ? '表情包' : path === IMPORT_PATHS.smsSticker ? '贴纸' : path === IMPORT_PATHS.voice ? '语音' : '图片';
   }
   function mediaNameState(out) {
     let st = mediaNameStates.get(out);
@@ -1501,6 +1504,7 @@
       emoji: { path: IMPORT_PATHS.emoji, label: 'emoji' },
       poke: { path: IMPORT_PATHS.poke, label: '拍一拍' },
       sticker: { path: IMPORT_PATHS.sticker, label: '表情包', media: true },
+      smsSticker: { path: IMPORT_PATHS.smsSticker, label: '短信贴纸', media: true },
       image: { path: IMPORT_PATHS.image, label: '图片', media: true },
       voice: { path: IMPORT_PATHS.voice, label: '语音', media: true }
     };
@@ -1544,7 +1548,7 @@
       const scopePrefix = scope === 'own' ? '专属' : scope === 'public' ? '公用' : scope === 'mass' ? '大众' : '';
       const label = (scopePrefix ? scopePrefix + ' · ' : '') + (name || category || '未分组');
       const path = importPathFor(category || name);
-      const media = path === IMPORT_PATHS.sticker || path === IMPORT_PATHS.image || path === IMPORT_PATHS.voice;
+      const media = path === IMPORT_PATHS.sticker || path === IMPORT_PATHS.image || path === IMPORT_PATHS.voice || path === IMPORT_PATHS.smsSticker;
       cards.forEach((c, i) => {
         if (isStatus || (source === 'xuzika' && /状态/.test(category))) {
           pushStatus(out, plainCardText(c), /心情|情绪/.test(name) ? 'mood' : 'chat');

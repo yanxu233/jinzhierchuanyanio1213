@@ -273,68 +273,69 @@
     if (tracking || axis === 1) e.preventDefault();
   });
 
-  /* 两页上部（顶卡 + 中部卡）总高对齐：
-     第一页＝留言卡 + 两个方形小组件，第二页＝我的主页卡 + 向日葵卡。
-     把差额补到第二页「我的主页」卡上（矢量头像放大后卡也自然更长），
-     窄屏/超矮窗口内容溢出时补差仍成立，底部的 4 列 / 2×2 应用宫格和中部卡底边
-     在两页任何窗口高度下都落在同一水平线上。 */
+  /* 四页顶部总高对齐：
+     第一页＝留言卡 + 天气 / 日历小组件；第二页＝动态主页卡在上 + 向日葵在下；
+     第三页＝「慢慢记」纸页卡；第四页＝「玩一会儿」纸页卡。
+     第二页两张卡一起补到第一页顶部总高（xprof 吃掉向日葵与间距之外的剩余高度），
+     第三、四页只补各自顶卡，应用宫格在四页落在同一水平线；
+     窄屏 / 超矮窗口保持自然高度，由页面自身滚动。 */
   const wallEl = document.querySelector('.home-wall');
   const widgetsEl = document.querySelector('.home-widgets');
-  const xprofEl = document.querySelector('.p2-xprof');
-  const sunEl = document.querySelector('.p2-sun');
-  const p1El = wallEl && wallEl.closest ? wallEl.closest('.apps-page') : null;
-  const p2El = xprofEl && xprofEl.closest ? xprofEl.closest('.apps-page') : null;
+  const xprofEl = document.querySelector('#p2-xprof');
+  const sunEl = document.querySelector('#p2-sun');
+  const p3Brief = document.querySelector('#p3-brief');
+  const p4Brief = document.querySelector('#p4-brief');
   let rowsRaf = 0;
-  /* 这一页在不滚动的前提下还能多出多少高度：对齐两页顶卡时不能把内容顶到
-     可滚动范围之外，否则第一页会莫名其妙能上下滑几像素。 */
-  function pageSlack(pageEl) {
-    if (!pageEl) return 0;
-    const cs = getComputedStyle(pageEl);
-    const kids = Array.prototype.filter.call(pageEl.children, function (el) {
-      return el.offsetParent !== null || el.getClientRects().length;
-    });
-    const gap = parseFloat(cs.rowGap) || 0;
-    let sum = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-    kids.forEach(function (el, i) {
-      const k = getComputedStyle(el);
-      sum += el.getBoundingClientRect().height;
-      sum += (parseFloat(k.marginTop) || 0) + (parseFloat(k.marginBottom) || 0);
-      if (i) sum += gap;
-    });
-    return Math.max(0, pageEl.clientHeight - sum);
-  }
   function alignRows() {
-    if (!wallEl || !widgetsEl || !xprofEl || !sunEl) return;
-    wallEl.style.minHeight = '';
-    xprofEl.style.minHeight = '';
-    const wallH = wallEl.getBoundingClientRect().height;
-    const widgetsH = widgetsEl.getBoundingClientRect().height;
-    const xprofH = xprofEl.getBoundingClientRect().height;
-    const sunH = sunEl.getBoundingClientRect().height;
-    const diff = (wallH + widgetsH) - (xprofH + sunH);
-    if (Math.abs(diff) <= 0.25) return;
-    if (diff > 0) {
-      const add = Math.min(diff, Math.max(0, pageSlack(p2El) - 0.5));
-      if (add > 0.25) xprofEl.style.minHeight = (xprofH + add).toFixed(2) + 'px';
-    } else {
-      const add = Math.min(-diff, Math.max(0, pageSlack(p1El) - 0.5));
-      if (add > 0.25) wallEl.style.minHeight = (wallH + add).toFixed(2) + 'px';
+    if (!wallEl || !widgetsEl) return;
+    const wr = wallEl.getBoundingClientRect();
+    const target = widgetsEl.getBoundingClientRect().bottom - wr.top;
+    if (!(target > 40)) return;
+    [p3Brief, p4Brief].forEach(function (el) {
+      if (!el) return;
+      el.style.minHeight = '';
+      const cur = el.getBoundingClientRect().height;
+      if (cur < target - 0.5) el.style.minHeight = target.toFixed(2) + 'px';
+    });
+    if (xprofEl) {
+      xprofEl.style.minHeight = '';
+      if (sunEl) sunEl.style.minHeight = '';
+      const xpH = xprofEl.getBoundingClientRect().height;
+      const sunH = sunEl ? sunEl.getBoundingClientRect().height : 0;
+      const page2 = xprofEl.closest('.p2-page');
+      const gap = page2 ? (parseFloat(getComputedStyle(page2).rowGap) || 0) : 0;
+      const extra = target - xpH - sunH - gap;
+      if (extra > 0.5) {
+        const add = extra / 2;
+        xprofEl.style.minHeight = (xpH + add).toFixed(2) + 'px';
+        if (sunEl) sunEl.style.minHeight = (sunH + add).toFixed(2) + 'px';
+      }
     }
   }
   function syncRows() { alignRows(); }
+  let rowsTimer = 0;
   function scheduleRows() {
     if (rowsRaf) return;
-    rowsRaf = requestAnimationFrame(function () { rowsRaf = 0; syncRows(); });
+    rowsRaf = requestAnimationFrame(function () { rowsRaf = 0; clearTimeout(rowsTimer); syncRows(); });
+    /* 后台标签页 / 部分 WebView 会暂停 rAF：用定时器兜底量一次，桌面重新可见时仍然对齐 */
+    clearTimeout(rowsTimer);
+    rowsTimer = setTimeout(function () {
+      rowsTimer = 0;
+      if (!rowsRaf) return;
+      cancelAnimationFrame(rowsRaf);
+      rowsRaf = 0;
+      syncRows();
+    }, 90);
   }
-  /* 启动阶段各脚本还在挂 DOM，先排到下一帧统一对齐一次；原先同步量 + 再 rAF 量两次强制排版 */
+  /* 启动阶段各脚本还在挂 DOM，先排到下一帧统一对齐一次 */
   scheduleRows();
   window.addEventListener('load', scheduleRows);
   window.addEventListener('resize', scheduleRows);
   window.addEventListener('orientationchange', scheduleRows);
-  ['yanio:identity', 'yanio:social', 'yanio:home-page', 'yanio:panel-close', 'yanio:widgets', 'yanio:material-ready', 'yanio:materials-updated'].forEach(function (ev) {
+  ['yanio:identity', 'yanio:social', 'yanio:home-page', 'yanio:panel-close', 'yanio:widgets', 'yanio:material-ready', 'yanio:materials-updated', 'yanio:check-updated'].forEach(function (ev) {
     window.addEventListener(ev, scheduleRows);
   });
-  /* 只在这些键变化时重新对齐两页高度：聊天消息 / 草稿 / 媒体等与布局无关的写入不触发测量 */
+  /* 只在这些键变化时重新对齐各页高度：聊天消息 / 草稿 / 媒体等与布局无关的写入不触发测量 */
   window.addEventListener('storage', function (e) {
     if (!e || !e.key) return;
     var k = String(e.key);
@@ -342,7 +343,7 @@
   });
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(scheduleRows);
-    [wallEl, widgetsEl, xprofEl, sunEl].forEach(function (el) { if (el) ro.observe(el); });
+    [wallEl, widgetsEl, xprofEl, sunEl, p3Brief, p4Brief].forEach(function (el) { if (el) ro.observe(el); });
   }
 
   H.homePage = setPage;

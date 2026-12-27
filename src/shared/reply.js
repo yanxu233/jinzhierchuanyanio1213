@@ -9,11 +9,15 @@ window.Y = window.Y || {};
   const KEY = 'yanio.reply.v1';
   const SYMS = ['，', '。', '！', '？', '……', '——', ' ', '\n'];
 
-  /* 聊天 / 短信 / 动态私信可以各走各的回复节奏；默认统一。 */
+  /* 六个聊天框可以各走各的回复节奏；默认统一。
+     qchat / VChat / 音乐私信只用回复节奏（等待时长 + 一轮条数），其余回复规则在各自应用内。 */
   const CHANNELS = [
     { id: 'chat', name: '聊天', hint: '聊天视图' },
     { id: 'sms', name: '短信', hint: '桌面短信' },
-    { id: 'dm', name: '私信', hint: '动态私信' }
+    { id: 'dm', name: '私信', hint: '动态私信' },
+    { id: 'qchat', name: 'qchat', hint: 'QQ 聊天', paceOnly: true },
+    { id: 'vchat', name: 'VChat', hint: '微信聊天', paceOnly: true },
+    { id: 'music', name: '音乐私信', hint: '一起听私信', paceOnly: true }
   ];
 
   const DEFAULTS = {
@@ -23,7 +27,10 @@ window.Y = window.Y || {};
       seeded: false,
       chat: { min: 1, max: 40, bubbles: 2 },
       sms: { min: 1, max: 40, bubbles: 2 },
-      dm: { min: 1, max: 40, bubbles: 2 }
+      dm: { min: 1, max: 40, bubbles: 2 },
+      qchat: { min: 1, max: 40, bubbles: 2 },
+      vchat: { min: 1, max: 40, bubbles: 2 },
+      music: { min: 1, max: 40, bubbles: 2 }
     },
     name: { on: true, mode: 'fast' },
     rn: { on: true, pct: 20, tipOn: true, tipPct: 35 },
@@ -36,6 +43,8 @@ window.Y = window.Y || {};
     media: { on: true, sticker: 10, image: 5, voice: 5, emoji: 8, bigEmoji: 30 },
     kao: { on: true, pct: 5 },
     quote: { on: true, pct: 30, selfPct: 15 },
+    /* 贴纸回应：你发消息后 TA 按概率随机从字卡库 emoji / 短信贴纸挑一枚贴在你的消息上 */
+    react: { on: true, pct: 30 },
     /* pct＝TA 刚发完几秒内撤回；refixPct＝撤回后补发一句；afterPct＝你回复后撤回 TA 之前那条 */
     recall: { on: true, pct: 25, refixPct: 35, afterPct: 8 },
     /* TA 偷偷拿我的手机：发消息来源 / 动态四类动作 / 独立定时 */
@@ -225,6 +234,7 @@ window.Y = window.Y || {};
       media: normMedia(o.media, def.media),
       kao: normOnPct(o.kao, def.kao),
       quote: normQuote(o.quote, def.quote),
+      react: normOnPct(o.react, def.react),
       recall: normRecall(o.recall, def.recall)
     };
   }
@@ -409,7 +419,7 @@ window.Y = window.Y || {};
   }
 
   /* 取某个渠道的整套回复配置：unified 用统一值，split 用该渠道自己的整套。
-     channel：'chat' | 'sms' | 'dm'。传 cfg 可避免重复读存储。 */
+     channel：'chat' | 'sms' | 'dm' | 'qchat' | 'vchat' | 'music'。传 cfg 可避免重复读存储。 */
   function cfgFor(channel, cfg) {
     const o = cfg || load();
     const ch = (o && o.channels) || {};
@@ -426,7 +436,7 @@ window.Y = window.Y || {};
     return (c && c.pace) || DEFAULTS.pace;
   }
 
-  /* 第一次切到「分开」：把当前统一值整套复制给三个渠道。 */
+  /* 第一次切到「分开」：把当前统一值整套复制给六个渠道。 */
   function seedFor(o) {
     return normBody({}, o || load());
   }

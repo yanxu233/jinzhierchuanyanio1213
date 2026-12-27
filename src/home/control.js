@@ -2331,6 +2331,8 @@
     if (r === 'touch') return '触碰';
     if (r === 'xueji') return '雪迹';
     if (r === 'phone') return '手机';
+    if (r === 'vchat') return '朋友圈';
+    if (r === 'qchat') return 'qchat 动态';
     if (k === 'sms' || r === 'sms') return '短信';
     if (k === 'dm' || r === 'dm') return '私信';
     if (k === 'social' || r === 'moments') return '动态';
@@ -2548,6 +2550,14 @@
     if (route === 'moments') {
       if (typeof H.openMomentsNotifs === 'function') H.openMomentsNotifs();
       else if (H.current !== 'moments' && typeof H.openApp === 'function') H.openApp('moments');
+      return;
+    }
+    if (route === 'vchat') {
+      if (H.current !== 'vchat' && typeof H.openApp === 'function') H.openApp('vchat');
+      return;
+    }
+    if (route === 'qchat') {
+      if (H.current !== 'qchat' && typeof H.openApp === 'function') H.openApp('qchat');
       return;
     }
     if (route === 'dm') {
@@ -2851,10 +2861,19 @@
       return '<div class="diag-row"><span class="diag-dot' + cls + '"></span><b>' + esc(r.name) + '</b><em>' + esc(r.detail) + '</em></div>';
     }).join('');
   }
+  /* 顶栏胶囊只在「通知开着 + 用户回应过授权 + 被拒绝」时出现：
+     新访客没授权、浏览器本身不支持、手机没开保活、手动关了通知都不常驻顶栏；
+     完整体检清单在控制中心 → 通知弹窗里。 */
+  function notifyChipIssues() {
+    if (!S.notify.on || S.notify.asked !== true) return [];
+    if (!('Notification' in window)) return [];
+    if (Notification.permission !== 'denied') return [];
+    return ['通知权限被拒绝'];
+  }
   function refreshHomeNotifyChip() {
     const left = document.querySelector('.home-left');
     if (!left) return;
-    const issues = notifyHealthIssues();
+    const issues = notifyChipIssues();
     let chip = document.getElementById('home-notify-check');
     if (!issues.length) {
       if (chip) chip.hidden = true;

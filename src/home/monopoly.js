@@ -19,13 +19,17 @@
   const ACCEPT_LINES = ['好呀，带我上桌。', '行，正好想玩一局。', '收到，我找个好位置。', '可以，别收我太多租～'];
   const REJECT_LINES = ['今天有点忙，下次吧。', '我先看看你们玩，改天来。', '手头还有事，不坐啦～'];
   const NO_ROOM_TIP = '先开一个房间再邀请联系人。';
+  const ZOOM_HINT = '拖动看地图 · 点地块看租金 · 点击可跳过移动';
+  let zoomHintTimer = null;
 
   let DB = null;
   const UI = {
     root: null, inviteOpen: false, inviteSel: {}, confirm: '',
     lockHeld: false, readonly: false, releaseLock: null, lastRollAt: 0,
     tileDetail: null, raiseOpen: true, bankruptConfirm: false,
-    animating: false, animUntil: 0, animFast: false, lastMoveSeq: 0
+    zoomOpen: false, zoom: 1.65, zoomFocus: false,
+    animating: false, animUntil: 0, animFast: false, lastMoveSeq: 0,
+    playerDetail: null, lastTurnKey: ''
   };
   let timers = [];
   let animTimers = [];
@@ -55,6 +59,9 @@
       sound: true,
       fast: false,
       autoChat: false,
+      auto: false,
+      map: 'small',
+      turnLimit: 0,
       stats: { games: 0, wins: 0, losses: 0, bestWorth: 0, streak: 0, bestStreak: 0 },
       history: [],
       room: null
@@ -78,6 +85,9 @@
     if (!Array.isArray(raw.players)) return null;
     const src = raw.players.slice(0, R.MAX_PLAYERS);
     if (src.length < 2) return null;
+    const mapId = R.normalizeMapId(raw.map);
+    const board = R.boardOf(mapId);
+    const boardLen = board.length;
     const players = src.map(function (x, i) {
       if (!x || typeof x !== 'object') return null;
       return {
@@ -87,14 +97,16 @@
         contactId: i === 0 ? '' : String(x.contactId || ''),
         color: R.PLAYER_COLORS[i % R.PLAYER_COLORS.length],
         cash: Math.max(0, Math.min(99999999, Math.round(Number(x.cash) || 0))),
-        pos: ((Math.trunc(Number(x.pos) || 0) % R.BOARD.length) + R.BOARD.length) % R.BOARD.length,
+        pos: ((Math.trunc(Number(x.pos) || 0) % boardLen) + boardLen) % boardLen,
         jail: x.jail > 0 ? 1 : 0,
+        freeRent: Math.max(0, Math.min(9, Math.trunc(Number(x.freeRent) || 0))),
         bankrupt: !!x.bankrupt
       };
     });
     if (players.some(function (p) { return !p; })) return null;
     const game = {
-      phase: raw.phase, players: players, owners: {}, levels: {},
+      phase: raw.phase, map: mapId, turnLimit: Math.max(0, Math.min(999, Math.trunc(Number(raw.turnLimit) || 0))),
+      players: players, owners: {}, levels: {},
       turnIndex: 0, turnCount: Math.max(0, Math.trunc(Number(raw.turnCount) || 0)),
       dice: null, rollAt: Number(raw.rollAt) || 0, pending: null,
       move: null, lastLanding: null,
@@ -110,8 +122,8 @@
       const mv = {
         seq: Math.max(0, Math.trunc(Number(raw.move.seq) || 0)),
         player: Math.trunc(Number(raw.move.player)),
-        from: ((Math.trunc(Number(raw.move.from) || 0) % R.BOARD.length) + R.BOARD.length) % R.BOARD.length,
-        to: ((Math.trunc(Number(raw.move.to) || 0) % R.BOARD.length) + R.BOARD.length) % R.BOARD.length,
+        from: ((Math.trunc(Number(raw.move.from) || 0) % boardLen) + boardLen) % boardLen,
+        to: ((Math.trunc(Number(raw.move.to) || 0) % boardLen) + boardLen) % boardLen,
         steps: Math.max(0, Math.min(12, Math.trunc(Number(raw.move.steps) || 0)))
       };
       if (mv.seq > 0 && mv.player >= 0 && mv.player < players.length) game.move = mv;
@@ -120,7 +132,7 @@
       const ll = raw.lastLanding;
       const seq = Math.max(0, Math.trunc(Number(ll.seq) || 0));
       const pi = Math.trunc(Number(ll.player));
-      const tileIdx = ((Math.trunc(Number(ll.tile) || 0) % R.BOARD.length) + R.BOARD.length) % R.BOARD.length;
+      const tileIdx = ((Math.trunc(Number(ll.tile) || 0) % boardLen) + boardLen) % boardLen;
       const text = String(ll.text || '').slice(0, 180);
       if (seq > 0 && pi >= 0 && pi < players.length && text) {
         game.lastLanding = { seq: seq, player: pi, tile: tileIdx, text: text, tone: ['good', 'bad', 'info'].indexOf(ll.tone) >= 0 ? ll.tone : 'info' };
@@ -132,8 +144,8 @@
     if (raw.owners && typeof raw.owners === 'object') {
       Object.keys(raw.owners).forEach(function (k) {
         const ti = Number(k);
-        if (!(ti >= 0 && ti < R.BOARD.length)) return;
-        if (!R.isBuyable(R.BOARD[ti])) return;
+        if (!(ti >= 0 && ti < boardLen)) return;
+        if (!R.isBuyable(board[ti])) return;
         const oi = Number(raw.owners[k]);
         if (Number.isInteger(oi) && oi >= 0 && oi < players.length) game.owners[ti] = oi;
       });
@@ -162,7 +174,7 @@
           const toNum = Number(raw.pending.to);
           const to = (Number.isInteger(toNum) && toNum >= 0 && toNum < players.length && toNum !== 0) ? toNum : null;
           const reason = ['rent', 'tax', 'event'].indexOf(raw.pending.reason) >= 0 ? raw.pending.reason : 'rent';
-          const tileIdx = (pt >= 0 && pt < R.BOARD.length) ? pt : null;
+          const tileIdx = (pt >= 0 && pt < boardLen) ? pt : null;
           let eventId = '';
           if (reason === 'event') {
             const ev = R.eventById(raw.pending.eventId);
@@ -171,7 +183,7 @@
           if (total > 0 && (reason !== 'event' || eventId)) {
             game.pending = { type: 'raise', player: 0, total: total, to: to, reason: reason, tile: tileIdx, eventId: eventId };
           }
-        } else if (pt >= 0 && pt < R.BOARD.length && ['buy', 'upgrade'].indexOf(raw.pending.type) >= 0) {
+        } else if (pt >= 0 && pt < boardLen && ['buy', 'upgrade', 'auction'].indexOf(raw.pending.type) >= 0) {
           game.pending = { type: raw.pending.type, player: 0, tile: pt };
         }
       }
@@ -196,6 +208,8 @@
     const room = {
       code: String(raw.code || genCode()).replace(/[^0-9A-Za-z]/g, '').slice(0, 8) || genCode(),
       createdAt: Number(raw.createdAt) || Date.now(),
+      map: R.normalizeMapId(raw.map),
+      turnLimit: Math.max(0, Math.min(999, Math.trunc(Number(raw.turnLimit) || 0))),
       seats: [null, null, null],
       log: Array.isArray(raw.log) ? raw.log.slice(-12).map(function (x) {
         if (x && typeof x === 'object') return { at: Number(x.at) || Date.now(), text: String(x.text || '') };
@@ -215,6 +229,7 @@
       return {
         at: Number(x.at) || 0,
         code: String(x.code || ''),
+        map: R.normalizeMapId(x.map),
         winnerName: String(x.winnerName || ''),
         userWin: !!x.userWin,
         turns: Math.max(0, Math.trunc(Number(x.turns) || 0)),
@@ -231,6 +246,9 @@
     out.sound = v.sound !== false;
     out.fast = !!v.fast;
     out.autoChat = !!v.autoChat;
+    out.auto = !!v.auto;
+    out.map = R.normalizeMapId(v.map);
+    out.turnLimit = Math.max(0, Math.min(999, Math.trunc(Number(v.turnLimit) || 0)));
     const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
     out.stats = {
       games: Math.max(0, Math.trunc(Number(st.games) || 0)),
@@ -598,13 +616,42 @@
   }
   function createRoom() {
     const d = load();
+    const mapId = R.normalizeMapId(d.map);
+    const limit = Math.max(0, Math.min(999, Math.trunc(Number(d.turnLimit) || 0)));
     d.room = {
-      code: genCode(), createdAt: Date.now(), seats: [null, null, null],
+      code: genCode(), createdAt: Date.now(), map: mapId, turnLimit: limit, seats: [null, null, null],
       log: [], game: null
     };
-    pushRoomLog(d.room, '房间已创建，拉一位联系人就能开局。');
+    pushRoomLog(d.room, '房间已创建，地图：' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）' + (limit ? '，限 ' + limit + ' 回合' : '') + '。');
+    pushRoomLog(d.room, '拉一位联系人就能开局。');
     save();
     return d.room;
+  }
+  function setMap(mapId) {
+    if (!R.MAPS[mapId]) return false;
+    const d = load();
+    const r = d.room;
+    if (r && r.game) { toast('对局进行中，先结束本局再换地图'); return false; }
+    d.map = mapId;
+    if (r) {
+      r.map = mapId;
+      pushRoomLog(r, '地图已切换为 ' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）。');
+    }
+    save();
+    return true;
+  }
+  function setTurnLimit(limit) {
+    const n = Math.max(0, Math.min(999, Math.trunc(Number(limit) || 0)));
+    const d = load();
+    const r = d.room;
+    if (r && r.game) { toast('对局进行中，先结束本局再改回合上限'); return false; }
+    d.turnLimit = n;
+    if (r) {
+      r.turnLimit = n;
+      pushRoomLog(r, n ? '回合上限设为 ' + n + ' 回合（到点按总资产结算）。' : '已取消回合上限。');
+    }
+    save();
+    return true;
   }
   function dissolveRoom() {
     const d = load();
@@ -752,15 +799,23 @@
       if (!seatReady(s)) return;
       opponents.push({ name: seatName(s), contactId: s.kind === 'contact' ? s.contactId : '' });
     });
-    r.game = R.createGame(opponents, { userName: myName(), now: Date.now(), rng: Math.random });
-    pushRoomLog(r, '新对局开始：你 + ' + ready.length + ' 位对手。');
+    const mapId = R.normalizeMapId(r.map);
+    const limit = Math.max(0, Math.min(999, Math.trunc(Number(r.turnLimit) || 0)));
+    load().map = mapId;
+    load().turnLimit = limit;
+    r.game = R.createGame(opponents, { userName: myName(), now: Date.now(), rng: Math.random, map: mapId, turnLimit: limit });
+    pushRoomLog(r, '新对局开始：你 + ' + ready.length + ' 位对手 · ' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）' + (limit ? ' · 限 ' + limit + ' 回合' : '') + '。');
     clearAnimTimers();
     UI.animating = false;
     UI.animUntil = 0;
     UI.animFast = false;
     UI.tileDetail = null;
+    UI.playerDetail = null;
     UI.raiseOpen = true;
     UI.bankruptConfirm = false;
+    UI.zoomOpen = mapId === 'large';
+    UI.zoomFocus = UI.zoomOpen;
+    UI.lastTurnKey = '';
     UI.lastMoveSeq = 0;
     UI.lastRollAt = r.game.rollAt || 0;
     save();
@@ -782,7 +837,7 @@
     st.bestWorth = Math.max(st.bestWorth || 0, userWorth);
     const winner = g.winner != null ? g.players[g.winner] : null;
     const entry = {
-      at: Date.now(), code: r.code,
+      at: Date.now(), code: r.code, map: R.normalizeMapId(g.map),
       winnerName: winner ? winner.name : (won ? '你' : ''),
       userWin: won, turns: g.turnCount || 0, userWorth: userWorth,
       players: g.players.map(function (p, i) {
@@ -872,7 +927,7 @@
       seq: g.move && g.move.seq ? g.move.seq : 0,
       player: playerIdx,
       tile: tileIdx,
-      text: text || R.tileName(tileIdx),
+      text: text || R.tileName(tileIdx, g),
       tone: toneOfLines(lines)
     };
   }
@@ -893,7 +948,7 @@
   function resolveLanding(g, pIdx, isBot) {
     const p = g.players[pIdx];
     if (!p || p.bankrupt || g.phase === 'over') return;
-    const tile = R.tileAt(p.pos);
+    const tile = R.tileAt(p.pos, g);
     if (!tile) return;
     const who = isBot ? p.name : '你';
     if (tile.type === 'prop' || tile.type === 'station') {
@@ -944,6 +999,12 @@
       const rent = R.rentOf(g, tile.i);
       const ownerName = g.players[owner] ? g.players[owner].name : '对方';
       R.log(g, who + ' 停在 ' + ownerName + ' 的「' + tile.name + '」，需付租金 ' + rent + ' 元。');
+      if (p.freeRent > 0) {
+        p.freeRent = Math.max(0, p.freeRent - 1);
+        R.log(g, who + ' 使用免租券，免去了 ' + rent + ' 元租金。');
+        sfx('click');
+        return;
+      }
       if (p.cash < rent) {
         if (isBot) {
           R.autoRaise(g, pIdx, rent, Math.random);
@@ -1002,7 +1063,7 @@
       return;
     }
     if (tile.type === 'police') {
-      p.pos = 5;
+      p.pos = R.jailIndex(g);
       p.jail = 1;
       R.log(g, who + ' 被巡警带去监狱，下回合暂停。');
       sfx('jail');
@@ -1027,7 +1088,7 @@
     g.dice = dice;
     g.rollAt = Date.now();
     const steps = dice[0] + dice[1];
-    const moved = R.moveBy(p.pos, steps);
+    const moved = R.moveBy(p.pos, steps, g);
     p.pos = moved.pos;
     g.move = { seq: (g.move && g.move.seq ? g.move.seq : 0) + 1, player: 0, from: startPos, to: moved.pos, steps: steps };
     R.log(g, '你 掷出 ' + dice[0] + ' + ' + dice[1] + ' = ' + steps + (moved.passedStart ? '，经过起点 +' + R.PASS_GO + ' 元。' : '。'));
@@ -1052,7 +1113,7 @@
     g.dice = dice;
     g.rollAt = Date.now();
     const steps = dice[0] + dice[1];
-    const moved = R.moveBy(p.pos, steps);
+    const moved = R.moveBy(p.pos, steps, g);
     p.pos = moved.pos;
     g.move = { seq: (g.move && g.move.seq ? g.move.seq : 0) + 1, player: idx, from: startPos, to: moved.pos, steps: steps };
     R.log(g, p.name + ' 掷出 ' + dice[0] + ' + ' + dice[1] + ' = ' + steps + (moved.passedStart ? '，经过起点 +' + R.PASS_GO + ' 元。' : '。'));
@@ -1071,15 +1132,18 @@
     const pd = g.pending;
     if (!pd || pd.player !== 0 || (pd.type !== 'buy' && pd.type !== 'upgrade')) return;
     const p = g.players[0];
-    const tile = R.tileAt(pd.tile);
+    const tile = R.tileAt(pd.tile, g);
     if (!tile) { g.pending = null; return; }
     if (pd.type === 'buy') {
       if (yes) {
         if (R.buyProperty(g, 0, pd.tile)) { toast('买下了「' + tile.name + '」'); sfx('buy'); }
         else { toast('余额不足，没买成'); sfx('click'); }
       } else {
-        R.log(g, '你决定先不买「' + tile.name + '」。');
+        R.log(g, '你决定先不买「' + tile.name + '」，可以按 8 折拍卖。');
+        g.pending = { type: 'auction', player: 0, tile: pd.tile };
         sfx('click');
+        save();
+        return;
       }
     } else if (pd.type === 'upgrade') {
       if (yes) {
@@ -1097,12 +1161,100 @@
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
     save();
   }
+  function userAuction(yes) {
+    const r = room();
+    const g = r && r.game;
+    if (!g || g.phase !== 'play' || !g.pending || g.pending.type !== 'auction' || g.pending.player !== 0) return;
+    const pd = g.pending;
+    const tile = R.tileAt(pd.tile, g);
+    g.pending = null;
+    UI.raiseOpen = true;
+    UI.bankruptConfirm = false;
+    if (tile && yes) {
+      const price = Math.round(tile.price * 0.8 / 10) * 10;
+      let buyer = -1;
+      for (let i = 1; i < g.players.length; i++) {
+        const p = g.players[i];
+        if (!p || p.bankrupt) continue;
+        if (p.cash >= price && R.botWantsBuy(Math.random)) { buyer = i; break; }
+      }
+      if (buyer >= 0 && R.buyProperty(g, buyer, tile.i, price)) {
+        R.log(g, '拍卖：' + g.players[buyer].name + ' 以 8 折 ' + price + ' 元拍下了「' + tile.name + '」。');
+        toast(g.players[buyer].name + ' 拍下了「' + tile.name + '」');
+        sfx('buy');
+      } else {
+        R.log(g, '「' + tile.name + '」拍卖流拍，暂时无人接手。');
+        toast('拍卖流拍');
+        sfx('click');
+      }
+    } else if (tile) {
+      R.log(g, '你放弃拍卖「' + tile.name + '」。');
+      sfx('click');
+    }
+    if (g.phase !== 'over') R.endTurn(g);
+    if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
+    save();
+  }
+  function autoUserPending() {
+    const r = room();
+    const g = r && r.game;
+    if (!g || g.phase !== 'play' || !g.pending || g.pending.player !== 0) return false;
+    const pd = g.pending;
+    if (pd.type === 'buy' || pd.type === 'upgrade') {
+      const yes = pd.type === 'buy' ? R.botWantsBuy(Math.random) : R.botWantsUpgrade(Math.random);
+      userDecide(yes);
+      return true;
+    }
+    if (pd.type === 'auction') {
+      userAuction(true);
+      return true;
+    }
+    if (pd.type === 'raise') {
+      const p = g.players[0];
+      if (p && p.cash < pd.total) R.autoRaise(g, 0, pd.total, Math.random);
+      if (p && p.cash >= pd.total) userPayRaise();
+      else userDeclareBankrupt();
+      return true;
+    }
+    return false;
+  }
+  function fastForwardToUser() {
+    const r = room();
+    const g = r && r.game;
+    if (!g || g.phase !== 'play' || g.pending) return false;
+    let guard = 0;
+    let moved = false;
+    while (guard++ < 40) {
+      const p = R.currentPlayer(g);
+      if (!p || p.bankrupt) break;
+      if (p.isUser) break;
+      if (p.jail > 0) {
+        const res = R.beginTurn(g);
+        if (res && res.over) break;
+        moved = true;
+        continue;
+      }
+      botTurn();
+      moved = true;
+      if (g.phase === 'over' || g.pending) break;
+    }
+    clearAnimTimers();
+    UI.animating = false;
+    UI.animUntil = 0;
+    UI.animFast = false;
+    UI.lastMoveSeq = (g.move && g.move.seq) || 0;
+    if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
+    save();
+    renderRoot();
+    if (moved && g.phase === 'play') toast('已快进到你的回合');
+    return moved;
+  }
   function userSellWhilePending(tileIdx) {
     const r = room();
     const g = r && r.game;
     const pd = g && g.pending;
     if (!g || !pd || pd.type !== 'raise' || pd.player !== 0) return false;
-    const tile = R.tileAt(tileIdx);
+    const tile = R.tileAt(tileIdx, g);
     if (!tile || g.owners[tileIdx] !== 0) { toast('现在不能变卖这块地'); return false; }
     const amount = R.sellProperty(g, 0, tileIdx);
     if (!amount) { toast('现在不能变卖这块地'); return false; }
@@ -1188,7 +1340,7 @@
     if (g.pending) { toast('先处理当前的筹钱或买地选择'); return false; }
     const p = R.currentPlayer(g);
     if (!p || !p.isUser) { toast('只能在自己的回合升级地产'); return false; }
-    const tile = R.tileAt(tileIdx);
+    const tile = R.tileAt(tileIdx, g);
     if (!tile || tile.type !== 'prop' || g.owners[tileIdx] !== 0) { toast('只能升级自己的地产'); return false; }
     if (R.upgradeProperty(g, 0, tileIdx)) {
       toast('「' + tile.name + '」升级成功');
@@ -1211,7 +1363,7 @@
     }
     const p = R.currentPlayer(g);
     if (!p || !p.isUser) { toast('只能在自己的回合变卖地产'); return false; }
-    const tile = R.tileAt(tileIdx);
+    const tile = R.tileAt(tileIdx, g);
     if (!tile || g.owners[tileIdx] !== 0) { toast('只能变卖自己的地产'); return false; }
     const amount = R.sellProperty(g, 0, tileIdx);
     if (!amount) { toast('现在不能变卖这块地'); return false; }
@@ -1340,11 +1492,34 @@
       });
       return;
     }
-    if (g.pending) return;
+    if (g.pending) {
+      if (DB.auto && g.pending.player === 0) {
+        later(fastMode() ? 180 : 520, function () {
+          if (!isActive()) return;
+          const rr = room();
+          const gg = rr && rr.game;
+          if (!gg || gg.phase !== 'play' || !gg.pending || gg.pending.player !== 0) return;
+          if (autoUserPending()) { save(); renderRoot(); }
+        });
+      }
+      return;
+    }
     if (!p.isUser) {
       later(fastMode() ? (200 + Math.random() * 100) : (850 + Math.random() * 550), function () {
         if (!isActive()) return;
         botTurn();
+        save();
+        renderRoot();
+      });
+    } else if (DB.auto) {
+      later(fastMode() ? 260 : 760, function () {
+        if (!isActive()) return;
+        const rr = room();
+        const gg = rr && rr.game;
+        if (!gg || gg.phase !== 'play' || gg.pending) return;
+        const pp = R.currentPlayer(gg);
+        if (!pp || !pp.isUser || pp.jail > 0) return;
+        userRoll();
         save();
         renderRoot();
       });
@@ -1366,12 +1541,35 @@
     const on = fastMode();
     return '<button class="mp-sound-btn mp-fast-btn' + (on ? ' on' : ' off') + '" type="button" data-mp-fast aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭快速模式' : '开启快速模式') + '" title="' + (on ? '快速模式：机器人更快、动画更短' : '标准节奏') + '"><span>»</span><em>' + (on ? '快速' : '标准') + '</em></button>';
   }
+  function autoBtnHtml() {
+    const on = !!(DB && DB.auto);
+    return '<button class="mp-sound-btn mp-auto-btn' + (on ? ' on' : ' off') + '" type="button" data-mp-auto aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭托管自动掷骰' : '开启托管自动掷骰') + '" title="' + (on ? '托管中：你的回合自动掷骰与决定' : '手动操作') + '"><span>▶</span><em>' + (on ? '托管' : '手动') + '</em></button>';
+  }
+  function mapPickerHtml(currentId, disabled) {
+    const cur = R.normalizeMapId(currentId);
+    return '<div class="mp-map-pick" role="group" aria-label="选择地图">' + R.MAP_IDS.map(function (id) {
+      const m = R.MAPS[id];
+      const on = id === cur;
+      return '<button class="mp-map-opt' + (on ? ' on' : '') + '" type="button" data-mp-map="' + id + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (disabled ? ' disabled' : '') + '>' +
+        '<span class="mp-map-thumb" style="--mp-thumb-n:' + m.size + '" aria-hidden="true"><i></i></span>' +
+        '<b>' + esc(m.name) + '</b><small>' + m.size + '×' + m.size + ' · ' + m.tiles.length + ' 格</small></button>';
+    }).join('') + '</div>' +
+    '<span class="mp-map-note">' + esc(R.MAPS[cur].desc) + ' · ' + esc(R.MAPS[cur].time || '') + '</span>';
+  }
+  function limitPickerHtml(current) {
+    const cur = Math.max(0, Math.trunc(Number(current) || 0));
+    const opts = [[0, '不限'], [60, '60 回合'], [100, '100 回合']];
+    return '<div class="mp-limit-pick" role="group" aria-label="回合上限">' + opts.map(function (o) {
+      const on = cur === o[0];
+      return '<button class="mp-limit-opt' + (on ? ' on' : '') + '" type="button" data-mp-limit="' + o[0] + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  }
   function statBox(label, value) {
     return '<div class="mp-stat"><span>' + label + '</span><b>' + value + '</b></div>';
   }
 
   function renderTile(tile, g) {
-    const pos = R.tilePos(tile.i);
+    const pos = R.tilePos(tile.i, g);
     const owner = g.owners[tile.i];
     const lv = R.levelOf(g, tile.i);
     const cls = ['mp-tile', 'is-' + tile.type];
@@ -1396,7 +1594,7 @@
       inner += '<span class="mp-tmark">' + esc(tile.mark || '站') + '</span><b class="mp-tile-name">' + esc(tile.short) + '</b><small class="mp-tile-price">¥' + tile.price + '</small>';
     } else {
       inner += '<span class="mp-tmark">' + esc(tile.mark || '') + '</span><b class="mp-tile-name">' + esc(tile.short) + '</b>';
-      if (tile.type === 'start') inner += '<small class="mp-tile-price">+1500</small>';
+      if (tile.type === 'start') inner += '<small class="mp-tile-price">+' + R.PASS_GO + '</small>';
       else if (tile.type === 'jail') inner += '<small class="mp-tile-sub">探监</small>';
       else if (tile.type === 'tax') inner += '<small class="mp-tile-price">-300</small>';
       else if (tile.type === 'police') inner += '<small class="mp-tile-sub">去监狱</small>';
@@ -1421,14 +1619,16 @@
     if (g.phase === 'over') {
       const winner = g.winner != null ? g.players[g.winner] : null;
       const win = !!g.userWin;
+      const byLimit = !!(g.turnLimit && (g.turnCount || 0) >= g.turnLimit);
       return '<div class="mp-center mp-result ' + (win ? 'win' : 'lose') + '">' +
         '<span class="mp-res-k">对局结束</span>' +
         '<b class="mp-res-title">' + (win ? '你赢了' : '你输了') + '</b>' +
-        '<span class="mp-res-sub">' + (winner ? esc(winner.name) + ' 获胜' : '对局结束') + ' · ' + (g.turnCount || 0) + ' 回合</span>' +
+        '<span class="mp-res-sub">' + (winner ? esc(winner.name) + ' 获胜' : '对局结束') + ' · ' + (g.turnCount || 0) + ' 回合' + (byLimit ? ' · 按总资产结算' : '') + '</span>' +
         '<span class="mp-res-cash">你的总资产 ' + money(R.netWorth(g, 0)) + '</span>' +
         (g.afterLine ? '<span class="mp-res-say">“' + esc(g.afterLine) + '”</span>' : '') +
         '<div class="mp-res-actions">' +
           '<button class="mp-btn primary sm" type="button" data-mp-again>再来一局</button>' +
+          '<button class="mp-btn sm" type="button" data-mp-change-map>换图再来</button>' +
           '<button class="mp-btn sm" type="button" data-mp-back-room>回房间</button>' +
           '<button class="mp-btn sm ghost" type="button" data-mp-copy>复制战报</button>' +
           '<button class="mp-btn sm ghost" type="button" data-mp-send-chat>发到聊天</button>' +
@@ -1439,7 +1639,7 @@
     const pending = g.pending;
     let body = '';
     if (pending && isMe) {
-      const tile = R.tileAt(pending.tile);
+      const tile = R.tileAt(pending.tile, g);
       const lvl = R.levelOf(g, pending.tile);
       if (pending.type === 'raise') {
         const short = Math.max(0, pending.total - p.cash);
@@ -1448,6 +1648,10 @@
       } else if (tile && pending.type === 'buy') {
         body = '<div class="mp-prompt">买下「' + esc(tile.name) + '」？<small>价格 ' + money(tile.price) + ' · 余 ' + money(p.cash) + '</small></div>' +
           '<div class="mp-actions"><button class="mp-btn primary sm" type="button" data-mp-buy>买下</button><button class="mp-btn sm ghost" type="button" data-mp-skip>不买</button></div>';
+      } else if (tile && pending.type === 'auction') {
+        const bid = Math.round(tile.price * 0.8 / 10) * 10;
+        body = '<div class="mp-prompt">不买「' + esc(tile.name) + '」，按 8 折拍卖？<small>起拍 ' + money(bid) + ' · 联系人随机应拍</small></div>' +
+          '<div class="mp-actions"><button class="mp-btn primary sm" type="button" data-mp-auction>8 折拍卖</button><button class="mp-btn sm ghost" type="button" data-mp-auction-skip>放弃</button></div>';
       } else if (tile) {
         body = '<div class="mp-prompt">升级「' + esc(tile.name) + '」到 ' + (lvl + 1) + ' 级？<small>费用 ' + money(tile.upgrade) + ' · 余 ' + money(p.cash) + '</small></div>' +
           '<div class="mp-actions"><button class="mp-btn primary sm" type="button" data-mp-buy>升级</button><button class="mp-btn sm ghost" type="button" data-mp-skip>先不升</button></div>';
@@ -1457,15 +1661,17 @@
     } else if (isMe) {
       body = '<div class="mp-actions"><button class="mp-btn primary big" type="button" data-mp-roll>掷骰子</button></div>';
     } else if (p) {
-      body = '<div class="mp-wait"><span class="mp-think">' + esc(p.name) + ' 正在随机行动<i></i><i></i><i></i></span></div>';
+      body = '<div class="mp-wait"><span class="mp-think">' + esc(p.name) + ' 正在随机行动<i></i><i></i><i></i></span></div>' +
+        '<div class="mp-actions"><button class="mp-op-btn" type="button" data-mp-ff>快进到我的回合</button></div>';
     } else {
       body = '<div class="mp-wait">等待下一位…</div>';
     }
-    const turnK = isMe ? '你的回合' : (p ? esc(p.name) + ' 的回合' : '对局中');
+    const turnK = (isMe ? '你的回合' : (p ? esc(p.name) + ' 的回合' : '对局中')) +
+      (g.turnLimit ? '<small class="mp-turn-limit"> · ' + (g.turnCount || 0) + '/' + g.turnLimit + '</small>' : '');
     const dice = g.dice && g.dice.length === 2 ?
       '<div class="mp-dice' + (fresh ? ' fresh' : '') + '"><span class="mp-die" aria-label="骰子 ' + g.dice[0] + '">' + DICE_FACE[g.dice[0] - 1] + '</span><span class="mp-die" aria-label="骰子 ' + g.dice[1] + '">' + DICE_FACE[g.dice[1] - 1] + '</span></div>' :
       '<div class="mp-dice idle"><span class="mp-die">⚀</span><span class="mp-die">⚀</span></div>';
-    const here = p ? '<div class="mp-here">所在：' + esc(R.tileName(p.pos)) + (p.jail > 0 ? ' · 暂停一回合' : '') + '</div>' : '';
+    const here = p ? '<div class="mp-here">所在：' + esc(R.tileName(p.pos, g)) + (p.jail > 0 ? ' · 暂停一回合' : '') + '</div>' : '';
     return '<div class="mp-center">' +
       '<span class="mp-turn-k">' + turnK + '</span>' +
       dice +
@@ -1475,17 +1681,24 @@
   }
 
   function renderPlayers(g) {
+    let best = -1;
+    let bestWorth = -1;
+    g.players.forEach(function (p, i) {
+      if (!p || p.bankrupt) return;
+      const w = R.netWorth(g, i);
+      if (w > bestWorth) { bestWorth = w; best = i; }
+    });
     return '<div class="mp-players">' + g.players.map(function (p, i) {
       const on = i === g.turnIndex && g.phase !== 'over';
       const props = Object.keys(g.owners || {}).filter(function (k) { return g.owners[k] === i; }).length;
-      return '<div class="mp-pcard' + (on ? ' on' : '') + (p.isUser ? ' me' : '') + (p.bankrupt ? ' bankrupt' : '') + '" style="--pc:' + esc(p.color || '#c45b4d') + '">' +
+      return '<button type="button" class="mp-pcard' + (on ? ' on' : '') + (p.isUser ? ' me' : '') + (p.bankrupt ? ' bankrupt' : '') + '" data-mp-player="' + i + '" style="--pc:' + esc(p.color || '#c45b4d') + '" aria-label="查看 ' + esc(p.name) + ' 的地产">' +
         avatarHtml(p.name, playerAvatar(p), 'sm') +
         '<div class="mp-pinfo">' +
-          '<b>' + esc(p.name) + (p.isUser ? '<em>我</em>' : '<em class="bot">随机</em>') + '</b>' +
+          '<b>' + esc(p.name) + (p.isUser ? '<em>我</em>' : '<em class="bot">随机</em>') + (i === best && g.phase !== 'over' && g.players.length > 1 ? '<em class="lead">领先</em>' : '') + '</b>' +
           '<span class="mp-cash">' + money(p.cash) + '</span>' +
-          '<small>资产 ' + money(R.netWorth(g, i)) + ' · 地 ' + props + (p.jail > 0 ? ' · 监狱' : '') + (p.bankrupt ? ' · 破产' : '') + '</small>' +
+          '<small>资产 ' + money(R.netWorth(g, i)) + ' · 地 ' + props + (p.freeRent > 0 ? ' · 免租×' + p.freeRent : '') + (p.jail > 0 ? ' · 监狱' : '') + (p.bankrupt ? ' · 破产' : '') + '</small>' +
         '</div>' +
-      '</div>';
+      '</button>';
     }).join('') + '</div>';
   }
 
@@ -1501,7 +1714,7 @@
 
   function tileSpecialDesc(tile) {
     if (!tile) return '';
-    if (tile.type === 'start') return '经过起点领取 ¥1500，正好停在起点额外领取 ¥300。';
+    if (tile.type === 'start') return '经过起点领取 ¥' + R.PASS_GO + '，正好停在起点额外领取 ¥300。';
     if (tile.type === 'jail') return '路过监狱只是探监，不会被关。';
     if (tile.type === 'parking') return '免费停车场，停下来休息一下。';
     if (tile.type === 'chance') return '抽一张机会卡，事件等概率随机。';
@@ -1524,7 +1737,7 @@
     return '格子';
   }
   function tileSheetHtml(g, idx) {
-    const tile = R.tileAt(idx);
+    const tile = R.tileAt(idx, g);
     if (!tile) return '';
     const owner = g.owners[idx];
     const ownerP = owner != null ? g.players[owner] : null;
@@ -1552,8 +1765,12 @@
         body += '<div class="mp-rent-row' + (isCur ? ' cur' : '') + '"><span>' + labels[l] + (isCur ? ' · 当前' : '') + '</span><b>' + money(R.rentForLevel(g, idx, l)) + '</b></div>';
       }
       body += '</div>';
+      const mates = R.groupTiles(tile.group, g).filter(function (t) { return t.i !== idx; });
       if (groupOwned) body += '<p class="mp-sheet-note">同组两块地都属于 ' + esc(ownerP ? ownerP.name : '同一人') + '，租金已按 ×1.5 计算。</p>';
-      const mates = R.groupTiles(tile.group).filter(function (t) { return t.i !== idx; });
+      else if (owner != null && mates.length) {
+        const missing = mates.filter(function (t) { return g.owners[t.i] !== owner; }).length;
+        if (missing > 0) body += '<p class="mp-sheet-note">同组还差 ' + missing + ' 块集齐，集齐后租金 ×1.5。</p>';
+      }
       if (mates.length) {
         body += '<p class="mp-sheet-note">同组：' + mates.map(function (t) {
           const o = g.owners[t.i];
@@ -1567,10 +1784,14 @@
           '<div class="mp-sheet-owner-main"><b>' + esc(ownerP.name) + '</b><small>' +
             (owner === 0 ? '你的车站' : '对手车站') + ' · 车站不升级</small></div></div>' :
         '<div class="mp-sheet-owner"><div class="mp-sheet-owner-main"><b>尚未售出</b><small>价格 ' + money(tile.price) + ' · 车站不升级</small></div></div>';
-      const count = owner != null ? R.stationTiles().filter(function (t) { return g.owners[t.i] === owner; }).length : 0;
+      const allStations = R.stationTiles(g);
+      const count = owner != null ? allStations.filter(function (t) { return g.owners[t.i] === owner; }).length : 0;
       body += '<div class="mp-rent-table">' +
-        '<div class="mp-rent-row' + (count === 1 ? ' cur' : '') + '"><span>拥有 1 座车站</span><b>' + money(R.stationRent(1)) + '</b></div>' +
-        '<div class="mp-rent-row' + (count >= 2 ? ' cur' : '') + '"><span>集齐 2 座车站</span><b>' + money(R.stationRent(2)) + '</b></div>' +
+        allStations.map(function (_, si) {
+          const n = si + 1;
+          const cur = count > 0 && Math.min(count, allStations.length) === n;
+          return '<div class="mp-rent-row' + (cur ? ' cur' : '') + '"><span>拥有 ' + n + ' 座车站</span><b>' + money(R.stationRent(n)) + '</b></div>';
+        }).join('') +
       '</div>';
     } else {
       body += '<p class="mp-tip mp-sheet-special">' + esc(tileSpecialDesc(tile)) + '</p>';
@@ -1604,9 +1825,35 @@
   function tileModalHtml(g) {
     if (UI.tileDetail == null) return '';
     const idx = Number(UI.tileDetail);
-    if (!(idx >= 0 && idx < R.BOARD.length)) return '';
+    if (!(idx >= 0 && idx < R.boardOf(g).length)) return '';
     return '<div class="mp-invite-mask mp-sheet-mask" data-mp-tile-mask role="dialog" aria-modal="true" aria-label="地块详情">' +
       '<div class="mp-invite-sheet mp-sheet" data-mp-tile-sheet="' + idx + '">' + tileSheetHtml(g, idx) + '</div></div>';
+  }
+  function playerModalHtml(g) {
+    if (UI.playerDetail == null) return '';
+    const idx = Number(UI.playerDetail);
+    const p = g.players[idx];
+    if (!p) return '';
+    const owned = Object.keys(g.owners || {}).map(Number).filter(function (i) { return g.owners[i] === idx; }).sort(function (a, b) { return a - b; });
+    const rows = owned.length ? owned.map(function (i) {
+      const t = R.tileAt(i, g);
+      if (!t) return '';
+      const lv = R.levelOf(g, i);
+      return '<button class="mp-owner-row" type="button" data-mp-player-tile="' + i + '">' +
+        '<span class="mp-gdot" style="background:' + esc(R.GROUP_COLORS[t.group] || '#b4863c') + '"></span>' +
+        '<span class="mp-owner-main"><b>' + esc(t.name) + '</b><small>' + esc(t.type === 'station' ? '车站' : (t.group + ' 组 · ' + lv + ' 级')) + ' · 租金 ' + money(R.rentOf(g, i)) + '</small></span>' +
+        '<span class="mp-owner-val">' + money(t.price + lv * (t.upgrade || 0)) + '</span>' +
+      '</button>';
+    }).join('') : '<div class="mp-raise-empty">' + (p.bankrupt ? '已破产出局。' : '名下还没有地产。') + '</div>';
+    return '<div class="mp-invite-mask mp-sheet-mask" data-mp-player-mask role="dialog" aria-modal="true" aria-label="玩家地产">' +
+      '<div class="mp-invite-sheet mp-sheet" data-mp-player-sheet="' + idx + '">' +
+        '<div class="mp-sheet-head"><b class="mp-sheet-title">' + esc(p.name) + ' 的地产</b>' +
+          '<button class="mp-sheet-close" type="button" data-mp-player-close aria-label="关闭玩家地产">×</button></div>' +
+        '<div class="mp-sheet-meta"><span class="mp-sheet-tag">现金 ' + money(p.cash) + '</span><span class="mp-sheet-tag">总资产 ' + money(R.netWorth(g, idx)) + '</span>' +
+          (p.freeRent > 0 ? '<span class="mp-sheet-tag">免租券 ×' + p.freeRent + '</span>' : '') + '</div>' +
+        '<div class="mp-owner-list">' + rows + '</div>' +
+        '<p class="mp-sheet-hint">点一块地可以查看逐级租金与同组进度。</p>' +
+      '</div></div>';
   }
   function raiseTitle(g, pd) {
     if (pd.reason === 'tax') return '支付所得税';
@@ -1625,7 +1872,7 @@
     const short = Math.max(0, total - cash);
     const owned = Object.keys(g.owners || {}).map(Number).filter(function (i) { return g.owners[i] === 0; }).sort(function (a, b) { return a - b; });
     const rows = owned.length ? owned.map(function (i) {
-      const t = R.tileAt(i);
+      const t = R.tileAt(i, g);
       if (!t) return '';
       const lv = R.levelOf(g, i);
       return '<div class="mp-raise-row">' +
@@ -1659,6 +1906,80 @@
       '<div class="mp-invite-sheet mp-sheet" data-mp-raise-sheet>' + raiseSheetHtml(g) + '</div></div>';
   }
 
+  function boardHtml(r, g, fresh, extra) {
+    const map = R.mapOf(g);
+    const n = map.size || 6;
+    return '<div class="mp-board mp-board-n' + n + (extra ? ' ' + extra : '') + '" style="--mp-n:' + n + ';--mp-inner:' + Math.max(2, n - 2) + '" aria-label="大富翁棋盘 · ' + esc(map.name) + '">' +
+      R.boardOf(g).map(function (t) { return renderTile(t, g); }).join('') +
+      renderCenter(r, g, fresh) +
+    '</div>';
+  }
+  function zoomDockHtml(g) {
+    if (!g || g.phase === 'over') return '';
+    const p = R.currentPlayer(g);
+    const isMe = !!(p && p.isUser);
+    const pending = g.pending;
+    let main = '';
+    if (pending && isMe) {
+      if (pending.type === 'raise') {
+        const short = Math.max(0, pending.total - p.cash);
+        main = '<div class="mp-dock-text">需要先筹钱<small>需付 ' + money(pending.total) + ' · 还差 ' + money(short) + '</small></div>' +
+          '<button class="mp-btn primary sm" type="button" data-mp-raise-open>打开筹钱</button>';
+      } else {
+        const tile = R.tileAt(pending.tile, g);
+        if (tile && pending.type === 'buy') {
+          main = '<div class="mp-dock-text">买下「' + esc(tile.name) + '」？<small>' + money(tile.price) + ' · 余 ' + money(p.cash) + '</small></div>' +
+            '<span class="mp-dock-btns"><button class="mp-btn primary sm" type="button" data-mp-buy>买下</button>' +
+            '<button class="mp-btn sm ghost" type="button" data-mp-skip>不买</button></span>';
+        } else if (tile && pending.type === 'auction') {
+          const bid = Math.round(tile.price * 0.8 / 10) * 10;
+          main = '<div class="mp-dock-text">按 8 折拍卖「' + esc(tile.name) + '」？<small>起拍 ' + money(bid) + ' · 联系人随机应拍</small></div>' +
+            '<span class="mp-dock-btns"><button class="mp-btn primary sm" type="button" data-mp-auction>拍卖</button>' +
+            '<button class="mp-btn sm ghost" type="button" data-mp-auction-skip>放弃</button></span>';
+        } else if (tile) {
+          main = '<div class="mp-dock-text">升级「' + esc(tile.name) + '」到 ' + (R.levelOf(g, pending.tile) + 1) + ' 级？<small>' + money(tile.upgrade) + ' · 余 ' + money(p.cash) + '</small></div>' +
+            '<span class="mp-dock-btns"><button class="mp-btn primary sm" type="button" data-mp-buy>升级</button>' +
+            '<button class="mp-btn sm ghost" type="button" data-mp-skip>先不升</button></span>';
+        }
+      }
+    } else if (isMe && p.jail > 0) {
+      main = '<div class="mp-dock-text">在监狱里，本回合暂停</div>';
+    } else if (isMe) {
+      main = '<button class="mp-btn primary big" type="button" data-mp-roll>掷骰子</button>';
+    } else if (p) {
+      main = '<span class="mp-dock-wait"><span class="mp-think">' + esc(p.name) + ' 正在随机行动<i></i><i></i><i></i></span></span>' +
+        '<button class="mp-op-btn" type="button" data-mp-ff>快进</button>';
+    } else {
+      main = '<span class="mp-dock-wait">等待下一位…</span>';
+    }
+    const turn = (isMe ? '你的回合' : (p ? esc(p.name) + ' 的回合' : '对局中')) +
+      (g.turnLimit ? ' · ' + (g.turnCount || 0) + '/' + g.turnLimit : '');
+    const here = p ? '所在：' + esc(R.tileName(p.pos, g)) + (p.jail > 0 ? ' · 暂停' : '') : '';
+    return '<div class="mp-zoom-dock">' +
+      '<div class="mp-dock-turn"><b>' + turn + '</b><small>' + here + '</small></div>' +
+      '<div class="mp-dock-main">' + main + '</div>' +
+    '</div>';
+  }
+  function zoomLayerHtml(r, g, fresh, board) {
+    const z = Math.max(1, Math.min(2.3, Number(UI.zoom) || 1.65));
+    return '<div class="mp-zoom-layer" data-mp-zoom-layer>' +
+      '<div class="mp-zoom-bar">' +
+        '<span class="mp-zoom-title">地图 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + '</span>' +
+        '<span class="mp-zoom-ctls">' +
+          '<button class="mp-zoom-ctl" type="button" data-mp-zoom-out aria-label="缩小地图"' + (z <= 1 ? ' disabled' : '') + '>−</button>' +
+          '<span class="mp-zoom-pct" aria-live="polite">' + Math.round(z * 100) + '%</span>' +
+          '<button class="mp-zoom-ctl" type="button" data-mp-zoom-in aria-label="放大地图"' + (z >= 2.3 ? ' disabled' : '') + '>＋</button>' +
+          '<button class="mp-zoom-ctl wide" type="button" data-mp-zoom-all' + (z === 1 ? ' disabled' : '') + '>全览</button>' +
+          '<button class="mp-zoom-ctl wide primary" type="button" data-mp-zoom-close>收起</button>' +
+        '</span>' +
+      '</div>' +
+      '<div class="mp-zoom-scroll" data-mp-zoom-scroll tabindex="0">' +
+        '<div class="mp-zoom-stage" style="--mp-z:' + z + '">' + board + '</div>' +
+      '</div>' +
+      zoomDockHtml(g) +
+      '<div class="mp-zoom-hint">' + ZOOM_HINT + '</div>' +
+    '</div>';
+  }
   function renderGame(r) {
     const g = r.game;
     const fresh = !!(g.rollAt && g.rollAt !== UI.lastRollAt);
@@ -1667,21 +1988,26 @@
       '<div class="mp-confirm"><span>结束当前对局？本局不计入战绩</span>' +
         '<button class="mp-op-btn" type="button" data-mp-confirm-cancel>取消</button>' +
         '<button class="mp-op-btn danger" type="button" data-mp-end-confirm>确定结束</button></div>' : '';
-    return '<div class="mp mp-game">' +
+    const zoom = UI.zoomOpen;
+    const board = boardHtml(r, g, fresh, zoom ? 'mp-board-zoom' : '');
+    const boardSlot = zoom ? zoomLayerHtml(r, g, fresh, board) : '<div class="mp-board-wrap">' + board + '</div>';
+    const curP = R.currentPlayer(g);
+    const botTurn = !!(g.phase === 'play' && curP && !curP.isUser);
+    return '<div class="mp mp-game' + (zoom ? ' mp-zoomed' : '') + '">' +
       '<div class="mp-game-top">' +
-        '<span class="mp-roomcode">房间 #' + esc(r.code) + '</span>' +
-        '<span class="mp-game-top-right">' + soundBtnHtml() + fastBtnHtml() +
+        '<span class="mp-roomcode">房间 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + (g.turnLimit ? ' · 限 ' + g.turnLimit + ' 回合' : '') + '</span>' +
+        '<span class="mp-game-top-right">' + soundBtnHtml() + fastBtnHtml() + autoBtnHtml() +
+          (botTurn ? '<button class="mp-op-btn" type="button" data-mp-ff>快进</button>' : '') +
+          (g.phase === 'over' ? '' : '<button class="mp-op-btn mp-zoom-btn" type="button" data-mp-zoom aria-label="放大地图" title="放大地图">⤢<span class="mp-zoom-label">放大</span></button>') +
           '<button class="mp-op-btn" type="button" data-mp-end>结束本局</button></span>' +
       '</div>' +
       confirm +
-      '<div class="mp-board-wrap"><div class="mp-board" aria-label="大富翁棋盘">' +
-        R.BOARD.map(function (t) { return renderTile(t, g); }).join('') +
-        renderCenter(r, g, fresh) +
-      '</div></div>' +
+      boardSlot +
       renderPlayers(g) +
       renderLog(g) +
       raiseModalHtml(g) +
       tileModalHtml(g) +
+      playerModalHtml(g) +
     '</div>';
   }
 
@@ -1789,6 +2115,9 @@
             '<span class="mp-badge host">房主</span></div>' +
         '</div>' +
         '<div class="mp-seats">' + seats + '</div>' +
+        '<div class="mp-room-map"><span class="mp-kicker">选择地图</span>' + mapPickerHtml(r.map || load().map) +
+          '<div class="mp-room-limit"><span class="mp-kicker">回合上限</span>' + limitPickerHtml(r.turnLimit) + '</div>' +
+        '</div>' +
         '<div class="mp-room-actions">' + confirm + '</div>' +
       '</section>' +
       (logs ? '<section class="mp-panel mp-room-log"><span class="mp-kicker">房间动态</span><div class="mp-log-list">' + logs + '</div></section>' : '') +
@@ -1805,7 +2134,7 @@
       return '<div class="mp-hist">' +
         '<span class="mp-hist-res ' + (h.userWin ? 'win' : 'lose') + '">' + (h.userWin ? '胜' : '负') + '</span>' +
         '<div class="mp-hist-main"><b>' + esc(h.winnerName || '对局') + ' 获胜</b>' +
-          '<small>' + esc(dateLabel(h.at)) + ' · 房间 #' + esc(h.code || '') + ' · ' + h.turns + ' 回合</small></div>' +
+          '<small>' + esc(dateLabel(h.at)) + ' · 房间 #' + esc(h.code || '') + ' · ' + esc(R.mapOf(h.map).name) + ' · ' + h.turns + ' 回合</small></div>' +
         '<span class="mp-hist-side">' + money(h.userWorth || 0) + '</span>' +
       '</div>';
     }).join('') : '<p class="mp-tip">还没打完过一局，开个房间试试。</p>';
@@ -1813,10 +2142,14 @@
       '<section class="mp-panel mp-hero">' +
         '<span class="mp-kicker">桌面第三页 · 大富翁</span>' +
         '<h2>大富翁</h2>' +
-        '<p>掷骰子、买地、升级、收租；开房间拉通讯录联系人，最多 4 人同桌。</p>' +
+        '<p>掷骰子、买地、升级、收租；开房间拉通讯录联系人，最多 4 人同桌，可选小 / 中 / 大地图。</p>' +
         '<div class="mp-hero-art" aria-hidden="true"><span class="mp-art-tile">地</span><span class="mp-art-die d1">⚄</span><span class="mp-art-die d2">⚂</span></div>' +
         '<span class="mp-hero-actions"><button class="mp-btn primary big" type="button" data-mp-create>开房间</button>' +
           '<span class="mp-hero-toggles">' + soundBtnHtml() + fastBtnHtml() + '</span></span>' +
+      '</section>' +
+      '<section class="mp-panel mp-map-panel">' +
+        '<span class="mp-kicker">选择地图</span>' + mapPickerHtml(d.map) +
+        '<div class="mp-room-limit"><span class="mp-kicker">回合上限</span>' + limitPickerHtml(d.turnLimit) + '</div>' +
       '</section>' +
       '<section class="mp-panel">' +
         '<div class="mp-stats">' +
@@ -1836,11 +2169,55 @@
     '</div>';
   }
 
+  function focusZoomTile(idx) {
+    if (!UI.zoomOpen || !UI.root) return;
+    const scroll = UI.root.querySelector('[data-mp-zoom-scroll]');
+    if (!scroll) return;
+    const tile = scroll.querySelector('.mp-tile[data-mp-tile="' + idx + '"]');
+    if (!tile) return;
+    const sr = scroll.getBoundingClientRect();
+    const tr = tile.getBoundingClientRect();
+    scroll.scrollLeft = Math.max(0, scroll.scrollLeft + (tr.left + tr.width / 2) - (sr.left + sr.width / 2));
+    scroll.scrollTop = Math.max(0, scroll.scrollTop + (tr.top + tr.height / 2) - (sr.top + sr.height / 2));
+  }
+  /* 放大模式里不用底部 Toast（会盖住操作栏），改成在放大层底部提示条显示，3 秒后恢复默认文案 */
+  function showLandingText(text) {
+    if (!text) return;
+    if (UI.zoomOpen && UI.root) {
+      const hint = UI.root.querySelector('.mp-zoom-hint');
+      if (hint) {
+        hint.textContent = text;
+        hint.classList.add('flash');
+        if (zoomHintTimer) clearTimeout(zoomHintTimer);
+        zoomHintTimer = setTimeout(function () {
+          zoomHintTimer = null;
+          if (!UI.root) return;
+          const h = UI.root.querySelector('.mp-zoom-hint');
+          if (h) { h.textContent = ZOOM_HINT; h.classList.remove('flash'); }
+        }, 3000);
+        return;
+      }
+    }
+    try { if (typeof H.toast === 'function') H.toast(text, 2600); } catch (e) {}
+  }
+  function restoreDiceFaces(root, g) {
+    if (!root || !g || !Array.isArray(g.dice) || g.dice.length !== 2) return;
+    const els = root.querySelectorAll('.mp-dice .mp-die');
+    for (let i = 0; i < els.length && i < 2; i++) {
+      const n = Math.max(1, Math.min(6, Number(g.dice[i]) || 1));
+      els[i].textContent = DICE_FACE[n - 1];
+      els[i].setAttribute('aria-label', '骰子 ' + n);
+    }
+    const box = root.querySelector('.mp-dice');
+    if (box) box.classList.remove('mp-dice-rolling');
+  }
   function finishMoveAnim(move) {
     UI.animating = false;
     UI.animUntil = 0;
     UI.animFast = false;
+    const g2 = load().room && load().room.game;
     if (UI.root) {
+      restoreDiceFaces(UI.root, g2);
       const gameEl = UI.root.querySelector('.mp-game');
       if (gameEl) gameEl.classList.remove('mp-animating');
       const layer = UI.root.querySelector('.mp-move-layer');
@@ -1853,10 +2230,10 @@
         setTimeout(function () { if (dest && dest.classList.contains('arrive')) dest.classList.remove('arrive'); }, 1200);
       }
     }
-    const g2 = load().room && load().room.game;
     if (g2 && g2.lastLanding && g2.lastLanding.seq === move.seq && g2.lastLanding.text) {
-      try { if (typeof H.toast === 'function') H.toast(g2.lastLanding.text, 2600); } catch (e) {}
+      showLandingText(g2.lastLanding.text);
     }
+    if (UI.zoomOpen) focusZoomTile(move.to);
     schedule();
   }
   /* 移动动画中点击棋盘或任意按钮：立刻跳到落点并给出结果提示 */
@@ -1873,10 +2250,18 @@
     UI.animUntil = 0;
     UI.animFast = false;
     if (UI.root) {
+      restoreDiceFaces(UI.root, g);
       const gameEl = UI.root.querySelector('.mp-game');
       if (gameEl) gameEl.classList.remove('mp-animating');
       renderRoot();
     }
+  }
+  function moveTiming(steps, fast) {
+    const lead = fast ? 180 : 640;
+    const per = fast ? 70 : 220;
+    const tail = fast ? 60 : 220;
+    const n = Math.max(1, Math.min(12, Number(steps) || 1));
+    return { lead: lead, per: per, tail: tail, total: lead + n * per + tail };
   }
   function runMoveAnim(g, move) {
     const root = UI.root;
@@ -1898,25 +2283,44 @@
     board.appendChild(layer);
     const real = board.querySelector('.mp-token[data-mp-token="' + move.player + '"]');
     if (real) real.style.visibility = 'hidden';
+    const zoomScale = board.classList.contains('mp-board-zoom') ? Math.max(1, Number(UI.zoom) || 1.65) : 1;
     function centerOf(idx) {
       const el = board.querySelector('[data-mp-tile="' + idx + '"]');
       if (!el) return null;
       const br = board.getBoundingClientRect(), er = el.getBoundingClientRect();
-      return { x: er.left + er.width / 2 - br.left, y: er.top + er.height / 2 - br.top };
+      return {
+        x: (er.left + er.width / 2 - br.left) / zoomScale,
+        y: (er.top + er.height / 2 - br.top) / zoomScale
+      };
     }
     const path = [move.from];
     let cur = move.from;
     const steps = Math.max(1, Math.min(12, Number(move.steps) || 1));
-    for (let s = 1; s <= steps; s++) { cur = (cur + 1) % R.BOARD.length; path.push(cur); }
+    const boardLen = R.boardOf(g).length;
+    for (let s = 1; s <= steps; s++) { cur = (cur + 1) % boardLen; path.push(cur); }
     if (path[path.length - 1] !== move.to) path.push(move.to);
     const fast = !!UI.animFast;
-    const lead = fast ? 45 : 110;
-    const tail = fast ? 50 : 110;
-    const per = Math.max(fast ? 22 : 45, Math.min(fast ? 45 : 100, Math.floor((UI.animUntil - Date.now() - lead - tail) / Math.max(1, path.length))));
+    const timing = moveTiming(steps, fast);
+    const lead = timing.lead;
+    const tail = timing.tail;
+    const per = timing.per;
+    float.style.transitionDuration = Math.max(30, per - 15) + 'ms';
+    float.style.transitionTimingFunction = fast ? 'linear' : 'cubic-bezier(.25,.7,.35,1)';
     const c0 = centerOf(path[0]);
     if (c0) {
       float.style.transform = 'translate(' + (c0.x - 9) + 'px,' + (c0.y - 9) + 'px)';
       float.style.opacity = '1';
+    }
+    const dice = Array.isArray(g.dice) && g.dice.length === 2 ? g.dice : null;
+    const diceBox = board.querySelector('.mp-dice');
+    function showDice(a, b) {
+      const els = board.querySelectorAll('.mp-dice .mp-die');
+      if (!els.length) return;
+      const vals = [a, b];
+      for (let k = 0; k < els.length && k < 2; k++) {
+        els[k].textContent = DICE_FACE[vals[k] - 1];
+        els[k].setAttribute('aria-label', '骰子 ' + vals[k]);
+      }
     }
     let i = 1;
     function next() {
@@ -1930,7 +2334,22 @@
       i++;
       animLater(per, next);
     }
-    animLater(lead, next);
+    /* 先摇骰子（骰面快速跳动），停稳后再逐格走，避免掷出瞬间直接飞到落点 */
+    if (dice) {
+      if (diceBox) diceBox.classList.add('mp-dice-rolling');
+      const ticks = fast ? 2 : 6;
+      const gap = Math.max(45, Math.floor((lead - 70) / ticks));
+      for (let t = 0; t < ticks; t++) {
+        animLater(t * gap, function () { showDice(randInt(1, 6), randInt(1, 6)); });
+      }
+      animLater(lead, function () {
+        showDice(dice[0], dice[1]);
+        if (diceBox) diceBox.classList.remove('mp-dice-rolling');
+        next();
+      });
+    } else {
+      animLater(lead, next);
+    }
   }
 
   function renderRoot() {
@@ -1944,36 +2363,75 @@
     UI.animFast = false;
     const r = DB.room;
     const g = r && r.game;
+    if (g && g.phase === 'over' && UI.zoomOpen) {
+      UI.zoomOpen = false;
+      UI.zoomFocus = false;
+    }
     let freshMove = null;
     if (g && g.move && g.move.seq && g.move.seq !== UI.lastMoveSeq) {
       UI.lastMoveSeq = g.move.seq;
       freshMove = g.move;
       UI.tileDetail = null;
+      UI.playerDetail = null;
     }
     const oldMp = UI.root.querySelector('.mp');
     const oldScroll = oldMp ? oldMp.scrollTop : 0;
     const oldSheet = UI.root.querySelector('.mp-invite-sheet');
     const sheetScroll = oldSheet ? oldSheet.scrollTop : 0;
+    const oldZoom = UI.root.querySelector('[data-mp-zoom-scroll]');
+    const oldZoomL = oldZoom ? oldZoom.scrollLeft : 0;
+    const oldZoomT = oldZoom ? oldZoom.scrollTop : 0;
     UI.root.innerHTML = !r ? renderLobby() : (r.game ? renderGame(r) : renderRoom(r));
     const newMp = UI.root.querySelector('.mp');
     if (newMp) newMp.scrollTop = oldScroll;
     const ns = UI.root.querySelector('.mp-invite-sheet');
     if (ns) ns.scrollTop = sheetScroll;
+    if (!UI.zoomOpen) {
+      UI.zoomFocus = false;
+      UI.lastTurnKey = '';
+    } else if (UI.zoomFocus) {
+      UI.zoomFocus = false;
+      const cp = g && R.currentPlayer(g);
+      const focusIdx = cp ? cp.pos : 0;
+      UI.lastTurnKey = g ? (g.turnIndex + ':' + (g.turnCount || 0)) : '';
+      focusZoomTile(focusIdx);
+    } else if (g && g.phase === 'play') {
+      const cp = R.currentPlayer(g);
+      const turnKey = g.turnIndex + ':' + (g.turnCount || 0);
+      if (cp && turnKey !== UI.lastTurnKey) {
+        UI.lastTurnKey = turnKey;
+        focusZoomTile(cp.pos);
+      } else {
+        const nz = UI.root.querySelector('[data-mp-zoom-scroll]');
+        if (nz) { nz.scrollLeft = oldZoomL; nz.scrollTop = oldZoomT; }
+      }
+    } else {
+      const nz = UI.root.querySelector('[data-mp-zoom-scroll]');
+      if (nz) { nz.scrollLeft = oldZoomL; nz.scrollTop = oldZoomT; }
+    }
     if (freshMove) {
       const skip = prefersReducedMotion() || !!(g.pending && g.pending.type === 'raise');
       if (skip) {
         if (g.lastLanding && g.lastLanding.seq === g.move.seq && g.lastLanding.text) {
-          try { if (typeof H.toast === 'function') H.toast(g.lastLanding.text, 2600); } catch (e) {}
+          showLandingText(g.lastLanding.text);
         }
       } else {
         const steps = Math.max(1, Math.min(12, Number(freshMove.steps) || 1));
         const fast = fastMode();
+        const timing = moveTiming(steps, fast);
         UI.animating = true;
         UI.animFast = fast;
-        UI.animUntil = Date.now() + (fast ? (60 + steps * 38) : (190 + steps * 80));
+        UI.animUntil = Date.now() + timing.total;
         const gameEl = UI.root.querySelector('.mp-game');
         if (gameEl) gameEl.classList.add('mp-animating');
-        requestAnimationFrame(function () { if (isActive() && UI.animating) runMoveAnim(g, freshMove); });
+        let animStarted = false;
+        const kickAnim = function () {
+          if (animStarted) return;
+          animStarted = true;
+          if (isActive() && UI.animating) runMoveAnim(g, freshMove);
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(kickAnim);
+        setTimeout(kickAnim, 60);
       }
     }
     schedule();
@@ -1986,8 +2444,12 @@
     UI.animUntil = 0;
     UI.animFast = false;
     UI.tileDetail = null;
+    UI.playerDetail = null;
+    UI.lastTurnKey = '';
     UI.raiseOpen = true;
     UI.bankruptConfirm = false;
+    UI.zoomOpen = false;
+    UI.zoomFocus = false;
     UI.confirm = '';
   }
   function onRootClick(e) {
@@ -1998,12 +2460,15 @@
       if (e.target.matches('[data-mp-tile-mask]')) {
         UI.tileDetail = null; renderRoot(); return;
       }
+      if (e.target.matches('[data-mp-player-mask]')) {
+        UI.playerDetail = null; renderRoot(); return;
+      }
       if (e.target.matches('[data-mp-raise-mask]')) {
         UI.raiseOpen = false; UI.bankruptConfirm = false; renderRoot(); return;
       }
     }
     if (UI.animating && e.target && e.target.closest && e.target.closest('.mp-game')) {
-      const exempt = e.target.closest('[data-mp-sound],[data-mp-fast],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
+      const exempt = e.target.closest('[data-mp-sound],[data-mp-fast],[data-mp-auto],[data-mp-ff],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
       if (!exempt) { skipMoveAnim(); return; }
     }
     const b = e.target && e.target.closest ? e.target.closest('button') : null;
@@ -2024,6 +2489,32 @@
       renderRoot();
       return;
     }
+    if (ds.mpMap) {
+      const mapId = String(ds.mpMap);
+      if (setMap(mapId)) {
+        toast('地图：' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）');
+        sfx('click');
+      }
+      renderRoot();
+      return;
+    }
+    if (ds.mpLimit != null && ds.mpLimit !== '') {
+      const limit = Number(ds.mpLimit) || 0;
+      if (setTurnLimit(limit)) {
+        toast(limit ? '回合上限：' + limit + ' 回合' : '已取消回合上限');
+        sfx('click');
+      }
+      renderRoot();
+      return;
+    }
+    if (ds.mpAuto != null) {
+      DB.auto = !DB.auto;
+      save();
+      toast(DB.auto ? '托管已开：你的回合会自动掷骰和决定' : '已切回手动操作');
+      sfx('click');
+      renderRoot();
+      return;
+    }
     if (ds.mpAutochat != null) {
       DB.autoChat = !DB.autoChat;
       save();
@@ -2035,7 +2526,36 @@
     if (ds.mpCopy != null) { copyReport(); return; }
     if (ds.mpSendChat != null) { sendResultToChat(false); return; }
     if (UI.readonly) { toast('另一个窗口正在操作大富翁，本窗口只读'); return; }
+    if (ds.mpFf != null) { fastForwardToUser(); return; }
     if (UI.animating) return;
+    if (ds.mpPlayer != null) { UI.playerDetail = Number(ds.mpPlayer); sfx('click'); renderRoot(); return; }
+    if (ds.mpPlayerClose != null) { UI.playerDetail = null; sfx('click'); renderRoot(); return; }
+    if (ds.mpPlayerTile != null) {
+      const ti = Number(ds.mpPlayerTile);
+      UI.playerDetail = null;
+      UI.tileDetail = ti;
+      sfx('click');
+      renderRoot();
+      return;
+    }
+    if (ds.mpZoom != null) {
+      UI.zoomOpen = true; UI.zoomFocus = true; UI.tileDetail = null; UI.raiseOpen = true;
+      sfx('open'); renderRoot(); return;
+    }
+    if (ds.mpZoomClose != null) {
+      UI.zoomOpen = false; UI.zoomFocus = false; sfx('click'); renderRoot(); return;
+    }
+    if (ds.mpZoomIn != null) {
+      UI.zoom = Math.min(2.3, Math.round(((Number(UI.zoom) || 1.65) + 0.3) * 100) / 100);
+      UI.zoomFocus = true; sfx('click'); renderRoot(); return;
+    }
+    if (ds.mpZoomOut != null) {
+      UI.zoom = Math.max(1, Math.round(((Number(UI.zoom) || 1.65) - 0.3) * 100) / 100);
+      UI.zoomFocus = true; sfx('click'); renderRoot(); return;
+    }
+    if (ds.mpZoomAll != null) {
+      UI.zoom = 1; UI.zoomFocus = true; sfx('click'); renderRoot(); return;
+    }
     if (ds.mpTile != null) { UI.tileDetail = Number(ds.mpTile); sfx('click'); renderRoot(); return; }
     if (ds.mpTileClose != null) { UI.tileDetail = null; sfx('click'); renderRoot(); return; }
     if (ds.mpTileUpgrade != null) { userUpgradeFromSheet(Number(ds.mpTileUpgrade)); renderRoot(); return; }
@@ -2103,6 +2623,18 @@
     if (ds.mpRoll != null) { userRoll(); renderRoot(); return; }
     if (ds.mpBuy != null) { userDecide(true); renderRoot(); return; }
     if (ds.mpSkip != null) { userDecide(false); renderRoot(); return; }
+    if (ds.mpAuction != null) { userAuction(true); renderRoot(); return; }
+    if (ds.mpAuctionSkip != null) { userAuction(false); renderRoot(); return; }
+    if (ds.mpChangeMap != null) {
+      const r = room();
+      if (r) {
+        if (r.game) { r.game = null; save(); }
+        pushRoomLog(r, '准备换地图再来一局。');
+        save();
+      }
+      resetGameUi(); UI.lastMoveSeq = 0;
+      renderRoot(); toast('选一张新地图再开始'); return;
+    }
     if (ds.mpAgain != null) {
       const r = room();
       if (r) {
@@ -2125,6 +2657,7 @@
     gen++;
     clearTimers();
     clearAnimTimers();
+    if (zoomHintTimer) { clearTimeout(zoomHintTimer); zoomHintTimer = null; }
     DB = null;
     load();
     UI.root = root;
@@ -2136,8 +2669,12 @@
     UI.readonly = false;
     UI.releaseLock = null;
     UI.tileDetail = null;
+    UI.playerDetail = null;
+    UI.lastTurnKey = '';
     UI.raiseOpen = true;
     UI.bankruptConfirm = false;
+    UI.zoomOpen = false;
+    UI.zoomFocus = false;
     UI.animating = false;
     UI.animUntil = 0;
     UI.animFast = false;
@@ -2158,6 +2695,7 @@
     gen++;
     clearTimers();
     clearAnimTimers();
+    if (zoomHintTimer) { clearTimeout(zoomHintTimer); zoomHintTimer = null; }
     stopLockWatch();
     dropLock();
     UI.root = null;
@@ -2165,8 +2703,12 @@
     UI.inviteSel = {};
     UI.confirm = '';
     UI.tileDetail = null;
+    UI.playerDetail = null;
+    UI.lastTurnKey = '';
     UI.raiseOpen = true;
     UI.bankruptConfirm = false;
+    UI.zoomOpen = false;
+    UI.zoomFocus = false;
     UI.animating = false;
     UI.animUntil = 0;
     UI.animFast = false;

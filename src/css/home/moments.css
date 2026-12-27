@@ -315,7 +315,7 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
   background:#111;
 }
 .x-post-photo img{
-  display:block;width:100%;max-height:420px;object-fit:cover;
+  display:block;width:100%;max-height:420px;object-fit:cover;cursor:zoom-in;
 }
 .x-post-photo.snow{display:flex;justify-content:center;background:#f4f8fb}
 .x-post-photo.snow img{
@@ -329,7 +329,7 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 }
 .x-post-photos.cols3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .x-post-photos img{
-  display:block;width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;background:#111;
+  display:block;width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;background:#111;cursor:zoom-in;
 }
 .x-shots{
   display:flex;gap:8px;overflow-x:auto;margin-top:10px;
@@ -520,6 +520,42 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 .x-shot.src-dm .x-shot-bubble.image{background:#eff3f4}
 .x-shot.src-dm .x-shot-bubble.image span{background:rgba(255,255,255,.5);color:rgba(15,20,25,.4)}
 .x-shot.src-dm .x-shot-meta{color:rgba(83,100,113,.9);font-size:7px}
+/* 截图来源：VChat 聊天（微信绿白气泡） */
+.x-shot.src-vchat .x-shot-screen{background:#ededed;color:#111}
+.x-shot.src-vchat .x-shot-wall{display:none}
+.x-shot.src-vchat .x-shot-topbar{background:#f7f7f7;border-bottom:1px solid rgba(0,0,0,.08)}
+.x-shot.src-vchat .x-shot-topbar > span:not(.x-shot-peer){display:none}
+.x-shot.src-vchat .x-shot-peer{justify-self:center}
+.x-shot.src-vchat .x-shot-peer-status{margin-top:1px;font-size:9px;color:rgba(60,56,50,.55)}
+.x-shot.src-vchat .x-shot-chat{padding:10px 12px 12px;gap:7px}
+.x-shot.src-vchat .x-shot-date{background:rgba(0,0,0,.06);color:rgba(0,0,0,.45);border-color:transparent}
+.x-shot.src-vchat .x-shot-msgbody{max-width:78%}
+.x-shot.src-vchat .x-shot-bubble{background:#fff;color:#111;border-color:rgba(0,0,0,.06);box-shadow:0 1px 1px rgba(0,0,0,.04)}
+.x-shot.src-vchat .x-shot-msg.left .x-shot-bubble{border-radius:18px 18px 18px 4px}
+.x-shot.src-vchat .x-shot-msg.right .x-shot-bubble{background:#95ec69;color:#111;border-color:rgba(0,0,0,.06);border-radius:18px 18px 4px 18px}
+.x-shot.src-vchat .x-shot-bubble.image{background:#fff}
+.x-shot.src-vchat .x-shot-meta{color:rgba(0,0,0,.4);font-size:7.5px}
+.x-shot.src-vchat .x-shot-quote{background:rgba(0,0,0,.05);border-left-color:rgba(0,0,0,.18)}
+.x-shot.src-vchat .x-shot-poke span{background:rgba(0,0,0,.05);border-color:transparent;color:rgba(0,0,0,.45)}
+
+/* 截图来源：qchat（QQ 空间 / 聊天浅灰气泡，强调色由行内变量给出） */
+.x-shot.src-qchat .x-shot-screen{background:#f2f3f5;color:#1f1f1f}
+.x-shot.src-qchat .x-shot-wall{display:none}
+.x-shot.src-qchat .x-shot-topbar{background:#fff;border-bottom:1px solid rgba(0,0,0,.08)}
+.x-shot.src-qchat .x-shot-topbar > span:not(.x-shot-peer){display:none}
+.x-shot.src-qchat .x-shot-peer{justify-self:center}
+.x-shot.src-qchat .x-shot-peer-status{margin-top:1px;font-size:9px;color:rgba(60,56,50,.55)}
+.x-shot.src-qchat .x-shot-chat{padding:10px 12px 12px;gap:7px}
+.x-shot.src-qchat .x-shot-date{background:rgba(0,0,0,.06);color:rgba(0,0,0,.45);border-color:transparent}
+.x-shot.src-qchat .x-shot-msgbody{max-width:78%}
+.x-shot.src-qchat .x-shot-bubble{background:#fff;color:#1f1f1f;border-color:rgba(0,0,0,.07);box-shadow:0 1px 1px rgba(0,0,0,.04)}
+.x-shot.src-qchat .x-shot-msg.left .x-shot-bubble{border-radius:18px 18px 18px 4px}
+.x-shot.src-qchat .x-shot-msg.right .x-shot-bubble{border-radius:18px 18px 4px 18px}
+.x-shot.src-qchat .x-shot-bubble.image{background:#fff}
+.x-shot.src-qchat .x-shot-meta{color:rgba(0,0,0,.4);font-size:7.5px}
+.x-shot.src-qchat .x-shot-quote{background:rgba(0,0,0,.05);border-left-color:rgba(0,0,0,.18)}
+.x-shot.src-qchat .x-shot-poke span{background:rgba(0,0,0,.05);border-color:transparent;color:rgba(0,0,0,.45)}
+
 .x-shot-chat{
   position:relative;z-index:2;
   flex:1;min-height:0;
@@ -948,14 +984,16 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 }
 .x-dm-top time{margin-left:auto;flex:none;font-size:13px;color:var(--x-dim)}
 .x-dm-last{
-  display:block;margin-top:2px;padding-right:14px;
+  display:block;margin-top:2px;
   font-size:14px;color:var(--x-dim);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .x-dm-unread{
-  position:absolute;right:16px;top:50%;
-  width:8px;height:8px;border-radius:50%;
-  background:var(--x-blue);transform:translateY(-50%);
+  flex:none;align-self:center;
+  min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;
+  border-radius:999px;background:var(--x-blue);color:#fff;
+  font:700 11px/18px var(--sans);
+  font-style:normal;text-align:center;font-variant-numeric:tabular-nums;
 }
 
 /* ---- 私信会话 ---- */
@@ -971,8 +1009,32 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 }
 .x-dm-more:active{opacity:.65}
 .x-dm-day{margin:14px auto 8px;font-size:12px;color:var(--x-dim)}
-.x-dm-line{display:flex}
+.x-dm-line{display:flex;position:relative}
 .x-dm-line.me{justify-content:flex-end}
+/* 贴在私信气泡上的贴纸回应（和短信 react / reacts 同口径的数据）：贴在自己气泡左上 / 对方气泡右上 */
+.x-dm-line.has-react{margin-top:32px}
+.x-dm-reacts{
+  position:absolute;z-index:2;top:-24px;left:-2px;
+  display:flex;align-items:flex-start;gap:2px;pointer-events:none;
+}
+.x-dm-line.me .x-dm-reacts{left:auto;right:-2px;flex-direction:row-reverse}
+.x-dm-react{
+  width:30px;height:30px;flex:none;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:50%;
+  background:var(--x-bubble);border:1px solid var(--x-line);
+  box-shadow:0 1px 2px rgba(0,0,0,.18);
+  font-size:17px;line-height:1;letter-spacing:0;
+}
+.x-dm-react.has-img{width:36px;height:36px;padding:3px;background:var(--x-bg)}
+.x-dm-react img{width:100%;height:100%;object-fit:contain;display:block}
+.x-dm-react.pop{animation:xDmReactPop .4s cubic-bezier(.2,1.35,.4,1)}
+@keyframes xDmReactPop{
+  0%{opacity:0;transform:scale(.25)}
+  55%{opacity:1;transform:scale(1.14)}
+  78%{transform:scale(.96)}
+  100%{opacity:1;transform:scale(1)}
+}
 /* 拍一拍：居中一行系统话，不套气泡 */
 .x-dm-poke-line{
   margin:6px auto;padding:3px 12px;border-radius:999px;
@@ -1025,7 +1087,7 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 }
 .x-hbtn[data-xpoke]{color:var(--x-blue)}
 /* 私信顶栏通话键：装饰挂机通话（不接底栏「通话」那套） */
-.x-hbtn[data-xdm-call]{color:var(--x-repost)}
+.x-hbtn[data-xdm-call]{color:var(--x-blue)}
 .x-top-dm{gap:8px}
 .x-dm-head-ava{
   width:30px;height:30px;flex:none;border-radius:50%;
@@ -1271,6 +1333,11 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
   padding:12px 16px calc(16px + var(--safe-b));
   color:#e7e9ea;font-size:14px;text-align:center;
 }
+.x-photoview p{
+  max-height:26%;overflow:auto;
+  padding-bottom:10px;
+}
+.x-photoview p:last-child{padding-bottom:calc(16px + var(--safe-b))}
 
 /* ---- 设置 ---- */
 .x-set-group{padding:8px 0 10px;border-bottom:1px solid var(--x-line)}

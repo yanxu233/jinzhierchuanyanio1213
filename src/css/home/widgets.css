@@ -134,11 +134,11 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
 .w-kicker{
   display:flex;align-items:center;gap:6px;max-width:100%;
   overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
-  font-size:10px;letter-spacing:.08em;color:rgba(38,36,31,.58);
+  font-size:10px;letter-spacing:.08em;color:rgba(38,36,31,.64);
 }
 .w-kicker > span:last-child{overflow:hidden;text-overflow:ellipsis}
 .w-cal-kicker{width:100%;justify-content:space-between}
-.w-cal-kicker em{font-style:normal;font-size:9px;letter-spacing:.06em;color:rgba(38,36,31,.36);font-variant-numeric:tabular-nums}
+.w-cal-kicker em{font-style:normal;font-size:9.5px;letter-spacing:.06em;color:rgba(38,36,31,.5);font-variant-numeric:tabular-nums}
 /* 右上角天气图标水印：完整落在卡片内，不裁切 */
 .w-wm{
   position:absolute;right:8px;top:8px;z-index:0!important;
@@ -154,12 +154,12 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
 .w-bottom{width:100%;display:flex;flex-direction:column;gap:5px}
 .w-wfoot{
   width:100%;display:flex;align-items:baseline;justify-content:space-between;gap:6px;
-  font-size:10.5px;letter-spacing:.04em;color:rgba(38,36,31,.68);
+  font-size:11px;letter-spacing:.04em;color:rgba(38,36,31,.76);
 }
-.w-wfoot em{font-style:normal;color:rgba(38,36,31,.46);font-variant-numeric:tabular-nums}
+.w-wfoot em{font-style:normal;color:rgba(38,36,31,.6);font-variant-numeric:tabular-nums}
 .w-meta{
-  font-size:8.5px;line-height:1.35;letter-spacing:.02em;
-  color:rgba(38,36,31,.42);
+  font-size:9.5px;line-height:1.35;letter-spacing:.02em;
+  color:rgba(38,36,31,.56);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .w-day{
@@ -168,7 +168,7 @@ body.night .post-ava{border-color:rgba(255,255,255,.16)}
 }
 .w-cfoot{
   max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-size:10.5px;letter-spacing:.03em;color:rgba(38,36,31,.66);
+  font-size:11px;letter-spacing:.03em;color:rgba(38,36,31,.76);
 }
 .w-bar{
   display:block;width:100%;height:3px;border-radius:3px;

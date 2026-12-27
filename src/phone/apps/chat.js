@@ -22,7 +22,7 @@
       return {
         bare: true,
         title: '聊天',
-        body: '<iframe class="pov-chat-frame" src="' + chatSrc() + '" title="梦角的聊天"></iframe>'
+        body: '<iframe class="pov-chat-frame" src="' + chatSrc() + '" title="梦角的聊天" allow="microphone; camera"></iframe>'
       };
     },
 

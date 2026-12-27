@@ -20,61 +20,194 @@
     B: '#7fa6b8',
     C: '#c9a45e',
     D: '#9a86b8',
-    E: '#7ea986'
+    E: '#7ea986',
+    F: '#c98a9f',
+    G: '#8a9a5b',
+    H: '#a7896b',
+    I: '#b05f7a',
+    J: '#6a8d8a'
   };
   const PLAYER_COLORS = ['#c45b4d', '#4f8a8b', '#c99c4a', '#7a6aa8'];
 
-  /* 20 格环形棋盘（6×6 外圈，四角为 0/5/10/15） */
-  const BOARD = [
-    { i: 0, type: 'start', name: '起点', short: '起点', mark: '起' },
-    { i: 1, type: 'prop', name: '棉花糖铺', short: '棉花糖', group: 'A', price: 600, baseRent: 80, upgrade: 260 },
-    { i: 2, type: 'chance', name: '机会', short: '机会', mark: '?' },
-    { i: 3, type: 'prop', name: '旧书摊', short: '旧书摊', group: 'A', price: 700, baseRent: 90, upgrade: 300 },
-    { i: 4, type: 'prop', name: '湖心亭', short: '湖心亭', group: 'B', price: 900, baseRent: 110, upgrade: 380 },
-    { i: 5, type: 'jail', name: '监狱', short: '监狱', mark: '监' },
-    { i: 6, type: 'prop', name: '花店', short: '花店', group: 'B', price: 1000, baseRent: 120, upgrade: 420 },
-    { i: 7, type: 'fate', name: '命运', short: '命运', mark: '✦' },
-    { i: 8, type: 'prop', name: '陶艺馆', short: '陶艺馆', group: 'C', price: 1100, baseRent: 130, upgrade: 460 },
-    { i: 9, type: 'station', name: '车站·北', short: '北站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
-    { i: 10, type: 'parking', name: '免费停车', short: '停车', mark: 'P' },
-    { i: 11, type: 'prop', name: '咖啡馆', short: '咖啡馆', group: 'C', price: 1200, baseRent: 145, upgrade: 500 },
-    { i: 12, type: 'tax', name: '所得税', short: '所得税', mark: '税' },
-    { i: 13, type: 'prop', name: '唱片店', short: '唱片店', group: 'D', price: 1300, baseRent: 160, upgrade: 540 },
-    { i: 14, type: 'prop', name: '天文馆', short: '天文馆', group: 'D', price: 1500, baseRent: 180, upgrade: 620 },
-    { i: 15, type: 'police', name: '巡警', short: '巡警', mark: '警' },
-    { i: 16, type: 'station', name: '车站·南', short: '南站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
-    { i: 17, type: 'prop', name: '书店', short: '书店', group: 'E', price: 1600, baseRent: 195, upgrade: 660 },
-    { i: 18, type: 'chance', name: '机会', short: '机会', mark: '?' },
-    { i: 19, type: 'prop', name: '甜品屋', short: '甜品屋', group: 'E', price: 1700, baseRent: 210, upgrade: 700 }
-  ];
+  function makeBoard(list) {
+    return list.map(function (t, i) { return Object.assign({ i: i }, t); });
+  }
+
+  /* 小地图：20 格（6×6 外圈，四角为 0/5/10/15） */
+  const SMALL_TILES = makeBoard([
+    { type: 'start', name: '起点', short: '起点', mark: '起' },
+    { type: 'prop', name: '棉花糖铺', short: '棉花糖', group: 'A', price: 600, baseRent: 80, upgrade: 260 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' },
+    { type: 'prop', name: '旧书摊', short: '旧书摊', group: 'A', price: 700, baseRent: 90, upgrade: 300 },
+    { type: 'prop', name: '湖心亭', short: '湖心亭', group: 'B', price: 900, baseRent: 110, upgrade: 380 },
+    { type: 'jail', name: '监狱', short: '监狱', mark: '监' },
+    { type: 'prop', name: '花店', short: '花店', group: 'B', price: 1000, baseRent: 120, upgrade: 420 },
+    { type: 'fate', name: '命运', short: '命运', mark: '✦' },
+    { type: 'prop', name: '陶艺馆', short: '陶艺馆', group: 'C', price: 1100, baseRent: 130, upgrade: 460 },
+    { type: 'station', name: '车站·北', short: '北站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
+    { type: 'parking', name: '免费停车', short: '停车', mark: 'P' },
+    { type: 'prop', name: '咖啡馆', short: '咖啡馆', group: 'C', price: 1200, baseRent: 145, upgrade: 500 },
+    { type: 'tax', name: '所得税', short: '所得税', mark: '税' },
+    { type: 'prop', name: '唱片店', short: '唱片店', group: 'D', price: 1300, baseRent: 160, upgrade: 540 },
+    { type: 'prop', name: '天文馆', short: '天文馆', group: 'D', price: 1500, baseRent: 180, upgrade: 620 },
+    { type: 'police', name: '巡警', short: '巡警', mark: '警' },
+    { type: 'station', name: '车站·南', short: '南站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
+    { type: 'prop', name: '书店', short: '书店', group: 'E', price: 1600, baseRent: 195, upgrade: 660 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' },
+    { type: 'prop', name: '甜品屋', short: '甜品屋', group: 'E', price: 1700, baseRent: 210, upgrade: 700 }
+  ]);
+
+  /* 中地图：28 格（8×8 外圈，四角为 0/7/14/21） */
+  const MEDIUM_TILES = makeBoard([
+    { type: 'start', name: '起点', short: '起点', mark: '起' },
+    { type: 'prop', name: '棉花糖铺', short: '棉花糖', group: 'A', price: 600, baseRent: 80, upgrade: 260 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' },
+    { type: 'prop', name: '旧书摊', short: '旧书摊', group: 'A', price: 700, baseRent: 90, upgrade: 300 },
+    { type: 'prop', name: '湖心亭', short: '湖心亭', group: 'B', price: 850, baseRent: 105, upgrade: 360 },
+    { type: 'prop', name: '风铃铺', short: '风铃铺', group: 'B', price: 950, baseRent: 115, upgrade: 400 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' },
+    { type: 'jail', name: '监狱', short: '监狱', mark: '监' },
+    { type: 'prop', name: '花店', short: '花店', group: 'C', price: 1000, baseRent: 120, upgrade: 420 },
+    { type: 'prop', name: '陶艺馆', short: '陶艺馆', group: 'C', price: 1100, baseRent: 130, upgrade: 460 },
+    { type: 'tax', name: '所得税', short: '所得税', mark: '税' },
+    { type: 'prop', name: '咖啡馆', short: '咖啡馆', group: 'D', price: 1150, baseRent: 140, upgrade: 480 },
+    { type: 'station', name: '车站·东', short: '东站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
+    { type: 'prop', name: '唱片店', short: '唱片店', group: 'D', price: 1250, baseRent: 150, upgrade: 520 },
+    { type: 'parking', name: '免费停车', short: '停车', mark: 'P' },
+    { type: 'prop', name: '天文馆', short: '天文馆', group: 'E', price: 1350, baseRent: 165, upgrade: 560 },
+    { type: 'prop', name: '书店', short: '书店', group: 'E', price: 1450, baseRent: 175, upgrade: 600 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' },
+    { type: 'prop', name: '甜品屋', short: '甜品屋', group: 'F', price: 1550, baseRent: 190, upgrade: 660 },
+    { type: 'prop', name: '面包房', short: '面包房', group: 'F', price: 1650, baseRent: 200, upgrade: 700 },
+    { type: 'prop', name: '照相馆', short: '照相馆', group: 'G', price: 1750, baseRent: 215, upgrade: 740 },
+    { type: 'police', name: '巡警', short: '巡警', mark: '警' },
+    { type: 'prop', name: '旧琴行', short: '旧琴行', group: 'G', price: 1850, baseRent: 225, upgrade: 780 },
+    { type: 'fate', name: '命运', short: '命运', mark: '✦' },
+    { type: 'prop', name: '温泉旅馆', short: '温泉', group: 'H', price: 1950, baseRent: 240, upgrade: 820 },
+    { type: 'station', name: '车站·西', short: '西站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
+    { type: 'prop', name: '海边小屋', short: '海边屋', group: 'H', price: 2100, baseRent: 260, upgrade: 880 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' }
+  ]);
+
+  /* 大地图：36 格（10×10 外圈，四角为 0/9/18/27） */
+  const LARGE_TILES = makeBoard([
+    { type: 'start', name: '起点', short: '起点', mark: '起' },
+    { type: 'prop', name: '棉花糖铺', short: '棉花糖', group: 'A', price: 600, baseRent: 80, upgrade: 260 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' },
+    { type: 'prop', name: '旧书摊', short: '旧书摊', group: 'A', price: 700, baseRent: 90, upgrade: 300 },
+    { type: 'prop', name: '湖心亭', short: '湖心亭', group: 'B', price: 850, baseRent: 105, upgrade: 360 },
+    { type: 'fate', name: '命运', short: '命运', mark: '✦' },
+    { type: 'prop', name: '风铃铺', short: '风铃铺', group: 'B', price: 950, baseRent: 115, upgrade: 400 },
+    { type: 'station', name: '车站·北', short: '北站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
+    { type: 'prop', name: '花店', short: '花店', group: 'C', price: 1000, baseRent: 120, upgrade: 420 },
+    { type: 'jail', name: '监狱', short: '监狱', mark: '监' },
+    { type: 'prop', name: '陶艺馆', short: '陶艺馆', group: 'C', price: 1100, baseRent: 130, upgrade: 460 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' },
+    { type: 'prop', name: '咖啡馆', short: '咖啡馆', group: 'D', price: 1150, baseRent: 140, upgrade: 480 },
+    { type: 'prop', name: '唱片店', short: '唱片店', group: 'D', price: 1250, baseRent: 150, upgrade: 520 },
+    { type: 'tax', name: '所得税', short: '所得税', mark: '税' },
+    { type: 'prop', name: '天文馆', short: '天文馆', group: 'E', price: 1350, baseRent: 165, upgrade: 560 },
+    { type: 'station', name: '车站·东', short: '东站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
+    { type: 'prop', name: '书店', short: '书店', group: 'E', price: 1450, baseRent: 175, upgrade: 600 },
+    { type: 'parking', name: '免费停车', short: '停车', mark: 'P' },
+    { type: 'prop', name: '甜品屋', short: '甜品屋', group: 'F', price: 1550, baseRent: 190, upgrade: 660 },
+    { type: 'fate', name: '命运', short: '命运', mark: '✦' },
+    { type: 'prop', name: '面包房', short: '面包房', group: 'F', price: 1650, baseRent: 200, upgrade: 700 },
+    { type: 'prop', name: '照相馆', short: '照相馆', group: 'G', price: 1750, baseRent: 215, upgrade: 740 },
+    { type: 'chance', name: '机会', short: '机会', mark: '?' },
+    { type: 'prop', name: '旧琴行', short: '旧琴行', group: 'G', price: 1850, baseRent: 225, upgrade: 780 },
+    { type: 'tax', name: '所得税', short: '所得税', mark: '税' },
+    { type: 'prop', name: '温泉旅馆', short: '温泉', group: 'H', price: 1950, baseRent: 240, upgrade: 820 },
+    { type: 'police', name: '巡警', short: '巡警', mark: '警' },
+    { type: 'prop', name: '海边小屋', short: '海边屋', group: 'H', price: 2100, baseRent: 260, upgrade: 880 },
+    { type: 'station', name: '车站·南', short: '南站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
+    { type: 'prop', name: '美术馆', short: '美术馆', group: 'I', price: 2200, baseRent: 275, upgrade: 920 },
+    { type: 'fate', name: '命运', short: '命运', mark: '✦' },
+    { type: 'prop', name: '植物园', short: '植物园', group: 'I', price: 2300, baseRent: 285, upgrade: 960 },
+    { type: 'prop', name: '山顶索道', short: '索道', group: 'J', price: 2450, baseRent: 300, upgrade: 1020 },
+    { type: 'station', name: '车站·西', short: '西站', mark: '站', price: 1000, baseRent: 0, upgrade: 0 },
+    { type: 'prop', name: '观星台', short: '观星台', group: 'J', price: 2600, baseRent: 320, upgrade: 1080 }
+  ]);
+
+  const MAP_IDS = ['small', 'medium', 'large'];
+  const MAPS = {
+    small: { id: 'small', name: '小地图', size: 6, time: '约 10–15 分钟', desc: '6×6 外圈 · 20 格 · 10 块地产 + 2 座车站', tiles: SMALL_TILES },
+    medium: { id: 'medium', name: '中地图', size: 8, time: '约 15–20 分钟', desc: '8×8 外圈 · 28 格 · 16 块地产 + 2 座车站', tiles: MEDIUM_TILES },
+    large: { id: 'large', name: '大地图', size: 10, time: '约 20–30 分钟', desc: '10×10 外圈 · 36 格 · 20 块地产 + 4 座车站', tiles: LARGE_TILES }
+  };
+  /* 兼容旧读法：BOARD 始终指向小地图 */
+  const BOARD = SMALL_TILES;
 
   const BUYABLE = ['prop', 'station'];
   const LEVEL_MULT = [1, 2, 3.2, 4.8];
+  const STATION_RENTS = [0, 700, 1600, 2600, 3800];
 
-  /* 6×6 外圈：0 在右下角，顺时针走一圈；返回 1-based 的 [row, col] */
-  function tilePos(i) {
-    const n = ((Math.trunc(Number(i) || 0) % 20) + 20) % 20;
-    if (n <= 5) return [6, 6 - n];
-    if (n <= 10) return [6 - (n - 5), 1];
-    if (n <= 15) return [1, 1 + (n - 10)];
-    return [1 + (n - 15), 6];
+  function normalizeMapId(v) {
+    if (typeof v === 'string' && MAPS[v]) return v;
+    if (v && typeof v === 'object' && typeof v.map === 'string' && MAPS[v.map]) return v.map;
+    return 'small';
+  }
+  function mapOf(x) {
+    if (Array.isArray(x)) {
+      for (let i = 0; i < MAP_IDS.length; i++) {
+        if (MAPS[MAP_IDS[i]].tiles === x) return MAPS[MAP_IDS[i]];
+      }
+      return MAPS.small;
+    }
+    if (typeof x === 'string' && MAPS[x]) return MAPS[x];
+    if (x && typeof x === 'object' && Array.isArray(x.tiles)) {
+      for (let i = 0; i < MAP_IDS.length; i++) {
+        if (MAPS[MAP_IDS[i]].tiles === x.tiles) return MAPS[MAP_IDS[i]];
+      }
+    }
+    return MAPS[normalizeMapId(x)];
+  }
+  function boardOf(x) {
+    if (Array.isArray(x)) return x;
+    return mapOf(x).tiles;
+  }
+  function boardSize(board) {
+    const n = board && board.length ? board.length : 20;
+    return Math.round(n / 4) + 1;
   }
 
-  function tileAt(i) {
-    return BOARD[((Math.trunc(Number(i) || 0) % BOARD.length) + BOARD.length) % BOARD.length] || null;
+  /* 外圈棋盘：0 在右下角，顺时针走一圈；返回 1-based 的 [row, col] */
+  function tilePos(i, x) {
+    const board = boardOf(x);
+    const per = boardSize(board) - 1;
+    const n = ((Math.trunc(Number(i) || 0) % board.length) + board.length) % board.length;
+    const size = per + 1;
+    if (n <= per) return [size, size - n];
+    if (n <= per * 2) return [size - (n - per), 1];
+    if (n <= per * 3) return [1, 1 + (n - per * 2)];
+    return [1 + (n - per * 3), size];
   }
-  function tileName(i) {
-    const t = tileAt(i);
+
+  function tileAt(i, x) {
+    const board = boardOf(x);
+    return board[((Math.trunc(Number(i) || 0) % board.length) + board.length) % board.length] || null;
+  }
+  function tileName(i, x) {
+    const t = tileAt(i, x);
     return t ? t.name : '';
+  }
+  function tileIndexByType(type, x) {
+    const board = boardOf(x);
+    for (let i = 0; i < board.length; i++) if (board[i].type === type) return i;
+    return -1;
+  }
+  function jailIndex(x) {
+    const i = tileIndexByType('jail', x);
+    return i >= 0 ? i : 5;
   }
   function isBuyable(tile) {
     return !!tile && BUYABLE.indexOf(tile.type) >= 0;
   }
-  function groupTiles(group) {
-    return BOARD.filter(function (t) { return t.type === 'prop' && t.group === group; });
+  function groupTiles(group, x) {
+    return boardOf(x).filter(function (t) { return t.type === 'prop' && t.group === group; });
   }
-  function stationTiles() {
-    return BOARD.filter(function (t) { return t.type === 'station'; });
+  function stationTiles(x) {
+    return boardOf(x).filter(function (t) { return t.type === 'station'; });
   }
 
   function clampNum(v, lo, hi, fallback) {
@@ -103,19 +236,21 @@
     const b = 1 + Math.floor(rngValue(rng) * 6);
     return [Math.min(6, a), Math.min(6, b)];
   }
-  function moveBy(pos, steps) {
-    const p = ((Math.trunc(Number(pos) || 0) % BOARD.length) + BOARD.length) % BOARD.length;
+  function moveBy(pos, steps, x) {
+    const len = boardOf(x).length;
+    const p = ((Math.trunc(Number(pos) || 0) % len) + len) % len;
     const s = Math.trunc(Number(steps) || 0);
     const raw = p + s;
     return {
-      pos: ((raw % BOARD.length) + BOARD.length) % BOARD.length,
-      passedStart: s > 0 && raw >= BOARD.length
+      pos: ((raw % len) + len) % len,
+      passedStart: s > 0 && raw >= len
     };
   }
 
   function createGame(opponents, opts) {
     opts = opts || {};
     const rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
+    const map = normalizeMapId(opts.map);
     const players = [{
       seat: 0,
       name: String(opts.userName || '我').trim() || '我',
@@ -125,6 +260,7 @@
       cash: START_CASH,
       pos: 0,
       jail: 0,
+      freeRent: 0,
       bankrupt: false
     }];
     (Array.isArray(opponents) ? opponents : []).slice(0, MAX_PLAYERS - 1).forEach(function (o) {
@@ -139,12 +275,15 @@
         cash: START_CASH,
         pos: 0,
         jail: 0,
+        freeRent: 0,
         bankrupt: false
       });
     });
     const startIdx = Math.floor(rngValue(rng) * players.length);
     const game = {
       phase: players.length >= 2 ? 'play' : 'over',
+      map: map,
+      turnLimit: Math.max(0, Math.min(999, Math.trunc(Number(opts.turnLimit) || 0))),
       players: players,
       owners: {},
       levels: {},
@@ -165,7 +304,7 @@
   }
 
   function ownsGroup(game, playerIdx, group) {
-    const tiles = groupTiles(group);
+    const tiles = groupTiles(group, game);
     if (!tiles.length) return false;
     return tiles.every(function (t) { return game.owners[t.i] === playerIdx; });
   }
@@ -174,15 +313,16 @@
   }
   function stationRent(count) {
     const n = Math.max(0, Math.trunc(Number(count) || 0));
-    return n >= 2 ? 1600 : (n >= 1 ? 700 : 0);
+    if (!n) return 0;
+    return STATION_RENTS[Math.min(n, STATION_RENTS.length - 1)];
   }
   function rentForLevel(game, tileIdx, level) {
-    const tile = tileAt(tileIdx);
+    const tile = tileAt(tileIdx, game);
     if (!tile || !isBuyable(tile)) return 0;
     if (tile.type === 'station') {
       const owner = game && game.owners ? game.owners[tileIdx] : undefined;
       if (owner == null) return 0;
-      const count = stationTiles().filter(function (t) { return game.owners[t.i] === owner; }).length;
+      const count = stationTiles(game).filter(function (t) { return game.owners[t.i] === owner; }).length;
       return stationRent(count);
     }
     const lvl = clampNum(level, 0, MAX_LEVEL, 0);
@@ -192,18 +332,18 @@
     return Math.round(rent / 10) * 10;
   }
   function rentOf(game, tileIdx) {
-    const tile = tileAt(tileIdx);
+    const tile = tileAt(tileIdx, game);
     if (!tile || !isBuyable(tile)) return 0;
     const owner = game.owners && game.owners[tileIdx];
     if (owner == null) return 0;
     return rentForLevel(game, tileIdx, levelOf(game, tileIdx));
   }
-  function upgradeCost(tileIdx) {
-    const tile = tileAt(tileIdx);
+  function upgradeCost(tileIdx, x) {
+    const tile = tileAt(tileIdx, x);
     return tile && tile.type === 'prop' ? tile.upgrade : 0;
   }
   function sellQuote(game, tileIdx) {
-    const tile = tileAt(tileIdx);
+    const tile = tileAt(tileIdx, game);
     if (!tile || !isBuyable(tile)) return 0;
     if (!game || !game.owners || game.owners[tileIdx] == null) return 0;
     const invested = Math.max(0, Number(tile.price) || 0) + levelOf(game, tileIdx) * Math.max(0, Number(tile.upgrade) || 0);
@@ -211,7 +351,7 @@
   }
   function sellProperty(game, playerIdx, tileIdx) {
     const p = game && game.players && game.players[playerIdx];
-    const tile = tileAt(tileIdx);
+    const tile = tileAt(tileIdx, game);
     if (!p || p.bankrupt || !tile || !isBuyable(tile)) return 0;
     if (!game.owners || game.owners[tileIdx] !== playerIdx) return 0;
     const amount = sellQuote(game, tileIdx);
@@ -247,7 +387,7 @@
     let sum = Math.max(0, Number(p.cash) || 0);
     Object.keys(game.owners || {}).forEach(function (k) {
       if (game.owners[k] !== playerIdx) return;
-      const tile = tileAt(k);
+      const tile = tileAt(k, game);
       if (!tile) return;
       sum += Math.max(0, Number(tile.price) || 0);
       sum += levelOf(game, k) * Math.max(0, Number(tile.upgrade) || 0);
@@ -257,7 +397,7 @@
 
   /* 返回这一格是否需要玩家/联系人做买地或升级决定（仅看钱够不够，不替玩家判断值不值） */
   function decisionFor(game, playerIdx, tileIdx) {
-    const tile = tileAt(tileIdx);
+    const tile = tileAt(tileIdx, game);
     const p = game.players && game.players[playerIdx];
     if (!tile || !p || p.bankrupt) return null;
     const owner = game.owners ? game.owners[tileIdx] : undefined;
@@ -319,7 +459,7 @@
       log(game, p.name + ' 付不起 ' + amt + ' 元，破产出局。');
       Object.keys(game.owners || {}).forEach(function (k) {
         if (game.owners[k] !== fromIdx) return;
-        const nm = tileName(k);
+        const nm = tileName(k, game);
         if (target && !target.bankrupt) {
           game.owners[k] = toIdx;
           log(game, p.name + ' 的「' + nm + '」转给了 ' + target.name + '。');
@@ -334,27 +474,28 @@
     return paid;
   }
 
-  function buyProperty(game, playerIdx, tileIdx) {
-    const tile = tileAt(tileIdx);
+  function buyProperty(game, playerIdx, tileIdx, priceOverride) {
+    const tile = tileAt(tileIdx, game);
     const p = game.players && game.players[playerIdx];
     if (!tile || !isBuyable(tile) || !p || p.bankrupt) return false;
     if (game.owners[tileIdx] != null) return false;
-    if (p.cash < tile.price) return false;
-    p.cash -= tile.price;
+    const cost = priceOverride != null ? Math.max(0, Math.round(Number(priceOverride) || 0)) : tile.price;
+    if (p.cash < cost) return false;
+    p.cash -= cost;
     game.owners[tileIdx] = playerIdx;
     game.levels[tileIdx] = 0;
-    log(game, p.name + ' 买下了「' + tile.name + '」（-' + tile.price + ' 元）。');
+    log(game, p.name + ' 买下了「' + tile.name + '」（-' + cost + ' 元）。');
     if (tile.type === 'prop' && ownsGroup(game, playerIdx, tile.group)) {
       log(game, p.name + ' 集齐了「' + tile.group + '」组地块，租金 ×1.5。');
     } else if (tile.type === 'station') {
-      const count = stationTiles().filter(function (t) { return game.owners[t.i] === playerIdx; }).length;
-      if (count >= 2) log(game, p.name + ' 集齐两座车站，车站租金升到 750 元。');
+      const count = stationTiles(game).filter(function (t) { return game.owners[t.i] === playerIdx; }).length;
+      if (count >= 2) log(game, p.name + ' 集齐 ' + count + ' 座车站，车站租金升到 ' + stationRent(count) + ' 元。');
     }
     return true;
   }
 
   function upgradeProperty(game, playerIdx, tileIdx) {
-    const tile = tileAt(tileIdx);
+    const tile = tileAt(tileIdx, game);
     const p = game.players && game.players[playerIdx];
     if (!tile || tile.type !== 'prop' || !p || p.bankrupt) return false;
     if (game.owners[tileIdx] !== playerIdx) return false;
@@ -376,7 +517,12 @@
     { id: 'home', type: 'start', amount: 0, title: '顺路回家', text: '顺路回到起点，领取 1500 元。' },
     { id: 'ride', type: 'step', steps: 3, title: '搭上顺风车', text: '搭上顺风车，前进 3 格。' },
     { id: 'collect', type: 'collect', amount: 200, title: '收租日', text: '向大家各收了 200 元份子钱。' },
-    { id: 'treat', type: 'treat', amount: 150, title: '请大家喝奶茶', text: '请大家喝奶茶，每人 150 元。' }
+    { id: 'treat', type: 'treat', amount: 150, title: '请大家喝奶茶', text: '请大家喝奶茶，每人 150 元。' },
+    { id: 'back', type: 'back', steps: 3, title: '走错路了', text: '往回走了 3 格。' },
+    { id: 'station', type: 'goto', target: 'station', title: '搭上列车', text: '前往最近的车站。' },
+    { id: 'jail', type: 'jail', title: '违章罚款', text: '被巡警带去监狱，下回合暂停。' },
+    { id: 'free', type: 'free', title: '免租券', text: '获得一张免租券，下次付租免单。' },
+    { id: 'ride5', type: 'step', steps: 5, title: '顺风车升级', text: '搭上快车，前进 5 格。' }
   ];
 
   function drawEvent(rng) {
@@ -425,10 +571,41 @@
       p.cash += PASS_GO;
       log(game, '抽到「' + ev.title + '」：' + ev.text);
     } else if (ev.type === 'step') {
-      const moved = moveBy(p.pos, ev.steps);
+      const moved = moveBy(p.pos, ev.steps, game);
       p.pos = moved.pos;
       if (moved.passedStart) p.cash += PASS_GO;
       log(game, '抽到「' + ev.title + '」：' + ev.text + (moved.passedStart ? '，经过起点 +' + PASS_GO + ' 元。' : ''));
+    } else if (ev.type === 'back') {
+      const len = boardOf(game).length;
+      const steps = Math.max(1, Math.trunc(Number(ev.steps) || 1));
+      p.pos = ((p.pos - steps) % len + len) % len;
+      log(game, '抽到「' + ev.title + '」：' + ev.text);
+    } else if (ev.type === 'goto') {
+      const board = boardOf(game);
+      const target = String(ev.target || '');
+      let dest = -1;
+      if (target === 'start') dest = 0;
+      else if (target === 'station') {
+        for (let s = 1; s <= board.length; s++) {
+          const idx = (p.pos + s) % board.length;
+          if (board[idx] && board[idx].type === 'station') { dest = idx; break; }
+        }
+      }
+      if (dest >= 0) {
+        const passed = target === 'station' && dest <= p.pos && p.pos !== dest;
+        p.pos = dest;
+        if (passed) p.cash += PASS_GO;
+        log(game, '抽到「' + ev.title + '」：' + ev.text + (passed ? '，经过起点 +' + PASS_GO + ' 元。' : ''));
+      } else {
+        log(game, '抽到「' + ev.title + '」：' + ev.text + '（没有可去的目标）');
+      }
+    } else if (ev.type === 'jail') {
+      p.pos = jailIndex(game);
+      p.jail = 1;
+      log(game, '抽到「' + ev.title + '」：' + ev.text);
+    } else if (ev.type === 'free') {
+      p.freeRent = Math.max(0, Math.trunc(Number(p.freeRent) || 0)) + 1;
+      log(game, '抽到「' + ev.title + '」：' + ev.text);
     } else if (ev.type === 'collect') {
       log(game, '抽到「' + ev.title + '」：' + ev.text);
       game.players.forEach(function (other, i) {
@@ -462,6 +639,16 @@
     return rngValue(rng) < BOT.upgradePct;
   }
 
+  function finishByWorth(game) {
+    if (!game || game.phase === 'over') return true;
+    const active = [];
+    game.players.forEach(function (p, i) { if (p && !p.bankrupt) active.push(i); });
+    let best = active.length ? active[0] : 0;
+    active.forEach(function (i) { if (netWorth(game, i) > netWorth(game, best)) best = i; });
+    log(game, '达到回合上限，按总资产结算：' + (game.players[best] ? game.players[best].name : '') + ' 获胜。');
+    return finish(game, best);
+  }
+
   function endTurn(game) {
     if (!game || game.phase === 'over' || !Array.isArray(game.players) || !game.players.length) return -1;
     let next = clampNum(game.turnIndex, 0, game.players.length - 1, 0);
@@ -471,6 +658,8 @@
     }
     game.turnIndex = next;
     game.turnCount = (Number(game.turnCount) || 0) + 1;
+    const limit = Math.max(0, Math.trunc(Number(game.turnLimit) || 0));
+    if (limit > 0 && game.turnCount >= limit && game.phase === 'play') finishByWorth(game);
     return next;
   }
 
@@ -494,8 +683,10 @@
 
   return {
     BOARD: BOARD,
+    MAPS: MAPS,
+    MAP_IDS: MAP_IDS,
     EVENTS: EVENTS,
-    GROUPS: { A: ['A'], B: ['B'], C: ['C'], D: ['D'], E: ['E'] },
+    GROUPS: { A: ['A'], B: ['B'], C: ['C'], D: ['D'], E: ['E'], F: ['F'], G: ['G'], H: ['H'], I: ['I'], J: ['J'] },
     GROUP_COLORS: GROUP_COLORS,
     PLAYER_COLORS: PLAYER_COLORS,
     START_CASH: START_CASH,
@@ -505,9 +696,15 @@
     MAX_LEVEL: MAX_LEVEL,
     MAX_PLAYERS: MAX_PLAYERS,
     BOT: BOT,
+    normalizeMapId: normalizeMapId,
+    mapOf: mapOf,
+    boardOf: boardOf,
+    boardSize: boardSize,
     tilePos: tilePos,
     tileAt: tileAt,
     tileName: tileName,
+    tileIndexByType: tileIndexByType,
+    jailIndex: jailIndex,
     isBuyable: isBuyable,
     groupTiles: groupTiles,
     stationTiles: stationTiles,
@@ -539,6 +736,7 @@
     endTurn: endTurn,
     beginTurn: beginTurn,
     checkOver: checkOver,
+    finishByWorth: finishByWorth,
     log: log
   };
 });

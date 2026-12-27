@@ -3,13 +3,13 @@
    第三页入口卡 + 斗地主面板（房间 / 邀请 / 牌桌）
    ============================================================ */
 
-/* ---------------- 第三页：斗地主入口 ---------------- */
+/* ---------------- 第三页：入口卡 + 应用宫格 ---------------- */
 .home-apps .apps-page.p3-page{
-  display:flex;flex-direction:column;align-items:stretch;gap:16px;
+  display:flex;flex-direction:column;align-items:stretch;
 }
 .p3-card{
-  position:relative;width:100%;min-width:0;flex:none;display:flex;flex-direction:column;
-  padding:16px 16px 14px;border-radius:26px;text-align:left;color:var(--ink);
+  position:relative;width:100%;min-width:0;flex:none;display:flex;flex-direction:column;justify-content:center;
+  padding:16px 18px 14px;border-radius:24px;text-align:left;color:var(--ink);
   background:
     radial-gradient(120% 90% at 18% -8%, rgba(255,255,255,calc(.92 * var(--dc-op,1))), rgba(255,255,255,0) 62%),
     linear-gradient(152deg,rgba(255,255,255,calc(.8 * var(--dc-op,1))),rgba(242,239,232,calc(.5 * var(--dc-op,1))));
@@ -49,17 +49,17 @@
   box-shadow:0 10px 22px -16px rgba(38,36,31,.55);
   color:rgba(38,36,31,.55);
 }
-.p3-back.cb1{left:16px;top:14px;transform:rotate(-13deg);color:#b04a3f}
-.p3-back.cb2{right:16px;top:14px;transform:rotate(11deg);color:rgba(38,36,31,.62)}
+.p3-back.cb1{left:16px;top:14px;transform:rotate(-13deg);color:rgba(38,36,31,.44)}
+.p3-back.cb2{right:16px;top:14px;transform:rotate(11deg);color:rgba(38,36,31,.58)}
 .p3-ico{
-  position:relative;z-index:2;width:66px;height:66px;border-radius:20px;
+  position:relative;z-index:2;width:58px;height:58px;border-radius:17px;
   display:grid;place-items:center;
-  background:linear-gradient(150deg,#fffdf9,#f0ebe0);
-  border:1px solid rgba(255,255,255,.9);
-  box-shadow:0 12px 26px -18px rgba(38,36,31,.5),inset 0 1px 0 rgba(255,255,255,.95);
-  color:#9c7330;
+  background:var(--decor-ic);
+  border:1px solid rgba(255,255,255,.8);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 0 1px rgba(255,255,255,.1);
+  color:var(--decor-ic-fg);
 }
-.p3-ico svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.p3-ico svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .p3-title{display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center}
 .p3-title b{font-family:var(--serif);font-size:24px;font-weight:600;letter-spacing:.08em;line-height:1.2}
 .p3-title em{font-style:normal;font-size:10px;color:rgba(38,36,31,.52);letter-spacing:.04em}
@@ -69,18 +69,18 @@
   font-size:10px;line-height:1.5;color:rgba(38,36,31,.64);text-align:center;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.p3-card.has-room .p3-room{background:rgba(180,134,60,.11);border-color:rgba(180,134,60,.18);color:#8a6527}
-.p3-card.playing .p3-room{background:rgba(96,140,96,.12);border-color:rgba(96,140,96,.18);color:#4f7d4f}
 .p3-foot{
   display:flex;align-items:baseline;justify-content:space-between;gap:8px;
   margin-top:12px;padding-top:10px;border-top:1px solid rgba(38,36,31,.07);
   font-size:9.5px;letter-spacing:.04em;color:rgba(38,36,31,.45);
 }
-.p3-foot em{font-style:normal;color:#9c7330;white-space:nowrap}
-.p3-apps{display:flex;justify-content:center;padding:2px 0 0}
-.p3-note{
-  text-align:center;font-size:9px;line-height:1.7;letter-spacing:.05em;
-  color:rgba(38,36,31,.36);padding:0 8px;
+.p3-foot em{font-style:normal;color:rgba(38,36,31,.55);white-space:nowrap}
+/* 应用宫格沿用第一页 4 列宫格的尺寸与行距：第三页 7 个应用排 4+3 两行 */
+.p3-apps{
+  flex:none;margin-top:clamp(20px,3.8vh,36px);
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  column-gap:12px;row-gap:clamp(18px,3.4vh,30px);
+  align-content:start;
 }
 /* 夜间：第三页 */
 body.night .p3-card{
@@ -88,15 +88,30 @@ body.night .p3-card{
   border-color:rgba(255,255,255,.07);color:var(--ink);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
 }
-body.night .p3-kicker,body.night .p3-meta,body.night .p3-title em,body.night .p3-foot,body.night .p3-note{color:rgba(236,233,225,.48)}
+body.night .p3-kicker,body.night .p3-meta,body.night .p3-title em,body.night .p3-foot{color:rgba(236,233,225,.48)}
 body.night .p3-room{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.07);color:rgba(236,233,225,.62)}
-body.night .p3-card.has-room .p3-room{background:rgba(199,154,79,.15);border-color:rgba(199,154,79,.22);color:#e0b976}
-body.night .p3-card.playing .p3-room{background:rgba(108,164,108,.15);border-color:rgba(108,164,108,.22);color:#9ac99a}
 body.night .p3-foot{border-top-color:rgba(255,255,255,.08)}
-body.night .p3-foot em{color:#e0b976}
-body.night .p3-back{background:linear-gradient(155deg,#2e3036,#23252b);border-color:rgba(255,255,255,.09);box-shadow:0 10px 22px -16px rgba(0,0,0,.75);color:rgba(236,233,225,.6)}
-body.night .p3-back.cb1{color:#e38d82}
-body.night .p3-ico{background:linear-gradient(150deg,#2e3036,#22242a);border-color:rgba(255,255,255,.09);box-shadow:0 12px 26px -18px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.06);color:#e0b976}
+body.night .p3-foot em{color:rgba(236,233,225,.58)}
+body.night .p3-back{background:linear-gradient(155deg,#2e3036,#23252b);border-color:rgba(255,255,255,.09);box-shadow:0 10px 22px -16px rgba(0,0,0,.75);color:rgba(236,233,225,.58)}
+body.night .p3-ico{border-color:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+
+/* 矮屏：与第一、二页宫格同一档收紧（宫格起点仍由 pager.js 对齐顶卡高度） */
+@media (max-height:820px), (min-width:520px) and (min-height:640px) and (max-height:882px){
+  .p3-card{padding:12px 16px 10px}
+  .p3-art{width:106px;height:98px;margin:10px auto 8px}
+  .p3-room{margin-top:10px;padding:7px 10px}
+  .p3-foot{margin-top:9px;padding-top:8px}
+  .p3-apps{column-gap:10px;row-gap:10px;margin-top:16px}
+}
+@media (max-height:720px), (min-width:520px) and (min-height:640px) and (max-height:782px){
+  .p3-card{padding:10px 14px 8px}
+  .p3-art{width:94px;height:86px;margin:6px auto 4px}
+  .p3-title b{font-size:21px}
+  .p3-title em{font-size:9.5px}
+  .p3-room{margin-top:7px;padding:6px 9px;font-size:9.5px}
+  .p3-foot{margin-top:7px;padding-top:6px;font-size:9px}
+  .p3-apps{row-gap:6px;margin-top:10px}
+}
 
 /* ---------------- 面板外框 ---------------- */
 #panel[data-app="ddz"] .panel-body{
@@ -396,20 +411,6 @@ body.night .ddz-hero p,body.night .ddz-tip.center{color:rgba(236,233,225,.5)}
 /* ============================================================
    2026-12-20 重做：手机端放大 + 真实绿色牌桌 + 通讯录头像
    ============================================================ */
-
-/* 第三页入口放大一点 */
-.p3-card{padding:18px 18px 16px;border-radius:28px}
-.p3-kicker{font-size:11px}
-.p3-meta{font-size:10px}
-.p3-art{margin:20px auto 16px;transform:scale(1.08)}
-.p3-title b{font-size:28px}
-.p3-title em{font-size:11.5px}
-.p3-room{margin-top:16px;padding:11px 12px;font-size:12px}
-.p3-foot{margin-top:14px;padding-top:11px;font-size:10.5px}
-.p3-note{font-size:10px}
-.p3-apps .app-ic{width:64px;height:64px;border-radius:19px}
-.p3-apps .app-ic svg{width:30px;height:30px}
-.p3-apps .app-name{font-size:11.5px}
 
 /* 整个斗地主面板＝绿色牌桌 */
 #panel[data-app="ddz"]{
@@ -1233,3 +1234,65 @@ body.night .ddz-invite-sheet{
   box-shadow:0 24px 50px -22px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,255,255,.08);
 }
 @keyframes ddz-sheet-in{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+
+/* ============================================================
+   2026-12-25 桌面第三页重新编排：顶部换成「慢一点」纸页卡，
+   下方 4×2 宫格：阅读 / 迷宫 / 斗地主 / 大富翁 / 信箱 / 雪迹 / 问心 / 触碰。
+   ============================================================ */
+.p3-brief{cursor:default;min-height:220px;justify-content:center;padding:16px 18px 14px}
+.p3-brief:active{transform:none}
+.p3-brief-art{
+  position:relative;width:190px;height:98px;margin:10px auto 8px;flex:none;
+}
+.p3-paper{
+  position:absolute;width:46px;height:62px;border-radius:11px;
+  display:grid;place-items:center;
+  font-family:var(--serif);font-size:18px;font-weight:600;line-height:1;
+  color:rgba(38,36,31,.55);
+  background:linear-gradient(155deg,#fffdf8,#efe9dd);
+  border:1px solid rgba(38,36,31,.1);
+  box-shadow:0 10px 20px -15px rgba(38,36,31,.55);
+}
+.p3-paper.pp1{left:18px;top:16px;transform:rotate(-13deg);color:rgba(38,36,31,.4)}
+.p3-paper.pp2{left:72px;top:7px;z-index:2;transform:rotate(1deg);color:rgba(38,36,31,.62);border-color:rgba(180,134,60,.28)}
+.p3-paper.pp3{right:16px;top:17px;transform:rotate(11deg);color:rgba(38,36,31,.5)}
+.p3-path{
+  position:absolute;left:10px;right:10px;bottom:2px;height:18px;
+  display:flex;align-items:center;justify-content:space-between;padding:0 12px;
+}
+.p3-path i{width:5px;height:5px;border-radius:50%;background:rgba(38,36,31,.14)}
+.p3-path i:nth-child(2){background:rgba(38,36,31,.2)}
+.p3-path i:nth-child(3){background:rgba(180,134,60,.35)}
+.p3-path i:nth-child(4){background:rgba(38,36,31,.2)}
+.p3-path i:nth-child(5){width:7px;height:7px;background:rgba(180,134,60,.62)}
+.p3-brief .p3-title em{max-width:270px;white-space:normal;line-height:1.65}
+.p3-brief .p3-room{margin-top:10px}
+.p3-brief .p3-foot{margin-top:10px}
+body.night .p3-paper{
+  background:linear-gradient(155deg,#2e3036,#23252b);
+  border-color:rgba(255,255,255,.09);
+  box-shadow:0 10px 22px -16px rgba(0,0,0,.75);
+  color:rgba(236,233,225,.6);
+}
+body.night .p3-paper.pp1,body.night .p3-paper.pp3{color:rgba(236,233,225,.42)}
+body.night .p3-path i{background:rgba(236,233,225,.16)}
+body.night .p3-path i:nth-child(3),body.night .p3-path i:nth-child(5){background:rgba(199,154,79,.55)}
+@media (max-height:820px), (min-width:520px) and (min-height:640px) and (max-height:882px){
+  .p3-brief{min-height:180px;padding:12px 16px 10px}
+  .p3-brief-art{width:165px;height:78px;margin:4px auto 4px}
+  .p3-paper{width:40px;height:52px;font-size:16px}
+  .p3-paper.pp1{left:16px;top:12px}
+  .p3-paper.pp2{left:62px;top:5px}
+  .p3-paper.pp3{right:14px;top:13px}
+  .p3-brief .p3-title b{font-size:21px}
+  .p3-brief .p3-room{margin-top:7px;padding:6px 9px;font-size:9.5px}
+  .p3-brief .p3-foot{margin-top:7px;padding-top:6px}
+  .p3-apps{column-gap:10px;row-gap:10px;margin-top:16px}
+}
+@media (max-height:720px), (min-width:520px) and (min-height:640px) and (max-height:782px){
+  .p3-brief{min-height:150px;padding:9px 14px 8px}
+  .p3-brief-art{width:140px;height:64px;margin:2px auto 2px}
+  .p3-paper{width:34px;height:44px;font-size:14px;border-radius:9px}
+  .p3-brief .p3-title em{font-size:9px}
+  .p3-apps{row-gap:6px;margin-top:10px}
+}

@@ -41,6 +41,223 @@
     if (!C) return [];
     try { return C.list() || []; } catch (e) { return []; }
   }
+  /* 顶栏头像：桌面读通讯录（短信）联系人头像；联系人手机视角看的是对面（用户），读身份头像 */
+  const PERSON_IC = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>';
+  function contactAvatar(c) {
+    try {
+      if (POV) {
+        if (H && H.identity && typeof H.identity.avatar === 'function') {
+          const av = H.identity.avatar('peer', 'sms');
+          if (av) return av;
+        }
+        return '';
+      }
+      const C = contactsApi();
+      if (C && typeof C.avatarSrc === 'function') {
+        const s = C.avatarSrc(c && c.id);
+        if (s) return s;
+      }
+      const st = window.Y && Y.store && Y.store.identity;
+      if (st && typeof st.get === 'function') {
+        const v = st.get('sms', c && c.id);
+        if (v && v.peerAvatar) return v.peerAvatar;
+      }
+    } catch (e) {}
+    return '';
+  }
+  /* 贴在消息气泡上的 emoji 贴纸（iMessage Tapback / 贴纸）：常用一组 + 可展开的更多 */
+  const REACT_EMOJIS = [
+    '❤️', '👍', '👎', '😂', '😮', '😢', '🙏', '❓',
+    '🥺', '😭', '😘', '😡', '🤔', '😍', '🥰', '😎',
+    '🎉', '✨', '🔥', '💯', '💗', '💔', '👏', '🤗',
+    '🌹', '🍀', '☕', '🎵'
+  ];
+  /* 短信贴纸面板的字卡库内容：字卡库「聊天」里添加的 emoji + 上传的透明底「短信贴纸」 */
+  function reactLibrary(cidArg) {
+    const out = { emojis: [], stickers: [] };
+    const M = window.Y && window.Y.materials;
+    if (!M || typeof M.pool !== 'function') return out;
+    const cid = cidArg || (contact() || {}).id || 'ta';
+    try { if (M.invalidate) M.invalidate(); } catch (e) {}
+    try {
+      const seen = {};
+      const added = [], preset = [];
+      (M.pool(cid, 'import.emoji') || []).forEach(function (x) {
+        if (!x || x.src) return;
+        const t = String(x.text || x.title || x.name || '').trim();
+        if (!t || seen[t]) return;
+        seen[t] = 1;
+        (x.system ? preset : added).push(t);
+      });
+      out.emojis = added.concat(preset);
+    } catch (e) {}
+    try {
+      (M.pool(cid, 'import.短信贴纸') || []).forEach(function (x) {
+        if (!x || !x.src) return;
+        const ref = String(x.src);
+        if (out.stickers.some(function (s) { return s.src === ref; })) return;
+        out.stickers.push({ src: ref, name: String(x.text || x.title || x.name || '贴纸') });
+      });
+    } catch (e) {}
+    return out;
+  }
+  /* 一条消息可叠最多 3 个贴纸：m.reacts 数组为准，同时把第一枚同步到旧字段 m.react */
+  function getReacts(m) {
+    if (!m) return [];
+    if (Array.isArray(m.reacts)) return m.reacts.filter(function (r) { return r && (r.emoji || r.img); }).slice(0, 3);
+    if (m.react && (m.react.emoji || m.react.img)) return [m.react];
+    return [];
+  }
+  function setReacts(m, list) {
+    if (!m) return;
+    list = (list || []).filter(function (r) { return r && (r.emoji || r.img); }).slice(-3);
+    if (list.length) {
+      m.reacts = list;
+      m.react = list[0];
+    } else {
+      delete m.reacts;
+      delete m.react;
+    }
+  }
+  function readReactRecent() {
+    try {
+      const st = window.Y && Y.store;
+      const p = st && st.prefs ? (st.prefs() || {}) : {};
+      const a = p.smsReactRecent;
+      return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string' && x; }).slice(0, 8) : [];
+    } catch (e) { return []; }
+  }
+  function pushReactRecent(key) {
+    if (!key) return;
+    try {
+      const st = window.Y && Y.store;
+      if (!st || !st.savePrefs) return;
+      const p = st.prefs() || {};
+      const arr = (Array.isArray(p.smsReactRecent) ? p.smsReactRecent : []).filter(function (x) { return x !== key && typeof x === 'string'; });
+      arr.unshift(key);
+      p.smsReactRecent = arr.slice(0, 8);
+      st.savePrefs(p);
+    } catch (e) {}
+  }
+  /* 随机贴纸回应：TA 按「回复设置 → 余韵 → 随机贴纸回应你的消息」概率，
+     从字卡库 emoji + 短信贴纸里随机挑一枚，贴在我发出的那条消息气泡上。
+     短信 / 动态私信共用（由 replyTo / contactReply 在用户发出消息后调用）。 */
+  function autoReactPool(cid) {
+    const lib = reactLibrary(cid);
+    const out = [];
+    const seen = {};
+    const pushEm = function (em) {
+      em = String(em || '').trim();
+      if (!em || em.length > 12 || seen['e:' + em]) return;
+      seen['e:' + em] = 1;
+      out.push({ emoji: em });
+    };
+    (lib.emojis || []).forEach(pushEm);
+    REACT_EMOJIS.forEach(pushEm);
+    (lib.stickers || []).forEach(function (st) {
+      const src = String((st && st.src) || '');
+      if (!src || seen['i:' + src]) return;
+      seen['i:' + src] = 1;
+      out.push({ img: src });
+    });
+    return out;
+  }
+  function scheduleAutoReact(thread, channel, cid, conf) {
+    if (POV) return;
+    cid = cid || ((contact() || {}).id) || 'ta';
+    channel = channel === 'dm' ? 'dm' : 'sms';
+    try {
+      if (!conf && window.Y && Y.reply && Y.reply.load) {
+        const c = Y.reply.load(cid);
+        conf = Y.reply.cfgFor ? Y.reply.cfgFor(channel, c) : c;
+      }
+    } catch (e) {}
+    const rc = conf && conf.react;
+    if (!rc || rc.on === false) return;
+    const pct = Number(rc.pct);
+    if (!isFinite(pct) || pct <= 0 || Math.random() * 100 >= pct) return;
+    const target = resolveThread(thread) || thread;
+    if (!target || !target.id || !Array.isArray(target.msgs)) return;
+    let targetMsg = null;
+    for (let i = target.msgs.length - 1; i >= 0; i--) {
+      const m = target.msgs[i];
+      if (m && m.from === 'me' && m.kind !== 'poke') { targetMsg = m; break; }
+    }
+    if (!targetMsg) return;
+    const targetAt = Number(targetMsg.at) || 0;
+    const targetText = String(targetMsg.text || '');
+    const pool = autoReactPool(cid);
+    if (!pool.length) return;
+    setTimeout(function () {
+      const t = resolveThread(thread) || (function () {
+        const list = H.S && Array.isArray(H.S.sms) ? H.S.sms : [];
+        for (let i = 0; i < list.length; i++) if (list[i] && list[i].id === thread.id) return list[i];
+        return null;
+      })();
+      if (!t || !Array.isArray(t.msgs)) return;
+      let m = null;
+      for (let i = t.msgs.length - 1; i >= 0; i--) {
+        const x = t.msgs[i];
+        if (x && x.from === 'me' && x.kind !== 'poke' &&
+            (Number(x.at) || 0) === targetAt && String(x.text || '') === targetText) { m = x; break; }
+      }
+      if (!m) return;
+      let list = getReacts(m).slice();
+      const avail = pool.filter(function (it) {
+        return !list.some(function (r) {
+          return it.img ? String(r.img || '') === it.img : (!r.img && String(r.emoji || '') === it.emoji);
+        });
+      });
+      const cand = avail.length ? avail : pool;
+      const pick = cand[Math.floor(Math.random() * cand.length)];
+      if (!pick) return;
+      const rec = { from: 'them', at: Date.now() };
+      if (pick.img) rec.img = pick.img; else rec.emoji = pick.emoji;
+      list.push(rec);
+      if (list.length > 3) list = list.slice(-3);
+      setReacts(m, list);
+      H.save();
+      if (channel === 'sms') {
+        if (active && active.thread && active.thread.id === t.id) paintActive();
+      } else if (typeof H.refreshDmThread === 'function') {
+        try { H.refreshDmThread(t); } catch (e) {}
+      }
+    }, 1100 + Math.random() * 2600);
+  }
+  H.smsAutoReact = scheduleAutoReact;
+  H.smsReactLibrary = reactLibrary;
+
+  /* 找一条引用消息对应的原消息下标（按时间往前找最近一条文案 / 图片匹配的消息） */
+  function findQuoteTargetIndex(replyMsg, list) {
+    if (!replyMsg || !replyMsg.quote || !Array.isArray(list)) return -1;
+    const q = replyMsg.quote;
+    const here = list.indexOf(replyMsg);
+    const start = here >= 0 ? here - 1 : list.length - 1;
+    const qRef = q.text ? String(q.text) : '';
+    const qImg = q.img ? String(q.img) : '';
+    for (let i = start; i >= 0; i--) {
+      const x = list[i];
+      if (!x || x === replyMsg) continue;
+      if (here >= 0 && x.at && replyMsg.at && x.at > replyMsg.at) continue;
+      if (qImg) {
+        if (String(x.img || x.src || '') === qImg) return i;
+      } else if (qRef) {
+        const tx = smsMsgText(x);
+        if (tx && (tx === qRef || tx.slice(0, 90) === qRef || tx === qRef.slice(0, 90))) return i;
+      }
+    }
+    return -1;
+  }
+  function playSmsSendSound() {
+    try { if (window.YanioSystem && typeof window.YanioSystem.play === 'function') window.YanioSystem.play('myMsg'); } catch (e) {}
+    try {
+      if (navigator.vibrate) {
+        const s = window.YanioSystem && typeof window.YanioSystem.settings === 'function' ? window.YanioSystem.settings() : null;
+        if (!s || !s.sound || s.sound.on !== false) navigator.vibrate(8);
+      }
+    } catch (e) {}
+  }
   function viaRealName(m, fallback) {
     if (m && m.viaSenderId) {
       const C = contactsApi();
@@ -105,8 +322,8 @@
     if(!root || !root.querySelectorAll) return;
     Array.prototype.forEach.call(root.querySelectorAll('img[data-sms-qref]'), function(img){
       const ref = img.getAttribute('data-sms-qref');
-      if(!ref || img.dataset.qrefLoading === '1') return;
-      img.dataset.qrefLoading = '1';
+      if(!ref || img._smsQrefLoading === 1) return;
+      img._smsQrefLoading = 1;
       smsResolveQuoteRef(ref, function(src){
         if(!src) return;
         img.src = src;
@@ -417,6 +634,19 @@
 
   /* 当前打开的这一页；换页后旧的 log 会脱离文档，后台回话仍然写进数据 */
   let active = null;
+  let smsVoiceAudio = null;
+  function playSmsVoice(audioRaw) {
+    let src = String(audioRaw || '');
+    if (!src) return;
+    try {
+      if (src.indexOf('mref:') === 0) src = (H.photoSrc && H.photoSrc({ src: src })) || src;
+      if (smsVoiceAudio && smsVoiceAudio.src === src && !smsVoiceAudio.paused) { smsVoiceAudio.pause(); return; }
+      if (smsVoiceAudio) { try { smsVoiceAudio.pause(); } catch (e) {} }
+      smsVoiceAudio = new Audio(src);
+      const p = smsVoiceAudio.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
   /* 「正在输入」按会话保存：换页时 DOM 会被拆掉，状态不能跟着丢。
      id -> { at: 开始时间, token: 本轮标识 }，用于返回时恢复气泡和动画相位、也避免旧回话误收新气泡 */
   const typingBy = Object.create(null);
@@ -458,28 +688,91 @@
     const start = Math.max(0, Math.min(a.from, msgs.length));
     a.from = start;
     const part = msgs.slice(start);
+    /* 引用消息：独立描边引用气泡 + 下方弯钩连线（iMessage 回复样式），不再塞进回复气泡里 */
     const quoteHtml = function(m){
       if(!m || !m.quote || !(m.quote.text || m.quote.img)) return '';
       const q = m.quote;
-      const qMine = POV ? q.from === 'them' : q.from === 'me';
-      const who = qMine ? '你' : (POV ? (a.c.me || '用户') : (a.c.name || '联系人'));
       let via = '';
       if(q.viaPhone || q.fwdVia){
         const real = q.viaPhone
           ? viaRealName(q, q.from === 'me' ? (a.c.name || '联系人') : (a.c.me || '用户'))
           : (q.fwdVia === 'contact' ? (a.c.name || '联系人') : (a.c.me || '用户'));
-        via = '<i class="via-mark quote-via">由 <b>' + esc(real) + '</b> 发送</i>';
+        via = '<i class="sq-via">由 <b>' + esc(real) + '</b> 发送</i>';
       }
-      return '<div class="sms-quote"><div class="mq-head"><b>' + esc(who) + '</b>' + via + '</div>' +
-        smsQuoteImgHtml(q, false) +
-        (q.text ? '<span class="mq-text">' + esc(String(q.text).slice(0, 90)) + '</span>' : '') + '</div>';
+      return '<div class="sms-quote-out" role="button" tabindex="0" aria-label="定位到引用的原消息">' +
+        '<div class="sq-bubble">' +
+          smsQuoteImgHtml(q, false) +
+          (q.text ? '<span class="sq-text">' + esc(String(q.text).slice(0, 120)) + '</span>' : '') +
+          via +
+        '</div>' +
+      '</div>';
     };
     const favStar = function(m){
       return favOn(m, POV) ? '<span class="sms-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
     };
+    const reactHtml = function(m){
+      const list = getReacts(m);
+      if (!list.length) return '';
+      return list.map(function (r, idx) {
+        const freshPop = r.at && (Date.now() - Number(r.at) < 900);
+        const ri = idx ? ' style="--ri:' + idx + '"' : '';
+        if (r.img) {
+          const ref = String(r.img);
+          const src = smsQuoteRefSrc(ref);
+          return '<span class="sms-react has-img' + (freshPop ? ' pop' : '') + '"' + ri + ' role="button" tabindex="0" aria-label="贴纸">' +
+            '<img' + (src ? ' src="' + esc(src) + '"' : ' data-sms-qref="' + esc(ref) + '"') + ' alt="" decoding="async"></span>';
+        }
+        if (!r.emoji) return '';
+        return '<span class="sms-react' + (freshPop ? ' pop' : '') + '"' + ri + ' role="button" tabindex="0" aria-label="贴纸 ' + esc(r.emoji) + '">' + esc(r.emoji) + '</span>';
+      }).join('');
+    };
+    const reactCls = function(m){
+      const list = getReacts(m);
+      if (!list.length) return '';
+      return ' has-react' + (list.some(function (r) { return r.img; }) ? ' has-react-img' : '');
+    };
+    const msgOpen = function(r, ai, extra, isNew) {
+      const qHtml = quoteHtml(r.m);
+      return '<div class="sms-row' + (extra ? ' ' + extra : '') + ' ' + (r.mine ? 'me' : 'them') +
+        (r.firstInGroup ? ' first' : '') + (qHtml ? ' has-quote' : '') + reactCls(r.m) + (isNew || '') + '" data-i="' + ai + '">' +
+        '<div class="sms-msg">' + qHtml;
+    };
+    const msgClose = function() { return '</div></div>'; };
+    const bubOpen = function(r, cls, attrs) {
+      return '<div class="sms-bubrow"><div class="sms-stack">' + reactHtml(r.m) +
+        '<div class="' + cls + ' ' + (r.mine ? 'me' : 'them') + '"' + (attrs || '') + '>';
+    };
+    const bubClose = function(r, after) {
+      return '</div></div>' + (after || '') + favStar(r.m) + '</div>';
+    };
     const legacyPokeCards = legacyPokeMap(a.c && a.c.id);
     const renderConf = cfg('sms', a.c && a.c.id);
-
+    /* 已读回执：最后一条自己发出的消息；对方后续回复过就按回复时间显示「已读 · HH:MM」 */
+    let lastMinePos = -1;
+    for (let mi = part.length - 1; mi >= 0; mi--) {
+      const mm = part[mi];
+      if (!mm) continue;
+      if (POV ? mm.from === 'them' : mm.from === 'me') { lastMinePos = start + mi; break; }
+    }
+    let lastMineReadAt = 0;
+    if (lastMinePos >= 0) {
+      const lm = msgs[lastMinePos];
+      lastMineReadAt = Number(lm && lm.readAt) || 0;
+      if (!lastMineReadAt) {
+        for (let mi = lastMinePos + 1; mi < msgs.length; mi++) {
+          const x = msgs[mi];
+          if (x && (POV ? x.from === 'me' : x.from === 'them') && (Number(x.at) || 0) > (Number(lm && lm.at) || 0)) {
+            lastMineReadAt = Number(x.at) || 0;
+            break;
+          }
+        }
+      }
+    }
+    const receiptFor = function(ai) {
+      if (ai !== lastMinePos) return '';
+      return '<div class="sms-receipt" data-day="' + esc(smsDayKey(msgs[ai] && msgs[ai].at || 0)) + '">' +
+        (lastMineReadAt ? '已读 · ' + esc(hm(lastMineReadAt)) : '已送达') + '</div>';
+    };
     let html = '';
     if (start > 0) {
       html += '<button class="sms-more" type="button" data-sms-more>上滑加载更早短信</button>';
@@ -514,6 +807,7 @@
       };
       /* 已加载区间的第一行带一个时间，翻到顶部也知道这些是哪会儿的 */
       if (r.showTime || i === 0) {
+        if (i === 0 && start === 0) html += '<div class="sms-imessage-mark">iMessage</div>';
         html += '<div class="sms-time" data-day="' + esc(smsDayKey(r.at)) + '"' + (r.dayChange ? ' data-day-change="1"' : '') + '>' +
           esc((r.dayChange || i === 0) ? day + ' ' + hm(r.at) : hm(r.at)) + '</div>';
       }
@@ -545,72 +839,95 @@
         if (!src && ref && window.Y && window.Y.store && window.Y.store.media) {
           src = window.Y.store.media.raw(ref) || '';
         }
-        html += '<div class="sms-row media ' + (r.mine ? 'me' : 'them') +
-          (r.firstInGroup ? ' first' : '') + isNew + '" data-i="' + ai + '">' +
-          '<div class="sms-bubble sms-media ' + (r.mine ? 'me' : 'them') + '">' +
+        html += msgOpen(r, ai, 'media', isNew) +
+          bubOpen(r, 'sms-bubble sms-media') +
             (src ? '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async">' : '<span class="sms-media-ph">图片</span>') +
-          '</div>' + favStar(r.m) + '</div>';
+          bubClose(r) + msgClose() + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
       /* 聊天转过来的语音：保留原生语音条，而不是压成一段文字 */
       if (r.m.kind === 'voice') {
         const dur = String(Math.max(0, Number(r.m.dur) || 4)).padStart(2, '0');
-        html += '<div class="sms-row ' + (r.mine ? 'me' : 'them') +
-          (r.firstInGroup ? ' first' : '') + isNew + '" data-i="' + ai + '">' +
-          '<div class="sms-bubble sms-voice ' + (r.mine ? 'me' : 'them') +
-            (r.tail ? ' tail' : '') + '">' +
+        html += msgOpen(r, ai, '', isNew) +
+          bubOpen(r, 'sms-bubble sms-voice' + (r.tail ? ' tail' : ''), r.m.audio ? ' data-sms-voice="' + ai + '" role="button" tabindex="0"' : '') +
             '<span class="sms-voice-ic" aria-hidden="true">▶</span>' +
             '<span class="sms-voice-dur">0:' + dur + '</span>' +
-          '</div>' + favStar(r.m) + '</div>';
+          bubClose(r) + msgClose() + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
       /* 大透明 emoji：不套气泡，整条就是一颗大表情（小气泡 emoji 就是普通文字消息） */
       if (r.m.kind === 'emoji' && r.m.big) {
-        html += '<div class="sms-row ' + (r.mine ? 'me' : 'them') +
-          (r.firstInGroup ? ' first' : '') + isNew + '" data-i="' + ai + '">' +
-          '<div class="sms-bigemoji">' + esc(r.m.text) + '</div>' + favStar(r.m) +
-        '</div>';
+        html += msgOpen(r, ai, '', isNew) +
+          '<div class="sms-bubrow"><div class="sms-stack">' + reactHtml(r.m) +
+            '<div class="sms-bigemoji">' + esc(r.m.text) + '</div>' +
+          '</div>' + favStar(r.m) + '</div>' +
+        msgClose() + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
-      /* 文字里认出网址：文字照旧，下面补一张可点的链接卡；整条只发了网址就只留卡片 */
+      /* 文字里认出网址：气泡只留文字（去掉重复的原始网址），下面补一张可点的链接卡；整条只发了网址就只留卡片 */
       const L = window.Y && window.Y.links;
       const url = L ? L.first(r.m.text || '') : '';
-      const onlyLink = !!(url && !L.split(r.m.text || '').rest);
+      const split = (url && L && L.split) ? L.split(r.m.text || '') : { rest: r.m.text || '' };
+      const rest = split.rest;
+      const onlyLink = !!(url && !rest);
       if (!onlyLink) {
+        const shown = rest || r.m.text || '';
         const V = window.YanioVoiceUI;
         const speak = (V && typeof V.btnHTML === 'function' && (!r.mine || (V.allowMine && V.allowMine())))
-          ? V.btnHTML(r.m.text || '', r.mine) : '';
-        html += '<div class="sms-row ' + (r.mine ? 'me' : 'them') +
-          (r.firstInGroup ? ' first' : '') + isNew + '" data-i="' + ai + '">' +
-          '<div class="sms-bubble ' + (r.mine ? 'me' : 'them') +
-            (r.tail ? ' tail' : '') + '">' + quoteHtml(r.m) + esc(r.m.text) + speak + '</div>' + favStar(r.m) +
-        '</div>';
+          ? V.btnHTML(shown, r.mine) : '';
+        html += msgOpen(r, ai, '', isNew) +
+          bubOpen(r, 'sms-bubble' + (r.tail ? ' tail' : '')) +
+            esc(shown) + speak +
+          bubClose(r) + msgClose() + (url ? '' : receiptFor(ai));
       }
       if (url) {
-        html += '<div class="sms-row lcard-row ' + (r.mine ? 'me' : 'them') + isNew + '" data-i="' + ai + '">' +
-          '<div class="sms-bubble lcard-bubble ' + (r.mine ? 'me' : 'them') + '" data-fwd="' + esc(url) + '">' +
-            L.html(url) +
-          '</div>' +
-        '</div>';
+        if (onlyLink) {
+          html += msgOpen(r, ai, 'lcard-row', isNew) +
+            bubOpen(r, 'sms-bubble lcard-bubble', ' data-fwd="' + esc(url) + '"') +
+              L.html(url, { title: r.m.linkTitle || '', desc: r.m.linkDesc || '' }) +
+            bubClose(r) + msgClose() + receiptFor(ai);
+        } else {
+          html += '<div class="sms-row lcard-row ' + (r.mine ? 'me' : 'them') + isNew + '" data-i="' + ai + '">' +
+            '<div class="sms-bubble lcard-bubble ' + (r.mine ? 'me' : 'them') + '" data-fwd="' + esc(url) + '">' +
+              L.html(url, { title: r.m.linkTitle || '', desc: r.m.linkDesc || '' }) +
+            '</div>' +
+          '</div>' + receiptFor(ai);
+        }
       }
       html += viaMark(r.m);
     });
-    /* iMessage 在最后一条发出的消息下方标「已送达」 */
-    const last = part[part.length - 1];
-    if (last && (POV ? last.from === 'them' : last.from === 'me')) html += '<div class="sms-receipt">已送达</div>';
+    /* 已读回执跟着最后一条自己发出的消息，不再固定贴在列表最底部 */
     if (POV) html += povDraftsHtml();
     html = html.replace(/data-i="(\d+)"/g, function(_, ix){
       var mm = msgs[Number(ix)];
       return 'data-i="' + ix + '" data-day="' + esc(smsDayKey(mm && mm.at || 0)) + '"';
     });
-    a.log.innerHTML = html || ('<div class="sms-empty">' +
+    const finalHtml = html || ('<div class="sms-empty">' +
       '<span class="sms-empty-ic">' + ENV_IC + '</span>' +
       '<b>还没有短信</b>' +
       '<span>给' + esc(POV ? (a.c.me || '用户') : (a.c.name || '联系人')) + '发第一条短信吧。</span>' +
       '</div>');
+    /* 增量更新：只替换变化的后缀节点（新气泡 / 回执 / 贴纸），前面没变的 DOM 原样保留 */
+    const tmp = document.createElement('div');
+    tmp.innerHTML = finalHtml;
+    const oldNodes = Array.prototype.slice.call(a.log.children);
+    const newNodes = Array.prototype.slice.call(tmp.children);
+    let same = 0;
+    const minLen = Math.min(oldNodes.length, newNodes.length);
+    while (same < minLen && oldNodes[same].outerHTML === newNodes[same].outerHTML) same++;
+    if (same === oldNodes.length && same === newNodes.length) {
+      /* 完全一致：什么都不用动 */
+    } else if (same > 0) {
+      for (let ri = oldNodes.length - 1; ri >= same; ri--) a.log.removeChild(oldNodes[ri]);
+      const frag = document.createDocumentFragment();
+      for (let ai2 = same; ai2 < newNodes.length; ai2++) frag.appendChild(newNodes[ai2]);
+      a.log.appendChild(frag);
+    } else {
+      a.log.innerHTML = finalHtml;
+    }
     hydrateSmsQuoteImgs(a.log);
     if (toBottom) {
       /* 图片 / GIF 是异步解码的：刚渲染完时高度还没撑开，滚底落在旧高度上。
@@ -626,8 +943,8 @@
       });
       a.stick = true;
       Array.prototype.forEach.call(a.log.querySelectorAll('img'), function (im) {
-        if (im.complete || im.dataset.smsStick) return;
-        im.dataset.smsStick = '1';
+        if (im.complete || im._smsStick) return;
+        im._smsStick = 1;
         im.addEventListener('load', function () {
           if (!a.log.isConnected || !a.stick) return;
           if (Math.abs(a.log.scrollTop - a.stickTop) > 8) return; /* 用户上翻过，不抢视野 */
@@ -710,6 +1027,13 @@
       msg.from = 'them';
       msg.at = Date.now();
       t.msgs.push(msg);
+      /* 对方回消息时把他的已读回执落到我方此前消息上 */
+      if (!POV) {
+        for (let k = t.msgs.length - 2; k >= 0; k--) {
+          const old = t.msgs[k];
+          if (old && old.from === 'me' && !old.readAt) old.readAt = msg.at;
+        }
+      }
       H.save();
       try {
         window.dispatchEvent(new CustomEvent('yanio:contact-message', {
@@ -734,7 +1058,15 @@
     if (!t) return;
     const C0 = contactsApi();
     const cid = (C0 && C0.contactFromThreadId ? (C0.contactFromThreadId(t.id) || {}).id : '') || contact().id;
+    try {
+      const P = window.YanioChatPerm || (window.Y && Y.chatPerm);
+      if (P && typeof P.can === 'function' && !P.can('reply', 'sms', cid)) return;
+    } catch (e) {}
     const conf = cfg('sms', cid);
+    /* TA 随机给我的消息贴贴纸（已读不回也照贴，和回不回话无关） */
+    if (String(text || '') !== '拍了拍你') {
+      try { scheduleAutoReact(t, 'sms', cid, conf); } catch (e) {}
+    }
     const rn = conf.rn || { on: true, pct: 0 };
     const silent = rn.on && !smsLastSilent && Math.random() * 100 < (rn.pct || 0);
     smsLastSilent = silent;
@@ -816,31 +1148,170 @@
     const titleEl = document.getElementById('panel-title');
     const psmsTop = document.querySelector('.psms-top');
     const searchBtnHTML = '<button class="rk-inline-search-btn sms-search-btn" id="sms-search-btn" type="button" aria-label="搜索短信" title="搜索短信"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="m15.6 15.6 4.3 4.3"/></svg></button>';
+    const hiddenSearchHTML = '<button class="rk-inline-search-btn sms-search-btn" id="sms-search-btn" type="button" aria-label="搜索短信" hidden></button>';
     const callBtnHTML = POV ? '' :
-      '<button class="sms-call-btn" type="button" data-sms-call aria-label="语音通话" title="语音通话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3.8l3.1 3.1-1.6 3c1.4 3 3.3 4.9 6.4 6.4l3-1.6 3.1 3.1-2.2 2.8c-6.2.8-12.6-5.6-13.4-11.8z"/></svg></button>';
-    const canSwitch = !POV && contactList().length > 1;
+      '<button class="sms-call-btn" type="button" data-sms-call aria-label="视频通话" title="视频通话"><svg viewBox="0 0 28 24" aria-hidden="true"><rect x="2.5" y="5.5" width="16" height="13" rx="4"/><path d="M18.5 10.2 25 6.6v10.8l-6.5-3.6z"/></svg></button>';
+    const canSwitch = !POV;
     const switchBtnHTML = canSwitch
-      ? '<button class="sms-contact-switch" type="button" data-sms-switch aria-label="切换联系人" title="切换联系人"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5 15.5 12 9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+      ? '<button class="sms-contact-switch" type="button" data-sms-switch aria-label="联系人与搜索" title="联系人与搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5 15.5 12 9 18.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
       : '';
-    if (titleEl) {
-      titleEl.innerHTML =
-        '<span class="sms-nav">' +
-          '<span class="sms-nav-name">' + esc(c.name) + '</span>' +
+    const shownName = POV ? (c.me || '用户') : (c.name || '联系人');
+    const avaSrc = contactAvatar(c);
+    const navHTML =
+      '<span class="sms-nav">' +
+        '<span class="sms-nav-ava' + (avaSrc ? ' has-img' : '') + '">' +
+          (avaSrc ? '<img src="' + esc(avaSrc) + '" alt="" decoding="async">' : PERSON_IC) +
+        '</span>' +
+        '<span class="sms-nav-line">' +
+          '<span class="sms-nav-name">' + esc(shownName) + '</span>' +
           switchBtnHTML +
-        '</span>' + callBtnHTML + searchBtnHTML;
-      const swBtn = titleEl.querySelector('[data-sms-switch]');
+        '</span>' +
+      '</span>';
+    let callMenu = null;
+    function closeCallMenu() {
+      if (callMenu) { callMenu.remove(); callMenu = null; }
+      document.removeEventListener('pointerdown', onCallMenuDown, true);
+    }
+    function onCallMenuDown(e) {
+      if (callMenu && !callMenu.contains(e.target)) closeCallMenu();
+    }
+    function openCallMenu(anchor) {
+      closeCallMenu();
+      if (sheet && !sheet.hidden) hideEmoji();
+      callMenu = document.createElement('div');
+      callMenu.className = 'sms-call-menu';
+      const add = function (label, fn, soft) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        if (soft) b.className = 'soft';
+        b.textContent = label;
+        b.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          closeCallMenu();
+          fn();
+        });
+        callMenu.appendChild(b);
+      };
+      add('语音通话', function () { startRealCall('voice'); });
+      add('视频通话', function () { startRealCall('video'); });
+      add('装饰挂机', function () { startDecoCall(); }, true);
+      document.body.appendChild(callMenu);
+      const ar = anchor.getBoundingClientRect();
+      const w = callMenu.offsetWidth, h = callMenu.offsetHeight;
+      let left = Math.max(8, Math.min(window.innerWidth - w - 8, ar.right - w));
+      let top = ar.bottom + 6;
+      if (top + h > window.innerHeight - 8) top = Math.max(8, ar.top - h - 6);
+      callMenu.style.left = left + 'px';
+      callMenu.style.top = top + 'px';
+      setTimeout(function () { document.addEventListener('pointerdown', onCallMenuDown, true); }, 0);
+    }
+    function startRealCall(mode) {
+      if (H.isInCall && H.isInCall()) {
+        if (H.toast) H.toast('通话中，请先点击挂断');
+        return;
+      }
+      if (H && typeof H.startCall === 'function') {
+        H.startCall(mode, c.id);
+        return;
+      }
+      if (H.toast) H.toast('通话功能还没准备好');
+    }
+    let profileCard = null;
+    function closeProfileCard() {
+      if (profileCard) { profileCard.remove(); profileCard = null; }
+      document.removeEventListener('pointerdown', onProfileDown, true);
+      document.removeEventListener('keydown', onProfileKey, true);
+    }
+    function onProfileDown(e) {
+      if (profileCard && !profileCard.contains(e.target)) closeProfileCard();
+    }
+    function onProfileKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeProfileCard(); }
+    }
+    function openProfileCard(anchor) {
+      closeProfileCard();
+      closeCallMenu();
+      if (sheet && !sheet.hidden) hideEmoji();
+      const av = contactAvatar(c);
+      const num = c.digits || c.number || '520';
+      profileCard = document.createElement('div');
+      profileCard.className = 'sms-profile-card';
+      profileCard.innerHTML = '<div class="spc-top">' +
+          '<span class="spc-ava">' + (av ? '<img src="' + esc(av) + '" alt="">' : PERSON_IC) + '</span>' +
+          '<div class="spc-who"><b>' + esc(shownName) + '</b><span>' + esc((POV ? '对方 · ' : '号码 · ') + num) + '</span></div>' +
+        '</div>' +
+        '<div class="spc-acts">' +
+          '<button type="button" data-spc-search>搜索短信</button>' +
+          (!POV && H.openApp ? '<button type="button" data-spc-edit>编辑联系人</button>' : '') +
+        '</div>';
+      document.body.appendChild(profileCard);
+      const ar = anchor.getBoundingClientRect();
+      const w = profileCard.offsetWidth, h = profileCard.offsetHeight;
+      const left = Math.max(8, Math.min(window.innerWidth - w - 8, ar.left + ar.width / 2 - w / 2));
+      let top = ar.bottom + 8;
+      if (top + h > window.innerHeight - 8) top = Math.max(8, ar.top - h - 8);
+      profileCard.style.left = left + 'px';
+      profileCard.style.top = top + 'px';
+      profileCard.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (ev.target.closest('[data-spc-search]')) {
+          closeProfileCard();
+          const sb = el.querySelector('#sms-search-btn') || document.getElementById('sms-search-btn');
+          if (sb) { try { sb.click(); } catch (e) {} }
+          return;
+        }
+        if (ev.target.closest('[data-spc-edit]')) {
+          closeProfileCard();
+          if (H.openApp) H.openApp('contacts');
+        }
+      });
+      setTimeout(function () {
+        document.addEventListener('pointerdown', onProfileDown, true);
+        document.addEventListener('keydown', onProfileKey, true);
+      }, 0);
+    }
+    function bindHeader(root) {
+      if (!root) return;
+      const swBtn = root.querySelector('[data-sms-switch]');
       if (swBtn) swBtn.addEventListener('click', function (e) {
         e.preventDefault(); e.stopPropagation();
         openContactSwitch(swBtn);
       });
-      const callBtn = titleEl.querySelector('[data-sms-call]');
+      const callBtn = root.querySelector('[data-sms-call]');
       if (callBtn) callBtn.addEventListener('click', function (e) {
         e.preventDefault(); e.stopPropagation();
-        startDecoCall();
+        openCallMenu(callBtn);
       });
+      const avaBtn = root.querySelector('.sms-nav-ava');
+      if (avaBtn) {
+        avaBtn.setAttribute('role', 'button');
+        avaBtn.setAttribute('tabindex', '0');
+        avaBtn.setAttribute('aria-label', '联系人资料');
+        avaBtn.addEventListener('click', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          openProfileCard(avaBtn);
+        });
+        avaBtn.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProfileCard(avaBtn); }
+        });
+      }
+    }
+    if (titleEl) {
+      titleEl.innerHTML = navHTML + callBtnHTML;
+      bindHeader(titleEl);
     } else if (psmsTop) {
       const oldBtn = psmsTop.querySelector('.sms-search-btn');
       if (oldBtn) oldBtn.remove();
+      let navHost = psmsTop.querySelector('.psms-nav');
+      if (!navHost) {
+        const oldName = psmsTop.querySelector('.sms-nav-name');
+        if (oldName) oldName.remove();
+        navHost = document.createElement('span');
+        navHost.className = 'psms-nav';
+        psmsTop.appendChild(navHost);
+      }
+      navHost.innerHTML = navHTML + callBtnHTML;
+      bindHeader(psmsTop);
       psmsTop.insertAdjacentHTML('beforeend', searchBtnHTML);
     }
     function openContactSwitch(anchor) {
@@ -858,10 +1329,16 @@
         try { n = C.unreadSms ? Math.max(0, Math.floor(Number(C.unreadSms(x.id)) || 0)) : 0; } catch (e) {}
         return { value: x.id, label: C.name(x.id, 'sms') || x.name || '联系人', badge: n };
       });
-      if (items.length <= 1) return;
+      items.push({ value: '__sms_search__', label: '搜索短信' });
       const pick = H.dropPick ? H.dropPick({ anchor: anchor, items: items, current: c.id, className: 'sms-ddp' }) : Promise.resolve(null);
       pick.then(function (id) {
-        if (!id || id === c.id) return;
+        if (!id) return;
+        if (id === '__sms_search__') {
+          const sb = el.querySelector('#sms-search-btn') || document.getElementById('sms-search-btn');
+          if (sb) { try { sb.click(); } catch (e) {} }
+          return;
+        }
+        if (id === c.id) return;
         /* 只切短信页自己的联系人，不换聊天档案、不带动聊天 / 动态私信 */
         const ok = C.setContextId ? C.setContextId('sms', id) : C.switchTo(id);
         if (!ok) return;
@@ -874,7 +1351,7 @@
 
     el.innerHTML =
       '<div class="sms-app">' +
-        (titleEl || psmsTop ? '' : searchBtnHTML) +
+        (titleEl ? hiddenSearchHTML : (psmsTop ? '' : searchBtnHTML)) +
         '<div class="sms-log" id="sms-log" aria-live="polite"></div>' +
         '<div class="sms-typing" id="sms-typing" hidden>' +
           '<span class="sms-typing-bubble" role="status" aria-label="正在输入"><i></i><i></i><i></i></span>' +
@@ -913,10 +1390,12 @@
           '<p class="se-foot">点一下直接发送</p>' +
         '</div>' +
         '<div class="sms-quote-bar" id="sms-quote-bar" hidden>' +
-          '<span class="sms-quote-label" id="sms-quote-label">引用</span>' +
-          '<span class="sms-quote-pic" id="sms-quote-pic" hidden><img alt=""></span>' +
-          '<span class="sms-quote-text" id="sms-quote-text"></span>' +
-          '<button class="sms-quote-x" id="sms-quote-x" type="button" aria-label="取消引用">×</button>' +
+          '<div class="sms-quote-pill">' +
+            '<span class="sms-quote-label" id="sms-quote-label">引用</span>' +
+            '<span class="sms-quote-pic" id="sms-quote-pic" hidden><img alt=""></span>' +
+            '<span class="sms-quote-text" id="sms-quote-text"></span>' +
+            '<button class="sms-quote-x" id="sms-quote-x" type="button" aria-label="取消引用">×</button>' +
+          '</div>' +
         '</div>' +
         '<form class="sms-compose" id="sms-form" autocomplete="off">' +
           '<button class="sms-plus" id="sms-plus" type="button" aria-label="表情" aria-expanded="false">' +
@@ -933,6 +1412,44 @@
     const smsRoot = el.querySelector('.sms-app');
 
     const log = $('#sms-log', el);
+    /* 顶部栏「滚动收起」：停在最新消息时是大头像大字；上翻看旧消息时收成单行小头像 */
+    const panelEl = el.closest('.panel');
+    let headMini = false;
+    function setHeadMini() {
+      /* 顶栏固定大号尺寸，不再随滚动收缩（避免滑动时高度一直变化） */
+      headMini = false;
+      if (panelEl) panelEl.classList.remove('sms-head-mini');
+      if (psmsTop) psmsTop.classList.remove('sms-head-mini');
+    }
+    function syncHeadMini() { setHeadMini(); }
+    /* 定位到指定下标的原消息并高亮 */
+    function jumpToMessageIndex(hit) {
+      if (!active || typeof hit !== 'number' || hit < 0) return;
+      const a = active;
+      let guard = 0;
+      while (hit < a.from && a.from > 0 && guard++ < 60) loadOlderSms(a);
+      const row = a.log && a.log.querySelector('.sms-row[data-i="' + hit + '"]');
+      if (!row) {
+        if (H.toast) H.toast('原消息在更早的地方，上滑加载后再试');
+        return;
+      }
+      if (row.hidden) {
+        const dk = row.getAttribute('data-day');
+        const head = dk ? a.log.querySelector('[data-day-change][data-day="' + dk + '"]') : null;
+        if (head) head.click();
+      }
+      try { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { try { row.scrollIntoView(); } catch (e2) {} }
+      row.classList.add('sms-quote-hit');
+      setTimeout(function () { try { row.classList.remove('sms-quote-hit'); } catch (e) {} }, 1600);
+    }
+    function jumpToQuoted(rm) {
+      if (!rm || !rm.quote || !active || !Array.isArray(active.msgs)) return;
+      const hit = findQuoteTargetIndex(rm, active.msgs);
+      if (hit < 0) { if (H.toast) H.toast('没有找到引用的原消息'); return; }
+      jumpToMessageIndex(hit);
+    }
+    if (panelEl) panelEl.classList.remove('sms-head-mini');
+    if (psmsTop) psmsTop.classList.remove('sms-head-mini');
     const typing = $('#sms-typing', el);
     const form = $('#sms-form', el);
     const input = $('#sms-text', el);
@@ -1557,6 +2074,7 @@
         if (POV) im.viaPhone = 1;
         th.msgs.push(im);
         H.save();
+        if (!POV) playSmsSendSound();
         if (!POV && H.social && H.social.onUserMessage) {
           try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
         }
@@ -1579,6 +2097,7 @@
       if (emojiBig && (item.kind === 'emoji' || item.kind === 'sticker')) { msg.kind = 'emoji'; msg.big = 1; }
       th.msgs.push(msg);
       H.save();
+      if (!POV) playSmsSendSound();
       if (!POV && H.social && H.social.onUserMessage) {
         try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
       }
@@ -1601,14 +2120,271 @@
       if (stkMenu && !e.target.closest('.stk-menu')) closeStkMenu();
     }
 
+    /* 贴在消息上的 emoji 贴纸（iMessage Tapback / 贴纸）：长按菜单或点已有贴纸打开选择 */
+    let reactPick = null;
+    let reactPickTarget = null;
+    let reactPickBub = null;
+    function closeReactPick() {
+      if (reactPick) { reactPick.remove(); reactPick = null; }
+      reactPickTarget = null;
+      reactPickBub = null;
+      document.removeEventListener('pointerdown', onReactPickDown, true);
+    }
+    function onReactPickDown(e) {
+      if (reactPick && !reactPick.contains(e.target)) closeReactPick();
+    }
+    function applyReact(m, emoji, img, mode) {
+      if (!m) return;
+      emoji = String(emoji || '');
+      img = String(img || '');
+      let list = getReacts(m).slice();
+      let added = false;
+      if (mode === 'clear') {
+        list = [];
+      } else if (emoji || img) {
+        const idx = list.findIndex(function (r) {
+          return img ? String(r.img || '') === img : (!r.img && String(r.emoji || '') === emoji);
+        });
+        if (idx >= 0) {
+          list.splice(idx, 1);
+        } else {
+          const rec = { from: POV ? 'them' : 'me', at: Date.now() };
+          if (img) rec.img = img;
+          else rec.emoji = emoji.slice(0, 12);
+          list.push(rec);
+          if (list.length > 3) list = list.slice(-3);
+          added = true;
+        }
+      } else {
+        list = [];
+      }
+      setReacts(m, list);
+      if (added) pushReactRecent(img ? 'i:' + img : 'e:' + emoji);
+      H.save();
+      if (active && active.log) {
+        const st = active.log.scrollTop;
+        paintActive(true);
+        if (active.log) active.log.scrollTop = st;
+      }
+    }
+    function openReactPicker(bub, m) {
+      if (!bub || !m) return;
+      closeStkMenu();
+      closeFwdMenu();
+      closeReactPick();
+      if (window.Y && window.Y.links) window.Y.links.mute(600);
+      const curList = getReacts(m);
+      const curEmoji = curList.filter(function (r) { return r.emoji; }).map(function (r) { return String(r.emoji); });
+      const curImg = curList.filter(function (r) { return r.img; }).map(function (r) { return String(r.img); });
+      const isOnEmoji = function (em) { return curEmoji.indexOf(em) >= 0; };
+      const isOnImg = function (ref) { return curImg.indexOf(ref) >= 0; };
+      const lib = reactLibrary();
+      const libEmoji = lib.emojis || [];
+      const defaults = REACT_EMOJIS.filter(function (em) { return libEmoji.indexOf(em) < 0; });
+      const stickersByRef = {};
+      (lib.stickers || []).forEach(function (st) { stickersByRef[st.src] = st; });
+      function emojiBtn(em, extraCls) {
+        return '<button type="button" class="srp-em' + (isOnEmoji(em) ? ' on' : '') + (extraCls ? ' ' + extraCls : '') +
+          '" data-react-em="' + esc(em) + '" data-search="' + esc(String(em).toLowerCase()) +
+          '" aria-label="贴 ' + esc(em) + '">' + esc(em) + '</button>';
+      }
+      function stickerBtn(st, extraCls) {
+        const src = smsQuoteRefSrc(st.src);
+        const search = (String(st.name || '') + ' ' + String(st.src || '')).toLowerCase();
+        return '<button type="button" class="srp-em srp-stk' + (isOnImg(st.src) ? ' on' : '') + (extraCls ? ' ' + extraCls : '') +
+          '" data-react-img="' + esc(st.src) + '" data-search="' + esc(search) +
+          '" aria-label="贴 ' + esc(st.name) + '" title="' + esc(st.name) + '">' +
+          '<img' + (src ? ' src="' + esc(src) + '"' : ' data-sms-qref="' + esc(st.src) + '"') + ' alt="" decoding="async"></button>';
+      }
+      const recent = readReactRecent();
+      const recentEmoji = [];
+      const recentStick = [];
+      const seenRecent = {};
+      recent.forEach(function (key) {
+        if (seenRecent[key]) return;
+        seenRecent[key] = 1;
+        if (key.indexOf('i:') === 0) {
+          const ref = key.slice(2);
+          const st = stickersByRef[ref] || { src: ref, name: '贴纸' };
+          recentStick.push(st);
+        } else if (key.indexOf('e:') === 0) {
+          const em = key.slice(2);
+          if (em) recentEmoji.push(em);
+        }
+      });
+      reactPick = document.createElement('div');
+      reactPick.className = 'sms-react-pick';
+      reactPick.setAttribute('role', 'dialog');
+      reactPick.setAttribute('aria-label', '贴表情或贴纸');
+      let html = '<div class="srp-head"><b>贴到这条消息' + (curList.length ? ' · ' + curList.length + '/3' : '') + '</b>' +
+        (curList.length ? '<button type="button" class="srp-del" data-react-del>移除</button>' : '') + '</div>' +
+        '<div class="srp-search-wrap"><input class="srp-search" type="search" placeholder="搜索 emoji / 贴纸" autocomplete="off" aria-label="搜索 emoji 或贴纸"></div>' +
+        '<div class="srp-scroll">';
+      function section(label, count, gridCls, body) {
+        if (!body) return '';
+        return '<div class="srp-sec">' +
+          '<div class="srp-sub"><span>' + label + '</span>' + (count ? '<em>' + count + '</em>' : '') + '</div>' +
+          '<div class="srp-grid' + (gridCls ? ' ' + gridCls : '') + '">' + body + '</div></div>';
+      }
+      if (recentEmoji.length || recentStick.length) {
+        html += section('最近使用', 0, '',
+          recentEmoji.map(function (em) { return emojiBtn(em); }).join('') +
+          recentStick.map(function (st) { return stickerBtn(st, ''); }).join(''));
+      }
+      if (libEmoji.length) html += section('字卡库 emoji', libEmoji.length, '', libEmoji.map(function (em) { return emojiBtn(em); }).join(''));
+      if (defaults.length) html += section('常用 emoji', defaults.length, '', defaults.map(function (em) { return emojiBtn(em); }).join(''));
+      if (lib.stickers && lib.stickers.length) {
+        html += section('短信贴纸', lib.stickers.length, 'srp-stk-grid', lib.stickers.map(function (st) { return stickerBtn(st); }).join(''));
+      } else if (!POV) {
+        html += '<div class="srp-empty">还没有短信贴纸，可在 字卡库 → 聊天 → 短信贴纸 上传透明底贴纸。</div>';
+      }
+      html += '</div>';
+      if (!POV) html += '<div class="srp-foot"><button type="button" class="srp-link" data-react-manage>去字卡库添加 emoji / 短信贴纸</button></div>';
+      reactPick.innerHTML = html;
+      reactPickTarget = m;
+      reactPickBub = bub;
+      const searchEl = reactPick.querySelector('.srp-search');
+      if (searchEl) {
+        searchEl.addEventListener('input', function () {
+          const q = String(searchEl.value || '').trim().toLowerCase();
+          Array.prototype.forEach.call(reactPick.querySelectorAll('.srp-sec'), function (sec) {
+            let any = false;
+            Array.prototype.forEach.call(sec.querySelectorAll('.srp-em'), function (btn) {
+              const hit = !q || String(btn.dataset.search || '').indexOf(q) >= 0;
+              btn.hidden = !hit;
+              if (hit) any = true;
+            });
+            sec.hidden = !any;
+          });
+        });
+        searchEl.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      }
+      reactPick.addEventListener('click', function (ev) {
+        if (Date.now() - (reactPick._dragEndAt || 0) < 320) return;
+        const del = ev.target.closest('[data-react-del]');
+        const em = ev.target.closest('[data-react-em]');
+        const im = ev.target.closest('[data-react-img]');
+        const manage = ev.target.closest('[data-react-manage]');
+        if (manage) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeReactPick();
+          if (H.openApp) H.openApp('cards');
+          return;
+        }
+        if (!del && !em && !im) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const target = reactPickTarget;
+        if (!target) return;
+        const oldBadges = reactPickBub ? Array.prototype.slice.call(reactPickBub.querySelectorAll('.sms-react')) : [];
+        if (del) {
+          oldBadges.forEach(function (b) { b.classList.add('out'); });
+          closeReactPick();
+          setTimeout(function () { applyReact(target, '', '', 'clear'); }, 130);
+          return;
+        }
+        const nextEmoji = em ? (em.dataset.reactEm || '') : '';
+        const nextImg = im ? (im.dataset.reactImg || '') : '';
+        applyReact(target, nextEmoji, nextImg);
+        closeReactPick();
+      });
+      /* 长按选择项 300ms 后可拖到任意消息气泡上贴纸 */
+      reactPick.addEventListener('pointerdown', function (ev) {
+        if (ev.button) return;
+        const btn = ev.target.closest('.srp-em');
+        if (!btn) return;
+        const startX = ev.clientX, startY = ev.clientY;
+        const em = btn.dataset.reactEm || '';
+        const img = btn.dataset.reactImg || '';
+        let timer = 0, dragging = false, ghost = null;
+        const cleanup = function () {
+          clearTimeout(timer);
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onCancel);
+          if (ghost) { ghost.remove(); ghost = null; }
+        };
+        const onMove = function (me) {
+          const dx = me.clientX - startX, dy = me.clientY - startY;
+          if (!dragging) {
+            if (Math.abs(dx) > 8 || Math.abs(dy) > 8) cleanup();
+            return;
+          }
+          if (me.cancelable) me.preventDefault();
+          if (ghost) { ghost.style.left = me.clientX + 'px'; ghost.style.top = me.clientY + 'px'; }
+        };
+        const onUp = function (me) {
+          if (dragging) {
+            const x = me.clientX, y = me.clientY;
+            cleanup();
+            reactPick._dragEndAt = Date.now();
+            let below = null;
+            try { below = document.elementFromPoint(x, y); } catch (e) {}
+            const row = below && below.closest ? below.closest('.sms-row') : null;
+            const tidx = row ? Number(row.dataset.i) : -1;
+            const tmsg = (row && window.Home && window.Home && active && active.msgs && active.msgs[tidx]) || reactPickTarget;
+            if (tmsg) applyReact(tmsg, em, img);
+            closeReactPick();
+            return;
+          }
+          cleanup();
+        };
+        const onCancel = function () { cleanup(); };
+        timer = setTimeout(function () {
+          dragging = true;
+          try { if (btn.setPointerCapture) btn.setPointerCapture(ev.pointerId); } catch (e) {}
+          ghost = document.createElement('div');
+          ghost.className = 'srp-drag';
+          if (img) {
+            const src = smsQuoteRefSrc(img);
+            ghost.innerHTML = '<img' + (src ? ' src="' + esc(src) + '"' : '') + ' alt="">';
+          } else ghost.textContent = em;
+          ghost.style.left = startX + 'px';
+          ghost.style.top = startY + 'px';
+          document.body.appendChild(ghost);
+        }, 300);
+        document.addEventListener('pointermove', onMove, { passive: false });
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onCancel);
+      });
+      hydrateSmsQuoteImgs(reactPick);
+      el.appendChild(reactPick);
+      const box = el.getBoundingClientRect();
+      const ar = bub.getBoundingClientRect();
+      const w = reactPick.offsetWidth, h = reactPick.offsetHeight;
+      let left = ar.left - box.left + ar.width / 2 - w / 2;
+      left = Math.max(8, Math.min(box.width - w - 8, left));
+      let top = ar.top - box.top - h - 12;
+      if (top < 8) top = ar.bottom - box.top + 12;
+      top = Math.max(8, Math.min(box.height - h - 8, top));
+      reactPick.style.left = left + 'px';
+      reactPick.style.top = top + 'px';
+      setTimeout(function () { document.addEventListener('pointerdown', onReactPickDown, true); }, 0);
+    }
+
     /* 长按 / 右键短信气泡：转发到聊天 */
     let fwdMenu = null;
     function closeFwdMenu() {
       if (fwdMenu) { fwdMenu.remove(); fwdMenu = null; }
       document.removeEventListener('pointerdown', onFwdDown, true);
+      document.removeEventListener('keydown', onFwdKey, true);
     }
     function onFwdDown(e) {
       if (fwdMenu && !fwdMenu.contains(e.target)) closeFwdMenu();
+    }
+    function onFwdKey(e) {
+      if (!fwdMenu) return;
+      const btns = Array.prototype.slice.call(fwdMenu.querySelectorAll('button'));
+      if (!btns.length) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeFwdMenu(); return; }
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const cur = btns.indexOf(document.activeElement);
+      let next = cur;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = cur < 0 ? 0 : (cur + 1) % btns.length;
+      else next = cur <= 0 ? btns.length - 1 : cur - 1;
+      btns[next].focus();
     }
     function openFwdMenu(bub, x, y) {
       const row = bub && bub.closest('.sms-row');
@@ -1618,11 +2394,14 @@
       if (window.Y && window.Y.links) window.Y.links.mute(600);
       closeFwdMenu();
       closeStkMenu();
+      closeReactPick();
       fwdMenu = document.createElement('div');
       fwdMenu.className = 'stk-menu sms-act-menu';
+      fwdMenu.setAttribute('role', 'menu');
       const addBtn = function (label, fn) {
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.setAttribute('role', 'menuitem');
         btn.textContent = label;
         btn.addEventListener('click', function (ev) {
           ev.stopPropagation();
@@ -1638,6 +2417,7 @@
           !(YanioVoiceUI.btnOn && YanioVoiceUI.btnOn())) {
         addBtn('朗读', function () { YanioVoiceUI.speak(m.text || ''); });
       }
+      addBtn(getReacts(m).length ? '换个贴纸' : '贴表情', function () { openReactPicker(bub, m); });
       addBtn('引用', function () { setQuote(m); });
       addBtn('复制', function () { copyText(bodyText); });
       addBtn(favOn(m, POV) ? '取消收藏' : '收藏', function () {
@@ -1662,7 +2442,7 @@
       top = Math.max(8, Math.min(top, box.height - h - 8));
       fwdMenu.style.left = left + 'px';
       fwdMenu.style.top = top + 'px';
-      setTimeout(function () { document.addEventListener('pointerdown', onFwdDown, true); }, 0);
+      setTimeout(function () { document.addEventListener('pointerdown', onFwdDown, true); document.addEventListener('keydown', onFwdKey, true); }, 0);
     }
 
     let fwdPress = null;
@@ -1678,7 +2458,7 @@
     log.addEventListener('pointerdown', function (e) {
       if (e.button) return;
       const bub = e.target.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img');
-      if (!bub || e.target.closest('.sms-bubstk')) return;
+      if (!bub || e.target.closest('.sms-bubstk') || e.target.closest('.sms-react')) return;
       fwdCancel();
       fwdPress = {
         x: e.clientX, y: e.clientY,
@@ -1692,12 +2472,34 @@
       window.addEventListener('pointerup', fwdCancel, { once: true });
     });
     log.addEventListener('contextmenu', function (e) {
+      const rt = e.target.closest('.sms-react');
+      if (rt) {
+        e.preventDefault();
+        const bub = rt.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img');
+        const row = rt.closest('.sms-row');
+        const m = row && active && active.msgs && active.msgs[Number(row.dataset.i)];
+        if (bub && m) openReactPicker(bub, m);
+        return;
+      }
       const bub = e.target.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img');
       if (!bub) return;
       e.preventDefault();
       openFwdMenu(bub, e.clientX, e.clientY);
     });
-    log.addEventListener('scroll', closeFwdMenu, { passive: true });
+    log.addEventListener('scroll', function () {
+      closeFwdMenu();
+      closeReactPick();
+      syncHeadMini();
+    }, { passive: true });
+    log.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const qHit = e.target.closest('.sms-quote-out');
+      if (!qHit) return;
+      e.preventDefault();
+      const qrow = qHit.closest('.sms-row');
+      const qm = qrow && active && active.msgs && active.msgs[Number(qrow.dataset.i)];
+      if (qm) jumpToQuoted(qm);
+    });
 
     /* 滚到顶：下一帧补一页更早的短信，不动当前视野 */
     let moreTimer = 0;
@@ -1715,6 +2517,32 @@
     }, { passive: true });
     log.addEventListener('click', function (e) {
       if (e.target.closest('[data-sms-more]')) { loadOlderSms(active); return; }
+      const qHit = e.target.closest('.sms-quote-out');
+      if (qHit) {
+        e.preventDefault();
+        e.stopPropagation();
+        const qrow = qHit.closest('.sms-row');
+        const qm = qrow && active && active.msgs && active.msgs[Number(qrow.dataset.i)];
+        if (qm) jumpToQuoted(qm);
+        return;
+      }
+      const rbadge = e.target.closest('.sms-react');
+      if (rbadge) {
+        e.preventDefault();
+        e.stopPropagation();
+        const rbub = rbadge.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img');
+        const rrow = rbadge.closest('.sms-row');
+        const rm = rrow && active && active.msgs && active.msgs[Number(rrow.dataset.i)];
+        if (rbub && rm) openReactPicker(rbub, rm);
+        return;
+      }
+      const vbtn = e.target.closest('[data-sms-voice]');
+      if (vbtn) {
+        const vi = Number(vbtn.getAttribute('data-sms-voice'));
+        const vm = active && active.msgs && active.msgs[vi];
+        if (vm && vm.kind === 'voice' && vm.audio) playSmsVoice(vm.audio);
+        return;
+      }
       var dayHead = e.target.closest('[data-day-change]');
       if (dayHead && log.contains(dayHead)) {
         var dayKey = dayHead.dataset.day;
@@ -1900,9 +2728,30 @@
 
     input.addEventListener('input', syncSend);
     syncSend();
+    let unreadAt = 0;
+    if (!POV) {
+      try { const C0 = contactsApi(); if (C0 && C0.readAt) unreadAt = Number(C0.readAt('sms', c.id)) || 0; } catch (e) {}
+    }
     active = { el: el, log: log, typing: typing, thread: t, c: c, forceBottom: true, from: null, openedAt: Date.now() };
     paintActive();
     syncTyping();
+    setTimeout(syncHeadMini, 0);
+    /* 打开会话后把已读水位推到最新来信（未读分割线按打开前的水位保留这一次） */
+    if (!POV) {
+      try {
+        const C0 = contactsApi();
+        if (C0 && C0.markRead) {
+          let lastIn = 0;
+          (t.msgs || []).forEach(function (x) {
+            if (x && x.from === 'them' && (Number(x.at) || 0) > lastIn) lastIn = Number(x.at) || 0;
+          });
+          if (lastIn > unreadAt) {
+            C0.markRead('sms', c.id, lastIn);
+            if (H.badges && typeof H.badges.refresh === 'function') { try { H.badges.refresh(); } catch (e) {} }
+          }
+        }
+      } catch (e) {}
+    }
 
     plus.addEventListener('click', function () { openEmoji(sheet.hidden); });
     /* 拍一拍：短信没有联系人头像可点，用输入栏矢量「拍」键打开共用浮层 */
@@ -2023,6 +2872,7 @@
       th.msgs.push(msg);
       clearQuote();
       H.save();
+      if (!POV) playSmsSendSound();
       if (!POV && H.social && H.social.onUserMessage) {
         try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
       }

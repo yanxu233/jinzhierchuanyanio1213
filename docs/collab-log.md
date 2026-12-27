@@ -1,3 +1,123 @@
+- 2026-12-27 发版 0.3.39（20261227b）：补全 0.3.38 后更新公告（迷宫/飞行棋重做、红包与真实语音、会员曲、回复节奏等 27 条）；改 version/notice/notice-history/入口哈希；自检+单测绿
+- 2026-12-27 飞行棋重做：新增大厅/开房间/邀请联系人/随机路人/聊天战报，重画棋盘与整套 UI 及夜间/真机；改 flychess*.js/css、rules、test、storage、文档；自检单测+浏览器实测绿
+- 2026-12-27 qchat「我的」页移除底部设置/夜间按钮行，设置保留右上角齿轮，夜间模式统一由控制中心全站开关控制；改 qchat.js/css、入口哈希、日志；自检单测绿
+- 2026-12-27 qchat/VChat 聊天右上角菜单新增「修改昵称和头像」，弹窗改联系人并同步桌面通讯录；改 qchat/vchat/js、vchat.css、FILEMAP；自检单测绿
+- 2026-12-27 迷宫重做：房间/邀请联系人、15-25 格空厅环路地图、TA 自动寻路与申请接管方向、纸白视觉；改 maze.js/css、test-maze、storage、文档；自检单测绿
+- 2026-12-27 聊天语音去模拟改真实录音：失败提示且不发空语音、播放只走真实音频、无音频旧记录标失效；手机内嵌聊天补 microphone 权限；改 chat/core.js、css/chat/messages.css、phone/apps/chat.js、FILEMAP；自检/单测/无头绿
+- 2026-12-27 聊天加号改白玻璃墨色图标；加号新增红包（发送弹层/朱红卡片/TA 自动领取/拆红包/说红包触发）；改 chat/{core,plus,actions,favorites}.js、css/{messages,plus,night}.css、FILEMAP；自检绿
+- 2026-12-27 音乐导入新增「移除会员音乐」：链接/歌单/电台导入可跳过会员/试听/空音频；曲库栏一键检测并确认移除；改 music/rules/css、测试、文档；单测/自检绿
+- 2026-12-27 查手机短信页隐藏右上角 ×（底部横条已负责退出），顶栏头像姓名居中、搜索键与返回键对称；改 phone/shell、app-sms.css；自检+无头绿
+- 2026-12-27 删除桌面第二页「联系人收藏」卡，动态主页卡与向日葵改为上下通栏叠放并对齐第一页顶部总高；改 index/page2/decor/pager/css/FILEMAP；自检绿
+- 2026-12-27 qchat/VChat/音乐私信接入桌面回复节奏（等待+一轮条数，可分渠道）；改 reply/settings/qchat-rules/qchat/vchat/music、文档；自检单测绿
+- 2026-12-27 去掉 VChat 朋友圈默认封面的斜向白线纹理（浅色/夜间），改 vchat.css 并重盖哈希；自检绿
+- 2026-12-27 清死代码与文档重复：删 contacts/moments 同作用域重复函数、去 AGENTS 重复 chatperm 行；补通讯录存储标签与相机开关/分类 aria-label；自检+单测+无头绿
+- 2026-12-27 音乐修会员曲仍完整播放：qijieya meting 泄露会员歌完整版；播放只走网易云官方免费外链，会员/付费曲不播并提示；改 music/rules、测试、文档；单测/自检绿
+- 2026-12-27 qchat 把「装扮」入口再加到「我的」页列表，和侧边栏/加号菜单保持一致；改 qchat.js；自检绿
+- 2026-12-27 修主题画板：跨标签/切联系人同步主题与画布、雪迹拖入底栏仍随主题改名、装修重建保留动态应用名、非雪地图案计数与首页导航标签；改 xueji/decor.js；自检绿
+- 2026-12-27 发版 0.3.38（20261227a）：VChat/qchat 动态设置、聊天截图与原生截图卡、雪迹去向/自评、qchat 点赞人/去重；自检单测绿
+- 2026-12-27 修 VChat 底栏「微信」激活态实心图标异色：重绘双气泡路径并加背景色描边留缝；改 vchat.js/css、入口哈希；自检绿
+- 2026-12-26 修截图来源(VChat/qchat)与原生截图卡、qchat点赞人/确定性动态去重、雪迹权限说明/自评、VChat残帖；改 social/moments/vchat/qchat/settings/xueji/control、文档；自检单测绿
+- 2026-12-26 雪迹升级主题画板：新增雪地/白纸/牛皮纸/夜墨四主题，首页/设置/画布可切换，全局主题存根 theme，非雪地换通用字卡与图案池；改 xueji.js/css、文档；自检绿
+- 2026-12-26 音乐/qchat 样式去重删死声明（174→133KB、121→96KB，逐状态计算样式 0 差异）；日历/迷宫/信箱/三四页卡片补降动效；自检+单测绿
+- 2026-12-26 短信/动态私信新增 TA 随机贴纸回应：设置→回复→余韵可调概率，TA 在我发出的消息气泡贴字卡库 emoji/短信贴纸（最多3枚），私信补 react 渲染；改 shared/reply、home/{settings,sms,contacts,moments}.js、moments.css、文档；自检+单测绿
+- 2026-12-26 修动态配图点不开：联系人动态图片可点开看大图、多图左右翻；改 moments.js/css；自检+单测绿
+- 2026-12-26 修 VChat/音乐不接全局字体；补斗地主/大富翁/飞行棋存储标签与备份提醒；清根目录 nul；改 vchat/music.css、storage.js；自检+单测+无头绿
+- 2026-12-26 设置→动态补全 VChat/qchat 发圈与回应概率权限、截图去向与雪迹图发朋友圈/说说；改 settings/social/vchat/qchat/xueji/checkin-ui/control、文档；自检单测绿
+- 2026-12-26 qchat 新增说说九宫格多图、消息时间分组、主题预设/自定义色、主页图片、多首来电铃声与通话页；改 qchat.js/rules/css、文档；单测绿
+- 2026-12-26 设置新增「聊天框」权限：六框主动/回复/转发/雪迹发送（默认只发聊天）+按联系人覆盖，并收拢 qchat/VChat/音乐私信设置；转发与雪迹按权限走；自检单测绿
+- 2026-12-26 VChat 视觉优化：连续消息合并头像、预览类型图标/输入中动效、动态 9 宫格配图与发布弹层、封面纹理、我页在线点、状态/礼盒/入场微动效；改 vchat.js/css、测试、文档；单测绿
+- 2026-12-26 qchat 细节优化：资料卡蓝封面与居中状态胶囊、字号对比度、按钮按压与面板/气泡过渡、减少动效兜底；改 qchat.css；自检绿
+- 2026-12-26 VChat 新增微信式「设个状态」全屏页与自定义/清除；消息页去大搜索条，搜索键挪到加号左侧并顶栏过滤；改 vchat.js/css、测试、文档；自检单测绿
+- 2026-12-26 qchat 侧边栏新增装扮：底部栏图标/选中色取消、头像挂件、气泡色、全局与单会话背景、来电铃声；改 qchat.js/rules/css、文档；单测自检绿
+- 2026-12-26 焦点环不再套输入框/文本域（含阅读目录、记录搜索），修 VChat/聊天/短信等聚焦灰框；改三份基础样式、tokens、reading、recordkit；自检绿
+- 2026-12-26 VChat 底部「发现」改直连「朋友圈」标签、消息页去状态条、朋友圈头像/昵称进个人朋友圈主页；改 vchat.js/css、测试、文档；自检单测绿
+- 2026-12-26 qchat 按真机参考稿换 QQ 蓝气泡/转账卡/状态选中、纯黑夜间与天空海面动态背景；补聊天气泡脸按钮；改 qchat.js/css；自检单测绿
+- 2026-12-26 短信移除「未读消息」分割线显示；改 sms.js/sms.css、FILEMAP；自检绿
+- 2026-12-26 VChat 照微信参考图精修：点阵聊天底、返回只留箭头+耳朵、图片叠片展开、文件卡片、语音按住说话、礼盒蝴蝶结/转账/红包卡与「我」页结构；改 vchat.js/css、测试、文档；自检单测绿
+- 2026-12-26 删短信「N 条回复」入口；引用改左侧竖线强调小卡；统一短信状态栏与顶栏底色消除色差；改 sms.js/sms.css/app-sms.css/native-night.css、文档；自检绿
+- 2026-12-26 qchat 界面一致性优化：圆头像、去输入框双线/蓝选区、弹窗字段与加号面板、我的页按钮成卡、切页过渡；改 qchat.css/js；自检单测绿
+- 2026-12-26 短信引用改轻量填充胶囊（贴回复同侧、去尾巴连线与 title 气泡）；顶栏固定大号不随滚动变高；改 sms.js/sms.css、文档；自检+单测绿
+- 2026-12-26 qchat 引用消息按 QQ 参考稿：气泡内浅灰圆角块、昵称+上箭头、引用正文分层；改 qchat.js/css；自检+单测绿
+- 2026-12-26 短信八项增强：输入栏引用胶囊、回复线程计数跳转、气泡按压/尾巴优化、增量DOM更新、贴纸最近/搜索/拖拽/最多3枚、顶栏毛玻璃与头像资料卡、时间胶囊/未读线/发送音效、减少动效与键盘无障碍；改 sms.js/sms.css、文档；自检+单测绿
+- 2026-12-26 qchat 按参考稿改中性黑白灰与QQ空间布局：五入口说说/日志/相册/留言/更多、动态日志/留言面板、置顶深色标题栏、红包含转账卡；改 qchat.js/css；自检单测绿
+- 2026-12-26 短信顶栏按钮改圆形底+姓名胶囊（夜间深灰底白图标），引用胶囊单行省略并按原消息侧对齐、圆头弯钩连线；改 sms.js/sms.css/app-sms.css/native-night.css、FILEMAP；自检绿
+- 2026-12-26 短信顶栏收起优化：保持上下结构仅平滑缩小头像/字与高度，加入滞回阈值防抖；改 sms.css/app-sms.css/sms.js；自检绿
+- 2026-12-26 qchat 视觉精修：暖栗强调、玻璃顶/底栏、纸感渐变、卡片阴影、气泡转角、空会话头像与 QQ 线性图标；改 qchat.js/css；自检单测无头绿
+- 2026-12-26 短信全面润色：iMessage 底色/气泡配色、顶栏滚动收起+头像淡入、贴纸弹入/淡出/投影、引用两行+点击定位+S曲线、已读回执/iMessage 标记/横向长按菜单/发送弹入；改 sms.js/sms.css/app-sms.css/native-night.css、文档；自检+单测绿
+- 2026-12-26 qchat 恢复 QQ 布局（四栏、QQ空间动态流、消息页头像在线）并保持全站纸白墨色/夜间/全局字体；改 qchat.js/css、FILEMAP；自检+单测+无头绿
+- 2026-12-26 qchat 改回微信视觉：中性灰白底+无衬线、方头像、石蓝灰昵称、樱花天空封面、微信式我的页；保留纸墨夜间色系；改 qchat.js/css、FILEMAP；自检+单测+无头绿
+- 2026-12-26 短信贴纸小尾巴缩小内收、外点拉近（减少露出的圆）；改 sms.css；自检绿
+- 2026-12-26 短信顶栏按 iMessage 参考图重做：大圆头像+姓名小箭头居中、右侧描边摄像机按钮、搜索收进联系人菜单；改 sms.js、sms/app-sms.css、FILEMAP；自检绿
+- 2026-12-26 qchat 底栏/页面改微信式布局（消息·通讯录·朋友圈·我的 + 朋友圈封面动态流）；去掉微信绿，全程纸白墨色暖金棕与夜间配色；改 qchat.js/css、FILEMAP；自检+单测+无头绿
+- 2026-12-26 短信贴纸改回气泡上层并贴紧气泡外上角边缘（不再藏在气泡后/悬浮）；改 sms.css、FILEMAP；自检绿
+- 2026-12-26 qchat 改跟随全站纸墨与夜间配色：去蓝色改墨色强调、暖纸底与玻璃白卡、默认头像暖灰、全局字体；改 qchat.css/js；自检单测绿
+- 2026-12-26 短信贴纸改压在气泡外上角后面（不盖文字），引用消息重做为描边引用气泡+弯钩连线；改 sms.js/sms.css、FILEMAP；自检+单测绿
+- 2026-12-26 qchat 配色换柔和蓝灰：主蓝改 #3B82F6、气泡改渐变、底灰改冷白灰、封面降饱和；改 qchat.css；自检绿
+- 2026-12-26 短信贴纸位置重调：贴纸改贴气泡外侧（自己左/对方右、与气泡上沿齐平），不压文字；尺寸收至36px；改 sms.css；自检绿
+- 2026-12-26 短信输入栏聚焦去灰框（覆盖全站 focus-visible 焦点环，只保留蓝色边框）；改 sms.css；自检绿
+- 2026-12-26 短信贴纸升级：面板显示字卡库 emoji + 新增「短信贴纸」透明底上传类别，贴纸图可贴到气泡；修正贴纸外框为思考泡泡（大圆+斜角尾巴+小圆点，浅色灰白/蓝与夜间深灰/蓝配对）；改 sms/cards/materials、sms/cards css、文档；自检绿
+- 2026-12-26 qchat 按真机QQ重做：四栏、QQ空间动态流、气泡与红包转账卡、在线状态选择；去微信化与示例文案；改 qchat.js/rules/css、FILEMAP；单测/自检绿
+- 2026-12-26 短信仿 iMessage：消息气泡贴 emoji 贴纸（长按/点贴纸选，存 react）、顶栏通讯录头像、通话菜单接真实语音/视频通话（calls 支持指定联系人）；改 home/{sms,calls}.js、phone/apps/sms.js、sms/app-sms.css、文档；自检绿
+- 2026-12-26 VChat 仿微信重做界面，新增红包/转账/礼物/亲属卡绑定与微信支付扣款凭证；改 vchat.js/css、badges、测试、文档；自检单测绿
+- 2026-12-26 qchat 聊天底栏对照QQ真机：圆角输入框+常显发送，下方六键等距；改 qchat.js/css；自检+单测绿
+- 2026-12-26 音乐优化：发现搜索加清空键、无歌词改虚线卡片+粘贴歌词按钮、7天收听柱状图加大加粗；改 music.js/music.css；自检+单测+无头绿
+- 2026-12-26 大富翁加回合上限/托管/快进/8折拍卖/新事件/玩家地产列表/地图缩略图/大图默认放大/换图再来；修大图 moveBy 绕圈；改 monopoly 规则/面板/css/测试/模拟、AGENTS/FILEMAP；单测/自检/无头绿
+- 2026-12-26 qchat 底栏改消息/通讯录/朋友圈/我的及微信矢量图标；消息页居中标题搜索加号，朋友圈仿微信封面头像+白底动态流与赞评菜单；改 qchat.js/css、FILEMAP；自检+单测绿
+- 2026-12-26 qchat 动态页改黑白灰、默认头像改灰色矢量人形；改 qchat.js/css；自检+单测绿
+- 2026-12-26 音乐整体提亮：页面/玻璃卡更白、默认主页封面改白玻璃、发现主视觉改雾面浅银唱片去黑块；改 music.css；自检+单测+无头绿
+- 2026-12-26 qchat 底栏改消息/联系人/动态/我的；动态页仿QQ空间：封面资料、四入口、发说说配图、点赞评论；改 qchat.js/rules/css、FILEMAP；单测绿
+- 2026-12-26 大富翁新增小/中/大地图（20/28/36格）可在房间与大厅切换；掷骰先摇骰面再逐格慢走；改 monopoly 规则/面板/css/测试/模拟、AGENTS/FILEMAP；单测/自检/无头绿
+- 2026-12-26 动态私信列表未读从蓝点改为条数徽标（显示未读条数，超99显示99+）；改 moments.js/moments.css；check-site绿
+- 2026-12-26 音乐视觉定稿：纸白玻璃卡+宋体标题、白底黑胶发现主视觉、悬浮玻璃底栏、浅银主页封面、播放空态黑胶；自定义深色背景适配；改 music.js/music.css、FILEMAP；自检+单测+无头绿
+- 2026-12-26 修：旧装修 layoutRev≤2 缓存顺序把新四页还原成旧三页；升 layoutRev3 一次性回新默认；改 decor.js/AGENTS；自检/无头绿
+- 2026-12-26 桌面改四页并新增飞行棋与三/四页战绩小组件；改 index/pager/decor/page34/flychess及CSS、AGENTS/FILEMAP；单测/自检/无头绿
+- 2026-12-26 音乐排版修整：发现主视觉白底唱片+心情/历史并排；曲库空库收起搜索与筛选；我的主页空库合并为单张引导卡；私信「美化」移顶栏胶囊；美化色值行卡；改 music.js/music.css、FILEMAP；自检+单测绿
+- 2026-12-26 qchat 删无实现装饰：打卡/恋爱中/二维码/等级/标签/通知赞/QQ秀/会员/装扮/免流量/语音通话/空间卡/评论数；改 qchat.js/css、FILEMAP；单测绿
+- 2026-12-26 VChat 删除所有演示占位与纯装饰：顶部加号菜单/添加朋友/通讯录顶部四行/A-Z索引/发现其余项/附近页/我页服务卡包表情/二维码/聊天更多面板与语音键/朋友圈评论；赞改为直接按钮；改 vchat.js/vchat.css/FILEMAP；自检+单测绿
+- 2026-12-26 音乐 UI 精修并对齐白色桌面：发现主视觉/默认主页封面改浅色；空状态加图标动作、标题主色竖条、一起听排版修复、私信美化入口；美化改自由取色（主色/背景/私信底色/气泡）＋私信背景图上传；改 music.js/music.css、AGENTS/FILEMAP；自检/单测/无头绿
+- 2026-12-26 自选小组件新增只读动态卡：TA方位/TA心跳/阅读进度/今日回忆，点开对应应用；改 decor.js/decor.css/night.css、AGENTS/FILEMAP；check-site/无头绿
+- 2026-12-26 音乐默认改黑白灰简约（去网易红）：白灰底+黑强调、炭黑发现页；配色改 5 套（黑白/雾蓝/青绿/暮紫/樱粉）、私信背景去红霞改浅灰；未动过的旧主页 sunset 迁黑白；改 music.js/music.css、AGENTS/FILEMAP；自检/单测/无头绿
+- 2026-12-26 音乐改网易云红简约外观（白灰底/红强调/无衬线），设置加「美化」6 套配色 + 私信背景/气泡；改 music.js/music.css、AGENTS/FILEMAP；check-site/单测/无头绿
+- 2026-12-26 装修新增自选小组件：时钟/倒计时/纪念日/便签/图片/每日一句，可按页增删改；改 decor.js/decor.css/night.css、AGENTS/FILEMAP；check-site绿
+- 2026-12-26 优化二轮：全站键盘焦点环与降动效兜底；日历/迷宫收矮面板栏去重标题；音乐空库引导；信箱/迷宫小字放大；二页主页卡改真按钮去嵌套；改 tokens/chat/phone base、calendar/maze/mailbox.css、music.js、index；自检+单测+无头绿
+- 2026-12-26 音乐视觉三改：去模板英文小标、榜单单卡编号、心情文字标签、导航细横线选中、字号层级放大；改 music.js、music.css、FILEMAP；自检/单测/无头绿。
+- 2026-12-26 音乐后台播放：退出面板不停歌/重进恢复/MediaSession 控制；迷你条改底部悬浮 dock+渐隐遮罩；改 music.js、music.css、FILEMAP；自检/单测/无头绿。
+- 2026-12-26 修：qchat/VChat 底部 Home 条回桌面；顶栏告警按需；夜间漏色；小字对比/热区；二页主页卡 CTA；version 去重；开关 aria-label；改 control/notice/core/settings/checkin-ui/qchat/vchat/index/css；自检+单测绿
+- 2026-12-26 字卡库自行添加「顶部栏」补齐批量管理：勾选/全选/心情移动分组/删除；修批量选择残留与 touch 入口；改 home/cards.js、index.html；check-site/无头实测绿
+- 2026-12-26 形象头像库去掉 12 张上限与独立批量入口：正常「上传头像」一次可多选，全部收进对应头像库并去重、首张设为当前；改 home/settings.js、shared/store.js；check-site/无头实测绿
+- 2026-12-26 发版 0.3.37（20261226a）：音乐 / VChat / qchat 上线、三页重排、日历 / 迷宫 / 信箱、被查岗与大富翁升级；改 version/notice/notice-history/三入口；check-site/单测绿
+- 2026-12-25 VChat/QQ聊天接入桌面未读角标；VChat/信箱/日历/迷宫导出纯规则并补 4 个单测，CI 全量跑单测；改 badges/vchat/mailbox/calendar/maze、tools、workflow；check-site/单测绿
+- 2026-12-25 音乐封面入 IndexedDB covers（曲库留 idb 引用，旧图自动迁移）；音乐/QQ聊天/信箱定时器改按需；存储页加音乐占用与清理、备份提醒补新键；改 music/qchat/mailbox/storage；check-site/单测绿
+- 2026-12-25 VChat 配色收敛：去掉彩虹图标/渐变，统一灰白+微信绿+红点，图标改柔和绿线性；默认头像恢复灰色人形矢量；改 vchat.css；check-site 绿、无头自测绿
+- 2026-12-25 音乐配色收敛：去彩虹榜单/心情彩点，封面色板与主页6主题改低饱和暖色系；改 music.js、music-rules.js、music.css；check-site/单测/无头绿。
+- 2026-12-25 VChat 对照 GitHub 高保真微信模拟器重做结构：左对齐微信/通讯录标题+右上搜索/加号深色菜单、无我页顶栏、灰色默认人形矢量头像、发现/我彩色线性图标、聊天页「‹微信」返回、朋友圈封面与赞评弹层、底栏+Home条；改 vchat.js/css；check-site 绿、无头自测绿
+- 2026-12-25 qchat 按真机截图重做：头像昵称在线+居中搜索、白底圆角方头像列表+头像未读、底部三栏、点头像进我的页（打卡/恋爱中/资料卡/相册收藏文件钱包会员装扮免流量/设置夜间）、气泡尾+8px圆角、输入框+工具行；改 qchat.js/css/rules；单测/check-site/无头绿
+- 2026-12-25 VChat 头像升级：无头像联系人按 id 稳定生成 8 款扁平插画头像，我页/聊天/动态优先用桌面我的头像；改 vchat.js/css；check-site 绿、无头自测绿
+- 2026-12-25 桌面三页重排 4×2 宫格+新底栏；新增日历/迷宫/信箱/联系人入口，查岗改名被查岗，装修支持第三页；改 index/core/pager/decor/calls/badges；check-site/单测/无头绿
+- 2026-12-25 VChat 对照 WeUI/微信细化：状态栏、白底搜索框、通讯录功能行+字母索引、发现九行、我页完整行、朋友圈封面+赞评、输入栏语音/表情/＋发送切换、实心底栏图标；改 vchat.js/css、FILEMAP/AGENTS；无头自测绿（check-site 受并行日历/迷宫/信箱未建文件影响）
+- 2026-12-25 qchat 对照最新 QQ 界面重做：顶部头像昵称+搜索、纯白列表、左对齐聊天头+菜单、实心蓝气泡、输入框+语音相册拍摄红包表情工具行+蓝圈加号、全宽底栏；改 qchat.js/css/rules；单测/check-site/无头绿
+- 2026-12-25 音乐二轮 UI：黑胶旋转/进度填充/空歌词、歌单主视觉、设置名片、心情入口、私信点歌、主页7天脉动与切页动效；改 music.js、music.css、FILEMAP；自检/单测/无头绿。
+- 2026-12-25 音乐 UI 焕新：氛围背景/发现主视觉/黑胶播放页；新增私信聊天·分享歌·一起听邀请与我的主页；改 music.js、music.css、AGENTS/FILEMAP；自检/单测/无头绿。
+- 2026-12-25 聊天通话改到输入栏「+」面板（添加图片/通话，底部弹出；撤顶栏绿键；梦角仅图片）；新增 chat/plus.js+plus.css，改 views/chat、chat/core、topbar/pov 样式；无头实测/check-site 绿。
+- 2026-12-25 第三页新增 QQ聊天 qchat（原生 QQ9 风格：消息/联系人/动态、聊天/表情/语音/红包转账/戳戳/通话/抽屉资料）；新增 home/qchat.js、qchat-rules.js、css/home/qchat.css、tools/test-qchat.js，改 index/core、AGENTS/FILEMAP；单测/check-site 绿
+- 2026-12-25 VChat 改读桌面通讯录、删预设联系人/会话/动态；输入栏改语音/表情/＋发送切换、未读贴头像、实心 Tab 图标、默认剪影头像；改 vchat.js/css、AGENTS/FILEMAP/storage；无头绿（check-site 另报 qchat 键）
+- 2026-12-25 VChat 改原生微信视觉：灰底白列表/微信绿/绿白气泡/朋友圈式动态/子页藏底栏；改 vchat.js/css、FILEMAP；无头自测绿（check-site 另报并行 qchat 未登记键）
+- 2026-12-25 第三页新增 VChat（独立本地版）：四栏壳/聊天文字表情图片/好友动态/设置，数据存 yanio.vchat.v1；新增 home/vchat.js、css/home/vchat.css，改 index/core/doudizhu.css/storage、AGENTS/FILEMAP；check-site/无头自测绿
+- 2026-12-25 查岗记录补全：来源/TA看过的动静/我的回复/追问/收网/联动，TA主动按新动静触发（开关/概率/冷却），上限50；改checkin/checkin-ui/relay/xueji/css、AGENTS/FILEMAP；check-site绿
+- 2026-12-25 大富翁 UI 放大：新增全屏可缩放地图（165%~230%/全览/拖动/自动跟随/固定操作栏），放大时提示条不挡按钮；改 monopoly.js/css；check-site/单测/无头绿。
+- 2026-12-25 修网易云电台链接导入：/dj/program/byradio 参数改用 rid 并支持分页；失败提示区分未填接口/未登录/接口异常；改 home/music.js、tools/test-music.js；check-site/单测/无头绿。
+- 2026-12-25 音乐 UI 精简：底栏 5→3 Tab，播放页独立全屏，歌单并入曲库，概率/收藏移一起听并折叠，设置折叠去重复入口；改 home/music.js、css/home/music.css；check-site/单测/无头绿。
+- 2026-12-25 音乐支持网易云播客/电台：识别节目与电台链接，自建接口取节目详情/列表并导入，mainSong 走公开接口播放、播客无歌词提示；改 home/music.js、music-rules.js、tools/test-music.js、AGENTS/FILEMAP；check-site/单测/无头绿。
+- 2026-12-25 音乐去风险：移除 Cookie 换会员完整版接口；失败提示去官方网易云；发现/设置/弹层加非官方与版权声明；改 home/music.js、css/home/music.css、FILEMAP/AGENTS；check-site/单测绿。
+- 2026-12-24 第三页改为同款卡片+3×2 宫格，图标统一 58px 单色矢量，顶卡与宫格起点对齐、删除说明行；改 index、doudizhu/checkin/compass/reading/music.css、pager.js；check-site/无头截图绿。
+- 2026-12-24 音乐改为网易云：搜索/歌曲ID与歌单链接导入/榜单/公开接口播放与歌词/账号日推与我的歌单/一起听；改 home/music.js、music-rules.js、css/home/music.css、tools/test-music.js、AGENTS/FILEMAP、storage；check-site/单测绿。
+- 2026-12-24 聊天选图直接进系统相册（对齐序字卡）：img-source 只拦带 data-srcmenu 的图片文件框，普通选图/头像/背景/动态不再弹来源菜单，直接打开相册；字卡库「上传图片（可多选）」加 data-srcmenu="1" 保留「系统相册 / 文件管理」菜单；改 shared/img-source.js、home/cards.js、三入口哈希；发版 0.3.36（20261224c），check-site 绿
+- 2026-12-24 浏览器缺陷收尾：一起看跨频道会话/回复、链接卡自定义标题去重URL、打不开入口、GIF/PNG配图、面板关清分享层、POV单删、浏览/书签清空、短信私信语音可播；改 browser/sms/moments/linkcard/css；检查绿
+- 2026-12-24 阅读质感升级：书脊纸页叠层/自定义封面/更多菜单、正文两端对齐/点状章节装饰、已保存提示/翻页页边反馈/主题选中角标/抽屉抓手/便签消息与书签带、焦点与减少动效；改 reading.js/css、AGENTS/FILEMAP；check-site/单测/无头绿。
+- 2026-12-24 第三页新增音乐：原创合成4首+本机音频导入、歌词/歌单/队列、一起听概率互动与摘句；新增 home/music.js、music-rules.js、css/home/music.css、tools/test-music.js，改 index/core/store/storage/AGENTS/FILEMAP；check-site/单测绿。
+- 2026-12-24 指南针 UI 优化：结果卡下移并按两行定高避免按钮跳动、模拟参数与说明改折叠卡、时间线默认 3 条可展开、表盘标签高对比/中心描边/未知态虚线指针/指针最短路径旋转、日期按钮与焦点描边、标题说明单行化；改 home/compass.js、css/home/compass.css；check-site/无头 Chrome 绿。
+- 2026-12-24 修B站播放画质：改用旧版 html5 移动播放器（支持 quality 参数），默认请求最高并加 qnV2 迁移；B站页与一起看画质按钮可切换；改 browser.js/AGENTS；check-site/无头实测绿
+- 2026-12-24 阅读 UI 细化：书架筛选胶囊/封面直进/删除收进封面；阅读页透明顶栏+工具自动收起+章节装饰标题+骨架加载；设置预览与主题缩略页、一起看横排联系人/便签消息；修分页右缘漏字；改 reading.js/css；check-site/单测/无头绿。
 - 2026-12-24 发版 0.3.35 (20261224b)：阅读与指南针上线、挂机通话/全局字体、浏览器/通知/性能优化；公告按序字卡口径改逐条详细，0.3.34 与 50 版历史一并重写；改 version/notice/notice-history/三入口/AGENTS；check-site/单测绿
 - 2026-12-24 浏览器优化：返回栈/关面板续看、分享后触发回复、键盘避让、加载失败兜底、B站封面/UP/简介、搜索单删、最近浏览/稍后再看、一起看选渠道、配图与长备注；改 browser/sms/chat core/relay/home-host/css/AGENTS；check-site/test-core 绿
 - 2026-12-24 阅读 UI 重做：沉浸阅读隐藏外层面板栏、极简顶栏/点中间显隐工具/左右点击与滑动翻页/下拉回书架/可拖进度条/页边未读纸条/一起看头像堆叠；书架轻量顶部+正在读进度环+封面多变体+阅读时长；设置分页+实时预览+字体/主题卡片；目录/书签/笔记三分段+笔记卡片；一起看联系人状态卡与纸页边注；新增羊皮纸主题；改 reading 面板/样式与 AGENTS/FILEMAP；check-site/单测/无头实测绿。

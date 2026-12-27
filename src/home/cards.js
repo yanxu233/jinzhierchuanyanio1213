@@ -154,6 +154,19 @@
     if(typeof it === 'string') return it;
     return it.text || it.title || it.name || it.note || '';
   }
+  /* 顶部栏状态 / 心情字卡的批量管理路径（与分类药丸的 id 一致） */
+  function statusKindOfPath(path){
+    if(path === 'status.心情') return 'mood';
+    if(path === 'status.聊天状态') return 'chat';
+    return '';
+  }
+  function statusPathOfKind(kind){
+    return kind === 'mood' ? 'status.心情' : 'status.聊天状态';
+  }
+  function batchKeyOf(it){
+    if(it && typeof it === 'object' && it.id) return String(it.id);
+    return 't:' + String(cardText(it) || '').trim();
+  }
   function readTextFile(file){
     const U = window.Y && window.Y.util;
     if(U && U.readTextFile) return U.readTextFile(file);
@@ -174,7 +187,7 @@
     const init = (H.cardsInit && typeof H.cardsInit === 'object') ? H.cardsInit : null;
     if (H.cardsInit) H.cardsInit = null;
     let src = init && init.src === 'added' ? 'added' : 'preset';
-    let grp = init && ['cards', 'top', 'phone'].indexOf(init.grp) >= 0 ? init.grp : 'cards';
+    let grp = init && ['cards', 'touch', 'top', 'phone'].indexOf(init.grp) >= 0 ? init.grp : 'cards';
     let app = init && init.app ? String(init.app) : 'all';
     let catFilter = init && init.catFilter ? String(init.catFilter) : 'all';
     let query = '';
@@ -291,7 +304,8 @@
     }
     function match(text){ return !query || String(text == null ? '' : text).toLowerCase().indexOf(query) >= 0; }
     function catShort(path){ return MAT ? String(MAT.pathLabel(path) || path).split(' · ').pop() : path; }
-    function isChatImageCat(path){ return path === 'import.图片' || path === 'import.表情包'; }
+    function isChatStickerCat(path){ return path === 'import.短信贴纸'; }
+    function isChatImageCat(path){ return path === 'import.图片' || path === 'import.表情包' || isChatStickerCat(path); }
     function isChatVoiceCat(path){ return path === 'import.语音'; }
     function isPhoneImageCat(path){ return String(path || '').indexOf('photos.') === 0; }
     /* 上传的图片存在 IndexedDB（mref:），列表里要先换成可显示的地址 */
@@ -514,6 +528,10 @@
     /* ---------------- 顶部栏 ---------------- */
     function statusRow(kind, c, added){
       const off = statusOff(kind, c);
+      const bkey = statusPathOfKind(kind) + '::' + batchKeyOf(c);
+      const chk = (batchOn && added)
+        ? '<input type="checkbox" class="lib-check" data-bkey="' + esc(bkey) + '"' + (batchSel[bkey] ? ' checked' : '') + ' aria-label="选中这张字卡">'
+        : '';
       const lead = kind === 'chat'
         ? '<i class="st-dot tone-' + esc(c.tone || 'online') + '"></i>'
         : '<span class="st-emoji">' + esc(c.emoji || '💬') + '</span>';
@@ -536,7 +554,7 @@
       const action = switchHtml(!off, 'data-libsc="' + esc(c.id) + '" data-kind="' + kind + '"', off ? '启用这张字卡' : '关闭这张字卡') +
         editBtn +
         (added ? '<button class="st-del" type="button" data-delstatus="' + esc(c.id) + '" data-kind="' + kind + '" aria-label="删除这张字卡">×</button>' : '');
-      return '<div class="rp-card lib-card st-card' + (off ? ' off' : '') + '">' + lead +
+      return '<div class="rp-card lib-card st-card' + (off ? ' off' : '') + '">' + chk + lead +
         '<p>' + esc(c.text) + '</p>' + weightUi + action + '</div>';
     }
 
@@ -727,7 +745,7 @@
       const paths = itemPaths(path, it, added);
       const off = cardOffAt(path, it, added);
       const group = it && typeof it === 'object' && it.group ? it.group : '';
-      const thumb = it && typeof it === 'object' && it.src ? '<img class="lib-thumb" src="' + esc(imgSrc(it.src)) + '" alt="" loading="lazy" decoding="async">' : '';
+      const thumb = it && typeof it === 'object' && it.src ? '<img class="lib-thumb' + (path === 'import.短信贴纸' ? ' sticker' : '') + '" src="' + esc(imgSrc(it.src)) + '" alt="" loading="lazy" decoding="async">' : '';
       const bkey = path + '::' + MAT.batchKey(it);
       const chk = (batchOn && added)
         ? '<input type="checkbox" class="lib-check" data-bkey="' + esc(bkey) + '"' + (batchSel[bkey] ? ' checked' : '') + ' aria-label="选中这张字卡">'
@@ -920,6 +938,7 @@
       const curPath = curV.split('|')[0];
       const isActCat = curPath === 'import.触碰动作';
       const isVoiceCat = isChatVoiceCat(curPath);
+      const isStickerCat = isChatStickerCat(curPath);
       const isTouch = grp === 'touch';
       return '<div class="rp-card add-card"><div class="rp-top"><span class="rp-name">' + (isTouch ? '添加触碰字卡' : '添加聊天字卡') + '</span>' +
         '<span class="rp-top-r"><button class="id-btn fs-btn" type="button" data-add-full>全屏批量</button>' +
@@ -927,19 +946,23 @@
         '<div class="rp-fields">' +
           '<button class="id-input" type="button" id="add-card-cat" data-v="' + esc(curV) + '">' +
             esc(cardPickLabel(curV)) + '</button>' +
-          '<textarea class="id-input add-multi' + (addSmall ? ' is-small' : '') + '" id="add-card-text" rows="3" spellcheck="false" placeholder="' + (isVoiceCat ? '语音字卡请在下方上传音频文件…' : (isActCat ? '写动作名，如 捏捏脸…（可贴多行，一行一张）' : '写一张字卡…（可贴多行，一行一张）')) + '"></textarea>' +
+          '<textarea class="id-input add-multi' + (addSmall ? ' is-small' : '') + '" id="add-card-text" rows="3" spellcheck="false" placeholder="' + (isVoiceCat ? '语音字卡请在下方上传音频文件…' : (isStickerCat ? '透明底贴纸请用下方上传（PNG / WebP 最佳）…' : (isActCat ? '写动作名，如 捏捏脸…（可贴多行，一行一张）' : '写一张字卡…（可贴多行，一行一张）'))) + '"></textarea>' +
           '<div class="add-ta-meta"><span class="add-lines" id="add-card-count" aria-live="polite"></span>' +
           '<button class="id-btn add-small-btn' + (addSmall ? ' on' : '') + '" type="button" data-add-small aria-pressed="' + (addSmall ? 'true' : 'false') + '">小字</button></div>' +
           '<div class="add-row"><span class="rp-hint add-note">' + (isVoiceCat
             ? '选到「└ 分组」就把语音加进分组；只写文字不会发给联系人，真实语音请在下方上传音频。'
-            : (isActCat
-              ? '选到「└ 分组」就把动作字卡加进分组；一行一个动作名（如 捏捏脸），会自动拼成触碰句和申请问法；想自定义说法，保存后点 ✎ 再改。'
-              : '选到「└ 分组」就把字卡加进分组；可整段粘贴，一行一张自动去重；「分组管理…」可新建 / 改名 / 删除。')) + '</span>' +
+            : (isStickerCat
+              ? '选到「└ 分组」就把贴纸加进分组；透明底 PNG / WebP 请在下方上传，上传后会出现在短信消息的贴纸选择面板里。'
+              : (isActCat
+                ? '选到「└ 分组」就把动作字卡加进分组；一行一个动作名（如 捏捏脸），会自动拼成触碰句和申请问法；想自定义说法，保存后点 ✎ 再改。'
+                : '选到「└ 分组」就把字卡加进分组；可整段粘贴，一行一张自动去重；「分组管理…」可新建 / 改名 / 删除。'))) + '</span>' +
           '<button class="id-btn" type="button" data-add="cards">添加</button></div>' +
         '</div>' +
         '<div class="add-row img-tools" data-img-tools hidden>' +
-          '<label class="id-btn">上传图片<input type="file" id="add-card-file" accept="image/*" multiple class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
-          '<span class="rp-hint add-note">可多选，图片会压缩后存在本机；手机上可点「文件管理」按文件夹批量选。</span>' +
+          '<label class="id-btn">' + (isStickerCat ? '上传透明底贴纸' : '上传图片') + '<input type="file" id="add-card-file" accept="image/*" multiple data-srcmenu="1" class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
+          '<span class="rp-hint add-note">' + (isStickerCat
+            ? '可多选透明底 PNG / WebP（保留透明通道）；上传后点短信消息长按「贴表情」即可贴到气泡上。'
+            : '可多选，图片会压缩后存在本机；手机上可点「文件管理」按文件夹批量选。') + '</span>' +
         '</div>' +
         '<div class="add-row img-tools" data-voice-tools hidden>' +
           '<label class="id-btn">上传语音<input type="file" id="add-card-audio-file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.oga,.opus,.flac,.webm,.weba,.amr,.aiff,.aif,.caf,.m4b,.m4r" multiple class="x-file-off" tabindex="-1" aria-hidden="true"></label>' +
@@ -1054,6 +1077,12 @@
     /* ---------------- 整体绘制 ---------------- */
     /* 批量管理作用在当前可见的分类上（跟筛选 / 应用 / 搜索一致） */
     function currentPaths(){
+      if(grp === 'top'){
+        const out = [];
+        if(statusWanted('chat')) out.push('status.聊天状态');
+        if(statusWanted('mood')) out.push('status.心情');
+        return out;
+      }
       if(!MAT) return [];
       if(grp === 'cards' || grp === 'touch'){
         return (query || catFilter === 'all') ? listCats().map(function(c){ return c.path; }) : [catFilter];
@@ -1068,14 +1097,17 @@
     }
     function batchBarHtml(paths){
       const n = Object.keys(batchSel).length;
-      const gs = [];
-      (paths || []).forEach(function(p){
-        MAT.groupList(curMatId(), p).forEach(function(g){ if(gs.indexOf(g) < 0) gs.push(g); });
+      /* 聊天状态字卡没有分组概念，只显示聊天状态时藏掉移动控件 */
+      const canMove = (paths || []).some(function(p){
+        const sk = statusKindOfPath(p);
+        return !sk || sk === 'mood';
       });
       return '<div class="batch-bar">' +
         '<b>已选 ' + n + ' 张</b>' +
-        '<button class="id-input" type="button" id="batch-move" aria-label="移动到分组" data-v="">移动到分组…</button>' +
-        '<button class="id-btn" type="button" data-batch-move>移动</button>' +
+        (canMove
+          ? '<button class="id-input" type="button" id="batch-move" aria-label="移动到分组" data-v="">移动到分组…</button>' +
+            '<button class="id-btn" type="button" data-batch-move>移动</button>'
+          : '') +
         '<button class="id-btn danger" type="button" data-batch-del>删除所选</button>' +
         '<button class="id-btn" type="button" data-batch-all>全选</button>' +
         '<button class="id-btn" type="button" data-batch-exit>退出批量</button>' +
@@ -1126,7 +1158,7 @@
       renderTotal = 0;
       secNo = 0;
       let inner = (grp === 'cards' || grp === 'touch') ? cardsHtml() : grp === 'top' ? topHtml() : phoneHtml();
-      if(batchOn && src === 'added' && grp !== 'top') inner = batchBarHtml(currentPaths()) + inner;
+      if(batchOn && src === 'added') inner = batchBarHtml(currentPaths()) + inner;
       body.innerHTML = inner;
       if(grp === 'top') syncAddPickers();
       const lc = $('#lib-count', wrap);
@@ -1396,6 +1428,7 @@
       if(!pick || !pick.path || !ta) return;
       const lines = ta.value.split('\n').map(function(x){ return x.trim().slice(0, 180); }).filter(Boolean);
       if(isChatVoiceCat(pick.path)){ H.toast('语音字卡请回到添加面板上传音频文件'); return; }
+      if(isChatStickerCat(pick.path)){ H.toast('短信贴纸请用下方上传透明底图片'); return; }
       if(!lines.length){ H.toast('先写几张字卡，一行一张'); ta.focus(); return; }
       if(pick.path === 'import.触碰动作'){
         const builtinLabels = {};
@@ -1458,6 +1491,7 @@
       if(!pick || !ta) return;
       const path = pick.path;
       if(isChatVoiceCat(path)){ H.toast('语音字卡请在下方上传音频文件'); ta.focus(); return; }
+      if(isChatStickerCat(path)){ H.toast('短信贴纸请在下方上传透明底图片'); ta.focus(); return; }
       const lines = addLines(ta.value);
       if(!lines.length){ H.toast('先写一张字卡'); ta.focus(); return; }
       const isActPath = path === 'import.触碰动作';
@@ -1526,13 +1560,55 @@
        · 同一次选择 / 两次触发重复投递、以及库里已有的同一张图，按内容指纹跳过；
        · 整批一次 addTextBatchAsync 落盘：以前逐张 addText，素材库一超过
          localStorage 阈值就会在异步落盘的空隙读到旧副本，前面的图被覆盖丢失。 */
+    /* 透明底贴纸：保留透明通道（不能走 compressImage 的 JPEG），小图原样存，大图等比缩到 512 内再导出 WebP / PNG */
+    function readStickerData(file){
+      return new Promise(function(resolve){
+        const r = new FileReader();
+        r.onload = function(){
+          const src = String(r.result || '');
+          if(!src){ resolve(''); return; }
+          const type = String((file && file.type) || '').toLowerCase();
+          if(type === 'image/svg+xml' || type === 'image/gif' || (Number(file && file.size) || 0) <= 180 * 1024){
+            resolve(src);
+            return;
+          }
+          const img = new Image();
+          img.onload = function(){
+            try {
+              const iw = img.naturalWidth || img.width || 1, ih = img.naturalHeight || img.height || 1;
+              const k = Math.min(1, 512 / Math.max(iw, ih));
+              const w = Math.max(1, Math.round(iw * k)), h = Math.max(1, Math.round(ih * k));
+              const cv = document.createElement('canvas');
+              cv.width = w; cv.height = h;
+              const ctx = cv.getContext('2d');
+              ctx.imageSmoothingEnabled = true;
+              if(ctx.imageSmoothingQuality !== undefined) ctx.imageSmoothingQuality = 'high';
+              ctx.clearRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              let out = '';
+              try { out = cv.toDataURL('image/webp', 0.92); } catch(e) { out = ''; }
+              if(!out || out.indexOf('data:image/webp') !== 0){
+                try { out = cv.toDataURL('image/png'); } catch(e) { out = ''; }
+              }
+              resolve(out && out.length < src.length ? out : src);
+            } catch(e) { resolve(src); }
+          };
+          img.onerror = function(){ resolve(src); };
+          img.src = src;
+        };
+        r.onerror = function(){ resolve(''); };
+        r.onabort = function(){ resolve(''); };
+        r.readAsDataURL(file);
+      });
+    }
     let uploadBusy = false;
     async function uploadCardImages(files){
       if(!MAT || !files || !files.length) return;
       const pick = cardPick();
       if(!pick) return;
       const path = pick.path;
-      if(!isChatImageCat(path)){ H.toast('先选「表情包」或「图片」分类'); return; }
+      const stickerCat = isChatStickerCat(path);
+      if(!isChatImageCat(path)){ H.toast('先选「表情包」「图片」或「短信贴纸」分类'); return; }
       if(uploadBusy){ H.toast('上一批图片还在导入，请稍等'); return; }
       uploadBusy = true;
       const U = window.Y && window.Y.util;
@@ -1590,7 +1666,8 @@
           fileSeen[sig] = 1;
           try {
             let data = '';
-            if(U && U.compressImage) data = await U.compressImage(f, 1000, 0.82);
+            if(stickerCat) data = await readStickerData(f);
+            else if(U && U.compressImage) data = await U.compressImage(f, 1000, 0.82);
             else data = await new Promise(function(resolve){
               const r = new FileReader();
               r.onload = function(){ resolve(String(r.result || '')); };
@@ -1601,11 +1678,11 @@
             const fp = fpOf(data);
             if(fp && seen[fp]){ skipped++; continue; }
             if(fp) seen[fp] = 1;
-            const baseName = path === 'import.表情包' ? '表情包' : '图片';
+            const baseName = path === 'import.表情包' ? '表情包' : (stickerCat ? '贴纸' : '图片');
             const title = String(f.name || '').replace(/\.[^.]+$/, '').trim().slice(0, 60) ||
               (baseName + ' ' + (existing.length + accepted + 1));
             accepted++;
-            const item = { text: title, src: data, media: path.split('.')[1] || '图片' };
+            const item = { text: title, src: data, media: path.split('.')[1] || (stickerCat ? '短信贴纸' : '图片') };
             if(pick.group) item.group = pick.group;
             if(media && media.putMany){
               let name = '';
@@ -1641,24 +1718,24 @@
           }
         }
         if(!batch.length){
-          if(skipped) H.toast('没有新图片：' + skipped + ' 张重复已跳过');
-          else H.toast('图片没有添加成功');
+          if(skipped) H.toast('没有新' + (stickerCat ? '贴纸' : '图片') + '：' + skipped + ' 张重复已跳过');
+          else H.toast((stickerCat ? '贴纸' : '图片') + '没有添加成功');
           return;
         }
-        const wr = await MAT.addTextBatchAsync(curMatId(), batch, { name: '上传图片', count: batch.length });
+        const wr = await MAT.addTextBatchAsync(curMatId(), batch, { name: stickerCat ? '上传短信贴纸' : '上传图片', count: batch.length });
         if(!wr || !wr.saved){
           /* 写盘失败：清掉这次刚存进 IndexedDB 的图，避免留孤儿 */
           dropRefs();
-          H.toast('图片没能存进本地，这次上传没有保存', 4200);
+          H.toast((stickerCat ? '贴纸' : '图片') + '没能存进本地，这次上传没有保存', 4200);
           return;
         }
         savedOk = true;
         catFilter = path;
         draw();
-        H.toast('已添加 ' + batch.length + ' 张图片' + (skipped ? '，跳过 ' + skipped + ' 张重复' : ''));
+        H.toast('已添加 ' + batch.length + ' 张' + (stickerCat ? '短信贴纸' : '图片') + (skipped ? '，跳过 ' + skipped + ' 张重复' : ''));
       } catch(e) {
         dropRefs();
-        H.toast('图片没有添加成功');
+        H.toast((stickerCat ? '贴纸' : '图片') + '没有添加成功');
       } finally {
         uploadBusy = false;
       }
@@ -1837,6 +1914,7 @@
     function removeStatus(kind, id){
       const key = statusScopeKey(kind);
       statusWrite(key, statusRead(key).filter(function(c){ return c.id !== id; }));
+      delete batchSel[statusPathOfKind(kind) + '::' + String(id || '')];
       notifyStatus();
       draw();
       H.toast('已删除这张字卡');
@@ -1847,6 +1925,7 @@
       const entry = MAT.importedRaw(curMatId(), path).find(function(x){ return (id && x.id === id) || (!id && cardText(x) === text); });
       if(!entry) return;
       MAT.removeText(curMatId(), path, entry.id || id, cardText(entry));
+      delete batchSel[path + '::' + batchKeyOf(entry)];
       draw();
       H.toast('已删除这张字卡');
     }
@@ -2039,6 +2118,7 @@
       if(path === 'import.语音') return ['编辑语音字卡', '音频不变，只改显示名称'];
       if(path === 'import.图片') return ['编辑图片字卡', '图片不变，只改名称与分组'];
       if(path === 'import.表情包') return ['编辑表情包', '图片不变，只改名称与分组'];
+      if(path === 'import.短信贴纸') return ['编辑短信贴纸', '透明底贴纸不变，只改名称与分组'];
       if(path === 'check.查岗文案') return ['编辑查岗文案', '分组决定用在哪：开场 / 追问 / 收网'];
       if(path === 'readno.已读不回原因') return ['编辑已读不回原因', '可分别设置你与联系人手机看到的文案'];
       if(path === 'import.拍一拍') return ['编辑拍一拍字卡', '只改这一张动作文案'];
@@ -2061,7 +2141,7 @@
       const isQuiet = path === 'readno.已读不回原因';
       const isCheck = path === 'check.查岗文案';
       const isVoice = path === 'import.语音';
-      const isImage = path === 'import.图片' || path === 'import.表情包';
+      const isImage = path === 'import.图片' || path === 'import.表情包' || path === 'import.短信贴纸';
       prepareCardEditModal();
       editingGen = {
         path: path,
@@ -2794,7 +2874,7 @@
         if(existing[path]) return existing[path];
         const s = new Set();
         const list = MAT.importedRaw(curMatId(), path);
-        const mediaPath = path === 'import.表情包' || path === 'import.图片' || path === 'import.语音';
+        const mediaPath = path === 'import.表情包' || path === 'import.图片' || path === 'import.语音' || path === 'import.短信贴纸';
         for(const it of list){
           let keyItem = it;
           if(mediaPath && it && typeof it === 'object' && mediaStore && mediaStore.getRaw){
@@ -2852,7 +2932,7 @@
             else emptySkipped++;
           } else {
             const text = cardText(item);
-            const isMedia = x.path === 'import.表情包' || x.path === 'import.图片' || x.path === 'import.语音';
+            const isMedia = x.path === 'import.表情包' || x.path === 'import.图片' || x.path === 'import.语音' || x.path === 'import.短信贴纸';
             const itemKey = (text || (isMedia && (item.src || item.audio))) ? MAT.cardDedupeKey(x.path, item) : '';
             const key = x.path + '\u0000' + itemKey;
             if(!itemKey){
@@ -3034,6 +3114,14 @@
       if(e.target.id === 'batch-move'){
         const gs = [];
         selPaths().forEach(function(p){
+          if(statusKindOfPath(p) === 'mood'){
+            statusRead(statusScopeKey('mood')).forEach(function(c){
+              const g = c && c.group ? String(c.group).trim() : '';
+              if(g && gs.indexOf(g) < 0) gs.push(g);
+            });
+            return;
+          }
+          if(statusKindOfPath(p) || !MAT) return;
           MAT.groupList(curMatId(), p).forEach(function(g){ if(gs.indexOf(g) < 0) gs.push(g); });
         });
         const items = [{ value: '__ungrouped__', label: '未分组' }].concat(
@@ -3130,35 +3218,78 @@
       const bx = e.target.closest('[data-batch-exit]');
       if(bx){ batchOn = false; batchSel = {}; draw(); return; }
       const ba = e.target.closest('[data-batch-all]');
-      if(ba && MAT){
+      if(ba){
         currentPaths().forEach(function(p){
+          const sk = statusKindOfPath(p);
+          if(sk){
+            statusRead(statusScopeKey(sk)).forEach(function(it){ batchSel[p + '::' + batchKeyOf(it)] = 1; });
+            return;
+          }
+          if(!MAT) return;
           MAT.importedRaw(curMatId(), p).forEach(function(it){ batchSel[p + '::' + MAT.batchKey(it)] = 1; });
         });
         draw();
         return;
       }
       const bm = e.target.closest('[data-batch-move]');
-      if(bm && MAT){
+      if(bm){
         const selOpt = $('#batch-move', wrap);
         const v = selV(selOpt);
         if(!v){ H.toast('先在左边选一个分组'); return; }
         if(!Object.keys(batchSel).length){ H.toast('先勾选要移动的字卡'); return; }
         const group = v === '__ungrouped__' ? '' : v;
+        const paths = selPaths();
         let n = 0;
-        selPaths().forEach(function(p){ n += MAT.moveCards(curMatId(), p, batchSel, group); });
+        paths.forEach(function(p){
+          const sk = statusKindOfPath(p);
+          if(sk){
+            /* 只有心情字卡带分组；聊天状态字卡没有分组概念，跳过 */
+            if(sk !== 'mood') return;
+            const key = statusScopeKey('mood');
+            const list = statusRead(key);
+            let changed = false;
+            list.forEach(function(c){
+              if(!batchSel[p + '::' + batchKeyOf(c)]) return;
+              if(group) c.group = group;
+              else delete c.group;
+              n++;
+              changed = true;
+            });
+            if(changed){ statusWrite(key, list); notifyStatus(); }
+            return;
+          }
+          if(MAT) n += MAT.moveCards(curMatId(), p, batchSel, group);
+        });
         batchSel = {};
         draw();
+        if(!n && paths.length && paths.every(function(p){ return statusKindOfPath(p) === 'chat'; })){
+          H.toast('聊天状态字卡没有分组，可直接批量删除');
+          return;
+        }
         H.toast(n ? (group ? '已移动 ' + n + ' 张到「' + group + '」' : '已把 ' + n + ' 张移出分组') : '没有可移动的字卡');
         return;
       }
       const bd = e.target.closest('[data-batch-del]');
-      if(bd && MAT){
+      if(bd){
         const n = Object.keys(batchSel).length;
         if(!n){ H.toast('先勾选要删除的字卡'); return; }
         H.confirm('删除字卡', '删除选中的 ' + n + ' 张字卡？删除后不能恢复。', '删除').then(function(ok){
           if(!ok) return;
           let done = 0;
-          selPaths().forEach(function(p){ done += MAT.removeCards(curMatId(), p, batchSel); });
+          const touched = {};
+          selPaths().forEach(function(p){
+            const sk = statusKindOfPath(p);
+            if(sk){
+              const key = statusScopeKey(sk);
+              const list = statusRead(key);
+              const kept = list.filter(function(c){ return !batchSel[p + '::' + batchKeyOf(c)]; });
+              const removed = list.length - kept.length;
+              if(removed){ statusWrite(key, kept); done += removed; touched[sk] = 1; }
+              return;
+            }
+            if(MAT) done += MAT.removeCards(curMatId(), p, batchSel);
+          });
+          if(Object.keys(touched).length) notifyStatus();
           batchSel = {};
           draw();
           H.toast(done ? '已删除 ' + done + ' 张字卡' : '没有可删除的字卡');
@@ -3167,9 +3298,16 @@
       }
 
       const s = e.target.closest('[data-libsrc]');
-      if(s){ src = s.dataset.libsrc; draw(); return; }
+      if(s){
+        const next = s.dataset.libsrc;
+        /* 系统预设没有批量管理，切走时顺手退出，避免切回来残留勾选 */
+        if(next !== src && next !== 'added'){ batchOn = false; batchSel = {}; }
+        src = next;
+        draw();
+        return;
+      }
       const scBtn = e.target.closest('[data-libscope]');
-      if(scBtn){ scope = scBtn.dataset.libscope === 'exclusive' ? 'exclusive' : 'public'; catFilter = 'all'; draw(); return; }
+      if(scBtn){ scope = scBtn.dataset.libscope === 'exclusive' ? 'exclusive' : 'public'; catFilter = 'all'; batchSel = {}; draw(); return; }
       const cidBtn = e.target.closest('[data-libcid]');
       if(cidBtn){
         const id = cidBtn.dataset.libcid || '';
@@ -3178,6 +3316,7 @@
         } catch(e) {}
         contactMid = materialId();
         catFilter = 'all';
+        batchSel = {};
         draw();
         return;
       }

@@ -2717,6 +2717,11 @@
   async function collectExtraBackup() {
     const r = await dumpExtraStore('yanio-reading', 2, ['books', 'fonts']);
     const d = await dumpExtraStore('yanio-decor', 1, ['fonts']);
+    const mu = await dumpExtraStore('yanio-music', 1, ['audio', 'covers']);
+    const mAudio = {};
+    Object.keys(mu.audio || {}).forEach(function (id) { if (mu.audio[id]) mAudio[id] = mu.audio[id]; });
+    const mCovers = {};
+    Object.keys(mu.covers || {}).forEach(function (id) { if (typeof mu.covers[id] === 'string' && mu.covers[id]) mCovers[id] = mu.covers[id]; });
     const books = {};
     Object.keys(r.books || {}).forEach(function (id) { books[id] = packExtraValue(r.books[id]); });
     const rf = {};
@@ -2731,7 +2736,7 @@
       if (v instanceof ArrayBuffer) df[id] = bytesToB64(new Uint8Array(v));
       else if (ArrayBuffer.isView(v)) df[id] = bytesToB64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
     });
-    return { reading: { books: books, fonts: rf }, decor: { fonts: df } };
+    return { reading: { books: books, fonts: rf }, decor: { fonts: df }, music: { audio: mAudio, covers: mCovers } };
   }
   function writeExtraStore(name, version, stores, map) {
     return openExtraDb(name, version, stores).then(function (db) {
@@ -2772,11 +2777,39 @@
       const b = b64ToBytes(d.fonts[id]);
       df[id] = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     });
-    const any = Object.keys(books).length || Object.keys(rf).length || Object.keys(df).length;
+    const mus = extra.music && typeof extra.music === 'object' ? extra.music : {};
+    const mAudio = {};
+    const mCovers = {};
+    let mimeMap = {};
+    try {
+      const rawM = JSON.parse(localStorage.getItem('yanio.music.v1') || 'null');
+      if (rawM && Array.isArray(rawM.tracks)) rawM.tracks.forEach(function (t) { if (t && t.id) mimeMap[String(t.id)] = String(t.mime || ''); });
+    } catch (er) {}
+    Object.keys(mus.audio || {}).forEach(function (id) {
+      const v = mus.audio[id];
+      const mime = mimeMap[id] || 'audio/mpeg';
+      try {
+        if (typeof Blob !== 'undefined' && v instanceof Blob) {
+          mAudio[id] = v.type ? v : v.slice(0, v.size, mime);
+        } else if (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer) {
+          mAudio[id] = new Blob([v], { type: mime });
+        } else if (ArrayBuffer.isView(v)) {
+          mAudio[id] = new Blob([v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)], { type: mime });
+        } else if (v && typeof v === 'object' && typeof v.__b64 === 'string') {
+          const bytes = b64ToBytes(v.__b64);
+          mAudio[id] = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)], { type: v.type || mime });
+        }
+      } catch (er) {}
+    });
+    Object.keys(mus.covers || {}).forEach(function (id) {
+      if (typeof mus.covers[id] === 'string' && mus.covers[id]) mCovers[id] = mus.covers[id];
+    });
+    const any = Object.keys(books).length || Object.keys(rf).length || Object.keys(df).length || Object.keys(mAudio).length || Object.keys(mCovers).length;
     if (!window.indexedDB) return !any;
     const ok1 = await writeExtraStore('yanio-reading', 2, ['books', 'fonts'], { books: books, fonts: rf });
     const ok2 = await writeExtraStore('yanio-decor', 1, ['fonts'], { fonts: df });
-    return ok1 && ok2;
+    const ok3 = await writeExtraStore('yanio-music', 1, ['audio', 'covers'], { audio: mAudio, covers: mCovers });
+    return ok1 && ok2 && ok3;
   }
 
   S.exportAll = async function () {
@@ -2786,12 +2819,25 @@
       const raw = await S.media.getRaw(name);
       if (raw) media[name] = raw;
     }
+    const extra = await collectExtraBackup();
+    if (extra && extra.music && extra.music.audio) {
+      const ids = Object.keys(extra.music.audio);
+      for (let i = 0; i < ids.length; i++) {
+        const v = extra.music.audio[ids[i]];
+        if (v && typeof Blob !== 'undefined' && v instanceof Blob) {
+          const du = await blobToDataUrl(v);
+          const comma = du.indexOf(',');
+          extra.music.audio[ids[i]] = comma >= 0 ? { __b64: du.slice(comma + 1), type: v.type || '' } : null;
+          if (i % 4 === 3) await new Promise(function (r) { setTimeout(r, 0); });
+        }
+      }
+    }
     const payload = {
       app: 'yanio',
       version: 2,
       exportedAt: Date.now(),
       ls: state.ls,
-      extras: await collectExtraBackup()
+      extras: extra
     };
     if (Object.keys(media).length) payload.media = media;
     return payload;
@@ -3019,6 +3065,18 @@
         data: b64ToBytes(extra.decor.fonts[id])
       });
     });
+    Object.keys((extra.music && extra.music.audio) || {}).forEach(function (id) {
+      const b = extra.music.audio[id];
+      if (b && typeof Blob !== 'undefined' && b instanceof Blob) {
+        entries.push({ name: 'music/audio/' + encodeURIComponent(id) + '.bin', data: b });
+      }
+    });
+    Object.keys((extra.music && extra.music.covers) || {}).forEach(function (id) {
+      entries.push({
+        name: 'music/covers/' + encodeURIComponent(id) + '.json',
+        data: new TextEncoder().encode(JSON.stringify(String(extra.music.covers[id])))
+      });
+    });
     return buildZipBlob(entries, onProgress);
   };
 
@@ -3104,12 +3162,22 @@
     }
     let extras = null;
     if (data.extras === true) {
-      extras = { reading: { books: {}, fonts: {} }, decor: { fonts: {} } };
+      extras = { reading: { books: {}, fonts: {} }, decor: { fonts: {} }, music: { audio: {}, covers: {} } };
       const extraEntries = entries.filter(function (e) {
-        return e.name.indexOf('reading/books/') === 0 || e.name.indexOf('reading/fonts/') === 0 || e.name.indexOf('decor/fonts/') === 0;
+        return e.name.indexOf('reading/books/') === 0 || e.name.indexOf('reading/fonts/') === 0 || e.name.indexOf('decor/fonts/') === 0 ||
+          e.name.indexOf('music/audio/') === 0 || e.name.indexOf('music/covers/') === 0;
       });
       for (let i = 0; i < extraEntries.length; i++) {
         const e = extraEntries[i];
+        if (e.name.indexOf('music/audio/') === 0 && /\.bin$/.test(e.name)) {
+          let id = '';
+          try { id = decodeURIComponent(e.name.slice('music/audio/'.length, -4)); } catch (er) { id = ''; }
+          if (id) {
+            try { extras.music.audio[id] = await entryBlob(e); } catch (er) {}
+          }
+          if (i % 2 === 1) await new Promise(function (r) { setTimeout(r, 0); });
+          continue;
+        }
         const buf = await blobArrayBuffer(await entryBlob(e));
         if (e.name.indexOf('reading/books/') === 0 && /\.json$/.test(e.name)) {
           let id = '';
@@ -3126,6 +3194,14 @@
           try { id = decodeURIComponent(e.name.slice('decor/fonts/'.length, -4)); } catch (er) { id = ''; }
           if (!id) continue;
           extras.decor.fonts[id] = bytesToB64(new Uint8Array(buf));
+        } else if (e.name.indexOf('music/covers/') === 0 && /\.json$/.test(e.name)) {
+          let id = '';
+          try { id = decodeURIComponent(e.name.slice('music/covers/'.length, -5)); } catch (er) { id = ''; }
+          if (!id) continue;
+          try {
+            const v = JSON.parse(new TextDecoder('utf-8').decode(buf));
+            if (typeof v === 'string' && v) extras.music.covers[id] = v;
+          } catch (er) {}
         }
         if (i % 8 === 7) await new Promise(function (r) { setTimeout(r, 0); });
       }
@@ -3218,6 +3294,38 @@
               if (!db.objectStoreNames.contains('fonts')) { db.close(); resolve(); return; }
               const tx = db.transaction('fonts', 'readwrite');
               tx.objectStore('fonts').clear();
+              tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(); };
+              tx.onerror = () => { try { db.close(); } catch (e) {} resolve(); };
+              tx.onabort = () => { try { db.close(); } catch (e) {} resolve(); };
+            } catch (e) { resolve(); }
+          };
+          rq.onerror = () => resolve();
+          rq.onblocked = () => resolve();
+        } catch (e) { resolve(); }
+      });
+    } catch (e) {}
+  }
+
+  /* 音乐音频与封面（IndexedDB yanio-music）：清空全部数据时一起抹掉 */
+  async function clearMusicDb() {
+    try {
+      await new Promise((resolve) => {
+        try {
+          const rq = indexedDB.open('yanio-music', 1);
+          rq.onupgradeneeded = () => {
+            try {
+              const d = rq.result;
+              if (!d.objectStoreNames.contains('audio')) d.createObjectStore('audio');
+              if (!d.objectStoreNames.contains('covers')) d.createObjectStore('covers');
+            } catch (e) {}
+          };
+          rq.onsuccess = () => {
+            try {
+              const db = rq.result;
+              const stores = ['audio', 'covers'].filter((n) => db.objectStoreNames.contains(n));
+              if (!stores.length) { db.close(); resolve(); return; }
+              const tx = db.transaction(stores, 'readwrite');
+              stores.forEach((n) => tx.objectStore(n).clear());
               tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(); };
               tx.onerror = () => { try { db.close(); } catch (e) {} resolve(); };
               tx.onabort = () => { try { db.close(); } catch (e) {} resolve(); };
@@ -3394,6 +3502,8 @@
     await clearReadingDb();
     /* 装修全局字体（IndexedDB yanio-decor）：清空全部数据时一起抹掉 */
     await clearDecorDb();
+    /* 音乐音频与封面（IndexedDB yanio-music）：清空全部数据时一起抹掉 */
+    await clearMusicDb();
     /* 旧版聊天兜底库（yanio-chat）连着一起清，避免残留记录下次迁移复活 */
     try { await chatIdbDel(); } catch (e) {}
     matPing('');
@@ -3421,7 +3531,6 @@
     const STYLE_KEY = 'yanio.chat.style.v1';
     const UI_KEY = 'yanio.x.ui.v1';
     const CTXS = ['chat', 'sms', 'moments'];
-    const LIB_MAX = 12;
     const NICK_MAX = 12;
     const NAME_MAX = 16;
     const IMG_RE = /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml);base64,[a-z0-9+/=]+$/i;
@@ -3593,7 +3702,7 @@
         if (!src) return;
         if (!out.some(function (e) { return e.src === src; })) out.push({ src: src, who: w });
       });
-      return out.slice(0, LIB_MAX);
+      return out;
     }
     function resolveAvaLib(list) {
       return (list || []).map(function (e) {
@@ -3615,7 +3724,7 @@
       if (st.idViews && typeof st.idViews === 'object') {
         Object.keys(st.idViews).forEach(function (c) { const v = st.idViews[c]; if (v) add(v.avaLib); });
       }
-      return out.slice(0, LIB_MAX);
+      return out;
     }
     function gatherMeAva(st) {
       const out = [];
@@ -3631,7 +3740,7 @@
       if (st.idViews && typeof st.idViews === 'object') {
         Object.keys(st.idViews).forEach(function (c) { const v = st.idViews[c]; if (v) add(v.avaLib); });
       }
-      return out.slice(0, LIB_MAX);
+      return out;
     }
     function gatherPeerNick(st, bucket) {
       const out = [];
@@ -3737,7 +3846,7 @@
               }
               addB(b.avaLib);
               if (b.idViews && typeof b.idViews === 'object') Object.keys(b.idViews).forEach(function (c) { if (b.idViews[c]) addB(b.idViews[c].avaLib); });
-              card.avaLib = av.slice(0, LIB_MAX);
+              card.avaLib = av;
             } else {
               card.name = meta.name || DEFAULT_PEER;
               card.avatar = meta.avatar || '';
@@ -3916,7 +4025,6 @@
           const stored = storedAvaFor(val, st.meAvaLib);
           if (stored && !st.meAvaLib.some(function (e) { return e.src === stored || sameAva(e.src, val); })) {
             st.meAvaLib.unshift({ src: stored, who: 'me' });
-            if (st.meAvaLib.length > LIB_MAX) st.meAvaLib.length = LIB_MAX;
           }
         }
         st.meAvatar = val;
@@ -3925,7 +4033,6 @@
           const stored = storedAvaFor(val, card.avaLib);
           if (stored && !card.avaLib.some(function (e) { return e.src === stored || sameAva(e.src, val); })) {
             card.avaLib.unshift({ src: stored, who: 'peer' });
-            if (card.avaLib.length > LIB_MAX) card.avaLib.length = LIB_MAX;
           }
         }
         card.avatar = val;
@@ -3967,8 +4074,8 @@
         seen.push(stored);
         nextLib.push({ src: stored, who: who });
       });
-      if (who === 'me') st.meAvaLib = nextLib.slice(0, LIB_MAX);
-      else card.avaLib = nextLib.slice(0, LIB_MAX);
+      if (who === 'me') st.meAvaLib = nextLib;
+      else card.avaLib = nextLib;
       syncLegacy(st);
       if (!S.saveRaw(STYLE_KEY, st)) return false;
       if (!opts.silent) emit(ctx, '');

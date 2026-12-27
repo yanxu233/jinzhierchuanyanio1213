@@ -225,9 +225,12 @@
   }
 
   /* 一张卡片的 HTML；外层 any 视图都能直接用，样式各自在对应 CSS 里 */
-  function html(raw) {
+  function html(raw, opts) {
     const m = meta(raw);
     if (!m.url) return '';
+    opts = opts || {};
+    if (opts.title) m.title = cut(String(opts.title), 60);
+    if (opts.desc) m.desc = cut(String(opts.desc), 60);
     /* 标题里已经带了站点/类型就不再重复，页脚只留来源 */
     const label = m.kind && m.kind !== '网页' &&
       m.title.indexOf(m.site) < 0 && m.title.indexOf(m.kind) < 0

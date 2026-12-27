@@ -110,25 +110,38 @@
     return '每 ' + fmtHours(cfg.autoMin) + '～' + fmtHours(cfg.autoMax) + ' 小时 · 到时 ' + cfg.autoPct + '% 概率换位' +
       (s.nextAt ? ' · 下次约 ' + fmtNext(s.nextAt) : '');
   }
-  function cfgCardHtml(s) {
+  function cfgSummaryText(s) {
+    const c = (s && s.cfg) || DEFAULT_CFG;
+    return fmtHours(c.autoMin) + '～' + fmtHours(c.autoMax) + ' 小时 · ' + c.autoPct + '%';
+  }
+  function foldArrowSvg() {
+    return '<svg class="cmp-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 9.5 12 15l5.5-5.5"/></svg>';
+  }
+  function cfgCardHtml(s, open) {
     const c = s.cfg;
     const rowPct = function (key, label) {
       return '<label class="cmp-cfg-row"><span class="cmp-cfg-label">' + esc(label) + '</span>' +
         '<span class="cmp-cfg-ctrl"><input class="cmp-cfg-num" type="number" inputmode="numeric" step="1" min="0" max="100" value="' + esc(String(c[key])) + '" data-cmp-cfg="' + key + '"><em>%</em></span></label>';
     };
-    return '<section class="cmp-card cmp-cfg-card">' +
-      '<div class="cmp-tl-head"><span class="cmp-tl-title">模拟参数</span><span class="cmp-cfg-hint">按联系人各自保存</span></div>' +
-      '<div class="cmp-cfg-list">' +
-        '<label class="cmp-cfg-row"><span class="cmp-cfg-label">自动换位间隔</span><span class="cmp-cfg-ctrl">' +
-          '<input class="cmp-cfg-num" type="number" inputmode="decimal" step="0.5" min="0.5" max="48" value="' + esc(fmtHours(c.autoMin)) + '" data-cmp-cfg="autoMin" aria-label="自动换位最短小时数"><em>~</em>' +
-          '<input class="cmp-cfg-num" type="number" inputmode="decimal" step="0.5" min="0.5" max="48" value="' + esc(fmtHours(c.autoMax)) + '" data-cmp-cfg="autoMax" aria-label="自动换位最长小时数"><em>小时</em>' +
-        '</span></label>' +
-        rowPct('autoPct', '到时换位概率') +
-        rowPct('touchPct', '触碰彩蛋概率') +
-        rowPct('unknownPct', '方向无法判断概率') +
-        rowPct('nearPct', '就在身边概率') +
+    return '<section class="cmp-card cmp-cfg-card' + (open ? ' is-open' : '') + '">' +
+      '<button type="button" class="cmp-fold-head" data-cmp-fold="cfg" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+        '<span class="cmp-tl-title">模拟参数</span>' +
+        '<span class="cmp-cfg-summary" id="cmp-cfg-summary">' + esc(cfgSummaryText(s)) + '</span>' +
+        foldArrowSvg() +
+      '</button>' +
+      '<div class="cmp-fold-body"' + (open ? '' : ' hidden') + '>' +
+        '<div class="cmp-cfg-list">' +
+          '<label class="cmp-cfg-row"><span class="cmp-cfg-label">自动换位间隔</span><span class="cmp-cfg-ctrl">' +
+            '<input class="cmp-cfg-num" type="number" inputmode="decimal" step="0.5" min="0.5" max="48" value="' + esc(fmtHours(c.autoMin)) + '" data-cmp-cfg="autoMin" aria-label="自动换位最短小时数"><em>~</em>' +
+            '<input class="cmp-cfg-num" type="number" inputmode="decimal" step="0.5" min="0.5" max="48" value="' + esc(fmtHours(c.autoMax)) + '" data-cmp-cfg="autoMax" aria-label="自动换位最长小时数"><em>小时</em>' +
+          '</span></label>' +
+          rowPct('autoPct', '到时换位概率') +
+          rowPct('touchPct', '触碰彩蛋概率') +
+          rowPct('unknownPct', '方向无法判断概率') +
+          rowPct('nearPct', '就在身边概率') +
+        '</div>' +
+        '<p class="cmp-tip">自动换位按时间区间随机抽取下一次，到时再按概率决定是否换位；方向特殊概率合计最多 100%。</p>' +
       '</div>' +
-      '<p class="cmp-tip">自动换位按时间区间随机抽取下一次，到时再按概率决定是否换位；方向特殊概率合计最多 100%。</p>' +
     '</section>';
   }
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -428,7 +441,7 @@
     }
     const d = DIR_MAP[p.dir];
     const arrow = d ? d.arrow : '';
-    const lines = ['方位感知 · ' + name, (arrow ? arrow + ' ' : '') + p.dir, p.dist + ' · ' + p.power];
+    const lines = ['方位感知 · ' + name, (arrow ? arrow + ' ' : '') + p.dir + ' · ' + p.dist + ' · ' + p.power];
     if (p.touch) lines.push('……' + p.touch + '。');
     return lines;
   }
@@ -523,7 +536,7 @@
   }
 
   /* ---------------- TA 方位表盘 ---------------- */
-  function taDialSvg(cur) {
+  function taDialSvg(cur, needleFrom) {
     const activeDir = (cur && cur.power !== '消失' && DIR_MAP[cur.dir]) ? cur.dir : '';
     let mark = '';
     let labels = '';
@@ -531,7 +544,7 @@
     TA_LABELS.forEach(function (l) {
       const on = l.k === activeDir;
       if (on) {
-        mark += '<ellipse class="cmp-ta-label-on" cx="' + l.x.toFixed(1) + '" cy="' + l.y.toFixed(1) + '" rx="19.5" ry="10.5"/>';
+        mark += '<ellipse class="cmp-ta-label-on" cx="' + l.x.toFixed(1) + '" cy="' + l.y.toFixed(1) + '" rx="20" ry="11"/>';
       }
       labels += '<text class="' + (on ? onCls : 'cmp-lbl ta-lbl') + '" x="' + l.x.toFixed(1) + '" y="' + l.y.toFixed(1) +
         '" text-anchor="middle" dy=".35em">' + l.k + '</text>';
@@ -549,11 +562,26 @@
       const y1 = 160 - Math.cos(a1) * R;
       arc = '<path class="cmp-ta-arc" d="M' + x0.toFixed(1) + ' ' + y0.toFixed(1) +
         ' A' + R + ' ' + R + ' 0 0 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + '"/>';
-      needle = '<g class="cmp-ta-needle" style="transform:rotate(' + angle + 'deg);transform-origin:160px 160px">' +
+      let to = angle;
+      let animCls = '';
+      let animStyle = '';
+      if (typeof needleFrom === 'number') {
+        let delta = angle - normDeg(needleFrom);
+        if (delta > 180) delta -= 360;
+        else if (delta < -180) delta += 360;
+        if (Math.abs(delta) > 0.5) {
+          to = needleFrom + delta;
+          animCls = ' is-anim';
+          animStyle = '--from:' + needleFrom + 'deg;--to:' + to + 'deg;';
+        }
+      }
+      needle = '<g class="cmp-ta-needle' + animCls + '" style="' + animStyle + 'transform:rotate(' + to + 'deg);transform-origin:160px 160px">' +
         '<g class="cmp-ta-wobble">' +
           '<polygon class="cmp-ta-needle-tip" points="160,96 169,160 151,160"/>' +
           '<polygon class="cmp-ta-needle-tail" points="160,192 154,160 166,160"/>' +
         '</g></g>';
+    } else {
+      needle = '<g class="cmp-ta-ghost" aria-hidden="true"><line x1="160" y1="160" x2="160" y2="96"/><circle cx="160" cy="96" r="4.5"/></g>';
     }
     return '<svg viewBox="0 0 320 320" aria-hidden="true" focusable="false">' +
       '<circle class="cmp-ring" cx="160" cy="160" r="136"/>' +
@@ -613,7 +641,7 @@
         '<div class="cmp-head-main">' +
           '<span class="cmp-kicker">COMPASS · 桌面第三页</span>' +
           '<h3>指南针</h3>' +
-          '<p>模拟查看 TA 在你的哪个方向；也可以切到磁北看真实朝向。</p>' +
+          '<p>查看 TA 相对你的方向，磁北看真实朝向。</p>' +
         '</div>' +
         '<span class="cmp-live" id="cmp-live"><i aria-hidden="true"></i><span id="cmp-live-text">模拟方位</span></span>' +
       '</div>' +
@@ -635,6 +663,7 @@
     timeout: 0, listening: false, drag: null,
     /* TA 方位 */
     busy: false, seekAnim: false, viewDate: '', resultByCid: {},
+    folds: { cfg: false, help: false }, tlExpanded: {}, prevAngleByCid: {},
     autoTimer: 0, busyTimer: 0
   };
   const pendingAsk = Object.create(null);
@@ -819,7 +848,10 @@
     let listHtml;
     if (list.length) {
       const now = nowMs();
-      listHtml = '<div class="cmp-tl">' + list.map(function (h, i) {
+      const key = curCid() + '|' + state.viewDate;
+      const expanded = !!state.tlExpanded[key];
+      const shown = expanded ? list : list.slice(0, 3);
+      listHtml = '<div class="cmp-tl">' + shown.map(function (h, i) {
         const tag = TYPE_LABEL[h.type] || '方位';
         const autoTag = h.auto ? '<i class="cmp-tl-tag is-auto">TA 自动</i>' : '';
         const fresh = (now - Number(h.ts || 0) < 5 * 60000) ? '<i class="cmp-tl-tag is-now">刚刚</i>' : '';
@@ -831,11 +863,11 @@
           '</div>' +
         '</div>';
       }).join('') + '</div>' +
-        '<div class="cmp-tl-count">' + esc(dayLabel(state.viewDate)) + ' 共 ' + list.length + ' 条</div>';
+        (list.length > 3 ? '<button type="button" class="cmp-tl-more" data-cmp-tl-more>' + (expanded ? '收起' : '展开全部 ' + list.length + ' 条') + '</button>' : '');
     } else {
       listHtml = '<div class="cmp-tl-empty">这天没有位置记录</div>';
     }
-    return { switchHtml: switchHtml, listHtml: listHtml };
+    return { switchHtml: switchHtml, listHtml: listHtml, count: list.length };
   }
 
   function updateTimelineDom(s) {
@@ -845,6 +877,8 @@
     if (sw) sw.innerHTML = tl.switchHtml;
     const ls = state.root.querySelector('#cmp-tl-list');
     if (ls) ls.innerHTML = tl.listHtml;
+    const ct = state.root.querySelector('#cmp-tl-count');
+    if (ct) ct.textContent = tl.count ? '· ' + tl.count : '';
   }
 
   function syncButtons() {
@@ -882,6 +916,8 @@
       if (!k || !Object.prototype.hasOwnProperty.call(s.cfg, k)) return;
       inp.value = (k === 'autoMin' || k === 'autoMax') ? fmtHours(s.cfg[k]) : String(s.cfg[k]);
     });
+    const sm = state.root.querySelector('#cmp-cfg-summary');
+    if (sm) sm.textContent = cfgSummaryText(s);
   }
   function saveCfgField(el) {
     if (!state.root || !el) return;
@@ -976,6 +1012,15 @@
     const tl = timelineHtml(s);
     const perceiveLabel = state.busy ? '感知中…' : '感知一下';
     const askLabel = asking ? '等 TA 回位置…' : '问 TA 在哪';
+    const newAngle = activeDir ? DIR_MAP[activeDir].angle : null;
+    const prevAngle = state.prevAngleByCid[cid];
+    let needleFrom = null;
+    if (newAngle != null && typeof prevAngle === 'number' && Math.abs(newAngle - normDeg(prevAngle)) > 0.5) {
+      needleFrom = prevAngle;
+    }
+    if (newAngle != null) state.prevAngleByCid[cid] = newAngle;
+    const cfgOpen = !!state.folds.cfg;
+    const helpOpen = !!state.folds.help;
 
     mount.innerHTML = chips +
       '<section class="cmp-card cmp-main cmp-ta-card' + stateCls + '">' +
@@ -986,7 +1031,7 @@
         '<div class="cmp-ta-dial">' +
           '<div class="cmp-ta-face' + (state.seekAnim ? ' is-seeking' : '') + '" id="cmp-ta-face" role="img" aria-label="' +
             esc(name + ' 的方位：' + dirText + '，距离感 ' + cur.dist + '，感知强度 ' + cur.power) + '">' +
-            '<div class="cmp-ta-rose">' + taDialSvg(cur) + '</div>' +
+            '<div class="cmp-ta-rose">' + taDialSvg(cur, needleFrom) + '</div>' +
             '<div class="cmp-ta-me" aria-hidden="true">你</div>' +
             pin +
           '</div>' +
@@ -999,7 +1044,6 @@
             '<span class="cmp-meta-pill">更新 <b>' + esc(fmtT(cur.ts)) + '</b></span>' +
           '</div>' +
         '</div>' +
-        resultHtml +
         '<div class="cmp-ta-acts">' +
           '<button type="button" id="cmp-perceive-btn" class="cmp-btn primary' + (state.busy ? ' is-busy' : '') + '" data-cmp-perceive' + (state.busy ? ' disabled' : '') + '>' +
             '<svg class="cmp-btn-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l1.7 5.2 5.2 1.7-5.2 1.7L12 16.6l-1.7-5.2-5.2-1.7 5.2-1.7z"/><path d="M18.3 15.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>' +
@@ -1014,23 +1058,30 @@
           '<div class="cmp-auto-main"><b>TA 自动换位</b><em id="cmp-auto-status">' + esc(autoStatusText(s)) + '</em></div>' +
           '<button type="button" id="cmp-auto-switch" class="cmp-switch' + (s.auto ? ' on' : '') + '" data-cmp-auto aria-pressed="' + (s.auto ? 'true' : 'false') + '" aria-label="TA 自动换位"><i></i></button>' +
         '</div>' +
+        resultHtml +
       '</section>' +
-      cfgCardHtml(s) +
+      cfgCardHtml(s, cfgOpen) +
       '<section class="cmp-card cmp-tl-card">' +
         '<div class="cmp-tl-head">' +
-          '<span class="cmp-tl-title">位置时间线</span>' +
+          '<span class="cmp-tl-title">位置时间线<em id="cmp-tl-count">' + (tl.count ? '· ' + tl.count : '') + '</em></span>' +
           '<div id="cmp-tl-switch">' + tl.switchHtml + '</div>' +
         '</div>' +
         '<div id="cmp-tl-list">' + tl.listHtml + '</div>' +
       '</section>' +
-      '<section class="cmp-card cmp-help">' +
-        '<span class="cmp-kicker">怎么看</span>' +
-        '<div class="cmp-steps">' +
-          '<div><b>指针方向</b><em>TA 相对你的方向</em></div>' +
-          '<div><b>距离感</b><em>很近 / 近 / 稍远 / 很远</em></div>' +
-          '<div><b>感知强度</b><em>明显 / 微弱 / 若有若无</em></div>' +
+      '<section class="cmp-card cmp-help cmp-fold-card' + (helpOpen ? ' is-open' : '') + '">' +
+        '<button type="button" class="cmp-fold-head" data-cmp-fold="help" aria-expanded="' + (helpOpen ? 'true' : 'false') + '">' +
+          '<span class="cmp-tl-title">怎么看</span>' +
+          '<span class="cmp-fold-hint">指针 / 距离感 / 感知强度</span>' +
+          foldArrowSvg() +
+        '</button>' +
+        '<div class="cmp-fold-body"' + (helpOpen ? '' : ' hidden') + '>' +
+          '<div class="cmp-steps">' +
+            '<div><b>指针方向</b><em>TA 相对你的方向</em></div>' +
+            '<div><b>距离感</b><em>很近 / 近 / 稍远 / 很远</em></div>' +
+            '<div><b>感知强度</b><em>明显 / 微弱 / 若有若无</em></div>' +
+          '</div>' +
+          '<p class="cmp-tip">这是模拟方位：不接 GPS、不读取真实位置，也不会上传。每位联系人各自保存自己的方位、时间线与模拟参数。</p>' +
         '</div>' +
-        '<p class="cmp-tip">这是模拟方位：不接 GPS、不读取真实位置，也不会上传。每位联系人各自保存自己的方位、时间线与模拟参数。</p>' +
       '</section>';
   }
 
@@ -1200,6 +1251,24 @@
       const t = e.target && e.target.closest ? e.target.closest('button') : null;
       if (!t) return;
       if (t.hasAttribute('data-cmp-tab')) { setTab(t.getAttribute('data-cmp-tab')); return; }
+      if (t.hasAttribute('data-cmp-fold')) {
+        const k = t.getAttribute('data-cmp-fold');
+        const card = t.closest ? t.closest('.cmp-cfg-card, .cmp-help') : null;
+        state.folds[k] = !state.folds[k];
+        if (card) {
+          card.classList.toggle('is-open', state.folds[k]);
+          const body = card.querySelector('.cmp-fold-body');
+          if (body) body.hidden = !state.folds[k];
+        }
+        t.setAttribute('aria-expanded', state.folds[k] ? 'true' : 'false');
+        return;
+      }
+      if (t.hasAttribute('data-cmp-tl-more')) {
+        const key = curCid() + '|' + state.viewDate;
+        state.tlExpanded[key] = !state.tlExpanded[key];
+        updateTimelineDom(ensureCurrent(curCid()).s);
+        return;
+      }
       if (t.hasAttribute('data-cmp-cid')) { selectCid(t.getAttribute('data-cmp-cid')); return; }
       if (t.hasAttribute('data-cmp-perceive')) { perceive(); return; }
       if (t.hasAttribute('data-cmp-ask')) { askWhere(); return; }
@@ -1285,6 +1354,9 @@
     state.seekAnim = false;
     state.viewDate = '';
     state.resultByCid = {};
+    state.folds = { cfg: false, help: false };
+    state.tlExpanded = {};
+    state.prevAngleByCid = {};
     state.drag = null;
     if (!contactExists(state.cid)) state.cid = activeCid();
     root.innerHTML = template();

@@ -1,21 +1,27 @@
 /* ---------------- 短信：手机里的原生短信页外壳 + TA 手机未发出草稿 ---------------- */
 .psms-top{
   position:relative;flex:none;
-  height:calc(46px + var(--safe-t, env(safe-area-inset-top, 0px)));
+  height:calc(90px + var(--safe-t, env(safe-area-inset-top, 0px)));
   padding-top:var(--safe-t, env(safe-area-inset-top, 0px));
   display:flex;align-items:center;justify-content:center;
-  background:rgba(249,249,249,.94);
+  background:rgba(247,246,249,.94);
   -webkit-backdrop-filter:blur(20px) saturate(1.4);
   backdrop-filter:blur(20px) saturate(1.4);
   border-bottom:1px solid rgba(60,60,67,.16);
+  transition:height .24s cubic-bezier(.2,.82,.3,1);
 }
 .psms-back{
-  position:absolute;left:4px;top:calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 23px);transform:translateY(-50%);
-  width:38px;height:36px;border-radius:50%;
-  display:grid;place-items:center;
+  position:absolute;left:8px;top:calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 45px);transform:translateY(-50%);
+  width:40px;height:40px;border-radius:50%;
+  display:grid;place-items:center;background:rgba(120,120,128,.14);
   color:#007aff;font-size:30px;line-height:1;font-weight:300;
+  transition:top .24s cubic-bezier(.2,.82,.3,1),background .16s ease;
 }
-.psms-back:active{background:rgba(0,122,255,.08)}
+.psms-back:active{background:rgba(120,120,128,.24)}
+.psms-nav{
+  display:flex;align-items:center;justify-content:center;
+  min-width:0;max-width:calc(100% - 104px);
+}
 
 /* 未发出的短信草稿 */
 .psms-drafts{
@@ -34,20 +40,21 @@
 
 /* ---------------- 原生短信页（桌面 src/home/sms.js）在手机里铺满 ---------------- */
 .phone-sms-native{
-  flex:1;min-height:0;display:flex;flex-direction:column;background:#fff;
+  flex:1;min-height:0;display:flex;flex-direction:column;background:#f7f6f9;
 }
-.phone-sms-native .psms-top{flex:none;padding-right:46px}
+.phone-sms-native .psms-top{flex:none}
 .phone-sms-native .sms-nav-name{color:#000}
-/* 短信搜索键放进手机顶部栏（让开关机 × 与标题） */
+/* 短信搜索键放进手机顶部栏（与左侧返回键左右对称） */
 .psms-top .sms-search-btn{
-  position:absolute;top:calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 23px);
-  right:42px;transform:translateY(-50%);
-  width:38px;height:38px;padding:0;border:0;border-radius:50%;
-  display:grid;place-items:center;background:none;box-shadow:none;color:#007aff;cursor:pointer;
+  position:absolute;top:calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 45px);
+  right:8px;transform:translateY(-50%);
+  width:40px;height:40px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;background:rgba(120,120,128,.14);box-shadow:none;color:#007aff;cursor:pointer;
+  transition:top .24s cubic-bezier(.2,.82,.3,1),background .16s ease;
 }
-.psms-top .sms-search-btn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round}
-.psms-top .sms-search-btn:active{background:rgba(0,122,255,.08);transform:translateY(-50%) scale(.94)}
-.phone-native-sms{background:#fff}
+.psms-top .sms-search-btn svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round}
+.psms-top .sms-search-btn:active{background:rgba(120,120,128,.24);transform:translateY(-50%) scale(.94)}
+.phone-native-sms{background:#f7f6f9}
 .phone-native-sms .sms-app{height:auto;flex:1;min-height:0}
 /* 手机屏底部有那条 Home 横条叠在内容上：输入栏给它让出位置，别让横条切进输入框下沿 */
 .phone-native-sms .sms-compose{padding-bottom:calc(19px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}

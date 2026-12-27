@@ -60,11 +60,17 @@
 
   /* ---------- 内容 ---------- */
   function kindOf(article){
+    if(article.querySelector('.packet-card')) return 'packet';
     if(article.querySelector('.bubble.card')) return 'card';
     if(article.querySelector('.bubble.voice')) return 'voice';
     return 'text';
   }
   function textOf(article){
+    var pkt = article.querySelector('.packet-card');
+    if(pkt){
+      var bless = pkt.querySelector('.packet-bless');
+      return '[红包] ' + ((bless && bless.textContent.trim()) || '恭喜发财，大吉大利');
+    }
     var card = article.querySelector('.bubble.card .card-quote');
     if(card) return (card.textContent || '').replace(/\s+/g, ' ').trim();
     var voice = article.querySelector('.bubble.voice');
@@ -107,7 +113,7 @@
       return;
     }
     /* 图片消息（相机照片等）没有存储记录时不要按文字重写，免得丢掉 img 字段 */
-    if(node.querySelector('.msg-pic')) return;
+    if(node.querySelector('.msg-pic') || node.querySelector('.packet-card')) return;
     var from = node.classList.contains('right') ? 'me' : 'ta';
     var text = textOf(node);
     var id = mid || ('seed-' + idx);

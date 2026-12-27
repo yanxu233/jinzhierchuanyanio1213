@@ -4,75 +4,112 @@
   position:relative;
   display:flex;flex-direction:column;height:100%;min-height:0;
   flex:1 1 auto;width:100%;min-width:0;
-  background:#fff;color:#000;
+  background:#f7f6f9;color:#000;
 }
 
 /* 面板外壳：居中头像 + 姓名，返回键在左 */
-.panel[data-app="sms"]{background:#fff}
+.panel[data-app="sms"]{background:#f7f6f9}
 .panel[data-app="sms"]::before{display:none}
 .panel[data-app="sms"] .panel-bar{
   position:relative;justify-content:center;
-  min-height:46px;padding:5px 12px;
-  background:rgba(249,249,249,.93);
+  min-height:96px;padding:10px 12px 8px;
+  background:rgba(247,246,249,.93);
   -webkit-backdrop-filter:blur(20px) saturate(1.4);
   backdrop-filter:blur(20px) saturate(1.4);
   border-bottom:1px solid rgba(60,60,67,.16);
+  transition:min-height .24s cubic-bezier(.2,.82,.3,1),padding .24s cubic-bezier(.2,.82,.3,1);
 }
 .panel[data-app="sms"] .panel-back{
-  position:absolute;left:6px;top:50%;transform:translateY(-50%);
-  width:36px;height:36px;border-radius:50%;
-  background:none;border:0;color:#007aff;
+  position:absolute;left:8px;top:50%;transform:translateY(-50%);
+  width:40px;height:40px;border-radius:50%;
+  background:rgba(120,120,128,.14);border:0;color:#007aff;
+  transition:background .16s ease,transform .16s ease;
 }
 .panel[data-app="sms"] .panel-back:active{
-  background:rgba(0,122,255,.08);transform:translateY(-50%) scale(.94);
+  background:rgba(120,120,128,.24);transform:translateY(-50%) scale(.94);
 }
 .panel[data-app="sms"] .panel-back svg{
-  width:23px;height:23px;stroke-width:2.5;
+  width:22px;height:22px;stroke-width:2.6;
 }
 .panel[data-app="sms"] .panel-title{
   display:flex;align-items:center;justify-content:center;
+  max-width:calc(100% - 120px);min-width:0;
   font-family:var(--sans);font-size:16px;font-weight:600;
   letter-spacing:0;color:#000;
 }
-/* 顶栏搜索键：放进导航栏右侧，不再压在第一条短信上；跟 iOS 消息同一套蓝色图标 */
+/* 顶栏搜索键：桌面版收进联系人菜单，这里只保留手机视角的样式 */
 .panel[data-app="sms"] .panel-bar .sms-search-btn{
   top:50%;right:8px;transform:translateY(-50%);
-  width:38px;height:38px;border:0;border-radius:50%;
-  background:none;box-shadow:none;color:#007aff;
+  width:40px;height:40px;border:0;border-radius:50%;
+  background:rgba(120,120,128,.14);box-shadow:none;color:#007aff;
 }
 .panel[data-app="sms"] .panel-bar .sms-search-btn svg{width:21px;height:21px;stroke-width:2.1}
 .panel[data-app="sms"] .panel-bar .sms-search-btn:active{
-  background:rgba(0,122,255,.08);transform:translateY(-50%) scale(.94);
+  background:rgba(120,120,128,.24);transform:translateY(-50%) scale(.94);
 }
-/* 顶栏通话键：短信里的装饰挂机通话（不接底栏「通话」那套） */
+/* 顶栏视频键：点开可选择语音 / 视频通话（真实通话页）与装饰挂机 */
 .panel[data-app="sms"] .panel-bar .sms-call-btn{
-  position:absolute;top:50%;right:48px;transform:translateY(-50%);z-index:15;
-  width:38px;height:38px;padding:0;border:0;border-radius:50%;
-  display:grid;place-items:center;background:none;box-shadow:none;color:#007aff;cursor:pointer;
+  position:absolute;top:50%;right:8px;transform:translateY(-50%);z-index:15;
+  width:40px;height:40px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;background:rgba(120,120,128,.14);box-shadow:none;color:#007aff;cursor:pointer;
+  transition:background .16s ease,transform .16s ease;
 }
-.panel[data-app="sms"] .panel-bar .sms-call-btn svg{width:20px;height:20px;fill:currentColor;display:block}
+.panel[data-app="sms"] .panel-bar .sms-call-btn svg{
+  width:25px;height:21px;fill:none;stroke:currentColor;stroke-width:2.1;
+  stroke-linecap:round;stroke-linejoin:round;display:block;
+}
 .panel[data-app="sms"] .panel-bar .sms-call-btn:active{
-  background:rgba(0,122,255,.08);transform:translateY(-50%) scale(.94);
+  background:rgba(120,120,128,.24);transform:translateY(-50%) scale(.94);
 }
 @media (max-width:380px){
-  .panel[data-app="sms"] .sms-nav-name{max-width:calc(100vw - 200px)}
+  .panel[data-app="sms"] .sms-nav-name{max-width:calc(100vw - 190px)}
 }
-html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
 .panel[data-app="sms"] .panel-body{
-  padding:0;overflow:hidden;display:flex;background:#fff;
+  padding:0;overflow:hidden;display:flex;background:#f7f6f9;
 }
-.sms-nav{display:flex;align-items:center;gap:2px}
+.sms-nav{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;line-height:1.1;transition:gap .2s ease}
+.sms-nav-ava{
+  flex:none;width:50px;height:50px;border-radius:50%;overflow:hidden;
+  display:grid;place-items:center;background:#d5d5da;color:#8e8e93;
+  box-shadow:0 0 0 1px rgba(60,60,67,.08);
+  transition:width .24s cubic-bezier(.2,.82,.3,1),height .24s cubic-bezier(.2,.82,.3,1);
+}
+.sms-nav-ava img{width:100%;height:100%;object-fit:cover;display:block;animation:smsAvaIn .26s ease both}
+.sms-nav-ava svg{width:28px;height:28px;display:block;animation:smsAvaIn .26s ease both}
+@keyframes smsAvaIn{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}
+.sms-nav-line{
+  display:flex;align-items:center;justify-content:center;gap:1px;
+  min-width:0;max-width:100%;min-height:24px;
+  padding:4px 10px 4px 12px;border-radius:999px;
+  background:rgba(120,120,128,.13);
+}
+.sms-nav-line .sms-contact-switch{width:17px;height:17px;margin-left:0;color:rgba(60,60,67,.6)}
+.sms-nav-line .sms-contact-switch svg{width:11px;height:11px;stroke-width:2.4}
 .sms-nav-name{
   max-width:170px;
-  font-size:16px;font-weight:600;color:#000;
+  font-size:13.5px;font-weight:600;line-height:1.25;color:#000;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:font-size .22s ease;
 }
+/* 上翻旧消息时顶栏收一点（保持头像在上、姓名在下，只缩小尺寸，避免布局跳动） */
+html.night .panel[data-app="sms"] .panel-back,
+html.night .panel[data-app="sms"] .panel-bar .sms-call-btn,
+html.night .panel[data-app="sms"] .panel-bar .sms-search-btn{
+  background:#1c1c1e;color:#f1f1ee;
+}
+html.night .panel[data-app="sms"] .panel-back:active,
+html.night .panel[data-app="sms"] .panel-bar .sms-call-btn:active,
+html.night .panel[data-app="sms"] .panel-bar .sms-search-btn:active{
+  background:#2c2c2e;
+}
+html.night .sms-nav-ava{box-shadow:0 0 0 1px rgba(255,255,255,.13)}
+html.night .sms-nav-line{background:rgba(255,255,255,.1)}
 
 /* ---------------- 会话 ---------------- */
 .sms-log{
   flex:1;min-height:0;overflow-y:auto;
   display:flex;flex-direction:column;
-  padding:8px 14px 14px;background:#fff;
+  padding:8px 14px 14px;background:#f7f6f9;
   overscroll-behavior:contain;
   -webkit-overflow-scrolling:touch;
 }
@@ -97,11 +134,21 @@ html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
 .sms-row{display:flex;max-width:100%;margin-top:2px}
 .sms-row.me{justify-content:flex-end}
 .sms-row.first{margin-top:9px}
-.sms-row.new{animation:smsIn .22s cubic-bezier(.2,.82,.3,1) both}
+.sms-row.new{animation:smsIn .34s cubic-bezier(.2,.82,.3,1) both}
 @keyframes smsIn{
-  from{opacity:0;transform:translateY(8px) scale(.96)}
+  from{opacity:0;transform:translateY(14px) scale(.9)}
+  60%{opacity:1;transform:translateY(-1px) scale(1.015)}
   to{opacity:1;transform:none}
 }
+/* 每条消息一列：引用块在上，气泡行在下；气泡外包一层 stack 让贴纸藏在气泡后面 */
+.sms-msg{display:flex;flex-direction:column;max-width:75%;min-width:0}
+.sms-row.me .sms-msg{align-items:flex-end}
+.sms-row.them .sms-msg{align-items:flex-start}
+.sms-bubrow{display:flex;align-items:flex-end;max-width:100%;min-width:0}
+.sms-row.me .sms-bubrow{justify-content:flex-end}
+.sms-stack{position:relative;display:inline-flex;max-width:100%;min-width:0}
+.sms-msg .sms-stack > .sms-bubble,
+.sms-msg .sms-stack > .sms-bigemoji{position:relative;z-index:1;max-width:100%}
 
 .sms-bubble{
   position:relative;max-width:75%;
@@ -114,7 +161,7 @@ html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
   border-top-left-radius:18px;
 }
 .sms-bubble.me{
-  background:#248bf5;color:#fff;
+  background:#0a84ff;color:#fff;
   border-top-right-radius:18px;
 }
 .sms-row:not(.first) .sms-bubble.them{border-top-left-radius:6px}
@@ -185,26 +232,32 @@ html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
   transform:translate(0,-1.6px);
 }
 .sms-bubble.tail.them::after{
-  left:20px;width:10px;background:#fff;
+  left:20px;width:10px;background:#f7f6f9;
   border-bottom-right-radius:8px;
   transform:translate(-30px,-2px);
 }
 .sms-bubble.tail.me::before{
   right:-6px;
-  border-right:16px solid #248bf5;
+  border-right:16px solid #0a84ff;
   border-bottom-left-radius:13px 11px;
   transform:translate(0,-1.6px);
 }
 .sms-bubble.tail.me::after{
-  right:-40px;width:10px;background:#fff;
+  right:-40px;width:10px;background:#f7f6f9;
   border-bottom-left-radius:8px;
   transform:translate(-30px,-2px);
 }
 
-/* 已送达 */
+/* 会话开头的小标题 + 已送达 / 已读回执 */
+.sms-imessage-mark{
+  margin:14px 0 1px;text-align:center;
+  font-size:12px;font-weight:700;letter-spacing:.02em;color:rgba(60,60,67,.55);
+}
+.sms-imessage-mark + .sms-time{margin-top:1px}
 .sms-receipt{
-  margin:3px 4px 0;text-align:right;
-  font-size:11px;color:rgba(60,60,67,.55);
+  margin:4px 6px 2px;text-align:right;
+  font-size:11px;font-weight:600;letter-spacing:.01em;
+  color:rgba(60,60,67,.55);
 }
 
 /* 贴在消息上的贴纸点开后的菜单 */
@@ -291,11 +344,134 @@ html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
 .se-style[hidden]{display:none}
 /* 大透明 emoji：不套气泡，整条就是一颗大表情 */
 .sms-bigemoji{
+  position:relative;
   padding:2px 6px 4px;
   font-size:62px;line-height:1;letter-spacing:0;
   filter:drop-shadow(0 10px 16px rgba(0,0,0,.28));
   -webkit-user-select:none;user-select:none;
 }
+
+/* 贴在消息气泡上的贴纸（iMessage Tapback / 贴纸）：思考泡泡形状＝大圆 + 斜角小尾巴 + 一颗小圆点
+   贴纸在气泡上层（z-index 2 > 气泡 1），压在气泡外上角边缘，自己气泡在左上、对方气泡在右上；
+   自己气泡上＝浅灰白（夜间深灰），对方气泡上＝iMessage 蓝（夜间同蓝），配色对齐 iOS 信息 */
+.sms-row.has-react{margin-top:32px}
+.sms-row.has-react-img{margin-top:38px}
+.sms-react{
+  --rb:#e9e8eb;
+  --sz:36px;
+  position:absolute;z-index:2;
+  box-sizing:border-box;
+  width:var(--sz);height:var(--sz);
+  display:flex;align-items:center;justify-content:center;
+  padding:0;border-radius:50%;
+  background:var(--rb);color:#000;
+  font-size:calc(var(--sz) * .56);line-height:1;letter-spacing:0;
+  cursor:pointer;-webkit-user-select:none;user-select:none;
+  filter:drop-shadow(0 1px 1.6px rgba(0,0,0,.16));
+  transition:transform .12s ease,filter .12s ease;
+}
+.sms-react.has-img{--sz:44px;padding:4px;border-radius:50%}
+.sms-react img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.sms-react::before,.sms-react::after{
+  content:"";position:absolute;border-radius:50%;
+  background:var(--rb);pointer-events:none;
+}
+/* 贴着主圆斜下方的小尾巴（只露出一点弧边），以及再往外一颗独立小圆点 */
+.sms-react::before{width:calc(var(--sz) * .24);height:calc(var(--sz) * .24)}
+.sms-react::after{width:calc(var(--sz) * .16);height:calc(var(--sz) * .16)}
+/* 贴纸压在气泡外上角边缘：自己气泡在左上，对方气泡在右上，贴在消息边缘上方 */
+.sms-row.me .sms-react{top:calc(var(--sz) * -.77);left:calc(var(--sz) * -.48);--rb:#e9e8eb;color:#000;transform-origin:100% 100%}
+.sms-row.them .sms-react{right:calc(var(--sz) * -.48);top:calc(var(--sz) * -.77);--rb:#007aff;color:#fff;transform-origin:0 100%}
+.sms-row.me .sms-react::before{left:calc(var(--sz) * .023);bottom:calc(var(--sz) * .023)}
+.sms-row.me .sms-react::after{left:calc(var(--sz) * -.13);bottom:calc(var(--sz) * -.23)}
+.sms-row.them .sms-react::before{right:calc(var(--sz) * .023);bottom:calc(var(--sz) * .023)}
+.sms-row.them .sms-react::after{right:calc(var(--sz) * -.13);bottom:calc(var(--sz) * -.23)}
+.sms-react:active{transform:scale(.9)}
+.sms-react.pop{animation:smsReactPop .4s cubic-bezier(.2,1.35,.4,1)}
+.sms-react.out{opacity:0;transform:scale(.72)}
+@keyframes smsReactPop{
+  0%{opacity:0;transform:scale(.25)}
+  55%{opacity:1;transform:scale(1.14)}
+  78%{transform:scale(.96)}
+  100%{opacity:1;transform:scale(1)}
+}
+@media (hover:hover) and (pointer:fine){
+  .sms-react:hover{filter:brightness(1.04) drop-shadow(0 2px 3px rgba(0,0,0,.18))}
+}
+html.night .sms-nav-ava{background:#2c2c2e;color:#a8a8a3}
+html.night .sms-row.me .sms-react{--rb:#252527;color:#fff}
+html.night .sms-row.them .sms-react{--rb:#0a84ff;color:#fff}
+html.night .sms-react{filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))}
+
+/* 贴纸 / 表情选择面板：字卡库 emoji + 常用 emoji + 短信贴纸 */
+.sms-react-pick{
+  position:absolute;z-index:36;
+  width:284px;max-width:calc(100% - 16px);max-height:min(360px,74vh);
+  display:flex;flex-direction:column;
+  padding:8px;border-radius:16px;
+  background:rgba(250,250,250,.98);
+  border:.5px solid rgba(60,60,67,.14);
+  box-shadow:0 16px 40px -12px rgba(0,0,0,.45);
+  animation:stkMenuIn .14s ease both;
+}
+.srp-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px;font-size:11.5px;color:rgba(60,60,67,.6)}
+.srp-head b{font-weight:600;color:#000}
+.srp-del{border:0;background:none;color:#ff3b30;font:inherit;font-size:11.5px;padding:2px 4px;border-radius:6px;cursor:pointer}
+.srp-scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;margin:0 -2px;padding:0 2px}
+.srp-scroll::-webkit-scrollbar{display:none}
+.srp-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px 5px;font-size:10.5px;font-weight:600;letter-spacing:.02em;color:rgba(60,60,67,.55)}
+.srp-sub:first-child{padding-top:2px}
+.srp-sub em{font-style:normal;font-weight:400;font-size:10px;color:rgba(60,60,67,.45)}
+.srp-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.srp-grid + .srp-sub{margin-top:4px}
+.srp-stk-grid{grid-template-columns:repeat(4,1fr);gap:6px}
+.srp-em{
+  height:36px;padding:0;border:0;border-radius:10px;
+  display:grid;place-items:center;
+  background:rgba(118,118,128,.1);font-size:22px;line-height:1;
+  cursor:pointer;transition:transform .12s ease,background .14s ease;
+}
+.srp-em:active{transform:scale(.9)}
+.srp-em.on{background:rgba(0,122,255,.14);box-shadow:0 0 0 1.5px #007aff}
+.srp-stk{height:58px;padding:4px;border-radius:12px;background:rgba(118,118,128,.08)}
+.srp-stk img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.srp-empty{padding:10px 8px 4px;font-size:10.5px;line-height:1.6;color:rgba(60,60,67,.5);text-align:center}
+.srp-foot{flex:none;margin-top:6px;padding-top:6px;border-top:1px solid rgba(60,60,67,.1);text-align:center}
+.srp-link{border:0;background:none;padding:4px 8px;font:inherit;font-size:11px;color:#007aff;cursor:pointer;border-radius:7px}
+.srp-link:active{background:rgba(0,122,255,.08)}
+html.night .sms-react-pick{background:rgba(28,29,32,.98);border-color:rgba(255,255,255,.1)}
+html.night .srp-head{color:rgba(235,235,245,.6)}
+html.night .srp-head b{color:#f1f1ee}
+html.night .srp-del{color:#ff6961}
+html.night .srp-sub{color:rgba(235,235,245,.55)}
+html.night .srp-sub em{color:rgba(235,235,245,.4)}
+html.night .srp-em{background:rgba(118,118,128,.24)}
+html.night .srp-em.on{background:rgba(10,132,255,.22);box-shadow:0 0 0 1.5px #0a84ff}
+html.night .srp-stk{background:rgba(255,255,255,.06)}
+html.night .srp-empty{color:rgba(235,235,245,.45)}
+html.night .srp-foot{border-top-color:rgba(255,255,255,.1)}
+html.night .srp-link{color:#0a84ff}
+
+/* 顶栏通话菜单（语音 / 视频 / 装饰挂机） */
+.sms-call-menu{
+  position:fixed;z-index:120;
+  min-width:136px;padding:4px;border-radius:12px;
+  background:rgba(250,250,250,.98);
+  border:.5px solid rgba(60,60,67,.14);
+  box-shadow:0 12px 30px -12px rgba(0,0,0,.45);
+  animation:stkMenuIn .14s ease both;
+}
+.sms-call-menu button{
+  display:block;width:100%;padding:10px 16px;border:0;border-radius:9px;
+  background:transparent;font:inherit;font-size:14px;font-weight:500;
+  color:#007aff;text-align:left;white-space:nowrap;cursor:pointer;
+}
+.sms-call-menu button+button{margin-top:1px}
+.sms-call-menu button.soft{color:rgba(60,60,67,.72);font-weight:400;font-size:13px}
+.sms-call-menu button:active{background:rgba(0,122,255,.08)}
+html.night .sms-call-menu{background:rgba(28,29,32,.98);border-color:rgba(255,255,255,.1)}
+html.night .sms-call-menu button{color:#0a84ff}
+html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
 .se-body{flex:1;min-height:0;display:flex}
 /* 两本书：系统预设字卡 / 自行添加字卡 */
 .se-books{flex:none;display:flex;gap:6px;padding:9px 10px 0}
@@ -463,7 +639,7 @@ html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
 /* ---------------- 正在输入 ---------------- */
 .sms-typing{
   flex:none;display:flex;align-items:flex-end;
-  padding:0 16px 8px;background:#fff;
+  padding:0 16px 8px;background:#f7f6f9;
 }
 .sms-typing-bubble{
   display:flex;align-items:center;gap:4px;
@@ -485,7 +661,7 @@ html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
 .sms-compose{
   flex:none;display:flex;align-items:center;gap:8px;
   padding:8px 12px calc(10px + var(--safe-b));
-  background:rgba(249,249,249,.94);
+  background:rgba(247,246,249,.92);
   -webkit-backdrop-filter:blur(20px) saturate(1.4);
   backdrop-filter:blur(20px) saturate(1.4);
   border-top:1px solid rgba(60,60,67,.16);
@@ -498,6 +674,8 @@ html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
 }
 .sms-input::placeholder{color:#8e8e93}
 .sms-input:focus{border-color:#007aff}
+/* 输入框聚焦时的蓝边就是焦点提示：去掉全站 focus-visible 的灰色外圈，避免输入栏外面多一层灰框 */
+.sms-input:focus,.sms-input:focus-visible{outline:none!important;box-shadow:none!important}
 .sms-send{
   width:32px;height:32px;flex:none;border-radius:50%;
   display:grid;place-items:center;
@@ -707,28 +885,82 @@ html.night .panel[data-app="sms"] .panel-bar .sms-call-btn{color:#0a84ff}
   display:grid;place-items:center;font-size:15px;line-height:1;
   color:#8e8e93;background:#e9e9eb;
 }
-.sms-quote{display:flex;flex-direction:column;gap:2px;margin-bottom:4px;padding-left:7px;border-left:2px solid currentColor;opacity:.72;font-size:12px;line-height:1.35}
-.sms-quote b{font-size:10px;font-weight:600;opacity:.85}
-.sms-quote span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
-.sms-quote .sms-qpic{
-  display:block;flex:none;align-self:flex-start;
-  width:54px;height:54px;margin:2px 0 1px;border-radius:8px;overflow:hidden;
+/* ---- 引用消息：贴在回复气泡同侧的引用小卡（竖线强调 + 轻底 + 单行省略 + 缩略图） ---- */
+.sms-quote-out{
+  display:flex;flex-direction:column;align-items:flex-start;
+  align-self:flex-start;width:auto;max-width:100%;margin:0 0 5px;cursor:pointer;
+}
+.sms-row.me .sms-quote-out{align-self:flex-end;align-items:flex-end}
+.sq-bubble{
+  position:relative;display:inline-flex;align-items:center;gap:6px;
+  max-width:100%;padding:5px 11px 5px 13px;box-sizing:border-box;
+  border:0;border-radius:12px;
+  background:rgba(118,118,128,.11);
+  font-size:12.5px;line-height:1.4;color:rgba(60,60,67,.72);
+  transition:background .15s ease,opacity .15s ease;
+}
+.sq-bubble::before{
+  content:"";position:absolute;left:5px;top:5px;bottom:5px;
+  width:2.5px;border-radius:2px;background:rgba(60,60,67,.32);
+}
+.sms-row.me .sq-bubble::before{background:rgba(10,132,255,.55)}
+.sq-bubble:active{background:rgba(118,118,128,.2)}
+.sq-text{display:block;max-width:210px;min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sq-via{font-style:normal;font-size:9px;opacity:.7;white-space:nowrap}
+.sq-bubble .sms-qpic{
+  display:block;flex:none;align-self:center;
+  width:24px;height:24px;margin:0;border-radius:7px;overflow:hidden;
   background:rgba(60,60,67,.08);
 }
-.sms-quote .sms-qpic img{display:block;width:100%;height:100%;object-fit:cover}
-.sms-quote .sms-qpic.sticker{width:50px;height:50px;background:transparent}
-.sms-quote .sms-qpic.sticker img{object-fit:contain;border-radius:7px}
-.sms-quote .mq-head{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.sms-quote .quote-via,.sms-quote-label .qb-via{margin:0;padding:0 5px;font-size:8px;letter-spacing:.01em}
+.sq-bubble .sms-qpic img{display:block;width:100%;height:100%;object-fit:cover}
+.sq-bubble .sms-qpic.sticker{width:22px;height:22px;background:transparent}
+.sq-bubble .sms-qpic.sticker img{object-fit:contain;border-radius:6px}
+html.night .sq-bubble{background:rgba(255,255,255,.09);color:rgba(235,235,245,.74)}
+html.night .sq-bubble::before{background:rgba(235,235,245,.36)}
+html.night .sms-row.me .sq-bubble::before{background:rgba(10,132,255,.85)}
+html.night .sq-bubble:active{background:rgba(255,255,255,.16)}
+html.night .sq-bubble .sms-qpic{background:rgba(255,255,255,.1)}
+html.night .sq-bubble .sms-qpic.sticker{background:transparent}
+/* 点引用后定位到的原消息高亮 */
+.sms-row.sms-quote-hit .sms-bubble,
+.sms-row.sms-quote-hit .sms-bigemoji{
+  box-shadow:0 0 0 3px rgba(0,122,255,.38);
+  transition:box-shadow .22s ease;
+}
+html.night .sms-quote-out{--sq-c:rgba(235,235,245,.5);--sq-bg:#000}
+html.night .sq-bubble{color:rgba(235,235,245,.88)}
+html.night .sq-bubble:active{background:rgba(255,255,255,.08)}
+html.night .sms-quote-out:hover .sq-bubble{border-color:rgba(235,235,245,.7)}
+html.night .sq-bubble .sms-qpic{background:rgba(255,255,255,.1)}
+html.night .sq-bubble .sms-qpic.sticker{background:transparent}
+.sms-quote-label .qb-via{margin:0;padding:0 5px;font-size:8px;letter-spacing:.01em}
 .sms-fav-star{flex:none;align-self:flex-end;margin:0 4px 6px;font-size:11px;line-height:1;color:#e0a63a}
-.sms-act-menu button + button{color:#000;border-radius:9px;border-top:0}
-.sms-act-menu button:last-child{border-top:1px solid rgba(60,60,67,.1);border-radius:0 0 9px 9px;color:#000}
-html.night .sms-act-menu button + button{color:#f1f1ee}
+/* 长按菜单：iMessage 风格横向小悬浮条 */
+.sms-act-menu{
+  display:flex;flex-wrap:wrap;align-items:center;gap:2px;
+  max-width:min(330px,calc(100vw - 24px));
+  padding:4px;border-radius:18px;
+}
+.sms-act-menu button{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:auto;padding:8px 11px;border-radius:12px;
+  font-size:12.5px;font-weight:600;line-height:1;
+  color:#000;white-space:nowrap;
+}
+.sms-act-menu button + button,
+.sms-act-menu button:last-child{
+  margin-top:0;border-top:0;border-radius:12px;color:#000;
+}
+.sms-act-menu button:active{background:rgba(0,122,255,.12);color:#007aff}
+html.night .sms-act-menu button,
+html.night .sms-act-menu button + button,
+html.night .sms-act-menu button:last-child{color:#f1f1ee}
+html.night .sms-act-menu button:active{background:rgba(10,132,255,.2);color:#0a84ff}
 
 html.night .sms-quote-bar{background:#151618;border-top-color:rgba(255,255,255,.1);color:rgba(235,235,245,.62)}
 html.night .sms-quote-x{background:#2c2d30;color:#a8a8a3}
-html.night .sms-quote-pic,html.night .sms-quote .sms-qpic{background:rgba(255,255,255,.1)}
-html.night .sms-quote-pic.sticker,html.night .sms-quote .sms-qpic.sticker{background:transparent}
+html.night .sms-quote-pic{background:rgba(255,255,255,.1)}
+html.night .sms-quote-pic.sticker{background:transparent}
 
 /* ===== MiniMax 朗读键：短信 / 动态私信（与聊天页同款） ===== */
 .sms-voice-guard{display:inline-block;width:24px;height:0;vertical-align:bottom}
@@ -934,8 +1166,8 @@ html.night .sms-contact-switch:active{background:rgba(235,235,245,.12)}
 .sms-search-note{margin:10px 16px 0;text-align:center;font-size:11px;color:#8e8e93}
 
 /* 夜间模式：跟短信页同一套深色 */
-html.night .sms-search{background:#0b0c0e;color:#f1f1ee}
-html.night .sms-search-top{background:rgba(16,17,21,.94);border-bottom-color:rgba(255,255,255,.08)}
+html.night .sms-search{background:#000;color:#f1f1ee}
+html.night .sms-search-top{background:rgba(10,10,10,.94);border-bottom-color:rgba(255,255,255,.08)}
 html.night .sms-search-field{background:rgba(118,118,128,.24)}
 html.night .sms-search-ico{stroke:rgba(235,235,245,.5)}
 html.night .sms-search-q{color:#f1f1ee}
@@ -950,7 +1182,7 @@ html.night .sms-search-dates i{color:rgba(235,235,245,.55)}
 html.night .sms-search-dates input{background:#2c2c2e;color:#f1f1ee;color-scheme:dark}
 html.night .sms-search-reset,
 html.night .sms-search-fold button{color:#0a84ff}
-html.night .sms-search-list{background:#0b0c0e}
+html.night .sms-search-list{background:#000}
 html.night .sms-search .rk-period{background:transparent;border-color:transparent}
 html.night .sms-search .rk-period-head,
 html.night .sms-search .rk-period-label,
@@ -974,40 +1206,41 @@ html.night .sms-search-note{color:rgba(235,235,245,.45)}
 
 /* 桌面夜间：短信 iMessage 浅色 → 深色（与手机视图同款） */
 html.night .panel[data-app="sms"],
-html.night .panel[data-app="sms"] .sms-app{background:#0b0c0e;color:#f1f1ee}
-html.night .panel[data-app="sms"] .panel-body{background:#0b0c0e;color:#f1f1ee}
-html.night .panel[data-app="sms"] .panel-bar{background:rgba(16,17,21,.94);border-bottom-color:rgba(255,255,255,.08)}
-html.night .panel[data-app="sms"] .panel-back{background:none;border:0;color:#0a84ff}
-html.night .panel[data-app="sms"] .panel-back:active{background:rgba(10,132,255,.14)}
+html.night .panel[data-app="sms"] .sms-app{background:#000;color:#f1f1ee}
+html.night .panel[data-app="sms"] .panel-body{background:#000;color:#f1f1ee}
+html.night .panel[data-app="sms"] .panel-bar{background:rgba(10,10,10,.94);border-bottom-color:rgba(255,255,255,.08)}
+html.night .panel[data-app="sms"] .panel-back{background:#1c1c1e;border:0;color:#f1f1ee}
+html.night .panel[data-app="sms"] .panel-back:active{background:#2c2c2e}
 html.night .panel[data-app="sms"] .panel-title{color:#f1f1ee}
-html.night .panel[data-app="sms"] .panel-status{background:rgba(16,17,21,.94);color:#f1f1ee}
+html.night .panel[data-app="sms"] .panel-status{background:rgba(10,10,10,.94);color:#f1f1ee}
 html.night .panel[data-app="sms"] .panel-status svg{color:#f1f1ee}
 html.night .panel[data-app="sms"] .sms-nav-name{color:#f1f1ee}
 html.night .psms-top{
-  background:rgba(16,17,21,.94);
+  background:rgba(10,10,10,.94);
   border-bottom-color:rgba(255,255,255,.08);
 }
 html.night .psms-back{color:#0a84ff}
 html.night .psms-back:active{background:rgba(10,132,255,.14)}
 html.night .psms-top .sms-nav-name{color:var(--ink)}
-html.night .panel[data-app="sms"] .sms-log{background:#0b0c0e;color:#f1f1ee}
+html.night .panel[data-app="sms"] .sms-log{background:#000;color:#f1f1ee}
 html.night .panel[data-app="sms"] .sms-time,
+html.night .panel[data-app="sms"] .sms-imessage-mark,
 html.night .panel[data-app="sms"] .sms-receipt,
 html.night .panel[data-app="sms"] .sms-poke-line{color:rgba(235,235,245,.55)}
 html.night .panel[data-app="sms"] .sms-more{
   background:#1c1d1f;border-color:rgba(255,255,255,.08);color:rgba(235,235,245,.6);
 }
-html.night .panel[data-app="sms"] .sms-bubble.them{background:#262728;color:#f1f1ee}
+html.night .panel[data-app="sms"] .sms-bubble.them{background:#262628;color:#f1f1ee}
 html.night .panel[data-app="sms"] .sms-bubble.me{background:#0a84ff;color:#fff}
-html.night .panel[data-app="sms"] .sms-bubble.tail.them::before{border-left-color:#262728}
+html.night .panel[data-app="sms"] .sms-bubble.tail.them::before{border-left-color:#262628}
 html.night .panel[data-app="sms"] .sms-bubble.tail.them::after,
-html.night .panel[data-app="sms"] .sms-bubble.tail.me::after{background:#0b0c0e}
+html.night .panel[data-app="sms"] .sms-bubble.tail.me::after{background:#000}
 html.night .panel[data-app="sms"] .sms-bubble.lcard-bubble.them,
 html.night .panel[data-app="sms"] .sms-bubble.lcard-bubble.me{background:none;color:inherit}
-html.night .panel[data-app="sms"] .sms-typing{background:#0b0c0e}
-html.night .panel[data-app="sms"] .sms-typing-bubble{background:#262728}
+html.night .panel[data-app="sms"] .sms-typing{background:#000}
+html.night .panel[data-app="sms"] .sms-typing-bubble{background:#262628}
 html.night .panel[data-app="sms"] .sms-compose{
-  background:rgba(16,17,21,.94);
+  background:rgba(10,10,10,.94);
   border-top-color:rgba(255,255,255,.08);
 }
 html.night .panel[data-app="sms"] .sms-input,
@@ -1083,7 +1316,7 @@ html.night .panel[data-app="sms"] .psms-draft p{color:#f1f1ee}
 
 /* 桌面夜间：短信剩余浅色边角 */
 html.night .panel[data-app="sms"] .lcard{
-  background:#262728;color:#f1f1ee;border-color:rgba(255,255,255,.08);
+  background:#262628;color:#f1f1ee;border-color:rgba(255,255,255,.08);
 }
 html.night .panel[data-app="sms"] .lcard-desc,
 html.night .panel[data-app="sms"] .lcard-site{color:rgba(235,235,245,.58)}
@@ -1092,8 +1325,8 @@ html.night .panel[data-app="sms"] .sms-empty-ic{background:#2c2d30;color:#8e8e93
 html.night .panel[data-app="sms"] .sms-empty b{color:#f1f1ee}
 html.night .panel[data-app="sms"] .sms-via{color:rgba(235,235,245,.45)}
 html.night .panel[data-app="sms"] .sms-via b{color:rgba(235,235,245,.65)}
-html.night .panel[data-app="sms"] .sms-media-ph{background:#262728;color:rgba(235,235,245,.55)}
-html.night .panel[data-app="sms"] .sms-bubble.tail.them::before{border-left-color:#262728}
+html.night .panel[data-app="sms"] .sms-media-ph{background:#262628;color:rgba(235,235,245,.55)}
+html.night .panel[data-app="sms"] .sms-bubble.tail.them::before{border-left-color:#262628}
 html.night .panel[data-app="sms"] .sms-bubble.tail.me::before{border-right-color:#0a84ff}
 html.night .panel[data-app="sms"] .se-empty,
 html.night .panel[data-app="sms"] .se-foot{color:rgba(235,235,245,.55)}
@@ -1135,4 +1368,135 @@ html.night .ddp.sms-ddp .ddp-item .ddp-tick{color:#0a84ff}
 @media (hover:hover){
   html.night .ddp.sms-ddp .ddp-item:hover{background:rgba(255,255,255,.06)}
   html.night .ddp.sms-ddp .ddp-item.on:hover{background:rgba(10,132,255,.2)}
+}
+
+/* ============ 短信交互 / 动效增强 ============ */
+/* 1. 输入栏引用：描边小胶囊 */
+.sms-quote-bar{display:flex;justify-content:flex-start;padding:7px 12px 5px;background:#f7f6f9;border-top:0}
+.sms-quote-pill{
+  display:flex;align-items:center;gap:6px;max-width:100%;min-width:0;
+  padding:4px 6px 4px 10px;box-sizing:border-box;
+  border:1px solid rgba(60,60,67,.35);border-radius:16px;
+  background:rgba(255,255,255,.55);font-size:12px;color:rgba(60,60,67,.78);
+}
+.sms-quote-label{flex:none;display:inline-flex;align-items:center;gap:3px;font-weight:600;color:#007aff;font-size:11px;white-space:nowrap}
+.sms-quote-pic{width:22px;height:22px;border-radius:6px;overflow:hidden;background:rgba(60,60,67,.08);flex:none}
+.sms-quote-pic[hidden]{display:none}
+.sms-quote-pic img{width:100%;height:100%;object-fit:cover;display:block}
+.sms-quote-pic.sticker{background:transparent}
+.sms-quote-pic.sticker img{object-fit:contain}
+.sms-quote-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.sms-quote-x{
+  flex:none;width:20px;height:20px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;font-size:14px;line-height:1;
+  background:rgba(60,60,67,.12);color:rgba(60,60,67,.65);
+}
+html.night .sms-quote-bar{background:#000;border-top:0;color:rgba(235,235,245,.7)}
+html.night .sms-quote-pill{border-color:rgba(235,235,245,.36);background:rgba(255,255,255,.07);color:rgba(235,235,245,.86)}
+html.night .sms-quote-label{color:#0a84ff}
+html.night .sms-quote-x{background:rgba(255,255,255,.14);color:rgba(235,235,245,.7)}
+html.night .sms-quote-pic{background:rgba(255,255,255,.1)}
+html.night .sms-quote-pic.sticker{background:transparent}
+
+
+/* 3. 气泡按压回弹 + 多贴纸偏移 */
+.sms-bubble,.sms-bigemoji{transition:transform .14s ease}
+.sms-bubble:active{transform:scale(.975)}
+.sms-bigemoji:active{transform:scale(.94)}
+.sms-react{--ri:0}
+.sms-row.me .sms-react{left:calc(var(--sz) * (-.48 - var(--ri,0) * .72))}
+.sms-row.them .sms-react{right:calc(var(--sz) * (-.48 - var(--ri,0) * .72))}
+
+/* 4. 时间胶囊 */
+.sms-time{
+  align-self:center;display:inline-flex;align-items:center;justify-content:center;
+  width:auto;max-width:90%;margin:12px auto 5px;padding:3px 10px;
+  border-radius:999px;background:rgba(118,118,128,.12);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  font-size:11px;font-weight:600;line-height:1.45;color:rgba(60,60,67,.62);
+}
+.sms-time:first-child{margin-top:6px}
+html.night .sms-time{background:rgba(255,255,255,.1);color:rgba(235,235,245,.66)}
+
+/* 5. 贴纸面板：搜索 / 最近使用 / 拖动幽灵 */
+.sms-react-pick{width:300px}
+.srp-search-wrap{flex:none;padding:0 2px 6px}
+.srp-search{
+  width:100%;height:32px;box-sizing:border-box;padding:0 10px;
+  border-radius:10px;border:1px solid rgba(60,60,67,.14);
+  background:rgba(118,118,128,.1);font:inherit;font-size:12px;color:#000;outline:none;
+}
+.srp-search::placeholder{color:rgba(60,60,67,.45)}
+.srp-search:focus{border-color:#007aff;background:#fff}
+.srp-sec[hidden],.srp-em[hidden]{display:none}
+html.night .srp-search{background:rgba(118,118,128,.24);border-color:rgba(255,255,255,.1);color:#f1f1ee}
+html.night .srp-search::placeholder{color:rgba(235,235,245,.4)}
+html.night .srp-search:focus{background:#2c2c2e;border-color:#0a84ff}
+.srp-drag{
+  position:fixed;z-index:220;width:42px;height:42px;margin:-21px 0 0 -21px;
+  border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;
+  font-size:24px;line-height:1;pointer-events:none;opacity:.94;
+  box-shadow:0 8px 22px -8px rgba(0,0,0,.45),0 0 0 1px rgba(60,60,67,.12);
+}
+.srp-drag img{width:34px;height:34px;object-fit:contain;display:block}
+
+/* 6. 头像资料卡 + 顶栏背景随滚动过渡 */
+.sms-nav-ava{cursor:pointer}
+.sms-profile-card{
+  position:fixed;z-index:121;width:220px;padding:12px;box-sizing:border-box;
+  border-radius:16px;background:rgba(250,250,250,.98);
+  border:.5px solid rgba(60,60,67,.14);
+  box-shadow:0 14px 34px -14px rgba(0,0,0,.45);
+  animation:stkMenuIn .14s ease both;
+}
+.spc-top{display:flex;align-items:center;gap:10px}
+.spc-ava{
+  width:46px;height:46px;border-radius:50%;overflow:hidden;flex:none;
+  display:grid;place-items:center;background:#d5d5da;color:#8e8e93;
+}
+.spc-ava img{width:100%;height:100%;object-fit:cover;display:block}
+.spc-ava svg{width:26px;height:26px;display:block}
+.spc-who{min-width:0;display:flex;flex-direction:column;gap:3px}
+.spc-who b{font-size:14px;font-weight:600;color:#000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spc-who span{font-size:11px;color:rgba(60,60,67,.55)}
+.spc-acts{display:flex;gap:6px;margin-top:10px}
+.spc-acts button{
+  flex:1;height:32px;border:0;border-radius:10px;cursor:pointer;
+  background:rgba(0,122,255,.12);color:#007aff;font:inherit;font-size:12px;font-weight:600;
+}
+.spc-acts button:active{background:rgba(0,122,255,.22)}
+html.night .sms-profile-card{background:rgba(28,29,32,.98);border-color:rgba(255,255,255,.1)}
+html.night .spc-ava{background:#3a3a3c;color:#a8a8a3}
+html.night .spc-who b{color:#f1f1ee}
+html.night .spc-who span{color:rgba(235,235,245,.55)}
+html.night .spc-acts button{background:rgba(10,132,255,.2);color:#0a84ff}
+html.night .spc-acts button:active{background:rgba(10,132,255,.32)}
+
+.panel[data-app="sms"] .panel-bar{background:rgba(247,246,249,.96)}
+
+html.night .panel[data-app="sms"] .panel-bar{background:rgba(10,10,10,.96)}
+
+.psms-top{background:rgba(247,246,249,.92)}
+
+html.night .psms-top{background:rgba(10,10,10,.92)}
+
+
+/* 8. 减少动态效果 */
+@media (prefers-reduced-motion: reduce){
+  .sms-row.new,.sms-react.pop,.sms-react.out,.sms-nav-ava img,.sms-nav-ava svg{animation:none!important;transition:none!important}
+  .panel[data-app="sms"] .panel-bar,.sms-nav,.sms-nav-ava,.sms-nav-name,
+  .psms-top,.psms-back,.psms-top .sms-search-btn,
+  .sms-react,.sms-bubble,.sms-bigemoji,.sq-bubble,.sms-quote-out{transition:none!important}
+  .sms-row.new{opacity:1!important;transform:none!important}
+}
+
+
+/* 顶部状态栏与短信顶栏用同一底色，避免最顶和顶栏出现色差 */
+.panel[data-app="sms"] .panel-status{
+  background:rgba(247,246,249,.96);color:#000;
+  -webkit-backdrop-filter:blur(20px) saturate(1.4);
+  backdrop-filter:blur(20px) saturate(1.4);
+}
+html.night .panel[data-app="sms"] .panel-status{
+  background:rgba(10,10,10,.96);color:#f1f1ee;
 }

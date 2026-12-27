@@ -24,7 +24,7 @@
         body: '<div class="phone-sms-native">' +
           '<header class="psms-top">' +
             '<button class="psms-back" type="button" data-app-back aria-label="返回">‹</button>' +
-            '<b class="sms-nav-name">' + PHS.esc(otherName()) + '</b>' +
+            '<span class="psms-nav" id="psms-nav"><b class="sms-nav-name">' + PHS.esc(otherName()) + '</b></span>' +
           '</header>' +
           '<div class="phone-native phone-native-sms" id="phone-sms-root"></div>' +
         '</div>'

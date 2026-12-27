@@ -7,7 +7,7 @@
   --paper:#fbfaf6;
   --ink:#26241f;
   --ink-2:#5f5c54;
-  --ink-3:#8a867c;
+  --ink-3:#726e64;
   --line:#e8e5dd;
   --hair:#f0ede6;
   --fill:#2b2a25;
@@ -265,6 +265,16 @@ h1,h2,h3,p{margin:0}
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
+}
+
+/* 键盘可达性：统一可见焦点环；输入框 / 文本域不套外圈（聚焦即命中 :focus-visible，
+   会在输入栏里多画一层灰框，聚焦提示交给输入框自己的样式与光标） */
+button:focus-visible,a:focus-visible,select:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid rgba(38,36,31,.55) !important;outline-offset:2px !important;
+}
+body.night button:focus-visible,body.night a:focus-visible,body.night select:focus-visible,
+body.night [tabindex]:focus-visible{
+  outline-color:rgba(236,233,225,.65) !important;
 }
 
 /* Chrome Android 键盘上方的自动填充白条只在非 search 输入上出现；

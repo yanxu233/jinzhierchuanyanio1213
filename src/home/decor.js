@@ -41,16 +41,23 @@
     /* 全局字体：font.id 为当前选中的上传字体（空＝系统默认），font.list 存元数据；二进制在 IndexedDB `yanio-decor`。
        全局字体只作用于界面 UI，阅读器正文完全隔离。 */
     font: { id: '', list: [] },
-    /* 图标排列：p1 / p2 为两页宫格顺序，dock 为底栏四枚；旧档为空时沿用 HTML 默认顺序。
-       只存 app key（data-app），图标图片与桌面数据不动。 */
-    layout: { p1: [], p2: [], dock: [] }
+    /* 图标排列：p1 / p2 / p3 / p4 为四页宫格顺序，dock 为底栏四枚；旧档为空时沿用 HTML 默认顺序。
+       只存 app key（data-app），图标图片与桌面数据不动。
+       layoutRev=3 是 2026-12-26 四页分组重排：旧版（rev≤2）保存的旧顺序一次性回到新默认，
+       之后再拖动/排序才照常保存，避免老装修档把新页面分组还原成旧三页。 */
+    layoutRev: 3,
+    layout: { p1: [], p2: [], p3: [], p4: [], dock: [] },
+    /* 自选小组件：用户从装修「小组件」库自己添加，可多个；只存轻量内容，图片走 mref。
+       { id, type: clock/countdown/anniv/note/photo/quote/compass/heart/reading/memory, page:1..4, span:1半宽|2通栏,
+         title, text, date:'YYYY-MM-DD', src, n:每日一句换句次数, at } */
+    widgets: []
   };
 
   /* ---------------- 布局：应用清单与默认排列 ----------------
      启动时从原有 HTML 记下每个 App 的名字 / 矢量图标 / 默认所在栏；
      重排只改 DOM 顺序，跨宫格与底栏时按这份清单重建对应结构的按钮（两处按钮结构不同）。 */
   const LAYOUT_APPS = {};
-  const DEFAULT_LAYOUT = { p1: [], p2: [], dock: [] };
+  const DEFAULT_LAYOUT = { p1: [], p2: [], p3: [], p4: [], dock: [] };
   (function captureLayoutApps() {
     const read = function (sel, list) {
       document.querySelectorAll(sel).forEach(function (btn) {
@@ -70,7 +77,8 @@
     };
     read('.p1-apps [data-app]', DEFAULT_LAYOUT.p1);
     read('.p2-apps [data-app]', DEFAULT_LAYOUT.p2);
-    read('.p3-apps [data-app]', []);
+    read('.p3-apps [data-app]', DEFAULT_LAYOUT.p3);
+    read('.p4-apps [data-app]', DEFAULT_LAYOUT.p4);
     read('#dock [data-app]', DEFAULT_LAYOUT.dock);
   })();
 
@@ -78,12 +86,14 @@
     return {
       p1: (L && Array.isArray(L.p1) ? L.p1 : []).slice(),
       p2: (L && Array.isArray(L.p2) ? L.p2 : []).slice(),
+      p3: (L && Array.isArray(L.p3) ? L.p3 : []).slice(),
+      p4: (L && Array.isArray(L.p4) ? L.p4 : []).slice(),
       dock: (L && Array.isArray(L.dock) ? L.dock : []).slice()
     };
   }
   function defaultLayout() { return cloneLayout(DEFAULT_LAYOUT); }
   function normalizeLayout(raw) {
-    const out = { p1: [], p2: [], dock: [] };
+    const out = { p1: [], p2: [], p3: [], p4: [], dock: [] };
     if (!raw || typeof raw !== 'object') return defaultLayout();
     const seen = {};
     const take = function (dst, arr) {
@@ -96,16 +106,95 @@
     };
     take(out.p1, raw.p1);
     take(out.p2, raw.p2);
+    take(out.p3, raw.p3);
+    take(out.p4, raw.p4);
     take(out.dock, raw.dock);
     /* 没存过布局时按 HTML 默认排列；存过则把后来新增的 App 补回它默认的那一栏 */
-    if (!out.p1.length && !out.p2.length && !out.dock.length) return defaultLayout();
-    ['p1', 'p2', 'dock'].forEach(function (c) {
+    if (!out.p1.length && !out.p2.length && !out.p3.length && !out.p4.length && !out.dock.length) return defaultLayout();
+    ['p1', 'p2', 'p3', 'p4', 'dock'].forEach(function (c) {
       DEFAULT_LAYOUT[c].forEach(function (k) {
         if (seen[k]) return;
         seen[k] = 1;
         out[c].push(k);
       });
     });
+    return out;
+  }
+
+  const CW_DAY = 86400000;
+  const CW_MAX = 16;
+  const CW_TYPES = {
+    clock: '时钟', countdown: '倒计时', anniv: '纪念日', note: '便签', photo: '图片', quote: '每日一句',
+    compass: 'TA 方位', heart: 'TA 心跳', reading: '阅读进度', memory: '今日回忆'
+  };
+  const CW_TYPE_LIST = ['clock', 'countdown', 'anniv', 'note', 'photo', 'quote', 'compass', 'heart', 'reading', 'memory'];
+  /* 这几类有必须填的内容，添加后直接打开编辑；只读动态类添加后直接落桌面 */
+  const CW_EDITOR_TYPES = { countdown: 1, anniv: 1, note: 1, photo: 1, quote: 1 };
+  const CW_READONLY_TIP = {
+    compass: '数据来自指南针的最近一次感知，点卡片打开指南针',
+    heart: '数据来自心跳模型，同一天稳定，有新互动会更新',
+    reading: '数据来自书架正在读的书与本周阅读时长',
+    memory: '每天从相册里挑一张照片，随相册更新'
+  };
+  const CW_DESC = {
+    clock: '实时时间与日期',
+    countdown: '距目标日还有几天',
+    anniv: '在一起第几天',
+    note: '自定义便签文字',
+    photo: '上传一张图片卡片',
+    quote: '每日一句 · 抽自字卡库',
+    compass: 'TA 在哪个方向 · 距离与感知',
+    heart: '今天的心跳 BPM 与峰值',
+    reading: '正在读的书与本周时长',
+    memory: '每天从相册挑一张回忆'
+  };
+  const CW_FALLBACK_QUOTES = [
+    '今天也要好好吃饭，别让我担心。',
+    '降温了，出门记得多穿一件。',
+    '忙完这阵子，我们出去走走吧。',
+    '看到这条的时候，记得抬头看看天。',
+    '没什么事，就是想和你说一声晚安。',
+    '慢一点，也没关系。',
+    '把今天过成喜欢的样子。'
+  ];
+  function cwNewId() {
+    return 'cw_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+  function cwCleanText(v, max, multiline) {
+    let s = String(v == null ? '' : v);
+    s = multiline ? s.replace(/\r\n?/g, '\n') : s.replace(/\s+/g, ' ');
+    return s.trim().slice(0, max);
+  }
+  function cwDateOk(v) { return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v); }
+  function normalizeWidgets(raw) {
+    const out = [];
+    if (!Array.isArray(raw)) return out;
+    const seen = {};
+    for (let i = 0; i < raw.length && out.length < CW_MAX; i++) {
+      const x = raw[i];
+      if (!x || typeof x !== 'object') continue;
+      const type = CW_TYPES[x.type] ? x.type : '';
+      if (!type) continue;
+      let id = typeof x.id === 'string' && /^cw_[A-Za-z0-9_-]{4,48}$/.test(x.id) ? x.id : '';
+      if (!id || seen[id]) id = cwNewId();
+      if (seen[id]) continue;
+      seen[id] = 1;
+      const page = Number(x.page) === 2 ? 2 : (Number(x.page) === 3 ? 3 : (Number(x.page) === 4 ? 4 : 1));
+      const span = (Number(x.span) === 2 || x.span === '2') ? 2
+        : ((Number(x.span) === 1 || x.span === '1') ? 1 : (type === 'photo' ? 2 : 1));
+      out.push({
+        id: id,
+        type: type,
+        page: page,
+        span: span,
+        title: cwCleanText(x.title, 20, false),
+        text: cwCleanText(x.text, 260, true),
+        date: cwDateOk(x.date) ? x.date : '',
+        src: typeof x.src === 'string' ? x.src.slice(0, 400) : '',
+        n: Math.max(0, Math.min(9999, Math.floor(Number(x.n) || 0))),
+        at: Number(x.at) || Date.now()
+      });
+    }
     return out;
   }
 
@@ -250,7 +339,9 @@
       });
     });
     if (sf.id && seenFont[String(sf.id)]) d.font.id = String(sf.id);
-    d.layout = normalizeLayout(src.layout && typeof src.layout === 'object' ? src.layout : null);
+    d.layoutRev = 3;
+    d.layout = normalizeLayout(Number(src.layoutRev) >= 3 && src.layout && typeof src.layout === 'object' ? src.layout : null);
+    d.widgets = normalizeWidgets(src.widgets);
     return d;
   }
   function load() {
@@ -415,7 +506,7 @@
     home.style.setProperty('--dc-scrim', String(D.card.scrim / 100));
     /* 不用全局 --dc-op：每张卡各有 --dc-op-<key>，占位父级变量，克隆预览也会自动跟随 */
     if (home.style.getPropertyValue('--dc-op')) home.style.removeProperty('--dc-op');
-    [['post', '#home-wall'], ['weather', '#w-weather'], ['cal', '#w-cal'], ['xprof', '#p2-xprof'], ['sun', '#p2-sun'], ['favs', '#p2-favs']].forEach(function (row) {
+    [['post', '#home-wall'], ['weather', '#w-weather'], ['cal', '#w-cal'], ['xprof', '#p2-xprof'], ['sun', '#p2-sun']].forEach(function (row) {
       const key = row[0];
       const ratio = String(cardOpacityOf(key));
       const varName = '--dc-op-' + key;
@@ -449,7 +540,7 @@
   let layoutSig = '';
   let layoutDragging = false;
   let layoutSrcKey = '';
-  function layoutSigOf(L) { return L.p1.join(',') + '|' + L.p2.join(',') + '|' + L.dock.join(','); }
+  function layoutSigOf(L) { return L.p1.join(',') + '|' + L.p2.join(',') + '|' + L.p3.join(',') + '|' + L.p4.join(',') + '|' + L.dock.join(','); }
   function findLayoutBtn(key) {
     let found = null;
     document.querySelectorAll('#apps [data-app],#dock [data-app]').forEach(function (b) {
@@ -458,25 +549,39 @@
     return found;
   }
   function isDockBtn(btn) { return btn.classList.contains('dock-app'); }
-  function makeAppBtn(meta, dock) {
+  /* 应用显示名以桌面正在显示的为准（画板主题可能把「雪迹」动态换成「画板」） */
+  function appLabelOf(key) {
+    const live = document.querySelector('#apps [data-app="' + key + '"], #dock [data-app="' + key + '"]');
+    if (live) {
+      const l = live.querySelector('.app-name') || live.querySelector('span');
+      const txt = l ? String(l.textContent || '').trim() : '';
+      if (txt) return txt;
+    }
+    const meta = LAYOUT_APPS[key];
+    return meta ? meta.name : key;
+  }
+  function makeAppBtn(meta, dock, label) {
+    const nm = label || appLabelOf(meta.key);
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.app = meta.key;
     if (dock) {
       b.className = 'dock-app';
-      b.setAttribute('aria-label', meta.name);
-      b.innerHTML = meta.svg + '<span>' + esc(meta.name) + '</span>';
+      b.setAttribute('aria-label', nm);
+      b.innerHTML = meta.svg + '<span>' + esc(nm) + '</span>';
     } else {
       b.className = 'app';
-      b.innerHTML = '<span class="app-ic">' + meta.svg + '</span><span class="app-name">' + esc(meta.name) + '</span>';
+      b.innerHTML = '<span class="app-ic">' + meta.svg + '</span><span class="app-name">' + esc(nm) + '</span>';
     }
     return b;
   }
   function renderLayout(L) {
     const c1 = document.querySelector('.p1-apps');
     const c2 = document.querySelector('.p2-apps');
+    const c3 = document.querySelector('.p3-apps');
+    const c4 = document.querySelector('.p4-apps');
     const cd = document.getElementById('dock');
-    if (!c1 || !c2 || !cd) return;
+    if (!c1 || !c2 || !c3 || !c4 || !cd) return;
     const map = {};
     document.querySelectorAll('#apps [data-app],#dock [data-app]').forEach(function (b) {
       if (b.dataset.app) map[b.dataset.app] = b;
@@ -486,13 +591,14 @@
       keys.forEach(function (key) {
         const meta = LAYOUT_APPS[key];
         if (!meta) return;
+        const liveLabel = appLabelOf(key);
         let btn = map[key];
         if (btn && isDockBtn(btn) !== dock) {
           if (btn.parentNode) btn.parentNode.removeChild(btn);
           btn = null;
         }
         if (!btn) {
-          btn = makeAppBtn(meta, dock);
+          btn = makeAppBtn(meta, dock, liveLabel);
           rebuilt = true;
         }
         map[key] = btn;
@@ -501,9 +607,13 @@
     };
     place(L.p1, c1, false);
     place(L.p2, c2, false);
+    place(L.p3, c3, false);
+    place(L.p4, c4, false);
     place(L.dock, cd, true);
     c1.classList.toggle('layout-empty', !L.p1.length);
     c2.classList.toggle('layout-empty', !L.p2.length);
+    c3.classList.toggle('layout-empty', !L.p3.length);
+    c4.classList.toggle('layout-empty', !L.p4.length);
     layoutSig = layoutSigOf(L);
     if (layoutDragging && layoutSrcKey) {
       const cur = findLayoutBtn(layoutSrcKey);
@@ -690,12 +800,11 @@
     weather: { sel: '#w-weather', name: '天气卡' },
     cal: { sel: '#w-cal', name: '日历卡' },
     xprof: { sel: '#p2-xprof', name: '动态主页卡' },
-    sun: { sel: '#p2-sun', name: '向日葵卡' },
-    favs: { sel: '#p2-favs', name: '联系人收藏卡' }
+    sun: { sel: '#p2-sun', name: '向日葵卡' }
   };
   const CARD_BY_ID = {
     'home-wall': 'post', 'w-weather': 'weather', 'w-cal': 'cal',
-    'p2-xprof': 'xprof', 'p2-sun': 'sun', 'p2-favs': 'favs'
+    'p2-xprof': 'xprof', 'p2-sun': 'sun'
   };
   function cardKeyOf(el) {
     return el && el.id ? (CARD_BY_ID[el.id] || '') : '';
@@ -750,6 +859,721 @@
       });
     });
     return out;
+  }
+
+  /* ---------------- 自选小组件：时钟 / 倒计时 / 纪念日 / 便签 / 图片 / 每日一句 ----------------
+     参考 mochi 装修的组件库：用户自己往桌面加组件，节点按页面动态插进桌面；
+     实例存 yanio.decor.v1 的 widgets，图片走 IndexedDB 媒体库（mref:decor-cw-…）。 */
+  let cwTargetPage = 1;
+  let cwDayKey = '';
+  let cwMinuteKey = '';
+  function cwPad2(n) { return n < 10 ? '0' + n : String(n); }
+  function cwYmd(d) { return d.getFullYear() + '-' + cwPad2(d.getMonth() + 1) + '-' + cwPad2(d.getDate()); }
+  function cwParseYmd(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (isNaN(d.getTime())) return null;
+    return d;
+  }
+  function cwDateLabel(s) {
+    const d = cwParseYmd(s);
+    return d ? (d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日') : '';
+  }
+  function cwDayDiff(s) {
+    const target = cwParseYmd(s);
+    if (!target) return null;
+    const now = new Date();
+    const a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const b = new Date(target.getFullYear(), target.getMonth(), target.getDate());
+    return Math.round((b.getTime() - a.getTime()) / CW_DAY);
+  }
+  function cwClockTime(d) { return cwPad2(d.getHours()) + ':' + cwPad2(d.getMinutes()); }
+  function cwClockDate(d) {
+    const wk = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 · 周' + wk;
+  }
+  function cwActiveContact() {
+    try {
+      const C = window.Y && window.Y.contacts;
+      if (C && typeof C.activeId === 'function') return String(C.activeId() || 'ta');
+    } catch (e) {}
+    return 'ta';
+  }
+  /* 每日一句：当天 + 联系人 + 组件 id + 换句次数做种子，从字卡库主字卡里抽一句；
+     抽不到（或字卡全关）回落内置句子。字卡 / 联系人 / 换天都换 key，缓存只省重复合并池子。 */
+  const cwQuoteCache = { key: '', pool: [] };
+  function cwQuoteText(item) {
+    const cid = cwActiveContact();
+    const dayKey = cwDayKey || cwYmd(new Date());
+    const key = dayKey + '|' + cid;
+    let pool = cwQuoteCache.key === key ? cwQuoteCache.pool : null;
+    if (!pool) {
+      pool = [];
+      try {
+        const M = window.Y && window.Y.materials;
+        if (M && typeof M.pool === 'function') {
+          if (typeof M.invalidate === 'function') { try { M.invalidate(); } catch (e) {} }
+          (M.pool(cid, 'import.主字卡') || []).forEach(function (x) {
+            const t = x && (x.text || x.title || x.name);
+            if (!t) return;
+            const s = String(t).replace(/\s+/g, ' ').trim();
+            if (!s || /^https?:\/\//i.test(s)) return;
+            pool.push(s);
+          });
+        }
+      } catch (e) {}
+      if (!pool.length) pool = CW_FALLBACK_QUOTES.slice();
+      const seen = {};
+      pool = pool.filter(function (t) {
+        if (seen[t]) return false;
+        seen[t] = 1;
+        return true;
+      });
+      cwQuoteCache.key = key;
+      cwQuoteCache.pool = pool;
+    }
+    const now = new Date();
+    let h = 0;
+    const idStr = String(item.id || '') + '|' + cid;
+    for (let i = 0; i < idStr.length; i++) h = (h * 31 + idStr.charCodeAt(i)) % 100003;
+    const seed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate() + h * 131 + (Number(item.n) || 0) * 97;
+    const rnd = function (k) {
+      const x = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    return pool[Math.floor(rnd(3) * pool.length) % pool.length] || CW_FALLBACK_QUOTES[0];
+  }
+  function cwFind(id) {
+    const key = String(id || '');
+    if (!key) return null;
+    for (let i = 0; i < (D.widgets || []).length; i++) if (D.widgets[i].id === key) return D.widgets[i];
+    return null;
+  }
+  function cwIcon(type) {
+    const paths = {
+      clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.6V12l3 1.8"/>',
+      countdown: '<rect x="4" y="5.5" width="16" height="14" rx="3"/><path d="M8 3.5v3M16 3.5v3M4 10h16"/><path d="M12 13v3l2 1"/>',
+      anniv: '<path d="M12 20s-7-4.4-7-9.2A4.2 4.2 0 0 1 12 8a4.2 4.2 0 0 1 7 2.8C19 15.6 12 20 12 20Z"/>',
+      note: '<path d="M6 4.5h9l3 3v12H6z"/><path d="M9 11h6M9 14.5h6"/>',
+      photo: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.5"/><path d="M5.5 16.5l4.2-4 3.2 3 2.4-2.2 3 3"/>',
+      quote: '<path d="M7 8.5h4v4H8.5c0 1.8 1 3 2.5 3.5M14.5 8.5h4v4H16c0 1.8 1 3 2.5 3.5"/>',
+      compass: '<circle cx="12" cy="12" r="8"/><path d="M15.5 8.5l-2.2 5.2-4.8 1.8 2.2-5.2z"/>',
+      heart: '<path d="M12 20s-7-4.4-7-9.2A4.2 4.2 0 0 1 12 8a4.2 4.2 0 0 1 7 2.8C19 15.6 12 20 12 20Z"/><path d="M5 12.5h4l1.2-2 2 3.6 1.4-1.6H19"/>',
+      reading: '<path d="M5 5.5c2.3-.7 4.7-.5 7 .8 2.3-1.3 4.7-1.5 7-.8v12.8c-2.3-.7-4.7-.5-7 .8-2.3-1.3-4.7-1.5-7-.8z"/><path d="M12 6.3v12.8"/>',
+      memory: '<rect x="3.5" y="5.2" width="17" height="13.8" rx="3"/><path d="M12 15.4c-2.1-1.4-3.6-2.8-3.6-4.4a1.9 1.9 0 0 1 3.6-.7 1.9 1.9 0 0 1 3.6.7c0 1.6-1.5 3-3.6 4.4Z"/>'
+    };
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (paths[type] || '') + '</svg>';
+  }
+  /* ---------------- 只读动态组件的数据来源（不写任何键） ---------------- */
+  function cwReadLocal(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  const CW_ARROW_ANGLE = {
+    '正前方': 0, '右前方': 45, '右侧': 90, '右后方': 135,
+    '后方': 180, '左后方': 225, '左侧': 270, '左前方': 315
+  };
+  function cwCompassInfo() {
+    const root = cwReadLocal('yanio.compass.v1');
+    if (!root || typeof root !== 'object') return null;
+    const cid = cwActiveContact();
+    const s = root.byContact && root.byContact[cid];
+    let cur = s && s.cur ? s.cur : (root.cur || null);
+    if (!cur || typeof cur !== 'object') return null;
+    return {
+      dir: String(cur.dir || '无法判断'),
+      dist: String(cur.dist || '无法判断'),
+      power: String(cur.power || '若有若无'),
+      ts: Number(cur.ts) || 0
+    };
+  }
+  const cwHeartCache = { key: '', data: null };
+  function cwHeartData() {
+    const HB = window.YanioHeartbeat;
+    if (!HB || typeof HB.model !== 'function') return null;
+    const key = cwActiveContact() + '|' + Math.floor(Date.now() / 60000);
+    if (cwHeartCache.key === key && cwHeartCache.data) return cwHeartCache.data;
+    try {
+      const m = HB.model();
+      cwHeartCache.key = key;
+      cwHeartCache.data = m || null;
+      return m || null;
+    } catch (e) { return null; }
+  }
+  function cwHeartSpark(m) {
+    const pts = Array.isArray(m && m.points) ? m.points : [];
+    if (pts.length < 2) return '';
+    const step = Math.max(1, Math.ceil(pts.length / 64));
+    const arr = [];
+    for (let i = 0; i < pts.length; i += step) arr.push(pts[i]);
+    const last = pts[pts.length - 1];
+    if (arr[arr.length - 1] !== last) arr.push(last);
+    const maxMin = Math.max(1, Number(last.min) || 1);
+    const line = arr.map(function (p) {
+      const x = Math.max(0, Number(p.min) || 0) / maxMin * 100;
+      const bpm = Math.max(50, Math.min(170, Number(p.bpm) || 68));
+      const y = 22 - (bpm - 50) / 120 * 20;
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    return '<svg class="cw-heart-spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">' +
+      '<polyline points="' + line + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  function cwWeekKeyNow() {
+    const d = new Date();
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const day = x.getDay() || 7;
+    x.setDate(x.getDate() - day + 1);
+    return x.getFullYear() + '-' + cwPad2(x.getMonth() + 1) + '-' + cwPad2(x.getDate());
+  }
+  function cwReadTimeText(sec) {
+    const m = Math.max(0, Math.round((Number(sec) || 0) / 60));
+    if (m < 1) return '不到 1 分钟';
+    if (m < 60) return m + ' 分钟';
+    return Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分钟';
+  }
+  function cwReadingInfo() {
+    const raw = cwReadLocal('yanio.reading.v1');
+    const books = raw && Array.isArray(raw.books) ? raw.books.filter(function (b) { return b && b.id; }) : [];
+    const weekSec = raw && raw.readWeekKey === cwWeekKeyNow() ? Math.max(0, Number(raw.readWeekSec) || 0) : 0;
+    let book = null;
+    if (raw && raw.currentId) {
+      for (let i = 0; i < books.length; i++) if (String(books[i].id) === String(raw.currentId)) { book = books[i]; break; }
+    }
+    if (!book) {
+      book = books.slice().sort(function (a, b) {
+        return (Number(b.lastReadAt) || 0) - (Number(a.lastReadAt) || 0);
+      })[0] || null;
+    }
+    if (!book) return { empty: true, weekSec: weekSec, count: books.length };
+    const p = book.progress || {};
+    const total = Math.max(1, Math.trunc(Number(book.totalChapters) || 1));
+    let pct;
+    if (total <= 1) pct = Math.max(0, Math.min(1, Number(p.chapterPct) || Number(p.pct) || 0));
+    else {
+      const ch = Math.max(0, Math.min(total - 1, Math.trunc(Number(p.chapter) || 0)));
+      const cp = Math.max(0, Math.min(1, Number(p.chapterPct) || 0));
+      pct = (ch + cp) / total;
+    }
+    return {
+      empty: false,
+      title: String(book.title || '未命名'),
+      pct: Math.max(0, Math.min(1, pct)),
+      weekSec: weekSec,
+      total: total
+    };
+  }
+  function cwMemoryInfo(w) {
+    const photos = (H && H.S && Array.isArray(H.S.photos)) ? H.S.photos : [];
+    const valid = photos.filter(function (p) { return p && p.src; });
+    if (!valid.length) return null;
+    const now = new Date();
+    const md = (now.getMonth() + 1) + '-' + now.getDate();
+    const same = valid.filter(function (p) {
+      const t = Number(p.at) || 0;
+      if (!t) return false;
+      const d = new Date(t);
+      return (d.getMonth() + 1) + '-' + d.getDate() === md;
+    });
+    const pool = same.length ? same : valid;
+    let h = 0;
+    const str = String(w.id || '') + '|' + cwYmd(now);
+    for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 9973;
+    const rnd = function (k) {
+      const x = Math.sin(h * 12.9898 + k * 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const photo = pool[Math.floor(rnd(5) * pool.length) % pool.length];
+    if (!photo) return null;
+    const src = H && typeof H.photoSrc === 'function' ? H.photoSrc(photo) : mediaSrc(photo.src);
+    const at = Number(photo.at) || 0;
+    const d = new Date(at || Date.now());
+    let dateText = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    if (at && d.getFullYear() !== now.getFullYear()) dateText = d.getFullYear() + '年' + dateText;
+    return {
+      src: src || '',
+      cap: String(photo.cap || photo.name || '').trim(),
+      dateText: dateText,
+      sameDay: same.length > 0,
+      index: photos.indexOf(photo),
+      total: valid.length
+    };
+  }
+  function cwSummary(w) {
+    if (w.type === 'clock') return '实时时间与日期';
+    if (w.type === 'countdown') return w.date ? ('目标 ' + cwDateLabel(w.date)) : '还没设日期';
+    if (w.type === 'anniv') return w.date ? ('开始 ' + cwDateLabel(w.date)) : '还没设日期';
+    if (w.type === 'quote') return '今日一句 · 自动抽字卡';
+    if (w.type === 'note') {
+      const t = String(w.text || '').replace(/\s+/g, ' ').trim();
+      return t ? (t.slice(0, 14) + (t.length > 14 ? '…' : '')) : '还没写内容';
+    }
+    if (w.type === 'photo') return w.src ? '已选图片' : '还没选图片';
+    if (w.type === 'compass') {
+      const c = cwCompassInfo();
+      return c ? ('最近感知 · ' + c.dir + ' · ' + c.dist) : '还没感知过 TA 的方位';
+    }
+    if (w.type === 'heart') {
+      const m = cwHeartData();
+      return m && m.current ? ('当前 ' + m.current.bpm + ' BPM · 峰值 ' + m.peak) : '等心跳数据';
+    }
+    if (w.type === 'reading') {
+      const r = cwReadingInfo();
+      if (!r || r.empty) return '书架还是空的';
+      return r.title + ' · 已读 ' + Math.round(r.pct * 100) + '%';
+    }
+    if (w.type === 'memory') {
+      const mem = cwMemoryInfo(w);
+      if (!mem || !mem.src) return '相册里还没有照片';
+      return '今天：' + (mem.cap || '一张照片') + ' · 共 ' + mem.total + ' 张';
+    }
+    return '';
+  }
+  function cwCardHtml(w, now) {
+    const cls = 'cw-card cw-type-' + w.type + ' cw-span-' + (w.span === 2 ? 2 : 1);
+    const kicker = esc(w.title || CW_TYPES[w.type]);
+    let inner = '';
+    if (w.type === 'clock') {
+      inner = '<span class="cw-kicker">' + kicker + '</span>' +
+        '<span class="cw-big cw-clock-time" data-cw-clock-time>' + cwClockTime(now) + '</span>' +
+        '<span class="cw-foot cw-clock-date" data-cw-clock-date>' + esc(cwClockDate(now)) + '</span>';
+    } else if (w.type === 'countdown') {
+      const diff = cwDayDiff(w.date);
+      let big = '—', foot = '点一下设日期';
+      if (diff === null) { big = '—'; foot = '还没设日期'; }
+      else if (diff > 0) { big = diff + ' 天'; foot = '还有 · ' + cwDateLabel(w.date); }
+      else if (diff === 0) { big = '今天'; foot = '就是今天 · ' + cwDateLabel(w.date); }
+      else { big = (-diff) + ' 天'; foot = '已过 · ' + cwDateLabel(w.date); }
+      inner = '<span class="cw-kicker">' + kicker + '</span><span class="cw-big">' + esc(big) + '</span><span class="cw-foot">' + esc(foot) + '</span>';
+    } else if (w.type === 'anniv') {
+      const diff = cwDayDiff(w.date);
+      let big = '—', foot = '还没设日期';
+      if (diff === null) { big = '—'; foot = '点一下设日期'; }
+      else if (diff < 0) { big = (-diff) + ' 天后'; foot = '还没开始 · ' + cwDateLabel(w.date); }
+      else { big = '第 ' + (diff + 1) + ' 天'; foot = cwDateLabel(w.date) + ' · 已经开始'; }
+      inner = '<span class="cw-kicker">' + kicker + '</span><span class="cw-big">' + esc(big) + '</span><span class="cw-foot">' + esc(foot) + '</span>';
+    } else if (w.type === 'quote') {
+      const q = cwQuoteText(w);
+      inner = '<span class="cw-kicker">' + kicker + '</span>' +
+        '<span class="cw-quote">“' + esc(q) + '”</span>' +
+        '<span class="cw-foot">今日一句 · 点一下换一句</span>';
+    } else if (w.type === 'note') {
+      const has = !!String(w.text || '').trim();
+      inner = '<span class="cw-kicker">' + kicker + '</span>' +
+        '<span class="cw-note-text' + (has ? '' : ' cw-placeholder') + '">' + esc(has ? w.text : '点一下写点什么…') + '</span>' +
+        '<span class="cw-foot">' + (has ? '便签 · 点一下展开' : '便签') + '</span>';
+    } else if (w.type === 'photo') {
+      const src = w.src ? mediaSrc(w.src) : '';
+      if (src) {
+        const cap = w.title || w.text || '';
+        inner = '<img class="cw-photo-img" src="' + esc(src) + '" alt="">' +
+          (cap ? '<span class="cw-photo-cap">' + esc(cap) + '</span>' : '');
+      } else {
+        inner = '<span class="cw-photo-empty">' + cwIcon('photo') +
+          '<b>' + esc(w.title || '图片') + '</b><em>点一下添加图片</em></span>';
+      }
+    } else if (w.type === 'compass') {
+      const c = cwCompassInfo();
+      const angle = c ? CW_ARROW_ANGLE[c.dir] : null;
+      let big = '未知', foot = '还没感知过 TA 的方位 · 点一下打开';
+      let arrow = '';
+      if (c) {
+        if (c.dir === '身边') {
+          big = '就在身边';
+          foot = '距离感 ' + c.dist + ' · 感知 ' + c.power;
+          arrow = '<span class="cw-arrow cw-arrow-dot" aria-hidden="true"></span>';
+        } else if (c.dir === '无法判断') {
+          big = '判断不出';
+          foot = '方向不明 · 感知 ' + c.power;
+        } else if (c.power === '消失') {
+          big = '暂时消失';
+          foot = '刚才还在 · 点一下重新感知';
+        } else {
+          big = c.dir;
+          foot = '距离感 ' + c.dist + ' · 感知 ' + c.power;
+          if (angle != null) {
+            arrow = '<span class="cw-arrow" style="--cw-rot:' + angle + 'deg" aria-hidden="true">' +
+              '<svg viewBox="0 0 24 24"><path d="M12 3.2l5.6 15.4L12 15.6 6.4 18.6z"/></svg></span>';
+          }
+        }
+      }
+      inner = '<span class="cw-kicker">' + kicker + '</span>' + arrow +
+        '<span class="cw-big' + (big.length > 2 ? ' cw-mid' : '') + (c ? '' : ' cw-dim') + '">' + esc(big) + '</span>' +
+        '<span class="cw-foot">' + esc(foot) + '</span>';
+    } else if (w.type === 'heart') {
+      const m = cwHeartData();
+      if (!m || !m.current) {
+        inner = '<span class="cw-kicker">' + kicker + '</span>' +
+          '<span class="cw-big cw-mid cw-dim">--</span>' +
+          '<span class="cw-foot">还没测到心跳 · 点一下打开心跳</span>';
+      } else {
+        const bpm = Math.round(Number(m.current.bpm) || 0) || '--';
+        const st = String(m.current.status || '').trim();
+        inner = '<span class="cw-kicker">' + kicker + '</span>' +
+          '<span class="cw-big cw-heart-bpm"><b>' + esc(String(bpm)) + '</b><i>BPM</i></span>' +
+          cwHeartSpark(m) +
+          '<span class="cw-foot">' + esc(st + (m.peak ? ' · 峰值 ' + m.peak : '')) + '</span>';
+      }
+    } else if (w.type === 'reading') {
+      const r = cwReadingInfo();
+      if (!r || r.empty) {
+        inner = '<span class="cw-kicker">' + kicker + '</span>' +
+          '<span class="cw-rd-title cw-dim">书架还是空的</span>' +
+          '<span class="cw-foot">点一下导入一本书</span>';
+      } else {
+        const pct = Math.round(r.pct * 100);
+        const state = pct >= 100 ? '已读完' : ('已读 ' + pct + '%');
+        const foot = state + ' · 本周 ' + cwReadTimeText(r.weekSec);
+        inner = '<span class="cw-kicker">' + kicker + '</span>' +
+          '<span class="cw-rd-title">' + esc(r.title) + '</span>' +
+          '<span class="cw-rd-bar" aria-hidden="true"><i style="width:' + Math.max(pct > 0 ? 4 : 0, Math.min(100, pct)) + '%"></i></span>' +
+          '<span class="cw-foot">' + esc(foot) + '</span>';
+      }
+    } else if (w.type === 'memory') {
+      const mem = cwMemoryInfo(w);
+      if (mem && mem.src) {
+        const sub = (mem.sameDay ? '那年今日' : '今日回忆') +
+          (mem.cap ? ' · ' + mem.cap : '') + ' · ' + mem.dateText;
+        inner = '<img class="cw-photo-img" src="' + esc(mem.src) + '" alt="">' +
+          '<span class="cw-mem-cap"><b>' + esc(w.title || '今日回忆') + '</b><em>' + esc(sub) + '</em></span>';
+      } else {
+        inner = '<span class="cw-photo-empty">' + cwIcon('memory') +
+          '<b>相册里还没有照片</b><em>点一下打开相册</em></span>';
+      }
+    }
+    return '<button type="button" class="' + cls + '" data-cw-id="' + esc(w.id) + '" aria-label="' +
+      esc(CW_TYPES[w.type] + (w.title ? '：' + w.title : '')) + '">' + inner + '</button>';
+  }
+  function cwEnsureHost(pageNo) {
+    const page = document.querySelector('.p' + pageNo + '-page');
+    if (!page) return null;
+    let host = null;
+    for (let i = 0; i < page.children.length; i++) {
+      if (page.children[i].classList && page.children[i].classList.contains('cw-host')) { host = page.children[i]; break; }
+    }
+    if (!host) {
+      host = document.createElement('div');
+      host.className = 'cw-host';
+      host.dataset.cwPage = String(pageNo);
+      host.setAttribute('aria-label', '自选桌面小组件');
+      const before = pageNo === 1 ? page.querySelector('.p1-apps')
+        : pageNo === 2 ? page.querySelector('.p2-lower')
+        : pageNo === 3 ? page.querySelector('.p3-apps')
+        : page.querySelector('.p4-apps');
+      if (before) page.insertBefore(host, before);
+      else page.appendChild(host);
+    }
+    return host;
+  }
+  function cwMinuteOf(d) {
+    return cwYmd(d) + ' ' + cwPad2(d.getHours()) + ':' + cwPad2(d.getMinutes());
+  }
+  function cwHasLiveWidgets() {
+    return (D.widgets || []).some(function (w) {
+      return w.type === 'compass' || w.type === 'heart' || w.type === 'reading' || w.type === 'memory';
+    });
+  }
+  let cwRefreshTimer = null;
+  function cwScheduleRefresh() {
+    if (cwRefreshTimer) return;
+    cwRefreshTimer = setTimeout(function () {
+      cwRefreshTimer = null;
+      cwHeartCache.key = '';
+      renderCustomWidgets();
+    }, 160);
+  }
+  function renderCustomWidgets() {
+    if (!home) return;
+    const now = new Date();
+    cwDayKey = cwYmd(now);
+    cwMinuteKey = cwMinuteOf(now);
+    const list = D.widgets || [];
+    for (let p = 1; p <= 4; p++) {
+      const host = cwEnsureHost(p);
+      if (!host) continue;
+      const items = list.filter(function (w) { return w.page === p; });
+      const page = document.querySelector('.p' + p + '-page');
+      if (page) page.classList.toggle('has-cw', items.length > 0);
+      host.classList.toggle('on', items.length > 0);
+      host.innerHTML = items.map(function (w) { return cwCardHtml(w, now); }).join('');
+    }
+  }
+  function cwTick() {
+    const now = new Date();
+    const dk = cwYmd(now);
+    if (dk !== cwDayKey) {
+      const had = !!cwDayKey;
+      cwDayKey = dk;
+      if (had && (D.widgets || []).some(function (w) {
+        return w.type === 'countdown' || w.type === 'anniv' || w.type === 'quote' || w.type === 'memory';
+      })) {
+        renderCustomWidgets();
+        return;
+      }
+    }
+    const mk = cwMinuteOf(now);
+    if (cwMinuteKey && mk !== cwMinuteKey) {
+      cwMinuteKey = mk;
+      if (cwHasLiveWidgets()) { cwHeartCache.key = ''; cwScheduleRefresh(); }
+    }
+    const t = cwClockTime(now);
+    const dt = cwClockDate(now);
+    document.querySelectorAll('[data-cw-clock-time]').forEach(function (el) { if (el.textContent !== t) el.textContent = t; });
+    document.querySelectorAll('[data-cw-clock-date]').forEach(function (el) { if (el.textContent !== dt) el.textContent = dt; });
+  }
+  function cwSeg(attr, opts, cur) {
+    return '<div class="cw-seg">' + opts.map(function (o) {
+      return '<button type="button" class="cw-seg-btn' + (Number(o[0]) === Number(cur) ? ' on' : '') +
+        '" ' + attr + '="' + o[0] + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function cwLibHtml() {
+    const target = Math.max(1, Math.min(4, Number(cwTargetPage) || 1));
+    const targetBtns = [1, 2, 3, 4].map(function (p) {
+      return '<button type="button" class="cw-seg-btn' + (target === p ? ' on' : '') + '" data-cw-target="' + p + '">第 ' + p + ' 页</button>';
+    }).join('');
+    const items = CW_TYPE_LIST.map(function (t) {
+      return '<button type="button" class="dc-cw-add" data-cw-add="' + t + '">' +
+        '<span class="dc-cw-ico">' + cwIcon(t) + '</span>' +
+        '<span class="dc-cw-add-txt"><b>' + esc(CW_TYPES[t]) + '</b><em>' + esc(CW_DESC[t]) + '</em></span>' +
+        '<i aria-hidden="true">＋</i></button>';
+    }).join('');
+    return '<div class="dc-kicker">自选小组件</div>' +
+      '<div class="dc-group">' +
+        '<div class="cw-target-row"><span>添加到的页面</span><div class="cw-seg">' + targetBtns + '</div></div>' +
+        '<div class="dc-cw-lib">' + items + '</div>' +
+        '<div class="dc-cw-tip">点「＋」直接加到所选页；装修模式下点桌面上的小组件可改内容、换宽窄、换页或移除。最多 ' + CW_MAX + ' 个。</div>' +
+      '</div>';
+  }
+  function cwListHtml() {
+    const list = D.widgets || [];
+    if (!list.length) {
+      return '<div class="dc-kicker">已添加的小组件</div>' +
+        '<div class="dc-group"><div class="dc-cw-empty">还没有自选小组件，上面挑一个点「＋」加进桌面。</div></div>';
+    }
+    return '<div class="dc-kicker">已添加的小组件（' + list.length + ' / ' + CW_MAX + '）</div>' +
+      '<div class="dc-group">' + list.map(function (w) {
+        return '<div class="dc-cw-row">' +
+          '<span class="dc-cw-ico">' + cwIcon(w.type) + '</span>' +
+          '<span class="dc-txt"><b>' + esc(CW_TYPES[w.type] + (w.title ? ' · ' + w.title : '')) + '</b>' +
+            '<em>' + esc(cwSummary(w)) + ' · 第 ' + w.page + ' 页 · ' + (w.span === 2 ? '通栏' : '半宽') + '</em></span>' +
+          '<span class="dc-inline">' +
+            '<button class="dc-btn mini" type="button" data-cw-edit="' + esc(w.id) + '">编辑</button>' +
+            '<button class="dc-btn mini ghost" type="button" data-cw-del="' + esc(w.id) + '">移除</button>' +
+          '</span></div>';
+      }).join('') + '</div>';
+  }
+  function addCustomWidget(type) {
+    if (!CW_TYPES[type]) return;
+    if ((D.widgets || []).length >= CW_MAX) { H.toast('最多添加 ' + CW_MAX + ' 个自选小组件'); return; }
+    const now = new Date();
+    const item = {
+      id: cwNewId(), type: type,
+      page: Math.max(1, Math.min(4, Number(cwTargetPage) || 1)),
+      span: type === 'photo' ? 2 : 1,
+      title: '', text: '', date: '', src: '', n: 0, at: Date.now()
+    };
+    if (type === 'countdown') {
+      item.title = '倒计时';
+      item.date = cwYmd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30));
+    } else if (type === 'anniv') {
+      item.title = '纪念日';
+      item.date = cwYmd(now);
+    } else if (type === 'note') {
+      item.title = '便签';
+    } else if (type === 'quote') {
+      item.title = '每日一句';
+    } else if (type === 'compass') {
+      item.title = 'TA 方位';
+    } else if (type === 'heart') {
+      item.title = 'TA 心跳';
+    } else if (type === 'reading') {
+      item.title = '阅读';
+    } else if (type === 'memory') {
+      item.title = '今日回忆';
+    }
+    D.widgets.push(item);
+    save();
+    renderCustomWidgets();
+    if (sheet) paintPane();
+    H.toast('已添加到第 ' + item.page + ' 页');
+    if (CW_EDITOR_TYPES[type]) openWidgetEditor(item.id);
+  }
+  function removeCustomWidget(id) {
+    const w = cwFind(id);
+    if (!w) return;
+    const label = w.title || CW_TYPES[w.type];
+    H.confirm('移除小组件', '移除「' + label + '」？已上传的图片也会一并清除。', '移除').then(function (ok) {
+      if (!ok) return;
+      const list = D.widgets || [];
+      const i = list.findIndex(function (x) { return x.id === w.id; });
+      if (i >= 0) list.splice(i, 1);
+      save();
+      dropMedia(w.src);
+      renderCustomWidgets();
+      closeMini();
+      if (sheet) paintPane();
+      H.toast('已移除小组件');
+    });
+  }
+  function moveCustomWidget(id, dir) {
+    const list = D.widgets || [];
+    const i = list.findIndex(function (x) { return x.id === id; });
+    if (i < 0) return false;
+    const page = list[i].page;
+    let j = -1;
+    for (let k = i + dir; k >= 0 && k < list.length; k += dir) {
+      if (list[k].page === page) { j = k; break; }
+    }
+    if (j < 0) { H.toast(dir < 0 ? '已在最前' : '已在最后'); return false; }
+    const tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+    save();
+    renderCustomWidgets();
+    return true;
+  }
+  function openWidgetEditor(id) {
+    const w = cwFind(id);
+    if (!w) return;
+    const isDate = w.type === 'countdown' || w.type === 'anniv';
+    const isNote = w.type === 'note';
+    const isPhoto = w.type === 'photo';
+    const name = CW_TYPES[w.type];
+    let html = '<div class="dc-mini cw-editor" role="dialog" aria-modal="true" aria-label="编辑' + esc(name) + '">' +
+      '<div class="dc-mini-head"><b>' + esc(name) + '</b><em>自选小组件 · 实时生效</em></div>' +
+      (CW_READONLY_TIP[w.type] ? '<p class="cw-editor-tip">' + esc(CW_READONLY_TIP[w.type]) + '</p>' : '') +
+      '<div class="cw-field"><label>标题</label><input type="text" class="cw-input" data-cw-field="title" maxlength="20" placeholder="' +
+        esc(name + '（可不填）') + '" value="' + esc(w.title || '') + '"></div>';
+    if (isDate) {
+      html += '<div class="cw-field"><label>日期</label><input type="date" class="cw-input" data-cw-field="date" value="' + esc(w.date || '') + '"></div>';
+    }
+    if (isNote) {
+      html += '<div class="cw-field"><label>内容</label><textarea class="cw-input cw-textarea" data-cw-field="text" maxlength="260" placeholder="写一句想放在桌面上提醒自己的话…">' + esc(w.text || '') + '</textarea></div>';
+    }
+    if (isPhoto) {
+      const src = w.src ? mediaSrc(w.src) : '';
+      html += '<div class="cw-photo-edit">' + (src ? '<img src="' + esc(src) + '" alt="">' : '<span>还没有图片</span>') + '</div>' +
+        '<div class="dc-mini-actrow">' +
+          '<button class="dc-mini-btn" type="button" data-cw-photo-up>' + (src ? '更换图片' : '上传图片') + '</button>' +
+          (src ? '<button class="dc-mini-btn ghost" type="button" data-cw-photo-clear>清除图片</button>' : '') +
+        '</div>';
+    }
+    html += '<div class="cw-opts">' +
+        '<div class="cw-opt"><span>宽度</span>' + cwSeg('data-cw-span', [[1, '半宽'], [2, '通栏']], w.span) + '</div>' +
+        '<div class="cw-opt"><span>所在页</span>' + cwSeg('data-cw-page', [[1, '第 1 页'], [2, '第 2 页'], [3, '第 3 页'], [4, '第 4 页']], w.page) + '</div>' +
+        '<div class="cw-opt"><span>顺序</span><span class="cw-move">' +
+          '<button type="button" class="dc-mini-btn mini" data-cw-move="-1">↑ 上移</button>' +
+          '<button type="button" class="dc-mini-btn mini" data-cw-move="1">↓ 下移</button></span></div>' +
+      '</div>' +
+      '<button class="dc-mini-btn ghost cw-danger" type="button" data-cw-del="' + esc(w.id) + '">移除这个小组件</button>' +
+      '<button class="dc-mini-btn cancel" type="button" data-dc-mini-close>完成</button>' +
+    '</div>';
+    openMini(html, function (el) {
+      el.querySelectorAll('[data-cw-field]').forEach(function (inp) {
+        const onEdit = function () {
+          const cur = cwFind(id);
+          if (!cur) return;
+          const f = inp.dataset.cwField;
+          if (f === 'title') cur.title = cwCleanText(inp.value, 20, false);
+          else if (f === 'date') cur.date = cwDateOk(String(inp.value || '')) ? String(inp.value) : '';
+          else if (f === 'text') cur.text = cwCleanText(inp.value, 260, true);
+          save();
+          renderCustomWidgets();
+        };
+        inp.addEventListener('input', onEdit);
+        if (inp.dataset.cwField === 'date') inp.addEventListener('change', onEdit);
+      });
+      el.querySelectorAll('[data-cw-span]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          const cur = cwFind(id);
+          if (!cur) return;
+          cur.span = Number(b.dataset.cwSpan) === 2 ? 2 : 1;
+          save();
+          renderCustomWidgets();
+          if (sheet) paintPane();
+          closeMini();
+          openWidgetEditor(id);
+        });
+      });
+      el.querySelectorAll('[data-cw-page]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          const cur = cwFind(id);
+          if (!cur) return;
+          cur.page = Math.max(1, Math.min(4, Number(b.dataset.cwPage) || 1));
+          save();
+          renderCustomWidgets();
+          if (sheet) paintPane();
+          closeMini();
+          openWidgetEditor(id);
+        });
+      });
+      el.querySelectorAll('[data-cw-move]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!moveCustomWidget(id, Number(b.dataset.cwMove) < 0 ? -1 : 1)) return;
+          if (sheet) paintPane();
+          closeMini();
+          openWidgetEditor(id);
+        });
+      });
+      const photoUp = el.querySelector('[data-cw-photo-up]');
+      if (photoUp) photoUp.addEventListener('click', function () { closeMini(); askFile('cwphoto', id); });
+      const photoClear = el.querySelector('[data-cw-photo-clear]');
+      if (photoClear) photoClear.addEventListener('click', function () {
+        const cur = cwFind(id);
+        if (!cur || !cur.src) return;
+        const old = cur.src;
+        cur.src = '';
+        save();
+        dropMedia(old);
+        renderCustomWidgets();
+        if (sheet) paintPane();
+        closeMini();
+        openWidgetEditor(id);
+        H.toast('已清除图片');
+      });
+      const del = el.querySelector('[data-cw-del]');
+      if (del) del.addEventListener('click', function () { removeCustomWidget(id); });
+    });
+  }
+  function closeCwLightbox() {
+    document.querySelectorAll('.cw-lightbox').forEach(function (n) {
+      if (n.parentNode) n.parentNode.removeChild(n);
+    });
+  }
+  function openCwLightbox(w) {
+    closeCwLightbox();
+    const el = document.createElement('div');
+    el.className = 'cw-lightbox';
+    const title = w.title ? '<b class="cw-lb-title">' + esc(w.title) + '</b>' : '';
+    let body = '';
+    if (w.type === 'photo') {
+      const src = w.src ? mediaSrc(w.src) : '';
+      if (!src) return;
+      body = '<div class="cw-lb-photo"><img src="' + esc(src) + '" alt=""></div>' + title;
+    } else if (w.type === 'memory') {
+      const info = cwMemoryInfo(w);
+      if (!info || !info.src) return;
+      const sub = (info.sameDay ? '那年今日' : '今日回忆') +
+        (info.cap ? ' · ' + info.cap : '') + ' · ' + info.dateText;
+      body = '<div class="cw-lb-photo"><img src="' + esc(info.src) + '" alt=""></div>' +
+        '<div class="cw-lb-mem"><b>' + esc(w.title || '今日回忆') + '</b>' +
+        '<em>' + esc(sub) + '</em>' +
+        '<button type="button" data-cw-lb-album>打开相册</button></div>';
+    } else {
+      body = '<div class="cw-lb-note">' + title + '<p>' + esc(w.text || '（还没写内容）') + '</p></div>';
+    }
+    el.innerHTML = '<div class="cw-lb-card" role="dialog" aria-modal="true">' + body +
+      '<button type="button" class="cw-lb-x" data-cw-lb-close aria-label="关闭">×</button></div>';
+    el.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-cw-lb-album]')) {
+        closeCwLightbox();
+        try { if (H.openApp) H.openApp('album'); } catch (err) {}
+        return;
+      }
+      if (e.target === el || (e.target.closest && e.target.closest('[data-cw-lb-close]'))) closeCwLightbox();
+    });
+    home.appendChild(el);
   }
 
   PANES.wall = function () {
@@ -818,7 +1642,8 @@
         '</div>' +
       '</div>';
     };
-    return '<div class="dc-kicker">留言卡照片</div>' +
+    return cwLibHtml() + cwListHtml() +
+      '<div class="dc-kicker">留言卡照片</div>' +
       '<div class="dc-group">' +
         photoRow('me', '我的照片', info.me) +
         photoRow('peer', 'TA 的照片', info.peer) +
@@ -830,7 +1655,6 @@
         cardBlock('cal', '日历卡') +
         cardBlock('xprof', '动态主页卡') +
         cardBlock('sun', '向日葵卡') +
-        cardBlock('favs', '联系人收藏卡') +
       '</div>' +
       '<div class="dc-kicker">透明度与蒙版</div>' +
       '<div class="dc-group">' +
@@ -839,11 +1663,10 @@
         slider('card.ops.cal', '日历卡不透明度', 0, 100, '%', 100) +
         slider('card.ops.xprof', '动态主页卡不透明度', 0, 100, '%', 100) +
         slider('card.ops.sun', '向日葵卡不透明度', 0, 100, '%', 100) +
-        slider('card.ops.favs', '联系人收藏卡不透明度', 0, 100, '%', 100) +
         slider('card.postOp', '留言卡背景图不透明度', 0, 100, '%', 100) +
         slider('card.scrim', '白色蒙版', 0, 90, '%', 44) +
       '</div>' +
-      '<p class="dc-note">上面是两页桌面卡片的真实预览，拖滑杆、换图、桌面内容更新都会实时同步；点桌面上的任意小组件（第二页的动态主页卡、向日葵卡、收藏卡也一样）都能直接设背景图、调不透明度。不透明度调低后整张卡（含背景图）都会透出壁纸，字一直不受影响。「白色蒙版」越大图越洗白；留言卡还能单独用「背景图不透明度」控制图片浓度。</p>';
+      '<p class="dc-note">上面是两页桌面卡片的真实预览，拖滑杆、换图、桌面内容更新都会实时同步；点桌面上的任意小组件（第二页的动态主页卡、向日葵卡也一样）都能直接设背景图、调不透明度。不透明度调低后整张卡（含背景图）都会透出壁纸，字一直不受影响。「白色蒙版」越大图越洗白；留言卡还能单独用「背景图不透明度」控制图片浓度。</p>';
   };
 
   PANES.icons = function () {
@@ -909,7 +1732,7 @@
     const L = normalizeLayout(D.layout);
     const chip = function (key) {
       const meta = LAYOUT_APPS[key];
-      return '<span class="dc-lay-chip">' + esc(meta ? meta.name : key) + '</span>';
+      return '<span class="dc-lay-chip">' + esc(meta ? appLabelOf(key) : key) + '</span>';
     };
     const row = function (label, hint, keys) {
       return '<div class="dc-lay-row">' +
@@ -926,8 +1749,10 @@
       '</div></div>' +
       '<div class="dc-kicker">当前排列</div>' +
       '<div class="dc-group">' +
-        row('第一页', '宫格 4 列', L.p1) +
-        row('第二页', '2 列', L.p2) +
+        row('第一页', '4 列', L.p1) +
+        row('第二页', '4 列', L.p2) +
+        row('第三页', '4 列', L.p3) +
+        row('第四页', '4 列', L.p4) +
         row('底栏', '固定四枚', L.dock) +
       '</div>' +
       '<div class="dc-acts">' +
@@ -1084,6 +1909,8 @@
   function enterDecor() {
     if (decorOn) return;
     decorOn = true;
+    cwTargetPage = Math.max(1, Math.min(4, (Number(currentPage) || 0) + 1));
+    closeCwLightbox();
     home.classList.add('decor-on');
     buildBar();
   }
@@ -1152,7 +1979,7 @@
     if (mini.parentNode) mini.parentNode.removeChild(mini);
     mini = null;
   }
-  function openMini(html) {
+  function openMini(html, after) {
     closeMini();
     const el = document.createElement('div');
     el.className = 'dc-mini-layer';
@@ -1160,6 +1987,7 @@
     home.appendChild(el);
     mini = el;
     hydratePreviews(el);
+    if (typeof after === 'function') { try { after(el); } catch (e) {} }
     el.addEventListener('input', onRangeInput);
     el.addEventListener('click', function (e) {
       if (onStepClick(e)) return;
@@ -1323,6 +2151,24 @@
         H.toast('卡片背景已更新');
         return;
       }
+      if (job.kind === 'cwphoto') {
+        const cur = cwFind(job.key);
+        if (!cur) return;
+        H.toast('正在处理图片…');
+        const data = await Y.util.compressImage(file, 1200, .82);
+        if (!(await canDecode(data))) { H.toast('这张图读不出来'); return; }
+        const ref = await mediaPut('decor-cw-' + job.key + '-' + Date.now(), data);
+        if (!ref) { H.toast('这张图读不出来'); return; }
+        const old = cur.src;
+        cur.src = ref;
+        save();
+        if (old && old !== ref) dropMedia(old);
+        renderCustomWidgets();
+        if (sheet) paintPane();
+        if (decorOn) openWidgetEditor(cur.id);
+        H.toast('图片小组件已更新');
+        return;
+      }
       if (job.kind === 'icon') {
         H.toast('正在处理图标…');
         const data = await squareDataUrl(file, 256, .9);
@@ -1438,6 +2284,19 @@
       if (e.target.closest('[data-dc-close]')) { closeSheet(); return; }
       const tabBtn = e.target.closest('[data-dc-tab]');
       if (tabBtn) { setTab(tabBtn.dataset.dcTab, ''); return; }
+
+      const cwTarget = e.target.closest('[data-cw-target]');
+      if (cwTarget) {
+        cwTargetPage = Math.max(1, Math.min(4, Number(cwTarget.dataset.cwTarget) || 1));
+        paintPane();
+        return;
+      }
+      const cwAdd = e.target.closest('[data-cw-add]');
+      if (cwAdd) { addCustomWidget(cwAdd.dataset.cwAdd); return; }
+      const cwEdit = e.target.closest('[data-cw-edit]');
+      if (cwEdit) { openWidgetEditor(cwEdit.dataset.cwEdit); return; }
+      const cwDel = e.target.closest('[data-cw-del]');
+      if (cwDel) { removeCustomWidget(cwDel.dataset.cwDel); return; }
 
       const preset = e.target.closest('[data-dc-preset]');
       if (preset) { setPreset(preset.dataset.dcPreset); return; }
@@ -1620,6 +2479,7 @@
       if (D.card.xprof) refs.push(D.card.xprof);
       if (D.card.sun) refs.push(D.card.sun);
       if (D.card.favs) refs.push(D.card.favs);
+      (D.widgets || []).forEach(function (w) { if (w && w.src) refs.push(w.src); });
       Object.keys(D.icons).forEach(function (k) { refs.push(D.icons[k]); });
       refs.forEach(dropMedia);
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
@@ -1628,12 +2488,13 @@
       D = normalize(null);
       refreshGlobalFont();
       applyAll();
+      renderCustomWidgets();
       closeMini();
       if (sheet) { paintAllPanes(); setTab('wall', ''); }
       if (quiet !== true) H.toast('已恢复默认装修');
     };
     if (quiet !== true) {
-      H.confirm('恢复默认装修', '壁纸、小组件背景、自定义图标和颜色都会回到初始。\n\n桌面数据与聊天记录不受影响。', '恢复').then(function (ok) {
+      H.confirm('恢复默认装修', '壁纸、小组件背景、自选小组件、自定义图标和颜色都会回到初始。\n\n桌面数据与聊天记录不受影响。', '恢复').then(function (ok) {
         if (ok) run();
       });
       return;
@@ -1651,8 +2512,8 @@
   });
 
   function locateLayoutKey(L, key) {
-    for (let i = 0; i < 2; i++) {
-      const c = i === 0 ? 'p1' : 'p2';
+    for (let i = 0; i < 4; i++) {
+      const c = i === 0 ? 'p1' : (i === 1 ? 'p2' : (i === 2 ? 'p3' : 'p4'));
       const idx = L[c].indexOf(key);
       if (idx >= 0) return { kind: 'page', container: c, idx: idx };
     }
@@ -1665,6 +2526,8 @@
     if (el.closest('#dock')) return 'dock';
     if (el.closest('.p1-apps')) return 'p1';
     if (el.closest('.p2-apps')) return 'p2';
+    if (el.closest('.p3-apps')) return 'p3';
+    if (el.closest('.p4-apps')) return 'p4';
     return '';
   }
   function nearestLayoutApp(containerEl, x, y, skipKey) {
@@ -1700,9 +2563,9 @@
         };
       }
     }
-    const grid = el.closest && el.closest('.p1-apps,.p2-apps,#dock');
+    const grid = el.closest && el.closest('.p1-apps,.p2-apps,.p3-apps,.p4-apps,#dock');
     if (grid) {
-      const c = grid.id === 'dock' ? 'dock' : (grid.classList.contains('p1-apps') ? 'p1' : 'p2');
+      const c = grid.id === 'dock' ? 'dock' : (grid.classList.contains('p1-apps') ? 'p1' : (grid.classList.contains('p2-apps') ? 'p2' : (grid.classList.contains('p3-apps') ? 'p3' : 'p4')));
       const near = nearestLayoutApp(grid, x, y, dragKey);
       if (near) {
         const r = near.getBoundingClientRect();
@@ -1790,7 +2653,7 @@
     let dir = 0;
     if (y >= r.top && y <= r.bottom) {
       if (x <= r.left + 26 && currentPage > 0) dir = -1;
-      else if (x >= r.right - 26 && currentPage < 1) dir = 1;
+      else if (x >= r.right - 26 && currentPage < 3) dir = 1;
     }
     if (!dir) { clearLayoutEdge(s); return; }
     const want = currentPage + dir;
@@ -1803,7 +2666,7 @@
       const targetPage = s.edgeDir;
       s.edgeDir = 0;
       if (H.homePage) H.homePage(targetPage);
-      currentPage = Math.max(0, Math.min(1, targetPage));
+      currentPage = Math.max(0, Math.min(3, targetPage));
     }, 420);
   }
 
@@ -1916,7 +2779,7 @@
     if (!decorOn || layoutDrag) return;
     if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (e.target.closest && e.target.closest('.decor-bar,.dc-layer,.dc-mini-layer,.dc-color-sheet,.w-sheet,.panel,.view-frame,.call-layer,.beta-gate')) return;
-    const btn = e.target.closest && e.target.closest('.p1-apps [data-app],.p2-apps [data-app],#dock [data-app]');
+    const btn = e.target.closest && e.target.closest('.p1-apps [data-app],.p2-apps [data-app],.p3-apps [data-app],.p4-apps [data-app],#dock [data-app]');
     if (!btn) return;
     layoutDrag = {
       pointerId: e.pointerId,
@@ -1963,14 +2826,14 @@
 
   /* ---------------- 长按 / 右键 ---------------- */
   function skipTarget(t) {
-    return !!(t && t.closest && t.closest('.panel,.view-frame,.w-sheet,.dc-layer,.dc-mini-layer,.dc-color-sheet,.decor-bar,.call-layer,.beta-gate,.toast,input,textarea,select,.post-note'));
+    return !!(t && t.closest && t.closest('.panel,.view-frame,.w-sheet,.dc-layer,.dc-mini-layer,.dc-color-sheet,.decor-bar,.call-layer,.beta-gate,.toast,input,textarea,select,.post-note,.cw-lightbox'));
   }
   /* 只有桌面上的应用入口才算装修目标；#panel 自身也带 data-app（当前应用 id），
      不能让它被当成桌面图标，否则装修模式下打开任意面板后每点一下都会弹出图标菜单、无法返回。 */
   function desktopIconTarget(t) {
     if (!t || !t.closest) return null;
     if (t.closest('.panel,.view-frame,.w-sheet,.dc-layer,.dc-mini-layer,.dc-color-sheet,.decor-bar,.call-layer,.beta-gate,.toast')) return null;
-    const app = t.closest('.p1-apps [data-app],.p2-apps [data-app],.p3-apps [data-app],#dock [data-app]');
+    const app = t.closest('.p1-apps [data-app],.p2-apps [data-app],.p3-apps [data-app],.p4-apps [data-app],#dock [data-app]');
     if (app && app.dataset && app.dataset.app) return app;
     const ddz = t.closest('#p3-ddz');
     if (ddz) return ddz;
@@ -1983,7 +2846,7 @@
     if (decorOn || e.button === 2 || e.isPrimary === false) return;
     if (!home || skipTarget(e.target)) return;
     const appBtn = desktopIconTarget(e.target);
-    const widgetBtn = e.target.closest ? e.target.closest('[data-wall],#w-weather,#w-cal,#home-wall,#home-widgets,.p2-card') : null;
+    const widgetBtn = e.target.closest ? e.target.closest('[data-wall],#w-weather,#w-cal,#home-wall,#home-widgets,.p2-card,.cw-card') : null;
     if (press) clearTimeout(press.timer);
     press = {
       x: e.clientX,
@@ -2044,7 +2907,14 @@
       return;
     }
     if (e.target.closest('[data-wall]')) return;   // 交给留言卡自己的换照片弹层
-    const card = e.target.closest('#w-weather,#w-cal,#home-wall,#p2-xprof,#p2-sun,#p2-favs');
+    const cwCard = e.target.closest('.cw-card');
+    if (cwCard) {
+      e.preventDefault();
+      e.stopPropagation();
+      openWidgetEditor(cwCard.dataset.cwId || '');
+      return;
+    }
+    const card = e.target.closest('#w-weather,#w-cal,#home-wall,#p2-xprof,#p2-sun');
     if (card) {
       e.preventDefault();
       e.stopPropagation();
@@ -2074,7 +2944,7 @@
     }
     /* 键盘操作时第二页主页卡是 div[role=button]，别让它的 Enter/Space 直接跳动态页 */
     if (e.key === 'Enter' || e.key === ' ') {
-      const card = e.target && e.target.closest ? e.target.closest('#w-weather,#w-cal,#home-wall,#p2-xprof,#p2-sun,#p2-favs') : null;
+      const card = e.target && e.target.closest ? e.target.closest('#w-weather,#w-cal,#home-wall,#p2-xprof,#p2-sun') : null;
       if (card && !(e.target.closest('[data-wall],.dc-layer,.dc-mini-layer,.decor-bar'))) {
         e.preventDefault();
         e.stopPropagation();
@@ -2094,6 +2964,41 @@
     exitDecor();
   }, true);
 
+  /* 非装修模式点自选小组件：每日一句换一句、便签 / 图片展开看；长按仍由 onDown 进装修 */
+  home.addEventListener('click', function (e) {
+    if (decorOn) return;
+    const cw = e.target.closest && e.target.closest('.cw-card');
+    if (!cw) return;
+    const w = cwFind(cw.dataset.cwId || '');
+    if (!w) return;
+    if (w.type === 'quote') {
+      w.n = (Number(w.n) || 0) + 1;
+      save();
+      renderCustomWidgets();
+      H.toast('换了一句');
+      return;
+    }
+    if (w.type === 'photo') { if (w.src) openCwLightbox(w); return; }
+    if (w.type === 'memory') {
+      const info = cwMemoryInfo(w);
+      if (info && info.src) openCwLightbox(w);
+      else { try { if (H.openApp) H.openApp('album'); } catch (err) {} }
+      return;
+    }
+    if (w.type === 'compass' || w.type === 'heart' || w.type === 'reading') {
+      try { if (H.openApp) H.openApp(w.type === 'heart' ? 'heartbeat' : w.type); } catch (err) {}
+      return;
+    }
+    if (w.type === 'note') openCwLightbox(w);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && document.querySelector('.cw-lightbox')) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCwLightbox();
+    }
+  }, true);
+
   /* 组件面板里换完照片 / 从别处改了昵称：面板预览跟着更新 */
   window.addEventListener('yanio:widgets', function () {
     if (decorOn && tab === 'widgets') paintPane();
@@ -2102,8 +3007,38 @@
     if (e.key !== HOME_KEY) return;
     D = load();
     applyAll();
+    renderCustomWidgets();
     if (decorOn) paintAllPanes();
   });
+  /* 字卡库 / 联系人变化：每日一句跟着换池子；切回标签也补刷一次 */
+  ['yanio-material-ready', 'yanio-materials-updated', 'yanio:contacts-changed', 'yanio:contact-switched'].forEach(function (name) {
+    window.addEventListener(name, function () {
+      cwQuoteCache.key = '';
+      cwHeartCache.key = '';
+      renderCustomWidgets();
+      if (decorOn && tab === 'widgets') paintPane();
+    });
+  });
+  /* 只读动态组件：新消息 / 动态 / 读读写完 / 离开面板 / 媒体就绪时补刷 */
+  ['yanio:contact-message', 'yanio:social', 'yanio:identity', 'yanio:panel-close',
+    'yanio:reading-message', 'yanio-media-ready', 'yanio-media-updated', 'yanio-media-loaded',
+    'yanio-state-write', 'yanio-chat-persisted', 'yanio-chat-hydrated'].forEach(function (name) {
+    window.addEventListener(name, function () {
+      cwQuoteCache.key = '';
+      cwScheduleRefresh();
+    });
+  });
+  window.addEventListener('storage', function (e) {
+    const k = e && e.key ? String(e.key) : '';
+    if (k === 'yanio.compass.v1' || k === 'yanio.reading.v1' || k === 'yanio.glass.home.v1' ||
+      k === 'yanio.chat.v1' || k.indexOf('yanio.chat.v1.') === 0 || k.indexOf('yanio.phone.v1.') === 0) {
+      cwQuoteCache.key = '';
+      cwHeartCache.key = '';
+      cwScheduleRefresh();
+    }
+  });
+  window.addEventListener('focus', function () { cwTick(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) cwTick(); });
 
   H.decor = {
     open: function (tabKey) {
@@ -2124,11 +3059,13 @@
   ensureFileInput();
   ensureFontInput();
   applyAll();
+  renderCustomWidgets();
+  setInterval(cwTick, 1000);
   /* 盯住三张桌面卡片的 DOM 变化，让打开中的预览跟着真实内容走 */
   try {
     if (typeof MutationObserver === 'function') {
       const pvMo = new MutationObserver(schedulePreviewRefresh);
-      ['home-wall', 'w-weather', 'w-cal', 'p2-xprof', 'p2-sun', 'p2-favs'].forEach(function (id) {
+      ['home-wall', 'w-weather', 'w-cal', 'p2-xprof', 'p2-sun'].forEach(function (id) {
         const el = document.getElementById(id);
         if (el) pvMo.observe(el, {
           childList: true, subtree: true, characterData: true,
@@ -2145,6 +3082,7 @@
         applyWall();
         applyIcons();
         applyCards();
+        renderCustomWidgets();
         if (decorOn) paintAllPanes();
       });
     }

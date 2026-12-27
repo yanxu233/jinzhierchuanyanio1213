@@ -232,30 +232,33 @@ html.night .phone-native-moments{
 /* ---------------- 短信：复用桌面原生 sms.css 的浅色面 → 深色 ---------------- */
 html.night .phone-sms-native,
 html.night .phone-native-sms,
-html.night .phone-native-sms .sms-app{background:#0b0c0e;color:#f1f1ee}
+html.night .phone-native-sms .sms-app{background:#000;color:#f1f1ee}
 html.night .psms-top{
-  background:rgba(16,17,21,.94);
+  background:rgba(10,10,10,.96);
   border-bottom-color:rgba(255,255,255,.08);
 }
-html.night .psms-back{color:#0a84ff}
-html.night .psms-back:active{background:rgba(10,132,255,.14)}
+html.night .psms-back{background:#1c1c1e;color:#f1f1ee}
+html.night .psms-back:active{background:#2c2c2e}
+html.night .psms-top .sms-search-btn{background:#1c1c1e;color:#f1f1ee}
+html.night .psms-top .sms-search-btn:active{background:#2c2c2e}
 html.night .psms-top .sms-nav-name{color:var(--ink)}
-html.night .phone-native-sms .sms-log{background:#0b0c0e;color:#f1f1ee}
+html.night .phone-native-sms .sms-log{background:#000;color:#f1f1ee}
 html.night .phone-native-sms .sms-time,
+html.night .phone-native-sms .sms-imessage-mark,
 html.night .phone-native-sms .sms-receipt,
 html.night .phone-native-sms .sms-poke-line{color:rgba(235,235,245,.55)}
 html.night .phone-native-sms .sms-more{
   background:#1c1d1f;border-color:rgba(255,255,255,.08);color:rgba(235,235,245,.6);
 }
-html.night .phone-native-sms .sms-bubble.them{background:#262728;color:#f1f1ee}
+html.night .phone-native-sms .sms-bubble.them{background:#262628;color:#f1f1ee}
 html.night .phone-native-sms .sms-bubble.me{background:#0a84ff;color:#fff}
-html.night .phone-native-sms .sms-bubble.tail.them::before{border-left-color:#262728}
+html.night .phone-native-sms .sms-bubble.tail.them::before{border-left-color:#262628}
 html.night .phone-native-sms .sms-bubble.tail.them::after,
-html.night .phone-native-sms .sms-bubble.tail.me::after{background:#0b0c0e}
+html.night .phone-native-sms .sms-bubble.tail.me::after{background:#000}
 html.night .phone-native-sms .sms-bubble.lcard-bubble.them,
 html.night .phone-native-sms .sms-bubble.lcard-bubble.me{background:none;color:inherit}
-html.night .phone-native-sms .sms-typing{background:#0b0c0e}
-html.night .phone-native-sms .sms-typing-bubble{background:#262728}
+html.night .phone-native-sms .sms-typing{background:#000}
+html.night .phone-native-sms .sms-typing-bubble{background:#262628}
 html.night .phone-native-sms .sms-compose{
   background:rgba(16,17,21,.94);
   border-top-color:rgba(255,255,255,.08);

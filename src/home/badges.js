@@ -37,7 +37,8 @@
     if (key == null) return true;
     key = String(key);
     return key === 'yanio.chat.v1' || key.indexOf('yanio.chat.v1.archive.') === 0 ||
-      key === UI_KEY || key === HOME_KEY || key === CONTACTS_KEY || key === 'yanio.chat.style.v1';
+      key === UI_KEY || key === HOME_KEY || key === CONTACTS_KEY || key === 'yanio.chat.style.v1' ||
+      key === 'yanio.mailbox.v1' || key === 'yanio.vchat.v1' || key === 'yanio.qchat.v1';
   }
   let writingUI = false;
   let uiCache = { rev: null, sig: '', val: null };
@@ -129,6 +130,60 @@
     try { if (C && typeof C.unreadSmsAll === 'function') return Number(C.unreadSmsAll()) || 0; } catch (e) {}
     return 0;
   }
+  /* 信箱未读：按联系人分开存，但桌面图标显示所有联系人的未读总和 */
+  function mailboxUnread() {
+    let n = 0;
+    try {
+      const doc = JSON.parse(localStorage.getItem('yanio.mailbox.v1') || 'null');
+      const by = doc && doc.byContact;
+      if (by && typeof by === 'object') {
+        Object.keys(by).forEach(function (cid) {
+          const b = by[cid];
+          (b && Array.isArray(b.letters) ? b.letters : []).forEach(function (l) {
+            if (l && l.from === 'contact' && !l.read) n++;
+          });
+        });
+      }
+    } catch (e) {}
+    return n;
+  }
+
+  /* 独立聊天应用未读：读各自数据键，和它们应用内底栏角标保持同一口径 */
+  function vchatUnread() {
+    let n = 0;
+    try {
+      const doc = JSON.parse(localStorage.getItem('yanio.vchat.v1') || 'null');
+      const un = doc && doc.unread;
+      if (un && typeof un === 'object') {
+        Object.keys(un).forEach(function (cid) { n += Math.max(0, Math.floor(Number(un[cid]) || 0)); });
+      }
+      if (doc) n += Math.max(0, Math.floor(Number(doc.payUnread) || 0));
+    } catch (e) {}
+    return n;
+  }
+  function qchatUnread() {
+    let n = 0;
+    try {
+      const doc = JSON.parse(localStorage.getItem('yanio.qchat.v1') || 'null');
+      const th = doc && doc.threads;
+      if (th && typeof th === 'object') {
+        const C = contactsApi();
+        let known = null;
+        try {
+          if (C && typeof C.list === 'function') {
+            known = Object.create(null);
+            (C.list() || []).forEach(function (c) { if (c && c.id) known[String(c.id)] = 1; });
+          }
+        } catch (e) { known = null; }
+        Object.keys(th).forEach(function (cid) {
+          if (known && !known[cid]) return;
+          const t = th[cid];
+          if (t) n += Math.max(0, Math.floor(Number(t.unread) || 0));
+        });
+      }
+    } catch (e) {}
+    return n;
+  }
 
   /* ---------------- 角标 ---------------- */
   const boxes = Object.create(null);
@@ -205,11 +260,17 @@
     const smsN = smsUnread();
     /* 动态的已读由 moments.js 在页面里记；这里只取总数 */
     const momN = Math.max(0, Math.floor(Number(H.momentsUnreadCount && H.momentsUnreadCount()) || 0));
+    const mailN = mailboxUnread();
+    const vchatN = vchatUnread();
+    const qchatN = qchatUnread();
     paint('chat', chatN);
     paint('sms', smsN);
     paint('moments', momN);
+    paint('mailbox', mailN);
+    paint('vchat', vchatN);
+    paint('qchat', qchatN);
     /* 安装为 PWA 时同步系统应用图标角标；浏览器不支持时静默失败 */
-    syncAppBadge(chatN + smsN + momN);
+    syncAppBadge(chatN + smsN + momN + mailN + vchatN + qchatN);
   }
 
   /* 切到后台 / 离开页面的一瞬，把当前正打开的会话水位同步推进：

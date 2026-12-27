@@ -1,0 +1,407 @@
+/* ============================================================
+   yanio · 聊天：输入栏「+」功能面板
+   点输入栏右侧加号，在输入框上方弹出一排底部功能：
+   - 添加图片：走原生 #chatImg 选图（和原来点加号一致）
+   - 红包：发红包 / 点红包卡拆开（与 qchat / vchat 同款本地模拟）
+   - 通话：装饰挂机通话（只发请求给顶层浮条，不接底栏「通话」那套）
+   梦角视角保留添加图片与红包；真实预览（?preview=1）不接管加号。
+   ============================================================ */
+(function () {
+  "use strict";
+  if (window.YANIO_PREVIEW) return;
+
+  var plusBtn = document.getElementById('plusBtn');
+  var app = document.getElementById('app') || document.body;
+  if (!plusBtn) return;
+
+  var POV = /(?:^|[?&])pov=ta(?:&|$)/.test(location.search);
+
+  var ICON_IMAGE = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<rect x="3" y="4.5" width="18" height="15" rx="3"/>' +
+    '<circle cx="8.5" cy="9.5" r="1.4"/>' +
+    '<path d="M4.6 16.4 9.4 11.6l3 3 1.9-1.9 4.4 4.4"/></svg>';
+  var ICON_PHONE = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M6.8 4.1 9.3 6.6c.3.3.4.8.1 1.2L8.1 9.3c1.1 2 2.6 3.5 4.6 4.6l1.5-1.3c.4-.3.9-.2 1.2.1l2.5 2.5c.4.4.4 1 0 1.4l-1.2 1.1c-.5.4-1.1.5-1.7.4-5.2-.8-9-4.6-9.8-9.8-.1-.6 0-1.2.4-1.7l1.1-1.2c.4-.4 1-.4 1.4-.1Z"/></svg>';
+  var ICON_PACKET = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<rect x="6" y="3.5" width="12" height="17" rx="2.6"/>' +
+    '<path d="M6.5 7.3c1.9 1.5 3.6 2.3 5.5 2.3s3.6-.8 5.5-2.3"/>' +
+    '<circle cx="12" cy="11.4" r="2.1"/></svg>';
+  var PK_ICON = ICON_PACKET;
+
+  function actHtml(act, icon, label, sub) {
+    return '<button class="plus-act" type="button" data-plus-act="' + act + '" aria-label="' + label + '">' +
+      '<span class="plus-act-ic">' + icon + '</span>' +
+      '<span class="plus-act-lb">' + label + '</span>' +
+      '<span class="plus-act-sub">' + sub + '</span>' +
+    '</button>';
+  }
+
+  var sheet = document.createElement('section');
+  sheet.id = 'plusSheet';
+  sheet.className = 'plus-sheet' + (POV ? ' single' : '');
+  sheet.hidden = true;
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-label', '更多功能');
+  sheet.innerHTML = '<div class="plus-row" role="group" aria-label="更多功能">' +
+    actHtml('image', ICON_IMAGE, '添加图片', '从相册选择') +
+    actHtml('packet', ICON_PACKET, '红包', '发个小红包') +
+    (POV ? '' : actHtml('call', ICON_PHONE, '通话', '装饰挂机通话')) +
+  '</div>';
+  app.appendChild(sheet);
+
+  var hideTimer = 0;
+
+  function closeEmoji() {
+    try {
+      if (window.YanioEmojiPanel && typeof window.YanioEmojiPanel.close === 'function') window.YanioEmojiPanel.close();
+    } catch (e) {}
+  }
+
+  function setBtn(on) {
+    plusBtn.classList.toggle('plus-on', on);
+    plusBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    plusBtn.setAttribute('aria-label', on ? '收起更多功能' : '更多功能');
+    plusBtn.title = on ? '收起更多功能' : '更多功能';
+  }
+
+  function open() {
+    clearTimeout(hideTimer);
+    hideTimer = 0;
+    closeEmoji();
+    sheet.hidden = false;
+    /* 强制一次回流，让过渡从收起态开始（后台标签页事件循环不跑 rAF） */
+    void sheet.offsetWidth;
+    sheet.classList.add('show');
+    setBtn(true);
+  }
+
+  function close() {
+    if (!sheet || sheet.hidden) return;
+    sheet.classList.remove('show');
+    setBtn(false);
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () {
+      hideTimer = 0;
+      if (sheet && !sheet.classList.contains('show')) sheet.hidden = true;
+    }, 210);
+  }
+
+  function toggle() {
+    if (sheet.classList.contains('show')) close();
+    else open();
+  }
+
+  function isOpen() {
+    return !!(sheet && sheet.classList.contains('show'));
+  }
+
+  /* 当前聊天联系人与显示名（和顶栏同源：默认读联系人注册表，退回聊天档案） */
+  function chatCid() {
+    try {
+      var d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+      if (d && d.profile && d.profile.id) return String(d.profile.id);
+    } catch (e) {}
+    try {
+      if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta');
+    } catch (e) {}
+    return 'ta';
+  }
+  function chatPeerName(cid) {
+    try {
+      var C = window.Y && window.Y.contacts;
+      if (C && typeof C.name === 'function') {
+        var n = C.name(cid, 'chat');
+        if (n) return n;
+      }
+    } catch (e) {}
+    var el = document.querySelector('.peer-name');
+    return (el && String(el.textContent || '').trim()) || '联系人';
+  }
+  function startDecoCall() {
+    var cid = chatCid() || 'ta';
+    var info = { type: 'yanio:deco-call', action: 'start', ctx: 'chat', cid: cid, name: chatPeerName(cid) };
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(info, '*');
+        return;
+      }
+    } catch (e) {}
+    if (window.YanioDecoCall && typeof window.YanioDecoCall.start === 'function') {
+      window.YanioDecoCall.start(info);
+    }
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function peerDisplay() {
+    if (POV) {
+      try {
+        var d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+        var me = String((d && d.profile && d.profile.me) || '').trim();
+        if (me && me !== '序' && me !== '我') return me;
+      } catch (e) {}
+      return '对方';
+    }
+    return chatPeerName(chatCid());
+  }
+  function pkToast(text) {
+    try {
+      if (window.Y && window.Y.util && typeof window.Y.util.toast === 'function') {
+        window.Y.util.toast(text);
+        return;
+      }
+    } catch (e) {}
+    var t = document.createElement('div');
+    t.textContent = text;
+    t.style.cssText = 'position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:300;' +
+      'padding:9px 15px;border-radius:999px;background:rgba(30,30,30,.86);color:#fff;' +
+      'font-size:12px;letter-spacing:.05em;pointer-events:none';
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 1400);
+  }
+  function readDoc() {
+    try {
+      var d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+      if (d && Array.isArray(d.messages)) return d;
+    } catch (e) {}
+    return null;
+  }
+  function writeDoc(d) {
+    try { localStorage.setItem('yanio.chat.v1', JSON.stringify(d)); return true; } catch (e) { return false; }
+  }
+  function findPacket(doc, mid) {
+    if (!doc || !Array.isArray(doc.messages) || !mid) return null;
+    for (var i = 0; i < doc.messages.length; i++) {
+      var m = doc.messages[i];
+      if (m && m.id === mid && m.kind === 'packet') return m;
+    }
+    return null;
+  }
+  function fmtAmount(n) {
+    var v = Math.round((Number(n) || 0) * 100) / 100;
+    return v.toFixed(2);
+  }
+  function parsePacketAmount(v) {
+    var s = String(v == null ? '' : v).trim().replace(/[¥￥,\s]/g, '');
+    if (!/^\d{1,4}(\.\d{1,2})?$/.test(s)) return 0;
+    var n = Number(s);
+    if (!(n >= 0.01) || n > 2000) return 0;
+    return Math.round(n * 100) / 100;
+  }
+
+  /* ---------- 红包弹层 ---------- */
+  var packPop = null;
+  function closePacketModal() {
+    if (!packPop) return;
+    var host = packPop.host;
+    packPop = null;
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+    document.removeEventListener('keydown', onPackKey, true);
+  }
+  function onPackKey(e) {
+    if (e.key === 'Escape' && packPop) {
+      e.preventDefault();
+      e.stopPropagation();
+      closePacketModal();
+    } else if (e.key === 'Enter' && packPop && e.target && (e.target.id === 'pkAmount' || e.target.id === 'pkBless')) {
+      e.preventDefault();
+      var sendBtn = packPop.host.querySelector('[data-pk-send]');
+      if (sendBtn) sendBtn.click();
+    } else if (e.key === 'Enter' && packPop && e.target && e.target.closest && e.target.closest('[data-pk-claim]')) {
+      e.preventDefault();
+      e.target.closest('[data-pk-claim]').click();
+    }
+  }
+  function showPacketModal(cls, label, inner) {
+    closePacketModal();
+    var host = document.createElement('div');
+    host.className = 'pk-pop';
+    host.innerHTML = '<div class="pk-mask" data-pk-close></div>' +
+      '<div class="pk-dialog ' + cls + '" role="dialog" aria-modal="true" aria-label="' + label + '">' + inner + '</div>';
+    document.body.appendChild(host);
+    packPop = { host: host };
+    document.addEventListener('keydown', onPackKey, true);
+    host.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-pk-close]')) {
+        e.preventDefault();
+        closePacketModal();
+      }
+    });
+    requestAnimationFrame(function () { host.classList.add('show'); });
+    return host;
+  }
+  function openSendDialog() {
+    close();
+    closeEmoji();
+    var host = showPacketModal('pk-send', '发红包',
+      '<div class="pk-head"><b>发红包</b><button type="button" class="pk-x" data-pk-close aria-label="关闭">×</button></div>' +
+      '<p class="pk-to">发给 <b>' + esc(peerDisplay()) + '</b></p>' +
+      '<label class="pk-amt-field"><span>¥</span><input id="pkAmount" type="text" inputmode="decimal" autocomplete="off" value="5.20" placeholder="0.00" aria-label="红包金额"></label>' +
+      '<div class="pk-chips">' +
+        ['5.20', '6.66', '8.88', '13.14', '52.00'].map(function (v) {
+          return '<button type="button" class="pk-chip' + (v === '5.20' ? ' on' : '') + '" data-pk-amt="' + v + '">' + v + '</button>';
+        }).join('') +
+      '</div>' +
+      '<label class="pk-bless-field"><span>祝福语</span><input id="pkBless" type="text" maxlength="30" value="恭喜发财，大吉大利" placeholder="恭喜发财，大吉大利"></label>' +
+      '<p class="pk-hint">红包金额仅作界面模拟，不会产生真实交易</p>' +
+      '<p class="pk-err" id="pkErr" hidden></p>' +
+      '<button type="button" class="pk-primary" data-pk-send>塞钱进红包</button>'
+    );
+    var amtEl = host.querySelector('#pkAmount');
+    var blessEl = host.querySelector('#pkBless');
+    var errEl = host.querySelector('#pkErr');
+    function showErr(msg) {
+      if (!errEl) return;
+      errEl.textContent = msg;
+      errEl.hidden = false;
+    }
+    host.addEventListener('click', function (e) {
+      var chip = e.target.closest ? e.target.closest('[data-pk-amt]') : null;
+      if (chip) {
+        if (amtEl) amtEl.value = chip.dataset.pkAmt;
+        host.querySelectorAll('.pk-chip').forEach(function (b) { b.classList.toggle('on', b === chip); });
+        if (errEl) errEl.hidden = true;
+        if (amtEl) { try { amtEl.focus(); } catch (err) {} }
+        return;
+      }
+      if (e.target.closest && e.target.closest('[data-pk-send]')) {
+        var amt = parsePacketAmount(amtEl ? amtEl.value : '');
+        if (!amt) {
+          showErr('请输入 0.01～2000 之间的红包金额');
+          if (amtEl) { try { amtEl.focus(); amtEl.select && amtEl.select(); } catch (err) {} }
+          return;
+        }
+        var bless = String(blessEl ? blessEl.value : '').trim().slice(0, 30) || '恭喜发财，大吉大利';
+        if (!window.YanioChat || typeof window.YanioChat.sendPacket !== 'function') {
+          showErr('聊天还没准备好，请稍后再试');
+          return;
+        }
+        window.YanioChat.sendPacket(amt, bless);
+        closePacketModal();
+      }
+    });
+    setTimeout(function () {
+      if (amtEl) { try { amtEl.focus(); } catch (e) {} amtEl.select && amtEl.select(); }
+    }, 40);
+  }
+  function renderPacketDetail(m, mine) {
+    var pk = m.packet && typeof m.packet === 'object' ? m.packet : {};
+    var opened = !!pk.opened;
+    var state = mine ? (opened ? '对方已领取' : '等待对方领取') : '已领取';
+    showPacketModal('pk-open', '红包详情',
+      '<div class="pk-head"><b>红包详情</b><button type="button" class="pk-x" data-pk-close aria-label="关闭">×</button></div>' +
+      '<div class="pk-detail-body">' +
+        '<div class="pk-big" aria-hidden="true">' + PK_ICON + '</div>' +
+        '<b class="pk-d-bless">' + esc(pk.bless || '恭喜发财，大吉大利') + '</b>' +
+        '<div class="pk-d-amt">¥' + fmtAmount(pk.amount) + '</div>' +
+        '<p class="pk-d-state">' + state + '</p>' +
+      '</div>' +
+      '<button type="button" class="pk-primary" data-pk-close>知道了</button>'
+    );
+  }
+  function renderPacketClaim(m) {
+    var pk = m.packet && typeof m.packet === 'object' ? m.packet : {};
+    var host = showPacketModal('pk-open', '拆红包',
+      '<div class="pk-head"><b>红包</b><button type="button" class="pk-x" data-pk-close aria-label="关闭">×</button></div>' +
+      '<div class="pk-detail-body">' +
+        '<div class="pk-big" aria-hidden="true">' + PK_ICON + '</div>' +
+        '<b class="pk-d-bless">' + esc(pk.bless || '恭喜发财，大吉大利') + '</b>' +
+        '<p class="pk-d-from">' + esc(peerDisplay()) + ' 发来的红包</p>' +
+      '</div>' +
+      '<button type="button" class="pk-primary" data-pk-claim="' + esc(m.id) + '">拆开红包</button>'
+    );
+    host.addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('[data-pk-claim]') : null;
+      if (!btn) return;
+      e.preventDefault();
+      claimPacket(btn.dataset.pkClaim);
+    });
+  }
+  function claimPacket(mid) {
+    var doc = readDoc();
+    var m = findPacket(doc, mid);
+    if (!m || !doc) { pkToast('红包不存在'); closePacketModal(); return; }
+    if (!m.packet || typeof m.packet !== 'object') m.packet = {};
+    if (m.packet.opened) { renderPacketDetail(m, false); return; }
+    m.packet.opened = true;
+    m.packet.openedAt = Date.now();
+    m.packet.openedBy = POV ? 'ta' : 'me';
+    writeDoc(doc);
+    try { if (window.YanioChat && typeof window.YanioChat.refreshPacket === 'function') window.YanioChat.refreshPacket(mid); } catch (e) {}
+    try { document.dispatchEvent(new CustomEvent('yanio-chat-persisted')); } catch (e) {}
+    renderPacketDetail(m, false);
+  }
+  function openPacketById(mid) {
+    var m = findPacket(readDoc(), mid);
+    if (!m) { pkToast('红包不存在'); return; }
+    var mine = POV ? m.from === 'ta' : m.from === 'me';
+    if (!mine && !(m.packet && m.packet.opened)) renderPacketClaim(m);
+    else renderPacketDetail(m, mine);
+  }
+
+  /* 点红包卡片：打开红包详情 / 拆红包 */
+  document.addEventListener('click', function (e) {
+    var card = e.target.closest ? e.target.closest('.packet-card') : null;
+    if (!card) return;
+    var art = card.closest ? card.closest('article.msg') : null;
+    var mid = art && art.dataset ? art.dataset.mid : '';
+    if (!mid) return;
+    e.preventDefault();
+    openPacketById(mid);
+  });
+
+  plusBtn.setAttribute('aria-expanded', 'false');
+  plusBtn.addEventListener('click', function (e) {
+    e.preventDefault();
+    toggle();
+  });
+
+  sheet.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-plus-act]') : null;
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var act = b.dataset.plusAct;
+    close();
+    if (act === 'image') {
+      var f = document.getElementById('chatImg');
+      if (f) {
+        try { f.value = ''; } catch (err) {}
+        f.click();
+      }
+    } else if (act === 'packet') {
+      openSendDialog();
+    } else if (act === 'call') {
+      startDecoCall();
+    }
+  });
+
+  /* 点面板外（聊天区、输入框、其它按钮）就收起；加号自己交给 toggle */
+  document.addEventListener('pointerdown', function (e) {
+    if (!isOpen()) return;
+    if (sheet.contains(e.target) || plusBtn.contains(e.target)) return;
+    close();
+  }, true);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && isOpen()) {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  }, true);
+
+  document.addEventListener('yanio-chat-settings', close);
+  document.addEventListener('yanio-voice-mode', function (e) {
+    if (e && e.detail && e.detail.on) close();
+  });
+  document.addEventListener('yanio:contact-switched', closePacketModal);
+  window.addEventListener('message', function (e) {
+    if (e && e.data === 'yanio:hidden') { close(); closePacketModal(); }
+  });
+
+  window.YanioChatPlus = { open: open, close: close, toggle: toggle, isOpen: isOpen };
+})();

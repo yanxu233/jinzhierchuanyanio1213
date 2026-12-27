@@ -102,7 +102,18 @@ html.night .bubble.card .card-quote{color:rgba(236,233,225,.6)}
 html.night .bubble.card .card-desc{color:rgba(236,233,225,.55)}
 html.night .bubble.card .card-by{color:rgba(236,233,225,.4)}
 html.night .bubble.card .card-pic{background:rgba(255,255,255,.06)}
-html.night .chat .typing .bubble{background:rgba(38,40,48,.96)}
+html.night .msg .bubble.packet-card{
+  background:linear-gradient(150deg,#a64b41 0%,#82352f 100%);
+  border-color:rgba(255,255,255,.14);
+  box-shadow:0 16px 32px -20px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.12);
+  color:#fff3e6;
+}
+html.night .msg .bubble.packet-card.opened{
+  background:linear-gradient(150deg,#68514d 0%,#51403c 100%);
+  box-shadow:0 12px 26px -20px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.08);
+}
+html.night .packet-sub{color:rgba(255,243,230,.66)}
+html.night .chat .typing .bubble{background:rgba(38,40,48,0.96)}
 html.night .chat .typing .bubble span{background:rgba(236,233,225,.42)}
 /* 头像块：白天是亮玻璃，深色档换成暗玻璃（自定义头像图是内联 background-image，不会被这里盖掉） */
 html.night .avatar:not(.has-img){

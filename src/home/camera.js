@@ -197,11 +197,11 @@
           '<div class="cam-sheet-card" role="dialog" aria-modal="true" aria-label="拍摄设置">' +
             '<div class="cam-sheet-head"><b>拍摄设置</b><button type="button" class="cam-sheet-x" id="cam-setup-x" aria-label="关闭">×</button></div>' +
             '<div class="cam-opt"><span>前置镜像保存<em>自拍存成正像</em></span>' +
-              '<button type="button" class="cam-switch" id="cam-mirror" aria-pressed="false"><i></i></button></div>' +
+              '<button type="button" class="cam-switch" id="cam-mirror" aria-label="镜像保存" aria-pressed="false"><i></i></button></div>' +
             '<div class="cam-opt"><span>时间戳水印<em>照片角落写日期</em></span>' +
-              '<button type="button" class="cam-switch" id="cam-stamp" aria-pressed="false"><i></i></button></div>' +
+              '<button type="button" class="cam-switch" id="cam-stamp" aria-label="时间戳水印" aria-pressed="false"><i></i></button></div>' +
             '<div class="cam-opt"><span>记住画面贴纸<em>关掉再进来还摆在原地</em></span>' +
-              '<button type="button" class="cam-switch" id="cam-keep" aria-pressed="false"><i></i></button></div>' +
+              '<button type="button" class="cam-switch" id="cam-keep" aria-label="记住画面贴纸" aria-pressed="false"><i></i></button></div>' +
             '<div class="cam-setup-scenes"><p>水印位置</p><div class="cam-scene-chips" id="cam-stamp-pos">' +
               '<button type="button" class="cam-chip" data-stamppos="br">右下</button>' +
               '<button type="button" class="cam-chip" data-stamppos="bl">左下</button>' +
@@ -228,7 +228,7 @@
             '<button type="button" data-filter="fade">褪色</button>' +
           '</div>' +
           '<div class="cam-catrow">' +
-            '<label class="cam-cat"><span>分类</span><button type="button" id="cam-cat" data-v=""></button></label>' +
+            '<label class="cam-cat"><span>分类</span><button type="button" id="cam-cat" aria-label="选择分类" data-v=""></button></label>' +
             '<button class="cam-post" id="cam-post" type="button">发到动态</button>' +
           '</div>' +
           '<div class="cam-actions">' +

@@ -5,8 +5,11 @@
    「只看图片」的意图，浏览器 / ROM 通常直接把它交给相册选择器；
    文件管理是另一个 App，只有系统给出选择器时才会出现，网页没有
    任何 API 能直接打开它，也读不到系统相册里的相簿分组。
-   这里给所有取图入口补一条「文件管理」通道：
-     ① 触屏设备上拦下所有图片文件框（含包着它的 label）的 click，
+   2026-12-24 收窄：只在字卡库批量添图时弹这张菜单。
+   触屏设备上只拦带 data-srcmenu 标记的图片文件框（含包着它的 label）；
+   聊天加图、头像、背景等其余选图入口一律不拦，手机上直接打开系统相册。
+   这里给字卡库取图入口补一条「文件管理」通道：
+     ① 触屏设备上拦下带 data-srcmenu 的图片文件框（含包着它的 label）的 click，
         preventDefault 关掉原生那条路，桌面保持原样零变化；
      ② 弹一层站内来源菜单：系统相册 / 文件管理 / 取消；
      ③ 「系统相册」＝放行原 input 照常打开（原生相册选择器，分不分组
@@ -40,6 +43,8 @@
     if (el.disabled) return false;
     return (el.getAttribute('accept') || '').trim().toLowerCase().indexOf('image/') === 0;
   }
+  /* 只给显式点名要菜单的入口看（字卡库批量添图）；其余选图直接走系统相册。 */
+  function wantsMenu(el) { return isImgInput(el) && el.hasAttribute('data-srcmenu'); }
 
   function isImage(f) {
     if (!f) return false;
@@ -274,7 +279,7 @@
     if (!lab) return null;
     var inp = null;
     try { inp = lab.control || lab.querySelector('input[type="file"]'); } catch (e) { inp = null; }
-    return isImgInput(inp) ? inp : null;
+    return wantsMenu(inp) ? inp : null;
   }
 
   function onClick(e) {
@@ -284,7 +289,7 @@
       return;
     }
     var target = null;
-    if (isImgInput(e.target)) target = e.target;
+    if (wantsMenu(e.target)) target = e.target;
     else target = labelImgInput(e.target);
     if (!target) return;
     if (!e.cancelable) return;
@@ -314,6 +319,7 @@
     isImage: isImage,
     fixMime: fixMime,
     isCoarse: isCoarse,
-    isImgInput: isImgInput
+    isImgInput: isImgInput,
+    wantsMenu: wantsMenu
   };
 })();

@@ -161,12 +161,19 @@
     var stored = sid ? findMsg(sid) : null;
     var kind = 'text', text = '', img = '', thumb = '', stickerImg = false;
     var card = article.querySelector('.bubble.card .card-quote');
+    var packet = article.querySelector('.packet-card');
     var pic = article.querySelector('.msg-pic');
     var sticker = article.querySelector('.msg-sticker');
     var voice = article.querySelector('.bubble.voice');
     var emoji = article.querySelector('.bubble.emoji-only');
     var txt = article.querySelector('.bubble .txt');
-    if(card){ kind = 'card'; text = clean(card); }
+    if(packet){
+      kind = 'packet';
+      var pk = (stored && stored.packet) || {};
+      text = '[红包] ' + String(pk.bless || clean(packet.querySelector('.packet-bless')) || '恭喜发财，大吉大利') +
+        (pk.opened ? '（已领取）' : '');
+    }
+    else if(card){ kind = 'card'; text = clean(card); }
     else if(pic){
       kind = 'image';
       stickerImg = !!(stored && stored.sticker) || pic.classList.contains('sticker');
@@ -239,7 +246,7 @@
     hit.recalled = 1;
     hit.recalledAt = Date.now();
     /* 我的撤回不需要留原文：只留一条占位记录，刷新后仍能画出「你撤回了一条消息」 */
-    ['text', 'img', 'src', 'audio', 'card', 'quote', 'kao', 'url', 'big', 'sticker', 'dur'].forEach(function(k){ delete hit[k]; });
+    ['text', 'img', 'src', 'audio', 'card', 'packet', 'quote', 'kao', 'url', 'big', 'sticker', 'dur'].forEach(function(k){ delete hit[k]; });
     writeDoc(d);
     document.dispatchEvent(new CustomEvent('yanio-chat-persisted'));
     var art = item.el;

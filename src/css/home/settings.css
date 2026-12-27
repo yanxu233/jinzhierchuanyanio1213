@@ -525,3 +525,31 @@ html.night .id-contact-chip.on{background:#ece9e1;border-color:#ece9e1;color:#17
 /* 形象：我的名片 / 联系人名片 两个恢复按钮 */
 .id-reset-row{display:flex;flex-direction:column;gap:8px}
 .id-reset-row .rp-reset{margin-top:0}
+
+/* ---------------- 设置 → 聊天框：六框权限 ---------------- */
+.cb-sec .cb-card{margin-top:8px}
+.cb-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.cb-chip{
+  min-height:30px;padding:0 11px;border-radius:999px;
+  font-size:11px;letter-spacing:.02em;color:var(--ink-3);
+  background:#f4f4f3;border:1px solid rgba(38,36,31,.07);
+  transition:background .16s ease,color .16s ease,border-color .16s ease,transform .12s ease;
+}
+.cb-chip.on{background:#2b2a25;color:#fbfaf6;border-color:#2b2a25}
+.cb-chip:active{transform:scale(.96)}
+.cb-chip:disabled{opacity:.42;cursor:default;transform:none}
+.cb-quick{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:9px}
+.cb-mini{
+  height:26px;padding:0 9px;border-radius:8px;
+  font-size:10px;color:var(--ink-3);background:transparent;
+  border:1px solid rgba(38,36,31,.1);
+}
+.cb-mini:disabled{opacity:.4}
+.cb-contact.is-off{opacity:.5}
+.cb-over-sw{margin-left:auto}
+.cb-seg{flex:0 0 152px;margin-top:0}
+.cb-seg button{height:28px;font-size:10.5px}
+.cb-sec .rp-line .rp-time .rp-input{width:52px}
+body.night .cb-chip{background:#23252c;border-color:rgba(255,255,255,.08);color:#b9b7b0}
+body.night .cb-chip.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
+body.night .cb-mini{border-color:rgba(255,255,255,.14);color:#b9b7b0}

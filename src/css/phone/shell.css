@@ -29,8 +29,10 @@ body[data-app=camera] .phone-close{
   background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.18);color:#fff;
   box-shadow:none;
 }
-/* 聊天是嵌进来的原生页，顶栏右侧已有「草稿」；相册看大图有自己的 × */
+/* 聊天是嵌进来的原生页，顶栏右侧已有「草稿」；短信是原生 iMessage 顶栏（自带返回与搜索）；
+   相册看大图有自己的 ×。底部 Home 横条已经负责回桌面 / 收起手机，不再叠一层 × */
 body[data-app=chat] .phone-close,
+body[data-app=sms] .phone-close,
 body[data-app=album][data-view=photo] .phone-close{display:none}
 
 /* ---------------- 机身 ---------------- */

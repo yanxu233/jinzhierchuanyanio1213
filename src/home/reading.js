@@ -62,7 +62,11 @@
     toolsOpen: false,
     settingsTab: 'read',
     tocTab: 'chapters',
-    readStartAt: 0
+    readStartAt: 0,
+    shelfFilter: 'all',
+    toolsTimer: 0,
+    coverFor: '',
+    savedTimer: 0
   };
 
   function toast(msg, ms) {
@@ -253,7 +257,8 @@
       progress: normProgress(raw.progress),
       readers: readers,
       bookmarks: bookmarks.slice(-40),
-      unread: Math.max(0, Math.trunc(Number(raw.unread) || 0))
+      unread: Math.max(0, Math.trunc(Number(raw.unread) || 0)),
+      cover: typeof raw.cover === 'string' ? raw.cover : ''
     };
   }
   function normMessage(raw) {
@@ -451,14 +456,14 @@
     return ch ? String(ch.title || '') : '';
   }
   const COVER_COLORS = [
-    ['#e5d7bd', '#b08d5f', '#5a4128'],
-    ['#d8dfe8', '#8da2b8', '#33465c'],
-    ['#e4d6d1', '#b2867c', '#5b342e'],
-    ['#d8e2d5', '#8ea58a', '#354b32'],
-    ['#e2d9e6', '#a58fb4', '#453652'],
-    ['#e8dcc4', '#c29a5f', '#5c4520'],
-    ['#d5e2e2', '#7fa5a5', '#2c4a4a'],
-    ['#ead8cf', '#c58f76', '#5a3628']
+    ['#e6dcc8', '#b49a70', '#57452c'],
+    ['#d6dee5', '#8a9fb0', '#314354'],
+    ['#e3d4ce', '#a97f73', '#57342c'],
+    ['#d7e1d4', '#87a083', '#32482f'],
+    ['#dfd7e1', '#9e8aa8', '#40334e'],
+    ['#e8dbc2', '#bd965b', '#59411d'],
+    ['#d4e1e0', '#789c9b', '#294746'],
+    ['#e7d7cd', '#b8876f', '#563326']
   ];
   function coverStyle(book) {
     const h = R.hashString(String(book.id || '') + '|' + String(book.title || ''));
@@ -484,6 +489,17 @@
     return R.hashString(String(book && book.id || '') + '|' + String(book && book.title || '')) % 4;
   }
   function coverCls(book) { return 'rd-cv-' + coverVariant(book); }
+  function coverSrc(book) {
+    const v = String(book && book.cover || '');
+    if (!v) return '';
+    if (v.indexOf('mref:') === 0) {
+      try {
+        const M = Y.store && Y.store.media;
+        return (M && M.src && M.src(v)) || '';
+      } catch (e) { return ''; }
+    }
+    return /^(?:data:image\/|blob:|https?:\/\/|\/|\.\/|assets\/)/i.test(v) ? v : '';
+  }
   function ringSvg(pct) {
     const c = 2 * Math.PI * 17;
     const p = Math.max(0, Math.min(100, Number(pct) || 0));
@@ -565,17 +581,27 @@
     releaseFontFace();
     scrollChat = false;
     const d = load();
-    const books = d.books.slice().sort(function (a, b) {
+    const allBooks = d.books.slice().sort(function (a, b) {
       return (b.lastReadAt || b.addedAt || 0) - (a.lastReadAt || a.addedAt || 0);
     });
-    const current = bookById(d.currentId) || books.filter(function (b) { return b.lastReadAt > 0; })[0] || null;
-    const readingCount = books.filter(function (b) { const p = bookPct(b); return p > 0 && p < 0.995; }).length;
+    const isDone = function (b) { const p = bookPct(b); return p >= 0.995 && (b.format !== 'pdf' || b.lastReadAt > 0); };
+    const isReading = function (b) { const p = bookPct(b); return p > 0 && p < 0.995; };
+    const readingCount = allBooks.filter(isReading).length;
+    const doneCount = allBooks.filter(isDone).length;
     let together = 0;
     let unread = 0;
-    books.forEach(function (b) {
+    allBooks.forEach(function (b) {
       together += acceptedReaders(b).length;
       unread += Number(b.unread) || 0;
     });
+    const filter = UI.shelfFilter || 'all';
+    const books = allBooks.filter(function (b) {
+      if (filter === 'reading') return isReading(b);
+      if (filter === 'done') return isDone(b);
+      if (filter === 'together') return acceptedReaders(b).length > 0;
+      return true;
+    });
+    const current = bookById(d.currentId) || allBooks.filter(function (b) { return b.lastReadAt > 0; })[0] || null;
     const busy = UI.importBusy;
     let html = '<div class="rd-shelf">' +
       '<header class="rd-shelf-top">' +
@@ -585,12 +611,12 @@
         '</div>' +
         '<button type="button" class="rd-import-btn" data-rd="import"' + (busy ? ' disabled' : '') + '>' + (busy ? (UI.importText || '导入中…') : '＋ 导入') + '</button>' +
         '<input id="rd-file" type="file" hidden multiple accept=".txt,.md,.markdown,.html,.htm,.epub,.pdf,text/plain,text/markdown,text/html,application/epub+zip,application/pdf">' +
+        '<input id="rd-cover-file" type="file" hidden accept="image/*">' +
       '</header>' +
-      '<div class="rd-stat-pills">' +
-        '<span><b>' + books.length + '</b> 本书</span>' +
-        '<span>在读 <b>' + readingCount + '</b></span>' +
-        '<span>一起读 <b>' + together + '</b></span>' +
-        '<span class="' + (unread ? 'hot' : '') + '">书里消息 <b>' + unread + '</b></span>' +
+      '<div class="rd-filter-pills" role="group" aria-label="书架筛选">' +
+        [['all', '全部', allBooks.length], ['reading', '在读', readingCount], ['done', '读完', doneCount], ['together', '一起读', together]].map(function (it) {
+          return '<button type="button" class="rd-filter-pill' + (filter === it[0] ? ' on' : '') + '" data-rd="shelf-filter" data-v="' + it[0] + '" aria-pressed="' + (filter === it[0] ? 'true' : 'false') + '">' + it[1] + '<b>' + it[2] + '</b></button>';
+        }).join('') +
       '</div>';
     if (current) {
       const pct = Math.max(0, Math.min(100, Math.round(bookPct(current) * 100)));
@@ -600,15 +626,17 @@
       const un = Number(current.unread) || 0;
       const rs = readerSummary(current);
       const avatars = readerAvatars(current, 3, 'xs');
+      const curCv = coverSrc(current);
       html += '<button type="button" class="rd-now" data-rd="open" data-id="' + esc(current.id) + '">' +
-        '<span class="rd-now-cover rd-cover ' + coverCls(current) + '" style="' + coverStyle(current) + '">' +
+        '<span class="rd-now-cover rd-cover ' + coverCls(current) + (curCv ? ' has-cover' : '') + '" style="' + coverStyle(current) + '">' +
+          (curCv ? '<span class="rd-cover-img" style="background-image:url(\'' + esc(curCv) + '\')"></span>' : '') +
           '<span class="rd-cover-fmt">' + esc(R.formatLabel(current.format)) + '</span>' +
           '<b>' + esc(shortTitle(current.title)) + '</b>' +
         '</span>' +
         '<span class="rd-now-main">' +
           '<i class="rd-now-kicker">正在读</i>' +
           '<b>' + esc(current.title) + '</b>' +
-          '<em>' + esc(chName) + (current.author ? ' · ' + esc(current.author) : '') + '</em>' +
+          '<em>' + esc(chName) + (current.lastReadAt ? ' · ' + esc(dayTime(current.lastReadAt)) : '') + '</em>' +
           '<span class="rd-now-foot">' +
             (avatars ? '<span class="rd-ava-row">' + avatars + '</span>' : '') +
             '<small class="rd-reader-state ' + rs.cls + '">' + esc(rs.text) + '</small>' +
@@ -621,32 +649,42 @@
         (un > 0 ? '<b class="rd-unread-dot rd-now-unread">' + (un > 9 ? '9+' : un) + '</b>' : '') +
       '</button>';
     }
-    if (!books.length) {
+    if (!allBooks.length) {
       html += '<section class="rd-empty rd-drop">' +
         '<span class="rd-empty-art" aria-hidden="true"><i>书</i><i>页</i></span>' +
         '<b>把第一本书放进来</b>' +
-        '<p>点下面的按钮选本地文件，或者直接把书拖到这个区域。文件只存在这台设备，不上传、不联网。</p>' +
+        '<p>支持 TXT / Markdown / HTML / EPUB / PDF，文件只存在这台设备。</p>' +
         '<button type="button" class="rd-empty-btn" data-rd="import">＋ 选择本地文件</button>' +
-        '<small>支持 TXT / Markdown / HTML / EPUB / PDF；TXT 自动识别 UTF-8 与 GBK。</small>' +
       '</section>';
     } else {
-      html += '<div class="rd-shelf-head"><b>我的书架</b><em>' + books.length + ' 本</em></div>' +
-        '<div class="rd-books">' + books.map(function (b) {
+      const headLabel = filter === 'reading' ? '在读' : filter === 'done' ? '已读完' : filter === 'together' ? '一起读' : '我的书架';
+      html += '<div class="rd-shelf-head"><b>' + headLabel + '</b><em>' + books.length + ' 本</em></div>';
+      if (!books.length) {
+        html += '<p class="rd-toc-empty rd-filter-empty">这个筛选下暂时没有书。</p>';
+      } else {
+        html += '<div class="rd-books">' + books.map(function (b) {
           const pct = Math.round(bookPct(b) * 100);
           const rs = readerSummary(b);
           const un = Number(b.unread) || 0;
-          const done = pct >= 100 && (b.format !== 'pdf' || b.lastReadAt > 0);
+          const done = isDone(b);
+          const reading = isReading(b);
           const avatars = readerAvatars(b, 2, 'xs');
+          const cvUrl = coverSrc(b);
           return '<article class="rd-book" data-id="' + esc(b.id) + '">' +
-            '<button type="button" class="rd-cover ' + coverCls(b) + '" data-rd="open" data-id="' + esc(b.id) + '" style="' + coverStyle(b) + '" aria-label="阅读《' + esc(b.title) + '》">' +
-              '<span class="rd-cover-fmt">' + esc(R.formatLabel(b.format)) + '</span>' +
-              '<span class="rd-cover-in">' + esc(shortTitle(b.title).slice(0, 2) || '读') + '</span>' +
-              '<b>' + esc(b.title) + '</b>' +
-              '<em>' + (b.author ? esc(b.author) : esc(R.formatSize(b.size))) + '</em>' +
-              '<span class="rd-cover-bar"><i style="width:' + (pct > 0 ? Math.max(4, Math.min(100, pct)) : 0) + '%"></i></span>' +
-              (un > 0 ? '<span class="rd-cover-unread">' + (un > 9 ? '9+' : un) + '</span>' : '') +
-              (done ? '<span class="rd-cover-done">读完</span>' : '') +
-            '</button>' +
+            '<div class="rd-cover-wrap">' +
+              '<button type="button" class="rd-cover ' + coverCls(b) + (cvUrl ? ' has-cover' : '') + '" data-rd="open" data-id="' + esc(b.id) + '" style="' + coverStyle(b) + '" aria-label="阅读《' + esc(b.title) + '》">' +
+                (cvUrl ? '<span class="rd-cover-img" style="background-image:url(\'' + esc(cvUrl) + '\')"></span>' : '') +
+                '<span class="rd-cover-fmt">' + esc(R.formatLabel(b.format)) + '</span>' +
+                '<span class="rd-cover-in">' + esc(shortTitle(b.title).slice(0, 2) || '读') + '</span>' +
+                '<b>' + esc(b.title) + '</b>' +
+                '<em>' + (b.author ? esc(b.author) : esc(R.formatSize(b.size))) + '</em>' +
+                '<span class="rd-cover-bar"><i style="width:' + (pct > 0 ? Math.max(4, Math.min(100, pct)) : 0) + '%"></i></span>' +
+                (un > 0 ? '<span class="rd-cover-unread">' + (un > 9 ? '9+' : un) + '</span>' : '') +
+                (done ? '<span class="rd-cover-done">读完</span>' : '') +
+                (reading ? '<span class="rd-cover-now">在读</span>' : '') +
+              '</button>' +
+              '<button type="button" class="rd-cover-more" data-rd="book-menu" data-id="' + esc(b.id) + '" aria-label="《' + esc(b.title) + '》更多操作">⋯</button>' +
+            '</div>' +
             '<div class="rd-book-info">' +
               '<b title="' + esc(b.title) + '">' + esc(b.title) + '</b>' +
               '<em>' + (pct > 0 ? ('已读 ' + pct + '% · ') : '') + esc(R.formatLabel(b.format)) + '</em>' +
@@ -654,13 +692,10 @@
                 (avatars ? '<span class="rd-ava-row">' + avatars + '</span>' : '') +
                 '<small class="rd-reader-state ' + rs.cls + '">' + esc(rs.text) + '</small>' +
               '</div>' +
-              '<div class="rd-book-acts">' +
-                '<button type="button" class="rd-mini-btn" data-rd="open" data-id="' + esc(b.id) + '">' + (pct > 0 && pct < 100 ? '继续读' : '阅读') + '</button>' +
-                '<button type="button" class="rd-mini-btn ghost danger" data-rd="del" data-id="' + esc(b.id) + '">删</button>' +
-              '</div>' +
             '</div>' +
           '</article>';
         }).join('') + '</div>';
+      }
     }
     html += '<footer class="rd-shelf-foot">' +
       '<span>本周阅读 <b>' + esc(readTimeText(d.readWeekSec)) + '</b></span>' +
@@ -698,7 +733,7 @@
     let stage = '';
     let foot = '';
     if (!rec) {
-      stage = '<div class="rd-loading"><span></span><b>正在打开《' + esc(book.title) + '》</b><em>读取本地书库…</em></div>';
+      stage = '<div class="rd-skeleton"><i></i><i></i><i></i><i></i><i></i><em>正在打开《' + esc(book.title) + '》…</em></div>';
       foot = '<footer class="rd-foot"><button class="rd-turn" type="button" disabled>‹</button>' +
         '<div class="rd-progress"><span class="rd-pct">—</span><em class="rd-pageinfo">加载中</em></div>' +
         '<button class="rd-turn" type="button" disabled>›</button></footer>';
@@ -735,6 +770,7 @@
       '</div>' +
       '<div class="rd-stage">' + stage + '</div>' +
       foot +
+      '<span class="rd-saved" id="rd-saved" aria-live="polite">已保存</span>' +
       '<button type="button" class="rd-edge-note" id="rd-edge-note" data-rd="chat" hidden><span>纸条</span><b></b></button>' +
       '<div class="rd-mask" data-rd="drawer-close" hidden></div>' +
       '<aside class="rd-drawer" aria-hidden="true"></aside>' +
@@ -761,13 +797,23 @@
     updateReaderChrome();
     refreshFont();
   }
-  function setToolsOpen(open) {
+  function clearToolsTimer() {
+    if (UI.toolsTimer) { clearTimeout(UI.toolsTimer); UI.toolsTimer = 0; }
+  }
+  function setToolsOpen(open, noAuto) {
+    clearToolsTimer();
     UI.toolsOpen = !!open;
     if (!UI.root) return;
     const r = UI.root.querySelector('.rd-reader');
     if (r) r.classList.toggle('rd-tools-open', UI.toolsOpen);
     const btn = UI.root.querySelector('.rd-more-btn');
     if (btn) btn.setAttribute('aria-label', UI.toolsOpen ? '收起阅读工具' : '显示阅读工具');
+    if (UI.toolsOpen && !noAuto) {
+      UI.toolsTimer = setTimeout(function () {
+        UI.toolsTimer = 0;
+        if (UI.toolsOpen && !UI.drawer && UI.view === 'reader') setToolsOpen(false);
+      }, 3500);
+    }
   }
   function toggleTools() { setToolsOpen(!UI.toolsOpen); }
   function releaseFontFace() {
@@ -879,6 +925,15 @@
     });
     try { ro.observe(UI.viewport); } catch (e) {}
   }
+  function flashEdge(dir) {
+    if (!UI.root) return;
+    const r = UI.root.querySelector('.rd-reader');
+    if (!r) return;
+    r.classList.remove('rd-flash-left', 'rd-flash-right');
+    void r.offsetWidth;
+    r.classList.add(dir < 0 ? 'rd-flash-left' : 'rd-flash-right');
+    setTimeout(function () { try { r.classList.remove('rd-flash-left', 'rd-flash-right'); } catch (e) {} }, 220);
+  }
   function bindViewport() {
     if (!UI.viewport || !UI.viewport.addEventListener) return;
     let sx = 0, sy = 0, tracking = false, lastTouch = 0, moved = false;
@@ -886,8 +941,8 @@
       if (!UI.viewport) return;
       const rect = UI.viewport.getBoundingClientRect();
       const rx = (x - rect.left) / Math.max(1, rect.width);
-      if (rx < 0.3) turn(-1);
-      else if (rx > 0.7) turn(1);
+      if (rx < 0.3) { flashEdge(-1); turn(-1); }
+      else if (rx > 0.7) { flashEdge(1); turn(1); }
       else setToolsOpen(!UI.toolsOpen);
     };
     UI.viewport.addEventListener('touchstart', function (e) {
@@ -953,7 +1008,11 @@
     const html = ch.html || '<p></p>';
     let showHead = ch.title && ch.title !== '正文';
     if (showHead && UI.content.format === 'epub' && /<h[12][\s>]/i.test(html)) showHead = false;
-    UI.contentEl.innerHTML = (showHead ? '<h2 class="rd-ch-title">' + esc(ch.title) + '</h2>' : '') + html;
+    const headHtml = showHead
+      ? '<header class="rd-ch-head"><span class="rd-ch-kicker">CHAPTER ' + pad2(idx + 1) + '</span>' +
+        '<h2 class="rd-ch-title">' + esc(ch.title) + '</h2><i class="rd-ch-orn" aria-hidden="true">· · ·</i></header>'
+      : '';
+    UI.contentEl.innerHTML = headHtml + html;
     const imgs = UI.contentEl.querySelectorAll('img');
     for (let i = 0; i < imgs.length; i++) {
       const img = imgs[i];
@@ -988,7 +1047,8 @@
     const w = Math.floor(vp.clientWidth - padL - padR);
     const h = Math.floor(vp.clientHeight - padT - padB);
     if (w < 80 || h < 80) return;
-    const gap = Math.max(24, Math.round(w * 0.08));
+    /* 列间距必须大于左右页边距，否则下一列文字会从右侧页边漏出 */
+    const gap = Math.max(52, Math.round(w * 0.12));
     const ratio = ratioOverride != null
       ? R.clamp(Number(ratioOverride) || 0, 0, 1)
       : (UI.pageCount > 1 ? R.chapterPctFromPage(UI.page, UI.pageCount) : UI.chapterPct);
@@ -1064,6 +1124,17 @@
       saveProgressNow();
     }, 320);
   }
+  function showSaved() {
+    if (!UI.root || UI.view !== 'reader') return;
+    const el = UI.root.querySelector('#rd-saved');
+    if (!el) return;
+    el.classList.add('show');
+    if (UI.savedTimer) clearTimeout(UI.savedTimer);
+    UI.savedTimer = setTimeout(function () {
+      UI.savedTimer = 0;
+      try { if (el) el.classList.remove('show'); } catch (e) {}
+    }, 1100);
+  }
   function saveProgressNow() {
     const book = curBook();
     if (!book || UI.view !== 'reader') return;
@@ -1072,6 +1143,7 @@
       DB.currentId = book.id;
       DB.lastOpenAt = Date.now();
       save();
+      showSaved();
       return;
     }
     if (!UI.content) return;
@@ -1088,6 +1160,7 @@
     DB.currentId = book.id;
     DB.lastOpenAt = book.lastReadAt;
     save();
+    showSaved();
   }
   function updateReaderChrome() {
     if (!UI.root || UI.view !== 'reader') return;
@@ -1184,6 +1257,13 @@
       book.bookmarks = book.bookmarks.slice(-40);
       save();
       toast('已加书签');
+      const bt = UI.root && UI.root.querySelector('#rd-bm-btn');
+      if (bt) {
+        bt.classList.remove('rd-pop');
+        void bt.offsetWidth;
+        bt.classList.add('rd-pop');
+        setTimeout(function () { try { bt.classList.remove('rd-pop'); } catch (e) {} }, 500);
+      }
     }
     updateReaderChrome();
     if (UI.drawer === 'toc') renderDrawer();
@@ -1304,6 +1384,7 @@
     const mask = UI.root.querySelector('.rd-mask');
     const drawer = UI.root.querySelector('.rd-drawer');
     if (!drawer) return;
+    drawer.dataset.kind = UI.drawer || '';
     if (!UI.drawer) {
       drawer.classList.remove('is-open');
       drawer.setAttribute('aria-hidden', 'true');
@@ -1622,12 +1703,12 @@
     const book = curBook();
     const fontsHtml = '<div class="rd-font-grid">' +
       '<button type="button" class="rd-font-card' + (!s.fontId ? ' on' : '') + '" data-rd="font-use" data-id="">' +
-        '<i>系</i><b>系统默认</b><em>不加载字体</em>' +
+        '<i>永</i><b>系统默认</b><em>不加载字体</em>' +
       '</button>' +
       (DB.fonts || []).map(function (f) {
         return '<span class="rd-font-cardwrap">' +
           '<button type="button" class="rd-font-card' + (s.fontId === f.id ? ' on' : '') + '" data-rd="font-use" data-id="' + esc(f.id) + '">' +
-            '<i>文</i><b>' + esc(f.name) + '</b><em>' + esc(R.formatSize(f.size)) + '</em>' +
+            '<i>永</i><b>' + esc(f.name) + '</b><em>' + esc(R.formatSize(f.size)) + '</em>' +
           '</button>' +
           '<button type="button" class="rd-font-del" data-rd="font-del" data-id="' + esc(f.id) + '" aria-label="移除字体">×</button>' +
         '</span>';
@@ -1650,7 +1731,7 @@
       '<div class="rd-set-sec-head"><b>主题</b><em>纸张颜色</em></div>' +
       '<div class="rd-theme-cards">' + themes.map(function (t) {
         return '<button type="button" class="rd-theme-card' + (s.theme === t.id ? ' on' : '') + '" data-rd="set-theme" data-v="' + t.id + '">' +
-          '<i style="background:' + t.c + '"></i><span>' + t.name + '</span></button>';
+          '<i class="rd-theme-thumb" style="--tc:' + t.c + '"></i><span>' + t.name + '</span></button>';
       }).join('') + '</div>' +
       '<div class="rd-set-row"><div><b>页边距</b><em>每行容纳的字数</em></div>' +
         '<div class="rd-seg"><button type="button" class="' + (s.width !== 'wide' ? 'on' : '') + '" data-rd="set-width" data-v="normal">标准</button><button type="button" class="' + (s.width === 'wide' ? 'on' : '') + '" data-rd="set-width" data-v="wide">宽页</button></div></div>' +
@@ -1705,7 +1786,9 @@
         else if (state === 'rejected') act = '<button type="button" class="rd-c-invite" data-rd="invite" data-cid="' + esc(c.id) + '">再邀一次</button>';
         else act = '<button type="button" class="rd-c-invite" data-rd="invite" data-cid="' + esc(c.id) + '">邀请</button>';
         const cls = state === 'accepted' ? 'ok' : state === 'pending' ? 'wait' : state === 'rejected' ? 'off' : 'none';
-        const line = state === 'pending' ? '等待回应…' : state === 'accepted' ? '已同意 · 一起读' : state === 'rejected' ? '婉拒 · 可以再邀' : '还没邀请';
+        const pg = book.progress || {};
+        const chNow = Math.min(Math.max(1, Number(book.totalChapters) || 1), (Number(pg.chapter) || 0) + 1);
+        const line = state === 'pending' ? '等待回应…' : state === 'accepted' ? ('正在读 · 第 ' + chNow + ' 章') : state === 'rejected' ? '婉拒 · 可以再邀' : '还没邀请';
         return '<div class="rd-contact-card ' + cls + '">' +
           avatarHtml(contactName(c.id), contactAvatar(c.id), 'md') +
           '<div class="rd-contact-main"><b>' + esc(contactName(c.id)) + '</b><span class="rd-c-line"><i></i>' + esc(line) + '</span></div>' +
@@ -1783,6 +1866,8 @@
     UI.plainCache = null;
     UI.nextMsgAt = 0;
     UI.readStartAt = Date.now();
+    clearToolsTimer();
+    if (UI.savedTimer) { clearTimeout(UI.savedTimer); UI.savedTimer = 0; }
     scrollChat = false;
     book.lastReadAt = Date.now();
     DB.currentId = book.id;
@@ -1826,6 +1911,7 @@
     saveProgressNow();
     flushReadTime();
     UI.readStartAt = 0;
+    clearToolsTimer();
     clearReplyTimers();
     setPanelReading(false);
     UI.token++;
@@ -1848,10 +1934,58 @@
     scrollChat = false;
     renderShelf();
   }
+  async function uploadCover(id, file) {
+    if (!file || !id) return;
+    if (!/^image\//.test(file.type || '') && !/\.(jpe?g|png|gif|webp|bmp|avif)$/i.test(file.name || '')) {
+      toast('请选择一张图片');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) { toast('封面图太大，最多 10MB'); return; }
+    toast('正在处理封面…');
+    try {
+      let data = file;
+      if (Y.util && typeof Y.util.compressImage === 'function') data = await Y.util.compressImage(file, 900, .82);
+      const M = Y.store && Y.store.media;
+      let ref = '';
+      if (M && typeof M.put === 'function') ref = await M.put('read-cover-' + id + '-' + Date.now(), data);
+      if (!ref) ref = (typeof data === 'string' ? data : '');
+      const b = bookById(id);
+      if (!b || !ref) { toast('封面处理失败'); return; }
+      const old = b.cover;
+      b.cover = ref;
+      save();
+      if (old && old.indexOf('mref:') === 0 && old !== ref) {
+        try { if (M && M.remove) M.remove(M.nameFrom(old)); } catch (e) {}
+      }
+      renderShelf();
+      toast('封面已更新');
+    } catch (e) { toast('封面处理失败，换一张图片再试'); }
+  }
+  function clearCover(id) {
+    const b = bookById(id);
+    if (!b) return;
+    const old = b.cover;
+    b.cover = '';
+    save();
+    if (old && old.indexOf('mref:') === 0) {
+      try {
+        const M = Y.store && Y.store.media;
+        if (M && M.remove) M.remove(M.nameFrom(old));
+      } catch (e) {}
+    }
+    renderShelf();
+    toast('已恢复默认封面');
+  }
   function deleteBook(id) {
     const book = bookById(id);
     if (!book) return;
     const doDel = function () {
+      if (book.cover && book.cover.indexOf('mref:') === 0) {
+        try {
+          const M = Y.store && Y.store.media;
+          if (M && M.remove) M.remove(M.nameFrom(book.cover));
+        } catch (e) {}
+      }
       DB.books = DB.books.filter(function (b) { return b.id !== id; });
       delete DB.messages[id];
       if (DB.currentId === id) DB.currentId = DB.books.length ? DB.books[0].id : '';
@@ -2588,7 +2722,32 @@
       if (ds.id) deleteBook(ds.id);
       return;
     }
+    if (act === 'book-menu') {
+      const id = ds.id;
+      const bk = bookById(id);
+      if (!bk) return;
+      const items = [{ value: 'cover', label: bk.cover ? '更换封面' : '上传封面' }];
+      if (bk.cover) items.push({ value: 'cover-clear', label: '恢复默认封面' });
+      items.push({ value: 'del', label: '删除这本书' });
+      if (typeof H.dropPick === 'function') {
+        H.dropPick({ anchor: b, items: items, current: '' }).then(function (v) {
+          if (v === 'cover') {
+            UI.coverFor = id;
+            const inp = UI.root && UI.root.querySelector('#rd-cover-file');
+            if (inp) { inp.value = ''; inp.click(); }
+          } else if (v === 'cover-clear') clearCover(id);
+          else if (v === 'del') deleteBook(id);
+        });
+      }
+      return;
+    }
     if (act === 'desktop-back') { flushReadTime(); if (H.closePanel) H.closePanel(); return; }
+    if (act === 'shelf-filter') {
+      UI.shelfFilter = ds.v || 'all';
+      UI.shelfScroll = 0;
+      renderShelf();
+      return;
+    }
     if (act === 'back') { goShelf(); return; }
     if (act === 'prev') { turn(-1); return; }
     if (act === 'next') { turn(1); return; }
@@ -2698,6 +2857,11 @@
       const files = Array.prototype.slice.call(e.target.files || []);
       try { e.target.value = ''; } catch (err) {}
       importFiles(files);
+    } else if (e.target && e.target.id === 'rd-cover-file') {
+      const file = (e.target.files || [])[0];
+      const id = UI.coverFor;
+      try { e.target.value = ''; } catch (err) {}
+      if (file && id) uploadCover(id, file);
     } else if (e.target && e.target.id === 'rd-font-file') {
       const files = Array.prototype.slice.call(e.target.files || []);
       try { e.target.value = ''; } catch (err) {}
@@ -2769,6 +2933,8 @@
     setPanelReading(false);
     UI.readStartAt = 0;
     UI.token++;
+    clearToolsTimer();
+    if (UI.savedTimer) { clearTimeout(UI.savedTimer); UI.savedTimer = 0; }
     stopTimers();
     disconnectRO();
     revokePdf();

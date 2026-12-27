@@ -215,19 +215,30 @@
   decorateHearts();
 
   /* ---------- 语音播放 ----------
-     真实录下来的语音带 audio（mref / dataURL），点播放按原声走；
-     TA 发的语音和旧记录没有音频，就用波形动画模拟同样时长。 */
+     聊天语音只播放真实录音：用户按住说话录下来的 audio 存在 IndexedDB（mref），
+     TA 的语音也只来自字卡库上传的真实音频卡。没有音频文件的旧记录只标失效，
+     不再用波形动画假装播放。 */
   let voiceAudio = null;
-  let voiceSimTimer = null;
   let voicePlaySeq = 0;
 
+  function voiceToast(msg){
+    try {
+      if(window.Y && window.Y.util && window.Y.util.toast){ window.Y.util.toast(msg); return; }
+    } catch(e) {}
+    try {
+      if(window.parent && window.parent !== window && window.parent.Y &&
+         window.parent.Y.util && window.parent.Y.util.toast){
+        window.parent.Y.util.toast(msg);
+      }
+    } catch(e) {}
+  }
   function resetVoiceUi(){
     Array.prototype.forEach.call(chat.querySelectorAll('.bubble.voice.playing'), function(v){
       v.classList.remove('playing');
       const p = v.querySelector('.play');
       if(p){
         p.setAttribute('aria-pressed', 'false');
-        p.setAttribute('aria-label', '播放语音');
+        p.setAttribute('aria-label', v.dataset.audio ? '播放语音' : '语音文件已丢失');
       }
     });
   }
@@ -237,47 +248,49 @@
       try { voiceAudio.pause(); } catch(e) {}
       voiceAudio = null;
     }
-    if(voiceSimTimer){ clearTimeout(voiceSimTimer); voiceSimTimer = null; }
     resetVoiceUi();
-  }
-  function simVoicePlay(dur){
-    voiceSimTimer = setTimeout(function(){
-      voiceSimTimer = null;
-      resetVoiceUi();
-    }, Math.min(20, Math.max(1, Number(dur) || 4)) * 1000);
   }
   async function playVoice(voice, play){
     if(!voice || !play) return;
     const wasPlaying = voice.classList.contains('playing');
     stopVoicePlay();
     if(wasPlaying) return;
+    const ref = voice.dataset.audio || '';
+    if(!ref){
+      voiceToast('这条语音没有音频文件');
+      return;
+    }
     const seq = voicePlaySeq;
     voice.classList.add('playing');
     play.setAttribute('aria-pressed', 'true');
     play.setAttribute('aria-label', '暂停语音');
-    const dur = Number(voice.dataset.dur) || 4;
-    const ref = voice.dataset.audio || '';
-    if(ref){
-      const src = await camSrc({ src: ref });
-      if(seq !== voicePlaySeq || !voice.classList.contains('playing')) return;
-      if(src){
-        try {
-          voiceAudio = new Audio(src);
-          voiceAudio.onended = stopVoicePlay;
-          voiceAudio.onerror = function(){ stopVoicePlay(); simVoicePlay(dur); };
-          const pr = voiceAudio.play();
-          if(pr && pr.catch) pr.catch(function(){
-            if(seq !== voicePlaySeq) return;
-            voiceAudio = null;
-            simVoicePlay(dur);
-          });
-          return;
-        } catch(e) {
-          voiceAudio = null;
-        }
-      }
+    const src = await camSrc({ src: ref });
+    if(seq !== voicePlaySeq || !voice.classList.contains('playing')) return;
+    if(!src){
+      stopVoicePlay();
+      voiceToast('语音文件读取失败');
+      return;
     }
-    simVoicePlay(dur);
+    let audio = null;
+    try {
+      audio = new Audio(src);
+      voiceAudio = audio;
+      audio.onended = function(){ if(voiceAudio === audio) stopVoicePlay(); };
+      audio.onerror = function(){
+        if(voiceAudio !== audio) return;
+        stopVoicePlay();
+        voiceToast('语音播放失败');
+      };
+      const pr = audio.play();
+      if(pr && pr.catch) pr.catch(function(){
+        if(voiceAudio !== audio || seq !== voicePlaySeq) return;
+        stopVoicePlay();
+        voiceToast('语音播放失败，请点一下重试');
+      });
+    } catch(e) {
+      if(voiceAudio === audio) stopVoicePlay();
+      voiceToast('语音播放失败');
+    }
   }
 
   document.addEventListener('click', function(e){
@@ -526,9 +539,11 @@
     mood: ['不开心就说出来。', '我在听。', '不用一个人扛。', '先深呼吸。', '会好一点的。', '我陪着你。'],
     night: ['晚安。', '早点睡。', '梦里见。', '灯我给你留着。', '明天再说也可以。', '睡吧，我在。'],
     photo: ['好看。', '拍得真好。', '这张像你。', '我也看到了。', '存下来了。', '再多发一张。'],
-    poetic: ['把今天记下来。', '一天一页，慢慢写。', '想到就随手记。', '写下来的不会丢。', '日子会自己翻页。', '不赶，慢慢来。']
+    poetic: ['把今天记下来。', '一天一页，慢慢写。', '想到就随手记。', '写下来的不会丢。', '日子会自己翻页。', '不赶，慢慢来。'],
+    thank: ['收到了，谢谢。', '破费了。', '怎么突然发红包。', '领啦，谢谢你。', '谢谢，我收下了。']
   };
   const RULES = [
+    { k: ['红包', '打赏'], b: 'thank' },
     { k: ['晚安', '睡了', '困', '睡觉', '好梦'], b: 'night' },
     { k: ['累', '忙', '加班', '辛苦', '烦'], b: 'work' },
     { k: ['想', '喜欢', '爱', '心动', '贴贴'], b: 'miss' },
@@ -676,7 +691,8 @@
     mood: ['reply.难过'],
     idle: ['reply.疑问', 'reply.闲聊', 'reply.通用'],
     poetic: ['reply.通用'],
-    warm: ['reply.通用']
+    warm: ['reply.通用'],
+    thank: ['reply.感谢']
   };
   function cardSource(bank){
     /* 「字卡库 → 自行添加字卡 → 聊天」里的主字卡就是 TA 回话用的卡，有就优先用 */
@@ -986,9 +1002,11 @@
 
   function voiceInner(dur, audio){
     const n = Math.max(1, Math.round(Number(dur) || 4));
-    return '<div class="bubble voice" data-dur="' + n + '"' +
-        (audio ? ' data-audio="' + escHtml(audio) + '"' : '') + '>' +
-      '<button class="play" type="button" aria-label="播放语音" aria-pressed="false">' +
+    const has = !!audio;
+    return '<div class="bubble voice' + (has ? '' : ' missing') + '" data-dur="' + n + '"' +
+        (has ? ' data-audio="' + escHtml(audio) + '"' : '') + '>' +
+      '<button class="play" type="button" aria-label="' + (has ? '播放语音' : '语音文件已丢失') + '" aria-pressed="false"' +
+        (has ? '' : ' title="语音文件已丢失"') + '>' +
         '<svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>' +
         '<svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM13 5h3v14h-3z"/></svg>' +
       '</button>' +
@@ -1060,6 +1078,24 @@
     return /\p{Extended_Pictographic}/u.test(t);
   }
 
+  function fmtPacketAmount(n){
+    var v = Math.round((Number(n) || 0) * 100) / 100;
+    return v.toFixed(2);
+  }
+  function packetCardHtml(pk){
+    pk = pk && typeof pk === 'object' ? pk : {};
+    var op = !!pk.opened;
+    var bless = String(pk.bless || '恭喜发财，大吉大利');
+    return '<span class="packet-ic" aria-hidden="true">' +
+        '<svg viewBox="0 0 24 24"><rect x="6" y="3.5" width="12" height="17" rx="2.6"/><path d="M6.5 7.3c1.9 1.5 3.6 2.3 5.5 2.3s3.6-.8 5.5-2.3"/><circle cx="12" cy="11.4" r="2.1"/></svg>' +
+      '</span>' +
+      '<span class="packet-info">' +
+        '<b class="packet-bless">' + escHtml(bless) + '</b>' +
+        '<span class="packet-sub">' + (op ? '已领取 · ¥' + fmtPacketAmount(pk.amount) : '红包') + '</span>' +
+      '</span>' +
+      '<span class="packet-state" aria-hidden="true">' + (op ? '已领' : '開') + '</span>';
+  }
+
   /* 表情包：图片解码后把原始比例写进 aspect-ratio。
      容器尺寸本来就由这张图撑出来，极端内核会把「父宽→子宽」的互相依赖
      解成方框再 cover 裁一刀；有了确定比例，任何内核都只会等比缩放。
@@ -1082,7 +1118,7 @@
     article.className = 'msg ' + (side === 'me' ? 'right' : 'left') + ' enter';
     if(side === 'me') article.dataset.own = 'true';
     /* 图片与表情包不写进收藏数据层（那边只认文字/字卡/语音，空条目会亮成一片空白） */
-    if(item.kind === 'image' || item.kind === 'sticker') article.dataset.yfReady = '1';
+    if(item.kind === 'image' || item.kind === 'sticker' || item.kind === 'packet') article.dataset.yfReady = '1';
     let inner = '';
     let pendingImg = '';
     if(item.kind === 'image'){
@@ -1098,6 +1134,8 @@
       inner = '<div class="bubble emoji-only' + (item.big ? ' big' : '') + '">' + escHtml(item.text) + '</div>';
     } else if(item.kind === 'voice'){
       inner = voiceInner(item.dur, item.audio);
+    } else if(item.kind === 'packet'){
+      inner = '<button type="button" class="bubble packet-card' + (item.packet && item.packet.opened ? ' opened' : '') + '" data-packet-open="1" aria-label="打开红包">' + packetCardHtml(item.packet) + '</button>';
     } else if(item.kind === 'card'){
       const c = item.card || {};
       const note = c.note ? '<div class="card-note">' + escHtml(c.note) + '</div>' : '';
@@ -1499,6 +1537,11 @@
       return '<div class="rc-voice"><span class="rc-voice-ic">▶</span><b>语音</b><em>0:' +
         String(item.dur || 4).padStart(2, '0') + '</em></div>';
     }
+    if(item.kind === 'packet'){
+      var rpk = item.packet || {};
+      return '<div class="rc-bubble"><span class="rc-text">[红包] ' + escHtml(rpk.bless || '恭喜发财，大吉大利') +
+        (Number(rpk.amount) ? ' · ¥' + fmtPacketAmount(rpk.amount) : '') + '</span></div>';
+    }
     var quote = '';
     if(item.quote){
       quote = '<div class="rc-quote">' + quoteHead(item.quote) + quotePicHtml(item.quote) +
@@ -1613,9 +1656,30 @@
     host.classList.toggle('below', below);
   }
 
+  function chatCidForPerm(){
+    try {
+      const d = readChatDoc();
+      if(d && d.profile && d.profile.id) return String(d.profile.id);
+    } catch(e) {}
+    try {
+      const w = (window.parent && window.parent !== window) ? window.parent : window;
+      if(w.Y && w.Y.contacts && w.Y.contacts.activeId) return String(w.Y.contacts.activeId() || 'ta');
+    } catch(e) {}
+    return '';
+  }
+  function chatReplyAllowed(){
+    try {
+      const P = (window.YanioChatPerm) || (window.Y && window.Y.chatPerm) || (window.parent && window.parent.YanioChatPerm);
+      if(!P || typeof P.can !== 'function') return true;
+      return P.can('reply', 'chat', chatCidForPerm() || undefined);
+    } catch(e) { return true; }
+  }
+
   async function respond(job){
     const epoch = chatEpoch;
     const cfg = replyCfg();
+    /* 桌面设置 → 聊天框：关闭「聊天」自动回复后，TA 不再接话 */
+    if(!POV && !PREVIEW && !chatReplyAllowed()){ hideTyping(); setStatus('', false); return; }
     const isName = job.type === 'name';
     if(isName && !cfg.name.on) return;
     /* 信号被阻挡期间：这条消息也被挡下，不回复；消息会暂存在门外，恢复后统一补送达 */
@@ -1706,6 +1770,26 @@
 
     silentRun = 0;
     markLastRead();
+
+    /* 我这边提到「红包」：TA 也会回一个红包卡片（不触发自动领取，等我手动拆） */
+    if(!POV && !fast && job.type === 'text' && /红包/.test(String(job.text || '')) && Math.random() < 0.85){
+      await wait(420 + Math.random() * 560);
+      if(epoch !== chatEpoch){ hideTyping(); return; }
+      hideTyping();
+      const amtPool = [5.20, 6.66, 8.88, 13.14, 20.00, 52.00];
+      const blessPool = ['恭喜发财，大吉大利', '给你发个小红包', '买点好吃的', '拿去喝奶茶', '点开看看'];
+      deliverItem({
+        kind: 'packet',
+        text: '红包',
+        packet: {
+          amount: amtPool[Math.floor(Math.random() * amtPool.length)],
+          bless: blessPool[Math.floor(Math.random() * blessPool.length)],
+          opened: false, openedAt: 0, openedBy: ''
+        }
+      });
+      setStatus('yanio · 在线', false);
+      return;
+    }
 
     const items = composeBatch(cfg, { text: job.text || lastMineText, cap: fast ? 1 : 0 });
     if(!items.length){
@@ -1850,22 +1934,89 @@
     if(POV){
       if(barrierActive()) releaseBarrier();
       setTimeout(povCaught, 1200);
-      return;
+      return rec;
     }
     turnSeq++;
     const label = payload.kind === 'text' ? String(payload.text || '')
       : payload.kind === 'emoji' ? '表情'
       : payload.kind === 'sticker' ? '表情包'
-      : payload.kind === 'voice' ? '语音' : '图片';
+      : payload.kind === 'voice' ? '语音'
+      : payload.kind === 'packet' ? '红包' : '图片';
     lastMineText = label;
     lastMineQuote = payload.kind === 'text' ? label : '';
     enqueue({ type: payload.kind, text: label, seq: turnSeq, mid: rec && rec.id });
+    if(payload.kind === 'packet' && rec && rec.id) schedulePacketOpen(rec.id);
     maybeRecallAfterReply(replyCfg(), rec && rec.id);
+    return rec;
+  }
+
+  /* ---------- 红包：发出去后 TA 隔一会儿领取，卡片就地换成「已领取」 ---------- */
+  function refreshPacketCard(mid){
+    if(!mid) return;
+    var doc = readChatDoc();
+    var m = null;
+    if(doc && Array.isArray(doc.messages)){
+      for(var i = 0; i < doc.messages.length; i++){
+        if(doc.messages[i] && doc.messages[i].id === mid){ m = doc.messages[i]; break; }
+      }
+    }
+    if(!m || m.kind !== 'packet') return;
+    if(Array.isArray(chatList)){
+      for(var j = 0; j < chatList.length; j++){
+        if(chatList[j] && chatList[j].id === mid) chatList[j].packet = m.packet;
+      }
+    }
+    var nodes = chat.querySelectorAll('article.msg[data-mid]');
+    for(var k = 0; k < nodes.length; k++){
+      if(nodes[k].dataset.mid !== mid) continue;
+      var card = nodes[k].querySelector('.packet-card');
+      if(!card) break;
+      card.classList.toggle('opened', !!(m.packet && m.packet.opened));
+      card.innerHTML = packetCardHtml(m.packet);
+      break;
+    }
+  }
+  function schedulePacketOpen(mid){
+    if(!mid || POV || PREVIEW) return;
+    var epoch = chatEpoch;
+    setTimeout(function(){
+      if(epoch !== chatEpoch) return;
+      var doc = readChatDoc();
+      if(!doc || !Array.isArray(doc.messages)) return;
+      var m = null;
+      for(var i = doc.messages.length - 1; i >= 0; i--){
+        if(doc.messages[i] && doc.messages[i].id === mid){ m = doc.messages[i]; break; }
+      }
+      if(!m || m.kind !== 'packet' || m.recalled) return;
+      if(!m.packet || typeof m.packet !== 'object') m.packet = {};
+      if(m.packet.opened) return;
+      m.packet.opened = true;
+      m.packet.openedAt = Date.now();
+      m.packet.openedBy = 'ta';
+      writeChatDoc(doc);
+      refreshPacketCard(mid);
+      try { document.dispatchEvent(new CustomEvent('yanio-chat-persisted')); } catch(e) {}
+    }, 1200 + Math.random() * 1600);
+  }
+  function sendPacket(amount, bless){
+    if(PREVIEW) return;
+    var amt = Math.round((Number(amount) || 0) * 100) / 100;
+    if(!(amt > 0)) return;
+    amt = Math.min(2000, amt);
+    var b = String(bless == null ? '' : bless).trim().slice(0, 30) || '恭喜发财，大吉大利';
+    return sendCustom({
+      kind: 'packet',
+      text: '红包',
+      packet: { amount: amt, bless: b, opened: false, openedAt: 0, openedBy: '' }
+    });
   }
   function sendVoice(sec, audio){
-    const payload = { kind: 'voice', dur: Math.max(1, Math.round(Number(sec) || 1)), text: '语音' };
-    if(audio) payload.audio = audio;
+    /* 只发带真实音频的语音：没有录到声音就不落一条空波形假消息 */
+    audio = String(audio || '').trim();
+    if(!audio) return false;
+    const payload = { kind: 'voice', dur: Math.max(1, Math.round(Number(sec) || 1)), text: '语音', audio: audio };
     sendCustom(payload);
+    return true;
   }
 
   /* 表情包页面 / 聊天设置等外部模块通过它发消息 */
@@ -1893,6 +2044,8 @@
       if(src) sendCustom({ kind: 'image', src: src, text: String(text || '图片') });
     },
     sendVoice: sendVoice,
+    sendPacket: sendPacket,
+    refreshPacket: refreshPacketCard,
     inVoiceMode: function(){ return form.classList.contains('voice-on'); },
     exitVoiceMode: function(){ setVoiceMode(false); },
     /* 拍一拍：面板预览与发送都走这一套（动作原文入库，主语名字现拼） */
@@ -1928,7 +2081,8 @@
   /* ============================================================
      语音输入：按住真实录音（MediaRecorder）
      · 录音存进 IndexedDB（mref），消息里带 audio，刷新后还能播放
-     · 没有麦克风 / 被拒绝时自动退回「模拟语音」，时长按按住时间算
+     · 只发送真实录到的音频：麦克风不可用 / 被拒绝 / 没录到声音就提示并放弃，
+       不退回模拟语音，也不发只有波形的空消息
      ============================================================ */
   const voiceBtn = document.getElementById('voiceBtn');
   const voiceHold = document.getElementById('voiceHold');
@@ -1936,7 +2090,7 @@
   const KEYBOARD_ICON =
     '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.8" y="6" width="18.4" height="12" rx="3.2"/><path d="M6.6 9.8h.01M10.2 9.8h.01M13.8 9.8h.01M17.4 9.8h.01M6.6 13.2h.01M10.2 13.2h.01M13.8 13.2h.01M17.4 13.2h.01M8.4 16h7.2"/></svg>';
   const MAX_REC_SECONDS = 30;
-  const mic = { stream: null, denied: false, pending: null };
+  const mic = { stream: null, pending: null, error: '' };
   let recording = null;
   let recHud = null;
 
@@ -1969,31 +2123,66 @@
     mic.pending = null;
     stopMicStream(stream);
   }
+  function voiceSupportError(){
+    if(window.isSecureContext === false)
+      return '当前页面不是安全连接，无法录音（请用 HTTPS 或 localhost 打开）';
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined')
+      return '这个浏览器不支持录音';
+    return '';
+  }
+  function micErrorText(err){
+    const name = (err && err.name) || '';
+    if(name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError')
+      return '麦克风权限被拒绝，请在浏览器允许麦克风后重试';
+    if(name === 'NotFoundError' || name === 'DevicesNotFoundError')
+      return '没有找到可用的麦克风';
+    if(name === 'NotReadableError' || name === 'TrackStartError')
+      return '麦克风被其它应用占用，请稍后再试';
+    return '无法打开麦克风，请检查浏览器权限';
+  }
   function ensureMic(){
     if(mic.stream) return Promise.resolve(true);
     if(mic.pending) return mic.pending;
-    if(mic.denied) return Promise.resolve(false);
-    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined'){
-      mic.denied = true;
+    const bad = voiceSupportError();
+    if(bad){ mic.error = bad; return Promise.resolve(false); }
+    mic.error = '';
+    let pending = null;
+    try {
+      pending = navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream){
+        if(mic.pending !== pending){
+          stopMicStream(stream);
+          return false;
+        }
+        mic.pending = null;
+        mic.stream = stream;
+        return true;
+      }).catch(function(err){
+        if(mic.pending === pending){
+          mic.pending = null;
+          mic.error = micErrorText(err);
+        }
+        return false;
+      });
+    } catch(err){
+      mic.error = micErrorText(err);
       return Promise.resolve(false);
     }
-    const pending = navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream){
-      if(mic.pending !== pending){
-        stopMicStream(stream);
-        return false;
-      }
-      mic.pending = null;
-      mic.stream = stream;
-      return true;
-    }).catch(function(){
-      if(mic.pending === pending){
-        mic.denied = true;
-        mic.pending = null;
-      }
-      return false;
-    });
     mic.pending = pending;
     return pending;
+  }
+  /* 进语音模式时先要一次权限（拿到就立即释放轨道）：这样第一次按住说话时
+     不会因为权限弹窗打断手势而没录到声音 */
+  function warmMic(){
+    if(mic.stream || mic.pending) return;
+    const bad = voiceSupportError();
+    if(bad){ mic.error = bad; voiceToast(bad); return; }
+    ensureMic().then(function(ok){
+      if(!ok){
+        if(!recording) voiceToast(mic.error || '无法打开麦克风');
+        return;
+      }
+      if(!recording) releaseMic();
+    });
   }
   function recHudEl(){
     if(recHud) return recHud;
@@ -2027,8 +2216,8 @@
   }
   function tickRecord(){
     const st = recording;
-    if(!st) return;
-    const sec = (Date.now() - st.at) / 1000;
+    if(!st || !st.startedAt) return;
+    const sec = (Date.now() - st.startedAt) / 1000;
     setRecTime(sec);
     if(sec >= MAX_REC_SECONDS) finishRecord(false);
   }
@@ -2037,17 +2226,17 @@
     if(e && e.cancelable) e.preventDefault();
     const st = {
       at: Date.now(),
+      startedAt: 0,
       y: e ? Number(e.clientY) || 0 : 0,
       chunks: [],
       recorder: null,
-      real: false,
       cancelled: false,
       timer: null
     };
     recording = st;
     const h = showRecHud();
     setRecTime(0);
-    setRecHint(mic.stream ? '松开发送 · 上滑取消' : '准备麦克风…');
+    setRecHint(mic.stream ? '松开发送 · 上滑取消' : '正在打开麦克风…');
     if(voiceHold){
       voiceHold.classList.add('rec');
       voiceHold.textContent = mic.stream ? '松开 发送' : '正在准备…';
@@ -2056,24 +2245,35 @@
     st.timer = setInterval(tickRecord, 120);
 
     ensureMic().then(function(ok){
-      /* 松手/取消发生在麦克风就绪之前：已经按模拟语音收尾，别再开录音 */
       if(recording !== st) return;
-      if(ok && mic.stream && typeof window.MediaRecorder !== 'undefined'){
-        try {
-          const mime = pickAudioMime();
-          const rec = mime ? new MediaRecorder(mic.stream, { mimeType: mime }) : new MediaRecorder(mic.stream);
-          rec.ondataavailable = function(ev){
-            if(ev.data && ev.data.size) st.chunks.push(ev.data);
-          };
-          rec.start();
-          st.recorder = rec;
-          st.real = true;
-        } catch(err) {
-          st.real = false;
-        }
+      if(!ok){
+        const msg = mic.error || '无法打开麦克风';
+        finishRecord(true);
+        voiceToast(msg);
+        return;
+      }
+      if(!mic.stream || typeof window.MediaRecorder === 'undefined'){
+        finishRecord(true);
+        voiceToast('这个浏览器不支持录音');
+        return;
+      }
+      try {
+        const mime = pickAudioMime();
+        const rec = mime ? new MediaRecorder(mic.stream, { mimeType: mime }) : new MediaRecorder(mic.stream);
+        rec.ondataavailable = function(ev){
+          if(ev.data && ev.data.size) st.chunks.push(ev.data);
+        };
+        rec.start();
+        st.recorder = rec;
+        st.startedAt = Date.now();
+        st.at = st.startedAt;
+      } catch(err) {
+        finishRecord(true);
+        voiceToast('录音没有启动成功，请重试');
+        return;
       }
       if(recording !== st) return;
-      setRecHint(st.real ? '松开发送 · 上滑取消' : '模拟语音 · 松开发送');
+      setRecHint(st.cancelled ? '松开 取消发送' : '松开发送 · 上滑取消');
       if(voiceHold) voiceHold.textContent = st.cancelled ? '松开 取消' : '松开 发送';
     });
   }
@@ -2088,48 +2288,57 @@
     }
     document.body.classList.remove('recording');
     if(recHud) recHud.hidden = true;
-    const elapsed = (Date.now() - st.at) / 1000;
+    const elapsed = st.startedAt ? (Date.now() - st.startedAt) / 1000 : 0;
     const cancel = !!cancelled || st.cancelled;
-    const sec = Math.max(1, Math.round(elapsed));
+    const rec = st.recorder && st.recorder.state !== 'inactive' ? st.recorder : null;
 
-    if(st.recorder && st.recorder.state !== 'inactive'){
-      if(cancel || elapsed < 0.6){
-        try { st.recorder.onstop = null; st.recorder.stop(); } catch(e) {}
-        releaseMic();
-        return;
+    if(cancel || elapsed < 0.6 || !rec){
+      if(rec){ try { rec.onstop = null; rec.stop(); } catch(e) {} }
+      releaseMic();
+      /* 还没真正开始录（权限未通过 / 刚松手）：提示重新按住，绝不发空语音 */
+      if(!cancel && !rec && elapsed < 0.6){
+        voiceToast(mic.error || '请按住说话，录到声音后再松开');
       }
-      const stopped = new Promise(function(resolve){
-        st.recorder.onstop = function(){
-          releaseMic();
-          resolve(st.chunks.length ? new Blob(st.chunks, { type: st.recorder.mimeType || 'audio/webm' }) : null);
-        };
-        try { st.recorder.stop(); } catch(e) { releaseMic(); resolve(null); }
-      });
-      stopped.then(function(blob){
-        if(!blob){ sendVoice(sec, ''); return; }
-        blobToDataURL(blob).then(function(data){
-          if(!data){ sendVoice(sec, ''); return; }
-          putMedia(data).then(function(ref){ sendVoice(sec, ref || ''); });
-        });
-      });
       return;
     }
-    releaseMic();
-    if(cancel || elapsed < 0.6) return;
-    sendVoice(sec, '');
+    const sec = Math.max(1, Math.round(elapsed));
+    const stopped = new Promise(function(resolve){
+      rec.onstop = function(){
+        const chunks = st.chunks.slice();
+        const mime = rec.mimeType || 'audio/webm';
+        releaseMic();
+        resolve(chunks.length ? new Blob(chunks, { type: mime }) : null);
+      };
+      try { rec.stop(); } catch(e) { releaseMic(); resolve(null); }
+    });
+    stopped.then(function(blob){
+      if(!blob || !blob.size){ voiceToast('没录到声音，请重试'); return; }
+      blobToDataURL(blob).then(function(data){
+        if(!data){ voiceToast('语音保存失败，请重试'); return; }
+        putMedia(data).then(function(ref){
+          const audio = String(ref || '').trim();
+          if(!audio){ voiceToast('语音保存失败，请重试'); return; }
+          sendVoice(sec, audio);
+        }, function(){ voiceToast('语音保存失败，请重试'); });
+      });
+    });
   }
   function setVoiceMode(on){
     if(!voiceHold || !voiceBtn) return;
     on = !!on;
+    if(on){
+      const bad = voiceSupportError();
+      if(bad){ mic.error = bad; voiceToast(bad); return; }
+    }
     form.classList.toggle('voice-on', on);
     voiceBtn.innerHTML = on ? KEYBOARD_ICON : MIC_ICON;
     voiceBtn.setAttribute('aria-label', on ? '切换到键盘' : '语音');
     voiceBtn.title = on ? '切换到键盘' : '语音';
     if(on){
-      /* 只在真正按住说话时再开麦克风，切到语音模式不提前占用 */
       setTimeout(function(){
         try { voiceHold.focus({ preventScroll: true }); } catch(e) {}
       }, 30);
+      warmMic();
     } else {
       finishRecord(true);
       releaseMic();
@@ -2176,7 +2385,7 @@
     if(cancel === st.cancelled) return;
     st.cancelled = cancel;
     if(recHud) recHud.classList.toggle('cancel', cancel);
-    setRecHint(cancel ? '松开 取消发送' : (st.real ? '松开发送 · 上滑取消' : '模拟语音 · 松开发送'));
+    setRecHint(cancel ? '松开 取消发送' : '松开发送 · 上滑取消');
     if(voiceHold) voiceHold.textContent = cancel ? '松开 取消' : '松开 发送';
   }, { passive: true });
   window.addEventListener('pointerup', function(){
@@ -2260,11 +2469,6 @@
     }
   }
 
-  document.getElementById('plusBtn').addEventListener('click', function(){
-    if(PREVIEW) return;
-    const f = document.getElementById('chatImg');
-    if(f) f.click();
-  });
   const imgInput = document.getElementById('chatImg');
   if(imgInput){
     imgInput.addEventListener('change', function(){
@@ -2648,6 +2852,7 @@
     if(item.quote) m.quote = item.quote;
     if(item.kao) m.kao = item.kao;
     if(item.card) m.card = item.card;
+    if(item.packet && typeof item.packet === 'object') m.packet = item.packet;
     if(item.url) m.url = item.url;
     if(item.pokeFmt) m.pokeFmt = item.pokeFmt;
     if(item.pokeTpl) m.pokeTpl = item.pokeTpl;
@@ -2826,7 +3031,7 @@
     }
     const el = makeMsg(side, {
       kind: m.kind || 'text', text: m.text || '', dur: m.dur, audio: m.audio,
-      quote: m.quote, kao: m.kao, card: m.card, url: m.url, big: m.big, at: ts,
+      quote: m.quote, kao: m.kao, card: m.card, packet: m.packet, url: m.url, big: m.big, at: ts,
       viaPhone: m.viaPhone, fwdVia: m.fwdVia
     });
     if(!POV && m.blocked && m.from === 'me'){
@@ -2841,6 +3046,7 @@
     if(!m) return false;
     if(m.kind === 'pic' || m.kind === 'image') return !!(m.img || m.src || m.art);
     if(m.kind === 'voice') return !!(m.dur || m.audio);
+    if(m.kind === 'packet') return !!(m.packet && (Number(m.packet.amount) || m.packet.bless));
     return !!(String(m.text || '').trim() || m.card || m.url || m.audio || m.quote || m.kao);
   }
 
@@ -3161,34 +3367,6 @@
   /* favorites.js 等后续脚本会给示例消息补 data-at，等这一轮脚本跑完再排一次 */
   setTimeout(applyChatStyle, 0);
 
-  /* ---------- 语音通话：装饰挂机通话（只发请求给桌面顶层，不接底栏通话） ---------- */
-  (function initDecoCall(){
-    const callBtn = document.getElementById('chatCallBtn');
-    if(!callBtn) return;
-    if(POV || PREVIEW){ callBtn.hidden = true; return; }
-    callBtn.addEventListener('click', function(e){
-      e.preventDefault();
-      e.stopPropagation();
-      let cid = '';
-      try { cid = currentChatCid(); } catch(err) { cid = ''; }
-      if(!cid) cid = 'ta';
-      let cname = '';
-      try {
-        const C = window.Y && window.Y.contacts;
-        if(C && typeof C.name === 'function') cname = C.name(cid, 'chat');
-      } catch(err) {}
-      if(!cname) cname = chatNames().peer;
-      const info = { type: 'yanio:deco-call', action: 'start', ctx: 'chat', cid: cid, name: cname || '联系人' };
-      try {
-        if(window.parent && window.parent !== window){
-          window.parent.postMessage(info, '*');
-          return;
-        }
-      } catch(err) {}
-      if(window.YanioDecoCall && typeof window.YanioDecoCall.start === 'function') window.YanioDecoCall.start(info);
-    });
-  })();
-
   moreBtn.addEventListener('click', function(e){
     if(PREVIEW) return;
     e.stopPropagation();
@@ -3427,6 +3605,10 @@
       if(!m) return '';
       var k = String(m.kind || '');
       var pre = '';
+      if(k === 'packet'){
+        var qpk = m.packet || {};
+        return '[红包] ' + String(qpk.bless || '恭喜发财，大吉大利') + (qpk.opened ? '（已领取）' : '');
+      }
       if(k === 'poke') pre = '[拍一拍] ';
       else if(k === 'image' || k === 'pic' || k === 'gif') pre = '[图片] ';
       else if(k === 'sticker') pre = '[表情] ';
@@ -3443,7 +3625,7 @@
       var t = msgAt(m);
       var who = isMineSearch(m) ? '我 我发的 发送' : 'TA 联系人 对方 对方发的 收到';
       var kind = String(m.kind || 'text');
-      var kindWords = kind === 'poke' ? '拍一拍' : /^(image|pic|gif)$/.test(kind) ? '图片' : kind === 'sticker' ? '表情包 表情' : kind === 'voice' ? '语音' : kind === 'card' ? '字卡' : kind === 'link' ? '网页卡 链接' : '文字';
+      var kindWords = kind === 'poke' ? '拍一拍' : /^(image|pic|gif)$/.test(kind) ? '图片' : kind === 'sticker' ? '表情包 表情' : kind === 'voice' ? '语音' : kind === 'packet' ? '红包' : kind === 'card' ? '字卡' : kind === 'link' ? '网页卡 链接' : '文字';
       var fav = (m.fav || m.taFav || m.taSelfFav) ? '收藏 星标' : '';
       return [msgPreviewText(m), who, kindWords, fav, dayLabel(t), timeText(t), RK.dayLabel ? RK.dayLabel(t) : ''];
     }

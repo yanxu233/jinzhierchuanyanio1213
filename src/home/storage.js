@@ -14,6 +14,7 @@
     'yanio.chat.style.v1': '聊天外观',
     'yanio.chat.cleared.v1': '聊天清空标记',
     'yanio.chat.names.v2': '昵称迁移标记',
+    'yanio.contacts.v1': '多联系人通讯录',
     'yanio.materials.migrated.v1': '字卡迁移标记',
     'yanio.camera.v1': '相机合照贴纸',
     'yanio.decor.v1': '桌面装修（含全局字体列表）',
@@ -22,6 +23,7 @@
     'yanio.system.v1': '控制中心设置',
     'yanio.reply.v1': '回复设置',
     'yanio.relay.v1': '主动消息 / 转发 / 查岗设置',
+    'yanio.chatperm.v1': '聊天框权限（主动 / 自动回复 / 转发 / 雪迹发送）',
     'yanio.call.credit.v1': '通话话费',
     'yanio.call.prefs.v1': '通话偏好（表情最近 / 充值记住）',
     'yanio.status.chat.cards.v1': '在线状态字卡',
@@ -38,6 +40,14 @@
     'yanio.snow.v1': '雪迹记录',
     'yanio.touch.v1': '触碰记录',
     'yanio.compass.v1': '指南针 · TA 方位',
+    'yanio.music.v1': '音乐（网易云曲库 / 歌单 / 一起听记录 / 账号）',
+    'yanio.vchat.v1': 'VChat（会话 / 动态 / 资料，联系人读桌面通讯录）',
+    'yanio.qchat.v1': 'qchat（会话 / 资料 / 动态，联系人读桌面通讯录）',
+    'yanio.mailbox.v1': '信箱（往来信件 / 草稿 / 星标）',
+    'yanio.ddz.v1': '斗地主（战绩 / 房间 / 设置）',
+    'yanio.monopoly.v1': '大富翁（战绩 / 房间 / 设置）',
+    'yanio.flychess.v1': '飞行棋（战绩 / 房间 / 对局）',
+    'yanio.maze.v1': '迷宫（战绩 / 房间 / 对局）',
     'yanio.backup.v1': '备份记录'
   };
 
@@ -175,6 +185,7 @@
     });
   }
   function extraValueBytes(v) {
+    if (typeof Blob !== 'undefined' && v instanceof Blob) return v.size || 0;
     if (v instanceof ArrayBuffer) return v.byteLength;
     if (ArrayBuffer.isView(v)) return v.byteLength;
     if (typeof v === 'string') return v.length * 2;
@@ -213,6 +224,61 @@
       const r = await countStore(db, 'fonts');
       return { ok: true, count: r.count, bytes: r.bytes };
     } finally { try { db.close(); } catch (e) {} }
+  }
+  async function musicStorageStats() {
+    const db = await openStatsDb('yanio-music', 1, ['audio', 'covers']);
+    if (!db) return { ok: false, audio: 0, covers: 0, bytes: 0 };
+    try {
+      const a = await countStore(db, 'audio');
+      const c = await countStore(db, 'covers');
+      return { ok: true, audio: a.count, covers: c.count, bytes: a.bytes + c.bytes };
+    } finally { try { db.close(); } catch (e) {} }
+  }
+  function pruneMusicLocalData() {
+    let raw = null;
+    try { raw = localStorage.getItem('yanio.music.v1'); } catch (e) {}
+    if (!raw) return false;
+    let doc = null;
+    try { doc = JSON.parse(raw); } catch (e) { doc = null; }
+    if (!doc || typeof doc !== 'object' || !Array.isArray(doc.tracks)) return false;
+    const tracks = doc.tracks.filter(function (t) { return !(t && t.source === 'local'); });
+    const keep = {};
+    tracks.forEach(function (t) {
+      if (!t || !t.id) return;
+      keep[String(t.id)] = 1;
+      if (String(t.cover || '').indexOf('idb:') === 0) {
+        const o = String(t.origCover || '');
+        t.cover = o && o.indexOf('idb:') !== 0 ? o : '';
+      }
+      if (String(t.origCover || '').indexOf('idb:') === 0) t.origCover = '';
+    });
+    const keepId = function (id) { return !!keep[String(id || '')]; };
+    doc.tracks = tracks;
+    if (Array.isArray(doc.playlists)) {
+      doc.playlists.forEach(function (p) {
+        if (p && Array.isArray(p.trackIds)) p.trackIds = p.trackIds.filter(keepId);
+      });
+    }
+    if (Array.isArray(doc.queue)) {
+      doc.queue = doc.queue.filter(keepId);
+      doc.qi = doc.queue.length ? Math.max(0, Math.min(doc.queue.length - 1, Number(doc.qi) || 0)) : 0;
+    }
+    if (doc.currentId && !keepId(doc.currentId)) { doc.currentId = ''; doc.currentTime = 0; }
+    if (Array.isArray(doc.history)) doc.history = doc.history.filter(function (h) { return h && keepId(h.trackId); });
+    if (Array.isArray(doc.excerpts)) doc.excerpts = doc.excerpts.filter(function (x) { return x && keepId(x.trackId); });
+    if (Array.isArray(doc.actions)) doc.actions = doc.actions.filter(function (x) { return x && (!x.trackId || keepId(x.trackId)); });
+    if (Array.isArray(doc.invites)) doc.invites = doc.invites.filter(function (i) { return !i || !i.trackId || keepId(i.trackId); });
+    if (doc.taFavs && typeof doc.taFavs === 'object') {
+      Object.keys(doc.taFavs).forEach(function (cid) {
+        if (Array.isArray(doc.taFavs[cid])) doc.taFavs[cid] = doc.taFavs[cid].filter(keepId);
+      });
+    }
+    try {
+      const out = JSON.stringify(doc);
+      localStorage.setItem('yanio.music.v1', out);
+      fireStorageKey('yanio.music.v1', out);
+      return true;
+    } catch (e) { return false; }
   }
   function clearExtraDb(name, version, stores) {
     return openStatsDb(name, version, stores).then(function (db) {
@@ -556,6 +622,7 @@
             '<div class="rp-line"><span class="rp-k">MiniMax 语音缓存（IndexedDB）</span><b id="d-voice">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">阅读书库（IndexedDB）</span><b id="d-reading">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">全局字体（IndexedDB）</span><b id="d-decorfont">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">音乐本机音频 / 封面（IndexedDB）</span><b id="d-music">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">离线缓存（Service Worker）</span><b id="d-cache">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">旧版聊天库（IndexedDB）</span><b id="d-legacy">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">写入保护日志（临时）</span><b id="d-wal">…</b></div>' +
@@ -584,7 +651,7 @@
               '</label>' +
             '</div>' +
             '<div class="rp-hint" id="d-import-note" hidden></div>' +
-          '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材、导入的图片、阅读书库与字体、装修全局字体；新版导出为 ZIP（媒体和字体按二进制打包，更省内存），也兼容导入旧版 JSON 备份（旧备份不含书库与字体）。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
+          '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材、导入的图片、阅读书库与字体、装修全局字体、音乐曲库与本机音频 / 封面；新版导出为 ZIP（媒体和字体按二进制打包，更省内存），也兼容导入旧版 JSON 备份（旧备份不含书库与字体）。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
         '</div>' +
 
         '<div class="rp-group">' +
@@ -595,10 +662,11 @@
             '<button class="id-btn" id="d-cache-clear" type="button">清理旧版离线缓存</button>' +
             '<button class="id-btn" id="d-reading-clear" type="button">清除阅读书库</button>' +
             '<button class="id-btn" id="d-decorfont-clear" type="button">清除全局字体</button>' +
+            '<button class="id-btn" id="d-music-clear" type="button">清除音乐本机音频与封面</button>' +
             '<button class="id-btn" id="d-reset" type="button">清空主页数据</button>' +
             '<button class="id-btn danger" id="d-wipe" type="button">清空所有数据</button>' +
           '</div>' +
-          '<p class="rp-hint">「清除未播放语音」只删自动预取但没点播过的缓存，已播放的保留；「清除语音缓存」删掉全部 MiniMax 朗读语音，下次朗读重新合成，不影响字卡库里的语音字卡和聊天记录；「清理旧版离线缓存」只删每个路径的旧版本，保留当前版本；「清除阅读书库」删掉书架、阅读进度、书签、书里消息和阅读字体；「清除全局字体」只删装修上传的全局字体并回系统默认，不动壁纸 / 图标 / 颜色；「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
+          '<p class="rp-hint">「清除未播放语音」只删自动预取但没点播过的缓存，已播放的保留；「清除语音缓存」删掉全部 MiniMax 朗读语音，下次朗读重新合成，不影响字卡库里的语音字卡和聊天记录；「清理旧版离线缓存」只删每个路径的旧版本，保留当前版本；「清除阅读书库」删掉书架、阅读进度、书签、书里消息和阅读字体；「清除全局字体」只删装修上传的全局字体并回系统默认，不动壁纸 / 图标 / 颜色；「清除音乐本机音频与封面」只删本机导入的音频、自定义封面和对应本机曲目，保留网易云曲库与设置；「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
         '</div>' +
       '</div>';
 
@@ -610,6 +678,7 @@
       const voice = $('#d-voice', el);
       const readingEl = $('#d-reading', el);
       const decorFontEl = $('#d-decorfont', el);
+      const musicEl = $('#d-music', el);
       const cacheEl = $('#d-cache', el);
       const legacyEl = $('#d-legacy', el);
       const walEl = $('#d-wal', el);
@@ -678,6 +747,14 @@
           const ds = await decorFontStorageStats();
           decorFontEl.textContent = !ds.ok ? '读不到' : (ds.count ? (fmt(ds.bytes) + ' · ' + ds.count + ' 个字体') : '还没有全局字体');
         } catch (e) { decorFontEl.textContent = '读不到'; }
+      }
+      if (musicEl) {
+        try {
+          const ms = await musicStorageStats();
+          musicEl.textContent = !ms.ok ? '读不到' : (!ms.audio && !ms.covers
+            ? '还没有本机音频或封面'
+            : (fmt(ms.bytes) + ' · ' + ms.audio + ' 首本机音频 · ' + ms.covers + ' 张封面'));
+        } catch (e) { musicEl.textContent = '读不到'; }
       }
       if (cacheEl) {
         try {
@@ -1065,6 +1142,27 @@
       }
     });
 
+    /* ---------- 清除音乐本机音频与封面 ---------- */
+    $('#d-music-clear', el).addEventListener('click', async function () {
+      if (!(await H.confirm('清除音乐本机音频与封面', '会删除本机导入的音频、自定义封面和对应的本机曲目；音乐曲库里的网易云歌曲、歌单与设置会保留。\n\n不影响聊天、桌面和其它应用。', '清除'))) return;
+      const btn = $('#d-music-clear', el);
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '正在清除…';
+      try {
+        const ok = await clearExtraDb('yanio-music', 1, ['audio', 'covers']);
+        if (!ok) throw new Error('clear failed');
+        pruneMusicLocalData();
+        H.toast('音乐本机音频与封面已清除');
+        await paintStorage();
+      } catch (e) {
+        H.toast('清除失败，再试一次');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    });
+
     /* ---------- 清空主页数据 ---------- */
     $('#d-reset', el).addEventListener('click', function () {
       H.confirm('清空主页数据', '字卡、动态、照片、短信、通话、桌面小组件与装修都会回到初始。\n\n聊天与 TA 的手机不受影响。', '清空').then(function (ok) {
@@ -1129,7 +1227,7 @@
     } catch (e) {}
     /* 其它入口的用户内容：雪迹 / 触碰 / 问心 / 相机 / 装修 / TA 的手机与截图 */
     try {
-      const extra = ['yanio.snow.v1', 'yanio.touch.v1', 'yanio.wenxin.v1', 'yanio.camera.v1', 'yanio.decor.v1'];
+      const extra = ['yanio.snow.v1', 'yanio.touch.v1', 'yanio.wenxin.v1', 'yanio.camera.v1', 'yanio.decor.v1', 'yanio.music.v1', 'yanio.mailbox.v1', 'yanio.vchat.v1', 'yanio.qchat.v1', 'yanio.reading.v1', 'yanio.compass.v1', 'yanio.ddz.v1', 'yanio.monopoly.v1', 'yanio.flychess.v1', 'yanio.maze.v1'];
       for (let i = 0; i < extra.length; i++) {
         if (localStorage.getItem(extra[i])) return true;
       }

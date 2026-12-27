@@ -1,5 +1,5 @@
 /* ============================================================
-   yanio · 桌面第二页小组件（动态主页卡 + 联系人最新收藏）
+   yanio · 桌面第二页小组件（动态主页卡 + 向日葵卡）
    视觉沿用第一页纸白玻璃卡：同款渐变 / 白边 / 内高光 / 圆角 /
    小标题字距 / 衬线引文 / 底部元信息；不另起一套配色。
    ============================================================ */
@@ -76,6 +76,8 @@
   stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;
 }
 .p2-xprof-dm:active{transform:scale(.94)}
+/* 小按钮隐形外扩热区：视觉保持 26px，手指点得到 */
+.p2-xprof-dm::after{content:"";position:absolute;inset:-8px -6px;border-radius:50%}
 @media (hover:hover){.p2-xprof-dm:hover{background:rgba(255,255,255,.78);color:rgba(38,36,31,.8)}}
 .p2-xprof-dot{
   position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;
@@ -107,14 +109,14 @@
 .p2-xprof-handle{
   display:block;max-width:100%;margin-top:1px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-size:9.5px;letter-spacing:.08em;line-height:1.3;
-  color:rgba(38,36,31,.42);font-variant-numeric:tabular-nums;
+  font-size:10px;letter-spacing:.08em;line-height:1.3;
+  color:rgba(38,36,31,.56);font-variant-numeric:tabular-nums;
 }
 .p2-xprof-bio{
   display:block;width:100%;margin-top:6px;padding:0 8px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-family:var(--serif);font-size:10.5px;line-height:1.5;letter-spacing:.02em;
-  color:rgba(44,44,40,.62);text-align:center;
+  font-family:var(--serif);font-size:11px;line-height:1.5;letter-spacing:.02em;
+  color:rgba(44,44,40,.7);text-align:center;
 }
 .p2-xprof-stats{
   width:100%;margin-top:9px;
@@ -132,9 +134,18 @@
   color:#2b2822;font-variant-numeric:tabular-nums;
 }
 .p2-xprof-stat em{
-  font-style:normal;font-size:8px;line-height:1.25;letter-spacing:.04em;
-  color:rgba(38,36,31,.46);white-space:nowrap;
+  font-style:normal;font-size:9.5px;line-height:1.25;letter-spacing:.04em;
+  color:rgba(38,36,31,.62);white-space:nowrap;
 }
+.p2-xprof-cta{
+  display:inline-flex;align-items:center;gap:4px;margin-top:10px;
+  min-height:28px;padding:0 13px;border-radius:14px;cursor:pointer;
+  font-size:10px;letter-spacing:.08em;line-height:1;color:rgba(38,36,31,.7);
+  background:rgba(255,255,255,.52);border:1px solid rgba(255,255,255,.72);
+  transition:transform .12s ease,background .14s ease;
+}
+.p2-xprof-cta:active{transform:scale(.96)}
+.p2-xprof-cta i{font-style:normal;font-size:11px;line-height:1;opacity:.7}
 
 /* ---------------- 中间：向日葵卡 ---------------- */
 .p2-sun{
@@ -147,8 +158,8 @@
   display:flex;align-items:center;justify-content:space-between;gap:8px;
 }
 .p2-sun-meta{
-  flex:none;font-size:9px;letter-spacing:.04em;line-height:1.2;
-  color:rgba(38,36,31,.36);font-variant-numeric:tabular-nums;
+  flex:none;font-size:9.5px;letter-spacing:.04em;line-height:1.2;
+  color:rgba(38,36,31,.5);font-variant-numeric:tabular-nums;
 }
 .p2-sun-body{
   display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -162,7 +173,7 @@
 }
 .p2-sun-text em{
   display:block;margin-top:3px;font-style:normal;
-  font-size:8.5px;line-height:1.3;letter-spacing:.04em;color:rgba(38,36,31,.4);
+  font-size:9.5px;line-height:1.3;letter-spacing:.04em;color:rgba(38,36,31,.54);
 }
 .p2-sun-art-wrap{
   position:relative;flex:none;width:64px;height:72px;
@@ -215,7 +226,7 @@
   .p2-sun-spark{animation:none;display:none}
 }
 
-/* ---------------- 下半区：左 2×2 应用 + 右 联系人最新收藏 ----------------
+/* ---------------- 应用宫格 ----------------
    列宽 / 列距与第一页宫格和小组件对齐：4 列 12px 间距 → 右卡正好落在第 3、4 列 */
 .p2-lower{
   flex:none;margin-top:clamp(20px,3.8vh,36px);
@@ -228,69 +239,6 @@
   align-content:space-between;justify-items:center;
   min-width:0;
 }
-
-.p2-favs{
-  display:flex;flex-direction:column;align-items:stretch;
-  min-height:0;padding:12px 13px 10px;
-  border-radius:24px;
-  /* 贴页面底部：滚动容器会沿底边硬切外投影，露出一条灰带；只留内高光/内描边 */
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.98),
-    inset 0 0 0 1px rgba(38,36,31,.02);
-}
-.p2-favs-wm{
-  position:absolute;right:-4px;bottom:6px;z-index:0!important;
-  font-family:var(--serif);font-size:68px;line-height:1;
-  color:rgba(38,36,31,.055);pointer-events:none;
-}
-.p2-favs-head{
-  display:flex;align-items:center;justify-content:space-between;gap:6px;
-}
-.p2-favs-star{font-size:9px;line-height:1;color:rgba(38,36,31,.28);flex:none}
-.p2-favs-body{
-  flex:1;min-height:0;margin-top:6px;
-  display:flex;flex-direction:column;justify-content:center;gap:7px;
-  overflow-y:auto;overscroll-behavior:contain;
-}
-.p2-favs-body.is-multi{justify-content:flex-start;gap:6px}
-.p2-fav-item{display:flex;flex-direction:column;min-width:0}
-.p2-favs-body.is-multi .p2-fav-item + .p2-fav-item{
-  padding-top:6px;border-top:1px solid rgba(38,36,31,.07);
-}
-.p2-fav-quote{
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;
-  overflow:hidden;
-  font-family:var(--serif);font-size:11.5px;line-height:1.75;letter-spacing:.02em;
-  color:rgba(44,44,40,.82);
-  word-break:break-word;
-}
-.p2-favs-body.is-multi .p2-fav-quote{-webkit-line-clamp:2;font-size:10.5px;line-height:1.65}
-.p2-fav-meta{
-  display:flex;align-items:baseline;justify-content:space-between;gap:6px;
-  margin-top:5px;font-size:8.5px;line-height:1.3;letter-spacing:.03em;
-  color:rgba(38,36,31,.42);
-}
-.p2-fav-meta span,
-.p2-fav-meta em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.p2-fav-meta em{font-style:normal;flex:none;font-variant-numeric:tabular-nums}
-.p2-fav-empty{
-  display:flex;flex-direction:column;align-items:flex-start;gap:7px;
-}
-.p2-fav-empty b{
-  font-family:var(--serif);font-size:12px;font-weight:500;line-height:1.6;
-  letter-spacing:.03em;color:rgba(44,44,40,.72);
-}
-.p2-fav-empty em{
-  font-style:normal;font-size:9px;line-height:1.65;letter-spacing:.02em;
-  color:rgba(38,36,31,.42);
-}
-.p2-favs-foot{
-  display:flex;align-items:baseline;justify-content:space-between;gap:6px;
-  margin-top:6px;padding-top:0;
-  font-size:8.5px;line-height:1.3;letter-spacing:.04em;
-  color:rgba(38,36,31,.38);white-space:nowrap;
-}
-.p2-favs-foot em{font-style:normal;color:rgba(38,36,31,.5);font-variant-numeric:tabular-nums}
 
 /* 矮屏：收紧应用行距与卡片内边距，跟第一页一起适配 */
 @media (max-height:820px), (min-width:520px) and (min-height:640px) and (max-height:882px){
@@ -307,7 +255,6 @@
   .p2-sun-body{min-height:44px}
   .p2-sun-art-wrap{width:54px;height:60px}
   .p2-sun-art{width:52px;height:58px}
-  .p2-favs{padding:10px 12px 9px}
 }
 /* 更矮一档：与第一页同样收拢 2×2 宫格，保证 641px 高起第二页也不出现几像素滚动 */
 @media (max-height:720px), (min-width:520px) and (min-height:640px) and (max-height:782px){
@@ -330,22 +277,17 @@ body.night .p2-card.has-img::after{
     var(--dc-img);
 }
 body.night .p2-card::before{opacity:.02}
-body.night .p2-favs{box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
 body.night .p2-kicker,
 body.night .p2-xprof-handle,
 body.night .p2-xprof-stat em,
 body.night .p2-xprof-link,
 body.night .p2-sun-meta,
-body.night .p2-sun-text em,
-body.night .p2-fav-meta,
-body.night .p2-fav-empty em,
-body.night .p2-favs-foot{color:rgba(236,233,225,.48)}
+body.night .p2-sun-text em{color:rgba(236,233,225,.48)}
+body.night .p2-xprof-cta{color:rgba(236,233,225,.7);background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.1)}
 body.night .p2-xprof-name,
 body.night .p2-xprof-stat b,
 body.night .p2-xprof-bio,
-body.night .p2-sun-text b,
-body.night .p2-fav-quote,
-body.night .p2-fav-empty b{color:var(--ink)}
+body.night .p2-sun-text b{color:var(--ink)}
 body.night .p2-xprof-ico{
   background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08);
   color:rgba(236,233,225,.68);
@@ -374,6 +316,66 @@ body.night .p2-xprof-stat{
   border-color:rgba(255,255,255,.07);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
 }
-body.night .p2-favs-wm{color:rgba(236,233,225,.055)}
-body.night .p2-favs-body.is-multi .p2-fav-item + .p2-fav-item{border-top-color:rgba(236,233,225,.1)}
-body.night .p2-favs-star{color:rgba(236,233,225,.3)}
+
+/* ============================================================
+   2026-12-25 桌面三页重新编排：第二页改为
+   顶部「动态主页卡」在上、「向日葵」在下通栏叠放（与第一页顶部总高对齐），
+   下方 4×2 常用应用宫格（日历 / 收藏 / 联系人 / 查手机 / 阅读 / 信箱 / 指南针 / 被查岗）。
+   ============================================================ */
+.home-apps .apps-page.p2-page{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto auto;
+  row-gap:10px;
+  align-content:start;align-items:stretch;
+}
+.p2-page .p2-lower{display:contents}
+.p2-page .p2-xprof{
+  grid-column:1;grid-row:1;
+  min-height:0;padding:10px 14px;justify-content:center;
+}
+.p2-page .p2-xprof-ava{width:54px;height:54px;margin-top:4px}
+.p2-page .p2-xprof-ghost svg{width:26px;height:26px}
+.p2-page .p2-xprof-name{margin-top:4px;font-size:14px}
+.p2-page .p2-xprof-bio{margin-top:2px;font-size:9.5px}
+.p2-page .p2-xprof-stats{margin-top:6px;gap:4px}
+.p2-page .p2-xprof-stat{min-height:34px;padding:4px 2px 3px}
+.p2-page .p2-xprof-stat b{font-size:13px}
+.p2-page .p2-xprof-cta{margin-top:6px}
+.p2-page .p2-sun{
+  grid-column:1;grid-row:2;margin-top:0;
+  justify-content:center;
+  padding:10px 14px 10px 16px;border-radius:22px;
+}
+.p2-page .p2-sun-body{min-height:44px;margin-top:0;gap:6px}
+.p2-page .p2-sun-text b{-webkit-line-clamp:2;font-size:11.5px;line-height:1.55}
+.p2-page .p2-sun-text em{font-size:9px;margin-top:2px}
+.p2-page .p2-sun-art-wrap{width:46px;height:52px}
+.p2-page .p2-sun-art{width:44px;height:50px}
+.p2-page .p2-apps{
+  grid-column:1;grid-row:3;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  column-gap:12px;row-gap:clamp(18px,3.4vh,30px);
+  align-content:start;justify-items:center;min-width:0;
+  /* 网格 row-gap 也会算在第三行上方，这里扣掉间距，与第一页宫格起点保持同一水平线 */
+  margin-top:calc(clamp(20px,3.8vh,36px) - 10px);
+}
+.p2-page .p2-apps .app{width:100%}
+@media (max-height:820px), (min-width:520px) and (min-height:640px) and (max-height:882px){
+  .home-apps .apps-page.p2-page{row-gap:8px}
+  .p2-page .p2-xprof{padding:6px 12px}
+  .p2-page .p2-xprof-ava{width:44px;height:44px;margin-top:4px}
+  .p2-page .p2-xprof-ghost svg{width:22px;height:22px}
+  .p2-page .p2-xprof-name{margin-top:3px;font-size:13px}
+  .p2-page .p2-xprof-bio{display:none}
+  .p2-page .p2-xprof-stats{margin-top:4px}
+  .p2-page .p2-xprof-stat{min-height:27px;padding:3px 2px 2px}
+  .p2-page .p2-xprof-cta{margin-top:6px;min-height:26px}
+  .p2-page .p2-sun{padding:8px 12px 8px 14px}
+  .p2-page .p2-sun-art-wrap{width:38px;height:44px}
+  .p2-page .p2-sun-art{width:36px;height:42px}
+  .p2-page .p2-apps{column-gap:10px;row-gap:10px;margin-top:8px}
+}
+@media (max-height:720px), (min-width:520px) and (min-height:640px) and (max-height:782px){
+  .p2-page .p2-apps{row-gap:6px;margin-top:2px}
+}

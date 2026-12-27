@@ -9,6 +9,7 @@
   let settingsTab = 'reply';
   let settingsCid = '';
   let relayViewEl = null;
+  let pendingTab = '';
   /* 时间单位（秒 / 分钟 / 小时）统一走 shared/util 的换算；缺省按分钟兼容旧档 */
   const TU = (Y && Y.util) || {};
   function timeUnitOf(u) { return TU.timeUnitOf ? TU.timeUnitOf(u) : ((u === 's' || u === 'h') ? u : 'min'); }
@@ -80,7 +81,10 @@
   /* 雪迹查岗配置（与雪迹应用共用 yanio.snow.v1 的 settings.ext） */
   const SNOW_KEY = 'yanio.snow.v1';
   const SNOW_EXT_DEFAULT = {
-    sendPct: 30, twoPct: 20, threePct: 5, momentPct: 20,
+    sendPct: 30, twoPct: 20, threePct: 5,
+    momentOn: true, momentPct: 20,
+    vchatOn: false, vchatPct: 20,
+    qchatOn: false, qchatPct: 20,
     remindPct: 60, syncReply: false, migratedSyncReplyV2: true, nudgeCool: 15, nudgeCoolUnit: 'min', stealMomentPct: 45
   };
   function snowClampNum(v, def, min, max) {
@@ -95,7 +99,12 @@
       sendPct: snowClampNum(x.sendPct, SNOW_EXT_DEFAULT.sendPct, 0, 100),
       twoPct: snowClampNum(x.twoPct, SNOW_EXT_DEFAULT.twoPct, 0, 100),
       threePct: snowClampNum(x.threePct, SNOW_EXT_DEFAULT.threePct, 0, 100),
+      momentOn: x.momentOn !== false,
       momentPct: snowClampNum(x.momentPct, SNOW_EXT_DEFAULT.momentPct, 0, 100),
+      vchatOn: x.vchatOn === true,
+      vchatPct: snowClampNum(x.vchatPct, SNOW_EXT_DEFAULT.vchatPct, 0, 100),
+      qchatOn: x.qchatOn === true,
+      qchatPct: snowClampNum(x.qchatPct, SNOW_EXT_DEFAULT.qchatPct, 0, 100),
       remindPct: snowClampNum(x.remindPct, SNOW_EXT_DEFAULT.remindPct, 0, 100),
       /* 旧默认会把我的首次回复复制到其他查岗框；迁移后默认关闭，可在设置里重新打开 */
       syncReply: legacy ? false : x.syncReply !== false,
@@ -313,7 +322,7 @@
     if (o.channels && o.channels.mode === 'split') {
       return (Y.reply.CHANNELS || []).map(function (c) {
         const p = o.channels[c.id];
-        return c.name + ' ' + (p ? p.min + '~' + p.max : '—');
+        return c.name + ' ' + (p ? p.min + '~' + p.max + '·' + p.bubbles + '条' : '—');
       }).join(' · ');
     }
     return o.pace.min + '~' + o.pace.max + ' 秒 · 最多 ' + o.pace.bubbles + ' 条';
@@ -329,6 +338,7 @@
       media: o.media.on ? ('表情包 ' + o.media.sticker + ' · 图 ' + o.media.image + ' · 语音 ' + o.media.voice + ' · emoji ' + o.media.emoji + ' · 大表情 ' + o.media.bigEmoji) : '关',
       kao: o.kao.on ? o.kao.pct + '%' : '关',
       quote: o.quote.on ? ('你的 ' + o.quote.pct + '% · 自己 ' + o.quote.selfPct + '%') : '关',
+      react: o.react.on ? o.react.pct + '%' : '关',
       recall: o.recall.on ? (o.recall.pct + '% · 补发 ' + o.recall.refixPct + '% · 回复后 ' + (o.recall.afterPct == null ? 8 : o.recall.afterPct) + '%') : '关',
       steal: o.steal.on ? (o.steal.pct + '% · 冷却 ' + timeText(o.steal.cool, o.steal.coolUnit, 20, 'min')) : '关',
       fav: (o.fav && o.fav.on)
@@ -687,7 +697,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">PROACTIVE</span>' +
         '<h3 class="rp-hero-t">TA 主动找我</h3>' +
-        '<p class="rp-hero-p">放着一阵没说话，TA 会自己找上门。主动消息落在短信 / 动态私信，和「回复」的节奏分开算。</p>' +
+        '<p class="rp-hero-p">放着一阵没说话，TA 会自己找上门。主动消息落在短信 / 动态私信，和「回复」的节奏分开算；允许在哪些聊天框主动发消息可在「聊天框」页统一控制。</p>' +
       '</div>' +
       '<div class="rp-jump">' +
         '<button type="button" data-pro-jump="g-pro">开关</button>' +
@@ -844,6 +854,7 @@
         } else if (res && res.reason === 'pending') H.toast('上一次查岗还在等回复');
         else if (res && res.reason === 'dnd') H.toast('免打扰中，稍后再试');
         else if (res && res.reason === 'empty') H.toast('字卡库「查岗文案」里没有启用的开场文案，请添加或启用');
+        else if (res && res.reason === 'perm') H.toast('雪迹发送权限里没有勾选聊天 / 短信 / 私信，请到「聊天框」页勾选');
         else H.toast('这次没发出去，请稍后再试');
         return;
       }
@@ -969,7 +980,6 @@
      - 旧数据没有 idViews 时自动由 root / smsName / x.ui.name 推导。 */
   const STYLE_KEY = 'yanio.chat.style.v1';
   const CHAT_KEY = 'yanio.chat.v1';
-  const LIB_MAX = 12;
   const NICK_MAX = 12;
   const AVA_CHARS = 24000;
   const SLIM_OVER = 40000;
@@ -1047,7 +1057,7 @@
       if (!REF_RE.test(src) && src.length >= 420000) return;
       if (!out.some(function (e) { return e.src === src; })) out.push({ src: src, who: who });
     });
-    return out.slice(0, LIB_MAX);
+    return out;
   }
 
   function swapState(st) {
@@ -1338,12 +1348,12 @@
     afterIdentity(true);
     return true;
   }
-  function applyAvaLib(ctx, list, who, cid) {
+  function applyAvaLib(ctx, list, who, cid, failMsg) {
     const ID = identApi();
     if (!ID) return false;
     cid = cid || activeCidNow();
     if (!ID.setAvaLib(ctx, list, { contactId: cid, who: who === 'me' ? 'me' : 'peer' })) {
-      H.toast('这张还没从库里删掉，请稍后再试');
+      H.toast(failMsg || '这张还没从库里删掉，请稍后再试');
       return false;
     }
     afterIdentity(true);
@@ -1440,6 +1450,83 @@
       img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
+  }
+
+  /* 正常上传头像：可一次多选，全部压缩后收进头像库，首张设为当前头像 */
+  function encodeAvaBatchData(file, cb) {
+    function fail() { setTimeout(function () { cb(''); }, 0); }
+    if (!file) { fail(); return; }
+    if (!/^image\//.test(file.type || '') && !/\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|svg)$/i.test(file.name || '')) {
+      fail(); return;
+    }
+    if (file.size > 12 * 1024 * 1024) { fail(); return; }
+    const reader = new FileReader();
+    reader.onerror = function () { cb(''); };
+    reader.onload = function () {
+      const img = new Image();
+      img.onload = function () {
+        const sizes = [160, 128, 112, 96, 72];
+        for (let i = 0; i < sizes.length; i++) {
+          const data = encodeSquare(img, sizes[i], .84);
+          if (data && data.length <= AVA_CHARS) { cb(data); return; }
+        }
+        cb('');
+      };
+      img.onerror = function () { cb(''); };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  }
+  function readAvatarFiles(files, ctx, who, done, cid) {
+    cid = cid || activeCidNow();
+    const finish = function (ok) {
+      if (done) { try { done(ok); } catch (e) {} }
+    };
+    const arr = Array.prototype.slice.call(files || []);
+    if (!arr.length) { finish(false); return; }
+    const datas = [];
+    let skipped = 0, i = 0;
+    function finishRead() {
+      if (!datas.length) {
+        H.toast('没有可上传的图片（选图片文件，单张 12MB 以内）');
+        finish(false);
+        return;
+      }
+      const ID = identApi();
+      if (!ID) { finish(false); return; }
+      const v = ID.get(ctx, cid);
+      const raw = who === 'me' ? (v.myAvaLib || []) : (v.contactAvaLib || []);
+      const rawSrcs = raw.map(function (x) { return x && typeof x === 'object' ? x.src : x; }).filter(Boolean);
+      const before = rawSrcs.length;
+      const merged = datas.map(function (data) { return { src: data, who: who }; })
+        .concat(rawSrcs.map(function (src) { return { src: src, who: who }; }));
+      if (!applyAvaLib(ctx, merged, who, cid, '头像没存进库里，请稍后再试')) {
+        finish(false);
+        return;
+      }
+      const okCur = applyIdentAvatar(ctx, who, datas[0], { pool: true }, cid);
+      if (identityEl) syncIdentity(identityEl);
+      const v2 = ID.get(ctx, cid);
+      const lib2 = who === 'me' ? (v2.myAvaLib || []) : (v2.contactAvaLib || []);
+      const added = Math.max(0, lib2.length - before);
+      let msg;
+      if (datas.length > 1) {
+        msg = '已上传 ' + datas.length + ' 张，首张设为当前头像，头像库新增 ' + added + ' 张';
+      } else {
+        msg = who === 'me' ? '我的头像已更新' : '联系人头像已更新';
+      }
+      if (skipped) msg += '，跳过无效 ' + skipped + ' 张';
+      H.toast(okCur ? msg : '图片已加入头像库，当前头像没换上，请稍后再试');
+      finish(okCur);
+    }
+    function step() {
+      if (i >= arr.length) { finishRead(); return; }
+      encodeAvaBatchData(arr[i++], function (data) {
+        if (data) datas.push(data); else skipped++;
+        step();
+      });
+    }
+    step();
   }
 
   let identityEl = null;
@@ -1550,7 +1637,7 @@
       seen.push(src);
       out.push({ src: src, who: e.who });
     });
-    return out.slice(0, LIB_MAX);
+    return out;
   }
   function slimAvatars(force, done) {
     if (done) slimWait.push(done);
@@ -1675,14 +1762,14 @@
     const target = targetKey(ctx, who);
     return '<div class="rp-card id-card" data-id-card="' + target + '">' +
       '<div class="id-profile">' +
-        '<span class="id-ava' + (ava ? ' has-img' : '') + '" data-id-ava="' + target + '" data-id-up="' + target + '" role="button" tabindex="0" title="点击更换头像" aria-label="更换头像"' + (ava ? ' style="background-image:url(\'' + esc(ava) + '\')"' : '') + '>' + Y.util.personIcon() + '</span>' +
+        '<span class="id-ava' + (ava ? ' has-img' : '') + '" data-id-ava="' + target + '" data-id-up="' + target + '" role="button" tabindex="0" title="点击更换头像（可多选）" aria-label="更换头像"' + (ava ? ' style="background-image:url(\'' + esc(ava) + '\')"' : '') + '>' + Y.util.personIcon() + '</span>' +
         '<div class="id-main">' +
           '<label class="id-field"><span>' + title + '<small>' + hint + '</small></span>' +
             '<input class="id-input" type="search" maxlength="16" data-id-name="' + target + '" value="' + esc(cur) + '" placeholder="' + esc(placeholder) + '">' +
           '</label>' +
           '<div class="id-chips" data-id-chips="' + target + '">' + nickChips(ctx, who, cid) + '</div>' +
           '<div class="id-acts">' +
-            '<button class="id-btn" type="button" data-id-up="' + target + '">上传头像</button>' +
+            '<button class="id-btn" type="button" data-id-up="' + target + '" title="可一次选择多张图片，首张设为当前头像，全部收进头像库">上传头像</button>' +
             '<button class="id-btn ghost" type="button" data-id-default="' + target + '"' + (ava ? '' : ' hidden') + '>恢复默认</button>' +
           '</div>' +
         '</div>' +
@@ -1693,7 +1780,9 @@
   function libHtml(ctx, lib, libWho) {
     if (!lib.length) {
       return '<p class="id-empty" style="grid-column:1/-1">' +
-        (libWho === 'me' ? '还没有我的头像。上传一张后会收进我的头像库。' : '还没有联系人头像。上传一张后会收进这位联系人的头像库。') +
+        (libWho === 'me'
+          ? '还没有我的头像。点「上传头像」可一次选多张，全部会收进这里。'
+          : '还没有联系人头像。点「上传头像」可一次选多张，全部会收进这里。') +
         '</p>';
     }
     return lib.map(function (item, i) {
@@ -1713,11 +1802,12 @@
     const lib = libWho === 'me' ? (v.myAvaLib || []) : (v.contactAvaLib || []);
     const key = ctx + ':' + libWho;
     return '<div class="rp-card id-lib-card" data-id-lib-card="' + key + '">' +
-      '<div class="rp-top"><span class="rp-name">' + (libWho === 'me' ? '我的头像库（可选）' : '联系人头像库（可选）') + '</span><span class="rp-badge" data-id-lib-count="' + key + '">' + lib.length + ' 张</span></div>' +
+      '<div class="rp-top"><span class="rp-name">' + (libWho === 'me' ? '我的头像库（可选）' : '联系人头像库（可选）') + '</span>' +
+      '<span class="rp-badge" data-id-lib-count="' + key + '">' + lib.length + ' 张</span></div>' +
       '<div class="id-lib" data-id-lib="' + key + '">' + libHtml(ctx, lib, libWho) + '</div>' +
       '<p class="id-hint">' +
-        (libWho === 'me' ? '只属于「我」，所有联系人和场景共用；通讯录默认固定使用当前昵称和头像，不启用自动更换时不会从库里随机换。点「使用」可手动换上，× 只从库里删掉。'
-          : '只属于当前联系人；通讯录默认固定使用上面的昵称和头像，不启用自动更换时不会从库里随机换。点「使用」可手动换上，× 只从库里删掉。') +
+        (libWho === 'me' ? '只属于「我」，所有联系人和场景共用；通讯录默认固定使用当前昵称和头像，不启用自动更换时不会从库里随机换。点「上传头像」可一次选多张图片，全部自动收进这里、首张设为当前头像；点「使用」可手动换上，× 只从库里删掉。'
+          : '只属于当前联系人；通讯录默认固定使用上面的昵称和头像，不启用自动更换时不会从库里随机换。点「上传头像」可一次选多张图片，全部自动收进这里、首张设为当前头像；点「使用」可手动换上，× 只从库里删掉。') +
       '</p>' +
     '</div>';
   }
@@ -1819,7 +1909,7 @@
         '<button class="rp-reset" type="button" id="id-reset-me">恢复我的名片默认值</button>' +
         '<button class="rp-reset" type="button" id="id-reset-contact">恢复当前联系人名片默认值</button>' +
       '</div>' +
-      '<input type="file" accept="image/*" data-id-file class="x-file-off" tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="image/*" multiple data-id-file class="x-file-off" tabindex="-1" aria-hidden="true">' +
     '</div>';
   }
 
@@ -2134,9 +2224,9 @@
     el.addEventListener('change', function (e) {
       const file = e.target.closest('[data-id-file]');
       if (file) {
-        const f = file.files && file.files[0];
+        const files = file.files ? Array.prototype.slice.call(file.files) : [];
         file.value = '';
-        if (pendingAvatar) readAvatarFile(f, pendingAvatar.ctx, pendingAvatar.who, null, pendingAvatar.cid || identCid());
+        if (pendingAvatar && files.length) readAvatarFiles(files, pendingAvatar.ctx, pendingAvatar.who, null, pendingAvatar.cid || identCid());
         pendingAvatar = null;
         return;
       }
@@ -2209,7 +2299,11 @@
     commentUnit: { fields: ['commentMinSec', 'commentMaxSec'], def: [1, 60], defUnit: 's' },
     replyUnit: { fields: ['replyMinSec', 'replyMaxSec'], def: [20, 240], defUnit: 's' },
     shotCooldownUnit: { fields: ['shotCooldownMin'], def: [45], defUnit: 'min', zero: true },
-    shotUnit: { fields: ['shotMinSec', 'shotMaxSec'], def: [5, 60], defUnit: 's' }
+    shotUnit: { fields: ['shotMinSec', 'shotMaxSec'], def: [5, 60], defUnit: 's' },
+    vchatPublishUnit: { fields: ['vchatMinPublishIntervalMin', 'vchatMaxPublishIntervalMin'], def: [90, 480], defUnit: 'min' },
+    vchatPublishCooldownUnit: { fields: ['vchatPublishCooldownMin'], def: [60], defUnit: 'min', zero: true },
+    qchatPublishUnit: { fields: ['qchatMinPublishIntervalMin', 'qchatMaxPublishIntervalMin'], def: [90, 480], defUnit: 'min' },
+    qchatPublishCooldownUnit: { fields: ['qchatPublishCooldownMin'], def: [60], defUnit: 'min', zero: true }
   };
   function msw(key, on) {
     return '<button type="button" class="rp-switch' + (on ? ' on' : '') +
@@ -2225,9 +2319,18 @@
       hide: o.hideProbability + '% · ' + rangeText(o.hideAfterMin, o.hideAfterMax, o.hideUnit, 10, 240, 'min') + '后隐藏/删除',
       content: '发圈 ' + o.useEmojiProb + '/' + o.useKaomojiProb + ' · 评论 ' + o.useEmojiInComment + '/' + o.useKaomojiInComment,
       postText: '发动态 ' + o.postMomentCardProb + '% · 聊天 ' + o.postChatCardProb + '% · 配图 ' + o.postImageProb + '%',
-      shot: (o.shotEnabled ? '开' : '关') + ' · 聊天 ' + o.shotChatProb + '% · 短信 ' + o.shotSmsProb + '% · 私信 ' + o.shotDmProb + '%',
+      shot: (o.shotEnabled ? '开' : '关') + ' · 聊天 ' + o.shotChatProb + '% · 短信 ' + o.shotSmsProb + '% · 私信 ' + o.shotDmProb + '% · VChat ' + o.shotVchatChatProb + '% · qchat ' + o.shotQchatChatProb + '%',
       shotText: '发动态 ' + o.shotMomentCardProb + '% · 聊天 ' + o.shotChatCardProb + '% · 配图 ' + o.shotImageProb + '%',
-      album: (o.shotAlbumEnabled ? '开' : '关') + ' · ' + o.shotAlbumProb + '%'
+      shotDest: '动态 ' + (o.shotMomentEnabled !== false ? o.shotMomentProb + '%' : '关') +
+        ' · VChat ' + (o.shotVchatEnabled ? o.shotVchatProb + '%' : '关') +
+        ' · qchat ' + (o.shotQchatEnabled ? o.shotQchatProb + '%' : '关'),
+      album: (o.shotAlbumEnabled ? '开' : '关') + ' · ' + o.shotAlbumProb + '%',
+      vchatPost: (o.vchatPostEnabled ? '开' : '关') + ' · ' + o.vchatPublishProbability + '% · 每天最多 ' + o.vchatDailyMax + ' 条',
+      vchatText: '发动态 ' + o.vchatPostMomentCardProb + '% · 聊天 ' + o.vchatPostChatCardProb + '% · 配图 ' + o.vchatPostImageProb + '%',
+      vchatReact: '赞 ' + o.vchatLikeProbability + '% · 评论 ' + o.vchatCommentProbability + '% · 回评 ' + o.vchatReplyProbability + '%',
+      qchatPost: (o.qchatPostEnabled ? '开' : '关') + ' · ' + o.qchatPublishProbability + '% · 每天最多 ' + o.qchatDailyMax + ' 条',
+      qchatText: '发动态 ' + o.qchatPostMomentCardProb + '% · 聊天 ' + o.qchatPostChatCardProb + '% · 配图 ' + o.qchatPostImageProb + '%',
+      qchatReact: '赞 ' + o.qchatLikeProbability + '% · 评论 ' + o.qchatCommentProbability + '% · 回评 ' + o.qchatReplyProbability + '%'
     };
   }
   function mcard(id, title, sum, swHtml, inner) {
@@ -2240,8 +2343,67 @@
       (inner ? '<div class="rp-fields">' + inner + '</div>' : '') +
     '</div>';
   }
+  function platformPostSectionHtml(prefix, no, title, o, s, notes, poolState) {
+    const isV = prefix === 'vchat';
+    const nm = isV ? 'VChat 朋友圈' : 'qchat 动态';
+    const postKey = prefix + 'Post';
+    const textKey = prefix + 'Text';
+    const reactKey = prefix + 'React';
+    const permKey = prefix + 'Perm';
+    const cap = function (v) { return String(v || '').replace(/\b\w/, function (c) { return c.toUpperCase(); }); };
+    const idKeys = {
+      p: prefix + 'PublishProbability', d: prefix + 'DailyMax',
+      imin: prefix + 'MinPublishIntervalMin', imax: prefix + 'MaxPublishIntervalMin',
+      unit: prefix + 'PublishUnit', cool: prefix + 'PublishCooldownMin', cunit: prefix + 'PublishCooldownUnit',
+      mcard: prefix + 'PostMomentCardProb', ccard: prefix + 'PostChatCardProb',
+      img: prefix + 'PostImageProb', imaxn: prefix + 'PostImageMax',
+      like: prefix + 'LikeProbability', comment: prefix + 'CommentProbability', reply: prefix + 'ReplyProbability',
+      enabled: prefix + 'PostEnabled'
+    };
+    return group('mm-g-' + prefix, no, title,
+      mcard(postKey, 'TA 会发' + nm, s[postKey], msw(idKeys.enabled, o[idKeys.enabled]),
+        '<div class="rp-grid">' +
+          tile('到点就发的概率', mnum(idKeys.p, o[idKeys.p], 0, 100) + '<em>%</em>') +
+          tile('每天最多', mnum(idKeys.d, o[idKeys.d], 0, 99) + '<em>条</em>') +
+        '</div>' +
+        '<div class="rp-line col"><span class="rp-k">发圈间隔<small>两条之间等多久</small></span>' +
+          timeRange(mnum(idKeys.imin, o[idKeys.imin], 0.000001, 172800, true),
+            mnum(idKeys.imax, o[idKeys.imax], 0.000001, 172800, true),
+            'data-mm-unit', idKeys.unit, o[idKeys.unit]) + '</div>' +
+        '<div class="rp-line"><span class="rp-k">发完一条歇一歇</span>' +
+          timeWrap(mnum(idKeys.cool, o[idKeys.cool], 0, 172800, true), 'data-mm-unit', idKeys.cunit, o[idKeys.cunit]) + '</div>' +
+        '<p class="rp-hint">关掉「会自己发」＝TA 不再主动发' + nm + '（qchat 自带的好友动态也会按这个联系人开关隐藏）。首轮先等 2~10 分钟开始掷概率；到点概率 0–100%、每天最多 0–99 条，间隔 / 歇一歇可选秒 / 分钟 / 小时，最长 48 小时。</p>') +
+      mcard(textKey, nm + '：发圈文字与配图', s[textKey], '',
+        '<div class="rp-grid">' +
+          tile('发动态字卡', mnum(idKeys.mcard, o[idKeys.mcard], 0, 100) + '<em>%</em>') +
+          tile('聊天字卡', mnum(idKeys.ccard, o[idKeys.ccard], 0, 100) + '<em>%</em>') +
+          tile('带图片', mnum(idKeys.img, o[idKeys.img], 0, 100) + '<em>%</em>') +
+          tile('最多几张图', mnum(idKeys.imaxn, o[idKeys.imaxn], 1, 9) + '<em>张</em>') +
+        '</div>' +
+        '<p class="rp-hint">和站内动态同一套字卡库规则：正文固定从「字卡库 → 聊天 → 主字卡」取一张作基底；「发动态字卡」按概率合入一张发动态卡（系统预设 + 自行添加），「聊天字卡」按概率再补一张主字卡，最多两张文字卡；颜文字 / emoji 在「05 内容」里按发圈概率追加；配图只在概率命中时从「字卡库 → 聊天 → 表情包 / 图片」取 1~「最多几张图」张。</p>' +
+        '<div class="add-row"><span class="rp-hint add-note">用当前概率立刻生成一条' + nm + '动态，不等发圈节奏。</span>' +
+        '<button class="id-btn" type="button" id="mm-test-' + prefix + '">立刻试发一条</button></div>') +
+      mcard(reactKey, 'TA 回应你的' + nm, s[reactKey], '',
+        '<div class="rp-grid">' +
+          tile('点赞概率', mnum(idKeys.like, o[idKeys.like], 0, 100) + '<em>%</em>') +
+          tile('评论概率', mnum(idKeys.comment, o[idKeys.comment], 0, 100) + '<em>%</em>') +
+          tile('回复我的评论', mnum(idKeys.reply, o[idKeys.reply], 0, 100) + '<em>%</em>') +
+        '</div>' +
+        '<p class="rp-hint">你发布' + nm + '后 TA 按概率来点赞 / 评论；你在下面评论或回复后 TA 按「回复我的评论」概率再回一句。等待时间沿用上方「04 TA 回应你」里的点赞 / 评论 / 回评间隔。填 0% 就不回应。</p>') +
+      mcard(permKey, nm + '：权限与可用字卡', '', '',
+        '<p class="rp-hint">字卡权限和站内动态共用同一份字卡库，只抽「已启用」的字卡：<br>' +
+        '· 发动态字卡：字卡库 → 查手机 → 动态 → 日常 / 外出 / 工作 / 兴趣 / 休息 / 特别（系统预设 + 自行添加）。<br>' +
+        '· 聊天字卡：字卡库 → 聊天 → 主字卡（系统回复预设 + 自行添加主字卡）；颜文字 / emoji 按「05 内容」概率追加，表情包 / 图片只在配图概率命中时携带。<br>' +
+        '· 配图权限：字卡库 → 聊天 → 表情包 / 图片 里已启用的图片字卡，按「最多几张图」取 1~N 张（最多 9 张，不超过可用图片卡数）。关闭 / 删除的字卡不会被抽到。<br>' +
+        '· 兜底与提醒：发圈文字相关字卡全被关闭时，TA 不会硬发，会提醒你添加字卡或检查字卡开关。<br>' +
+        '· 当前可用：<span data-mm-poolcount="normal">' + mPoolCountText(poolState, 'normal') + '</span></p>' +
+        '<div data-mm-poolnotes="normal">' + notes.normal + '</div>')
+    );
+  }
+
   function momentsHtml(o) {
     const s = msum(o);
+    const sx = snowExt();
     const pool = mCardState();
     const notes = mCardNotes(pool);
     return '<div class="rp-sec mm-sec">' +
@@ -2257,6 +2419,9 @@
         '<button type="button" data-mm-jump="mm-g-react">TA 回应你</button>' +
         '<button type="button" data-mm-jump="mm-g-content">内容</button>' +
         '<button type="button" data-mm-jump="mm-g-shot">TA 会截图</button>' +
+        '<button type="button" data-mm-jump="mm-g-vchat">VChat 朋友圈</button>' +
+        '<button type="button" data-mm-jump="mm-g-qchat">qchat 动态</button>' +
+        '<button type="button" data-mm-jump="mm-g-snow">雪迹去向</button>' +
         '<button type="button" data-mm-jump="mm-g-ranges">数值范围</button>' +
       '</div>' +
 
@@ -2360,11 +2525,13 @@
       ) +
 
       group('mm-g-shot', '06', 'TA 会截图',
-        mcard('shot', '截图发到动态', s.shot, msw('shotEnabled', o.shotEnabled),
+        mcard('shot', 'TA 会截图并分享', s.shot, msw('shotEnabled', o.shotEnabled),
           '<div class="rp-grid">' +
             tile('聊天截图', mnum('shotChatProb', o.shotChatProb, 0, 100) + '<em>%</em>') +
             tile('短信截图', mnum('shotSmsProb', o.shotSmsProb, 0, 100) + '<em>%</em>') +
             tile('私信截图', mnum('shotDmProb', o.shotDmProb, 0, 100) + '<em>%</em>') +
+            tile('VChat 聊天截图', mnum('shotVchatChatProb', o.shotVchatChatProb, 0, 100) + '<em>%</em>') +
+            tile('qchat 聊天截图', mnum('shotQchatChatProb', o.shotQchatChatProb, 0, 100) + '<em>%</em>') +
             tile('每天最多', mnum('shotDailyMax', o.shotDailyMax, 0, 99) + '<em>条</em>') +
             tile('每次最多截图', mnum('shotShotsMax', o.shotShotsMax, 1, 6) + '<em>张</em>') +
           '</div>' +
@@ -2375,7 +2542,7 @@
             timeRange(mnum('shotMinSec', o.shotMinSec, 0.000001, 172800, true),
               mnum('shotMaxSec', o.shotMaxSec, 0.000001, 172800, true),
               'data-mm-unit', 'shotUnit', o.shotUnit) + '</div>' +
-          '<p class="rp-hint">你在聊天 / 短信 / 私信里发的话，TA 会按上面的概率截图，过一会儿把截图发到动态。每次命中后会取最近最多 12 条对话内容，拆成 1~「每次最多截图」张截图卡（每张最多 6 条；内容不够自动少）。只把文字消息当作触发点；截图里会保留图片、表情包、语音、链接卡、随机字卡与拍一拍，撤回 / 系统提示不画。夜间模式下截图会跟着变成深色。可设区间：触发概率 0–100%，每天最多 0–99 条，每次最多截图 1–6 张，截图冷却 0–48 小时，多久后发出来 1 秒–48 小时（均可选秒 / 分钟 / 小时）。</p>') +
+          '<p class="rp-hint">你在聊天 / 短信 / 动态私信 / VChat 聊天 / qchat 聊天里发的话，TA 会按上面的概率截图，过一会儿把截图发到下方勾选的平台（动态 / VChat 朋友圈 / qchat 动态，见「截图发到哪些地方」）。每次命中后会取最近最多 12 条对话内容，拆成 1~「每次最多截图」张截图卡（每张最多 6 条；内容不够自动少）。只把文字消息当作触发点；截图里会保留图片、表情包、语音、链接卡、随机字卡与拍一拍，撤回 / 系统提示不画。夜间模式下截图会跟着变成深色。可设区间：触发概率 0–100%，每天最多 0–99 条，每次最多截图 1–6 张，截图冷却 0–48 小时，多久后发出来 1 秒–48 小时（均可选秒 / 分钟 / 小时）。</p>') +
         mcard('shotText', '截图配文的文字来源', s.shotText, '',
           '<div class="rp-grid">' +
             tile('发动态字卡', mnum('shotMomentCardProb', o.shotMomentCardProb, 0, 100) + '<em>%</em>') +
@@ -2383,7 +2550,7 @@
             tile('追加图片', mnum('shotImageProb', o.shotImageProb, 0, 100) + '<em>%</em>') +
             tile('最多追加', mnum('shotImageMax', o.shotImageMax, 1, 9) + '<em>张</em>') +
           '</div>' +
-          '<p class="rp-hint">截图发动态时的配文与正常发圈同一套规则：正文固定从字卡库 → 聊天 → 主字卡取一张作基底；「发动态字卡」按概率（0–100%）再合入一张发动态 / 截图配文卡（日常 / 外出 / 工作 / 兴趣 / 休息 / 特别 / 截图配文，系统预设 + 自行添加），命中时两张卡合用（两张都用了）；「聊天字卡」按概率（0–100%）在第二条还没满时再补一张主字卡，最多两张文字卡。颜文字 / emoji 在「内容」里按发圈概率从字卡库 → 聊天 → 颜文字 / emoji 追加；「追加图片」（概率 0–100%）从字卡库 → 聊天 → 表情包 / 图片 里启用的图片字卡随机取 1~「最多追加」张（「最多追加」1–9 张；同一帖内不重复，最多 9 张，不超过可用图片卡数量），附在截图动态后面（没有图片字卡就不会带图）。截图配文＝系统预设 + 你自己添加的文案；点下方按钮可直接打开添加页，或在 字卡库 → 自行添加字卡 → 查手机 → 动态 → 截图配文 里添加，在 系统预设字卡 → 查手机 → 动态 → 截图配文 里单独开关系统预设。主字卡全被关闭时退回发动态 / 截图配文兜底；相关字卡含兜底全被关闭时会提醒你添加或启用字卡。</p>' +
+          '<p class="rp-hint">截图发到动态 / VChat 朋友圈 / qchat 动态时的配文与正常发圈同一套规则：正文固定从字卡库 → 聊天 → 主字卡取一张作基底；「发动态字卡」按概率（0–100%）再合入一张发动态 / 截图配文卡（日常 / 外出 / 工作 / 兴趣 / 休息 / 特别 / 截图配文，系统预设 + 自行添加），命中时两张卡合用（两张都用了）；「聊天字卡」按概率（0–100%）在第二条还没满时再补一张主字卡，最多两张文字卡。颜文字 / emoji 在「内容」里按发圈概率从字卡库 → 聊天 → 颜文字 / emoji 追加；「追加图片」（概率 0–100%）从字卡库 → 聊天 → 表情包 / 图片 里启用的图片字卡随机取 1~「最多追加」张（「最多追加」1–9 张；同一帖内不重复，最多 9 张，不超过可用图片卡数量），附在截图动态后面（没有图片字卡就不会带图）。截图配文＝系统预设 + 你自己添加的文案；点下方按钮可直接打开添加页，或在 字卡库 → 自行添加字卡 → 查手机 → 动态 → 截图配文 里添加，在 系统预设字卡 → 查手机 → 动态 → 截图配文 里单独开关系统预设。主字卡全被关闭时退回发动态 / 截图配文兜底；相关字卡含兜底全被关闭时会提醒你添加或启用字卡。</p>' +
           '<div data-mm-poolnotes="shot">' + notes.shot + '</div>' +
           '<div class="add-row"><span class="rp-hint add-note">想自己写几句截图配文？</span>' +
           '<button class="id-btn" type="button" id="mm-open-captions">打开截图配文管理</button></div>' +
@@ -2391,22 +2558,50 @@
           '<button class="id-btn" type="button" id="mm-test-shot">立刻试发一条</button></div>') +
         mcard('shotPerm', '截图动态：字卡权限与可用数量', '', '',
           '<p class="rp-hint">只在对应来源中取「已启用」的字卡：<br>' +
-          '· 触发权限：只有你在聊天 / 短信 / 私信里发出文字消息才触发截图，受上方截图开关、概率、冷却与每日上限限制；截图内容本身会保留图片 / 语音 / 链接卡 / 拍一拍等消息（撤回与系统提示除外）。<br>' +
+          '· 触发权限：只有你在聊天 / 短信 / 动态私信 / VChat / qchat 里发出文字消息才触发截图，受上方截图开关、概率、冷却与每日上限限制；截图内容本身会保留图片 / 语音 / 链接卡 / 拍一拍等消息（撤回与系统提示除外）。<br>' +
           '· 配文权限：聊天字卡（聊天 → 主字卡，固定基底；颜文字 / emoji 按内容概率追加）+ 发动态字卡（查手机 → 动态 → 六类，系统预设 + 自行添加，按概率合用）+ 截图配文（查手机 → 动态 → 截图配文；系统预设 + 自行添加，按概率合用）中已启用的字卡；系统预设可在字卡库单张 / 整组关闭，自行添加的文案可删除。<br>' +
           '· 截图数量：每次最多按「每次最多截图」拆成 1~N 张截图卡（1~6 张），最近最多 12 条对话内容按张分块、每张最多 6 条；对话内容不够会自动少。<br>' +
           '· 配图权限：字卡库 → 聊天 → 表情包 / 图片 里已启用的图片字卡，每次按「最多追加」随机取 1~N 张附在截图动态后面（同一帖内不重复，最多 9 张）；关闭 / 删除的字卡不会抽到，没有可用图片卡时不会附图。<br>' +
           '· 兜底与提醒：配文相关字卡（含截图配文兜底）全被关闭时，截图动态不会发出，并提醒你添加字卡或检查字卡开关。<br>' +
           '· 当前可用：<span data-mm-poolcount="shot">' + mPoolCountText(pool, 'shot') + '</span></p>') +
+        mcard('shotDest', '截图发到哪些地方（权限 + 概率）', s.shotDest, '',
+          '<div class="rp-line"><span class="rp-k">发到站内动态<small>原来的动态（黑 X）</small></span>' +
+            '<span class="rp-time">' + msw('shotMomentEnabled', o.shotMomentEnabled !== false) +
+            mnum('shotMomentProb', o.shotMomentProb, 0, 100) + '<em>%</em></span></div>' +
+          '<div class="rp-line"><span class="rp-k">发到 VChat 朋友圈<small>截图会画成图片发进朋友圈</small></span>' +
+            '<span class="rp-time">' + msw('shotVchatEnabled', o.shotVchatEnabled) +
+            mnum('shotVchatProb', o.shotVchatProb, 0, 100) + '<em>%</em></span></div>' +
+          '<div class="rp-line"><span class="rp-k">发到 qchat 动态<small>截图会画成图片发进说说</small></span>' +
+            '<span class="rp-time">' + msw('shotQchatEnabled', o.shotQchatEnabled) +
+            mnum('shotQchatProb', o.shotQchatProb, 0, 100) + '<em>%</em></span></div>' +
+          '<p class="rp-hint">先按上面「TA 会截图」的开关、来源概率、冷却与每日上限触发；命中后每个平台各自掷一次概率。开关是权限：关掉或概率填 0% 就不会发过去；同一张截图可以同时命中多个平台。站内动态默认开启 100% 保持旧行为；VChat 朋友圈 / qchat 动态默认关闭，需要先打开权限开关并调概率。截图在 VChat / qchat 里会渲染成截图图片卡并带上同一句配文与追加图片；如果所有去向都没命中且「同时存进 TA 相册」也没命中，这次截图不会发出去。</p>' +
+          '<div class="add-row"><span class="rp-hint add-note">单独测试发到 VChat / qchat 的截图效果：</span>' +
+          '<button class="id-btn" type="button" id="mm-test-shot-vchat">试发 VChat 朋友圈</button>' +
+          '<button class="id-btn" type="button" id="mm-test-shot-qchat">试发 qchat 动态</button></div>') +
         mcard('album', '同时存进 TA 相册', s.album, msw('shotAlbumEnabled', o.shotAlbumEnabled),
           '<div class="rp-grid one">' +
             tile('概率', mnum('shotAlbumProb', o.shotAlbumProb, 0, 100) + '<em>%</em>') +
           '</div>' +
           '<p class="rp-hint">截图发动态的同时，有概率把同一张截图再存进 TA 手机的「截图」相册；填 0 就只发动态。可设区间：概率 0–100%。</p>')
       ) +
-      group('mm-g-ranges', '07', '数值范围一览',
+      platformPostSectionHtml('vchat', '08', 'VChat 朋友圈', o, s, notes, pool) +
+      platformPostSectionHtml('qchat', '09', 'qchat 动态', o, s, notes, pool) +
+      group('mm-g-snow', '10', '雪迹图片发到动态平台',
+        mcard('snowDest', '雪迹作品去向（权限 + 概率）', '', '',
+          '<p class="rp-hint">雪迹图片 / 作品发到动态平台的权限开关与概率。和桌面「查岗 → 被查岗 → 雪迹作品外发与提醒」读写同一份设置（`yanio.snow.v1`），这里改完那边同步。<br>' +
+          '· 这里只管雪迹发到<b>站内动态 / VChat 朋友圈 / qchat 动态</b>；发到聊天框（聊天 / 短信 / 私信 / qchat 聊天 / VChat 聊天 / 音乐私信）是另一套，在「聊天框」页 → 雪迹发送。</p>' +
+          '<div class="rp-line"><span class="rp-k">发到站内动态<small>原来的动态（黑 X）</small></span>' +
+            '<span class="rp-time">' + snowSwitch('momentOn', sx.momentOn !== false) + snowNum('momentPct', sx.momentPct, 0, 100) + '<em>%</em></span></div>' +
+          '<div class="rp-line"><span class="rp-k">发到 VChat 朋友圈<small>雪迹图片作为朋友圈配图</small></span>' +
+            '<span class="rp-time">' + snowSwitch('vchatOn', sx.vchatOn) + snowNum('vchatPct', sx.vchatPct, 0, 100) + '<em>%</em></span></div>' +
+          '<div class="rp-line"><span class="rp-k">发到 qchat 动态<small>雪迹图片作为说说配图</small></span>' +
+            '<span class="rp-time">' + snowSwitch('qchatOn', sx.qchatOn) + snowNum('qchatPct', sx.qchatPct, 0, 100) + '<em>%</em></span></div>' +
+          '<p class="rp-hint">开关是权限，关掉或概率填 0% 就不会发到对应平台；三个平台各掷各的概率，可同时命中。默认站内动态开启 20%，VChat 朋友圈 / qchat 动态默认关闭 20%。</p>')
+      ) +
+      group('mm-g-ranges', '11', '数值范围一览',
         mcard('ranges', '可调数值范围一览', '', '',
           '<p class="rp-hint">所有输入框都可以直接修改，超出区间会自动收回到边界内：<br>' +
-          '· 概率类：0–100%（发圈概率、发动态 / 聊天字卡、带图片、截图触发、截图配文来源、追加图片、隐藏 / 删除、点赞、评论、回复、自己追加评论、emoji / 颜文字、截图存相册）。<br>' +
+          '· 概率类：0–100%（站内动态、VChat 朋友圈、qchat 动态各自的发圈概率 / 发动态字卡 / 聊天字卡 / 带图片 / 点赞 / 评论 / 回评；截图触发、截图去向（动态 / VChat / qchat）、截图配文来源、追加图片、隐藏 / 删除、emoji / 颜文字、截图存相册）。<br>' +
           '· 每天最多：发圈 0–99 条；截图 0–99 条。<br>' +
           '· 时间间隔：发圈间隔、发完歇一歇（可为 0）、隐藏 / 删除生效、截图冷却（可为 0）、点赞 / 评论 / 回复 / 自己追加评论、截图多久后发出来都可用「秒 / 分钟 / 小时」单位，最长 48 小时。<br>' +
           '· 图片数量：正常发圈「最多几张图」1–9 张；截图动态「最多追加」1–9 张；「每次最多截图」1–6 张。<br>' +
@@ -2424,7 +2619,7 @@
     });
     el.querySelectorAll('[data-mm-switch]').forEach(function (btn) {
       const key = btn.dataset.mmSwitch;
-      const on = key === 'postEnabled' ? !!o.postEnabled : key === 'shotEnabled' ? !!o.shotEnabled : key === 'shotAlbumEnabled' ? !!o.shotAlbumEnabled : false;
+      const on = !!o[key];
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-checked', on ? 'true' : 'false');
     });
@@ -2444,7 +2639,14 @@
       if (k === 'shot') row.classList.toggle('off', !o.shotEnabled);
       if (k === 'shotText') row.classList.toggle('off', !o.shotEnabled);
       if (k === 'album') row.classList.toggle('off', !o.shotAlbumEnabled);
+      if (k === 'vchatPost') row.classList.toggle('off', !o.vchatPostEnabled);
+      if (k === 'vchatText') row.classList.toggle('off', !o.vchatPostEnabled);
+      if (k === 'vchatReact') row.classList.toggle('off', !o.vchatPostEnabled);
+      if (k === 'qchatPost') row.classList.toggle('off', !o.qchatPostEnabled);
+      if (k === 'qchatText') row.classList.toggle('off', !o.qchatPostEnabled);
+      if (k === 'qchatReact') row.classList.toggle('off', !o.qchatPostEnabled);
     });
+    syncSnow(el);
   }
 
   function bindMoments(el) {
@@ -2466,11 +2668,15 @@
         o[key] = !o[key];
         Y.momentsConfig.save(o, settingsContactId());
         syncMoments(el);
-        if (key === 'postEnabled' && o.postEnabled && H.social && H.social.kick) H.social.kick();
+        if ((key === 'postEnabled' && o.postEnabled) || (key === 'vchatPostEnabled' && o.vchatPostEnabled) || (key === 'qchatPostEnabled' && o.qchatPostEnabled)) {
+          if (H.social && H.social.kick) H.social.kick();
+        }
         return;
       }
-      if (e.target.closest('#mm-test-post') || e.target.closest('#mm-test-shot')) {
-        const kind = e.target.closest('#mm-test-shot') ? 'shot' : 'post';
+      const testBtn = e.target.closest('#mm-test-post, #mm-test-shot, #mm-test-vchat, #mm-test-qchat, #mm-test-shot-vchat, #mm-test-shot-qchat');
+      if (testBtn) {
+        const id = testBtn.id;
+        const kind = id === 'mm-test-shot' ? 'shot' : id === 'mm-test-vchat' ? 'vchat-post' : id === 'mm-test-qchat' ? 'qchat-post' : id === 'mm-test-shot-vchat' ? 'shot-vchat' : id === 'mm-test-shot-qchat' ? 'shot-qchat' : 'post';
         if (!H.social || typeof H.social.testPost !== 'function') { H.toast('动态模块还没准备好'); return; }
         const res = H.social.testPost(kind, settingsContactId());
         if (res && res.msg) H.toast(res.msg, res.ok ? 2600 : 4500);
@@ -2587,6 +2793,12 @@
           '</div>')
       ) +
       group(px + 'g-tail', '04', '余韵',
+        (px === 'channels.chat.' ? '' :
+          card(px + 'react', '随机贴纸回应你的消息', '', cfg.react.on,
+            '<div class="rp-grid one">' +
+              tile('概率', num(px + 'react.pct', cfg.react.pct, 0, 100) + '<em>%</em>') +
+            '</div>' +
+            '<p class="rp-hint">你发出消息后，TA 按概率从字卡库「聊天 → emoji / 短信贴纸」里随机挑一枚贴在你的消息气泡上（同一条最多叠 3 枚，已有不重复贴）；填 0% 就不贴。短信和动态私信都生效，不动聊天页。</p>')) +
         card(px + 'quote', '引用你的话', '', cfg.quote.on,
           '<div class="rp-grid">' +
             tile('引用你', num(px + 'quote.pct', cfg.quote.pct, 0, 100) + '<em>%</em>') +
@@ -2602,6 +2814,18 @@
       );
   }
 
+  /* qchat / VChat / 音乐私信：只调回复节奏（等待时长 + 一轮条数），整套回复规则在各自应用内 */
+  function replyPaceOnlyHtml(px, cfg, chan) {
+    return group(px + 'g-pace', '01', '节奏',
+      card(px + 'pace', '回复节奏', '', null,
+        '<div class="rp-grid">' +
+          tile('等待时长（秒）', num(px + 'pace.min', cfg.pace.min, 1, 600) + '<em>–</em>' + num(px + 'pace.max', cfg.pace.max, 1, 600)) +
+          tile('一轮最多', num(px + 'pace.bubbles', cfg.pace.bubbles, 1, 5) + '<em>条</em>') +
+        '</div>' +
+        '<p class="rp-hint">' + esc(chan ? chan.name : '这个聊天框') + ' 的自动回复只按这里的等待时长与一轮条数走；自动回复开关等应用内设置不变。</p>')
+    );
+  }
+
   function replyHtml(o) {
     const chans = Y.reply.CHANNELS || [];
     const split = !!(o.channels && o.channels.mode === 'split');
@@ -2609,7 +2833,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">REPLY</span>' +
         '<h3 class="rp-hero-t">TA 怎么回你</h3>' +
-        '<p class="rp-hero-p">回复设置。改完立即生效；主动消息在「主动」页，跨页转发在桌面第三页「查岗」。</p>' +
+        '<p class="rp-hero-p">回复设置。改完立即生效；主动消息在「主动」页，六个聊天框的统一权限（主动 / 自动回复 / 转发 / 雪迹发送）在「聊天框」页。</p>' +
       '</div>' +
       (split ? '' :
         '<div class="rp-jump">' +
@@ -2620,7 +2844,7 @@
         '</div>') +
       '<div class="rp-card" data-rp-row="pace">' +
         '<div class="rp-top">' +
-          '<span class="rp-name">聊天 / 短信 / 动态私信</span>' +
+          '<span class="rp-name">六个聊天框</span>' +
           '<span class="rp-badge" data-rp-sum="pace">' + paceSum(o) + '</span>' +
         '</div>' +
         '<div class="rp-fields">' +
@@ -2628,14 +2852,15 @@
             '<button type="button" data-v="unified">统一设置</button>' +
             '<button type="button" data-v="split">分开设置</button>' +
           '</div>' +
-          '<p class="rp-hint">统一＝下面整套回复设置（节奏 / 回不回 / 怎么说话 / 余韵）三边共用；分开＝三个渠道各有一整套，各改各的。第一次切开会复制当前统一值。</p>' +
+          '<p class="rp-hint">统一＝下面整套回复设置（节奏 / 回不回 / 怎么说话 / 余韵）六个聊天框共用；分开＝聊天 / 短信 / 动态私信各有一整套，qchat / VChat / 音乐私信各调自己的回复节奏。第一次切开会复制当前统一值。</p>' +
         '</div>' +
       '</div>' +
       (split ? chans.map(function (c) {
           const px = 'channels.' + c.id + '.';
+          const body = o.channels[c.id] || o;
           return '<div class="rp-chan-sec" data-rp-chan="' + c.id + '">' +
             '<h4 class="rp-chan-t">' + esc(c.name) + '<small>' + esc(c.hint) + '</small></h4>' +
-            replyBodyHtml(px, o.channels[c.id] || o) +
+            (c.paceOnly ? replyPaceOnlyHtml(px, body, c) : replyBodyHtml(px, body)) +
           '</div>';
         }).join('')
         : replyBodyHtml('', o)) +
@@ -2722,10 +2947,10 @@
         const o = R();
         const path = seg.dataset.rpSeg;
         const val = segBtn.dataset.v;
-        /* 第一次切到分开：用当前统一值给三个渠道各复制一整套；之后保留各自改过的值 */
+        /* 第一次切到分开：用当前统一值给六个渠道各复制一整套；之后保留各自改过的值 */
         if (path === 'channels.mode' && val === 'split' && !o.channels.seeded) {
-          ['chat', 'sms', 'dm'].forEach(function (id) {
-            o.channels[id] = Y.reply.seedFor ? Y.reply.seedFor(o) : o.channels[id];
+          (Y.reply.CHANNELS || []).forEach(function (c) {
+            o.channels[c.id] = Y.reply.seedFor ? Y.reply.seedFor(o) : o.channels[c.id];
           });
           o.channels.seeded = true;
         }
@@ -2956,6 +3181,395 @@
     });
   }
 
+  /* ---------------- 聊天框：六个聊天框的统一权限 / 相关设置 ---------------- */
+  function chatPermApi() { return window.YanioChatPerm || (Y && Y.chatPerm) || null; }
+  function readDocJson(key, fallback) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+    catch (e) { return fallback; }
+  }
+  function fireKeyStorage(key, raw) {
+    try {
+      let ev = null;
+      try {
+        ev = new StorageEvent('storage', { key: key, newValue: raw == null ? null : String(raw), oldValue: null, storageArea: localStorage, url: location.href });
+      } catch (e) { ev = null; }
+      if (!ev) {
+        ev = document.createEvent('Event');
+        ev.initEvent('storage', false, false);
+        ev.key = key;
+        ev.newValue = raw == null ? null : String(raw);
+      }
+      window.dispatchEvent(ev);
+    } catch (e) {}
+  }
+  function writeDocJson(key, doc) {
+    let text = '';
+    try {
+      text = JSON.stringify(doc);
+      if (Y.store && typeof Y.store.saveRaw === 'function') {
+        const ok = Y.store.saveRaw(key, doc) !== false;
+        if (!ok) { try { localStorage.setItem(key, text); } catch (e2) { return false; } }
+      } else localStorage.setItem(key, text);
+    } catch (e) { return false; }
+    fireKeyStorage(key, text);
+    return true;
+  }
+  const CB_QC_DEFAULT = { autoReply: true, speed: 'normal', readReceipt: true, enterSend: true, sound: true };
+  function cbQcPrefs() {
+    const d = readDocJson('yanio.qchat.v1', null) || {};
+    const p = (d.prefs && typeof d.prefs === 'object') ? d.prefs : {};
+    return Object.assign({}, CB_QC_DEFAULT, p);
+  }
+  function cbSaveQcPref(key, val) {
+    const d = readDocJson('yanio.qchat.v1', null) || {};
+    if (!d.v) d.v = 1;
+    d.prefs = Object.assign({}, CB_QC_DEFAULT, (d.prefs && typeof d.prefs === 'object') ? d.prefs : {});
+    d.prefs[key] = val;
+    return writeDocJson('yanio.qchat.v1', d);
+  }
+  function cbVcSettings() {
+    const d = readDocJson('yanio.vchat.v1', null) || {};
+    const st = (d.settings && typeof d.settings === 'object') ? d.settings : {};
+    return { enterSend: st.enterSend !== false, days3: st.days3 !== false };
+  }
+  function cbSaveVc(key, val) {
+    const d = readDocJson('yanio.vchat.v1', null) || {};
+    if (!d.v) d.v = 1;
+    d.settings = Object.assign({ enterSend: true, days3: true }, (d.settings && typeof d.settings === 'object') ? d.settings : {});
+    d.settings[key] = val;
+    return writeDocJson('yanio.vchat.v1', d);
+  }
+  const CB_MU_DEFAULT = { invitePct: 5, autoChat: false };
+  function cbMuCfg(cid) {
+    const d = readDocJson('yanio.music.v1', null) || {};
+    const bc = (d.byContact && typeof d.byContact === 'object' && d.byContact[cid] && typeof d.byContact[cid] === 'object') ? d.byContact[cid] : {};
+    return Object.assign({}, CB_MU_DEFAULT, bc);
+  }
+  function cbSaveMu(cid, key, val) {
+    const d = readDocJson('yanio.music.v1', null) || {};
+    if (!d.v) d.v = 1;
+    if (!d.byContact || typeof d.byContact !== 'object') d.byContact = {};
+    const cur = Object.assign({}, CB_MU_DEFAULT, (d.byContact[cid] && typeof d.byContact[cid] === 'object') ? d.byContact[cid] : {});
+    cur[key] = val;
+    d.byContact[cid] = cur;
+    return writeDocJson('yanio.music.v1', d);
+  }
+  function cbSwitch(attr, val, on, label) {
+    return '<button type="button" class="rp-switch' + (on ? ' on' : '') + '" role="switch" aria-checked="' +
+      (on ? 'true' : 'false') + '" ' + attr + '="' + esc(val) + '" aria-label="' + esc(label) + '"><i></i></button>';
+  }
+  function cbChips(P, scope, cap, map, disabled) {
+    return '<div class="cb-chips">' + P.BOXES.map(function (b) {
+      const on = !!map[b.id];
+      return '<button type="button" class="cb-chip' + (on ? ' on' : '') + '" data-cb-scope="' + scope +
+        '" data-cb-cap="' + esc(cap) + '" data-cb-box="' + esc(b.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '"' +
+        (disabled ? ' disabled' : '') + ' title="' + esc(b.hint || b.name) + '">' + esc(b.name) + '</button>';
+    }).join('') + '</div>';
+  }
+  function cbCapsHtml(P, scope, doc, cid, disabled) {
+    return P.CAPS.map(function (c) {
+      const map = scope === 'global'
+        ? (doc.global[c.id] || P.defaultCap(c.id))
+        : P.effective(c.id, cid);
+      return '<div class="rp-card cb-card">' +
+        '<div class="rp-top"><span class="rp-name">' + esc(c.name) + '</span>' +
+          '<span class="rp-badge" data-cb-sum="' + scope + ':' + c.id + '"></span></div>' +
+        '<div class="rp-fields">' +
+          '<p class="rp-hint">' + esc(c.hint) + '</p>' +
+          cbChips(P, scope, c.id, map, disabled) +
+          '<div class="cb-quick">' +
+            '<button type="button" class="cb-mini" data-cb-all="' + esc(c.id) + '" data-cb-scope="' + scope + '" data-cb-val="1"' + (disabled ? ' disabled' : '') + '>全选</button>' +
+            '<button type="button" class="cb-mini" data-cb-all="' + esc(c.id) + '" data-cb-scope="' + scope + '" data-cb-val="0"' + (disabled ? ' disabled' : '') + '>清空</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+  function boxesPageHtml() {
+    const P = chatPermApi();
+    if (!P) return '<div class="rp-sec"><div class="rp-card"><p class="rp-hint">聊天框权限模块还没加载，刷新后再试。</p></div></div>';
+    const doc = P.load();
+    const cid = settingsContactId();
+    const ov = P.hasOverride(cid);
+    let cname = '联系人';
+    try { if (window.Y && Y.contacts && Y.contacts.name) cname = Y.contacts.name(cid, 'sms') || cname; } catch (e) {}
+    const qp = cbQcPrefs();
+    const vs = cbVcSettings();
+    const mc = cbMuCfg(cid);
+    const speed = ['quick', 'normal', 'slow'].indexOf(qp.speed) >= 0 ? qp.speed : 'normal';
+    const speedName = { quick: '快速', normal: '正常', slow: '慢速' };
+    const qcSeg = '<div class="rp-seg cb-seg" data-cb-qc-seg>' + ['quick', 'normal', 'slow'].map(function (k) {
+      return '<button type="button" data-cb-qc-speed="' + k + '"' + (speed === k ? ' class="on"' : '') + '>' + speedName[k] + '</button>';
+    }).join('') + '</div>';
+    return '<div class="rp-sec cb-sec">' +
+      '<div class="rp-hero">' +
+        '<span class="rp-hero-k">CHATBOX</span>' +
+        '<h3 class="rp-hero-t">六个聊天框的权限</h3>' +
+        '<p class="rp-hero-p">聊天、短信、动态私信、qchat、VChat、音乐私信共用一套权限：决定 TA 能在哪个框主动发消息、自动回复、把消息转发到哪个框，以及联系人留下的雪迹作品默认只发桌面「聊天」、允许时再发到其他聊天框（注意：这里是聊天框权限，雪迹发到动态 / 朋友圈 / 说说在「动态」页设置）。多联系人时可以给某位联系人单独覆盖。</p>' +
+      '</div>' +
+      '<div class="rp-jump">' +
+        '<button type="button" data-cb-jump="cb-global">全局权限</button>' +
+        '<button type="button" data-cb-jump="cb-contact">按联系人</button>' +
+        '<button type="button" data-cb-jump="cb-apps">聊天框设置</button>' +
+      '</div>' +
+      '<div class="rp-group" data-rp-group="cb-global">' +
+        '<h4 class="rp-gt"><span>01</span>全局权限 · 所有联系人默认遵守</h4>' +
+        cbCapsHtml(P, 'global', doc, cid, false) +
+      '</div>' +
+      '<div class="rp-group" data-rp-group="cb-contact">' +
+        '<h4 class="rp-gt"><span>02</span>按联系人权限 · ' + esc(cname) + '</h4>' +
+        '<div class="rp-card cb-card">' +
+          '<div class="rp-top"><span class="rp-name">单独设置这位联系人</span>' +
+            '<span class="rp-badge" data-cb-over="' + esc(cid) + '">' + (ov ? '单独覆盖' : '跟随全局') + '</span>' +
+            '<button type="button" class="rp-switch cb-over-sw' + (ov ? ' on' : '') + '" role="switch" aria-checked="' + (ov ? 'true' : 'false') + '" data-cb-override><i></i></button>' +
+          '</div>' +
+          '<div class="rp-fields"><p class="rp-hint">关着＝这位联系人完全跟随上面的全局权限；打开＝复制一份全局权限，之后可单独改这位联系人，不影响其他联系人。</p></div>' +
+        '</div>' +
+        '<div class="cb-contact' + (ov ? '' : ' is-off') + '">' +
+          cbCapsHtml(P, 'contact', doc, cid, !ov) +
+        '</div>' +
+        (ov ? '<button type="button" class="rp-reset" data-cb-reset-contact>恢复跟随全局权限</button>' : '') +
+      '</div>' +
+      '<div class="rp-group" data-rp-group="cb-apps">' +
+        '<h4 class="rp-gt"><span>03</span>各聊天框相关设置</h4>' +
+        '<div class="rp-card cb-card">' +
+          '<div class="rp-top"><span class="rp-name">聊天 / 短信 / 动态私信</span></div>' +
+          '<div class="rp-fields">' +
+            '<p class="rp-hint">这三个框的回复节奏、回不回、说话方式在「回复」页；主动概率与间隔在「主动」页。上面的权限关掉后，对应框里的自动回复 / 主动消息会直接被拦下。</p>' +
+            '<div class="cb-quick"><button type="button" class="id-btn" data-cb-goto="reply">去回复设置</button>' +
+            '<button type="button" class="id-btn" data-cb-goto="proactive">去主动设置</button></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="rp-card cb-card">' +
+          '<div class="rp-top"><span class="rp-name">qchat</span><span class="rp-badge" data-cb-app-sum="qchat"></span></div>' +
+          '<div class="rp-fields">' +
+            line('自动回复', '好友收到消息后按字卡库回你（还受上方「qchat 自动回复」权限控制）', cbSwitch('data-cb-qc', 'autoReply', !!qp.autoReply, 'qchat 自动回复')) +
+            line('回复速度', '对方打字回话的节奏', qcSeg) +
+            line('显示已读', '对方看过消息后显示「已读」', cbSwitch('data-cb-qc', 'readReceipt', !!qp.readReceipt, 'qchat 显示已读')) +
+            line('回车发送', '按 Enter 直接发送，Shift+Enter 换行', cbSwitch('data-cb-qc', 'enterSend', !!qp.enterSend, 'qchat 回车发送')) +
+            line('消息提示音', '收到新消息时播放提示音', cbSwitch('data-cb-qc', 'sound', !!qp.sound, 'qchat 消息提示音')) +
+          '</div>' +
+        '</div>' +
+        '<div class="rp-card cb-card">' +
+          '<div class="rp-top"><span class="rp-name">VChat</span><span class="rp-badge" data-cb-app-sum="vchat"></span></div>' +
+          '<div class="rp-fields">' +
+            line('回车发送消息', '关闭后按回车换行，用发送按钮发出', cbSwitch('data-cb-vc', 'enterSend', vs.enterSend, 'VChat 回车发送')) +
+            line('仅展示最近三天的朋友圈', '超过三天的动态在朋友圈里隐藏，收藏与作品仍可见', cbSwitch('data-cb-vc', 'days3', vs.days3, 'VChat 仅展示最近三天')) +
+            '<p class="rp-hint">VChat 的自动回复同样受上方「VChat 自动回复」权限控制；联系人数据跟随桌面通讯录。</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="rp-card cb-card">' +
+          '<div class="rp-top"><span class="rp-name">VChat 朋友圈 / qchat 动态</span><span class="rp-badge">动态页设置</span></div>' +
+          '<div class="rp-fields">' +
+            '<p class="rp-hint">朋友圈 / 说说发帖、点赞评论回评、截图去向、雪迹图片发到动态平台的权限与概率在「动态」页设置；这里的「雪迹发送」只管雪迹发到聊天框。</p>' +
+            '<div class="cb-quick"><button type="button" class="id-btn" data-cb-goto="moments">去动态设置</button></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="rp-card cb-card">' +
+          '<div class="rp-top"><span class="rp-name">音乐私信</span><span class="rp-badge">按联系人</span></div>' +
+          '<div class="rp-fields">' +
+            line('主动邀你一起听概率', '正在听歌时按这个概率开口（受「音乐私信 主动发消息」权限控制）',
+              '<span class="rp-time"><input class="rp-input" type="number" inputmode="numeric" min="0" max="100" value="' + mc.invitePct +
+              '" data-cb-mu-num="invitePct"><em>%</em></span>') +
+            line('听歌互动同步到聊天', '邀请、摘句、收藏和接管都发到与 TA 的聊天（受「聊天 主动发消息」权限控制）',
+              cbSwitch('data-cb-mu-toggle', 'autoChat', !!mc.autoChat, '音乐互动同步到聊天')) +
+            '<p class="rp-hint">当前按「' + esc(cname) + '」保存；其他一起听概率在音乐 → 设置 → 一起听里调整。</p>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+  function cbGlobalSum(P, doc, cap) {
+    const m = doc.global[cap] || P.defaultCap(cap);
+    const arr = P.BOXES.filter(function (b) { return !!m[b.id]; }).map(function (b) { return b.name; });
+    return arr.length ? arr.join(' / ') : '全部关闭';
+  }
+  function syncBoxes(el) {
+    const P = chatPermApi();
+    if (!P || !el) return;
+    const cid = settingsContactId();
+    const doc = P.load();
+    const ov = P.hasOverride(cid);
+    el.querySelectorAll('[data-cb-scope][data-cb-cap][data-cb-box]').forEach(function (btn) {
+      const scope = btn.dataset.cbScope;
+      const cap = btn.dataset.cbCap;
+      const box = btn.dataset.cbBox;
+      let on = false;
+      if (scope === 'global') {
+        const m = doc.global[cap] || P.defaultCap(cap);
+        on = !!m[box];
+      } else {
+        const m = P.effective(cap, cid);
+        on = !!m[box];
+      }
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (btn.disabled !== (scope === 'contact' && !ov)) btn.disabled = (scope === 'contact' && !ov);
+    });
+    el.querySelectorAll('[data-cb-sum]').forEach(function (node) {
+      const parts = String(node.dataset.cbSum).split(':');
+      const scope = parts[0], cap = parts[1];
+      node.textContent = scope === 'global' ? cbGlobalSum(P, doc, cap) : P.summary(cap, cid);
+    });
+    el.querySelectorAll('[data-cb-override]').forEach(function (btn) {
+      btn.classList.toggle('on', ov);
+      btn.setAttribute('aria-checked', ov ? 'true' : 'false');
+    });
+    el.querySelectorAll('[data-cb-over]').forEach(function (node) {
+      node.textContent = ov ? '单独覆盖' : '跟随全局';
+    });
+    const qp = cbQcPrefs();
+    el.querySelectorAll('[data-cb-qc]').forEach(function (btn) {
+      const on = !!qp[btn.dataset.cbQc];
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    el.querySelectorAll('[data-cb-qc-speed]').forEach(function (btn) {
+      btn.classList.toggle('on', btn.dataset.cbQcSpeed === qp.speed);
+    });
+    const vs = cbVcSettings();
+    el.querySelectorAll('[data-cb-vc]').forEach(function (btn) {
+      const on = !!vs[btn.dataset.cbVc];
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    const mc = cbMuCfg(cid);
+    el.querySelectorAll('[data-cb-mu-toggle]').forEach(function (btn) {
+      const on = !!mc[btn.dataset.cbMuToggle];
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    el.querySelectorAll('[data-cb-mu-num]').forEach(function (input) {
+      if (document.activeElement === input) return;
+      const v = mc[input.dataset.cbMuNum];
+      if (v != null && String(input.value) !== String(v)) input.value = v;
+    });
+    const qSum = el.querySelector('[data-cb-app-sum="qchat"]');
+    if (qSum) qSum.textContent = (qp.autoReply ? '自动回复 ' + ({ quick: '快速', normal: '正常', slow: '慢速' }[qp.speed] || '正常') : '自动回复关');
+    const vSum = el.querySelector('[data-cb-app-sum="vchat"]');
+    if (vSum) vSum.textContent = '回车' + (vs.enterSend ? '发送' : '换行') + ' · 朋友圈' + (vs.days3 ? '三天' : '全部');
+  }
+  function bindBoxes(el) {
+    if (!chatPermApi()) return;
+    function scrollToGroup(g) {
+      const node = el.querySelector('[data-rp-group="' + g + '"]');
+      if (node) el.scrollTop = el.scrollTop + node.getBoundingClientRect().top - el.getBoundingClientRect().top - 6;
+    }
+    el.addEventListener('click', function (e) {
+      const jump = e.target.closest('[data-cb-jump]');
+      if (jump) { scrollToGroup(jump.dataset.cbJump); return; }
+      const chip = e.target.closest('[data-cb-scope][data-cb-cap][data-cb-box]');
+      if (chip) {
+        const P = chatPermApi();
+        if (!P) return;
+        const cid = settingsContactId();
+        const scope = chip.dataset.cbScope, cap = chip.dataset.cbCap, box = chip.dataset.cbBox;
+        if (scope === 'global') {
+          const cur = P.globalMap(cap)[box];
+          P.setGlobal(cap, box, !cur);
+        } else {
+          if (!P.hasOverride(cid)) return;
+          P.setContact(cap, box, !P.can(cap, box, cid), cid);
+        }
+        syncBoxes(el);
+        return;
+      }
+      const all = e.target.closest('[data-cb-all]');
+      if (all) {
+        const P = chatPermApi();
+        if (!P) return;
+        const cid = settingsContactId();
+        const cap = all.dataset.cbAll, scope = all.dataset.cbScope, on = all.dataset.cbVal === '1';
+        if (scope === 'global') P.setGlobalAll(cap, on);
+        else if (P.hasOverride(cid)) P.BOX_IDS.forEach(function (b) { P.setContact(cap, b, on, cid); });
+        syncBoxes(el);
+        return;
+      }
+      const ovBtn = e.target.closest('[data-cb-override]');
+      if (ovBtn) {
+        const P = chatPermApi();
+        if (!P) return;
+        const cid = settingsContactId();
+        P.setContactOverride(cid, !P.hasOverride(cid));
+        const top = el.scrollTop;
+        paintSettings(el);
+        el.scrollTop = top;
+        return;
+      }
+      const reset = e.target.closest('[data-cb-reset-contact]');
+      if (reset) {
+        const P = chatPermApi();
+        if (!P) return;
+        P.resetContact(settingsContactId());
+        const top = el.scrollTop;
+        paintSettings(el);
+        el.scrollTop = top;
+        H.toast('已恢复跟随全局权限');
+        return;
+      }
+      const gotoTab = e.target.closest('[data-cb-goto]');
+      if (gotoTab) {
+        const g = gotoTab.dataset.cbGoto;
+        settingsTab = g === 'proactive' ? 'proactive' : g === 'moments' ? 'moments' : 'reply';
+        el.scrollTop = 0;
+        paintSettings(el);
+        return;
+      }
+      const qc = e.target.closest('[data-cb-qc]');
+      if (qc) {
+        const k = qc.dataset.cbQc;
+        cbSaveQcPref(k, !cbQcPrefs()[k]);
+        syncBoxes(el);
+        return;
+      }
+      const qcs = e.target.closest('[data-cb-qc-speed]');
+      if (qcs) {
+        cbSaveQcPref('speed', qcs.dataset.cbQcSpeed);
+        syncBoxes(el);
+        return;
+      }
+      const vc = e.target.closest('[data-cb-vc]');
+      if (vc) {
+        const k = vc.dataset.cbVc;
+        cbSaveVc(k, !cbVcSettings()[k]);
+        syncBoxes(el);
+        return;
+      }
+      const muT = e.target.closest('[data-cb-mu-toggle]');
+      if (muT) {
+        const k = muT.dataset.cbMuToggle;
+        const cid = settingsContactId();
+        cbSaveMu(cid, k, !cbMuCfg(cid)[k]);
+        syncBoxes(el);
+        return;
+      }
+    });
+    el.addEventListener('change', function (e) {
+      const input = e.target.closest('[data-cb-mu-num]');
+      if (!input) return;
+      const cid = settingsContactId();
+      const k = input.dataset.cbMuNum;
+      let v = Number(input.value);
+      if (!isFinite(v)) v = cbMuCfg(cid)[k] || 0;
+      v = Math.max(0, Math.min(100, Math.round(v)));
+      cbSaveMu(cid, k, v);
+      input.value = String(v);
+      syncBoxes(el);
+    });
+  }
+  H.openSettingsTab = function (tab, cid) {
+    if (cid) settingsCid = cid;
+    const allowed = (tab === 'moments' || tab === 'identity' || tab === 'proactive' || tab === 'boxes') ? tab : 'reply';
+    settingsTab = allowed;
+    if (H.current === 'settings' && identityEl && identityEl.isConnected) {
+      paintSettings(identityEl);
+      try { identityEl.scrollTop = 0; } catch (e) {}
+    } else {
+      pendingTab = allowed;
+      if (H.openApp) H.openApp('settings');
+    }
+  };
+
   /* ---------------- 设置 ---------------- */
   function tabsHtml() {
     return '<div class="rp-seg set-tabs" data-set-tabs>' +
@@ -2963,6 +3577,7 @@
       '<button type="button" data-set-tab="reply"' + (settingsTab === 'reply' ? ' class="on"' : '') + '>回复</button>' +
       '<button type="button" data-set-tab="proactive"' + (settingsTab === 'proactive' ? ' class="on"' : '') + '>主动</button>' +
       '<button type="button" data-set-tab="moments"' + (settingsTab === 'moments' ? ' class="on"' : '') + '>动态</button>' +
+      '<button type="button" data-set-tab="boxes"' + (settingsTab === 'boxes' ? ' class="on"' : '') + '>聊天框</button>' +
     '</div>';
   }
 
@@ -2982,6 +3597,10 @@
       view.innerHTML = settingsContactBar() + proactivePageHtml();
       relayViewEl = null;
       syncRelay(el);
+    } else if (settingsTab === 'boxes') {
+      view.innerHTML = settingsContactBar() + boxesPageHtml();
+      relayViewEl = null;
+      syncBoxes(el);
     } else {
       view.innerHTML = settingsContactBar() + replyHtml(R());
       relayViewEl = null;
@@ -2990,6 +3609,7 @@
     el.querySelectorAll('[data-set-tab]').forEach(function (btn) {
       btn.classList.toggle('on', btn.dataset.setTab === settingsTab);
     });
+    try { if (H.labelSwitches) H.labelSwitches(view); } catch (e) {}
   }
 
   function bindTabs(el) {
@@ -3007,14 +3627,20 @@
       if (!btn) return;
       commitPendingName();
       const tab = btn.dataset.setTab;
-      settingsTab = (tab === 'moments' || tab === 'identity' || tab === 'proactive') ? tab : 'reply';
+      settingsTab = (tab === 'moments' || tab === 'identity' || tab === 'proactive' || tab === 'boxes') ? tab : 'reply';
       el.scrollTop = 0;
       paintSettings(el);
     });
   }
 
   function buildSettings(el) {
-    settingsTab = 'identity';
+    settingsTab = pendingTab || H.pendingSettingsTab || 'identity';
+    pendingTab = '';
+    try { delete H.pendingSettingsTab; } catch (e) {}
+    if (H.pendingSettingsCid) {
+      settingsCid = String(H.pendingSettingsCid);
+      try { delete H.pendingSettingsCid; } catch (e) {}
+    }
     el.innerHTML = tabsHtml() + '<div id="set-view"></div>';
     /* 面板元素会复用：事件只绑一次，避免重复打开设置后开关被点两次抵消 */
     if (!el.dataset.settingsBound) {
@@ -3022,6 +3648,7 @@
       bindIdentity(el);
       bindReply(el);
       bindRelay(el);
+      bindBoxes(el);
       bindMoments(el);
       bindStatus(el);
       bindTabs(el);
