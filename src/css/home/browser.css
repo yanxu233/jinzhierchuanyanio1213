@@ -263,10 +263,6 @@
   transition:border-color .18s ease,background .18s ease,box-shadow .18s ease;
 }
 .share-note input::placeholder{color:rgba(38,36,31,.3);font-size:12px}
-.share-note input:focus{
-  background:#fff;border-color:rgba(123,135,148,.5);
-  box-shadow:0 0 0 3px rgba(123,135,148,.1);
-}
 .share-attach{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:9px 0 0;min-height:22px}
 .share-attach-btn{
   display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:999px;cursor:pointer;
@@ -541,10 +537,6 @@ button.wc-row.recall .txt{font-size:10px;color:var(--ink-3);text-align:center;fl
   transition:border-color .18s ease,background .18s ease,box-shadow .18s ease;
 }
 .wc-input input::placeholder{color:rgba(38,36,31,.3)}
-.wc-input input:focus{
-  background:#fff;border-color:rgba(123,135,148,.5);
-  box-shadow:0 0 0 3px rgba(123,135,148,.1);
-}
 .wc-input button{
   flex:none;height:38px;padding:0 15px;border:0;border-radius:999px;
   background:#2b2a25;color:#fbfaf6;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;
@@ -812,7 +804,6 @@ body.night .wc-dmonly.on{background:#8fb7a2;border-color:#8fb7a2;color:#17181d}
   border:1px solid rgba(38,36,31,.08);border-radius:999px;
   background:#f7f7f6;color:var(--ink);font-family:inherit;font-size:12px;outline:none;
 }
-.wcstk-gpick-q:focus{background:#fff;border-color:rgba(123,135,148,.5)}
 .wcstk-gpick-list{
   flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
   padding:0 8px 8px;scrollbar-width:none;
@@ -864,7 +855,6 @@ body.night .wcstk-sheet{
 }
 body.night .wcstk-gpick{background:rgba(28,30,36,.99);border-color:rgba(255,255,255,.08)}
 body.night .wcstk-gpick-q{background:#20222a;border-color:rgba(255,255,255,.08);color:var(--ink)}
-body.night .wcstk-gpick-q:focus{background:#262832}
 body.night .wcstk-gpick-x{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08);color:var(--ink-2)}
 body.night .wcstk-grow{border-bottom-color:rgba(255,255,255,.07)}
 body.night .wcstk-grow.on em{color:#8fb7a2}
@@ -994,7 +984,6 @@ body.night .wc-typing{color:var(--ink-3)}
   -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
 }
 .wl-input::placeholder{color:rgba(255,255,255,.64)}
-.wl-input:focus{background:rgba(20,20,22,.76);border-color:rgba(255,255,255,.48)}
 .wl-send{
   flex:none;height:36px;padding:0 16px;border:0;border-radius:999px;
   background:#f4f2ec;color:#1f1e1a;font-family:inherit;font-size:12px;font-weight:600;

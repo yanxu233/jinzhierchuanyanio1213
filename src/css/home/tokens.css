@@ -38,7 +38,7 @@ body{
   display:grid;place-items:center;
 }
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
-input,textarea{font:inherit;color:inherit}
+input,textarea{font:inherit;color:inherit;outline:none}
 img{display:block;max-width:100%}
 [hidden]{display:none!important}
 svg{display:block}
@@ -74,9 +74,8 @@ svg{display:block}
 }
 
 /* 键盘可达性：统一可见焦点环（仅 :focus-visible 触发，不影响鼠标 / 触屏点击）
-   输入框 / 文本域不套外圈：它们一聚焦就必然命中 :focus-visible，而输入栏本身
-   已有聚焦边框 / 底色 / 光标提示，强加 !important 灰框会在输入栏里再套一层方框。
-   各输入框自己的 focus 样式照旧生效。 */
+   输入框 / 文本域不套外圈：聚焦只保留文字光标，不改变输入栏底色 / 边框 / 阴影，
+   强加 !important 灰框会在输入栏里再套一层方框。 */
 button:focus-visible,a:focus-visible,select:focus-visible,[tabindex]:focus-visible,summary:focus-visible{
   outline:2px solid rgba(38,36,31,.55) !important;outline-offset:2px !important;
 }

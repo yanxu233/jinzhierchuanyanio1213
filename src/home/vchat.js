@@ -147,6 +147,19 @@
     }
     return null;
   }
+  /* 状态短标签（≤20 字）与状态文字（可多行，≤80 字）；文字会同步到我的朋友圈 */
+  const STATUS_TEXT_MAX = 80;
+  function cleanStatusLabel(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 20);
+  }
+  function cleanStatusCaption(v) {
+    return String(v == null ? '' : v)
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/ *\n */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim().slice(0, STATUS_TEXT_MAX);
+  }
 
   /* ---------------- 时间 ---------------- */
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -331,8 +344,8 @@
   }
   function contactStatusOf(cid) {
     if (cid === 'me') {
-      if (!DB || !DB.profile || !DB.profile.status) return null;
-      return { id: 'me-profile', cid: 'me', text: DB.profile.status, statusId: DB.profile.statusId || '', emoji: '', at: 0, until: 0 };
+      if (!DB || !DB.profile || !(DB.profile.status || DB.profile.statusCaption)) return null;
+      return { id: 'me-profile', cid: 'me', text: DB.profile.status || DB.profile.statusCaption, statusId: DB.profile.statusId || '', caption: DB.profile.statusCaption || '', emoji: '', at: 0, until: 0 };
     }
     return activeStatusOfDoc(DB, cid, Date.now());
   }
@@ -353,7 +366,11 @@
   }
   function statusIsActive(rec, cid) {
     if (!rec) return false;
-    if (cid === 'me') return !!(DB && DB.profile && DB.profile.status && String(DB.profile.status) === String(rec.text));
+    if (cid === 'me') {
+      return !!(DB && DB.profile && DB.profile.status &&
+        String(DB.profile.status) === String(rec.text) &&
+        String(DB.profile.statusCaption || '') === String(rec.caption || ''));
+    }
     const cur = contactStatusOf(cid);
     return !!(cur && cur.id && String(cur.id) === String(rec.id));
   }
@@ -414,7 +431,7 @@
   function blankState() {
     return {
       v: VERSION,
-      profile: { name: '我', handle: 'vchat_me', sign: '', status: '', statusId: '', cover: '', avatar: '' },
+      profile: { name: '我', handle: 'vchat_me', sign: '', status: '', statusId: '', statusCaption: '', cover: '', avatar: '' },
       chats: {},
       unread: {},
       posts: [],
@@ -683,7 +700,8 @@
     if (!String(out.profile.name || '').trim()) out.profile.name = '我';
     if (!String(out.profile.handle || '').trim()) out.profile.handle = 'vchat_me';
     out.profile.sign = String(out.profile.sign == null ? '' : out.profile.sign).slice(0, 30);
-    out.profile.status = String(out.profile.status == null ? '' : out.profile.status).slice(0, 20);
+    out.profile.status = cleanStatusLabel(out.profile.status);
+    out.profile.statusCaption = out.profile.status ? cleanStatusCaption(out.profile.statusCaption) : '';
     out.profile.statusId = out.profile.status ? String(out.profile.statusId == null ? '' : out.profile.statusId).slice(0, 24) : '';
     out.profile.cover = (typeof out.profile.cover === 'string' && /^(data:image\/|blob:|https?:\/\/|mref:)/i.test(out.profile.cover)) ? out.profile.cover : '';
     out.profile.avatar = (typeof out.profile.avatar === 'string' && /^(data:image\/|mref:)/i.test(out.profile.avatar)) ? out.profile.avatar : '';
@@ -694,7 +712,7 @@
     out.statusLog = out.statusLog.filter(function (x) {
       return x && typeof x === 'object' && x.text && (String(x.cid || '') === 'me' || known(x.cid));
     }).map(function (x) {
-      const text = String(x.text == null ? '' : x.text).replace(/\s+/g, ' ').trim().slice(0, 20);
+      const text = cleanStatusLabel(x.text);
       if (!text) return null;
       const at = Number(x.at) || Date.now();
       const rec = {
@@ -708,6 +726,10 @@
       if (emoji) rec.emoji = emoji;
       const sid = String(x.statusId == null ? '' : x.statusId).trim().slice(0, 24);
       if (sid) rec.statusId = sid;
+      const cap = cleanStatusCaption(x.caption);
+      if (cap) rec.caption = cap;
+      const postId = String(x.postId == null ? '' : x.postId).trim().slice(0, 80);
+      if (postId) rec.postId = postId;
       if (x.auto) rec.auto = 1;
       if (x.test) rec.test = 1;
       return rec;
@@ -773,6 +795,12 @@
       } else if (p.shot) post.shot = 1;
       if (p.snow) post.snow = 1;
       if (p.snowWorkId) post.snowWorkId = String(p.snowWorkId).slice(0, 60);
+      const statusId = String(p.statusId == null ? '' : p.statusId).trim().slice(0, 24);
+      const statusText = cleanStatusLabel(p.statusText);
+      if (statusId || statusText) {
+        if (statusId) post.statusId = statusId;
+        if (statusText) post.statusText = statusText;
+      }
       const loc = String(p.loc == null ? '' : p.loc).replace(/\s+/g, ' ').trim().slice(0, 40);
       if (loc) post.loc = loc;
       const remind = Array.isArray(p.remind) ? p.remind.map(String).filter(function (x, i, arr) {
@@ -1089,7 +1117,8 @@
     planCardReply: planCardReply, activeStatusOf: activeStatusOfDoc,
     uid: uid, pad2: pad2, timeLabel: timeLabel, msgTimeLabel: msgTimeLabel,
     round2: round2, formatMoney: formatMoney, formatSize: formatSize, parseYuan: parseYuan,
-    pinyinLetter: pinyinLetter, cardRemaining: cardRemaining
+    pinyinLetter: pinyinLetter, cardRemaining: cardRemaining,
+    STATUS_TEXT_MAX: STATUS_TEXT_MAX, cleanStatusLabel: cleanStatusLabel, cleanStatusCaption: cleanStatusCaption
   };
   if (typeof module === 'object' && module.exports) module.exports = VChatCore;
   if (typeof window !== 'undefined') window.VChatCore = VChatCore;
@@ -1109,7 +1138,7 @@
     authorCid: '', authorTab: 'posts',
     quote: null, selectCtl: null, lpDetach: null,
     postMenu: '', plusMenu: false,
-    sheet: '', preview: '', slipId: '', statusCid: '', statusSid: '',
+    sheet: '', preview: '', slipId: '', statusCid: '', statusSid: '', statusDraft: null,
     previewList: [], previewIdx: 0, pvStart: null, pvSwipedAt: 0,
     expandedPosts: {}, commentFor: '', commentReply: null, commentDraft: '', commentFocus: false,
     momentSeenAt: 0, newPosts: 0,
@@ -1423,20 +1452,42 @@
     '</div>';
   }
 
+  function statusDraftOf() {
+    if (!UI.statusDraft) UI.statusDraft = { id: '', label: '', text: '' };
+    return UI.statusDraft;
+  }
+  function syncStatusDraftFromUi() {
+    const d = statusDraftOf();
+    const ta = UI.root && UI.root.querySelector('#vc-status-text');
+    if (ta) d.text = String(ta.value || '');
+    return d;
+  }
   function statusTemplate() {
-    const curId = DB.profile.statusId || '';
     const curLabel = DB.profile.status || '';
-    const curVis = curLabel ? statusEmojiOrIcon({ text: curLabel, statusId: curId, emoji: '' }) : '';
+    const curCaption = DB.profile.statusCaption || '';
+    const curVis = curLabel ? statusEmojiOrIcon({ text: curLabel, statusId: DB.profile.statusId || '', emoji: '' }) : '';
     const current = curLabel
       ? '<div class="vc-status-current">' +
           (curVis ? '<span class="vc-sp-ic" aria-hidden="true">' + curVis + '</span>' : '') +
-          '<b>' + esc(curLabel) + '</b>' +
+          '<span class="vc-status-cur-main"><b>' + esc(curLabel) + '</b>' +
+            (curCaption ? '<small>' + esc(curCaption) + '</small>' : '') +
+          '</span>' +
           '<button type="button" data-vc="status-clear">清除状态</button>' +
         '</div>'
       : '';
+    const draft = statusDraftOf();
+    const dLabel = cleanStatusLabel(draft.label);
+    const dId = String(draft.id || '');
+    const dText = String(draft.text || '');
+    const dVis = dLabel ? statusEmojiOrIcon({ text: dLabel, statusId: dId }) : '';
+    const picked = dLabel
+      ? (dVis ? '<span class="vc-sp-picked-ic" aria-hidden="true">' + dVis + '</span>' : '') +
+        '<span class="vc-sp-picked-label">' + esc(dLabel) + '</span>'
+      : '<span class="vc-sp-picked-hint">选一个状态图标，文字会同步到我的朋友圈</span>';
+    const canPub = !!(dLabel || cleanStatusCaption(dText));
     const groups = STATUS_GROUPS.map(function (g) {
       const items = g.items.map(function (it) {
-        const on = curLabel && ((curId && it.id === curId) || (!curId && it.label === curLabel));
+        const on = !!dLabel && ((dId && it.id === dId) || (!dId && it.label === dLabel));
         return '<button type="button" class="vc-sp-item' + (on ? ' on' : '') + '" data-vc="status-pick" data-id="' + esc(it.id) + '" data-label="' + esc(it.label) + '">' +
           '<span class="vc-sp-ic" aria-hidden="true">' + statusIcon(it.ic) + '</span>' +
           '<span>' + esc(it.label) + '</span>' +
@@ -1451,15 +1502,16 @@
       '<header class="vc-sp-head">' +
         '<button type="button" class="vc-sp-close" data-vc="status-close" aria-label="关闭">' + ICO.close + '</button>' +
         '<div class="vc-sp-title"><b>设个状态</b><small>朋友 24 小时内可见</small></div>' +
-        '<span class="vc-sp-me" aria-hidden="true">' + avatarHtml(DB.profile, 'sp-ava') + '</span>' +
+        '<button type="button" class="vc-sp-pub" id="vc-status-pub" data-vc="status-publish"' + (canPub ? '' : ' disabled') + '>发表</button>' +
       '</header>' +
       '<div class="vc-sp-scroll">' +
         current +
-        '<section class="vc-sp-card vc-sp-writecard">' +
-          '<button type="button" class="vc-sp-write" data-vc="status-custom">' +
-            '<span class="vc-sp-ic big" aria-hidden="true">' + ICO.face + '</span>' +
-            '<span>填写状态</span>' +
-          '</button>' +
+        '<section class="vc-sp-card vc-sp-compose">' +
+          '<div class="vc-sp-compose-row">' +
+            '<span class="vc-sp-me" aria-hidden="true">' + avatarHtml(DB.profile, 'sp-ava') + '</span>' +
+            '<textarea id="vc-status-text" class="vc-sp-text" rows="2" maxlength="80" placeholder="说点什么…" aria-label="状态文字">' + esc(dText) + '</textarea>' +
+          '</div>' +
+          '<div class="vc-sp-picked' + (dLabel ? ' on' : '') + '">' + picked + '</div>' +
         '</section>' +
         groups +
       '</div>' +
@@ -1506,6 +1558,132 @@
     } catch (e) {}
     return s;
   }
+  /* 按住说话：真实录音（MediaRecorder），音频存进媒体库（mref），消息里带 voice.audio */
+  let vcRec = null;
+  function vcBlobToDataURL(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) return resolve('');
+      const r = new FileReader();
+      r.onload = function () { resolve(String(r.result || '')); };
+      r.onerror = function () { resolve(''); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function vcPickAudioMime() {
+    if (typeof window.MediaRecorder === 'undefined' || !window.MediaRecorder.isTypeSupported) return '';
+    const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    for (let i = 0; i < list.length; i++) {
+      try { if (window.MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) {}
+    }
+    return '';
+  }
+  function vcStopStream(stream) {
+    if (!stream) return;
+    try { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
+  }
+  function vcMicErrorText(err) {
+    const name = (err && err.name) || '';
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError')
+      return '麦克风权限被拒绝，请在浏览器允许麦克风后重试';
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError')
+      return '没有找到可用的麦克风';
+    if (name === 'NotReadableError' || name === 'TrackStartError')
+      return '麦克风被其它应用占用，请稍后再试';
+    return '无法打开麦克风，请检查浏览器权限';
+  }
+  function vcRecSupportError() {
+    if (window.isSecureContext === false) return '当前页面不是安全连接，无法录音（请用 HTTPS 或 localhost 打开）';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined')
+      return '这个浏览器不支持录音';
+    return '';
+  }
+  function vcStartHold(e, hold) {
+    if (vcRec) return;
+    const bad = vcRecSupportError();
+    if (bad) { safeToast(bad); return; }
+    const st = {
+      cid: UI.cid,
+      startedAt: Date.now(), recStartAt: 0,
+      y: e ? Number(e.clientY) || 0 : 0,
+      hold: hold, stream: null, recorder: null, chunks: [], timer: 0,
+      cancelled: false, cancelSlide: false
+    };
+    vcRec = st;
+    if (hold) {
+      hold.classList.add('rec');
+      hold.textContent = '正在准备…';
+    }
+    st.timer = setInterval(function () {
+      if (vcRec !== st) return;
+      if (st.recStartAt && (Date.now() - st.recStartAt) / 1000 >= 60) vcFinishHold(false);
+    }, 120);
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (vcRec !== st) { vcStopStream(stream); return; }
+      st.stream = stream;
+      if (st.cancelled || st.cancelSlide) { vcFinishHold(false); return; }
+      try {
+        const mime = vcPickAudioMime();
+        const rec = mime ? new window.MediaRecorder(stream, { mimeType: mime }) : new window.MediaRecorder(stream);
+        rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) st.chunks.push(ev.data); };
+        rec.start();
+        st.recorder = rec;
+        st.recStartAt = Date.now();
+        if (hold) hold.textContent = st.cancelSlide ? '松开 取消' : '松开 发送';
+      } catch (err) {
+        vcFinishHold(false);
+        safeToast('录音没有启动成功，请重试');
+      }
+    }, function (err) {
+      if (vcRec !== st) return;
+      vcFinishHold(false);
+      safeToast(vcMicErrorText(err));
+    });
+  }
+  function vcFinishHold(send) {
+    const st = vcRec;
+    if (!st) return;
+    vcRec = null;
+    if (st.timer) { clearInterval(st.timer); st.timer = 0; }
+    const hold = st.hold;
+    if (hold && hold.classList) {
+      hold.classList.remove('rec');
+      hold.textContent = '按住 说话';
+    }
+    const elapsed = st.recStartAt ? (Date.now() - st.recStartAt) / 1000 : 0;
+    const cancelled = !send || st.cancelled || st.cancelSlide;
+    const rec = st.recorder && st.recorder.state !== 'inactive' ? st.recorder : null;
+    if (cancelled || elapsed < 0.6 || !rec) {
+      if (rec) { try { rec.onstop = null; rec.stop(); } catch (err) {} }
+      vcStopStream(st.stream);
+      if (!cancelled && !rec) safeToast('正在打开麦克风，请按住说话再松开');
+      else if (!cancelled && elapsed < 0.6) safeToast('按住说话，松开发送');
+      return;
+    }
+    const sec = Math.min(60, Math.max(1, Math.round(elapsed)));
+    const cid = st.cid;
+    const stopped = new Promise(function (resolve) {
+      rec.onstop = function () {
+        const chunks = st.chunks.slice();
+        const mime = rec.mimeType || 'audio/webm';
+        vcStopStream(st.stream);
+        resolve(chunks.length ? new Blob(chunks, { type: mime }) : null);
+      };
+      try { rec.stop(); } catch (err) { vcStopStream(st.stream); resolve(null); }
+    });
+    stopped.then(function (blob) {
+      if (!blob || !blob.size) { safeToast('没录到声音，请重试'); return; }
+      return vcBlobToDataURL(blob).then(function (data) {
+        if (!data) { safeToast('语音保存失败，请重试'); return; }
+        const ref = vcHoldMedia(data, 'chat');
+        if (!ref) { safeToast('语音保存失败，请重试'); return; }
+        if (!UI.root || UI.view !== 'chat' || UI.cid !== cid || !cid) return;
+        appendMsg(cid, { from: 'me', kind: 'voice', voice: { dur: sec, audio: ref } });
+        paint({ scrollBottom: true });
+        scheduleReply(cid);
+      });
+    });
+  }
+
   /* 字卡库语音卡的真实音频播放（mref / dataURL / 链接） */
   let vcVoiceAudio = null;
   let vcVoiceBtn = null;
@@ -1624,6 +1802,14 @@
       '<button type="button" class="vc-post-ava-btn" data-vc="open-author" data-cid="' + esc(p.cid) + '" aria-label="查看 ' + esc(who.name || '联系人') + ' 的朋友圈">' + avatarHtml(who, 'post-ava') + '</button>' +
       '<div class="vc-post-main">' +
         '<button type="button" class="vc-post-name" data-vc="open-author" data-cid="' + esc(p.cid) + '">' + esc(who.name || '联系人') + '</button>' +
+        (function () {
+          if (!p.statusId && !p.statusText) return '';
+          const sdef = p.statusId ? findStatusDef(p.statusId, p.statusText || '') : null;
+          const stLabel = p.statusText || (sdef && sdef.label) || '状态';
+          const stVis = statusEmojiOrIcon({ text: stLabel, statusId: p.statusId || '', emoji: '' });
+          return '<div class="vc-post-status">' + (stVis ? '<span class="vc-post-status-ic" aria-hidden="true">' + stVis + '</span>' : '') +
+            '<span>' + esc(stLabel) + '</span></div>';
+        })() +
         (p.text ? '<p class="' + textCls + '">' + esc(p.text) + '</p>' : '') +
         unfold +
         shotsHtml +
@@ -1726,7 +1912,10 @@
     const stSid = stNow && stNow.id !== 'me-profile' ? String(stNow.id) : '';
     const nowBtn = stNow
       ? '<button type="button" class="vc-author-status-now" data-vc="open-status" data-cid="' + esc(cid) + '" data-sid="' + esc(stSid) + '">' +
-          statusEmojiOrIcon(stNow) + '<span>' + esc(stNow.text) + '</span><em>24 小时内可见</em>' +
+          statusEmojiOrIcon(stNow) +
+          '<span class="vc-author-status-main"><span class="vc-author-status-label">' + esc(stNow.text) + '</span>' +
+            (stNow.caption ? '<small>' + esc(stNow.caption) + '</small>' : '') +
+          '</span><em>24 小时内可见</em>' +
         '</button>'
       : '<span class="vc-author-status-none">' + (isMe ? '还没有设置状态' : '当前没有设置状态') + '</span>';
     const tabs = '<div class="vc-author-tabs" role="tablist" aria-label="朋友圈与状态记录">' +
@@ -1740,7 +1929,9 @@
         const recVis = statusEmojiOrIcon(rec);
         return '<button type="button" class="vc-st-log-item' + (active ? ' is-active' : '') + '" data-vc="open-status" data-cid="' + esc(cid) + '" data-sid="' + esc(rec.id) + '">' +
           (recVis ? '<span class="vc-st-log-ic">' + recVis + '</span>' : '') +
-          '<span class="vc-st-log-main"><b>' + esc(rec.text) + '</b><small>' + esc(postTimeLabel(rec.at)) + ' · ' + (active ? '生效中' : '已结束') + '</small></span>' +
+          '<span class="vc-st-log-main"><b>' + esc(rec.text) + '</b>' +
+            (rec.caption ? '<span class="vc-st-caption">' + esc(rec.caption) + '</span>' : '') +
+            '<small>' + esc(postTimeLabel(rec.at)) + ' · ' + (active ? '生效中' : '已结束') + '</small></span>' +
           '<span class="vc-chev">' + ICO.chev + '</span>' +
         '</button>';
       }).join('');
@@ -3102,6 +3293,7 @@
           '<div class="vc-status-detail">' +
             (recVis ? '<span class="vc-status-detail-ic">' + recVis + '</span>' : '') +
             '<b>' + esc(rec.text) + '</b>' +
+            (rec.caption ? '<p class="vc-status-caption">' + esc(rec.caption) + '</p>' : '') +
             '<small>' + esc(whoName) + ' · ' + esc(timeLine) + '</small>' +
             '<em>' + (active ? '朋友 24 小时内可见' : '状态记录') + '</em>' +
           '</div>' +
@@ -3239,6 +3431,14 @@
     } catch (e) {}
   }
 
+  function autoGrowStatus(el) {
+    if (!el) return;
+    try {
+      el.style.height = 'auto';
+      el.style.height = Math.min(132, Math.max(58, el.scrollHeight || 58)) + 'px';
+    } catch (e) {}
+  }
+
   function syncInputBar(ta) {
     if (!UI.root) return;
     const has = !!(ta && String(ta.value || '').trim());
@@ -3341,6 +3541,7 @@
       if (active.matches('[data-vc-input]')) focusSel = '[data-vc-input]';
       else if (active.matches('[data-vc-search]')) focusSel = '[data-vc-search]';
       else if (active.matches('[data-vc-comment]')) focusSel = '[data-vc-comment]';
+      else if (active.matches('#vc-status-text')) focusSel = '#vc-status-text';
       if (focusSel) {
         try { selStart = active.selectionStart; selEnd = active.selectionEnd; } catch (e) {}
       }
@@ -3351,6 +3552,8 @@
     const keepC = cScroll ? cScroll.scrollTop : 0;
     const msgsEl = UI.root.querySelector('[data-vc-msgs]');
     const keepMsgs = msgsEl ? msgsEl.scrollTop : 0;
+    const spScroll = UI.root.querySelector('.vc-sp-scroll');
+    const keepSp = spScroll ? spScroll.scrollTop : 0;
     if (UI.panel === 'emoji') {
       const sc0 = UI.root.querySelector('.vc-ep-scroll');
       if (sc0) epS().scroll[sc0.getAttribute('data-tab') || epS().tab] = Math.max(0, Math.round(sc0.scrollTop || 0));
@@ -3394,6 +3597,8 @@
     if (body2) body2.scrollTop = opts.scrollBody != null ? opts.scrollBody : keepBody;
     const cScroll2 = UI.root.querySelector('[data-vc-contacts-scroll]');
     if (cScroll2) cScroll2.scrollTop = opts.scrollContacts != null ? opts.scrollContacts : (UI.view === 'contacts' ? keepC : 0);
+    const spScroll2 = UI.root.querySelector('.vc-sp-scroll');
+    if (spScroll2) spScroll2.scrollTop = UI.view === 'status' ? keepSp : 0;
     const msgs2 = UI.root.querySelector('[data-vc-msgs]');
     if (msgs2) {
       if (opts.scrollBottom || !keepMsgs) {
@@ -3413,6 +3618,8 @@
     if (inp2) autoGrow(inp2);
     const ct2 = UI.root.querySelector('#vc-post-text');
     if (ct2) autoGrowCompose(ct2);
+    const st2 = UI.root.querySelector('#vc-status-text');
+    if (st2) autoGrowStatus(st2);
     if (UI.commentFocus) {
       UI.commentFocus = false;
       const ci = UI.root.querySelector('#vc-comment-input');
@@ -3446,6 +3653,7 @@
     const m = normMessage(Object.assign({ id: uid('m'), at: Date.now() }, msg));
     if (!m) return null;
     if (m.kind === 'img' && m.img && String(m.img).indexOf('data:') === 0) m.img = vcHoldMedia(m.img, 'chat');
+    if (m.kind === 'voice' && m.voice && m.voice.audio && String(m.voice.audio).indexOf('data:') === 0) m.voice.audio = vcHoldMedia(m.voice.audio, 'chat');
     if (m.quote && m.quote.img && String(m.quote.img).indexOf('data:') === 0) m.quote.img = vcHoldMedia(m.quote.img, 'chat');
     if (m.from === 'me' && m.kind === 'img' && m.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(m.img, m.text || '聊天图片'); } catch (e) {}
@@ -4594,21 +4802,29 @@
   function openStatusPage() {
     if (!UI.root || UI.view === 'status') return;
     UI.statusBusy = false;
+    UI.statusDraft = { id: '', label: '', text: '' };
     UI.stack.push(UI.view);
     UI.view = 'status';
     UI.navAnim = 'fade';
     UI.search = ''; UI.postMenu = ''; UI.panel = ''; UI.plusMenu = false; UI.sheet = ''; UI.preview = ''; UI.previewList = []; UI.previewIdx = 0; UI.modal = null;
     paint({ scrollBody: 0 });
   }
-  function setStatusValue(id, label) {
+  function setStatusValue(id, label, caption) {
     if (!UI.root) return;
-    const s = String(label == null ? '' : label).replace(/\s+/g, ' ').trim().slice(0, 20);
-    const oldStatus = DB.profile.status;
+    let s = cleanStatusLabel(label);
+    let cap = cleanStatusCaption(caption);
+    let sid = s ? String(id || '').slice(0, 24) : '';
+    if (!s && cap) { s = cleanStatusLabel(cap); sid = 'custom'; }
+    if (!s) { cap = ''; sid = ''; }
+    const oldStatus = DB.profile.status || '';
+    const oldCaption = DB.profile.statusCaption || '';
+    const changed = s !== oldStatus || cap !== oldCaption || (!s && !!oldStatus);
     DB.profile.status = s;
-    DB.profile.statusId = s ? String(id || '').slice(0, 24) : '';
+    DB.profile.statusId = s ? sid : '';
+    DB.profile.statusCaption = s ? cap : '';
     if (!Array.isArray(DB.statusLog)) DB.statusLog = [];
     const at = Date.now();
-    if (!s || s !== oldStatus) {
+    if (changed) {
       DB.statusLog.forEach(function (x) {
         if (x && String(x.cid || '') === 'me') {
           const u = Number(x.until) || 0;
@@ -4616,14 +4832,32 @@
         }
       });
     }
-    if (s && s !== oldStatus) {
-      DB.statusLog.push({
+    if (s && changed) {
+      const rec = {
         id: uid('vs'), cid: 'me', text: s, statusId: DB.profile.statusId,
         at: at, until: at + 24 * 3600e3
-      });
+      };
+      if (cap) {
+        rec.caption = cap;
+        if (!Array.isArray(DB.posts)) DB.posts = [];
+        const post = {
+          id: uid('p'), cid: 'me', text: cap, imgs: [], at: at,
+          likes: [], liked: false, comments: []
+        };
+        if (DB.profile.statusId) post.statusId = DB.profile.statusId;
+        if (s) post.statusText = s;
+        DB.posts.unshift(post);
+        rec.postId = post.id;
+        UI.momentSeenAt = Math.max(Number(UI.momentSeenAt) || 0, at);
+        try {
+          if (H && H.social && typeof H.social.onMyVchatPost === 'function') H.social.onMyVchatPost(post);
+        } catch (e) {}
+      }
+      DB.statusLog.push(rec);
       if (DB.statusLog.length > 200) DB.statusLog.splice(0, DB.statusLog.length - 200);
     }
     saveNow();
+    UI.statusDraft = null;
     let prev = UI.tab || 'me';
     if (UI.view === 'status') prev = UI.stack.pop() || prev;
     else prev = UI.view || prev;
@@ -4634,16 +4868,23 @@
     UI.voiceMode = false; UI.expandStack = ''; UI.holdStart = 0; UI.holdEl = null;
     if (UI.view !== 'author') UI.authorCid = '';
     paint({ scrollBody: 0 });
-    safeToast(s ? '状态已更新' : '已清除状态');
+    safeToast(s ? (changed && cap ? '状态已发表，并同步到朋友圈' : '状态已更新') : '已清除状态');
   }
-  function customStatus() {
+  function publishStatus() {
     if (!UI.root) return;
-    if (typeof H.ask !== 'function') { safeToast('当前版本不支持自定义状态'); return; }
-    H.ask('填写状态', { placeholder: '此刻在想什么…', maxLen: 20, value: DB.profile.status || '', okLabel: '保存' }).then(function (text) {
-      if (!UI.root || text == null) return;
-      const s = String(text).replace(/\s+/g, ' ').trim().slice(0, 20);
-      setStatusValue(s ? 'custom' : '', s);
-    });
+    const d = syncStatusDraftFromUi();
+    let label = cleanStatusLabel(d.label);
+    let id = String(d.id || '');
+    const cap = cleanStatusCaption(d.text);
+    if (!label && !cap) {
+      safeToast('先选个状态或写点什么吧');
+      const ta = UI.root.querySelector('#vc-status-text');
+      if (ta) { try { ta.focus(); } catch (e) {} }
+      return;
+    }
+    if (!label) { label = cleanStatusLabel(cap); id = 'custom'; }
+    else if (!id) id = 'custom';
+    setStatusValue(id, label, cap);
   }
   function askConfirm(title, text, okLabel) {
     if (typeof H.confirm === 'function') return H.confirm(title, text, okLabel);
@@ -5365,6 +5606,7 @@
         return;
       }
       case 'toggle-voice':
+        if (UI.voiceMode) vcFinishHold(false);
         UI.voiceMode = !UI.voiceMode;
         UI.panel = '';
         paint({ scrollBottom: true });
@@ -5717,24 +5959,19 @@
         goBack();
         return;
       case 'status-pick': {
-        if (UI.statusBusy) return;
-        UI.statusBusy = true;
-        const sid = el.getAttribute('data-id');
-        const slabel = el.getAttribute('data-label');
-        UI.root.querySelectorAll('.vc-sp-item.on').forEach(function (x) { x.classList.remove('on'); });
-        el.classList.add('on');
-        setTimeout(function () {
-          UI.statusBusy = false;
-          if (!UI.root || UI.view !== 'status') return;
-          setStatusValue(sid, slabel);
-        }, 160);
+        syncStatusDraftFromUi();
+        const d = statusDraftOf();
+        d.id = el.getAttribute('data-id') || '';
+        d.label = el.getAttribute('data-label') || '';
+        UI.statusBusy = false;
+        paint();
         return;
       }
+      case 'status-publish':
+        publishStatus();
+        return;
       case 'status-clear':
         setStatusValue('', '');
-        return;
-      case 'status-custom':
-        customStatus();
         return;
       case 'pick-cover': {
         const f = UI.root.querySelector('[data-vc-cover]');
@@ -5906,6 +6143,14 @@
       }
       return;
     }
+    if (t.matches('#vc-status-text')) {
+      const d = statusDraftOf();
+      d.text = t.value || '';
+      autoGrowStatus(t);
+      const pub = UI.root && UI.root.querySelector('#vc-status-pub');
+      if (pub) pub.disabled = !(cleanStatusLabel(d.label) || cleanStatusCaption(d.text));
+      return;
+    }
     if (t.matches('[data-vc-loc-input]')) {
       UI.locQuery = t.value || '';
       const cb = UI.root && UI.root.querySelector('[data-vc="compose-loc-custom"]');
@@ -5968,12 +6213,20 @@
     const hold = t.closest('[data-vc="hold-voice"]');
     if (!hold) return;
     e.preventDefault();
-    UI.holdStart = Date.now();
-    UI.holdEl = hold;
-    hold.classList.add('rec');
     try { if (hold.setPointerCapture) hold.setPointerCapture(e.pointerId); } catch (err) {}
+    vcStartHold(e, hold);
   }
   function onPointerMove(e) {
+    const rec = vcRec;
+    if (rec) {
+      const dy = (Number(e.clientY) || 0) - rec.y;
+      const cancel = dy < -56;
+      if (cancel !== rec.cancelSlide) {
+        rec.cancelSlide = cancel;
+        if (rec.hold) rec.hold.textContent = cancel ? '松开 取消' : '松开 发送';
+      }
+      return;
+    }
     const d = UI.composeDrag;
     if (!d || !d.el || !d.el.isConnected) return;
     const x = Number(e.clientX) || 0;
@@ -6014,19 +6267,7 @@
     safeToast('图片顺序已调整');
   }
   function releaseHold(send) {
-    if (!UI.holdStart) return;
-    const hold = UI.holdEl;
-    const elapsed = Date.now() - UI.holdStart;
-    UI.holdStart = 0;
-    UI.holdEl = null;
-    if (hold && hold.classList) hold.classList.remove('rec');
-    if (!send) return;
-    if (elapsed < 500) { safeToast('按住说话，松开发送'); return; }
-    if (!UI.root || UI.view !== 'chat' || !UI.cid) return;
-    const sec = Math.min(60, Math.max(1, Math.round(elapsed / 1000)));
-    appendMsg(UI.cid, { from: 'me', kind: 'voice', voice: { dur: sec } });
-    paint({ scrollBottom: true });
-    scheduleReply(UI.cid);
+    vcFinishHold(send);
   }
   function onPointerUp(e) {
     if (UI.composeDrag) {
@@ -6099,6 +6340,7 @@
 
   /* ---------------- 生命周期 ---------------- */
   function teardown() {
+    vcFinishHold(false);
     stopChatVoice();
     vcStopCam();
     if (UI.selectCtl) { const c = UI.selectCtl; UI.selectCtl = null; c.stop(); }

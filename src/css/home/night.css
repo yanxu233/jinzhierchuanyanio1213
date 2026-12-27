@@ -249,7 +249,6 @@ body.night .rp-line{border-top-color:rgba(236,233,225,.09)}
 body.night .rp-k{color:var(--ink-2)}
 body.night .rp-k small{color:var(--ink-3)}
 body.night .rp-input{color:var(--ink);border-bottom-color:rgba(236,233,225,.25)}
-body.night .rp-input:focus{border-bottom-color:var(--rp-accent);background:linear-gradient(180deg,rgba(236,233,225,.07),rgba(236,233,225,0))}
 body.night .rp-seg{background:#23252c}
 body.night .rp-seg button{color:var(--ink-3)}
 body.night .rp-seg button.on{background:#ece9e1;color:#17181d;box-shadow:0 3px 8px -6px rgba(0,0,0,.75)}
@@ -268,7 +267,6 @@ body.night .rp-reset{color:var(--ink-3);text-decoration-color:rgba(236,233,225,.
 body.night .input,body.night .textarea,body.night .id-input{
   background:#20222a;border-color:rgba(255,255,255,.08);color:var(--ink);
 }
-body.night .input:focus,body.night .textarea:focus{border-color:rgba(236,233,225,.25);background:#262832}
 body.night .id-input::placeholder{color:rgba(236,233,225,.3)}
 body.night .id-btn{
   background:#23252c;color:var(--ink);

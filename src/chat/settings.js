@@ -19,7 +19,7 @@
     avatarShape: 'rounded', avaGlow: true, avaSize: 40,
     fontFile: '',
     bgX: 50, bgY: 50, bgScale: 100,
-    barsFull: false, headOp: 0, inputOp: 0,
+    barsFull: false, headOp: 100, inputOp: 100, barsV: 3,
     /* 顶栏按钮（yanio / ⋯）的白玻璃遮罩：默认跟原来一样带着；
        关掉后按钮没有底，聊天记录可以直接从按钮底下滚过去（美化里可切）。 */
     pillMask: true,
@@ -172,17 +172,21 @@
     out.bgX = num(out.bgX, 50, 0, 100);
     out.bgY = num(out.bgY, 50, 0, 100);
     out.bgScale = num(out.bgScale, 100, 100, 300);
-    out.headOp = num(out.headOp, 0, 0, 100);
-    out.inputOp = num(out.inputOp, 0, 0, 100);
-    /* 旧档一次性迁移到新默认（顶栏 0% 透明 / 输入栏 0% 透明）：
-       92 是更早的默认浓度；上一版默认是顶栏 100 / 输入栏 0，再上一版是顶栏 0 / 输入栏 100。
-       迁移后用 barsV 记账，之后用户主动调回这些组合也不会再被覆盖。 */
-    out.barsV = 2;
-    if(!(Number(o.barsV) >= 2)){
-      if(num(o.headOp, -1, 0, 100) === 92) out.headOp = 100;
-      if(num(o.inputOp, -1, 0, 100) === 92) out.inputOp = 0;
-      if(out.headOp === 0 && out.inputOp === 100){ out.headOp = D.headOp; out.inputOp = D.inputOp; }
-      if(out.headOp === 100 && out.inputOp === 0){ out.headOp = D.headOp; out.inputOp = D.inputOp; }
+    out.headOp = num(out.headOp, 100, 0, 100);
+    out.inputOp = num(out.inputOp, 100, 0, 100);
+    /* 栏位默认恢复成不透明纸底（100% / 100%）：
+       之前几版的默认组合（0/0、0/100、100/0、92/92）会让聊天记录直接透到顶栏和输入栏后面，
+       看着像栏位莫名其妙消失了。这里一次性迁回 100/100，之后用户自己调回任何值都不再覆盖。
+       barsV 写进 D 才会随 byContact 存档一起保存，避免多联系人每次加载都重跑迁移。 */
+    out.barsV = 3;
+    if(!(Number(o.barsV) >= 3)){
+      var oh = num(o.headOp, -1, 0, 100), oi = num(o.inputOp, -1, 0, 100);
+      if(oh === -1 || oh === 92) oh = D.headOp;
+      if(oi === -1 || oi === 92) oi = D.inputOp;
+      if((oh === 0 && oi === 0) || (oh === 0 && oi === 100) || (oh === 100 && oi === 0)){
+        oh = D.headOp; oi = D.inputOp;
+      }
+      out.headOp = oh; out.inputOp = oi;
     }
     out.barsFull = !!out.barsFull;
     out.pillMask = !!out.pillMask;
@@ -706,8 +710,8 @@
   /* ---------------- 顶栏 / 输入栏 ---------------- */
   function applyBars(){
     var full = !!st.barsFull;
-    var head = full ? 0 : num(st.headOp, 0, 0, 100) / 100;
-    var input = full ? 0 : num(st.inputOp, 0, 0, 100) / 100;
+    var head = full ? 0 : num(st.headOp, 100, 0, 100) / 100;
+    var input = full ? 0 : num(st.inputOp, 100, 0, 100) / 100;
     /* 整条颜色都拼好再交给 CSS：部分 WebView 不认 color 里的 var() 透明通道 */
     setVar('--cs-head-bg', 'rgba(246,246,245,' + head + ')');
     /* 素白（没壁纸）那条顶栏底色：跟 .sky 顶部的白对齐，别用 246 纸色，
@@ -729,10 +733,10 @@
     if(hs) { hs.classList.toggle('on', !!st.hideSearch); hs.setAttribute('aria-checked', st.hideSearch ? 'true' : 'false'); }
     if(hss) hss.classList.toggle('on', !!st.hideSearch);
     var h = $('csHeadOp'), i = $('csInputOp');
-    if(h && document.activeElement !== h) h.value = num(st.headOp, 0, 0, 100);
-    if(i && document.activeElement !== i) i.value = num(st.inputOp, 0, 0, 100);
-    setText('csHeadOpVal', (full ? 0 : num(st.headOp, 0, 0, 100)) + '%');
-    setText('csInputOpVal', (full ? 0 : num(st.inputOp, 0, 0, 100)) + '%');
+    if(h && document.activeElement !== h) h.value = num(st.headOp, 100, 0, 100);
+    if(i && document.activeElement !== i) i.value = num(st.inputOp, 100, 0, 100);
+    setText('csHeadOpVal', (full ? 0 : num(st.headOp, 100, 0, 100)) + '%');
+    setText('csInputOpVal', (full ? 0 : num(st.inputOp, 100, 0, 100)) + '%');
     var sw = $('csBarsFullSw');
     if(sw) sw.classList.toggle('on', full);
     var row = $('csBarsFull');
@@ -1822,11 +1826,11 @@
     if($('csResetLook')) $('csResetLook').addEventListener('click', resetLook);
     if($('csBubbleReset')) $('csBubbleReset').addEventListener('click', resetBubbles);
     if($('csHeadOp')) $('csHeadOp').addEventListener('input', function(){
-      st.headOp = num(this.value, 0, 0, 100);
+      st.headOp = num(this.value, 100, 0, 100);
       save(); applyBars();
     });
     if($('csInputOp')) $('csInputOp').addEventListener('input', function(){
-      st.inputOp = num(this.value, 0, 0, 100);
+      st.inputOp = num(this.value, 100, 0, 100);
       save(); applyBars();
     });
 

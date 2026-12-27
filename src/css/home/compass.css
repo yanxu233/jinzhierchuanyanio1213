@@ -316,7 +316,6 @@ body.night .cmp-app{
   -webkit-appearance:none;appearance:none;-moz-appearance:textfield;
 }
 .cmp-cfg-num::-webkit-outer-spin-button,.cmp-cfg-num::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-.cmp-cfg-num:focus{border-color:rgba(38,36,31,.32);background:#fff;box-shadow:0 0 0 3px rgba(38,36,31,.10)}
 
 /* 位置时间线 */
 .cmp-tl-card{padding-bottom:11px}
@@ -512,7 +511,6 @@ body.night .cmp-day-btn{background:rgba(255,255,255,.06);border-color:rgba(255,2
 body.night .cmp-tl-item:not(:last-child)::before{background:linear-gradient(180deg,rgba(236,233,225,.24),rgba(255,255,255,.05))}
 body.night .cmp-cfg-row{border-bottom-color:rgba(255,255,255,.08)}
 body.night .cmp-cfg-num{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.09);color:var(--ink)}
-body.night .cmp-cfg-num:focus{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.25)}
 body.night .cmp-tl-dot{background:rgba(255,255,255,.22);box-shadow:0 0 0 3px rgba(255,255,255,.04)}
 body.night .cmp-tl-item.is-first .cmp-tl-dot{background:#a9a49a;box-shadow:0 0 0 3px rgba(236,233,225,.16)}
 body.night .cmp-tl-tag{background:rgba(255,255,255,.08);color:rgba(236,233,225,.56)}

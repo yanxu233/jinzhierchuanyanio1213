@@ -109,7 +109,6 @@ html.night .wc-input input{
   background:#20222a;border-color:rgba(255,255,255,.08);color:var(--ink);
 }
 html.night .wc-input input::placeholder{color:rgba(236,233,225,.3)}
-html.night .wc-input input:focus{background:#262832;border-color:rgba(236,233,225,.25)}
 html.night .share-sheet,
 html.night .share-panel,
 html.night .share-card{background:rgba(24,26,32,.98);color:var(--ink)}
@@ -159,8 +158,6 @@ html.night .dial-key span,
 html.night .calls-tab{color:var(--ink-3)}
 html.night .contact-line-input::placeholder,
 html.night .contact-me-input::placeholder{color:rgba(236,233,225,.3)}
-html.night .contact-line-input:focus,
-html.night .contact-me-input:focus{color:var(--ink)}
 html.night .calls-group,
 html.night .contact-list,
 html.night .contact-me,
@@ -269,7 +266,6 @@ html.night .phone-native-sms .sms-compose textarea{
   background:#1c1d1f;border-color:rgba(255,255,255,.1);color:#f1f1ee;
 }
 html.night .phone-native-sms .sms-input::placeholder{color:rgba(235,235,245,.3)}
-html.night .phone-native-sms .sms-input:focus{border-color:#0a84ff}
 html.night .phone-native-sms .sms-send:disabled{background:#3a3a3c;color:#8e8e93}
 html.night .phone-native-sms .sms-bubble.them{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.06)}
 html.night .phone-native-sms .sms-plus,
@@ -379,7 +375,6 @@ html.night .phone-native-sms .se-txt.kao{color:rgba(235,235,245,.65)}
 html.night .phone-native-sms .se-gpick-q{
   background:#2c2c2e;border-color:rgba(255,255,255,.1);color:#f1f1ee;
 }
-html.night .phone-native-sms .se-gpick-q:focus{background:#2c2c2e;border-color:#0a84ff}
 html.night .phone-native-sms .sms-poke-line{color:rgba(235,235,245,.55)}
 
 /* ---------------- 动态：手机夜间下允许页内手动切回浅色 ---------------- */

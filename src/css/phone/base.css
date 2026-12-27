@@ -212,7 +212,6 @@ h1,h2,h3,p{margin:0}
   background:#fff;padding:10px 12px;font-size:14px;outline:none;
   transition:border-color .18s ease,box-shadow .18s ease;
 }
-.field input[type=text]:focus,.field input[type=search]:focus,.field textarea:focus{border-color:#d8d4cb;box-shadow:0 0 0 3px rgba(38,36,31,.06)}
 .field textarea{resize:vertical;min-height:66px;line-height:1.6}
 
 .btn{
@@ -267,8 +266,9 @@ h1,h2,h3,p{margin:0}
   *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
 }
 
-/* 键盘可达性：统一可见焦点环；输入框 / 文本域不套外圈（聚焦即命中 :focus-visible，
-   会在输入栏里多画一层灰框，聚焦提示交给输入框自己的样式与光标） */
+input,textarea{outline:none}
+/* 键盘可达性：统一可见焦点环；输入框 / 文本域不套外圈（聚焦只保留文字光标，
+   不改输入栏底色 / 边框 / 阴影，也不在输入栏里多画一层灰框） */
 button:focus-visible,a:focus-visible,select:focus-visible,[tabindex]:focus-visible{
   outline:2px solid rgba(38,36,31,.55) !important;outline-offset:2px !important;
 }

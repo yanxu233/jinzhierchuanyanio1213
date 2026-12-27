@@ -197,10 +197,6 @@
 .rp-input{
   transition:border-color .18s ease,background .18s ease;
 }
-.rp-input:focus{
-  border-bottom-color:var(--rp-accent);
-  background:linear-gradient(180deg,rgba(38,36,31,.045),rgba(38,36,31,0));
-}
 .rp-hint{margin:8px 0 0;font-size:9.5px;line-height:1.7;color:var(--ink-3);letter-spacing:.01em}
 
 /* 行内开关 */
@@ -335,11 +331,6 @@
 .id-input::placeholder{color:rgba(38,36,31,.3);font-size:12.5px}
 .id-input[type=number]{-moz-appearance:textfield;-webkit-appearance:textfield;appearance:textfield}
 .id-input[type=number]::-webkit-outer-spin-button,.id-input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-.id-input:focus{
-  background:#fff;
-  border-color:rgba(111,139,158,.55);
-  box-shadow:0 0 0 3px rgba(111,139,158,.1);
-}
 /* 下拉触发按钮（H.dropPick 的 anchor）：复用 id-input 的输入框外观 */
 button.id-input{text-align:left;cursor:pointer}
 button.id-input:active{background:#fff}

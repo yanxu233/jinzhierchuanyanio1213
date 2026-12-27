@@ -45,6 +45,7 @@ body{
   background:
     radial-gradient(70% 55% at 50% 42%, #1d1e1a 0%, #11120f 58%, #080907 100%);
 }
+input,textarea{outline:none}
 button{font-family:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
 svg{display:block}
 
@@ -66,8 +67,8 @@ svg{display:block}
 @keyframes chatToastIn{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
 @keyframes chatToastOut{to{transform:translateY(4px);opacity:0}}
 
-/* 键盘可达性：统一可见焦点环；输入框 / 文本域不套外圈（聚焦即命中 :focus-visible，
-   会在输入栏里多画一层灰框，聚焦提示交给输入框自己的样式与光标）；降低动效偏好兜底 */
+/* 键盘可达性：统一可见焦点环；输入框 / 文本域不套外圈（聚焦只保留文字光标，
+   不改输入栏底色 / 边框 / 阴影，也不在输入栏里多画一层灰框）；降低动效偏好兜底 */
 button:focus-visible,a:focus-visible,select:focus-visible,[tabindex]:focus-visible{
   outline:2px solid rgba(38,36,31,.55) !important;outline-offset:2px !important;
 }

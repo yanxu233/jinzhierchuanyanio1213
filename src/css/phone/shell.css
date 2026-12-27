@@ -161,7 +161,7 @@ body[data-app=album][data-view=photo] .phone-close{display:none}
 
 .phone-body{position:relative;z-index:20;flex:1;min-height:0;display:flex;flex-direction:column}
 .phone-home-bar{
-  position:absolute;left:50%;bottom:8px;transform:translateX(-50%);
+  position:absolute;left:50%;bottom:calc(8px + var(--safe-b));transform:translateX(-50%);
   z-index:45;width:118px;height:5px;border-radius:4px;
   background:rgba(38,36,31,.6);pointer-events:none;
 }
@@ -179,7 +179,7 @@ body[data-shell=home] .phone-home-bar::before{
 .lock{
   position:absolute;inset:0;z-index:20;
   display:flex;flex-direction:column;
-  padding:14px 22px 28px;
+  padding:calc(14px + var(--safe-t)) 22px 28px;
   color:var(--p-ink);
   overflow:hidden;
   /* 竖屏锁屏靠上滑手势解锁：关掉浏览器对这块区域的平移手势，
@@ -332,12 +332,12 @@ body[data-shell=home] .phone-home-bar::before{
   color:var(--p-ink-3);
   font-size:9px;letter-spacing:.06em;
 }
-.lock-hint{position:absolute;left:24px;right:24px;bottom:8px;text-align:center;font-size:9.5px;color:var(--p-ink-3);opacity:.75}
+.lock-hint{position:absolute;left:24px;right:24px;bottom:calc(8px + var(--safe-b));text-align:center;font-size:9.5px;color:var(--p-ink-3);opacity:.75}
 
 /* ---------------- 桌面：和主页同一套排版 ---------------- */
 .home-wrap{
   position:relative;flex:1;min-height:0;display:flex;flex-direction:column;
-  padding:0 22px calc(28px + var(--safe-b));
+  padding:var(--safe-t) 22px calc(28px + var(--safe-b));
 }
 .home-clock{
   margin-top:clamp(16px,4vh,34px);
@@ -508,7 +508,7 @@ body.in-app #phone-status{display:none !important}
 /* 查手机：进入前选择联系人 */
 .phone-choose{
   position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;
-  padding:calc(58px + env(safe-area-inset-top,0px)) 18px 28px;overflow:auto;
+  padding:calc(58px + var(--safe-t, env(safe-area-inset-top,0px))) 18px calc(28px + var(--safe-b, env(safe-area-inset-bottom,0px)));overflow:auto;
   background:linear-gradient(180deg,rgba(250,249,245,.94),rgba(242,240,234,.96));
   color:#2b2925;
 }

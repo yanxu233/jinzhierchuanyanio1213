@@ -40,7 +40,7 @@
   /* 横过来只有 390 高：锁屏和桌面都允许纵向滚，底部按钮才够得着 */
   .lock,.home-wrap{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
   /* 锁屏可滚时把纵向手势还给浏览器，避免滑到底时误触上滑解锁 */
-  .lock{touch-action:pan-y;padding:10px 18px calc(18px + var(--safe-b))}
+  .lock{touch-action:pan-y;padding:calc(10px + var(--safe-t)) calc(18px + var(--safe-r, env(safe-area-inset-right, 0px))) calc(18px + var(--safe-b)) calc(18px + var(--safe-l, env(safe-area-inset-left, 0px)))}
   /* 横屏刘海在左右：右上角关闭键也避开右侧安全区 */
   .phone-close{right:calc(10px + var(--safe-r, env(safe-area-inset-right, 0px)))}
   /* 桌面别被拉成一整条：内容按竖屏宽度居中，宫格不被抻开 */

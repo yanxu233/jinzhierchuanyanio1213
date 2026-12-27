@@ -70,7 +70,6 @@ html.night .composer{
   border-color:rgba(255,255,255,.08);
   box-shadow:0 10px 26px -14px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.06);
 }
-html.night .composer:focus-within{border-color:rgba(255,255,255,.16)}
 html.night .composer-input{color:#ece9e1}
 html.night .composer-input::placeholder{color:rgba(236,233,225,.38)}
 html.night .voice-hold{color:rgba(236,233,225,.78);background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.08)}
@@ -229,7 +228,6 @@ html.night .st-me-preview{background:rgba(255,255,255,.06);border-color:rgba(255
 html.night .st-me-preview .st-chat{color:rgba(255,255,255,.78)}
 html.night .st-input{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);color:#fff}
 html.night .st-input::placeholder{color:rgba(255,255,255,.32)}
-html.night .st-input:focus{border-color:rgba(255,255,255,.3)}
 html.night .st-req-p{color:rgba(255,255,255,.66)}
 html.night .st-hist-link{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:rgba(255,255,255,.68)}
 html.night .st-hist-link::after{color:rgba(255,255,255,.42)}

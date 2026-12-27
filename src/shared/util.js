@@ -637,11 +637,30 @@
     ['pointerdown', 'keydown', 'input', 'change', 'click'].forEach(function (t) {
       document.addEventListener(t, function () { lastAct = Date.now(); }, true);
     });
-    function afterWrite(k) {
-      if (!KEYS[k]) return;
-      if (quietDepth) return;
-      if (Date.now() - lastAct > 2500) return;
-      U.saved();
+    /* 写盘当下就判定「这是不是用户刚改设置」，不能等异步 flush 回来再看：
+       · U.quiet 只包住同步写入，flush 回调里 quietDepth 已经归零，
+         保活计时等后台静默写盘会被误报成「已保存」；
+       · 慢设备上 flush 可能晚几秒才回，届时用户随手滚动 / 点一下就会
+         把之前旧的后台写盘算成刚发生的操作，提示反复弹出。
+       所以 quiet 与最近操作时间都在同步阶段定下来，后面只等写盘成功。 */
+    function claimSave(k) {
+      if (!KEYS[k]) return false;
+      if (quietDepth) return false;
+      /* 切后台时（保活写信等）即使后台定时器碰巧推进了，也不该在回前台后补弹 */
+      if (document.hidden) return false;
+      return Date.now() - lastAct <= 2500;
+    }
+    function afterWrite(k, asked) {
+      if (!asked) return;
+      if (window.YanioStorage && typeof window.YanioStorage.flush === 'function') {
+        try {
+          Promise.resolve(window.YanioStorage.flush()).then(function (ok) {
+            if (ok !== false) U.saved();
+          }, function () {});
+        } catch (e) { U.saved(); }
+      } else {
+        U.saved();
+      }
     }
     let ls = null;
     try { ls = window.localStorage; } catch (e) {}
@@ -658,20 +677,12 @@
           prev = (window.YanioStorage && typeof window.YanioStorage.peek === 'function')
             ? window.YanioStorage.peek(key) : this.getItem(key);
         } catch (e) {}
-        const r = rawShim.call(this, k, v);
         /* 同一个值反复写回（定时任务 / pagehide 落盘）不算一次新的保存；
-           设置类键等 IndexedDB 真正落盘成功后再弹「已保存」，异步写盘失败时不误报。 */
-        if (prev !== val) {
-          if (KEYS[key] && window.YanioStorage && typeof window.YanioStorage.flush === 'function') {
-            try {
-              Promise.resolve(window.YanioStorage.flush()).then(function (ok) {
-                if (ok !== false) afterWrite(key);
-              }, function () {});
-            } catch (e) { afterWrite(key); }
-          } else {
-            afterWrite(key);
-          }
-        }
+           设置类键等 IndexedDB 真正落盘成功后再弹「已保存」，异步写盘失败时不误报。
+           是否静音 / 是否刚有操作必须在 rawShim 调用前就定好，不能让异步回调重新判断。 */
+        const asked = prev !== val && claimSave(key);
+        const r = rawShim.call(this, k, v);
+        if (asked) afterWrite(key, true);
         return r;
       };
       return;
@@ -684,8 +695,9 @@
       const val = String(v);
       let prev = null;
       try { prev = this.getItem(key); } catch (e) {}
+      const asked = prev !== val && claimSave(key);
       raw.call(this, k, v);
-      if (prev !== val) afterWrite(key);
+      if (asked) afterWrite(key, true);
     };
   })();
 

@@ -569,7 +569,6 @@
   font-size:12.5px;outline:none;
 }
 .cam-cap input::placeholder{color:rgba(255,255,255,.38)}
-.cam-cap input:focus{border-color:rgba(255,255,255,.36);background:rgba(255,255,255,.12)}
 .cam-filters{
   flex:none;display:flex;gap:6px;
   padding:10px 14px 0;
@@ -641,5 +640,5 @@
   .cam-shutter{width:64px;height:64px}
   .cam-shutter i{width:50px;height:50px}
   .cam-thumb,.cam-flip{width:42px;height:42px}
-  .cam-foot{padding-bottom:8px}
+  .cam-foot{padding-bottom:calc(8px + var(--safe-b))}
 }

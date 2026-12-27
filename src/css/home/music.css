@@ -493,7 +493,6 @@ body.night .mu-sheet-list button.danger{color:#e39b8e}
   background:var(--mu-card);color:var(--mu-ink);font:400 12px/1.55 var(--sans);
   outline:0;-webkit-appearance:none;appearance:none;resize:vertical;
 }
-.mu-field input:focus,.mu-field textarea:focus{border-color:var(--mu-accent)}
 .mu-field textarea{min-height:150px}
 .mu-vip-opt{display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border:1px solid var(--mu-line);border-radius:12px;background:var(--mu-card);cursor:pointer}
 .mu-vip-opt input{flex:none;width:16px;height:16px;margin:1px 0 0;accent-color:var(--mu-accent);cursor:pointer}
@@ -994,7 +993,6 @@ body.night .mu-dm-msg.from-me .mu-dm-bubble{background:linear-gradient(145deg,#f
 .mu-dm-chip:active{transform:scale(.96)}
 .mu-dm-compose{flex:none;display:flex;align-items:center;gap:7px;margin-bottom:2px}
 
-.mu-dm-compose:focus-within{border-color:var(--mu-accent)}
 .mu-dm-compose input{flex:1;min-width:0;height:32px;padding:0;border:0;outline:0;background:transparent;color:var(--mu-ink);font:400 13px/1.4 var(--sans);-webkit-appearance:none;appearance:none}
 .mu-dm-compose input::placeholder{color:var(--mu-faint)}
 .mu-dm-send{flex:none;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;-webkit-appearance:none;appearance:none;}
@@ -2779,15 +2777,11 @@ body.night .mu-pulse-col i{background:rgba(255,255,255,.1)}
 .mu-dm-empty em{font-size:11px;line-height:1.7}
 .mu-dm-empty .mu-btn{border-radius:999px}
 
-/* 输入栏：胶丸玻璃 + 聚焦柔光 */
+/* 输入栏：胶丸玻璃 */
 .mu-dm-compose{
   padding:6px;gap:5px;border-radius:26px;
   box-shadow:0 14px 30px -24px rgba(20,22,28,.5);
   transition:border-color .18s ease,box-shadow .18s ease;
-}
-.mu-dm-compose:focus-within{
-  border-color:var(--mu-accent);
-  box-shadow:0 0 0 3px var(--mu-accent-bg),0 14px 30px -24px rgba(20,22,28,.5);
 }
 .mu-dm-compose input{height:36px;padding:0 4px;font-size:13.5px}
 .mu-dm-plus{

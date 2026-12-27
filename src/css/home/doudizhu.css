@@ -507,6 +507,8 @@ body.night #panel[data-app="ddz"] .ddz-hero{
   border-color:#f0d08a;
   box-shadow:0 0 0 2px rgba(240,208,138,.22),0 12px 24px -18px rgba(0,0,0,.75);
 }
+#panel[data-app="ddz"] .ddz-opp-card.ddz-opp-click{cursor:pointer;touch-action:manipulation;transition:border-color .18s ease,box-shadow .18s ease,transform .12s ease}
+#panel[data-app="ddz"] .ddz-opp-card.ddz-opp-click:active{transform:scale(.985)}
 #panel[data-app="ddz"] .ddz-opp-head{gap:8px}
 #panel[data-app="ddz"] .ddz-opp-head .ddz-ava{
   width:46px;height:46px;border-radius:50%;

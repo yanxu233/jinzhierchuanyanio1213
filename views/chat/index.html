@@ -35,23 +35,23 @@ window.addEventListener('error', function(e){
   if(t && t.tagName && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) window.__yanioAssetFails.push(t.src || t.href || '');
 }, true);
 </script>
-<link rel="stylesheet" href="../../src/css/chat/base.css?v=89fa477eb1">
+<link rel="stylesheet" href="../../src/css/chat/base.css?v=fbe14f08cc">
 <link rel="stylesheet" href="../../src/css/chat/shell.css?v=25fa7dab4e">
-<link rel="stylesheet" href="../../src/css/chat/topbar.css?v=6374a667d8">
-<link rel="stylesheet" href="../../src/css/chat/poke.css?v=5e7e51b878">
-<link rel="stylesheet" href="../../src/css/chat/messages.css?v=b5a6382ec4">
-<link rel="stylesheet" href="../../src/css/chat/composer.css?v=242dca7fc3">
+<link rel="stylesheet" href="../../src/css/chat/topbar.css?v=8bea122716">
+<link rel="stylesheet" href="../../src/css/chat/poke.css?v=f0582a1c91">
+<link rel="stylesheet" href="../../src/css/chat/messages.css?v=495d4084b2">
+<link rel="stylesheet" href="../../src/css/chat/composer.css?v=2e00fe7ae8">
 <link rel="stylesheet" href="../../src/css/chat/menus.css?v=3c4633e7a2">
-<link rel="stylesheet" href="../../src/css/chat/settings.css?v=3f41ba7664">
+<link rel="stylesheet" href="../../src/css/chat/settings.css?v=4c04ce06e2">
 <link rel="stylesheet" href="../../src/css/chat/favorites.css?v=292c7aed48">
 <link rel="stylesheet" href="../../src/css/chat/actions.css?v=a053c39ece">
 <link rel="stylesheet" href="../../src/css/chat/voice.css?v=4b41d0cb31">
-<link rel="stylesheet" href="../../src/css/chat/stickers.css?v=1784c2185e">
+<link rel="stylesheet" href="../../src/css/chat/stickers.css?v=6467a53323">
 <link rel="stylesheet" href="../../src/css/chat/plus.css?v=eadcf70784">
 <link rel="stylesheet" href="../../src/css/chat/pov.css?v=8466ac9a3b">
-<link rel="stylesheet" href="../../src/css/shared/recordkit.css?v=00948e7b2a">
+<link rel="stylesheet" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
 <link rel="stylesheet" href="../../src/css/chat/mobile.css?v=9d5b339cc4">
-<link rel="stylesheet" href="../../src/css/chat/night.css?v=60a6469fca">
+<link rel="stylesheet" href="../../src/css/chat/night.css?v=df9f12274d">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night；父页切开关走 storage / postMessage */
 (function(){
@@ -318,7 +318,7 @@ window.addEventListener('error', function(e){
 
         <div class="cs-gt">顶栏 / 输入栏</div>
         <div class="cs-group">
-          <div class="cs-slider"><span>顶栏不透明度</span><input type="range" id="csHeadOp" min="0" max="100" step="1" value="0"><b id="csHeadOpVal">0%</b></div>
+          <div class="cs-slider"><span>顶栏不透明度</span><input type="range" id="csHeadOp" min="0" max="100" step="1" value="100"><b id="csHeadOpVal">100%</b></div>
           <button class="cs-row on" type="button" id="csPillMask" role="switch" aria-checked="true">
             <i class="cs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="7"/><path d="M7 12h10" opacity=".5"/></svg></i>
             <span class="cs-txt">顶栏按钮遮罩<em>关掉后「yanio」「⋯」没有白底，聊天记录可以直接从按钮底下透出来</em></span>
@@ -329,7 +329,7 @@ window.addEventListener('error', function(e){
             <span class="cs-txt">隐藏顶栏搜索<em>打开后顶栏不显示「搜索聊天记录」键，只留「⋯」</em></span>
             <span class="cs-switch" id="csHideSearchSw" aria-hidden="true"><i></i></span>
           </button>
-          <div class="cs-slider"><span>输入栏不透明度</span><input type="range" id="csInputOp" min="0" max="100" step="1" value="0"><b id="csInputOpVal">0%</b></div>
+          <div class="cs-slider"><span>输入栏不透明度</span><input type="range" id="csInputOp" min="0" max="100" step="1" value="100"><b id="csInputOpVal">100%</b></div>
         </div>
         </div>
 
@@ -572,7 +572,7 @@ window.addEventListener('error', function(e){
 
 <script type="text/plain" data-idb-defer src="../../src/shared/bg-timer.js?v=66de9d8b8d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=eb90a8894c"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=4e2bbc6575"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=12c729ee0a"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=9e90adb1ea"></script>
@@ -592,7 +592,7 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/chat/favorites.js?v=aa39111a1d"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/actions.js?v=172aa44e68"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/voice.js?v=4657df5ae2"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/settings.js?v=c71b5cba1d"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/settings.js?v=c8faf78253"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/stickers.js?v=dcd96327bd"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/plus.js?v=d1d6e73b59"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/pov.js?v=67cf6d3f05"></script>

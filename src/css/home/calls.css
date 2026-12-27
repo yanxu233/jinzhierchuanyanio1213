@@ -17,6 +17,11 @@
   backdrop-filter:blur(20px) saturate(1.4);
   border-bottom:1px solid rgba(60,60,67,.16);
 }
+/* 非真全屏时模拟状态栏隐藏，顶栏自己让出系统状态栏 / 刘海 */
+html:not(.real-fs) .panel[data-app="calls"] .panel-bar{
+  min-height:calc(44px + var(--safe-t, env(safe-area-inset-top, 0px)));
+  padding-top:calc(2px + var(--safe-t, env(safe-area-inset-top, 0px)));
+}
 .panel[data-app="calls"] .panel-title{display:none}
 .panel[data-app="calls"] .panel-back{
   width:36px;height:36px;border-radius:50%;
@@ -208,7 +213,6 @@
   font-family:var(--sans);font-size:19px;font-weight:600;color:#000;
 }
 .contact-me-input::placeholder{color:rgba(60,60,67,.35);font-weight:500}
-.contact-me-input:focus{text-decoration:underline;text-decoration-color:rgba(0,122,255,.45);text-underline-offset:3px}
 .contact-me-hint{font-size:10.5px;color:rgba(60,60,67,.55)}
 .contact-card{
   display:flex;flex-direction:column;align-items:center;
@@ -264,7 +268,6 @@
   font-size:16px;font-weight:400;color:rgba(60,60,67,.85);
 }
 .contact-line-input::placeholder{color:rgba(60,60,67,.35)}
-.contact-line-input:focus{color:#000;text-decoration:underline;text-decoration-color:rgba(0,122,255,.4);text-underline-offset:3px}
 
 /* ---------------- 话费（模拟余额 + 充值） ---------------- */
 .credit-list{margin:0 16px;background:#fff;border-radius:12px;overflow:hidden}
@@ -443,10 +446,6 @@ html.night .contact-cur-note{color:rgba(255,255,255,.6)}
   background:rgba(118,118,128,.12);color:#000;font-size:15px;
 }
 .calls-app .rk-search input::placeholder{color:#8e8e93}
-.calls-app .rk-search input:focus{
-  border-color:transparent;background:rgba(255,255,255,.92);
-  box-shadow:0 0 0 3px rgba(0,122,255,.14);
-}
 .calls-app .rk-clear{
   right:8px;width:20px;height:20px;margin-top:-10px;
   background:rgba(60,60,67,.24);color:#fff;font-size:13px;
@@ -464,7 +463,6 @@ html.night .contact-cur-note{color:rgba(255,255,255,.6)}
   height:28px;border:0;border-radius:8px;padding:0 7px;
   background:rgba(118,118,128,.12);color:#000;font-size:11px;
 }
-.calls-app .rk-date input:focus{border-color:transparent;box-shadow:0 0 0 3px rgba(0,122,255,.14)}
 .calls-app .rk-reset{padding:2px 4px;background:none;color:#007aff;font-size:12px;letter-spacing:0}
 .calls-app .rk-tip{display:none}
 .calls-app .rk-period{margin:0;border:0;border-radius:0;background:transparent;overflow:visible}
@@ -490,7 +488,6 @@ html.night .contact-cur-note{color:rgba(255,255,255,.6)}
 
 html.night .calls-app .rk-search input{background:#1c1d1f;color:#f1f1ee}
 html.night .calls-app .rk-search input::placeholder{color:rgba(235,235,245,.35)}
-html.night .calls-app .rk-search input:focus{background:#252628;box-shadow:0 0 0 3px rgba(10,132,255,.2)}
 html.night .calls-app .rk-search-ico{stroke:rgba(235,235,245,.5)}
 html.night .calls-app .rk-clear{background:rgba(235,235,245,.3);color:#1c1c1e}
 html.night .calls-app .rk-count,
@@ -555,8 +552,6 @@ html.night .dial-key span,
 html.night .calls-tab{color:var(--ink-3)}
 html.night .contact-line-input::placeholder,
 html.night .contact-me-input::placeholder{color:rgba(236,233,225,.3)}
-html.night .contact-line-input:focus,
-html.night .contact-me-input:focus{color:var(--ink)}
 html.night .calls-group,
 html.night .contact-list,
 html.night .contact-me,

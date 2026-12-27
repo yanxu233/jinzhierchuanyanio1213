@@ -19,6 +19,17 @@
   border-bottom:1px solid rgba(60,60,67,.16);
   transition:min-height .24s cubic-bezier(.2,.82,.3,1),padding .24s cubic-bezier(.2,.82,.3,1);
 }
+/* 非真全屏时模拟状态栏隐藏，顶栏自己让出系统状态栏 / 刘海；
+   绝对定位的返回 / 搜索 / 通话键跟着内容区中心下移半个安全区 */
+html:not(.real-fs) .panel[data-app="sms"] .panel-bar{
+  min-height:calc(72px + var(--safe-t, env(safe-area-inset-top, 0px)));
+  padding-top:calc(4px + var(--safe-t, env(safe-area-inset-top, 0px)));
+}
+html:not(.real-fs) .panel[data-app="sms"] .panel-back,
+html:not(.real-fs) .panel[data-app="sms"] .panel-bar .sms-search-btn,
+html:not(.real-fs) .panel[data-app="sms"] .panel-bar .sms-call-btn{
+  top:calc(50% + var(--safe-t, env(safe-area-inset-top, 0px)) / 2);
+}
 .panel[data-app="sms"] .panel-back{
   position:absolute;left:8px;top:50%;transform:translateY(-50%);
   width:40px;height:40px;border-radius:50%;
@@ -555,7 +566,6 @@ html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
   background:rgba(255,255,255,.8);
   font:inherit;font-size:11px;color:#000;outline:none;
 }
-.se-gpick-q:focus{background:#fff;border-color:rgba(180,115,131,.5)}
 .se-gpick-list{flex:1;min-height:0;overflow-y:auto;padding:2px 12px 14px;scrollbar-width:none}
 .se-gpick-list::-webkit-scrollbar{display:none}
 .se-grow{
@@ -683,9 +693,6 @@ html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
   transition:border-color .16s ease,box-shadow .16s ease;
 }
 .sms-input::placeholder{color:#8e8e93}
-.sms-input:focus{border-color:#007aff}
-/* 输入框聚焦时的蓝环就是焦点提示：去掉全站 focus-visible 的灰色外圈，避免输入栏外面多一层灰框 */
-.sms-input:focus,.sms-input:focus-visible{outline:none!important;box-shadow:0 0 0 3px rgba(0,132,255,.14)!important}
 .sms-send{
   width:32px;height:32px;flex:none;border-radius:50%;
   display:grid;place-items:center;
@@ -865,7 +872,6 @@ html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
   height:34px;border-radius:10px;background:#fff;
   border:1px solid rgba(60,60,67,.12);color:#000;font-size:13px;
 }
-.se-gpick-q:focus{background:#fff;border-color:#007aff}
 .se-grow{border-bottom-color:rgba(60,60,67,.12);color:#000;font-size:13px}
 .se-grow.on{color:#007aff;font-weight:600}
 .se-grow-ct{color:#8e8e93;font-size:11px}
@@ -1262,7 +1268,6 @@ html.night .panel[data-app="sms"] .sms-compose input,
 html.night .panel[data-app="sms"] .sms-compose textarea{
   background:#1c1d1f;border-color:rgba(255,255,255,.1);color:#f1f1ee;
 }
-html.night .panel[data-app="sms"] .sms-input:focus{border-color:#0a84ff}
 html.night .panel[data-app="sms"] .sms-send:disabled{background:#3a3a3c;color:#8e8e93}
 html.night .panel[data-app="sms"] .sms-bubble.them{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.06)}
 html.night .panel[data-app="sms"] .sms-input::placeholder{color:rgba(235,235,245,.3)}
@@ -1357,7 +1362,6 @@ html.night .panel[data-app="sms"] .se-txt.kao{color:rgba(235,235,245,.65)}
 html.night .panel[data-app="sms"] .se-gpick-q{
   background:#2c2c2e;border-color:rgba(255,255,255,.1);color:#f1f1ee;
 }
-html.night .panel[data-app="sms"] .se-gpick-q:focus{background:#2c2c2e;border-color:#0a84ff}
 html.night .panel[data-app="sms"] .sms-poke-line{color:rgba(235,235,245,.55)}
 
 
@@ -1441,11 +1445,9 @@ html.night .sms-time{background:rgba(255,255,255,.1);color:rgba(235,235,245,.66)
   background:rgba(118,118,128,.1);font:inherit;font-size:12px;color:#000;outline:none;
 }
 .srp-search::placeholder{color:rgba(60,60,67,.45)}
-.srp-search:focus{border-color:#007aff;background:#fff}
 .srp-sec[hidden],.srp-em[hidden]{display:none}
 html.night .srp-search{background:rgba(118,118,128,.24);border-color:rgba(255,255,255,.1);color:#f1f1ee}
 html.night .srp-search::placeholder{color:rgba(235,235,245,.4)}
-html.night .srp-search:focus{background:#2c2c2e;border-color:#0a84ff}
 .srp-drag{
   position:fixed;z-index:220;width:42px;height:42px;margin:-21px 0 0 -21px;
   border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;
@@ -1830,7 +1832,6 @@ html.night .sms-decor-toggle.on i{background:#0a84ff}
   border-radius:12px;padding:0 12px;background:#f7f6f9;color:#1c1c1e;
   font:inherit;font-size:13px;outline:none;-webkit-appearance:none;appearance:none;
 }
-.sms-dlg-field input:focus{border-color:#007aff;background:#fff}
 .sms-dlg-hint{margin:0 0 10px;font-size:10.5px;line-height:1.5;color:#8e8e93;text-align:center}
 .sms-dlg-err{margin:0 0 8px;font-size:11.5px;color:#ff3b30;text-align:center}
 .sms-dlg-primary{
@@ -1867,7 +1868,6 @@ html.night .sms-dlg-amt{border-bottom-color:rgba(84,84,88,.65)}
 html.night .sms-dlg-chip{background:#2c2c2e;border-color:rgba(84,84,88,.65);color:#d1d1d6}
 html.night .sms-dlg-chip.on{background:#0a84ff;border-color:#0a84ff;color:#fff}
 html.night .sms-dlg-field input{background:#2c2c2e;border-color:rgba(84,84,88,.65);color:#f1f1ee}
-html.night .sms-dlg-field input:focus{border-color:#0a84ff;background:#242426}
 html.night .sms-dlg-transfer{background:#2c2c2e}
 html.night .sms-dlg-primary{background:#0a84ff}
 html.night .sms-dlg-hint,

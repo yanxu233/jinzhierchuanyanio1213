@@ -11,7 +11,7 @@
 }
 .topbar > *{pointer-events:auto}
 /* 自定义壁纸：顶栏是一条真正的半透明栏（mochi 同款），不是整片白色渐变。
-   不透明度由设置里的「顶栏不透明度」控制（默认 0% 透明）；壁纸延伸到栏位时值为 0。 */
+   不透明度由设置里的「顶栏不透明度」控制（默认 100% 实心）；壁纸延伸到栏位时值为 0。 */
 .app.has-bg .topbar{
   background:var(--cs-head-bg,rgba(246,246,245,1));
   border-bottom:1px solid rgba(0,0,0,.06);
@@ -19,7 +19,7 @@
   backdrop-filter:blur(16px) saturate(160%);
 }
 /* 默认素白（没有壁纸）也给顶栏垫一层底：
-   默认 0% 透明（聊天记录直接从顶栏透出）；想在美化里调高做纸色底也可以。
+   默认 100% 实心纸底（聊天记录不从顶栏透出）；想在美化里调低做玻璃感也可以。
    用伪元素而不是栏本身，避免把 pill / 名字一起染进这层底色里。
    颜色必须跟 .sky 顶部同一个白（--cs-head-flat，不是壁纸那套 246 纸色）：
    纸色比素白页面深 6~8 级，会在这条 60px 栏的下沿压出一条横向灰边，
@@ -266,7 +266,6 @@ i.st-dot.tone-rest{background:transparent;box-shadow:inset -2px -1px 0 0 #d8dcd0
   color:#26241f;font-family:inherit;font-size:12.5px;outline:none;
 }
 .st-input::placeholder{color:rgba(38,36,31,.3)}
-.st-input:focus{border-color:rgba(38,36,31,.3)}
 .st-emoji-in{width:80px}
 .st-req-p{
   margin:10px 2px 15px;font-size:12px;line-height:1.7;

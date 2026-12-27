@@ -92,7 +92,6 @@
   transition:border-color .16s ease,box-shadow .16s ease,background .16s ease;
 }
 .gfs-search::placeholder{color:var(--ink-3);font-size:11.5px}
-.gfs-search:focus{border-color:rgba(38,36,31,.48);background:#fff;box-shadow:0 0 0 3px rgba(38,36,31,.12)}
 .gfs-catbtn{
   flex:none;display:inline-flex;align-items:center;gap:4px;max-width:128px;height:42px;padding:0 12px;
   border-radius:14px;font-size:12px;color:var(--ink);white-space:nowrap;
@@ -235,7 +234,6 @@
 .gfs-field input::placeholder,.gfs-field textarea::placeholder{color:var(--ink-3);opacity:.82}
 .gfs-field textarea{min-height:76px}
 .gfs-field select{background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),linear-gradient(135deg,var(--ink-3) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:28px}
-.gfs-field input:focus,.gfs-field select:focus,.gfs-field textarea:focus{border-color:rgba(38,36,31,.45);background:#fff;box-shadow:0 0 0 3px rgba(38,36,31,.1)}
 .gfs-form-row{display:flex;flex-wrap:wrap;gap:7px 8px}
 .gfs-field-half{flex:1 1 92px;min-width:0}
 .gfs-upload{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -402,7 +400,6 @@
   background:rgba(255,255,255,.88);border:1px solid rgba(38,36,31,.12);
   transition:border-color .16s ease,box-shadow .16s ease;
 }
-.gfs-amt-row:focus-within{border-color:rgba(38,36,31,.48);box-shadow:0 0 0 3px rgba(38,36,31,.12)}
 .gfs-amt-row span{font-family:var(--serif);font-size:17px;color:var(--ink-2)}
 .gfs-amt-row input{flex:1;min-width:0;border:0;background:none;outline:none;font:inherit;font-family:var(--serif);font-size:23px;color:var(--ink)}
 .gfs-quick{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
@@ -491,8 +488,6 @@ body.night .gfs-prev,body.night .gfs-chip,body.night .gfs-link,body.night .gfs-b
   background-color:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:var(--ink);
   box-shadow:none;
 }
-body.night .gfs-search:focus,body.night .gfs-field input:focus,body.night .gfs-field select:focus,
-body.night .gfs-field textarea:focus{background-color:rgba(255,255,255,.1);border-color:rgba(255,255,255,.26);box-shadow:none}
 body.night .gfs-search-ic{stroke:var(--ink-3)}
 body.night .gfs-filter{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:var(--ink-3)}
 body.night .gfs-filter.on,body.night .gfs-chip.on{background:#ece9e1;border-color:#ece9e1;color:#17181d}

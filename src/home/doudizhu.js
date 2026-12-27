@@ -22,12 +22,13 @@
   const ACCEPT_LINES = ['好呀，来一把。', '行，正好闲着呢。', '收到，带我上桌。', '可以，别打太狠。'];
   const REJECT_LINES = ['今天不太想打牌，你们玩～', '手头有点事，下次吧。', '我这边有点忙，改天再约。'];
   const GIFTS = [
-    { id: 'cappuccino', emoji: '☕', label: '卡布奇诺', act: '请 {name} 喝了一杯卡布奇诺', reply: '谢谢你，正好想喝点热的～', sound: 'coffee', thrown: false },
+    { id: 'cappuccino', emoji: '☕', label: '卡布奇诺', act: '请 {name} 喝了一杯卡布奇诺', reply: '谢谢你，正好想喝点热的～', giveAct: '给你带了杯卡布奇诺', give: '给你带了杯卡布奇诺，趁热喝～', sound: 'coffee', thrown: false },
+    { id: 'tea', emoji: '🍵', label: '倒茶', act: '给 {name} 倒了一杯茶', reply: '谢谢你，茶很香～', giveAct: '给你倒了杯热茶', give: '给你倒了杯热茶，暖暖手～', sound: 'coffee', thrown: false },
     { id: 'tomato', emoji: '🍅', label: '丢番茄', act: '往 {name} 丢了一个番茄', reply: '喂！谁丢的番茄！', sound: 'throw', thrown: true },
     { id: 'slipper', emoji: '🩴', label: '丢拖鞋', act: '往 {name} 丢了一只拖鞋', reply: '拖鞋都飞过来了！', sound: 'throw', thrown: true },
     { id: 'egg', emoji: '🥚', label: '丢鸡蛋', act: '往 {name} 丢了一个鸡蛋', reply: '别拿鸡蛋砸我啊！', sound: 'throw', thrown: true },
-    { id: 'flower', emoji: '🌹', label: '送花', act: '给 {name} 送了一束花', reply: '这束花我收下啦。', sound: 'sparkle', thrown: false },
-    { id: 'applaud', emoji: '👏', label: '鼓掌', act: '给 {name} 鼓了鼓掌', reply: '别夸了，快出牌。', sound: 'clap', thrown: false }
+    { id: 'flower', emoji: '🌹', label: '送花', act: '给 {name} 送了一束花', reply: '这束花我收下啦。', giveAct: '给你送了一束花', give: '这束花送你。', sound: 'sparkle', thrown: false },
+    { id: 'applaud', emoji: '👏', label: '鼓掌', act: '给 {name} 鼓了鼓掌', reply: '别夸了，快出牌。', giveAct: '给你鼓了鼓掌', give: '打得不错，鼓个掌！', sound: 'clap', thrown: false }
   ];
 
   function toast(msg) {
@@ -38,7 +39,7 @@
   function cloneCards(cards) { return (cards || []).map(function (c) { return { id: c.id, r: c.r, s: c.s }; }); }
 
   /* ---------------- 音效（WebAudio 合成 + 内置语音播报，无外部文件） ---------------- */
-  let AC = null;
+  let AC = null, sfxTick = 0;
   function sysSound() {
     try {
       if (window.YanioSystem && typeof window.YanioSystem.get === 'function') {
@@ -156,6 +157,7 @@
     tone(175, 0.08, { type: 'triangle', to: 105, vol: 0.055, at: at || 0 });
   }
   function sfx(kind) {
+    sfxTick++;
     if (!soundOn() || soundVol() <= 0) return;
     const ctx = ac();
     if (!ctx) return;
@@ -840,6 +842,8 @@
     r.game = g;
     UI.dealAnim = true;
     UI.lastMoveKey = '';
+    UI.contactGiftAt = 0;
+    UI.aiGiftLastAt = 0;
     save();
     sfx('deal');
     return true;
@@ -1271,7 +1275,7 @@
   }
 
   /* ---------------- 界面：状态 ---------------- */
-  const UI = { root: null, sel: {}, hintIdx: undefined, inviteOpen: false, inviteSel: {}, confirm: '', giftOpen: false, target: 1, histIdx: -1, histStep: 0, counterOpen: false, lastMoveKey: '', dealAnim: false, suppressClick: false, giftLastAt: 0, lockHeld: false, readonly: false, releaseLock: null };
+  const UI = { root: null, sel: {}, hintIdx: undefined, inviteOpen: false, inviteSel: {}, confirm: '', giftOpen: false, target: 1, histIdx: -1, histStep: 0, counterOpen: false, lastMoveKey: '', dealAnim: false, suppressClick: false, giftLastAt: 0, contactGiftAt: 0, aiGiftLastAt: 0, lockHeld: false, readonly: false, releaseLock: null };
   let timers = [];
   let gen = 0;
   function clearTimers() {
@@ -1403,6 +1407,47 @@
         renderRoot();
       });
     }
+    if (g.phase === 'play') contactGiftTick(g);
+  }
+  /* 联系人（仅通讯录里的人，路人不会）在对局中随机主动互动，比如倒茶 / 卡布奇诺 */
+  function contactSeatPlaces() {
+    const r = room();
+    const seats = r && r.seats;
+    const out = [];
+    for (let i = 0; i < 2; i++) {
+      const s = seats && seats[i];
+      if (s && s.kind === 'contact' && s.state === 'accepted') out.push(i + 1);
+    }
+    return out;
+  }
+  function isContactSeat(place) {
+    const r = room();
+    const s = r && r.seats ? r.seats[place - 1] : null;
+    return !!(s && s.kind === 'contact' && s.state === 'accepted');
+  }
+  function contactGiftTick(g) {
+    if (!g || g.phase !== 'play') return;
+    if (!contactSeatPlaces().length) return;
+    const now = Date.now();
+    if (!UI.contactGiftAt) UI.contactGiftAt = now + randInt(11000, 22000);
+    const wait = Math.max(40, UI.contactGiftAt - now);
+    later(wait, function () {
+      UI.contactGiftAt = 0;
+      if (!isActive() || UI.readonly) return;
+      const r1 = room();
+      const g1 = r1 && r1.game;
+      if (!g1 || g1.phase !== 'play') return;
+      const places = contactSeatPlaces();
+      if (!places.length) return;
+      if (Date.now() - (UI.aiGiftLastAt || 0) >= 5000 && Math.random() < 0.38) {
+        const from = pick(places);
+        const item = pick(GIFTS.filter(function (x) { return !x.thrown; }));
+        UI.aiGiftLastAt = Date.now();
+        recordContactGift(from, item);
+        playContactToMeFx(from, item, { proactive: true });
+      }
+      contactGiftTick(g1);
+    });
   }
 
   /* ---------------- 界面：玩家操作 ---------------- */
@@ -1721,7 +1766,7 @@
       '<span class="ddz-think">' + (g.phase === 'bid' ? '思考中' : (g.phase === 'double' ? '考虑加倍' : '出牌中')) + '<i></i><i></i><i></i></span>' : '';
     const seatObj = (function () { const r = room(); return r && r.seats[place - 1]; })();
     const ava = seatObj && seatObj.kind === 'contact' ? contactAvatar(seatObj.contactId) : '';
-    return '<div class="ddz-opp-card' + ((g.phase !== 'over' && g.turn === place) ? ' turn' : '') + '" data-ddz-seat="' + place + '">' +
+    return '<div class="ddz-opp-card' + ((g.phase !== 'over' && g.turn === place) ? ' turn' : '') + (g.phase === 'play' ? ' ddz-opp-click' : '') + '" data-ddz-seat="' + place + '"' + (g.phase === 'play' ? ' title="点一下跟他互动"' : '') + '>' +
       '<div class="ddz-opp-head">' + avatarHtml(name, ava, 'md') +
         '<div class="ddz-opp-main"><b>' + esc(name) + '</b>' +
           '<small>' + (role ? '<em class="ddz-role ' + (place === g.landlord ? 'lord' : 'farm') + '">' + role + '</em> · ' : '') + '剩 ' + count + ' 张</small></div>' +
@@ -1811,7 +1856,27 @@
     setTimeout(function () { targetEl.classList.remove('ddz-hit'); }, 720);
     setTimeout(function () { if (layer.parentNode) layer.parentNode.removeChild(layer); }, 2500);
   }
-  function playReturnGiftFx(fromSeat, item) {
+  function recordContactGift(fromSeat, item) {
+    const r = room();
+    const g = r && r.game;
+    if (!g || !item) return;
+    g.log = (g.log || []).slice(-8);
+    g.log.push(playerName(fromSeat) + ' ' + (item.giveAct || item.act.replace('{name}', '你')));
+    try {
+      const seat = r.seats && r.seats[fromSeat - 1];
+      if (seat && seat.kind === 'contact') {
+        DB.favor = DB.favor || {};
+        DB.favor[seat.contactId] = Math.max(-99, Math.min(999, (Number(DB.favor[seat.contactId]) || 0) + 1));
+      }
+    } catch (e) {}
+    save();
+    try {
+      const logEl = UI.root && UI.root.querySelector('.ddz-game-log');
+      if (logEl) logEl.textContent = g.log.slice(-3).join(' · ');
+    } catch (e) {}
+  }
+  function playContactToMeFx(fromSeat, item, opts) {
+    opts = opts || {};
     const panel = H.panel || document.getElementById('panel');
     const root = UI.root;
     if (!panel || !root || !item) return;
@@ -1825,28 +1890,38 @@
     const sy = fr.top + Math.min(fr.height / 2, 46) - pr.top;
     const tx = mr.left + mr.width / 2 - pr.left;
     const ty = mr.top + mr.height / 2 - pr.top;
+    const sayText = opts.say || item.give || item.reply || '';
+    const layer = document.createElement('div');
+    layer.className = 'ddz-fx-layer';
+    layer.innerHTML =
+      '<span class="ddz-fx-item" style="left:' + sx + 'px;top:' + sy + 'px;--tx:' + (tx - sx) + 'px;--ty:' + (ty - sy) + 'px">' + item.emoji + '</span>' +
+      '<span class="ddz-fx-splat" style="left:' + tx + 'px;top:' + ty + 'px">' + item.emoji + '</span>' +
+      '<span class="ddz-fx-say" style="left:' + Math.max(82, Math.min(pr.width - 82, tx)) + 'px;top:' + Math.max(64, ty - 58) + 'px">' + esc(sayText) + '</span>';
+    panel.appendChild(layer);
+    const meWho = root.querySelector('.ddz-me-who');
+    if (meWho && opts.shake) {
+      meWho.classList.add('ddz-hit');
+      setTimeout(function () { meWho.classList.remove('ddz-hit'); }, 720);
+    }
+    if (opts.thrown) {
+      sfx(opts.sound || 'return');
+      announce(sayText);
+      setTimeout(function () { sfx('splat'); }, 480);
+    } else {
+      sfx(opts.sound || item.sound || 'select');
+      setTimeout(function () { sfx('reply'); if (!voiceSay(sayText)) announce(sayText); }, 650);
+    }
+    setTimeout(function () { if (layer.parentNode) layer.parentNode.removeChild(layer); }, 2500);
+  }
+  function playReturnGiftFx(fromSeat, item) {
+    if (!isContactSeat(fromSeat)) return;
     const g = room() && room().game;
     if (g) {
       g.log = (g.log || []).slice(-8);
       g.log.push(playerName(fromSeat) + ' 回丢了一个' + item.label.replace('丢', ''));
       save();
     }
-    const layer = document.createElement('div');
-    layer.className = 'ddz-fx-layer';
-    layer.innerHTML =
-      '<span class="ddz-fx-item" style="left:' + sx + 'px;top:' + sy + 'px;--tx:' + (tx - sx) + 'px;--ty:' + (ty - sy) + 'px">' + item.emoji + '</span>' +
-      '<span class="ddz-fx-splat" style="left:' + tx + 'px;top:' + ty + 'px">' + item.emoji + '</span>' +
-      '<span class="ddz-fx-say" style="left:' + Math.max(82, Math.min(pr.width - 82, tx)) + 'px;top:' + Math.max(64, ty - 58) + 'px">还你一个！</span>';
-    panel.appendChild(layer);
-    const meWho = root.querySelector('.ddz-me-who');
-    if (meWho) {
-      meWho.classList.add('ddz-hit');
-      setTimeout(function () { meWho.classList.remove('ddz-hit'); }, 720);
-    }
-    sfx('return');
-    announce('还你一个！');
-    setTimeout(function () { sfx('splat'); }, 480);
-    setTimeout(function () { if (layer.parentNode) layer.parentNode.removeChild(layer); }, 2500);
+    playContactToMeFx(fromSeat, item, { say: '还你一个！', sound: 'return', shake: true, thrown: true });
   }
   function renderGame(r) {
     const g = r.game;
@@ -2075,6 +2150,22 @@
       renderRoot();
       return;
     }
+    const oppEl = e.target && e.target.closest ? e.target.closest('.ddz-opp-card[data-ddz-seat]') : null;
+    if (oppEl && UI.root && UI.root.contains(oppEl)) {
+      const r0 = load().room;
+      const g0 = r0 && r0.game;
+      if (g0 && g0.phase === 'play') {
+        UI.giftOpen = true;
+        UI.target = Number(oppEl.dataset.ddzSeat) === 2 ? 2 : 1;
+        UI.confirm = '';
+        renderRoot();
+        try {
+          const gp = UI.root.querySelector('.ddz-gift-panel');
+          if (gp && gp.scrollIntoView) gp.scrollIntoView({ block: 'nearest' });
+        } catch (err) {}
+      }
+      return;
+    }
     const btn = e.target && e.target.closest ? e.target.closest('button') : null;
     if (!btn || !UI.root || !UI.root.contains(btn)) return;
     const ds = btn.dataset || {};
@@ -2236,7 +2327,7 @@
         const rSeats = r0 && r0.seats;
         const seatT = rSeats && rSeats[target - 1];
         if (seatT && seatT.kind === 'contact') {
-          const deltaF = (item.id === 'flower' || item.id === 'cappuccino') ? 1 : (item.thrown ? -1 : 0);
+          const deltaF = (item.id === 'flower' || item.id === 'cappuccino' || item.id === 'tea') ? 1 : (item.thrown ? -1 : 0);
           if (deltaF) {
             DB.favor = DB.favor || {};
             DB.favor[seatT.contactId] = Math.max(-99, Math.min(999, (Number(DB.favor[seatT.contactId]) || 0) + deltaF));
@@ -2247,7 +2338,7 @@
       UI.giftOpen = false;
       renderRoot();
       playGiftFx(target, item);
-      if (item.thrown && target && Math.random() < 0.45) {
+      if (item.thrown && target && isContactSeat(target) && Math.random() < 0.45) {
         setTimeout(function () {
           if (!isActive()) return;
           const rr = room();
@@ -2455,12 +2546,20 @@
     UI.histIdx = -1;
     UI.histStep = 0;
     UI.giftLastAt = 0;
+    UI.contactGiftAt = 0;
+    UI.aiGiftLastAt = 0;
     UI.counterOpen = false;
     UI.lastMoveKey = '';
     UI.dealAnim = false;
     UI.suppressClick = false;
     UI.lastCardTap = null;
-    root.onclick = onRootClick;
+    root.onclick = function (e) {
+      const seq = sfxTick;
+      onRootClick(e);
+      if (sfxTick !== seq) return;
+      const b = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (b && !b.disabled) sfx('click');
+    };
     root.onpointerdown = onRootPointerDown;
     if (tickInvites()) save();
     startLockWatch();

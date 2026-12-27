@@ -175,7 +175,6 @@
   font-variant-numeric:tabular-nums;-moz-appearance:textfield;
 }
 .rp-input.ck-num::-webkit-outer-spin-button,.rp-input.ck-num::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-.rp-input.ck-num:focus{border-bottom-color:var(--ink);background:rgba(38,36,31,.03);outline:none}
 .ck-pct{display:inline-flex;align-items:baseline;gap:2px}
 .ck-pct em{font-style:normal;font-size:10px;color:var(--ink-3)}
 .ck-time{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0}
@@ -349,7 +348,6 @@ body.night .ck-presets{background:rgba(255,255,255,.04);border-color:rgba(255,25
 body.night .ck-preset-col{border-top-color:rgba(255,255,255,.08)}
 body.night .ck-preset-col li{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.05);color:rgba(236,233,225,.72)}
 body.night .rp-input.ck-num{color:var(--ink);border-bottom-color:rgba(236,233,225,.22)}
-body.night .rp-input.ck-num:focus{border-bottom-color:var(--ink);background:rgba(255,255,255,.05)}
 body.night .ck-onoff.on{background:#ece9e1;color:#17181d}
 body.night .ck-onoff.off{background:rgba(255,255,255,.08);color:rgba(236,233,225,.52)}
 body.night .ck-btn{background:rgba(255,255,255,.06);border-color:rgba(236,233,225,.12);color:rgba(236,233,225,.76)}

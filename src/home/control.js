@@ -758,27 +758,35 @@
     return true;
   }
 
-  let previewAudio = null;
-  function stopPreviewAudio() {
-    if (!previewAudio) return;
-    try { previewAudio.pause(); } catch (e) {}
-    previewAudio = null;
+  /* 提示音与界面点按各占一个自定义音频槽：点按声不打断正在播的消息 / 来电提示音 */
+  let previewAudio = null, tapAudio = null;
+  function stopSlotAudio(slot) {
+    const cur = slot === 'tap' ? tapAudio : previewAudio;
+    if (!cur) return;
+    try { cur.pause(); } catch (e) {}
+    if (slot === 'tap') tapAudio = null; else previewAudio = null;
   }
-  function playAudioSrc(src, loop, onFail) {
+  function stopPreviewAudio() {
+    stopSlotAudio('main');
+    stopSlotAudio('tap');
+  }
+  function playAudioSrc(src, loop, onFail, slot) {
     if (!src) return false;
+    slot = slot === 'tap' ? 'tap' : 'main';
     const vol = Math.max(0, Math.min(100, S.sound.vol)) / 100;
-    if (vol <= 0) { stopPreviewAudio(); return false; }
-    stopPreviewAudio();
+    if (vol <= 0) { stopSlotAudio(slot); return false; }
+    stopSlotAudio(slot);
     try {
       const a = new Audio(src);
       a.loop = !!loop;
       a.volume = vol;
-      a.addEventListener('ended', function () { if (previewAudio === a) previewAudio = null; });
+      const isCur = function () { return (slot === 'tap' ? tapAudio : previewAudio) === a; };
+      a.addEventListener('ended', function () { if (isCur()) { if (slot === 'tap') tapAudio = null; else previewAudio = null; } });
       a.play().catch(function () {
-        if (previewAudio === a) previewAudio = null;
+        if (isCur()) { if (slot === 'tap') tapAudio = null; else previewAudio = null; }
         if (onFail) onFail();
       });
-      previewAudio = a;
+      if (slot === 'tap') tapAudio = a; else previewAudio = a;
       return true;
     } catch (e) { if (onFail) onFail(); return false; }
   }
@@ -797,11 +805,12 @@
       if (now - (evLastAt[key] || 0) < EV_GAP) return false;
       evLastAt[key] = now;
     }
-    /* 新提示音先停掉上一段自定义音频，避免两段叠着放 */
-    stopPreviewAudio();
+    /* 新提示音先停掉上一段自定义音频，避免两段叠着放；点按声单独走自己的槽，不切断提示音 */
+    const isTap = key === 'tap';
+    if (!isTap) stopPreviewAudio();
     if (c.custom) {
       const src = mediaSrc(c.custom);
-      if (src) return playAudioSrc(src, false, function () { playTone(c.preset, 0.42); });
+      if (src) return playAudioSrc(src, false, function () { playTone(c.preset, 0.42); }, isTap ? 'tap' : 'main');
     }
     return playTone(c.preset, 0.42);
   }
@@ -6092,6 +6101,9 @@
     '[data-sys-act^="dial-prev:"],[data-sys-act^="ring-prev:"],[data-sys-act="ring-stop"],[data-key],' +
     '[data-send],.sms-send,.x-dm-send,.psms-send,#wc-send,[data-share-send]';
   let lastTapAt = 0;
+  /* 所有游戏面板都有自己独立的一套游戏音效与音效开关（含点按、走格、结算等），
+     游戏内完全不走页面点按音，避免两种音效叠在一起。 */
+  const GAME_PANEL_APPS = { merge: 1, g2048: 1, pop: 1, link: 1, ddz: 1, monopoly: 1, flychess: 1, maze: 1 };
   function tapOnClick(e) {
     const t = e.target;
     if (!t || !t.closest) return;
@@ -6102,6 +6114,10 @@
     const tag = el.tagName;
     if (tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (tag === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(el.type)) return;
+    const body = t.closest('#panel-body');
+    const panel = body && body.closest('#panel');
+    const appId = panel ? (panel.dataset.app || panel.getAttribute('data-app')) : '';
+    if (appId && GAME_PANEL_APPS[appId]) return;
     const now = Date.now();
     if (now - lastTapAt < 45) return;
     lastTapAt = now;

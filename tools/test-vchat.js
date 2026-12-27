@@ -62,6 +62,21 @@ ok('当前状态取未过期最新一条', V.activeStatusOf(stDoc, 'ta', 1500) &
 ok('状态过期后当前为空但历史保留', V.activeStatusOf(stDoc, 'ta', 2500) === null && stDoc.statusLog.some(function (x) { return x.id === 's1'; }));
 ok('我的状态独立于联系人', V.activeStatusOf(stDoc, 'me', 1500).text === '我的状态' && V.activeStatusOf(stDoc, 'ta', 1500).cid === 'ta');
 
+console.log('状态文字与朋友圈同步');
+ok('状态标签清理并限制 20 字', V.cleanStatusLabel('  美 滋滋 \n ') === '美 滋滋' && V.cleanStatusLabel('一二三四五六七八九十一二三四五六七八九十多余') === '一二三四五六七八九十一二三四五六七八九十');
+ok('状态文字保留换行并压空白', V.cleanStatusCaption('  第一行\n\n\n  第二行  多个   空格  ') === '第一行\n\n第二行 多个 空格');
+ok('状态文字长度上限', V.cleanStatusCaption('a'.repeat(200)).length === V.STATUS_TEXT_MAX && V.STATUS_TEXT_MAX === 80);
+const stRich = V.normalize({
+  profile: { name: '我', status: ' 喝咖啡 ', statusId: 'coffee', statusCaption: ' 今天\n  咖啡有点甜 ' },
+  statusLog: [{ id: 'sm1', cid: 'me', text: '喝咖啡', statusId: 'coffee', caption: ' 今天\n 咖啡有点甜 ', postId: 'p1', at: 1200 }],
+  posts: [{ id: 'p1', cid: 'me', text: '今天\n咖啡有点甜', statusId: 'coffee', statusText: '喝咖啡', at: 1200 }]
+}, []);
+ok('资料保留状态文字', stRich.profile.status === '喝咖啡' && stRich.profile.statusCaption === '今天\n咖啡有点甜');
+ok('状态记录保留文字与关联动态', stRich.statusLog[0].caption === '今天\n咖啡有点甜' && stRich.statusLog[0].postId === 'p1');
+ok('朋友圈动态保留状态图标与名称', stRich.posts[0].statusId === 'coffee' && stRich.posts[0].statusText === '喝咖啡');
+const stNo = V.normalize({ profile: { status: '', statusCaption: '残留文字' }, statusLog: [{ id: 'x', cid: 'me', text: '美滋滋', caption: '文字', at: 1 }] }, []);
+ok('清空状态不带残留文字且记录保留文字', stNo.profile.statusCaption === '' && stNo.statusLog[0].caption === '文字');
+
 console.log('红包 / 转账 / 亲属卡 / 礼物');
 const now = Date.now();
 const rich = V.normalize({

@@ -173,7 +173,12 @@
     try { raw = localStorage.getItem(KEY); } catch (e) {}
     if (!raw) DB = Q.normDb(null);
     else { try { DB = Q.normDb(JSON.parse(raw)); } catch (e) { DB = Q.normDb(null); } }
-    if (syncIdentityProfile()) saveDb();
+    /* 旧版资料迁到全局名片属于打开应用时的后台整理，静音写盘，别误弹「已保存」 */
+    (function () {
+      const run = function () { if (syncIdentityProfile()) saveDb(); };
+      if (window.Y && Y.util && Y.util.quiet) Y.util.quiet(run);
+      else run();
+    })();
   }
   function saveDb() {
     if (!DB) return false;
@@ -2471,11 +2476,14 @@
     sendPayload({ kind: 'image', src: src, text: text || '表情包', sticker: 1 }, '', {});
     saveSoon();
   }
-  function sendVoice(sec) {
+  function sendVoice(sec, audio) {
     const cid = UI.activeCid;
-    if (!cid) return;
-    sendPayload({ kind: 'voice', dur: Math.max(1, Math.min(60, Math.round(sec))), text: '语音' }, '', {});
+    if (!cid) return false;
+    audio = String(audio || '').trim();
+    if (!audio) return false;
+    sendPayload({ kind: 'voice', dur: Math.max(1, Math.min(60, Math.round(sec))), audio: audio, text: '语音' }, '', {});
     saveSoon();
+    return true;
   }
   function sendCardText(text) {
     text = String(text || '').trim();
@@ -2573,11 +2581,48 @@
     return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   }
 
-  /* ---------------- 按住说话 ---------------- */
+  /* ---------------- 按住说话：真实录音（MediaRecorder） ---------------- */
+  function recBlobToDataURL(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) return resolve('');
+      const r = new FileReader();
+      r.onload = function () { resolve(String(r.result || '')); };
+      r.onerror = function () { resolve(''); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function recPickAudioMime() {
+    if (typeof window.MediaRecorder === 'undefined' || !window.MediaRecorder.isTypeSupported) return '';
+    const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    for (let i = 0; i < list.length; i++) {
+      try { if (window.MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) {}
+    }
+    return '';
+  }
+  function recStopStream(stream) {
+    if (!stream) return;
+    try { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
+  }
+  function recMicErrorText(err) {
+    const name = (err && err.name) || '';
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError')
+      return '麦克风权限被拒绝，请在浏览器允许麦克风后重试';
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError')
+      return '没有找到可用的麦克风';
+    if (name === 'NotReadableError' || name === 'TrackStartError')
+      return '麦克风被其它应用占用，请稍后再试';
+    return '无法打开麦克风，请检查浏览器权限';
+  }
+  function recSupportError() {
+    if (window.isSecureContext === false) return '当前页面不是安全连接，无法录音（请用 HTTPS 或 localhost 打开）';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined')
+      return '这个浏览器不支持录音';
+    return '';
+  }
   function updateRecTime() {
     const rec = UI.recording;
     if (!rec || !UI.chatEl) return;
-    const sec = Math.min(60, Math.max(0, (Date.now() - rec.startedAt) / 1000));
+    const sec = rec.recStartAt ? Math.min(60, Math.max(0, (Date.now() - rec.recStartAt) / 1000)) : 0;
     const t = UI.chatEl.querySelector('.qc-rec-time');
     if (t) t.textContent = sec.toFixed(1) + 's';
     if (sec >= 60) endRec(true);
@@ -2586,18 +2631,51 @@
     if (!UI.activeCid || !UI.chatEl || UI.recording) return;
     if (e && e.button != null && e.button !== 0) return;
     try { e.preventDefault(); } catch (err) {}
+    const bad = recSupportError();
+    if (bad) { toast(bad); return; }
     const mask = UI.chatEl.querySelector('#qc-record-mask');
     const hold = UI.chatEl.querySelector('.qc-hold-btn');
     if (mask) { mask.hidden = false; mask.classList.remove('cancel'); }
     if (hold) hold.classList.add('holding');
     const txt = mask && mask.querySelector('.qc-rec-txt');
-    if (txt) txt.textContent = '松开发送';
-    UI.recording = { startedAt: Date.now(), startY: e ? Number(e.clientY) || 0 : 0, cancel: false };
+    if (txt) txt.textContent = '正在准备…';
+    const rec = {
+      cid: UI.activeCid,
+      startedAt: Date.now(), recStartAt: 0,
+      startY: e ? Number(e.clientY) || 0 : 0, cancel: false,
+      stream: null, recorder: null, chunks: [], txt: txt
+    };
+    UI.recording = rec;
     updateRecTime();
     if (UI.recTimer) clearInterval(UI.recTimer);
     UI.recTimer = setInterval(updateRecTime, 100);
     ensureAudio();
     UI.suppressClickUntil = Date.now() + 400;
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (UI.recording !== rec) { recStopStream(stream); return; }
+      rec.stream = stream;
+      if (rec.cancel) { endRec(false); return; }
+      try {
+        const mime = recPickAudioMime();
+        const recorder = mime
+          ? new window.MediaRecorder(stream, { mimeType: mime })
+          : new window.MediaRecorder(stream);
+        recorder.ondataavailable = function (ev) {
+          if (ev.data && ev.data.size) rec.chunks.push(ev.data);
+        };
+        recorder.start();
+        rec.recorder = recorder;
+        rec.recStartAt = Date.now();
+        if (rec.txt) rec.txt.textContent = rec.cancel ? '松开取消' : '松开发送';
+      } catch (err) {
+        endRec(false);
+        toast('录音没有启动成功，请重试');
+      }
+    }, function (err) {
+      if (UI.recording !== rec) return;
+      endRec(false);
+      toast(recMicErrorText(err));
+    });
   }
   function endRec(commit) {
     const rec = UI.recording;
@@ -2608,11 +2686,38 @@
     const hold = UI.chatEl && UI.chatEl.querySelector('.qc-hold-btn');
     if (mask) mask.hidden = true;
     if (hold) hold.classList.remove('holding');
-    const dur = (Date.now() - rec.startedAt) / 1000;
-    if (!commit || rec.cancel) return;
-    if (dur < 0.35) { toast('按住说话，松开发送'); return; }
+    const dur = rec.recStartAt ? (Date.now() - rec.recStartAt) / 1000 : 0;
+    const active = rec.recorder && rec.recorder.state !== 'inactive' ? rec.recorder : null;
+    const cancel = !commit || rec.cancel;
+    if (cancel || dur < 0.35 || !active) {
+      if (active) { try { active.onstop = null; active.stop(); } catch (e) {} }
+      recStopStream(rec.stream);
+      if (!cancel && !active) toast('正在打开麦克风，请按住说话再松开');
+      else if (!cancel && dur < 0.35) toast('按住说话，松开发送');
+      return;
+    }
+    const sec = Math.max(1, Math.min(60, Math.round(dur)));
+    const cid = rec.cid;
     UI.suppressClickUntil = Date.now() + 350;
-    sendVoice(Math.max(1, Math.min(60, Math.round(dur))));
+    const stopped = new Promise(function (resolve) {
+      active.onstop = function () {
+        const chunks = rec.chunks.slice();
+        const mime = active.mimeType || 'audio/webm';
+        recStopStream(rec.stream);
+        resolve(chunks.length ? new Blob(chunks, { type: mime }) : null);
+      };
+      try { active.stop(); } catch (e) { recStopStream(rec.stream); resolve(null); }
+    });
+    stopped.then(function (blob) {
+      if (!blob || !blob.size) { toast('没录到声音，请重试'); return; }
+      return recBlobToDataURL(blob).then(function (data) {
+        if (!data) { toast('语音保存失败，请重试'); return; }
+        const ref = holdMedia(data, 'chat');
+        if (!ref) { toast('语音保存失败，请重试'); return; }
+        if (!alive() || UI.activeCid !== cid) return;
+        sendVoice(sec, ref);
+      });
+    });
   }
 
   /* ---------------- 抽屉 ---------------- */

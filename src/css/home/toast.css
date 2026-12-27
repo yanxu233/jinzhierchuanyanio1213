@@ -34,7 +34,6 @@
   background:#fff;color:#26241f;font-size:12.5px;font-family:inherit;
   outline:none;
 }
-.ask-input:focus{border-color:rgba(38,36,31,.4)}
 .ask-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .ask-btns button{
   -webkit-appearance:none;appearance:none;border:1px solid rgba(38,36,31,.14);background:#fff;color:#26241f;

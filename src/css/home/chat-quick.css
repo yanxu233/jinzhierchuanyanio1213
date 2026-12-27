@@ -162,8 +162,6 @@
   -webkit-appearance:none;appearance:none;
   resize:none;
 }
-.cq-field input:focus,
-.cq-field textarea:focus{border-color:rgba(38,36,31,.26);background:#fff}
 .cq-field input::placeholder,
 .cq-field textarea::placeholder{color:var(--ink-3);opacity:.8}
 .cq-hint{margin:0;font-size:10.5px;line-height:1.65;color:var(--ink-3)}

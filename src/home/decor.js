@@ -382,10 +382,15 @@
     try { localStorage.setItem(HOME_KEY, JSON.stringify(D)); }
     catch (e) { if (H.toast) H.toast('本地空间放不下这张图，换小一点的试试'); }
   }
-  /* 滑杆 / 取色器是连续事件：攒一下再写，避免每帧都序列化整份装修数据 */
+  /* 滑杆 / 取色器是连续事件：攒一下再写，避免每帧都序列化整份装修数据；
+     静音标记同样要带进定时回调，不能等 160ms 后再读 U.isQuiet()（那时已归零） */
   function save() {
     if (saveTimer) return;
-    saveTimer = setTimeout(writeNow, 160);
+    const quiet = !!(window.Y && Y.util && Y.util.isQuiet && Y.util.isQuiet());
+    saveTimer = setTimeout(function () {
+      if (quiet && Y.util && Y.util.quiet) Y.util.quiet(writeNow);
+      else writeNow();
+    }, 160);
   }
 
   let D = load();

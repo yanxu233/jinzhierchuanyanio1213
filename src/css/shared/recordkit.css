@@ -12,7 +12,6 @@
   -webkit-appearance:none;appearance:none;
 }
 .rk-search input::placeholder{color:var(--ink-3,#8a867c);opacity:.72}
-.rk-search input:focus{border-color:rgba(176,138,126,.55);box-shadow:0 0 0 3px rgba(176,138,126,.12)}
 .rk-clear{
   position:absolute;right:7px;top:50%;width:22px;height:22px;margin-top:-11px;
   display:grid;place-items:center;border:0;border-radius:50%;
@@ -32,7 +31,6 @@
   height:27px;min-width:0;padding:0 6px;border-radius:9px;border:1px solid var(--line,rgba(38,36,31,.12));
   background:var(--rk-field,var(--paper,#fffdfb));color:var(--ink,#26241f);font:inherit;font-size:10px;outline:none;
 }
-.rk-date input:focus{border-color:rgba(176,138,126,.5)}
 .rk-tip{font-size:9px;color:var(--ink-3,#8a867c);opacity:.75;white-space:nowrap}
 .rk-period{
   margin-top:9px;border-radius:16px;border:1px solid var(--line,rgba(38,36,31,.09));
@@ -79,7 +77,6 @@ body.night .rk-mark,
 html.night .rk-mark{background:rgba(231,196,125,.28);color:#f4efe4}
 .rk-period button:focus-visible,
 .rk-bar button:focus-visible{outline:2px solid rgba(176,138,126,.55);outline-offset:2px}
-/* 搜索 / 日期输入框聚焦走各自的 :focus 边框与柔光环，不再套外圈方框 */
 @media (max-width:430px){
   .rk-bar{gap:6px}
   .rk-search-row{gap:5px}

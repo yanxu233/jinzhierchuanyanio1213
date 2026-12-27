@@ -21,7 +21,6 @@
   -webkit-appearance:none;appearance:none;
 }
 .web-input::placeholder{color:var(--p-ink-3)}
-.web-input:focus{border-color:rgba(0,0,0,.24)}
 .web-go{
   flex:none;height:36px;padding:0 15px;border-radius:999px;border:0;
   background:var(--p-ink);color:var(--p-paper);

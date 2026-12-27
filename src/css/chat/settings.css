@@ -354,7 +354,6 @@ body.ava-glow-off .cs-ava{
   background:#fff;color:#26241f;font-size:12px;font-family:inherit;
   letter-spacing:.04em;text-transform:lowercase;
 }
-.cs-color-hex:focus{border-color:rgba(38,36,31,.4)}
 .cs-color-ok{
   flex:none;padding:7px 16px;border-radius:999px;cursor:pointer;
   background:#2b2a25;border-color:#2b2a25;color:#fbfaf6;
@@ -688,10 +687,6 @@ html.chat-preview.mini-bubble .chat-empty{padding:24px 10px!important}
   transition:background .18s ease,border-color .18s ease,box-shadow .18s ease;
 }
 .cs-cssin::placeholder{color:rgba(38,36,31,.3)}
-.cs-cssin:focus{
-  background:#fff;border-color:rgba(180,115,131,.5);
-  box-shadow:0 0 0 3px rgba(180,115,131,.08);
-}
 
 .cs-note{margin:10px 4px 0;font-size:9.5px;line-height:1.7;color:#8a867c;letter-spacing:.01em}
 

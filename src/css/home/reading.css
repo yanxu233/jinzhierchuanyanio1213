@@ -482,7 +482,6 @@ body.night .rd-pdf-wrap{background:#1a1c21}
   font:400 11px/1.4 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif;outline:none;
   -webkit-appearance:none;appearance:none;
 }
-.rd-toc-search input:focus{border-color:var(--rd-ink)}
 .rd-toc-qx{
   position:absolute;right:4px;top:4px;width:28px;height:28px;border-radius:50%;border:0;background:transparent;
   color:var(--rd-faint);font-size:16px;line-height:1;cursor:pointer;display:grid;place-items:center;
@@ -1402,7 +1401,6 @@ body.night .rd-set-tabs,body.night .rd-toc-tabs{background:rgba(255,255,255,.07)
   box-shadow:0 10px 24px -20px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.7);
 }
 body.night .rd-chat-form{box-shadow:0 10px 24px -20px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.06)}
-.rd-chat-form:focus-within{border-color:var(--rd-ink)}
 .rd-chat-form input{padding:0 5px}
 .rd-edge-note{
   padding:12px 6px 10px 7px;border-radius:8px 0 0 8px;
@@ -1435,7 +1433,6 @@ body.night .rd-chat-form{box-shadow:0 10px 24px -20px rgba(0,0,0,.85),inset 0 1p
 .rd-theme-card:focus-visible{
   outline:2px solid var(--rd-ink,#2b2a25);outline-offset:2px;
 }
-/* 目录搜索框聚焦只改边框（已有 :focus 样式），不再套外圈方框 */
 
 /* 移动端细节 */
 @media (max-width:380px){

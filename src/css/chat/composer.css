@@ -7,7 +7,7 @@
   pointer-events:none;
 }
 /* 输入栏底下垫一条从透明到纸白的渐变（「输入栏不透明度」控制浓度），
-   默认 0%——栏底全透明，不挡聊天记录与壁纸；想在美化里调高也可以。
+   默认 100%——栏底实心纸白，聊天记录不从输入栏后面透出；想在美化里调低也可以。
    壁纸延伸到栏位时值为 0，完全不挡图。 */
 .app.has-bg .composer-wrap{
   background:linear-gradient(180deg,
@@ -38,10 +38,6 @@
   -webkit-backdrop-filter:blur(20px) saturate(160%);
   backdrop-filter:blur(20px) saturate(160%);
   transition:border-color .2s ease,box-shadow .2s ease;
-}
-.composer:focus-within{
-  border-color:rgba(255,255,255,.9);
-  box-shadow:0 12px 30px -14px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.98);
 }
 .icon-btn{
   flex:none;width:32px;height:36px;border-radius:50%;

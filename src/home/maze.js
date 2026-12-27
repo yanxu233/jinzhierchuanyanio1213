@@ -814,6 +814,162 @@
   let resizeTimer = 0, flashTimer = 0;
   let avaCache = { src: '', img: null, ready: false };
 
+  /* ---------------- 游戏音效（迷宫独立一套，和页面点按音分开） ---------------- */
+  let AC = null, sfxTick = 0;
+  function sysSound() {
+    try {
+      if (window.YanioSystem && typeof window.YanioSystem.get === 'function') {
+        const sys = window.YanioSystem.get();
+        if (sys && sys.sound) {
+          return { on: sys.sound.on !== false, vol: Math.max(0, Math.min(100, Number(sys.sound.vol) || 0)) };
+        }
+      }
+    } catch (e) {}
+    return { on: true, vol: 65 };
+  }
+  function soundOn() {
+    if (DB && DB.sound === false) return false;
+    const sys = sysSound();
+    return sys.on && sys.vol > 0;
+  }
+  function soundVol() {
+    const sys = sysSound();
+    if (!sys.on || !(sys.vol > 0)) return 0;
+    return Math.min(1.2, (sys.vol || 65) / 65);
+  }
+  function ac() {
+    if (!soundOn()) return null;
+    try {
+      const sys = window.YanioSystem;
+      if (sys && typeof sys.audioCtx === 'function') {
+        const shared = sys.audioCtx();
+        if (shared) { AC = shared; return shared; }
+      }
+      if (!AC) {
+        const C = window.AudioContext || window.webkitAudioContext;
+        if (!C) return null;
+        AC = new C();
+      }
+      if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} }
+      return AC;
+    } catch (e) { return null; }
+  }
+  function tone(freq, dur, opts) {
+    opts = opts || {};
+    if (!soundOn()) return;
+    const ctx = AC || ac();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime + (opts.at || 0);
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = opts.type || 'sine';
+      o.frequency.setValueAtTime(Math.max(20, freq), t);
+      if (opts.to) o.frequency.exponentialRampToValueAtTime(Math.max(20, opts.to), t + dur);
+      const peak = Math.max(0.001, (opts.vol == null ? 0.08 : opts.vol) * soundVol() * 2.8);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t); o.stop(t + dur + 0.03);
+    } catch (e) {}
+  }
+  function noise(dur, opts) {
+    opts = opts || {};
+    if (!soundOn()) return;
+    const ctx = AC || ac();
+    if (!ctx) return;
+    try {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = opts.filter || 'lowpass';
+      flt.frequency.value = opts.freq || 1500;
+      const g = ctx.createGain();
+      g.gain.value = Math.max(0.001, (opts.vol == null ? 0.08 : opts.vol) * soundVol() * 2.8);
+      src.connect(flt); flt.connect(g); g.connect(ctx.destination);
+      src.start(ctx.currentTime + (opts.at || 0));
+    } catch (e) {}
+  }
+  function sfx(kind) {
+    sfxTick++;
+    if (!soundOn() || soundVol() <= 0) return;
+    const ctx = ac();
+    if (!ctx) return;
+    switch (kind) {
+      case 'click':
+        noise(0.025, { filter: 'bandpass', freq: 2100, q: 1.1, vol: 0.03 });
+        tone(390, 0.045, { type: 'triangle', to: 320, vol: 0.028 });
+        break;
+      case 'open':
+        tone(392, 0.11, { type: 'triangle', vol: 0.055 });
+        tone(523, 0.15, { type: 'triangle', vol: 0.05, at: 0.08 });
+        break;
+      case 'close':
+        tone(392, 0.12, { type: 'triangle', to: 294, vol: 0.05 });
+        break;
+      case 'start':
+        [392, 523, 659].forEach(function (f, i) { tone(f, 0.16, { type: 'triangle', vol: 0.06, at: i * 0.08 }); });
+        break;
+      case 'step':
+        noise(0.045, { filter: 'lowpass', freq: 480, vol: 0.045 });
+        tone(190, 0.06, { type: 'triangle', to: 155, vol: 0.03 });
+        break;
+      case 'taStep':
+        noise(0.035, { filter: 'lowpass', freq: 420, vol: 0.024 });
+        tone(165, 0.05, { type: 'sine', to: 140, vol: 0.018 });
+        break;
+      case 'bump':
+        noise(0.09, { filter: 'lowpass', freq: 260, vol: 0.1 });
+        tone(105, 0.12, { type: 'sine', to: 68, vol: 0.05 });
+        break;
+      case 'locked':
+        tone(260, 0.09, { type: 'sine', vol: 0.04 });
+        tone(220, 0.12, { type: 'sine', vol: 0.04, at: 0.1 });
+        break;
+      case 'key':
+        [784, 1047, 1319].forEach(function (f, i) { tone(f, 0.16, { type: 'sine', vol: 0.06, at: i * 0.055 }); });
+        break;
+      case 'unlock':
+        [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.22, { type: 'triangle', vol: 0.05, at: 0.3 + i * 0.06 }); });
+        break;
+      case 'ask':
+        tone(587, 0.11, { type: 'sine', vol: 0.045 });
+        tone(740, 0.13, { type: 'sine', vol: 0.04, at: 0.09 });
+        break;
+      case 'offer':
+        tone(659, 0.12, { type: 'sine', vol: 0.04 });
+        tone(523, 0.16, { type: 'sine', vol: 0.035, at: 0.11 });
+        break;
+      case 'invite':
+        tone(620, 0.1, { type: 'sine', vol: 0.055 });
+        tone(820, 0.12, { type: 'sine', vol: 0.05, at: 0.09 });
+        break;
+      case 'accept':
+        tone(587, 0.11, { type: 'triangle', vol: 0.06 });
+        tone(880, 0.16, { type: 'triangle', vol: 0.055, at: 0.1 });
+        break;
+      case 'reject':
+        tone(330, 0.15, { type: 'sine', to: 230, vol: 0.055 });
+        break;
+      case 'win':
+        [523, 659, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0.22, { type: 'triangle', vol: 0.075, at: i * 0.095 }); });
+        break;
+      case 'lose':
+        [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0.22, { type: 'triangle', vol: 0.06, at: i * 0.12 }); });
+        break;
+    }
+  }
+  function soundBtnHtml(cls, compact) {
+    const on = !(DB && DB.sound === false);
+    return '<button type="button" class="' + cls + '" data-mz-sound aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭迷宫音效' : '开启迷宫音效') + '" title="' + (on ? '关闭迷宫音效' : '开启迷宫音效') + '">' +
+      '<span aria-hidden="true">' + (on ? '♪' : '×') + '</span>' + (compact ? '' : (on ? '音效开' : '音效关')) + '</button>';
+  }
+
   function toast(msg) {
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
   }
@@ -902,7 +1058,7 @@
   /* ---------------- 存储 ---------------- */
   function defaultData() {
     return {
-      v: 1, map: MC.DEFAULT_MAP, lastStyle: '', lastSize: 0,
+      v: 1, map: MC.DEFAULT_MAP, lastStyle: '', lastSize: 0, sound: true,
       stats: { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 },
       room: null
     };
@@ -1099,6 +1255,7 @@
       out.map = MC.normalizeMap(v.map);
       out.lastStyle = (v.lastStyle && MC.STYLES[v.lastStyle]) ? v.lastStyle : '';
       out.lastSize = Math.max(0, Math.trunc(Number(v.lastSize) || 0));
+      out.sound = v.sound !== false;
       const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
       out.stats = {
         games: Math.max(0, Math.trunc(Number(st.games) || 0)),
@@ -1164,6 +1321,7 @@
       pushLog(r, '你们一起走出了「' + levelLabel(g) + '」！用时 ' + MC.fmtTime(g.duration) +
         '，你 ' + g.me.steps + ' 步，' + taName(r) + ' ' + g.ta.steps + ' 步。');
     }
+    sfx('win');
   }
   function finishLose(d, g) {
     if (!g || g.over) return;
@@ -1180,6 +1338,7 @@
       pushLog(r, '时间到了，没能走出「' + levelLabel(g) + '」。');
       toast('时间到了，这次没能一起出去');
     }
+    sfx('lose');
   }
 
   /* ---------------- 房间动作 ---------------- */
@@ -1191,6 +1350,7 @@
       log: [], game: null
     };
     pushLog(d.room, '房间已创建，邀请一位联系人一起走吧。');
+    sfx('open');
     save();
     UI.confirmDissolve = false;
     UI.inviteOpen = contactList().length > 0;
@@ -1202,6 +1362,7 @@
     d.room = null;
     UI.confirmDissolve = false;
     UI.inviteOpen = false;
+    sfx('close');
     save();
     render();
   }
@@ -1228,6 +1389,7 @@
       state: 'pending', invitedAt: now, due: now + randInt(1300, 2700)
     };
     pushLog(r, '已向 ' + name + ' 发出邀请，等待回应…');
+    sfx('invite');
     save();
     UI.inviteOpen = false;
     toast('已邀请 ' + name);
@@ -1265,6 +1427,7 @@
     r.seat.invitedAt = now;
     r.seat.due = now + randInt(1300, 2700);
     pushLog(r, '再次邀请 ' + name + '，等待回应…');
+    sfx('invite');
     save();
     toast('已重新邀请 ' + name);
     render();
@@ -1280,10 +1443,12 @@
       seat.state = 'accepted';
       pushLog(r, name + ' 同意了：' + pick(ACCEPT_LINES));
       toast(name + ' 同意加入，可以开始行动了');
+      sfx('accept');
     } else {
       seat.state = 'rejected';
       pushLog(r, name + ' 婉拒了：' + pick(REJECT_LINES));
       toast(name + ' 婉拒了邀请');
+      sfx('reject');
     }
     return true;
   }
@@ -1315,6 +1480,7 @@
       over: false, result: '', settled: false
     };
     pushLog(r, '开始行动：进入「' + levelLabel(r.game) + '」（' + lv.size + ' × ' + lv.size + '），找齐 ' + info.keys + ' 把钥匙再一起到出口。');
+    sfx('start');
     save();
     UI.inviteOpen = false;
     UI.confirmDissolve = false;
@@ -1375,7 +1541,11 @@
     const nm = who === 'ta' ? taName(r) : '你';
     if (left > 0) pushLog(r, nm + ' 捡到钥匙，还差 ' + left + ' 把。');
     else pushLog(r, nm + ' 捡到最后一把钥匙，出口打开了！');
-    if (!quiet) toast(left > 0 ? ('捡到钥匙，还差 ' + left + ' 把') : '钥匙齐了，出口打开了');
+    if (!quiet) {
+      toast(left > 0 ? ('捡到钥匙，还差 ' + left + ' 把') : '钥匙齐了，出口打开了');
+      sfx('key');
+      if (left <= 0) sfx('unlock');
+    }
     return true;
   }
   function refreshDone(d, r, g, who, opts) {
@@ -1441,13 +1611,16 @@
     if (!delta) return;
     const nx = a.x + delta.dx, ny = a.y + delta.dy;
     if (nx < 0 || ny < 0 || nx >= g.n || ny >= g.n || g.grid[ny][nx] === 1) {
+      sfx('bump');
       flashStatus('撞墙了，换个方向');
       return;
     }
     const moved = stepActor(d, r, g, who, nx, ny, { quiet: false });
     if (!moved) return;
+    sfx('step');
     g.lastMoveAt = Date.now();
     if (!a.done && a.x === g.exit.x && a.y === g.exit.y && !MC.unlocked(g)) {
+      sfx('locked');
       flashStatus('出口还锁着，先找齐 ' + MC.remainingKeys(g.keys) + ' 把钥匙');
     }
     save();
@@ -1467,6 +1640,7 @@
     const beforeSteps = g.ta.steps || 0;
     const moved = stepActor(d, r, g, 'ta', next.x, next.y, { quiet: false });
     if (!moved) return;
+    sfx('taStep');
     if (beforeSteps === 0 && !g.ta.done && !g.over) {
       pushLog(r, taName(r) + ' 先迈出了一步，开始自己找钥匙和路了。');
       toast(taName(r) + ' 走了一步，现在可以申请接管 TA，也可以请 TA 接管你');
@@ -1487,6 +1661,7 @@
     if (!next) return;
     const moved = stepActor(d, r, g, 'me', next.x, next.y, { quiet: false, byAI: true });
     if (!moved) return;
+    sfx('taStep');
     if (g.me.done && g.lend.state === 'accepted') g.lend.state = 'none';
     save();
     render();
@@ -1513,6 +1688,7 @@
     g.takeover.tries = (g.takeover.tries || 0) + 1;
     g.takeover.due = now + randInt(650, 1150);
     pushLog(r, '你向 ' + taName(r) + ' 申请接管方向，等 TA 回应…');
+    sfx('ask');
     save();
     render();
   }
@@ -1534,6 +1710,7 @@
       if (g.lend) g.lend.state = 'none';
       pushLog(r, name + ' 同意了：' + pick(TAKE_ACCEPT_LINES));
       toast(name + ' 同意由你接管方向');
+      sfx('accept');
       clearTaTimer();
       clearLendAutoTimer();
     } else {
@@ -1541,6 +1718,7 @@
       g.takeover.retryAt = Date.now() + 3000;
       pushLog(r, name + ' 想再自己走走：' + pick(TAKE_REJECT_LINES));
       toast(name + ' 想再自己走走');
+      sfx('reject');
     }
     save();
     render();
@@ -1591,6 +1769,7 @@
     g.lend.tries = (g.lend.tries || 0) + 1;
     g.lend.due = now + randInt(650, 1150);
     pushLog(r, '你请 ' + name + ' 接管你的方向，等 TA 回应…');
+    sfx('ask');
     save();
     render();
   }
@@ -1612,11 +1791,13 @@
       g.control = 'me';
       pushLog(r, name + ' 接过你的方向：' + pick(LEND_ACCEPT_LINES));
       toast(name + ' 开始接管你，带你找钥匙和出口');
+      sfx('accept');
     } else {
       g.lend.state = 'rejected';
       g.lend.retryAt = Date.now() + 4000;
       pushLog(r, name + ' 想先看你走一段：' + pick(LEND_REJECT_LINES));
       toast(name + ' 想先看你走一段');
+      sfx('reject');
     }
     save();
     render();
@@ -1634,6 +1815,7 @@
     g.control = 'me';
     pushLog(r, '你同意让 ' + name + ' 接管：TA 接过你的方向，带你往出口走。');
     toast(name + ' 开始接管你');
+    sfx('accept');
     save();
     render();
   }
@@ -1645,6 +1827,7 @@
     g.lend.state = 'rejected';
     g.lend.retryAt = Date.now() + 25000;
     pushLog(r, '你摆摆手，自己继续找路。');
+    sfx('reject');
     save();
     render();
   }
@@ -1691,6 +1874,7 @@
     g.lend.state = 'offering';
     g.lend.due = now + 15000;
     const name = taName(r);
+    sfx('offer');
     pushLog(r, name + ' 看你停了一会儿：' + pick(LEND_OFFER_LINES));
     toast(name + ' 想接管你的方向');
     save();
@@ -1731,6 +1915,7 @@
           '<h2>迷宫</h2>' +
         '</div>' +
         '<div class="mz-hero-acts">' +
+          soundBtnHtml('mz-btn sm ghost', false) +
           (inGame ? '<button type="button" class="mz-btn sm ghost" data-mz-to-room>回房间</button>' : '') +
           '<button type="button" class="mz-btn sm ghost" data-mz-rules>玩法</button>' +
         '</div>' +
@@ -2110,6 +2295,7 @@
           '<div class="mz-hud-map"><span class="mz-kicker">' + esc(si.name) + ' · ' + esc(m.name) + ' · ' + g.n + ' × ' + g.n + '</span>' +
             '<em>房间 #' + esc(r.code) + ' · 图 #' + seedTag + (totalKeys ? ' · 钥匙 ' + gotKeys + '/' + totalKeys : '') + '</em></div>' +
           '<div class="mz-hud-right">' +
+            soundBtnHtml('mz-mini-btn', true) +
             '<button type="button" class="mz-mini-btn" data-mz-rules>玩法</button>' +
             '<div class="mz-timer' + (danger ? ' danger' : '') + '" id="mz-timer"><span>' + (over ? '用时' : '剩余') + '</span><b id="mz-time">' + MC.fmtTime(timeMs) + '</b></div>' +
           '</div>' +
@@ -2797,6 +2983,14 @@
     const b = t.closest ? t.closest('button') : null;
     if (!b || !UI.root || !UI.root.contains(b)) return;
     if (b.disabled) return;
+    if (b.hasAttribute('data-mz-sound')) {
+      const d = load();
+      d.sound = !(d.sound !== false);
+      save();
+      render();
+      if (d.sound !== false) sfx('click');
+      return;
+    }
     const dir = b.dataset && b.dataset.mzDir;
     if (dir) { moveActive(dir); return; }
     if (b.hasAttribute('data-mz-create')) { createRoom(); return; }
@@ -2860,6 +3054,13 @@
       render();
     }
   }
+  function onRootClick(e) {
+    const seq = sfxTick;
+    onClick(e);
+    if (sfxTick !== seq) return;
+    const b = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (b && !b.disabled) sfx('click');
+  }
   function onKey(e) {
     if (!alive()) return;
     if (e.target && /^(input|textarea|select)$/i.test(e.target.tagName || '')) return;
@@ -2898,7 +3099,7 @@
     const had = !!UI.root;
     if (had) stampLeave();
     clearTimers();
-    window.removeEventListener('click', onClick);
+    window.removeEventListener('click', onRootClick);
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('orientationchange', onResize);
@@ -2929,7 +3130,7 @@
     UI.root = document.createElement('div');
     UI.root.className = 'mz-app';
     el.appendChild(UI.root);
-    UI.root.addEventListener('click', onClick);
+    UI.root.addEventListener('click', onRootClick);
     window.addEventListener('keydown', onKey);
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);

@@ -158,7 +158,6 @@
   background:rgba(255,255,255,.72);
   font:inherit;font-size:11px;color:#26241f;outline:none;
 }
-.stk-gpick-q:focus{background:#fff;border-color:rgba(180,115,131,.5)}
 .stk-gpick-list{flex:1;min-height:0;overflow-y:auto;padding:2px 12px 14px;scrollbar-width:none}
 .stk-gpick-list::-webkit-scrollbar{display:none}
 .stk-grow{

@@ -103,6 +103,12 @@ body.night .vc-app:not(.is-light), .vc-app.is-dark{
   flex:none;position:relative;z-index:6;min-height:44px;
   background:var(--wx-top);border-bottom:.5px solid var(--wx-border);
 }
+/* 非真全屏（主屏幕独立应用 / 普通浏览器）时面板状态栏被全局隐藏：
+   顶栏自己让出刘海 / 系统状态栏，真全屏仍由 .panel-status 负责 */
+html:not(.real-fs) .vc-app > .vc-top{
+  min-height:calc(44px + var(--safe-t,0px));
+  padding-top:var(--safe-t,0px);
+}
 .vc-top-title{font-size:16px;font-weight:600;letter-spacing:0;color:var(--wx-text);line-height:1.25}
 .vc-top-main{
   display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;
@@ -679,7 +685,6 @@ body.night .vc-app:not(.is-light) .vc-msg.them.kind-family .vc-msg-body::after, 
   flex:1;min-width:0;min-height:40px;margin-bottom:1px;display:flex;align-items:center;
   padding:0 10px;border-radius:6px;background:var(--wx-input);border:0;
 }
-.vc-inp-wrap:focus-within{border-color:transparent;box-shadow:none}
 .vc-inp{
   width:100%;min-height:24px;max-height:96px;padding:7px 0;border:0;outline:none;resize:none;
   background:transparent;color:var(--wx-text);font-family:inherit;font-size:calc(17px * var(--vc-scale,1));line-height:24px;
@@ -708,7 +713,7 @@ body.night .vc-app:not(.is-light) .vc-msg.them.kind-family .vc-msg-body::after, 
 /* ---------- 底栏 + iPhone Home 条 ---------- */
 .vc-tabs{
   flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-  padding:5px 0 calc(4px + var(--safe-b,0px));
+  padding:5px 0 4px;
   background:var(--wx-bar);border-top:.5px solid var(--wx-border);
 }
 .vc-tab{
@@ -735,8 +740,13 @@ body.night .vc-app:not(.is-light) .vc-msg.them.kind-family .vc-msg-body::after, 
   background:var(--wx-red);color:#fff;text-align:center;
   font:500 10px/16px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-style:normal;letter-spacing:0;
 }
+/* 安全区留在 Home 条下方（合法 / 可点区永远在系统手势条之上）：
+   不要把 --safe-b 加到 .vc-tabs 上，否则 Home 条会被挤进底部原生手势区，
+   真机上与系统指示条重叠、点不到 */
 .vc-homebar{
-  flex:none;width:100%;height:20px;padding:0;border:0;background:var(--wx-bar);
+  flex:none;width:100%;height:calc(20px + var(--safe-b,0px));
+  padding:0 0 var(--safe-b,0px);box-sizing:border-box;
+  border:0;background:var(--wx-bar);
   display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-appearance:none;appearance:none;
   -webkit-tap-highlight-color:transparent;
 }
@@ -809,6 +819,11 @@ body.night .vc-app:not(.is-light) .vc-moment-cover.has-img, .vc-app.is-dark .vc-
 .vc-post-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;position:relative}
 .vc-post-name{display:inline-block;align-self:flex-start;max-width:100%;padding:0;border:0;background:transparent;font-family:inherit;text-align:left;cursor:pointer;font-size:16px;font-weight:600;letter-spacing:0;line-height:1.3;color:var(--wx-link);-webkit-appearance:none;appearance:none}
 .vc-post-name:active{opacity:.7}
+.vc-post-status{display:inline-flex;align-self:flex-start;align-items:center;gap:4px;max-width:100%;margin:1px 0 0;padding:2px 8px;border-radius:10px;background:var(--wx-bar);color:var(--wx-text2);font-size:12px;line-height:1.5}
+.vc-post-status-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px}
+.vc-post-status-ic .vc-st-ic,.vc-post-status-ic .vc-st-ic svg{width:14px;height:14px}
+.vc-post-status-ic .vc-st-emoji{font-size:13px;line-height:1}
+.vc-post-status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-post-text{margin:1px 0 0;font-size:15px;line-height:1.55;letter-spacing:0;color:var(--wx-text);white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}
 .vc-post-text.is-fold{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .vc-post-unfold{align-self:flex-start;margin:0;padding:2px 0 0;border:0;background:transparent;color:var(--wx-link);font-family:inherit;font-size:14px;line-height:1.4;cursor:pointer;-webkit-appearance:none;appearance:none}
@@ -1138,10 +1153,13 @@ body.night .vc-app:not(.is-light) .vc-status-page, .vc-app.is-dark .vc-status-pa
 .vc-sp-close{flex:none;width:38px;height:38px;padding:0;border:0;background:transparent;color:#fff;display:grid;place-items:center;cursor:pointer;-webkit-appearance:none;appearance:none}
 .vc-sp-close svg{width:24px;height:24px;stroke-width:1.9}
 .vc-sp-close:active{opacity:.6}
-.vc-sp-title{position:absolute;left:72px;right:88px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;pointer-events:none}
+.vc-sp-title{position:absolute;left:72px;right:72px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;pointer-events:none}
 .vc-sp-title b{font-size:19px;font-weight:600;letter-spacing:.02em;color:#fff;line-height:1.3}
 .vc-sp-title small{font-size:11px;color:rgba(255,255,255,.78)}
-.vc-sp-me{flex:none;display:block;width:52px;height:52px;margin-left:auto;border-radius:50%;overflow:hidden;border:2px solid rgba(255,255,255,.88);background:rgba(255,255,255,.22);box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.vc-sp-pub{flex:none;margin-left:auto;height:32px;padding:0 16px;border:0;border-radius:16px;background:rgba(255,255,255,.92);color:#3c4a2f;font-family:inherit;font-size:14px;font-weight:600;line-height:32px;cursor:pointer;-webkit-appearance:none;appearance:none}
+.vc-sp-pub:active{opacity:.78}
+.vc-sp-pub[disabled]{opacity:.45;cursor:default}
+.vc-sp-me{flex:none;display:block;width:42px;height:42px;border-radius:50%;overflow:hidden;border:2px solid rgba(255,255,255,.88);background:rgba(255,255,255,.22);box-shadow:0 2px 8px rgba(0,0,0,.12)}
 .vc-sp-me .vc-ava{width:100%;height:100%;border-radius:50%;background:#c8c8c8}
 .vc-sp-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:2px 12px calc(26px + var(--safe-b,0px));display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .vc-sp-card{flex:none;padding:12px 6px 6px;border-radius:14px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.10);box-shadow:0 2px 12px rgba(0,0,0,.04);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
@@ -1156,16 +1174,24 @@ body.night .vc-app:not(.is-light) .vc-status-page, .vc-app.is-dark .vc-status-pa
 .vc-sp-ic svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .vc-sp-ic.big{width:34px;height:34px}
 .vc-sp-ic.big svg{width:34px;height:34px}
-.vc-sp-writecard{padding:6px;display:flex;justify-content:center}
-.vc-sp-write{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 46px;border:0;border-radius:12px;background:transparent;color:#fff;font-family:inherit;font-size:13px;cursor:pointer;-webkit-appearance:none;appearance:none}
-.vc-sp-write:active{background:rgba(255,255,255,.14)}
-.vc-sp-write .vc-sp-ic.big{width:52px;height:52px;border:1.5px solid rgba(255,255,255,.62);border-radius:50%;background:rgba(255,255,255,.06);transition:border-color .16s ease,background-color .16s ease}
-.vc-sp-write:hover .vc-sp-ic.big{border-color:rgba(255,255,255,.85);background:rgba(255,255,255,.10)}
 .vc-status-current{flex:none;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.12);color:#fff}
 .vc-status-current .vc-sp-ic{width:24px;height:24px}
 .vc-status-current .vc-sp-ic svg{width:24px;height:24px}
-.vc-status-current b{flex:1;min-width:0;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc-status-cur-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.vc-status-current b{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc-status-current small{font-size:11px;line-height:1.45;color:rgba(255,255,255,.8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vc-status-current button{flex:none;padding:5px 10px;border:0;border-radius:12px;background:rgba(0,0,0,.18);color:#fff;font-family:inherit;font-size:12px;cursor:pointer;-webkit-appearance:none;appearance:none}
+.vc-sp-compose{padding:12px 12px 10px;display:flex;flex-direction:column;gap:10px}
+.vc-sp-compose-row{display:flex;align-items:flex-start;gap:10px}
+.vc-sp-text{flex:1;min-width:0;height:58px;padding:9px 11px;border:1px solid rgba(255,255,255,.22);border-radius:12px;background:rgba(0,0,0,.12);color:#fff;font-family:inherit;font-size:14px;line-height:1.5;resize:none;outline:none;-webkit-appearance:none;appearance:none}
+.vc-sp-text::placeholder{color:rgba(255,255,255,.66)}
+.vc-sp-text:focus{border-color:rgba(255,255,255,.55);background:rgba(0,0,0,.16)}
+.vc-sp-picked{display:flex;align-items:center;gap:6px;min-height:26px;padding:4px 8px;border-radius:10px;background:rgba(255,255,255,.14);color:#fff;font-size:12px;line-height:1.4}
+.vc-sp-picked.on{background:rgba(255,255,255,.24)}
+.vc-sp-picked-ic{flex:none;display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center}
+.vc-sp-picked-ic .vc-st-ic,.vc-sp-picked-ic .vc-st-ic svg{width:16px;height:16px}
+.vc-sp-picked-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.vc-sp-picked-hint{color:rgba(255,255,255,.72)}
 
 /* ---------- 资料 / 外观子页 ---------- */
 .vc-profile-body{padding:0 0 calc(14px + var(--safe-b,0px))}
@@ -1215,7 +1241,6 @@ body.night .vc-app:not(.is-light) .vc-chatbg-demo-bubble.them, .vc-app.is-dark .
 @keyframes vcPageIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 .vc-top-actions .vc-top-icon{width:40px}
 .vc-searchbar{transition:box-shadow .16s ease,background-color .16s ease}
-.vc-searchbar:focus-within{box-shadow:0 0 0 2px rgba(7,193,96,.12)}
 
 @media (prefers-reduced-motion:reduce){
   .vc-app *,.vc-app *::before,.vc-app *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
@@ -1354,7 +1379,9 @@ body.night .vc-app:not(.is-light) .vc-qk-note, .vc-app.is-dark .vc-qk-note{color
   -webkit-appearance:none;appearance:none;
 }
 .vc-author-status-now:active{background:var(--wx-press)}
-.vc-author-status-now > span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vc-author-status-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.vc-author-status-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vc-author-status-main small{font-size:11px;line-height:1.45;color:var(--wx-text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-author-status-now em{flex:none;font-style:normal;font-size:11px;color:var(--wx-text3)}
 .vc-author-status-none{display:block;padding:12px;border-radius:12px;background:var(--wx-bg);color:var(--wx-text3);font-size:13px}
 .vc-st-log-item{
@@ -1368,6 +1395,7 @@ body.night .vc-app:not(.is-light) .vc-qk-note, .vc-app.is-dark .vc-qk-note{color
 .vc-st-log-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .vc-st-log-main b{font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-st-log-main small{font-size:11px;color:var(--wx-text3)}
+.vc-st-caption{font-size:12px;line-height:1.5;color:var(--wx-text2);word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .vc-st-log-item.is-active .vc-st-log-main b{color:var(--wx-link)}
 .vc-st-empty{display:flex;flex-direction:column;align-items:center;gap:5px;padding:18px 8px;text-align:center;color:var(--wx-text2)}
 .vc-st-empty b{font-size:14px;font-weight:500}
@@ -1378,6 +1406,7 @@ body.night .vc-app:not(.is-light) .vc-qk-note, .vc-app.is-dark .vc-qk-note{color
 .vc-status-detail-ic .vc-st-ic{width:30px;height:30px}
 .vc-status-detail-ic .vc-st-ic svg{width:30px;height:30px}
 .vc-status-detail b{font-size:18px;font-weight:600;color:var(--wx-text);word-break:break-word}
+.vc-status-caption{margin:2px 0 0;max-width:100%;font-size:14px;line-height:1.65;color:var(--wx-text);white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}
 .vc-status-detail small{font-size:12px;color:var(--wx-text2)}
 .vc-status-detail em{font-style:normal;font-size:11px;color:var(--wx-text3)}
 .vc-status-detail-empty{padding:30px 18px}

@@ -849,7 +849,6 @@ button.dc-font-row{cursor:pointer;-webkit-appearance:none;appearance:none}
   background:#fff;color:#26241f;
   font:inherit;font-size:12.5px;outline:none;-webkit-appearance:none;appearance:none;
 }
-.cw-input:focus{border-color:rgba(38,36,31,.32)}
 .cw-textarea{height:92px;padding:9px 11px;line-height:1.65;resize:vertical}
 .cw-photo-edit{
   height:132px;margin:0 2px 8px;border-radius:14px;overflow:hidden;

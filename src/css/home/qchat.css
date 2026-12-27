@@ -156,9 +156,12 @@ body.night .qc-lvb{background:rgba(236,233,225,.1);color:var(--ink, #ece9e1)}
 .qc-top-plus svg{width:24px;height:24px;stroke-width:1.7}
 .qc-title{flex:1;min-width:0;margin:0;line-height:1.3;text-align:left}
 
-/* 底部 Home 条：与 vchat 一致，在根页面点它返回桌面（触屏没有 Esc） */
+/* 底部 Home 条：与 vchat 一致，在根页面点它返回桌面（触屏没有 Esc）
+   安全区留在 Home 条下方：可点区在系统手势条之上，不再与原生指示条重叠 */
 .qc-homebar{
-  flex:none;width:100%;height:20px;padding:0;border:0;background:var(--qc-nav);
+  flex:none;width:100%;height:calc(20px + var(--safe-b, env(safe-area-inset-bottom,0px)));
+  padding:0 0 var(--safe-b, env(safe-area-inset-bottom,0px));box-sizing:border-box;
+  border:0;background:var(--qc-nav);
   display:flex;align-items:center;justify-content:center;cursor:pointer;
   -webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent;
 }
@@ -210,7 +213,7 @@ body.night .qc-homebar i{background:rgba(255,255,255,.28)}
 .qc-bottom-nav{
   flex:none;display:flex;align-items:stretch;position:relative;z-index:5;
   
-  padding:0 0 var(--safe-b, env(safe-area-inset-bottom,0px));
+  padding:0;
   box-sizing:border-box;
   
 }
@@ -769,9 +772,15 @@ body.night .qc-tool:active,body.night .qc-tool.active,body.night .qc-plus-btn:ac
 .qc-rec-txt{font-size:12.5px;font-weight:500;line-height:1.2}
 .qc-rec-time{font-style:normal;font-size:11px;opacity:.82;font-variant-numeric:tabular-nums}
 
-/* ---------------- 底部面板槽位：320dp 白底，与 QQ 一致 ---------------- */
+/* ---------------- 底部面板槽位：320dp 白底，与 QQ 一致 ----------------
+   情绪/加号面板自己把底部安全区垫在内部（高度 + safe-b），
+   不要再靠负 margin 抵消输入栏的 safe-b，否则面板底部的分类 / 完成
+   会落到系统手势条里 */
 .qc-panel-emoji{
-  height:320px;margin:2px -8px calc(-2px - var(--safe-b, env(safe-area-inset-bottom,0px)));
+  height:calc(320px + var(--safe-b, env(safe-area-inset-bottom,0px)));
+  margin:2px -8px 0;
+  padding-bottom:var(--safe-b, env(safe-area-inset-bottom,0px));
+  box-sizing:border-box;
   display:flex;flex-direction:column;overflow:hidden;
   background:var(--qc-card);border-top:.5px solid var(--qc-divider);
 }
@@ -843,7 +852,8 @@ body.night .qc-tool:active,body.night .qc-tool.active,body.night .qc-plus-btn:ac
 .qc-panel-done{flex:none;font-size:13px;color:var(--qc-blue);font-weight:500;padding:0 6px;font-family:inherit}
 
 .qc-panel-plus{
-  margin:2px -8px calc(-2px - var(--safe-b, env(safe-area-inset-bottom,0px)));
+  margin:2px -8px 0;
+  padding-bottom:calc(8px + var(--safe-b, env(safe-area-inset-bottom,0px)));
   box-sizing:border-box;overflow-y:auto;
   background:var(--qc-card);border-top:.5px solid var(--qc-divider);
   scrollbar-width:none;
@@ -1361,7 +1371,7 @@ body.night .qc-search{background:var(--qc-wx-bar);border:0;box-shadow:none}
 
 /* 底栏 */
 .qc-bottom-nav{
-  height:calc(54px + var(--safe-b, env(safe-area-inset-bottom,0px)));
+  height:54px;
   
   -webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;
 }
@@ -1643,21 +1653,11 @@ body.night .qc-app textarea:focus-visible{outline:0!important}
   min-height:112px;border-radius:12px;border:1px solid var(--qc-hair);
   background:var(--qc-wx-bar);padding:12px 13px;font-size:14.5px;line-height:1.6;
 }
-.qc-post-text:focus{
-  border-color:rgba(0,0,0,.18);background:var(--qc-wx-card);
-  box-shadow:0 0 0 3px rgba(0,0,0,.04);
-}
-body.night .qc-post-text:focus{border-color:rgba(255,255,255,.22);box-shadow:0 0 0 3px rgba(255,255,255,.05)}
 .qc-amt-field{
   display:flex;align-items:center;gap:8px;padding:11px 14px;margin-bottom:10px;
   border:1px solid var(--qc-hair);border-bottom:1px solid var(--qc-hair);border-radius:12px;
   background:var(--qc-wx-bar);
 }
-.qc-amt-field:focus-within{
-  border-color:rgba(0,0,0,.18);background:var(--qc-wx-card);
-  box-shadow:0 0 0 3px rgba(0,0,0,.04);
-}
-body.night .qc-amt-field:focus-within{border-color:rgba(255,255,255,.22);box-shadow:0 0 0 3px rgba(255,255,255,.05)}
 .qc-amt-field span{font-size:20px;font-weight:600;color:var(--qc-wx-text)}
 .qc-amt-field input{font-size:26px;font-weight:700;color:var(--qc-wx-text);background:transparent}
 .qc-bless-field{
@@ -1665,7 +1665,6 @@ body.night .qc-amt-field:focus-within{border-color:rgba(255,255,255,.22);box-sha
   padding:9px 12px;margin-bottom:12px;border:1px solid var(--qc-hair);
   border-bottom:1px solid var(--qc-hair);border-radius:10px;background:var(--qc-wx-bar);
 }
-.qc-bless-field:focus-within{background:var(--qc-wx-card);border-color:rgba(0,0,0,.18)}
 .qc-bless-field input{display:block;width:100%;box-sizing:border-box;font-size:14px;padding:2px 0}
 .qc-field input:focus-visible{outline:0!important}
 .qc-field{padding:11px 2px}
@@ -1763,8 +1762,6 @@ body.night .qc-app{
 .qc-tabs-page{background:var(--qc-wx-bg)}
 .qc-top-zone{background:var(--qc-title-bg);border-bottom:.5px solid var(--qc-wx-divider)}
 .qc-search{background:var(--qc-wx-bar);border-radius:18px;height:38px}
-.qc-search:focus-within{background:var(--qc-wx-card);box-shadow:inset 0 0 0 1px rgba(43,108,246,.35)}
-body.night .qc-search:focus-within{background:var(--qc-wx-card);box-shadow:inset 0 0 0 1px rgba(76,141,255,.42)}
 .qc-bottom-nav{background:var(--qc-nav);border-top:.5px solid var(--qc-wx-divider)}
 .qc-nav-btn{color:var(--qc-wx-faint)}
 
@@ -1856,13 +1853,13 @@ body.night .qc-card-tag{background:rgba(255,255,255,.08);color:#9a9da3}
   background:var(--qc-compose-bg);border-top:.5px solid var(--qc-wx-divider);
   padding:9px 12px calc(5px + var(--safe-b, env(safe-area-inset-bottom,0px)));
 }
+/* 面板展开时安全区交给面板自己垫，避免叠两层 */
+.qc-compose.panel-open{padding-bottom:0}
 .qc-input-wrap{
   min-height:42px;border-radius:21px;background:var(--qc-wx-bar);
   border:1px solid transparent;padding:10px 15px;box-shadow:none;
 }
 body.night .qc-input-wrap{background:#141416;border-color:rgba(255,255,255,.14)}
-.qc-input-wrap:focus-within{border-color:rgba(43,108,246,.35);box-shadow:0 0 0 3px rgba(43,108,246,.1)}
-body.night .qc-input-wrap:focus-within{border-color:rgba(76,141,255,.5);box-shadow:0 0 0 3px rgba(76,141,255,.12)}
 .qc-hold-btn{border-radius:21px;background:var(--qc-wx-bar);border:1px solid transparent}
 body.night .qc-hold-btn{background:#141416;border-color:rgba(255,255,255,.14)}
 .qc-send-btn{
@@ -1978,12 +1975,6 @@ body.night .qc-zone .qc-empty em{color:#8f9298}
 .qc-dlg-primary,.qc-empty-btn{background:var(--qc-blue);color:#fff}
 .qc-status-opt.on{border-color:transparent}
 .qc-amt-field,.qc-bless-field,.qc-post-text{background:var(--qc-wx-bar);border:1px solid var(--qc-hair)}
-.qc-post-text:focus,.qc-amt-field:focus-within,.qc-bless-field:focus-within{
-  background:var(--qc-wx-card);border-color:rgba(43,108,246,.4);box-shadow:0 0 0 3px rgba(43,108,246,.1);
-}
-body.night .qc-post-text:focus,body.night .qc-amt-field:focus-within,body.night .qc-bless-field:focus-within{
-  border-color:rgba(76,141,255,.5);box-shadow:0 0 0 3px rgba(76,141,255,.12);
-}
 .qc-amt-chip.on{background:var(--qc-blue-soft);color:var(--qc-blue)}
 .qc-card-mini-btn.on{color:var(--qc-blue);border-color:rgba(43,108,246,.28);background:var(--qc-blue-soft)}
 .qc-field input:focus{outline:0!important}

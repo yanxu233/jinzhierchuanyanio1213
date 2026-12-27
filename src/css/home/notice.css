@@ -364,11 +364,6 @@
   transition:background .18s ease,border-color .18s ease,box-shadow .18s ease;
 }
 .beta-field input::placeholder{font-size:11px;letter-spacing:.08em;color:rgba(38,36,31,.28)}
-.beta-field input:focus{
-  background:#fff;
-  border-color:rgba(180,115,131,.34);
-  box-shadow:0 0 0 4px rgba(180,115,131,.06);
-}
 .beta-err{
   min-height:14px;margin:6px 2px 0;
   font-size:10px;letter-spacing:.02em;color:#9c5b63;

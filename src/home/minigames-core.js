@@ -331,7 +331,7 @@
   }
 
   /* ---------------- WebAudio 合成音效（无外部素材，跟随全站音效总开关与音量） ---------------- */
-  let AC = null;
+  let AC = null, sfxTick = 0;
   function sysSound() {
     try {
       if (typeof window !== 'undefined' && window.YanioSystem && typeof window.YanioSystem.get === 'function') {
@@ -435,6 +435,7 @@
     } catch (e) {}
   }
   function sfx(kind, opts) {
+    sfxTick++;
     opts = opts || {};
     if (isSoundOn()) haptic(kind, opts);
     if (!sfxAllowed()) return;
@@ -649,6 +650,19 @@
         openPop.hidden = true;
         const b = root.querySelector('[data-mg-sound]');
         if (b) b.setAttribute('aria-expanded', 'false');
+      });
+    }
+    /* 游戏内按钮统一补一声游戏自己的点按音；已有专属 sfx 的按钮不再重复 */
+    const app = root.querySelector('.mg-app');
+    if (app && !app.__mgTapBound) {
+      app.__mgTapBound = true;
+      let tapSeq = 0;
+      app.addEventListener('click', function () { tapSeq = sfxTick; }, true);
+      app.addEventListener('click', function (e) {
+        const btn = e.target && e.target.closest ? e.target.closest('button,[role="button"]') : null;
+        if (!btn || btn.disabled) return;
+        if (sfxTick !== tapSeq) return;
+        sfx('click');
       });
     }
     paintPop();

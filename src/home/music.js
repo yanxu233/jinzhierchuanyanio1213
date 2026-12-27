@@ -849,7 +849,12 @@
     try { raw = localStorage.getItem(KEY); } catch (e) {}
     if (!raw) DB = normState(defaultState());
     else { try { DB = normState(JSON.parse(raw)); } catch (e) { DB = normState(defaultState()); } }
-    if (syncIdentityProfile()) saveDb();
+    /* 旧版资料迁到全局名片属于打开应用时的后台整理，静音写盘，别误弹「已保存」 */
+    (function () {
+      const run = function () { if (syncIdentityProfile()) saveDb(); };
+      if (window.Y && Y.util && Y.util.quiet) Y.util.quiet(run);
+      else run();
+    })();
   }
   function saveDb() {
     if (!DB) return false;
@@ -5628,7 +5633,10 @@
   });
   function onIdentitySync() {
     if (!alive()) return;
-    if (syncIdentityProfile()) saveDb();
+    /* 同步旧资料也是后台整理，静音写盘 */
+    const run = function () { if (syncIdentityProfile()) saveDb(); };
+    if (window.Y && Y.util && Y.util.quiet) Y.util.quiet(run);
+    else run();
     render();
   }
   window.addEventListener('yanio:identity', onIdentitySync);

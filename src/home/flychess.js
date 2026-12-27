@@ -180,7 +180,7 @@
   }
 
   /* ---------------- 音效（WebAudio 合成，无外部文件） ---------------- */
-  let AC = null;
+  let AC = null, sfxTick = 0;
   function sysSound() {
     try {
       if (window.YanioSystem && typeof window.YanioSystem.get === 'function') {
@@ -260,6 +260,7 @@
     } catch (e) {}
   }
   function sfx(kind) {
+    sfxTick++;
     if (!soundOn() || soundVol() <= 0) return;
     const ctx = ac();
     if (!ctx) return;
@@ -1397,7 +1398,13 @@
     lastViewKey = '';
     appRoot = el;
     appRoot.innerHTML = '';
-    appRoot.onclick = onRootClick;
+    appRoot.onclick = function (e) {
+      const seq = sfxTick;
+      onRootClick(e);
+      if (sfxTick !== seq) return;
+      const b = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (b && !b.disabled) sfx('click');
+    };
     render();
   }
   function teardown() {
