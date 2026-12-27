@@ -8,7 +8,11 @@
 .p4-game[data-uninstalled="1"],
 .p3-widgets[data-uninstalled="1"],
 .p4-widgets[data-uninstalled="1"],
-#p2-xprof[data-uninstalled="1"]{display:none!important}
+#p2-xprof[data-uninstalled="1"],
+#p2-music[data-uninstalled="1"],
+#p4-mail[data-uninstalled="1"],
+.cw-host[data-uninstalled="1"],
+.cw-card[data-uninstalled="1"]{display:none!important}
 .p3-widgets[data-single="1"]{grid-template-columns:1fr}
 .p4-games-grid[data-count="1"]{grid-template-columns:1fr}
 .p4-games-grid[data-count="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}

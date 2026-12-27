@@ -2,7 +2,7 @@
    yanio · 聊天：输入栏「+」功能面板
    点输入栏右侧加号，在输入框上方弹出功能网格：
    - 添加图片 / 拍一拍 / 表情包 / 红包 / 礼物
-   - 音乐 / 雪迹 / 问心 / 触碰（由桌面父页在当前页上弹出快捷面板）
+   - 礼物 / 音乐 / 雪迹 / 问心 / 触碰（由桌面父页在当前聊天上弹出快捷面板，直接挑礼物 / 分享歌 / 写雪迹 / 发题卡 / 选触碰动作并发送）
    - 通话：装饰挂机通话（只发请求给顶层浮条，不接底栏「通话」那套）
    梦角视角保留基础功能；真实预览（?preview=1）不接管加号。
    ============================================================ */
@@ -72,11 +72,11 @@
     actHtml('poke', ICON_POKE, '拍一拍', '轻拍 TA 一下') +
     actHtml('sticker', ICON_STICKER, '表情包', '字卡表情') +
     actHtml('packet', ICON_PACKET, '红包', '发个小红包') +
-    actHtml('gift', ICON_GIFT, '礼物', '打开小小心意铺') +
-    actHtml('music', ICON_MUSIC, '音乐', '打开音乐') +
-    actHtml('snow', ICON_SNOW, '雪迹', '打开雪迹') +
-    actHtml('wenxin', ICON_WENXIN, '问心', '打开问心') +
-    actHtml('touch', ICON_TOUCH, '触碰', '打开触碰') +
+    actHtml('gift', ICON_GIFT, '礼物', '挑一件送 TA') +
+    actHtml('music', ICON_MUSIC, '音乐', '分享一首歌') +
+    actHtml('snow', ICON_SNOW, '雪迹', '写一句到雪地') +
+    actHtml('wenxin', ICON_WENXIN, '问心', '发一张题卡') +
+    actHtml('touch', ICON_TOUCH, '触碰', '碰碰 TA') +
     (POV ? '' : actHtml('call', ICON_PHONE, '通话', '装饰挂机通话')) +
   '</div>';
   app.appendChild(sheet);
@@ -425,8 +425,10 @@
 
   function postParent(info) {
     try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage(info, '*');
+      /* 梦角手机里的聊天嵌在 views/phone 的 iframe 里，快捷面板由最外层桌面承载 */
+      var host = window.top || window.parent;
+      if (host && host !== window) {
+        host.postMessage(info, '*');
         return true;
       }
     } catch (e) {}

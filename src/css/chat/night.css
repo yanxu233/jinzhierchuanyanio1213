@@ -105,7 +105,9 @@ html.night .qk-q{color:#ece9e1}
 html.night .qk-main em{color:rgba(236,233,225,.5)}
 html.night .qk-ic{color:#e2a39b;background:rgba(226,163,155,.14)}
 html.night .qk-music .qk-ic{color:#cda2ef;background:rgba(205,162,239,.14)}
+html.night .qk-gift .qk-ic{color:#f0a39b;background:rgba(240,163,155,.14)}
 html.night .qk-tag{color:#cda2ef;background:rgba(205,162,239,.12)}
+html.night .qk-gift .qk-tag{color:#f0a39b;background:rgba(240,163,155,.12)}
 html.night .qk-opts span{color:rgba(236,233,225,.62);background:rgba(255,255,255,.07)}
 html.night .qk-acts span{color:#e2a39b;background:rgba(226,163,155,.13)}
 html.night .qk-note{color:rgba(236,233,225,.65)}

@@ -67,6 +67,12 @@
   function ac() {
     if (!soundOn()) return null;
     try {
+      /* 优先复用全站共享的 AudioContext，不再自己新建一个把背景音乐顶停 */
+      const sys = window.YanioSystem;
+      if (sys && typeof sys.audioCtx === 'function') {
+        const shared = sys.audioCtx();
+        if (shared) { AC = shared; return shared; }
+      }
       if (!AC) {
         const C = window.AudioContext || window.webkitAudioContext;
         if (!C) return null;

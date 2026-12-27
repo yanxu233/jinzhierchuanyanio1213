@@ -274,38 +274,90 @@
   });
 
   /* 四页顶部总高对齐：
-     第一页＝留言卡 + 天气 / 日历小组件；第二页＝动态主页卡在上 + 向日葵在下；
-     第三页已去掉顶部「慢慢记」纸页卡，直接从应用宫格开始；
-     第四页＝「玩一会儿」纸页卡。第二页两张卡一起补到第一页顶部总高。 */
+     第一页＝留言卡 + 天气 / 日历小组件；
+     第二页＝音乐卡在上 + 查岗记录 / 联系人收藏两个方格；
+     第三页＝动态主页卡在上 + 心跳 / 雪迹小组件；
+     第四页＝向日葵通栏卡。
+     各页顶部卡片凑到第一页顶部总高，下面应用宫格落在同一水平线。 */
   const wallEl = document.querySelector('.home-wall');
   const widgetsEl = document.querySelector('.home-widgets');
   const xprofEl = document.querySelector('#p2-xprof');
+  const musicEl = document.querySelector('#p2-music');
+  const p2SquaresEl = document.querySelector('#p2-squares');
   const sunEl = document.querySelector('#p2-sun');
-  const p4Brief = document.querySelector('#p4-brief');
+  const p4SquaresEl = document.querySelector('#p4-squares');
+  const p3WidgetsEl = document.querySelector('.p3-widgets');
+  const pageEls = Array.prototype.slice.call(track.querySelectorAll('.apps-page'));
+  const p1AppsEl = document.querySelector('.p1-apps');
   let rowsRaf = 0;
+  function elShown(el) {
+    if (!el) return false;
+    if (el.getAttribute && el.getAttribute('data-uninstalled') === '1') return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  }
+  function alignPair(topEl, bottomEl, target, gap) {
+    if (topEl) topEl.style.minHeight = '';
+    if (bottomEl) bottomEl.style.minHeight = '';
+    const topH = elShown(topEl) ? topEl.getBoundingClientRect().height : 0;
+    const botH = elShown(bottomEl) ? bottomEl.getBoundingClientRect().height : 0;
+    /* 两张卡都在时才凑到第一页顶部总高；卸载掉一张后保持自然高度，不把剩下的一张单独拉长 */
+    if (!(topH > 0 && botH > 0)) return;
+    const extra = target - topH - botH - gap;
+    if (extra <= 0.5) return;
+    const add = extra / 2;
+    topEl.style.minHeight = (topH + add).toFixed(2) + 'px';
+    bottomEl.style.minHeight = (botH + add).toFixed(2) + 'px';
+  }
+  /* 第二 / 四页：两个方格保持正方形，上方通栏卡补足剩余高度（两页第一张卡统一到同一高度） */
+  function alignTopWithSquares(topEl, squaresEl, target, gap) {
+    if (topEl) topEl.style.minHeight = '';
+    if (squaresEl) squaresEl.style.removeProperty('--sq-h');
+    if (!topEl || !squaresEl) return;
+    if (!(elShown(topEl) && elShown(squaresEl))) return;
+    const cs = getComputedStyle(squaresEl);
+    const colGap = parseFloat(cs.columnGap || cs.gap || '0') || 0;
+    const cardW = (squaresEl.clientWidth - colGap) / 2;
+    if (!(cardW > 0)) return;
+    /* 正方形边长 = 卡片宽度；第一页顶部更高时把上方通栏卡拉到同一总高 */
+    squaresEl.style.setProperty('--sq-h', cardW.toFixed(2) + 'px');
+    const topH = topEl.getBoundingClientRect().height;
+    const rest = target - gap - cardW;
+    if (rest > topH + 0.5) topEl.style.minHeight = rest.toFixed(2) + 'px';
+  }
   function alignRows() {
     if (!wallEl || !widgetsEl) return;
     const wr = wallEl.getBoundingClientRect();
     const target = widgetsEl.getBoundingClientRect().bottom - wr.top;
     if (!(target > 40)) return;
-    if (p4Brief) {
-      p4Brief.style.minHeight = '';
-      const cur = p4Brief.getBoundingClientRect().height;
-      if (cur < target - 0.5) p4Brief.style.minHeight = target.toFixed(2) + 'px';
-    }
-    if (xprofEl) {
-      xprofEl.style.minHeight = '';
-      if (sunEl) sunEl.style.minHeight = '';
-      const xpH = xprofEl.getBoundingClientRect().height;
-      const sunH = sunEl ? sunEl.getBoundingClientRect().height : 0;
-      const page2 = xprofEl.closest('.p2-page');
-      const gap = page2 ? (parseFloat(getComputedStyle(page2).rowGap) || 0) : 0;
-      const extra = target - xpH - sunH - gap;
-      if (extra > 0.5) {
-        const add = extra / 2;
-        xprofEl.style.minHeight = (xpH + add).toFixed(2) + 'px';
-        if (sunEl) sunEl.style.minHeight = (sunH + add).toFixed(2) + 'px';
-      }
+    const p2Page = musicEl ? musicEl.closest('.p2-page') : null;
+    const p2Gap = p2Page ? (parseFloat(getComputedStyle(p2Page).rowGap) || 0) : 0;
+    alignTopWithSquares(musicEl, p2SquaresEl, target, p2Gap);
+    const p4Page = sunEl ? sunEl.closest('.p4-page') : null;
+    const p4Gap = p4Page ? (parseFloat(getComputedStyle(p4Page).rowGap) || 0) : 0;
+    alignTopWithSquares(sunEl, p4SquaresEl, target, p4Gap);
+    const p3Gap = p3WidgetsEl ? (parseFloat(getComputedStyle(p3WidgetsEl).marginTop) || 0) : 0;
+    alignPair(xprofEl, p3WidgetsEl, target, p3Gap);
+    alignVertical();
+  }
+  /* 高屏底部留白比顶部多：把四页内容一起往下挪到上下留白相近，宫格仍保持同一水平线。
+     矮屏 / 整页滚动（apps-page 高度自适应）或内容已满时不动，保留原紧凑间距。 */
+  function alignVertical() {
+    if (!pageEls.length || !p1AppsEl || !wallEl) return;
+    pageEls.forEach(function (p) {
+      if (p.style.paddingTop) p.style.paddingTop = '';
+    });
+    /* 矮屏走整页滚动（apps-page 高度自适应、overflow 放开）时保持原紧凑布局 */
+    if (getComputedStyle(pageEls[0]).overflowY === 'visible') return;
+    const baseTop = parseFloat(getComputedStyle(pageEls[0]).paddingTop) || 0;
+    const pageH = pageEls[0].clientHeight;
+    const contentH = p1AppsEl.getBoundingClientRect().bottom - wallEl.getBoundingClientRect().top;
+    if (!(pageH > 0) || !(contentH > 0)) return;
+    const bottomBlank = pageH - baseTop - contentH;
+    const extra = bottomBlank - baseTop;
+    if (extra > 8) {
+      const top = (baseTop + extra / 2).toFixed(2) + 'px';
+      pageEls.forEach(function (p) { p.style.paddingTop = top; });
     }
   }
   function syncRows() { alignRows(); }
@@ -328,7 +380,7 @@
   window.addEventListener('load', scheduleRows);
   window.addEventListener('resize', scheduleRows);
   window.addEventListener('orientationchange', scheduleRows);
-  ['yanio:identity', 'yanio:social', 'yanio:home-page', 'yanio:panel-close', 'yanio:widgets', 'yanio:material-ready', 'yanio:materials-updated', 'yanio:check-updated'].forEach(function (ev) {
+  ['yanio:identity', 'yanio:social', 'yanio:home-page', 'yanio:panel-close', 'yanio:widgets', 'yanio:material-ready', 'yanio:materials-updated', 'yanio:check-updated', 'yanio:apps-changed'].forEach(function (ev) {
     window.addEventListener(ev, scheduleRows);
   });
   /* 只在这些键变化时重新对齐各页高度：聊天消息 / 草稿 / 媒体等与布局无关的写入不触发测量 */
@@ -339,7 +391,7 @@
   });
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(scheduleRows);
-    [wallEl, widgetsEl, xprofEl, sunEl, p4Brief].forEach(function (el) { if (el) ro.observe(el); });
+    [wallEl, widgetsEl, musicEl, p2SquaresEl, sunEl, p4SquaresEl, xprofEl, p3WidgetsEl].forEach(function (el) { if (el) ro.observe(el); });
   }
 
   H.homePage = setPage;

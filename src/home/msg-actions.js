@@ -37,13 +37,14 @@
     const m = menu;
     menu = null;
     if (m.host && m.host.parentNode) m.host.parentNode.removeChild(m.host);
+    if (m.held && m.held.classList) m.held.classList.remove('ymm-held');
     document.removeEventListener('keydown', onMenuKey, true);
     document.removeEventListener('pointerdown', onMenuDown, true);
     window.removeEventListener('scroll', closeMenu, true);
     window.removeEventListener('resize', closeMenu);
     window.removeEventListener('yanio:panel-close', closeMenu);
   }
-  function place(host, anchor, x, y) {
+  function place(host, anchor, x, y, wx) {
     const card = host.querySelector('.ymm-card');
     if (!card) return;
     const w = card.offsetWidth || 200;
@@ -57,7 +58,8 @@
       topEdge = r.top;
       bottomEdge = r.bottom;
     }
-    const left = Math.max(8, Math.min(cx - w / 2, window.innerWidth - w - 8));
+    const pad = wx ? 6 : 8;
+    const left = Math.max(pad, Math.min(cx - w / 2, window.innerWidth - w - pad));
     let top = topEdge - h - 12;
     let below = false;
     if (top < 8) {
@@ -68,23 +70,40 @@
     card.style.left = left + 'px';
     card.style.top = top + 'px';
     host.classList.toggle('below', below);
+    const arrow = host.querySelector('.ymm-arrow');
+    if (arrow) {
+      const ax = Math.max(14, Math.min(w - 14, cx - left));
+      arrow.style.left = (left + ax - 6) + 'px';
+      arrow.style.top = (below ? top - 6 : top + h - 6) + 'px';
+    }
   }
   /* items: [{ key, label, icon, danger, onClick }] */
   function open(anchor, items, opts) {
     if (!items || !items.length) return;
     closeMenu();
     opts = opts || {};
+    const wx = opts.variant === 'wechat';
     const host = document.createElement('div');
-    host.className = 'ymm-pop';
+    host.className = 'ymm-pop' + (wx ? ' ymm-wx' : '');
+    if (wx) {
+      let app = null;
+      try { app = anchor && anchor.closest ? anchor.closest('[data-vc-app]') : null; } catch (e) {}
+      let dark = false;
+      if (app) dark = app.classList.contains('is-dark') || (!app.classList.contains('is-light') && document.body.classList.contains('night'));
+      else dark = document.body.classList.contains('night');
+      host.classList.toggle('ymm-dark', dark);
+    }
     host.innerHTML = '<div class="ymm-card" role="dialog" aria-label="消息操作">' +
       items.map(function (it, i) {
         return '<button type="button" data-ymm-i="' + i + '"' + (it.danger ? ' class="danger"' : '') + '>' +
-          '<i>' + esc(it.icon || '•') + '</i><span>' + esc(it.label) + '</span></button>';
+          (wx ? '' : '<i>' + esc(it.icon || '•') + '</i>') +
+          '<span>' + esc(it.label) + '</span></button>';
       }).join('') +
-    '</div>';
+    '</div>' + (wx ? '<span class="ymm-arrow" aria-hidden="true"></span>' : '');
     document.body.appendChild(host);
-    menu = { host: host };
-    place(host, anchor, opts.x, opts.y);
+    if (wx && anchor && anchor.classList) anchor.classList.add('ymm-held');
+    menu = { host: host, held: wx ? anchor : null };
+    place(host, anchor, opts.x, opts.y, wx);
     host.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-ymm-i]');
       if (!btn) return;

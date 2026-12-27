@@ -10,18 +10,66 @@
   /* ================= 纯规则（浏览器挂 window.MazeCore，Node 单测直接 require） ================= */
   function core() {
     const MAPS = {
-      small: { id: 'small', n: 15, name: '小径', sub: '15 × 15', tag: '轻松', desc: '林间小径，先熟悉怎么配合', braid: 0.18, rooms: 1 },
-      medium: { id: 'medium', n: 21, name: '回廊', sub: '21 × 21', tag: '标准', desc: '有环路和空厅，岔路变多', braid: 0.24, rooms: 2 },
-      large: { id: 'large', n: 25, name: '深宫', sub: '25 × 25', tag: '挑战', desc: '大迷宫，最好申请接管一起走', braid: 0.30, rooms: 3 }
+      small: { id: 'small', n: 15, sizes: [13, 15, 17], name: '小径', sub: '13–17 格', tag: '轻松', desc: '1 把钥匙 · 迷雾 · 限时逃出', braid: 0.18, rooms: 1, fog: 2.6, keys: 1, timeLimit: 120000 },
+      medium: { id: 'medium', n: 21, sizes: [19, 21, 23, 25], name: '回廊', sub: '19–25 格', tag: '标准', desc: '2 把钥匙 · 迷雾 · 限时逃出', braid: 0.24, rooms: 2, fog: 2.2, keys: 2, timeLimit: 180000 },
+      large: { id: 'large', n: 25, sizes: [25, 27, 29], name: '深宫', sub: '25–29 格', tag: '挑战', desc: '3 把钥匙 · 迷雾 · 限时逃出', braid: 0.30, rooms: 3, fog: 2.0, keys: 3, timeLimit: 240000 }
     };
     const MAP_ORDER = ['small', 'medium', 'large'];
     const DEFAULT_MAP = 'medium';
+    /* 21 种地貌 × 随机尺寸 × 4 种基础生成算法 × 随机地标/额外通道，每局都是新地图 */
+    const STYLES = {
+      forest: { id: 'forest', name: '密林', desc: '死路多、绕路长的经典迷宫', gen: 'dfs', braid: 0.02, rooms: 0, pattern: '' },
+      bush: { id: 'bush', name: '灌木', desc: '分叉密集、到处是小岔口', gen: 'prim', braid: 0.04, rooms: 0, pattern: '' },
+      kruskal: { id: 'kruskal', name: '疏林', desc: '均匀分叉的随机密林', gen: 'kruskal', braid: 0.03, rooms: 0, pattern: '' },
+      division: { id: 'division', name: '厅堂', desc: '长方形厅室用门洞串起来', gen: 'division', braid: 0.04, rooms: 0, pattern: '' },
+      loops: { id: 'loops', name: '回廊', desc: '环路多，容易绕回原地', gen: 'dfs', braid: 0.26, rooms: 0, pattern: '' },
+      courtyard: { id: 'courtyard', name: '庭院', desc: '开阔小院夹在密道之间', gen: 'dfs', braid: 0.08, rooms: 3, pattern: '' },
+      pillars: { id: 'pillars', name: '立柱阵', desc: '小广场里立着成排石柱', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'pillars' },
+      rings: { id: 'rings', name: '回字', desc: '一圈圈断续的回形长廊', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'rings' },
+      cross: { id: 'cross', name: '十字', desc: '中央十字大道贯穿迷宫', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'cross' },
+      canyon: { id: 'canyon', name: '峡谷', desc: '几条长峡道切开密林', gen: 'dfs', braid: 0.08, rooms: 0, pattern: 'canyon' },
+      garden: { id: 'garden', name: '枯山水', desc: '散落的小空地和石组', gen: 'dfs', braid: 0.08, rooms: 0, pattern: 'garden' },
+      comb: { id: 'comb', name: '梳齿', desc: '一侧长街伸出成排齿道', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'comb' },
+      web: { id: 'web', name: '蛛网', desc: '斜向交织的网格通道', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'web' },
+      snake: { id: 'snake', name: '回旋', desc: '蛇形长廊来回折返', gen: 'dfs', braid: 0.04, rooms: 0, pattern: 'snake' },
+      spiral: { id: 'spiral', name: '螺旋', desc: '一圈圈向内收的螺旋长廊', gen: 'dfs', braid: 0.05, rooms: 0, pattern: 'spiral' },
+      checker: { id: 'checker', name: '棋盘', desc: '棋盘格般交错的小广场', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'checker' },
+      ladder: { id: 'ladder', name: '梯田', desc: '横向长道用竖梯连起来', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'ladder' },
+      arena: { id: 'arena', name: '斗兽场', desc: '中央大广场立着石柱群', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'arena' },
+      island: { id: 'island', name: '孤岛', desc: '密道之间散落着几座小岛', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'island' },
+      cavern: { id: 'cavern', name: '溶洞', desc: '不规则的大洞室蜿蜒相连', gen: 'dfs', braid: 0.05, rooms: 0, pattern: 'cavern' },
+      twin: { id: 'twin', name: '双心', desc: '对角两个小广场遥遥相望', gen: 'dfs', braid: 0.06, rooms: 0, pattern: 'twin' }
+    };
+    const STYLE_ORDER = ['forest', 'bush', 'kruskal', 'division', 'loops', 'courtyard', 'pillars', 'rings', 'cross', 'canyon', 'garden', 'comb', 'web', 'snake', 'spiral', 'checker', 'ladder', 'arena', 'island', 'cavern', 'twin'];
+    const DEFAULT_STYLE = 'forest';
 
     function mapInfo(id) {
       return MAPS[id] || MAPS[DEFAULT_MAP];
     }
     function normalizeMap(id) {
       return MAPS[id] ? id : DEFAULT_MAP;
+    }
+    function styleInfo(id) {
+      return STYLES[id] || STYLES[DEFAULT_STYLE];
+    }
+    function hashSeed(seed) {
+      let x = (Number(seed) >>> 0) || 1;
+      x ^= x >>> 16; x = Math.imul(x, 0x7feb352d); x ^= x >>> 15;
+      x = Math.imul(x, 0x846ca68b); x ^= x >>> 16;
+      return x >>> 0;
+    }
+    function seeded(seed) {
+      let a = hashSeed(seed);
+      return function () {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function pickStyle(seed) {
+      const r = seeded((hashSeed(seed) ^ 0x9e3779b9) >>> 0);
+      return STYLE_ORDER[Math.floor(r() * STYLE_ORDER.length)];
     }
     function randInt(a, b, rand) {
       const r = typeof rand === 'function' ? rand : Math.random;
@@ -36,12 +84,7 @@
       return list;
     }
 
-    /* 递归回溯生成完美迷宫 → 挖几块空厅 → 打通部分夹在两段通道之间的墙形成环路 */
-    function makeMaze(n, opts) {
-      opts = opts || {};
-      const rand = typeof opts.rand === 'function' ? opts.rand : Math.random;
-      const size = Math.max(5, Math.trunc(Number(n) || 15));
-      const g = Array.from({ length: size }, function () { return Array(size).fill(1); });
+    function carveDfs(g, size, rand) {
       const stack = [{ x: 1, y: 1 }];
       g[1][1] = 0;
       const steps = [[0, 2], [0, -2], [2, 0], [-2, 0]];
@@ -60,24 +103,355 @@
         g[pick.y][pick.x] = 0;
         stack.push({ x: pick.x, y: pick.y });
       }
-
-      /* 空厅：3×3 或 5×5 的开阔区，保留外圈墙 */
-      const roomCount = Math.max(0, Math.min(6, Math.trunc(opts.rooms == null ? 0 : opts.rooms)));
+    }
+    function carvePrim(g, size, rand) {
+      const seen = Array.from({ length: size }, function () { return Array(size).fill(false); });
+      const frontier = [];
+      function addFront(x, y) {
+        const steps = [[0, 2], [0, -2], [2, 0], [-2, 0]];
+        for (let i = 0; i < steps.length; i++) {
+          const nx = x + steps[i][0], ny = y + steps[i][1];
+          if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && !seen[ny][nx]) {
+            frontier.push({ x: nx, y: ny, wx: x + steps[i][0] / 2, wy: y + steps[i][1] / 2 });
+          }
+        }
+      }
+      g[1][1] = 0; seen[1][1] = true; addFront(1, 1);
+      while (frontier.length) {
+        const i = Math.floor(rand() * frontier.length);
+        const f = frontier.splice(i, 1)[0];
+        if (seen[f.y][f.x]) continue;
+        g[f.wy][f.wx] = 0; g[f.y][f.x] = 0; seen[f.y][f.x] = true;
+        addFront(f.x, f.y);
+      }
+    }
+    function carveKruskal(g, size, rand) {
+      const cells = [];
+      const id = {};
+      for (let y = 1; y < size - 1; y += 2) {
+        for (let x = 1; x < size - 1; x += 2) {
+          id[x + ',' + y] = cells.length;
+          cells.push({ x: x, y: y });
+          g[y][x] = 0;
+        }
+      }
+      const parent = cells.map(function (_, i) { return i; });
+      function find(a) {
+        while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; }
+        return a;
+      }
+      const edges = [];
+      for (let i = 0; i < cells.length; i++) {
+        const c = cells[i];
+        if (c.x + 2 < size - 1) edges.push({ a: i, b: id[(c.x + 2) + ',' + c.y], x: c.x + 1, y: c.y });
+        if (c.y + 2 < size - 1) edges.push({ a: i, b: id[c.x + ',' + (c.y + 2)], x: c.x, y: c.y + 1 });
+      }
+      shuffle(edges, rand);
+      for (let i = 0; i < edges.length; i++) {
+        const e = edges[i];
+        const ra = find(e.a), rb = find(e.b);
+        if (ra === rb) continue;
+        parent[ra] = rb;
+        g[e.y][e.x] = 0;
+        const cb = cells[e.b];
+        g[cb.y][cb.x] = 0;
+      }
+    }
+    function carveDivision(g, size, rand) {
+      for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) g[y][x] = 0;
+      function divide(x0, y0, x1, y1, depth) {
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        if (w < 3 || h < 3 || depth > 64) return;
+        const canH = h >= 3, canV = w >= 3;
+        const horizontal = canH && (!canV || h > w || (h === w && rand() < 0.5));
+        if (horizontal) {
+          /* 墙只落在偶数坐标，门只开在奇数坐标，避免垂直墙把门堵死 */
+          const wallN = Math.floor((y1 - y0) / 2);
+          const wy = y0 + 1 + 2 * Math.floor(rand() * wallN);
+          const gapN = Math.floor((x1 - x0) / 2) + 1;
+          const gap = x0 + 2 * Math.floor(rand() * gapN);
+          for (let x = x0; x <= x1; x++) if (x !== gap) g[wy][x] = 1;
+          divide(x0, y0, x1, wy - 1, depth + 1);
+          divide(x0, wy + 1, x1, y1, depth + 1);
+        } else {
+          const wallN = Math.floor((x1 - x0) / 2);
+          const wx = x0 + 1 + 2 * Math.floor(rand() * wallN);
+          const gapN = Math.floor((y1 - y0) / 2) + 1;
+          const gap = y0 + 2 * Math.floor(rand() * gapN);
+          for (let y = y0; y <= y1; y++) if (y !== gap) g[y][wx] = 1;
+          divide(x0, y0, wx - 1, y1, depth + 1);
+          divide(wx + 1, y0, x1, y1, depth + 1);
+        }
+      }
+      divide(1, 1, size - 2, size - 2, 0);
+      g[1][1] = 0;
+      g[size - 2][size - 2] = 0;
+    }
+    function carveRoom(g, size, x0, y0, w, h) {
+      for (let y = Math.max(1, y0); y < Math.min(size - 1, y0 + h); y++) {
+        for (let x = Math.max(1, x0); x < Math.min(size - 1, x0 + w); x++) g[y][x] = 0;
+      }
+    }
+    function carveRooms(g, size, count, rand) {
+      const roomCount = Math.max(0, Math.min(6, Math.trunc(count || 0)));
       for (let i = 0; i < roomCount; i++) {
         const rw = 3 + 2 * Math.floor(rand() * 2);
         const rh = 3 + 2 * Math.floor(rand() * 2);
-        const maxX = size - 1 - rw;
-        const maxY = size - 1 - rh;
+        const maxX = size - 1 - rw, maxY = size - 1 - rh;
         if (maxX < 2 || maxY < 2) break;
         const x0 = 2 + Math.floor(rand() * Math.max(1, maxX - 1));
         const y0 = 2 + Math.floor(rand() * Math.max(1, maxY - 1));
-        for (let y = y0; y < y0 + rh && y < size - 1; y++) {
-          for (let x = x0; x < x0 + rw && x < size - 1; x++) g[y][x] = 0;
+        carveRoom(g, size, x0, y0, rw, rh);
+      }
+    }
+    function applyPattern(g, size, pattern, rand) {
+      if (!pattern) return;
+      const mid = Math.floor(size / 2);
+      if (pattern === 'pillars') {
+        const plazas = 2 + (rand() < 0.5 ? 1 : 0);
+        for (let i = 0; i < plazas; i++) {
+          const w = 5 + 2 * Math.floor(rand() * 2);
+          const h = 5 + 2 * Math.floor(rand() * 2);
+          const x0 = 2 + Math.floor(rand() * Math.max(1, size - 4 - w));
+          const y0 = 2 + Math.floor(rand() * Math.max(1, size - 4 - h));
+          carveRoom(g, size, x0, y0, w, h);
+          for (let ly = 1; ly < h - 1; ly += 2) {
+            for (let lx = 1; lx < w - 1; lx += 2) {
+              const px = x0 + lx, py = y0 + ly;
+              if (px > 1 && py > 1 && px < size - 2 && py < size - 2) g[py][px] = 1;
+            }
+          }
+        }
+      } else if (pattern === 'rings') {
+        for (let r = 2; r <= mid; r += 3) {
+          for (let y = mid - r; y <= mid + r; y++) {
+            for (let x = mid - r; x <= mid + r; x++) {
+              if (x <= 0 || y <= 0 || x >= size - 1 || y >= size - 1) continue;
+              if (Math.max(Math.abs(x - mid), Math.abs(y - mid)) !== r) continue;
+              if (rand() < 0.64) g[y][x] = 0;
+            }
+          }
+        }
+      } else if (pattern === 'cross') {
+        for (let i = 1; i < size - 1; i++) {
+          g[mid][i] = 0; g[i][mid] = 0;
+        }
+      } else if (pattern === 'canyon') {
+        const horizontal = rand() < 0.5;
+        const lines = 2 + Math.floor(rand() * 2);
+        for (let k = 0; k < lines; k++) {
+          const pos = Math.max(2, Math.min(size - 3, 3 + k * 5 + Math.floor(rand() * 2)));
+          for (let i = 1; i < size - 1; i++) {
+            if (horizontal) g[pos][i] = 0; else g[i][pos] = 0;
+          }
+        }
+      } else if (pattern === 'garden') {
+        const patches = 4 + Math.floor(rand() * 3);
+        for (let i = 0; i < patches; i++) {
+          const w = 2 + Math.floor(rand() * 2), h = 2 + Math.floor(rand() * 2);
+          const x0 = 2 + Math.floor(rand() * Math.max(1, size - 4 - w));
+          const y0 = 2 + Math.floor(rand() * Math.max(1, size - 4 - h));
+          carveRoom(g, size, x0, y0, w, h);
+        }
+      } else if (pattern === 'comb') {
+        const vertical = rand() < 0.5;
+        const spine = 2;
+        for (let i = 1; i < size - 1; i++) {
+          if (vertical) g[i][spine] = 0; else g[spine][i] = 0;
+        }
+        for (let t = 3; t < size - 2; t += 4) {
+          for (let i = spine; i < size - 1; i++) {
+            if (vertical) g[t][i] = 0; else g[i][t] = 0;
+          }
+        }
+      } else if (pattern === 'web') {
+        for (let y = 1; y < size - 1; y++) {
+          for (let x = 1; x < size - 1; x++) {
+            if ((x + y) % 7 === 0 || ((x - y + size * 4) % 9) === 0) g[y][x] = 0;
+          }
+        }
+      } else if (pattern === 'snake') {
+        let prevRow = -1;
+        for (let y = 2; y < size - 2; y += 4) {
+          for (let x = 1; x < size - 1; x++) g[y][x] = 0;
+          if (prevRow >= 0) {
+            const col = (Math.floor(y / 4) % 2 === 0) ? size - 2 : 1;
+            for (let yy = prevRow; yy <= y; yy++) g[yy][col] = 0;
+          }
+          prevRow = y;
+        }
+      } else if (pattern === 'spiral') {
+        let left = 1, right = size - 2, top = 1, bottom = size - 2;
+        while (right - left >= 4 && bottom - top >= 4) {
+          for (let x = left; x <= right; x++) g[top][x] = 0;
+          for (let y = top; y <= bottom; y++) g[y][right] = 0;
+          for (let x = right; x >= left; x--) g[bottom][x] = 0;
+          for (let y = bottom; y >= top + 2; y--) g[y][left] = 0;
+          left += 2; top += 2; right -= 2; bottom -= 2;
+        }
+      } else if (pattern === 'checker') {
+        let row = 0;
+        for (let y = 2; y < size - 3; y += 4, row++) {
+          let col = 0;
+          for (let x = 2; x < size - 3; x += 4, col++) {
+            if ((row + col) % 2 === 0) {
+              const w = 2 + (rand() < 0.35 ? 1 : 0);
+              const h = 2 + (rand() < 0.35 ? 1 : 0);
+              carveRoom(g, size, x, y, w, h);
+            }
+          }
+        }
+      } else if (pattern === 'ladder') {
+        const vertical = rand() < 0.4;
+        if (!vertical) {
+          for (let y = 3; y < size - 2; y += 5) for (let x = 1; x < size - 1; x++) g[y][x] = 0;
+          for (let y = 3; y + 5 < size - 2; y += 5) {
+            const off = 2 + Math.floor(rand() * 4);
+            for (let x = off; x < size - 2; x += 7) {
+              for (let yy = y; yy <= y + 5 && yy < size - 1; yy++) g[yy][x] = 0;
+            }
+          }
+        } else {
+          for (let x = 3; x < size - 2; x += 5) for (let y = 1; y < size - 1; y++) g[y][x] = 0;
+          for (let x = 3; x + 5 < size - 2; x += 5) {
+            const off = 2 + Math.floor(rand() * 4);
+            for (let y = off; y < size - 2; y += 7) {
+              for (let xx = x; xx <= x + 5 && xx < size - 1; xx++) g[y][xx] = 0;
+            }
+          }
+        }
+      } else if (pattern === 'arena') {
+        const w = Math.max(5, Math.min(size - 4, 7 + 2 * Math.floor(rand() * 2)));
+        const x0 = Math.max(2, Math.floor((size - w) / 2));
+        const y0 = Math.max(2, Math.floor((size - w) / 2));
+        carveRoom(g, size, x0, y0, w, w);
+        for (let ly = 1; ly < w - 1; ly += 2) {
+          for (let lx = 1; lx < w - 1; lx += 2) {
+            const px = x0 + lx, py = y0 + ly;
+            if (px > 1 && py > 1 && px < size - 2 && py < size - 2) g[py][px] = 1;
+          }
+        }
+      } else if (pattern === 'island') {
+        const count = 4 + Math.floor(rand() * 3);
+        for (let i = 0; i < count; i++) {
+          const w = 3 + 2 * Math.floor(rand() * 2), h = 3 + 2 * Math.floor(rand() * 2);
+          const x0 = 2 + Math.floor(rand() * Math.max(1, size - 4 - w));
+          const y0 = 2 + Math.floor(rand() * Math.max(1, size - 4 - h));
+          carveRoom(g, size, x0, y0, w, h);
+          if (w >= 5 && h >= 5 && rand() < 0.5) g[y0 + 2][x0 + 2] = 1;
+        }
+      } else if (pattern === 'cavern') {
+        const blobs = 3 + Math.floor(rand() * 3);
+        for (let i = 0; i < blobs; i++) {
+          let cx = 2 + Math.floor(rand() * Math.max(1, size - 4));
+          let cy = 2 + Math.floor(rand() * Math.max(1, size - 4));
+          const steps = 4 + Math.floor(rand() * 6);
+          for (let st = 0; st <= steps; st++) {
+            const w = 2 + Math.floor(rand() * 2), h = 2 + Math.floor(rand() * 2);
+            carveRoom(g, size, cx, cy, w, h);
+            const dir = Math.floor(rand() * 4);
+            if (dir === 0) cx = Math.min(size - 4, cx + 1);
+            else if (dir === 1) cx = Math.max(2, cx - 1);
+            else if (dir === 2) cy = Math.min(size - 4, cy + 1);
+            else cy = Math.max(2, cy - 1);
+          }
+        }
+      } else if (pattern === 'twin') {
+        const off = Math.max(4, Math.floor(size / 3));
+        const centers = [
+          { x: Math.min(size - 4, off), y: Math.min(size - 4, off) },
+          { x: Math.max(3, size - 1 - off), y: Math.max(3, size - 1 - off) }
+        ];
+        for (let i = 0; i < centers.length; i++) {
+          const c = centers[i];
+          carveRoom(g, size, c.x - 1, c.y - 1, 3, 3);
+          const arm = 2 + Math.floor(rand() * 2);
+          for (let d = -arm; d <= arm; d++) {
+            const px = c.x + d, py = c.y + d;
+            if (px > 1 && py > 1 && px < size - 2 && py < size - 2) {
+              g[c.y][px] = 0;
+              g[py][c.x] = 0;
+            }
+          }
         }
       }
+    }
+    function cleanupOpen(g, size) {
+      if (g[1][1] !== 0) g[1][1] = 0;
+      const seen = Array.from({ length: size }, function () { return Array(size).fill(false); });
+      const q = [{ x: 1, y: 1 }]; seen[1][1] = true;
+      const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+      for (let h = 0; h < q.length; h++) {
+        const cur = q[h];
+        for (let i = 0; i < 4; i++) {
+          const nx = cur.x + dirs[i][0], ny = cur.y + dirs[i][1];
+          if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+          if (g[ny][nx] === 0 && !seen[ny][nx]) { seen[ny][nx] = true; q.push({ x: nx, y: ny }); }
+        }
+      }
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (g[y][x] === 0 && !seen[y][x]) g[y][x] = 1;
+        }
+      }
+    }
 
-      /* 环路：把左右 / 上下都通的墙打通一部分，不再只有唯一路径 */
-      const braid = Math.max(0, Math.min(0.6, opts.braid == null ? 0 : (Number(opts.braid) || 0)));
+    /* 每局再随机叠 1–2 个地标 / 额外通道，同地貌也不会长得一模一样 */
+    function applyRandomFeatures(g, size, rand) {
+      const picks = 1 + Math.floor(rand() * 2);
+      for (let i = 0; i < picks; i++) {
+        const kind = Math.floor(rand() * 4);
+        if (kind === 0) {
+          const w = 2 + Math.floor(rand() * 2), h = 2 + Math.floor(rand() * 2);
+          const x0 = 2 + Math.floor(rand() * Math.max(1, size - 4 - w));
+          const y0 = 2 + Math.floor(rand() * Math.max(1, size - 4 - h));
+          carveRoom(g, size, x0, y0, w, h);
+        } else if (kind === 1) {
+          const maxLen = Math.max(2, Math.floor(size / 3));
+          const len = 3 + Math.floor(rand() * maxLen);
+          if (rand() < 0.5) {
+            const y = 2 + Math.floor(rand() * Math.max(1, size - 4));
+            const x = 2 + Math.floor(rand() * Math.max(1, size - 3 - Math.min(len, size - 5)));
+            for (let k = 0; k < len && x + k < size - 1; k++) g[y][x + k] = 0;
+          } else {
+            const x = 2 + Math.floor(rand() * Math.max(1, size - 4));
+            const y = 2 + Math.floor(rand() * Math.max(1, size - 3 - Math.min(len, size - 5)));
+            for (let k = 0; k < len && y + k < size - 1; k++) g[y + k][x] = 0;
+          }
+        } else if (kind === 2) {
+          const cx = 2 + Math.floor(rand() * Math.max(1, size - 4));
+          const cy = 2 + Math.floor(rand() * Math.max(1, size - 4));
+          for (let d = -1; d <= 1; d++) {
+            if (cx + d > 0 && cx + d < size - 1) g[cy][cx + d] = 0;
+            if (cy + d > 0 && cy + d < size - 1) g[cy + d][cx] = 0;
+          }
+        } else {
+          const loops = 1 + Math.floor(rand() * 3);
+          for (let k = 0; k < loops; k++) {
+            const x = 1 + Math.floor(rand() * Math.max(1, size - 2));
+            const y = 1 + Math.floor(rand() * Math.max(1, size - 2));
+            if (x > 0 && y > 0 && x < size - 1 && y < size - 1) g[y][x] = 0;
+          }
+        }
+      }
+    }
+
+    /* 生成：支持旧参数 { braid, rooms, rand }，也支持新地貌 { style, rand } */
+    function makeMaze(n, opts) {
+      opts = opts || {};
+      const rand = typeof opts.rand === 'function' ? opts.rand : Math.random;
+      const size = Math.max(5, Math.trunc(Number(n) || 15));
+      const g = Array.from({ length: size }, function () { return Array(size).fill(1); });
+      const style = opts.style && STYLES[opts.style] ? STYLES[opts.style] : null;
+      if (style && style.gen === 'prim') carvePrim(g, size, rand);
+      else if (style && style.gen === 'kruskal') carveKruskal(g, size, rand);
+      else if (style && style.gen === 'division') carveDivision(g, size, rand);
+      else carveDfs(g, size, rand);
+      const roomN = opts.rooms != null ? opts.rooms : (style ? style.rooms : 0);
+      carveRooms(g, size, roomN, rand);
+      if (style && style.pattern) applyPattern(g, size, style.pattern, rand);
+      if (style) applyRandomFeatures(g, size, rand);
+      const braid = Math.max(0, Math.min(0.6, opts.braid != null ? opts.braid : (style ? style.braid : 0)));
       if (braid > 0) {
         const cand = [];
         for (let y = 1; y < size - 1; y++) {
@@ -91,12 +465,30 @@
         const removeN = Math.min(cand.length, Math.round(cand.length * braid));
         for (let i = 0; i < removeN; i++) g[cand[i].y][cand[i].x] = 0;
       }
-
       g[1][1] = 0;
       g[size - 2][size - 2] = 0;
+      cleanupOpen(g, size);
       return g;
     }
 
+    function distMap(g, sx, sy) {
+      const n = g.length;
+      const dist = Array.from({ length: n }, function () { return Array(n).fill(-1); });
+      if (!n || sx < 0 || sy < 0 || sx >= n || sy >= n || g[sy][sx] !== 0) return dist;
+      const q = [{ x: sx, y: sy }];
+      dist[sy][sx] = 0;
+      const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+      for (let h = 0; h < q.length; h++) {
+        const cur = q[h];
+        for (let i = 0; i < 4; i++) {
+          const nx = cur.x + dirs[i][0], ny = cur.y + dirs[i][1];
+          if (nx < 0 || ny < 0 || nx >= n || ny >= n || g[ny][nx] !== 0 || dist[ny][nx] >= 0) continue;
+          dist[ny][nx] = dist[cur.y][cur.x] + 1;
+          q.push({ x: nx, y: ny });
+        }
+      }
+      return dist;
+    }
     function bfs(g, sx, sy, tx, ty) {
       const n = g.length;
       if (!n || sx < 0 || sy < 0 || tx < 0 || ty < 0 || sx >= n || sy >= n || tx >= n || ty >= n) return [];
@@ -124,7 +516,6 @@
       }
       return [];
     }
-
     function neighbors(g, x, y) {
       const n = g.length;
       const out = [];
@@ -136,29 +527,128 @@
       return out;
     }
 
-    function findExit(g) {
+    /* 出口在迷宫深处随机（每次位置不同），不再固定正中央 */
+    function findExit(g, rand) {
       const n = g.length;
-      const tx = Math.floor(n / 2), ty = Math.floor(n / 2);
-      let best = null, bestDist = Infinity;
+      const r = typeof rand === 'function' ? rand : Math.random;
+      if (!n) return { x: 0, y: 0 };
+      const dm = distMap(g, 1, 1);
+      const dt = distMap(g, n - 2, n - 2);
+      const cand = [];
+      let maxScore = -1;
       for (let y = 1; y < n - 1; y++) {
         for (let x = 1; x < n - 1; x++) {
-          if (g[y][x] !== 0) continue;
+          if (g[y][x] !== 0 || dm[y][x] < 3) continue;
           if ((x === 1 && y === 1) || (x === n - 2 && y === n - 2)) continue;
-          const dist = Math.abs(x - tx) + Math.abs(y - ty);
-          if (dist < bestDist) { bestDist = dist; best = { x: x, y: y }; }
+          const dtv = dt[y][x] >= 0 ? dt[y][x] : 0;
+          const score = Math.min(dm[y][x], dtv) * 2 + dm[y][x] + dtv;
+          cand.push({ x: x, y: y, score: score });
+          if (score > maxScore) maxScore = score;
         }
       }
-      if (best) return best;
-      return { x: tx, y: ty };
+      if (!cand.length) return { x: Math.floor(n / 2), y: Math.floor(n / 2) };
+      const pool = cand.filter(function (c) { return c.score >= maxScore * 0.82; });
+      const pick = pool[Math.floor(r() * pool.length)];
+      return { x: pick.x, y: pick.y };
     }
-
-    function startSpots(g) {
+    function startSpots(g, rand) {
       const n = g.length;
       return {
         me: { x: 1, y: 1 },
         ta: { x: n - 2, y: n - 2 },
-        exit: findExit(g)
+        exit: findExit(g, rand)
       };
+    }
+    function placeKeys(g, spots, count, rand) {
+      const n = g.length;
+      const want = Math.max(0, Math.trunc(Number(count) || 0));
+      if (!want || !spots) return [];
+      const r = typeof rand === 'function' ? rand : Math.random;
+      const dm = distMap(g, spots.me.x, spots.me.y);
+      const dt = distMap(g, spots.ta.x, spots.ta.y);
+      const de = distMap(g, spots.exit.x, spots.exit.y);
+      const cand = [];
+      for (let y = 1; y < n - 1; y++) {
+        for (let x = 1; x < n - 1; x++) {
+          if (g[y][x] !== 0 || dm[y][x] < 0) continue;
+          if ((x === spots.me.x && y === spots.me.y) || (x === spots.ta.x && y === spots.ta.y) ||
+              (x === spots.exit.x && y === spots.exit.y)) continue;
+          const dtv = dt[y][x] >= 0 ? dt[y][x] : dm[y][x];
+          const dev = de[y][x] >= 0 ? de[y][x] : 0;
+          const minStart = Math.min(dm[y][x], dtv);
+          if (minStart < 4 || dev < 2) continue;
+          const dead = neighbors(g, x, y).length === 1 ? 1 : 0;
+          const score = dead * 20 + dev * 0.5 + minStart * 0.4 + r() * 8;
+          cand.push({ x: x, y: y, score: score });
+        }
+      }
+      cand.sort(function (a, b) { return b.score - a.score; });
+      const picked = [];
+      const gap = Math.max(3, Math.floor(n / 4));
+      for (let i = 0; i < cand.length && picked.length < want; i++) {
+        const c = cand[i];
+        if (picked.every(function (p) { return Math.abs(p.x - c.x) + Math.abs(p.y - c.y) >= gap; })) picked.push(c);
+      }
+      for (let i = 0; i < cand.length && picked.length < want; i++) {
+        const c = cand[i];
+        if (!picked.some(function (p) { return p.x === c.x && p.y === c.y; })) picked.push(c);
+      }
+      return picked.map(function (p) { return { x: p.x, y: p.y, taken: false }; });
+    }
+    function emptySeen(n) {
+      return Array.from({ length: n }, function () { return Array(n).fill(0); });
+    }
+    function reveal(seen, x, y, radius) {
+      const n = seen.length;
+      const r = Math.max(0.5, Number(radius) || 2);
+      const r2 = r * r;
+      const lim = Math.ceil(r);
+      let changed = 0;
+      for (let dy = -lim; dy <= lim; dy++) {
+        for (let dx = -lim; dx <= lim; dx++) {
+          if (dx * dx + dy * dy > r2) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+          if (!seen[ny][nx]) { seen[ny][nx] = 1; changed++; }
+        }
+      }
+      return changed;
+    }
+    function inSight(n, x, y, me, ta, radius) {
+      const r = Math.max(0.5, Number(radius) || 2);
+      const r2 = r * r;
+      if (me) {
+        const dx = x - me.x, dy = y - me.y;
+        if (dx * dx + dy * dy <= r2) return true;
+      }
+      if (ta) {
+        const dx = x - ta.x, dy = y - ta.y;
+        if (dx * dx + dy * dy <= r2) return true;
+      }
+      return false;
+    }
+    function remainingKeys(keys) {
+      if (!Array.isArray(keys)) return 0;
+      let n = 0;
+      for (let i = 0; i < keys.length; i++) if (keys[i] && !keys[i].taken) n++;
+      return n;
+    }
+    function unlocked(g) {
+      return !g || remainingKeys(g.keys) === 0;
+    }
+    /* AI 目标：先找最近未拿的钥匙，全部拿齐后再去出口 */
+    function pickTarget(g, fromX, fromY, keys, exit) {
+      let best = null;
+      let bestLen = Infinity;
+      if (Array.isArray(keys)) {
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          if (!k || k.taken) continue;
+          const path = bfs(g, fromX, fromY, k.x, k.y);
+          if (path.length > 1 && path.length < bestLen) { bestLen = path.length; best = { x: k.x, y: k.y }; }
+        }
+      }
+      return best || exit;
     }
 
     /* TA 自动走一步：大致沿最短路，多岔路口偶尔往别的通道探头（不立刻回头） */
@@ -180,6 +670,72 @@
       return { x: next.x, y: next.y };
     }
 
+    /* 最短路线（先走完所有钥匙再去出口），用来按迷宫实际难度算限时 */
+    function routeLen(g, start, exit, keys) {
+      const ks = Array.isArray(keys) ? keys.filter(function (k) { return k && typeof k === 'object'; }) : [];
+      if (!ks.length) return Math.max(0, bfs(g, start.x, start.y, exit.x, exit.y).length - 1);
+      let best = Infinity;
+      const used = ks.map(function () { return false; });
+      function walk(x, y, left, len) {
+        if (len >= best) return;
+        if (!left) {
+          const tail = bfs(g, x, y, exit.x, exit.y);
+          if (tail.length > 1) best = Math.min(best, len + tail.length - 1);
+          return;
+        }
+        for (let i = 0; i < ks.length; i++) {
+          if (used[i]) continue;
+          const p = bfs(g, x, y, ks[i].x, ks[i].y);
+          if (p.length < 2) continue;
+          used[i] = true;
+          walk(ks[i].x, ks[i].y, left - 1, len + p.length - 1);
+          used[i] = false;
+        }
+      }
+      if (ks.length <= 6) walk(start.x, start.y, ks.length, 0);
+      if (!isFinite(best)) best = g.length * g.length;
+      return best;
+    }
+    function estimateLimitMs(g, spots, keys) {
+      const a = routeLen(g, spots.me, spots.exit, keys);
+      const b = routeLen(g, spots.ta, spots.exit, keys);
+      const ms = Math.round(Math.max(a, b) * 1100 + 32000);
+      return Math.max(35000, Math.min(600000, ms));
+    }
+    function makeLevel(mapId, opts) {
+      opts = opts || {};
+      const info = mapInfo(mapId);
+      const seed = opts.seed != null ? (Number(opts.seed) >>> 0) : ((Math.random() * 0xFFFFFFFF) >>> 0);
+      const sizes = Array.isArray(info.sizes) && info.sizes.length ? info.sizes.slice() : [info.n];
+      let sizePool = sizes;
+      if (opts.avoidSize) {
+        const without = sizes.filter(function (v) { return v !== Number(opts.avoidSize); });
+        if (without.length) sizePool = without;
+      }
+      const sr = seeded((hashSeed(seed) ^ 0x27d4eb2f) >>> 0);
+      const size = (opts.size && sizes.indexOf(Number(opts.size)) >= 0)
+        ? Number(opts.size)
+        : sizePool[Math.floor(sr() * sizePool.length)];
+      let style = (opts.style && STYLES[opts.style]) ? opts.style : pickStyle(seed);
+      if (!opts.style && opts.avoidStyle && style === opts.avoidStyle && STYLE_ORDER.length > 1) {
+        const idx = STYLE_ORDER.indexOf(style);
+        const er = seeded((hashSeed(seed) ^ 0x5bd1e995) >>> 0);
+        style = STYLE_ORDER[(idx + 1 + Math.floor(er() * (STYLE_ORDER.length - 1))) % STYLE_ORDER.length];
+      }
+      const rand = seeded((hashSeed(seed) ^ 0x9e3779b9) >>> 0);
+      const grid = makeMaze(size, { style: style, rand: rand });
+      const spots = startSpots(grid, rand);
+      const keys = placeKeys(grid, spots, info.keys, rand);
+      const seen = emptySeen(size);
+      reveal(seen, spots.me.x, spots.me.y, info.fog);
+      reveal(seen, spots.ta.x, spots.ta.y, info.fog);
+      return {
+        map: info.id, style: style, styleName: styleInfo(style).name, seed: seed, size: size,
+        grid: grid, exit: spots.exit, spots: spots, keys: keys, seen: seen,
+        fog: info.fog, limitMs: estimateLimitMs(grid, spots, keys)
+      };
+    }
+
     function takeoverChance(isActive) {
       return isActive ? 0.86 : 0.76;
     }
@@ -187,7 +743,6 @@
       const r = typeof rand === 'function' ? rand : Math.random;
       return r() < takeoverChance(!!isActive);
     }
-
     function fmtTime(ms) {
       const s = Math.max(0, Number(ms) || 0) / 1000;
       const mm = Math.floor(s / 60);
@@ -195,12 +750,17 @@
       const d = Math.floor((s - Math.floor(s)) * 10);
       return (mm ? mm + ':' : '') + String(ss).padStart(2, '0') + '.' + d;
     }
-
     return {
       MAPS: MAPS, MAP_ORDER: MAP_ORDER, DEFAULT_MAP: DEFAULT_MAP,
-      mapInfo: mapInfo, normalizeMap: normalizeMap, randInt: randInt,
-      makeMaze: makeMaze, bfs: bfs, neighbors: neighbors,
-      findExit: findExit, startSpots: startSpots, autoStep: autoStep,
+      STYLES: STYLES, STYLE_ORDER: STYLE_ORDER, DEFAULT_STYLE: DEFAULT_STYLE,
+      mapInfo: mapInfo, normalizeMap: normalizeMap, styleInfo: styleInfo,
+      pickStyle: pickStyle, seeded: seeded, hashSeed: hashSeed,
+      randInt: randInt, makeMaze: makeMaze, makeLevel: makeLevel,
+      bfs: bfs, distMap: distMap, neighbors: neighbors,
+      findExit: findExit, startSpots: startSpots, placeKeys: placeKeys,
+      emptySeen: emptySeen, reveal: reveal, inSight: inSight,
+      remainingKeys: remainingKeys, unlocked: unlocked, pickTarget: pickTarget,
+      routeLen: routeLen, estimateLimitMs: estimateLimitMs, autoStep: autoStep,
       takeoverChance: takeoverChance, rollTakeover: rollTakeover,
       fmtTime: fmtTime
     };
@@ -232,14 +792,18 @@
   const REJECT_LINES = ['我先自己找找看。', '再让我自己走走嘛。', '我认得路，等我一下～'];
   const TAKE_ACCEPT_LINES = ['好，你来带路。', '行，听你指挥。', '交给你啦，我们快出去。'];
   const TAKE_REJECT_LINES = ['我再自己找找看。', '等等，我好像快找到路了。', '让我再试一小段嘛。'];
-  const RULES_TEXT = '你和联系人分别从左上、右下出发，一起走到中央出口；TA 会自己找路，TA 走过一步后你可以申请接管 TA 的方向。两个人都到出口就算逃出成功。';
+  const LEND_ACCEPT_LINES = ['好，这次换我带你走。', '交给我吧，跟紧我。', '你歇一会儿，我带你找钥匙。'];
+  const LEND_REJECT_LINES = ['你先自己走两步嘛，我陪着你。', '再试一小段，实在不行我再带你。', '别急，我在这儿给你看着路。'];
+  const LEND_OFFER_LINES = ['是不是绕晕了？要不我来带你走一段？', '看你停在这儿，要不要把方向交给我？', '这迷宫有点绕，我带你走吧？'];
+  const RULES_TEXT = '你和联系人分别从左上、右下出发，在迷雾里探索随机生成的迷宫；找齐钥匙后出口才会打开，限时内两人都到出口才算逃出。TA 会自己找路，你可以申请接管 TA 的方向，也可以请 TA 接管你的方向（TA 看你停久了也会主动提出帮忙）。';
 
   let DB = null;
   const UI = {
     root: null, canvas: null, ctx: null, cssSize: 0, swipe: null,
-    inviteOpen: false, confirmDissolve: false
+    inviteOpen: false, confirmDissolve: false, hideAt: 0, idleCheckAt: 0
   };
   let inviteTimer = 0, tickTimer = 0, taTimer = 0, takeoverTimer = 0, retryTimer = 0;
+  let lendAskTimer = 0, lendAutoTimer = 0;
   let resizeTimer = 0, flashTimer = 0;
   let avaCache = { src: '', img: null, ready: false };
 
@@ -331,7 +895,7 @@
   /* ---------------- 存储 ---------------- */
   function defaultData() {
     return {
-      v: 1, map: MC.DEFAULT_MAP,
+      v: 1, map: MC.DEFAULT_MAP, lastStyle: '', lastSize: 0,
       stats: { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 },
       room: null
     };
@@ -351,15 +915,16 @@
       state: state, due: Number(raw.due) || 0, invitedAt: Number(raw.invitedAt) || Date.now()
     };
   }
-  function normGrid(raw, mapId) {
-    const info = MC.mapInfo(mapId);
-    if (!Array.isArray(raw) || raw.length !== info.n) return null;
+  function normGrid(raw) {
+    if (!Array.isArray(raw)) return null;
+    const n = raw.length;
+    if (n < 9 || n > 35 || n % 2 === 0) return null;
     const out = [];
-    for (let y = 0; y < info.n; y++) {
+    for (let y = 0; y < n; y++) {
       const row = raw[y];
-      if (!Array.isArray(row) || row.length !== info.n) return null;
+      if (!Array.isArray(row) || row.length !== n) return null;
       const nr = [];
-      for (let x = 0; x < info.n; x++) nr.push(row[x] ? 1 : 0);
+      for (let x = 0; x < n; x++) nr.push(row[x] ? 1 : 0);
       out.push(nr);
     }
     return out;
@@ -375,9 +940,9 @@
       });
     }
     if (!out.length) out.push({ x: fallback.x, y: fallback.y });
-    return out.slice(-180);
+    return out.slice(-240);
   }
-  function normActor(raw, fallback, grid, exit) {
+  function normActor(raw, fallback, grid, exit, exitOpen) {
     const n = grid.length;
     let x = fallback.x, y = fallback.y;
     if (raw && typeof raw === 'object') {
@@ -385,7 +950,7 @@
       if (rx >= 0 && rx < n && ry >= 0 && ry < n && grid[ry][rx] === 0) { x = rx; y = ry; }
     }
     const steps = Math.max(0, Math.min(99999, Math.trunc(Number(raw && raw.steps) || 0)));
-    const done = !!(raw && raw.done) || (x === exit.x && y === exit.y);
+    const done = !!exitOpen && ((!!(raw && raw.done)) || (x === exit.x && y === exit.y));
     const trail = normTrail(raw && raw.trail, { x: x, y: y }, grid);
     if (trail[trail.length - 1].x !== x || trail[trail.length - 1].y !== y) trail.push({ x: x, y: y });
     let prev = null;
@@ -395,28 +960,79 @@
     }
     return { x: x, y: y, steps: steps, trail: trail, done: done, prev: prev };
   }
+  function normKeys(raw, grid, exit) {
+    const n = grid.length;
+    const out = [];
+    const used = {};
+    if (Array.isArray(raw)) {
+      raw.forEach(function (k) {
+        if (!k || typeof k !== 'object' || out.length >= 6) return;
+        const x = Math.trunc(Number(k.x)), y = Math.trunc(Number(k.y));
+        if (x < 0 || y < 0 || x >= n || y >= n || grid[y][x] !== 0) return;
+        if (exit && x === exit.x && y === exit.y) return;
+        const key = x + ',' + y;
+        if (used[key]) return;
+        used[key] = 1;
+        out.push({ x: x, y: y, taken: !!k.taken });
+      });
+    }
+    return out;
+  }
+  function normSeen(raw, grid, me, ta, fog) {
+    const n = grid.length;
+    let out = null;
+    if (Array.isArray(raw) && raw.length === n) {
+      out = [];
+      for (let y = 0; y < n; y++) {
+        const row = raw[y];
+        if (!Array.isArray(row) || row.length !== n) { out = null; break; }
+        const nr = [];
+        for (let x = 0; x < n; x++) nr.push(row[x] ? 1 : 0);
+        out.push(nr);
+      }
+    }
+    if (!out) out = MC.emptySeen(n);
+    MC.reveal(out, me.x, me.y, fog);
+    MC.reveal(out, ta.x, ta.y, fog);
+    return out;
+  }
   function normGame(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const mapId = MC.normalizeMap(raw.map);
-    const grid = normGrid(raw.grid, mapId);
+    const grid = normGrid(raw.grid);
     if (!grid) return null;
     const n = grid.length;
-    const spots = MC.startSpots(grid);
-    let exit = spots.exit;
+    const info = MC.mapInfo(mapId);
+    const fixtures = { me: { x: 1, y: 1 }, ta: { x: n - 2, y: n - 2 } };
+    let exit = null;
     if (raw.exit && typeof raw.exit === 'object') {
       const ex = Math.trunc(Number(raw.exit.x)), ey = Math.trunc(Number(raw.exit.y));
       if (ex >= 0 && ex < n && ey >= 0 && ey < n && grid[ey][ex] === 0) exit = { x: ex, y: ey };
     }
-    const me = normActor(raw.me, spots.me, grid, exit);
-    const ta = normActor(raw.ta, spots.ta, grid, exit);
-    me.prev = null;
+    if (!exit) exit = MC.findExit(grid);
+    const keys = normKeys(raw.keys, grid, exit);
+    const exitOpen = MC.remainingKeys(keys) === 0;
+    const me = normActor(raw.me, fixtures.me, grid, exit, exitOpen);
+    const ta = normActor(raw.ta, fixtures.ta, grid, exit, exitOpen);
+    const style = (raw.style && MC.STYLES[raw.style]) ? raw.style : (raw.seed != null ? MC.pickStyle(raw.seed) : MC.DEFAULT_STYLE);
+    const seed = raw.seed != null ? (Number(raw.seed) >>> 0) : 0;
+    const seen = normSeen(raw.seen, grid, me, ta, info.fog);
     const tRaw = raw.takeover && typeof raw.takeover === 'object' ? raw.takeover : {};
     let tState = ['none', 'pending', 'accepted', 'rejected'].indexOf(tRaw.state) >= 0 ? tRaw.state : 'none';
+    const lRaw = raw.lend && typeof raw.lend === 'object' ? raw.lend : {};
+    let lState = ['none', 'asking', 'offering', 'accepted', 'rejected'].indexOf(lRaw.state) >= 0 ? lRaw.state : 'none';
     const overAtBoth = me.done && ta.done;
     const over = !!raw.over || overAtBoth;
+    let result = '';
+    if (over) result = (raw.result === 'lose' && !overAtBoth) ? 'lose' : 'win';
+    if (overAtBoth) result = 'win';
     if (over || ta.done) {
       if (tState === 'pending') tState = 'none';
       if (ta.done && tState === 'accepted') tState = 'none';
+    }
+    if (over || me.done) {
+      if (lState === 'asking' || lState === 'offering') lState = 'none';
+      if (me.done && lState === 'accepted') lState = 'none';
     }
     const takeover = {
       state: tState,
@@ -425,17 +1041,33 @@
       retryAt: Number(tRaw.retryAt) || 0,
       acceptedAt: Number(tRaw.acceptedAt) || 0
     };
+    const lend = {
+      state: lState,
+      tries: Math.max(0, Math.min(99, Math.trunc(Number(lRaw.tries) || 0))),
+      due: Number(lRaw.due) || 0,
+      retryAt: Number(lRaw.retryAt) || 0,
+      acceptedAt: Number(lRaw.acceptedAt) || 0
+    };
+    if (takeover.state === 'accepted' && lend.state === 'accepted') {
+      if ((lend.acceptedAt || 0) > (takeover.acceptedAt || 0)) takeover.state = 'none';
+      else lend.state = 'none';
+    }
     let control = raw.control === 'ta' ? 'ta' : 'me';
-    if (takeover.state !== 'accepted' || ta.done) control = 'me';
+    if (takeover.state !== 'accepted') control = 'me';
+    else if (control === 'ta' && ta.done) control = 'me';
     const startedAt = Number(raw.startedAt) || Date.now();
     const endedAt = Number(raw.endedAt) || 0;
     const duration = over ? Math.max(0, Number(raw.duration) || ((endedAt || startedAt) - startedAt)) : 0;
+    const limitRaw = Number(raw.limitMs);
+    const limitMs = limitRaw > 0 ? limitRaw : Math.max(35000, MC.estimateLimitMs(grid, { me: fixtures.me, ta: fixtures.ta, exit: exit }, keys));
     return {
-      map: mapId, n: n, grid: grid, exit: exit,
-      me: me, ta: ta, control: control, takeover: takeover,
+      map: mapId, style: style, seed: seed, n: n, grid: grid, exit: exit, keys: keys, seen: seen,
+      me: me, ta: ta, control: control, takeover: takeover, lend: lend,
       startedAt: startedAt, endedAt: over ? (endedAt || startedAt + duration) : 0,
-      duration: duration, over: over, result: over ? 'win' : '',
-      settled: !!raw.settled
+      duration: duration, limitMs: limitMs,
+      lastMoveAt: Number(raw.lastMoveAt) || startedAt,
+      lastSeenAt: Number(raw.lastSeenAt) || 0,
+      over: over, result: result, settled: !!raw.settled
     };
   }
   function normRoom(raw) {
@@ -458,6 +1090,8 @@
     const out = defaultData();
     if (v && typeof v === 'object') {
       out.map = MC.normalizeMap(v.map);
+      out.lastStyle = (v.lastStyle && MC.STYLES[v.lastStyle]) ? v.lastStyle : '';
+      out.lastSize = Math.max(0, Math.trunc(Number(v.lastSize) || 0));
       const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
       out.stats = {
         games: Math.max(0, Math.trunc(Number(st.games) || 0)),
@@ -474,6 +1108,7 @@
   function save() {
     if (!DB) return false;
     try {
+      if (DB.room && DB.room.game && !DB.room.game.over) DB.room.game.lastSeenAt = Date.now();
       if (S && typeof S.saveRaw === 'function') return S.saveRaw(KEY, DB) !== false;
       localStorage.setItem(KEY, JSON.stringify(DB));
       return true;
@@ -495,10 +1130,17 @@
     g.settled = true;
     const st = d.stats || (d.stats = { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 });
     st.games = (Number(st.games) || 0) + 1;
+    if (g.result === 'lose') return;
     st.escapes = (Number(st.escapes) || 0) + 1;
     const total = (Number(g.me.steps) || 0) + (Number(g.ta.steps) || 0);
     if (!st.bestTime || g.duration < st.bestTime) st.bestTime = g.duration;
     if (!st.bestSteps || total < st.bestSteps) st.bestSteps = total;
+  }
+  function levelLabel(g) {
+    if (!g) return '';
+    const st = MC.styleInfo(g.style);
+    const m = MC.mapInfo(g.map);
+    return st.name + ' · ' + m.name + (g.seed ? ' #' + String(g.seed % 100000).padStart(5, '0') : '');
   }
   function finishWin(d, g) {
     if (!g || g.over) return;
@@ -507,12 +1149,29 @@
     g.endedAt = Date.now();
     g.duration = Math.max(0, g.endedAt - (g.startedAt || g.endedAt));
     g.takeover.state = 'none';
+    if (g.lend) g.lend.state = 'none';
     g.control = 'me';
     settle(d, g);
     const r = d.room;
     if (r) {
-      pushLog(r, '你们一起走出了「' + MC.mapInfo(g.map).name + '」！用时 ' + MC.fmtTime(g.duration) +
+      pushLog(r, '你们一起走出了「' + levelLabel(g) + '」！用时 ' + MC.fmtTime(g.duration) +
         '，你 ' + g.me.steps + ' 步，' + taName(r) + ' ' + g.ta.steps + ' 步。');
+    }
+  }
+  function finishLose(d, g) {
+    if (!g || g.over) return;
+    g.over = true;
+    g.result = 'lose';
+    g.endedAt = Date.now();
+    g.duration = Math.max(0, Math.min(Number(g.limitMs) || 0, g.endedAt - (g.startedAt || g.endedAt)));
+    g.takeover.state = 'none';
+    if (g.lend) g.lend.state = 'none';
+    g.control = 'me';
+    settle(d, g);
+    const r = d.room;
+    if (r) {
+      pushLog(r, '时间到了，没能走出「' + levelLabel(g) + '」。');
+      toast('时间到了，这次没能一起出去');
     }
   }
 
@@ -628,22 +1287,31 @@
     if (!roomReady(r)) { toast('先邀请一位联系人并等 TA 同意'); return false; }
     const mapId = MC.normalizeMap(r.map);
     const info = MC.mapInfo(mapId);
-    const grid = MC.makeMaze(info.n, { braid: info.braid, rooms: info.rooms });
-    const spots = MC.startSpots(grid);
+    const prev = r.game;
+    const lv = MC.makeLevel(mapId, {
+      avoidStyle: (prev && prev.style) || d.lastStyle,
+      avoidSize: (prev && prev.n) || d.lastSize
+    });
+    d.lastStyle = lv.style;
+    d.lastSize = lv.size;
     const now = Date.now();
     r.game = {
-      map: mapId, n: grid.length, grid: grid, exit: spots.exit,
-      me: { x: spots.me.x, y: spots.me.y, steps: 0, trail: [{ x: spots.me.x, y: spots.me.y }], done: false },
-      ta: { x: spots.ta.x, y: spots.ta.y, steps: 0, trail: [{ x: spots.ta.x, y: spots.ta.y }], prev: null, done: false },
+      map: mapId, style: lv.style, seed: lv.seed, n: lv.grid.length, grid: lv.grid,
+      exit: lv.exit, keys: lv.keys, seen: lv.seen,
+      me: { x: lv.spots.me.x, y: lv.spots.me.y, steps: 0, trail: [{ x: lv.spots.me.x, y: lv.spots.me.y }], prev: null, done: false },
+      ta: { x: lv.spots.ta.x, y: lv.spots.ta.y, steps: 0, trail: [{ x: lv.spots.ta.x, y: lv.spots.ta.y }], prev: null, done: false },
       control: 'me',
       takeover: { state: 'none', tries: 0, due: 0, retryAt: 0, acceptedAt: 0 },
-      startedAt: now, endedAt: 0, duration: 0, over: false, result: '', settled: false
+      lend: { state: 'none', tries: 0, due: 0, retryAt: 0, acceptedAt: 0 },
+      startedAt: now, endedAt: 0, duration: 0, limitMs: lv.limitMs,
+      lastMoveAt: now, lastSeenAt: now,
+      over: false, result: '', settled: false
     };
-    pushLog(r, '开始行动：你们进入「' + info.name + '」（' + info.sub + '），各自出发。');
+    pushLog(r, '开始行动：进入「' + levelLabel(r.game) + '」（' + lv.size + ' × ' + lv.size + '），找齐 ' + info.keys + ' 把钥匙再一起到出口。');
     save();
     UI.inviteOpen = false;
     UI.confirmDissolve = false;
-    toast('开始行动，TA 也开始找路了');
+    toast('开始行动：' + MC.styleInfo(lv.style).name + '地图 · ' + lv.size + '×' + lv.size + '，找齐钥匙再出去');
     render();
     return true;
   }
@@ -666,24 +1334,98 @@
     const d = load();
     if (!d.room || !d.room.game) return;
     if (ask && !d.room.game.over && typeof H.confirm === 'function') {
-      H.confirm('重开这一局', '当前进度会清空，重新生成一座迷宫？', '重开').then(function (ok) { if (ok) startGame(); });
+      H.confirm('重开这一局', '当前进度会清空，随机换一张新地图？', '重开').then(function (ok) { if (ok) startGame(); });
     } else startGame();
   }
 
   /* ---------------- 对局动作 ---------------- */
   function activeWhoOf(g) {
     if (!g || g.over) return '';
-    if (g.takeover.state === 'accepted') return g.control === 'ta' && !g.ta.done ? 'ta' : 'me';
-    return 'me';
+    if (g.lend && g.lend.state === 'accepted' && !g.me.done) return 'me';
+    if (g.takeover.state === 'accepted') return (g.control === 'ta' && !g.ta.done) ? 'ta' : (g.me.done ? '' : 'me');
+    return g.me.done ? '' : 'me';
+  }
+  function manualWhoOf(g) {
+    if (!g || g.over) return '';
+    if (g.lend && g.lend.state === 'accepted') return '';
+    if (g.takeover.state === 'accepted') return (g.control === 'ta' && !g.ta.done) ? 'ta' : (g.me.done ? '' : 'me');
+    return g.me.done ? '' : 'me';
+  }
+  function revealActor(g, actor) {
+    const info = MC.mapInfo(g.map);
+    if (!g.seen) g.seen = MC.emptySeen(g.n);
+    MC.reveal(g.seen, actor.x, actor.y, info.fog);
+  }
+  function collectKeysAt(r, g, who, x, y, quiet) {
+    if (!Array.isArray(g.keys)) return false;
+    let got = 0;
+    for (let i = 0; i < g.keys.length; i++) {
+      const k = g.keys[i];
+      if (k && !k.taken && k.x === x && k.y === y) { k.taken = true; got++; }
+    }
+    if (!got) return false;
+    const left = MC.remainingKeys(g.keys);
+    const nm = who === 'ta' ? taName(r) : '你';
+    if (left > 0) pushLog(r, nm + ' 捡到钥匙，还差 ' + left + ' 把。');
+    else pushLog(r, nm + ' 捡到最后一把钥匙，出口打开了！');
+    if (!quiet) toast(left > 0 ? ('捡到钥匙，还差 ' + left + ' 把') : '钥匙齐了，出口打开了');
+    return true;
+  }
+  function refreshDone(d, r, g, who, opts) {
+    opts = opts || {};
+    const open = MC.unlocked(g);
+    if (open) {
+      ['me', 'ta'].forEach(function (w) {
+        const a = g[w];
+        if (a.done) return;
+        if (a.x !== g.exit.x || a.y !== g.exit.y) return;
+        a.done = true;
+        if (w === 'ta') {
+          if (g.takeover.state === 'accepted') { g.takeover.state = 'none'; g.control = 'me'; }
+          pushLog(r, taName(r) + ' 走到了出口，等你一起出去。');
+        } else {
+          if (g.lend && g.lend.state === 'accepted') g.lend.state = 'none';
+          pushLog(r, (opts.byAI && who === 'me' ? taName(r) + ' 把你带到了出口，等你一起出去。' : '你走到了出口，等 ' + taName(r) + ' 过来。'));
+        }
+      });
+    }
+    if (g.me.done && g.ta.done) {
+      finishWin(d, g);
+      clearTakeoverTimer();
+      clearRetryTimer();
+      clearLendAskTimer();
+    }
+  }
+  function stepActor(d, r, g, who, nx, ny, opts) {
+    opts = opts || {};
+    const a = g[who];
+    if (!a || a.done) return false;
+    if (nx < 0 || ny < 0 || nx >= g.n || ny >= g.n || g.grid[ny][nx] === 1) return false;
+    const old = { x: a.x, y: a.y };
+    a.prev = old;
+    a.x = nx;
+    a.y = ny;
+    a.steps = (Number(a.steps) || 0) + 1;
+    a.trail.push({ x: nx, y: ny });
+    if (a.trail.length > 240) a.trail = a.trail.slice(-240);
+    revealActor(g, a);
+    collectKeysAt(r, g, who, nx, ny, opts.quiet);
+    refreshDone(d, r, g, who, opts);
+    return true;
   }
   function moveActive(dir) {
     const d = load();
     const r = d.room;
     const g = r && r.game;
     if (!g || g.over) return;
-    const who = activeWhoOf(g) || 'me';
-    const a = g[who];
+    if (g.lend && g.lend.state === 'accepted') {
+      flashStatus(taName(r) + ' 正在接管你，先点「拿回方向」');
+      return;
+    }
+    const who = manualWhoOf(g);
     const name = who === 'ta' ? taName(r) : '我';
+    if (!who) { flashStatus(g.me.done ? '你已经到出口了，等 ' + taName(r) + ' 吧' : '现在没有可移动的棋子'); return; }
+    const a = g[who];
     if (a.done) {
       flashStatus(who === 'ta' ? name + ' 已经在出口了' : '你已经到出口了，等 ' + taName(r) + ' 吧');
       return;
@@ -695,23 +1437,11 @@
       flashStatus('撞墙了，换个方向');
       return;
     }
-    a.x = nx;
-    a.y = ny;
-    a.steps += 1;
-    a.trail.push({ x: nx, y: ny });
-    if (a.trail.length > 180) a.trail = a.trail.slice(-180);
-    if (who === 'ta' && g.takeover.state === 'accepted') a.prev = null;
-    if (nx === g.exit.x && ny === g.exit.y) {
-      a.done = true;
-      if (who === 'ta') {
-        if (g.control === 'ta') g.control = 'me';
-        pushLog(r, name + ' 走到了出口，等你一起出去。');
-      } else pushLog(r, '你走到了出口，等 ' + taName(r) + ' 过来。');
-    }
-    if (g.me.done && g.ta.done) {
-      finishWin(d, g);
-      clearTakeoverTimer();
-      clearRetryTimer();
+    const moved = stepActor(d, r, g, who, nx, ny, { quiet: false });
+    if (!moved) return;
+    g.lastMoveAt = Date.now();
+    if (!a.done && a.x === g.exit.x && a.y === g.exit.y && !MC.unlocked(g)) {
+      flashStatus('出口还锁着，先找齐 ' + MC.remainingKeys(g.keys) + ' 把钥匙');
     }
     save();
     render();
@@ -724,26 +1454,33 @@
     const g = r && r.game;
     if (!g || g.over || g.ta.done || g.takeover.state === 'accepted') return;
     const old = { x: g.ta.x, y: g.ta.y };
-    const next = MC.autoStep(g.grid, old, g.exit, g.ta.prev, Math.random);
+    const target = MC.pickTarget(g.grid, old.x, old.y, g.keys, g.exit);
+    const next = MC.autoStep(g.grid, old, target, g.ta.prev, Math.random);
     if (!next) return;
-    g.ta.prev = old;
-    g.ta.x = next.x;
-    g.ta.y = next.y;
-    g.ta.steps += 1;
-    g.ta.trail.push({ x: next.x, y: next.y });
-    if (g.ta.trail.length > 180) g.ta.trail = g.ta.trail.slice(-180);
-    if (next.x === g.exit.x && next.y === g.exit.y) {
-      g.ta.done = true;
-      if (g.takeover.state === 'pending') {
-        g.takeover.state = 'none';
-        clearTakeoverTimer();
-      }
-      pushLog(r, taName(r) + ' 自己走到了出口，在等你一起出去。');
-    } else if (g.ta.steps === 1) {
-      pushLog(r, taName(r) + ' 先迈出了一步，开始自己找路了。');
-      toast('TA 走了一步，现在可以申请接管 TA 的方向了');
+    const beforeSteps = g.ta.steps || 0;
+    const moved = stepActor(d, r, g, 'ta', next.x, next.y, { quiet: false });
+    if (!moved) return;
+    if (beforeSteps === 0 && !g.ta.done && !g.over) {
+      pushLog(r, taName(r) + ' 先迈出了一步，开始自己找钥匙和路了。');
+      toast(taName(r) + ' 走了一步，现在可以申请接管 TA，也可以请 TA 接管你');
     }
-    if (g.me.done && g.ta.done) finishWin(d, g);
+    save();
+    render();
+  }
+  function lendAutoTick() {
+    lendAutoTimer = 0;
+    if (!alive()) return;
+    const d = load();
+    const r = d.room;
+    const g = r && r.game;
+    if (!g || g.over || g.me.done || !g.lend || g.lend.state !== 'accepted') return;
+    const old = { x: g.me.x, y: g.me.y };
+    const target = MC.pickTarget(g.grid, old.x, old.y, g.keys, g.exit);
+    const next = MC.autoStep(g.grid, old, target, g.me.prev, Math.random);
+    if (!next) return;
+    const moved = stepActor(d, r, g, 'me', next.x, next.y, { quiet: false, byAI: true });
+    if (!moved) return;
+    if (g.me.done && g.lend.state === 'accepted') g.lend.state = 'none';
     save();
     render();
   }
@@ -755,6 +1492,10 @@
     if (g.ta.done) { toast('TA 已经自己到出口了，不用接管'); return; }
     if (g.takeover.state === 'accepted') return;
     if (g.takeover.state === 'pending') return;
+    if (g.lend && (g.lend.state === 'accepted' || g.lend.state === 'asking' || g.lend.state === 'offering')) {
+      toast(g.lend.state === 'accepted' ? '先拿回自己的方向，再接管 TA' : '先等 TA 接管你的事回应');
+      return;
+    }
     if (g.ta.steps < 1) { toast('等 TA 先走一步再申请接管'); return; }
     const now = Date.now();
     if (g.takeover.state === 'rejected' && now < g.takeover.retryAt) {
@@ -781,10 +1522,13 @@
     if (MC.rollTakeover(isActive, Math.random)) {
       g.takeover.state = 'accepted';
       g.takeover.acceptedAt = Date.now();
+      g.takeover.retryAt = 0;
       g.control = 'ta';
+      if (g.lend) g.lend.state = 'none';
       pushLog(r, name + ' 同意了：' + pick(TAKE_ACCEPT_LINES));
       toast(name + ' 同意由你接管方向');
       clearTaTimer();
+      clearLendAutoTimer();
     } else {
       g.takeover.state = 'rejected';
       g.takeover.retryAt = Date.now() + 3000;
@@ -815,6 +1559,133 @@
     if (who === 'ta' && g.ta.done) return;
     if (who === 'me' && g.me.done) return;
     g.control = who === 'ta' ? 'ta' : 'me';
+    save();
+    render();
+  }
+  function requestLend() {
+    const d = load();
+    const r = d.room;
+    const g = r && r.game;
+    if (!g || g.over) return;
+    const name = taName(r);
+    if (g.me.done) { toast('你已经到出口了'); return; }
+    if (!g.lend) g.lend = { state: 'none', tries: 0, due: 0, retryAt: 0, acceptedAt: 0 };
+    if (g.lend.state === 'accepted') return;
+    if (g.lend.state === 'asking') return;
+    if (g.lend.state === 'offering') { toast('先回应 ' + name + ' 的提议'); return; }
+    if (g.takeover.state === 'accepted') { toast('先还回 TA 的方向，再请 TA 接管你'); return; }
+    if (g.takeover.state === 'pending') { toast('先等 TA 回应接管申请，再请 TA 接管你'); return; }
+    const now = Date.now();
+    if (g.lend.state === 'rejected' && now < (g.lend.retryAt || 0)) {
+      toast(name + ' 想先看你走一段，稍后再问');
+      return;
+    }
+    g.lend.state = 'asking';
+    g.lend.tries = (g.lend.tries || 0) + 1;
+    g.lend.due = now + randInt(650, 1150);
+    pushLog(r, '你请 ' + name + ' 接管你的方向，等 TA 回应…');
+    save();
+    render();
+  }
+  function resolveLendAskTick() {
+    lendAskTimer = 0;
+    if (!alive()) return;
+    const d = load();
+    const r = d.room;
+    const g = r && r.game;
+    if (!g || g.over || !g.lend || g.lend.state !== 'asking') return;
+    if ((g.lend.due || 0) > Date.now()) return;
+    const name = taName(r);
+    const isActive = !!(r.seat && r.seat.contactId === activeContactId());
+    if (MC.rollTakeover(isActive, Math.random)) {
+      g.lend.state = 'accepted';
+      g.lend.acceptedAt = Date.now();
+      g.lend.retryAt = 0;
+      g.takeover.state = 'none';
+      g.control = 'me';
+      pushLog(r, name + ' 接过你的方向：' + pick(LEND_ACCEPT_LINES));
+      toast(name + ' 开始接管你，带你找钥匙和出口');
+    } else {
+      g.lend.state = 'rejected';
+      g.lend.retryAt = Date.now() + 4000;
+      pushLog(r, name + ' 想先看你走一段：' + pick(LEND_REJECT_LINES));
+      toast(name + ' 想先看你走一段');
+    }
+    save();
+    render();
+  }
+  function acceptLendOffer() {
+    const d = load();
+    const r = d.room;
+    const g = r && r.game;
+    if (!g || g.over || !g.lend || g.lend.state !== 'offering') return;
+    const name = taName(r);
+    g.lend.state = 'accepted';
+    g.lend.acceptedAt = Date.now();
+    g.lend.retryAt = 0;
+    g.takeover.state = 'none';
+    g.control = 'me';
+    pushLog(r, '你同意让 ' + name + ' 接管：TA 接过你的方向，带你往出口走。');
+    toast(name + ' 开始接管你');
+    save();
+    render();
+  }
+  function declineLendOffer() {
+    const d = load();
+    const r = d.room;
+    const g = r && r.game;
+    if (!g || g.over || !g.lend || g.lend.state !== 'offering') return;
+    g.lend.state = 'rejected';
+    g.lend.retryAt = Date.now() + 25000;
+    pushLog(r, '你摆摆手，自己继续找路。');
+    save();
+    render();
+  }
+  function reclaimLend() {
+    const d = load();
+    const r = d.room;
+    const g = r && r.game;
+    if (!g || g.over || !g.lend || g.lend.state !== 'accepted') return;
+    g.lend.state = 'none';
+    g.lend.retryAt = 0;
+    g.control = 'me';
+    g.lastMoveAt = Date.now();
+    pushLog(r, '你拿回了自己的方向，继续自己走。');
+    toast('已拿回方向');
+    save();
+    render();
+  }
+  function maybeOfferLend(d) {
+    const r = d.room;
+    const g = r && r.game;
+    if (!g || g.over || !alive()) return;
+    if (!g.lend) g.lend = { state: 'none', tries: 0, due: 0, retryAt: 0, acceptedAt: 0 };
+    const now = Date.now();
+    if (g.lend.state === 'offering') {
+      if (now > (g.lend.due || 0)) {
+        g.lend.state = 'none';
+        g.lend.retryAt = now + 12000;
+        pushLog(r, taName(r) + ' 收回了接管的提议。');
+        save();
+        render();
+      }
+      return;
+    }
+    if (g.lend.state !== 'none' || g.me.done) return;
+    if (g.takeover.state === 'accepted' || g.takeover.state === 'pending') return;
+    if (now < (g.lend.retryAt || 0)) return;
+    const idle = now - (g.lastMoveAt || g.startedAt || now);
+    if (idle < 10000) return;
+    if (Math.random() > 0.45) {
+      g.lend.retryAt = now + 3500;
+      save();
+      return;
+    }
+    g.lend.state = 'offering';
+    g.lend.due = now + 15000;
+    const name = taName(r);
+    pushLog(r, name + ' 看你停了一会儿：' + pick(LEND_OFFER_LINES));
+    toast(name + ' 想接管你的方向');
     save();
     render();
   }
@@ -857,7 +1728,7 @@
           '<button type="button" class="mz-btn sm ghost" data-mz-rules>玩法</button>' +
         '</div>' +
       '</div>' +
-      '<p class="mz-sub">和联系人从迷宫两端各自出发，TA 会自己找路；一起走到中央出口，才算逃出去。</p>' +
+      '<p class="mz-sub">和联系人从两端出发，在迷雾里找齐钥匙、限时走到出口；可以互相接管方向。</p>' +
     '</header>';
   }
   function welcomeSvg() {
@@ -885,7 +1756,7 @@
       '<div class="mz-welcome-copy">' +
         '<span class="mz-kicker">CO-OP ESCAPE</span>' +
         '<h3>和 TA 一起走出迷宫</h3>' +
-        '<p>开一个房间邀请联系人。你们分别从左上和右下出发，TA 会自己找路；等 TA 走过一步，你还可以申请接管 TA 的方向，两个人都到出口就赢了。</p>' +
+        '<p>开一个房间邀请联系人。每局都会从 21 种地貌和多种尺寸里随机长出一张新地图：迷雾探索、找齐钥匙开出口、限时逃出；你还能和 TA 互相接管对方的方向。</p>' +
         '<button type="button" class="mz-btn primary big" data-mz-create>开房间</button>' +
       '</div>' +
     '</section>';
@@ -896,7 +1767,7 @@
   function mapPickerHtml(d) {
     const selected = (d.room && d.room.game) ? d.room.game.map : (d.room ? d.room.map : d.map);
     return '<section class="mz-panel mz-map-card">' +
-      '<div class="mz-panel-head"><span class="mz-kicker">迷宫地图</span><span class="mz-panel-meta">MAP</span></div>' +
+      '<div class="mz-panel-head"><span class="mz-kicker">迷宫地图 · 每局随机地貌与尺寸</span><span class="mz-panel-meta">21 STYLES</span></div>' +
       '<div class="mz-maps" role="group" aria-label="选择迷宫地图">' +
         MC.MAP_ORDER.map(function (id) {
           const m = MC.MAPS[id];
@@ -926,9 +1797,9 @@
   function rulesHtml() {
     const items = [
       ['开房间邀请 TA', '在通讯录里选一位联系人，TA 会同意或婉拒。'],
-      ['各自出发', '你从左上出发，TA 从右下出发，出口在迷宫中央。'],
-      ['申请接管', 'TA 自己找路，走过一步后你可以申请接管 TA 的方向。'],
-      ['一起出来', '两个人都到达出口才算逃出成功，还能刷新纪录。']
+      ['随机迷雾地图', '每局从 21 种地貌里随机抽一种、随机尺寸和新种子，还会叠加随机地标；地图藏在迷雾里，走过才会点亮。'],
+      ['找钥匙开出口', '按地图大小找齐 1–3 把钥匙出口才会打开，限时内两人都到出口才算逃出。'],
+      ['双向接管', 'TA 走过一步后你可以申请接管 TA；也能请 TA 接管你，TA 看你停久了还会主动提出。']
     ];
     return '<section class="mz-rules" aria-label="玩法">' +
       items.map(function (it, i) {
@@ -968,7 +1839,7 @@
     return meCard + '<div class="mz-seat' + (s.state === 'rejected' ? ' rejected' : '') + '">' +
       avaHtml(nm, src, 'ta') +
       '<div class="mz-seat-main"><span class="mz-seat-no">座位 2</span><b>' + esc(nm) + '</b>' +
-        '<em>' + (s.state === 'accepted' ? '蓝色棋子 · 会自己找路' : (s.state === 'pending' ? '正在等 TA 回应…' : '婉拒了这次邀请')) + '</em></div>' +
+        '<em>' + (s.state === 'accepted' ? '蓝色棋子 · 自己找路 / 也会接管你' : (s.state === 'pending' ? '正在等 TA 回应…' : '婉拒了这次邀请')) + '</em></div>' +
       badge +
       '<span class="mz-seat-btns">' + btns + '</span>' +
     '</div>';
@@ -1027,28 +1898,43 @@
     const g = r && r.game;
     if (!g) return '';
     const ta = taName(r);
-    if (g.over) return '你们一起走出了迷宫！';
+    const leftKeys = MC.remainingKeys(g.keys);
+    if (g.over) return g.result === 'lose' ? '时间到了，这次没能一起出去。' : '你们一起走出了迷宫！';
     if (g.me.done && g.ta.done) return '一起到出口了';
     if (g.takeover.state === 'accepted') {
       if (g.me.done && g.control === 'me') return '你已经到出口了，切换到 ' + ta + ' 继续走';
       if (g.ta.done) return ta + ' 已经在出口等你，走完最后一段';
-      if (g.control === 'ta') return '你正在接管 ' + ta + '，用方向键带 TA 走向出口';
+      if (g.control === 'ta') return '你正在接管 ' + ta + '，用方向键带 TA 找钥匙 / 走向出口';
       return '你正在接管方向：现在移动的是「我」';
     }
+    if (g.lend && g.lend.state === 'accepted') {
+      return ta + ' 正在接管你，带你往' + (leftKeys > 0 ? '钥匙' : '出口') + '走…';
+    }
+    if (g.lend && g.lend.state === 'asking') return '已请 ' + ta + ' 接管你，等 TA 回应…';
+    if (g.lend && g.lend.state === 'offering') return ta + ' 想接管你的方向，同意就让 TA 带你走。';
     if (g.takeover.state === 'pending') return '已向 ' + ta + ' 申请接管，等 TA 回应…';
-    if (g.me.done) return '你已经到出口了，等 ' + ta + ' 自己走出来';
-    if (g.ta.done) return ta + ' 已经在出口等你，走完最后一段';
+    if (g.me.done) return '你已经到出口了，等 ' + ta + (leftKeys > 0 ? ' 找齐钥匙' : ' 自己走出来');
+    if (g.ta.done) return ta + ' 已经在出口等你，走完最后一段' + (leftKeys > 0 ? '并找齐钥匙' : '');
+    if (leftKeys > 0) return '还差 ' + leftKeys + ' 把钥匙，出口才会打开（' + ta + ' 也在找）。';
     if (g.takeover.state === 'rejected') return ta + ' 还想自己走走；过一会儿可以再申请接管';
     if (g.ta.steps < 1) return '你走一步，' + ta + ' 也在自己找路；TA 走过一步后可以申请接管';
-    return '你走一步，' + ta + ' 也在自己找路，也可以申请接管 TA';
+    return '你走一步，' + ta + ' 也在找钥匙和出口；可以申请接管 TA，或请 TA 接管你';
   }
   function playerCardHtml(who, actor, name, avaSrc, g) {
     const active = activeWhoOf(g) === who && !actor.done && !g.over;
-    const status = actor.done ? '已到出口'
-      : (g.over ? '一起出来了'
-        : (who === 'ta'
-          ? (g.takeover.state === 'accepted' ? (g.control === 'ta' ? '你接管中' : '已接管 · 待切换') : '自己找路中')
-          : (g.takeover.state === 'accepted' && g.control === 'ta' ? '等你切换' : '你来走')));
+    let status = '你来走';
+    if (actor.done) status = '已到出口';
+    else if (g.over) status = g.result === 'lose' ? '时间到了' : '一起出来了';
+    else if (who === 'ta') {
+      if (g.lend && g.lend.state === 'accepted') status = '带着你走';
+      else if (g.takeover.state === 'accepted') status = g.control === 'ta' ? '你接管中' : '已接管 · 待切换';
+      else status = '自己找路中';
+    } else {
+      if (g.lend && g.lend.state === 'accepted') status = 'TA 接管中';
+      else if (g.lend && g.lend.state === 'asking') status = '等 TA 回应';
+      else if (g.takeover.state === 'accepted' && g.control === 'ta') status = '等你切换';
+      else status = '你来走';
+    }
     const cls = 'mz-player ' + who + (active ? ' active' : '') + (actor.done ? ' done' : '');
     return '<div class="' + cls + '">' +
       avaHtml(name, avaSrc, who) +
@@ -1059,43 +1945,90 @@
     '</div>';
   }
   function resultHtml(d) {
-    const g = d.room.game;
-    const ta = taName(d.room);
-    return '<div class="mz-result win" role="dialog" aria-label="游戏结果">' +
-      '<span class="mz-result-kicker">ESCAPED TOGETHER</span>' +
-      '<b>一起走出迷宫！</b>' +
-      '<em>用时 ' + MC.fmtTime(g.duration) + ' · 你 ' + g.me.steps + ' 步 · ' + esc(ta) + ' ' + g.ta.steps + ' 步</em>' +
+    const r = d.room;
+    const g = r.game;
+    const ta = taName(r);
+    const win = g.result !== 'lose';
+    const totalKeys = Array.isArray(g.keys) ? g.keys.length : 0;
+    const gotKeys = totalKeys - MC.remainingKeys(g.keys);
+    const sub = win
+      ? '用时 ' + MC.fmtTime(g.duration) + ' · 你 ' + g.me.steps + ' 步 · ' + esc(ta) + ' ' + g.ta.steps + ' 步'
+      : '限时内没能一起走到出口' + (totalKeys ? ' · 已找到 ' + gotKeys + '/' + totalKeys + ' 把钥匙' : '');
+    return '<div class="mz-result ' + (win ? 'win' : 'lose') + '" role="dialog" aria-label="游戏结果">' +
+      '<span class="mz-result-kicker">' + (win ? 'ESCAPED TOGETHER' : 'TIME UP') + '</span>' +
+      '<b>' + (win ? '一起走出迷宫！' : '时间到了…') + '</b>' +
+      '<em>' + sub + '</em>' +
       '<div class="mz-result-acts">' +
-        '<button type="button" class="mz-btn primary" data-mz-again>再来一局</button>' +
+        '<button type="button" class="mz-btn primary" data-mz-again>' + (win ? '再来一局' : '再试一次') + '</button>' +
         '<button type="button" class="mz-btn ghost" data-mz-to-room>回房间</button>' +
       '</div>' +
     '</div>';
   }
   function controlsHtml(d) {
-    const g = d.room.game;
-    const ta = taName(d.room);
-    const accepted = g.takeover.state === 'accepted';
-    const who = activeWhoOf(g) || 'me';
-    const token = g[who];
-    const now = Date.now();
-    let takeHtml = '';
-    if (!g.over) {
-      if (g.ta.done) {
-        takeHtml = '<div class="mz-take-note ok">' + esc(ta) + ' 已经自己到出口了，不用接管。</div>';
-      } else if (accepted) {
-        takeHtml = '<div class="mz-take-row"><span class="mz-take-state">已接管 ' + esc(ta) + ' 的方向</span>' +
-          '<button type="button" class="mz-btn sm ghost" data-mz-handback>还回 TA 自己走</button></div>';
-      } else if (g.takeover.state === 'pending') {
-        takeHtml = '<button type="button" class="mz-btn gold big" disabled><span class="mz-spin" aria-hidden="true"></span>等 ' + esc(ta) + ' 回应接管申请…</button>';
-      } else if (g.ta.steps < 1) {
-        takeHtml = '<button type="button" class="mz-btn gold big" disabled>等 ' + esc(ta) + ' 先走一步，就能申请接管</button>';
-      } else if (g.takeover.state === 'rejected' && now < g.takeover.retryAt) {
-        takeHtml = '<button type="button" class="mz-btn gold big" disabled>' + esc(ta) + ' 想再自己走走，稍后再问</button>';
-      } else {
-        const label = g.takeover.state === 'rejected' ? '再申请接管 ' + ta : '申请接管 ' + ta;
-        takeHtml = '<button type="button" class="mz-btn gold big" data-mz-takeover>' + esc(label) + '</button>';
-      }
+    const r = d.room;
+    const g = r.game;
+    const ta = taName(r);
+    if (g.over) {
+      return '<section class="mz-panel mz-controls"><div class="mz-actions">' +
+        '<button type="button" class="mz-btn sm ghost" data-mz-restart>换一张地图</button>' +
+        '<button type="button" class="mz-btn sm ghost" data-mz-to-room>回房间</button>' +
+      '</div></section>';
     }
+    const accepted = g.takeover.state === 'accepted';
+    const lend = g.lend || { state: 'none', retryAt: 0 };
+    const lendAccepted = lend.state === 'accepted';
+    const now = Date.now();
+    let offerHtml = '';
+    if (lend.state === 'offering') {
+      offerHtml = '<div class="mz-lend-offer">' +
+        '<div class="mz-lend-offer-copy"><b>' + esc(ta) + ' 想接管你的方向</b>' +
+          '<em>TA 看你停了一会儿，可以带你找钥匙和出口。</em></div>' +
+        '<div class="mz-lend-offer-acts">' +
+          '<button type="button" class="mz-btn sm primary" data-mz-lend-accept>让 TA 接管</button>' +
+          '<button type="button" class="mz-btn sm ghost" data-mz-lend-decline>我自己走</button>' +
+        '</div>' +
+      '</div>';
+    }
+    let takeHtml = '';
+    if (lendAccepted) {
+      takeHtml = '<div class="mz-take-note">' + esc(ta) + ' 正在接管你，先拿回方向再操作。</div>';
+    } else if (accepted) {
+      takeHtml = '<div class="mz-take-row"><span class="mz-take-state">你正在接管 ' + esc(ta) + ' 的方向</span>' +
+        '<button type="button" class="mz-btn sm ghost" data-mz-handback>还回 TA 自己走</button></div>';
+    } else if (g.takeover.state === 'pending') {
+      takeHtml = '<button type="button" class="mz-btn gold big" disabled><span class="mz-spin" aria-hidden="true"></span>等 ' + esc(ta) + ' 回应接管申请…</button>';
+    } else if (g.ta.done) {
+      takeHtml = '<div class="mz-take-note ok">' + esc(ta) + ' 已经到出口了，不用接管。</div>';
+    } else if (g.ta.steps < 1) {
+      takeHtml = '<button type="button" class="mz-btn gold big" disabled>等 ' + esc(ta) + ' 先走一步，就能申请接管</button>';
+    } else if (g.takeover.state === 'rejected' && now < g.takeover.retryAt) {
+      takeHtml = '<button type="button" class="mz-btn gold big" disabled>' + esc(ta) + ' 想再自己走走，稍后再问</button>';
+    } else {
+      const label = g.takeover.state === 'rejected' ? '再申请接管 ' + ta : '申请接管 ' + ta;
+      takeHtml = '<button type="button" class="mz-btn gold big" data-mz-takeover>' + esc(label) + '</button>';
+    }
+    let lendHtml = '';
+    if (lend.state === 'offering') {
+      lendHtml = '';
+    } else if (lendAccepted) {
+      lendHtml = '<div class="mz-take-row lend"><span class="mz-take-state">' + esc(ta) + ' 正在接管你，带你找钥匙和出口</span>' +
+        '<button type="button" class="mz-btn sm ghost" data-mz-lend-reclaim>拿回方向</button></div>';
+    } else if (lend.state === 'asking') {
+      lendHtml = '<button type="button" class="mz-btn ghost big" disabled>等 ' + esc(ta) + ' 回应「接管你」…</button>';
+    } else if (g.me.done) {
+      lendHtml = '<div class="mz-take-note">你已经到出口了，不用请 TA 接管。</div>';
+    } else if (accepted) {
+      lendHtml = '<div class="mz-take-note">你正在接管 ' + esc(ta) + '，先还回方向才能请 TA 接管你。</div>';
+    } else if (g.takeover.state === 'pending') {
+      lendHtml = '<button type="button" class="mz-btn ghost big" disabled>先等接管 TA 的回应</button>';
+    } else if (lend.state === 'rejected' && now < (lend.retryAt || 0)) {
+      lendHtml = '<button type="button" class="mz-btn ghost big" disabled>' + esc(ta) + ' 想先看你走一段，稍后再问</button>';
+    } else {
+      const label = lend.state === 'rejected' ? '再请 ' + ta + ' 接管我' : '请 ' + ta + ' 接管我';
+      lendHtml = '<button type="button" class="mz-btn ghost big" data-mz-lend-req>' + esc(label) + '</button>';
+    }
+    const duo = takeHtml.indexOf('data-mz-takeover') >= 0 && lendHtml.indexOf('data-mz-lend-req') >= 0;
+    const takeBlock = duo ? '<div class="mz-take-duo">' + takeHtml + lendHtml + '</div>' : takeHtml + lendHtml;
     let switchHtml = '';
     if (accepted && !g.over) {
       switchHtml = '<div class="mz-switch" role="group" aria-label="选择要移动的棋子">' +
@@ -1105,12 +2038,19 @@
           '<i class="mz-dot ta"></i>' + esc(ta) + '</button>' +
       '</div>';
     }
-    const padDisabled = g.over || token.done;
+    const manualWho = manualWhoOf(g);
+    const padWho = manualWho || 'me';
+    const token = g[padWho];
+    const padDisabled = g.over || !manualWho || token.done;
+    let padLabel;
+    if (lendAccepted) padLabel = '<b>' + esc(ta) + '</b><em>接管你 · 自动走</em>';
+    else if (accepted) padLabel = '<b>' + esc(g.control === 'ta' ? ta : '我') + '</b><em>控制中</em>';
+    else padLabel = '<b>我</b><em>红色棋子</em>';
     const dirs = [['up', '↑', '向上'], ['left', '←', '向左'], ['down', '↓', '向下'], ['right', '→', '向右']];
     return '<section class="mz-panel mz-controls">' +
-      takeHtml + switchHtml +
+      offerHtml + takeBlock + switchHtml +
       '<div class="mz-pad-wrap">' +
-        '<div class="mz-pad-label"><span>移动</span><b>' + (accepted ? esc(g.control === 'ta' ? ta : '我') : '我') + '</b><em>' + (accepted ? '控制中' : '红色棋子') + '</em></div>' +
+        '<div class="mz-pad-label"><span>移动</span>' + padLabel + '</div>' +
         '<div class="mz-pad" role="group" aria-label="方向键">' +
           dirs.map(function (x) {
             return '<button type="button" class="mz-key ' + x[0] + '" data-mz-dir="' + x[0] + '" aria-label="' + x[2] + '"' + (padDisabled ? ' disabled' : '') + '>' + x[1] + '</button>';
@@ -1119,7 +2059,7 @@
         '<span class="mz-pad-hint">方向键 / WASD / 滑动或点相邻格</span>' +
       '</div>' +
       '<div class="mz-actions">' +
-        '<button type="button" class="mz-btn sm ghost" data-mz-restart>重开这一局</button>' +
+        '<button type="button" class="mz-btn sm ghost" data-mz-restart>换一张地图</button>' +
         '<button type="button" class="mz-btn sm ghost" data-mz-to-room>回房间</button>' +
       '</div>' +
     '</section>';
@@ -1128,16 +2068,23 @@
     const r = d.room;
     const g = r.game;
     const m = MC.mapInfo(g.map);
+    const si = MC.styleInfo(g.style);
     const ta = taName(r);
-    const timeMs = g.over ? g.duration : Math.max(0, Date.now() - g.startedAt);
+    const totalKeys = Array.isArray(g.keys) ? g.keys.length : 0;
+    const leftKeys = MC.remainingKeys(g.keys);
+    const gotKeys = totalKeys - leftKeys;
+    const over = g.over;
+    const timeMs = over ? g.duration : (g.limitMs ? Math.max(0, g.limitMs - Math.max(0, Date.now() - g.startedAt)) : Math.max(0, Date.now() - g.startedAt));
+    const danger = !over && g.limitMs && timeMs <= 20000;
+    const seedTag = g.seed ? String(g.seed % 100000).padStart(5, '0') : '-----';
     return '<div class="mz-view mz-game">' +
       '<section class="mz-panel mz-hud">' +
         '<div class="mz-hud-top">' +
-          '<div class="mz-hud-map"><span class="mz-kicker">' + esc(m.name) + ' · ' + esc(m.sub) + '</span>' +
-            '<em>房间 #' + esc(r.code) + '</em></div>' +
+          '<div class="mz-hud-map"><span class="mz-kicker">' + esc(si.name) + ' · ' + esc(m.name) + ' · ' + g.n + ' × ' + g.n + '</span>' +
+            '<em>房间 #' + esc(r.code) + ' · 图 #' + seedTag + (totalKeys ? ' · 钥匙 ' + gotKeys + '/' + totalKeys : '') + '</em></div>' +
           '<div class="mz-hud-right">' +
             '<button type="button" class="mz-mini-btn" data-mz-rules>玩法</button>' +
-            '<div class="mz-timer"><span>用时</span><b id="mz-time">' + MC.fmtTime(timeMs) + '</b></div>' +
+            '<div class="mz-timer' + (danger ? ' danger' : '') + '" id="mz-timer"><span>' + (over ? '用时' : '剩余') + '</span><b id="mz-time">' + MC.fmtTime(timeMs) + '</b></div>' +
           '</div>' +
         '</div>' +
         '<div class="mz-players">' +
@@ -1148,11 +2095,12 @@
       '<div class="mz-board-card">' +
         '<div class="mz-board" id="mz-board">' +
           '<canvas id="mz-canvas" class="mz-canvas" aria-label="迷宫棋盘"></canvas>' +
-          (g.over ? resultHtml(d) : '') +
+          (over ? resultHtml(d) : '') +
         '</div>' +
         '<div class="mz-legend">' +
           '<span><i class="mz-dot me"></i>你</span>' +
           '<span><i class="mz-dot ta"></i>' + esc(ta) + '</span>' +
+          (totalKeys ? '<span><i class="mz-dot key"></i>钥匙</span>' : '') +
           '<span><i class="mz-dot exit"></i>出口</span>' +
         '</div>' +
       '</div>' +
@@ -1160,7 +2108,6 @@
       controlsHtml(d) +
     '</div>';
   }
-
   /* ---------------- 邀请浮层 ---------------- */
   function inviteModalHtml(d) {
     if (!UI.inviteOpen) return '';
@@ -1354,19 +2301,29 @@
     const g = r && r.game;
     if (!g) return;
     const n = g.n, cs = size / n, dark = night();
+    const info = MC.mapInfo(g.map);
+    const fogR = info.fog;
+    const seen = g.seen || MC.emptySeen(n);
     const pal = dark ? {
       bg: '#17191d', floor: '#22252b', wall: '#3b3f48', wallHi: 'rgba(255,255,255,.06)',
+      fog: '#121419', fogDim: 'rgba(18,20,25,.5)',
       exitBg: 'rgba(199,154,79,.18)', exitRing: 'rgba(230,190,120,.9)', exitText: '#f0d19a',
+      keyFill: '#d9b066', keyRing: 'rgba(240,209,154,.92)',
       trailMe: 'rgba(232,138,123,.38)', trailTa: 'rgba(127,176,216,.38)',
       meFill: '#de7e6f', meText: '#26130f', taFill: '#6fa6d6', taText: '#0d1b28',
       ring: 'rgba(255,255,255,.82)', shadow: 'rgba(0,0,0,.45)', border: 'rgba(255,255,255,.08)'
     } : {
       bg: '#efe9dd', floor: '#fbf9f4', wall: '#d6cfc0', wallHi: 'rgba(255,255,255,.55)',
+      fog: '#e4ddcf', fogDim: 'rgba(228,221,207,.42)',
       exitBg: 'rgba(180,134,60,.17)', exitRing: 'rgba(150,108,40,.85)', exitText: '#7e5a23',
+      keyFill: '#c59a4a', keyRing: 'rgba(138,100,44,.9)',
       trailMe: 'rgba(192,93,77,.34)', trailTa: 'rgba(71,118,154,.34)',
       meFill: '#c05d4d', meText: '#ffffff', taFill: '#47769a', taText: '#ffffff',
       ring: 'rgba(255,255,255,.92)', shadow: 'rgba(39,32,20,.26)', border: 'rgba(38,36,31,.08)'
     };
+    function seenAt(x, y) {
+      return !!(seen[y] && seen[y][x]);
+    }
     ctx.clearRect(0, 0, size, size);
     ctx.save();
     const corner = Math.min(18, size * 0.06);
@@ -1375,10 +2332,16 @@
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, size, size);
 
-    /* 墙与通道 */
+    /* 墙与通道：未探索的格子藏在迷雾里，探索过但不在视线内的变暗 */
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const px = x * cs, py = y * cs;
+        if (!seenAt(x, y)) {
+          ctx.fillStyle = pal.fog;
+          roundRect(ctx, px + cs * 0.06, py + cs * 0.06, cs * 0.88, cs * 0.88, Math.max(1.4, cs * 0.2));
+          ctx.fill();
+          continue;
+        }
         if (g.grid[y] && g.grid[y][x] === 1) {
           ctx.fillStyle = pal.wall;
           roundRect(ctx, px + cs * 0.06, py + cs * 0.06, cs * 0.88, cs * 0.88, Math.max(1.5, cs * 0.22));
@@ -1393,14 +2356,22 @@
           roundRect(ctx, px + cs * 0.06, py + cs * 0.06, cs * 0.88, cs * 0.88, Math.max(1.2, cs * 0.16));
           ctx.fill();
         }
+        if (!MC.inSight(n, x, y, g.me, g.ta, fogR)) {
+          ctx.fillStyle = pal.fogDim;
+          roundRect(ctx, px + cs * 0.06, py + cs * 0.06, cs * 0.88, cs * 0.88, Math.max(1.4, cs * 0.18));
+          ctx.fill();
+        }
       }
     }
 
-    /* 出口 */
+    /* 出口（探索到才显示） */
     const ex = g.exit;
-    if (ex) {
+    if (ex && seenAt(ex.x, ex.y)) {
       const px = ex.x * cs, py = ex.y * cs;
       const ecx = px + cs / 2, ecy = py + cs / 2;
+      const sight = MC.inSight(n, ex.x, ex.y, g.me, g.ta, fogR);
+      ctx.save();
+      if (!sight) ctx.globalAlpha = 0.62;
       ctx.fillStyle = pal.exitBg;
       roundRect(ctx, px + cs * 0.04, py + cs * 0.04, cs * 0.92, cs * 0.92, Math.max(2, cs * 0.24));
       ctx.fill();
@@ -1414,25 +2385,56 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('出', ecx, ecy + cs * 0.02);
+      ctx.restore();
     }
 
-    /* 足迹：柔和连线 + 小点 */
+    /* 钥匙（探索到才显示，已捡起消失） */
+    if (Array.isArray(g.keys)) {
+      for (let i = 0; i < g.keys.length; i++) {
+        const k = g.keys[i];
+        if (!k || k.taken || !seenAt(k.x, k.y)) continue;
+        const kx = k.x * cs + cs / 2, ky = k.y * cs + cs / 2;
+        const sight = MC.inSight(n, k.x, k.y, g.me, g.ta, fogR);
+        ctx.save();
+        if (!sight) ctx.globalAlpha = 0.62;
+        const kr = Math.max(2.2, cs * 0.24);
+        ctx.fillStyle = pal.keyFill;
+        ctx.beginPath();
+        ctx.arc(kx, ky, kr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = pal.keyRing;
+        ctx.lineWidth = Math.max(1, cs * 0.07);
+        ctx.stroke();
+        ctx.fillStyle = dark ? '#1b1916' : '#fffdf7';
+        ctx.beginPath();
+        ctx.arc(kx + kr * 0.18, ky - kr * 0.16, Math.max(0.7, kr * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    /* 足迹：柔和连线 + 小点（只看探索过的格子） */
     function trail(list, color) {
-      if (!Array.isArray(list) || list.length < 2) return;
+      if (!Array.isArray(list) || !list.length) return;
       ctx.save();
       ctx.strokeStyle = color;
+      ctx.fillStyle = color;
       ctx.lineWidth = Math.max(1.2, cs * 0.12);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.beginPath();
       for (let i = 0; i < list.length; i++) {
-        const cx = list[i].x * cs + cs / 2, cy = list[i].y * cs + cs / 2;
-        if (i === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
-      }
-      ctx.stroke();
-      ctx.fillStyle = color;
-      for (let i = 0; i < list.length - 1; i++) {
-        const cx = list[i].x * cs + cs / 2, cy = list[i].y * cs + cs / 2;
+        const p = list[i];
+        if (!p || !seenAt(p.x, p.y)) continue;
+        const cx = p.x * cs + cs / 2, cy = p.y * cs + cs / 2;
+        if (i > 0) {
+          const q = list[i - 1];
+          if (q && seenAt(q.x, q.y)) {
+            ctx.beginPath();
+            ctx.moveTo(q.x * cs + cs / 2, q.y * cs + cs / 2);
+            ctx.lineTo(cx, cy);
+            ctx.stroke();
+          }
+        }
         ctx.beginPath();
         ctx.arc(cx, cy, Math.max(1, cs * 0.1), 0, Math.PI * 2);
         ctx.fill();
@@ -1513,12 +2515,16 @@
   function clearTaTimer() { if (taTimer) { clearTimeout(taTimer); taTimer = 0; } }
   function clearTakeoverTimer() { if (takeoverTimer) { clearTimeout(takeoverTimer); takeoverTimer = 0; } }
   function clearRetryTimer() { if (retryTimer) { clearTimeout(retryTimer); retryTimer = 0; } }
+  function clearLendAskTimer() { if (lendAskTimer) { clearTimeout(lendAskTimer); lendAskTimer = 0; } }
+  function clearLendAutoTimer() { if (lendAutoTimer) { clearTimeout(lendAutoTimer); lendAutoTimer = 0; } }
   function clearTimers() {
     clearInviteTimer();
     clearTickTimer();
     clearTaTimer();
     clearTakeoverTimer();
     clearRetryTimer();
+    clearLendAskTimer();
+    clearLendAutoTimer();
     if (resizeTimer) { clearTimeout(resizeTimer); resizeTimer = 0; }
     if (flashTimer) { clearTimeout(flashTimer); flashTimer = 0; }
   }
@@ -1527,10 +2533,32 @@
     const el = UI.root.querySelector('#mz-time');
     if (!el) return;
     const d = load();
-    const g = d.room && d.room.game;
+    const r = d.room;
+    const g = r && r.game;
     if (!g) return;
-    const ms = g.over ? g.duration : Math.max(0, Date.now() - g.startedAt);
-    el.textContent = MC.fmtTime(ms);
+    const now = Date.now();
+    if (!g.over) {
+      if (g.limitMs) {
+        const left = Math.max(0, g.limitMs - Math.max(0, now - g.startedAt));
+        if (left <= 0) {
+          finishLose(d, g);
+          save();
+          render();
+          return;
+        }
+        el.textContent = MC.fmtTime(left);
+        const timerEl = UI.root.querySelector('#mz-timer');
+        if (timerEl) timerEl.classList.toggle('danger', left <= 20000);
+      } else {
+        el.textContent = MC.fmtTime(Math.max(0, now - g.startedAt));
+      }
+      if (!UI.idleCheckAt || now - UI.idleCheckAt >= 1000) {
+        UI.idleCheckAt = now;
+        maybeOfferLend(d);
+      }
+    } else {
+      el.textContent = MC.fmtTime(g.duration);
+    }
   }
   function syncTimers() {
     if (!UI.root) return;
@@ -1542,7 +2570,7 @@
     const needInvite = !!(r && !g && r.seat && r.seat.kind === 'contact' && r.seat.state === 'pending');
     if (needInvite && !inviteTimer) inviteTimer = setInterval(tickInvites, 250);
     if (!needInvite) clearInviteTimer();
-    /* 计时 */
+    /* 计时 / 限时 / 空闲时 TA 主动提议接管 */
     const needClock = !!(g && !g.over);
     if (needClock && !tickTimer) tickTimer = setInterval(paintTime, 100);
     if (!needClock) clearTickTimer();
@@ -1550,6 +2578,10 @@
     const autoTa = !!(g && !g.over && !g.ta.done && g.takeover.state !== 'accepted');
     if (autoTa && !taTimer) taTimer = setTimeout(taAutoTick, 680 + Math.floor(Math.random() * 180));
     if (!autoTa) clearTaTimer();
+    /* TA 接管我：自动走 */
+    const autoLend = !!(g && !g.over && !g.me.done && g.lend && g.lend.state === 'accepted');
+    if (autoLend && !lendAutoTimer) lendAutoTimer = setTimeout(lendAutoTick, 620 + Math.floor(Math.random() * 170));
+    if (!autoLend) clearLendAutoTimer();
     /* 接管申请回应 */
     const pending = !!(g && !g.over && g.takeover.state === 'pending');
     if (pending && !takeoverTimer) {
@@ -1557,15 +2589,65 @@
       takeoverTimer = setTimeout(resolveTakeoverTick, delay);
     }
     if (!pending) clearTakeoverTimer();
+    /* 请 TA 接管我的回应 */
+    const lendAsking = !!(g && !g.over && g.lend && g.lend.state === 'asking');
+    if (lendAsking && !lendAskTimer) {
+      const delay = Math.max(40, (g.lend.due || (Date.now() + 800)) - Date.now());
+      lendAskTimer = setTimeout(resolveLendAskTick, delay);
+    }
+    if (!lendAsking) clearLendAskTimer();
     /* 婉拒后的冷却结束重新渲染按钮 */
-    const rejectedWait = !!(g && !g.over && g.takeover.state === 'rejected' && Date.now() < g.takeover.retryAt);
+    const tRej = !!(g && !g.over && g.takeover.state === 'rejected' && Date.now() < g.takeover.retryAt);
+    const lRej = !!(g && !g.over && g.lend && g.lend.state === 'rejected' && Date.now() < (g.lend.retryAt || 0));
+    const rejectedWait = tRej || lRej;
     if (rejectedWait && !retryTimer) {
+      const until = Math.max(tRej ? g.takeover.retryAt : 0, lRej ? g.lend.retryAt : 0);
       retryTimer = setTimeout(function () {
         retryTimer = 0;
         if (alive()) render();
-      }, Math.max(40, g.takeover.retryAt - Date.now() + 20));
+      }, Math.max(40, until - Date.now() + 20));
     }
     if (!rejectedWait) clearRetryTimer();
+  }
+
+  /* ---------------- 离开/回来时暂停限时 ---------------- */
+  function stampLeave() {
+    if (DB && DB.room && DB.room.game && !DB.room.game.over) {
+      DB.room.game.lastSeenAt = Date.now();
+      save();
+    }
+  }
+  function resumeAway() {
+    const d = load();
+    const g = d.room && d.room.game;
+    if (!g || g.over) return;
+    const now = Date.now();
+    if (g.lastSeenAt > 0 && now > g.lastSeenAt) g.startedAt += now - g.lastSeenAt;
+    g.lastSeenAt = now;
+    save();
+  }
+  function onVisibility() {
+    if (document.hidden) {
+      UI.hideAt = Date.now();
+      stampLeave();
+      clearTickTimer();
+      clearTaTimer();
+      clearLendAutoTimer();
+      clearLendAskTimer();
+      clearTakeoverTimer();
+      clearRetryTimer();
+    } else if (UI.hideAt) {
+      const now = Date.now();
+      const d = load();
+      const g = d.room && d.room.game;
+      if (g && !g.over) {
+        g.startedAt += Math.max(0, now - UI.hideAt);
+        g.lastSeenAt = now;
+        save();
+      }
+      UI.hideAt = 0;
+      if (alive()) render();
+    }
   }
 
   /* ---------------- 事件 ---------------- */
@@ -1614,6 +2696,10 @@
     if (b.hasAttribute('data-mz-dissolve-confirm')) { dissolveRoom(); return; }
     if (b.hasAttribute('data-mz-takeover')) { requestTakeover(); return; }
     if (b.hasAttribute('data-mz-handback')) { handBack(); return; }
+    if (b.hasAttribute('data-mz-lend-req')) { requestLend(); return; }
+    if (b.hasAttribute('data-mz-lend-accept')) { acceptLendOffer(); return; }
+    if (b.hasAttribute('data-mz-lend-decline')) { declineLendOffer(); return; }
+    if (b.hasAttribute('data-mz-lend-reclaim')) { reclaimLend(); return; }
     if (b.dataset && b.dataset.mzControl) { setControl(b.dataset.mzControl); return; }
     if (b.hasAttribute('data-mz-restart')) { restartGame(true); return; }
     if (b.hasAttribute('data-mz-again')) { restartGame(false); return; }
@@ -1658,6 +2744,8 @@
     }, 80);
   }
   function teardown() {
+    const had = !!UI.root;
+    if (had) stampLeave();
     clearTimers();
     window.removeEventListener('click', onClick);
     window.removeEventListener('keydown', onKey);
@@ -1665,6 +2753,7 @@
     window.removeEventListener('orientationchange', onResize);
     window.removeEventListener('yanio:panel-close', teardown);
     window.removeEventListener('pagehide', teardown);
+    document.removeEventListener('visibilitychange', onVisibility);
     UI.root = null;
     UI.canvas = null;
     UI.ctx = null;
@@ -1672,10 +2761,13 @@
     UI.swipe = null;
     UI.inviteOpen = false;
     UI.confirmDissolve = false;
+    UI.hideAt = 0;
+    UI.idleCheckAt = 0;
     avaCache = { src: '', img: null, ready: false };
   }
   function build(el) {
     teardown();
+    resumeAway();
     UI.root = document.createElement('div');
     UI.root.className = 'mz-app';
     el.appendChild(UI.root);
@@ -1685,6 +2777,7 @@
     window.addEventListener('orientationchange', onResize);
     window.addEventListener('yanio:panel-close', teardown);
     window.addEventListener('pagehide', teardown);
+    document.addEventListener('visibilitychange', onVisibility);
     render();
     requestAnimationFrame(function () {
       if (!alive()) return;

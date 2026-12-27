@@ -458,6 +458,13 @@ body.night .qc-me-ava-big .qc-ava{box-shadow:0 0 0 6px rgba(255,255,255,.05)}
 .qc-me-name-wrap{min-width:0;display:flex;flex-direction:column;gap:3px}
 .qc-me-name-wrap b{font-size:24px;font-weight:600;line-height:1.2;color:var(--qc-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qc-me-name-wrap em{font-style:normal;font-size:13px;color:var(--qc-sub);line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qc-me-card-btn{display:block;width:auto;text-align:left;font-family:inherit;color:inherit;cursor:pointer;-webkit-appearance:none;appearance:none}
+.qc-me-card-btn:active{filter:brightness(.98)}
+.qc-me-card-btn .qc-me-head-row .qc-me-farrow{margin-left:auto;color:var(--qc-faint)}
+.qc-me-ava-big{position:relative}
+.qc-me-ava-edit{position:absolute;right:-2px;bottom:-2px;width:24px;height:24px;border-radius:50%;background:var(--qc-blue,#3A7AF0);color:#fff;display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.18);font-style:normal}
+.qc-me-ava-edit svg{width:13px;height:13px;stroke-width:1.9}
+.qc-me-edit-tip{font-size:11.5px;color:var(--qc-faint);line-height:1.3}
 .qc-me-list{margin:10px 12px 0;padding:0;background:var(--qc-wx-card);}
 .qc-me-frow{
   display:flex;align-items:center;gap:16px;width:100%;height:52px;padding:0 16px;
@@ -764,12 +771,33 @@ body.night .qc-tool:active,body.night .qc-tool.active,body.night .qc-plus-btn:ac
 .qc-rec-txt{font-size:12.5px;font-weight:500;line-height:1.2}
 .qc-rec-time{font-style:normal;font-size:11px;opacity:.82;font-variant-numeric:tabular-nums}
 
-/* ---------------- 底部面板槽位：280dp 白底，与 QQ 一致 ---------------- */
+/* ---------------- 底部面板槽位：320dp 白底，与 QQ 一致 ---------------- */
 .qc-panel-emoji{
-  height:280px;margin:2px -8px calc(-2px - var(--safe-b, env(safe-area-inset-bottom,0px)));
+  height:320px;margin:2px -8px calc(-2px - var(--safe-b, env(safe-area-inset-bottom,0px)));
   display:flex;flex-direction:column;overflow:hidden;
   background:var(--qc-card);border-top:.5px solid var(--qc-divider);
 }
+.qc-emoji-head{
+  flex:none;display:flex;flex-direction:column;gap:4px;padding:6px 8px 5px;
+  border-bottom:.5px solid var(--qc-divider);
+}
+.qc-emoji-srcs,.qc-emoji-groups{
+  display:flex;align-items:center;gap:5px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+}
+.qc-emoji-srcs::-webkit-scrollbar,.qc-emoji-groups::-webkit-scrollbar{display:none}
+.qc-emoji-chip,.qc-emoji-gchip{
+  flex:none;height:24px;padding:0 9px;border-radius:12px;border:.5px solid var(--qc-divider);
+  background:var(--qc-chat-bg);color:var(--qc-sub);font-size:11px;line-height:22px;
+  font-family:inherit;white-space:nowrap;-webkit-appearance:none;appearance:none;
+}
+.qc-emoji-chip.on{background:var(--qc-blue-soft);border-color:transparent;color:var(--qc-blue);font-weight:500}
+.qc-emoji-gchip.on{background:var(--qc-blue);border-color:var(--qc-blue);color:#fff;font-weight:500}
+.qc-egroup-hd{
+  grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:5px 2px 1px;font-size:11px;line-height:1.4;color:var(--qc-sub);
+}
+.qc-egroup-hd b{font-weight:500}
+.qc-egroup-hd span{font-size:10px;opacity:.65;font-variant-numeric:tabular-nums}
 .qc-emoji-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 .qc-emoji-body::-webkit-scrollbar{display:none}
 .qc-emoji-grid{padding:6px 8px;box-sizing:border-box;align-content:start;width:100%;min-width:0;overflow-x:hidden}
@@ -1136,7 +1164,8 @@ body.night .qc-call-opt span{border-color:rgba(255,255,255,.08)}
 
 /* ---------------- 小屏适配 ---------------- */
 @media (max-height:640px){
-  .qc-panel-emoji,.qc-panel-plus{height:230px}
+  .qc-panel-emoji{height:260px}
+  .qc-panel-plus{height:230px}
   .qc-empty{padding-top:40px}
   .qc-call-ava{margin-top:24px}
   .qc-call-opts{gap:44px}
@@ -1722,36 +1751,28 @@ body.night .qc-hold-btn{background:#141416;border-color:rgba(255,255,255,.14)}
 .qc-etab.on,.qc-panel-done{color:var(--qc-blue)}
 .qc-eitem-txt,.qc-eitem-card{background:var(--qc-wx-bar)}
 
-/* 动态页：天空海面背景 + 半透明卡片 */
-#qc-pane-zone{background:#f2f3f5}
-body.night #qc-pane-zone{background:#000}
-.qc-zone{
-  background:
-    radial-gradient(42% 14% at 20% 10%, rgba(255,255,255,.95) 0%, rgba(255,255,255,0) 72%),
-    radial-gradient(46% 16% at 74% 6%, rgba(255,255,255,.85) 0%, rgba(255,255,255,0) 72%),
-    radial-gradient(34% 10% at 50% 18%, rgba(255,255,255,.62) 0%, rgba(255,255,255,0) 74%),
-    linear-gradient(180deg,#9ed0f5 0%,#c4e2fa 28%,#e8f4fd 45%,#a2d6ea 54%,#72bcd8 62%,#e4f1f7 70%,#f4f7fa 82%,#f2f3f5 100%);
-  background-attachment:local;
-}
-body.night .qc-zone{
-  background:
-    radial-gradient(42% 14% at 20% 10%, rgba(120,180,255,.14) 0%, rgba(120,180,255,0) 72%),
-    linear-gradient(180deg,#0c1a28 0%,#0c141d 32%,#0b1016 52%,#090c11 70%,#000000 100%);
+/* 动态页：默认纯白背景（可在空间设置里自由上传背景图，不做预设图案） */
+#qc-pane-zone{background:#ffffff}
+body.night #qc-pane-zone{background:#000000}
+.qc-zone{background:#ffffff}
+body.night .qc-zone{background:#000000}
+.qc-app .qc-zone.has-zone-bg{
+  background-size:cover;background-position:center;background-repeat:no-repeat;
 }
 .qc-zone-cover{min-height:292px;background:none;border-bottom:0}
 body.night .qc-zone-cover{background:none}
-.qc-zone-top{color:#fff}
+.qc-zone-top{color:var(--qc-wx-text)}
 .qc-zone-back,.qc-zone-gear{
-  background:rgba(255,255,255,.28);border:0;color:#fff;
-  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  background:rgba(0,0,0,.05);border:0;color:var(--qc-wx-text);
 }
 body.night .qc-zone-back,body.night .qc-zone-gear{background:rgba(255,255,255,.12);border:0;color:#fff}
-.qc-zone-back:active,.qc-zone-gear:active{background:rgba(255,255,255,.44)}
-.qc-zone-title{font-weight:600;}
+.qc-zone-back:active,.qc-zone-gear:active{background:rgba(0,0,0,.1)}
+body.night .qc-zone-back:active,body.night .qc-zone-gear:active{background:rgba(255,255,255,.2)}
+.qc-zone-title{font-weight:600;color:var(--qc-wx-text)}
 body.night .qc-zone-title{color:#fff}
-.qc-zone-me-ava .qc-ava{width:76px;height:76px;border:3px solid #fff;box-shadow:0 4px 14px -8px rgba(0,40,80,.35)}
+.qc-zone-me-ava .qc-ava{width:76px;height:76px;border:3px solid #fff;box-shadow:0 4px 14px -8px rgba(0,0,0,.18)}
 body.night .qc-zone-me-ava .qc-ava{border-color:#2a2c33;box-shadow:none}
-.qc-zone-me-tx b{text-shadow:0 1px 0 rgba(255,255,255,.4)}
+.qc-zone-me-tx b{color:var(--qc-wx-text)}
 body.night .qc-zone-me-tx b{text-shadow:none}
 
 .qc-zone-acts{
@@ -1763,22 +1784,20 @@ body.night .qc-zact{color:#c3c7cc;text-shadow:none}
 body.night .qc-zact.on{color:#fff}
 .qc-zone-compose{
   margin:4px 12px 12px;min-height:46px;border-radius:12px;
-  background:rgba(255,255,255,.86);border:1px solid rgba(255,255,255,.55);
-  box-shadow:0 2px 10px -8px rgba(0,40,80,.25);
-  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  background:#ffffff;border:1px solid rgba(0,0,0,.055);
+  box-shadow:0 2px 10px -8px rgba(0,0,0,.12);
 }
 body.night .qc-zone-compose{background:rgba(20,21,24,.86);border-color:rgba(255,255,255,.08);box-shadow:none}
 .qc-zone-pub{color:#8e98a3}
 .qc-zone-pubimg{color:#6b7682}
 .qc-zpost{
-  border-radius:12px;background:rgba(255,255,255,.86);
-  border:1px solid rgba(255,255,255,.55);
-  box-shadow:0 2px 10px -8px rgba(0,40,80,.22);
-  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  border-radius:12px;background:#ffffff;
+  border:1px solid rgba(0,0,0,.055);
+  box-shadow:0 2px 10px -8px rgba(0,0,0,.12);
 }
 body.night .qc-zpost{background:rgba(16,17,20,.9);border-color:rgba(255,255,255,.06);box-shadow:none}
-.qc-zp-name{color:var(--qc-blue)}
-body.night .qc-zp-name{color:var(--qc-blue)}
+.qc-zp-name{color:var(--qc-wx-text)}
+body.night .qc-zp-name{color:var(--qc-wx-text)}
 .qc-zp-text{color:#1c2026}
 body.night .qc-zp-text{color:#ececee}
 .qc-zp-act{color:#3f464f}
@@ -1790,14 +1809,14 @@ body.night .qc-zp-inter{background:rgba(255,255,255,.06)}
 .qc-zlike-line{color:#4f5760}
 body.night .qc-zlike-line{color:#b8bcc2}
 .qc-zlike-ic{color:var(--qc-blue)}
-.qc-zc-item b{color:var(--qc-blue)}
-body.night .qc-zc-item b{color:var(--qc-blue)}
+.qc-zc-item b{color:var(--qc-wx-text);font-weight:600}
+body.night .qc-zc-item b{color:var(--qc-wx-text)}
 .qc-zc-form{background:rgba(0,0,0,.045)}
 body.night .qc-zc-form{background:rgba(255,255,255,.06)}
 .qc-zc-send{color:var(--qc-blue)}
 body.night .qc-zc-send{color:var(--qc-blue)}
-.qc-zone .qc-empty b{color:#f2f7fb}
-.qc-zone .qc-empty em{color:rgba(240,248,255,.85)}
+.qc-zone .qc-empty b{color:var(--qc-wx-sub)}
+.qc-zone .qc-empty em{color:var(--qc-wx-faint)}
 body.night .qc-zone .qc-empty b{color:#e6e6e6}
 body.night .qc-zone .qc-empty em{color:#8f9298}
 
@@ -1819,18 +1838,33 @@ body.night .qc-post-text:focus,body.night .qc-amt-field:focus-within,body.night 
 .qc-field input:focus{outline:0!important}
 .qc-switch.on{background:var(--qc-blue)}
 
-/* 动态页五入口在天空背景上的可读性 */
-.qc-zact{color:#1b3d5a;text-shadow:none}
-.qc-zact svg{color:#1b3d5a}
-.qc-zact.on{color:#0f2a40}
-.qc-zact.on svg{color:#0f2a40}
-.qc-zone-title{color:#fff;text-shadow:0 1px 4px rgba(12,50,84,.45)}
-.qc-zone-me-tx b{color:#10304a}
-.qc-zone-stat{color:#173b58}
+/* 动态页五入口（默认纯白背景下的常态配色） */
+.qc-zact{color:var(--qc-wx-sub);text-shadow:none}
+.qc-zact svg{color:var(--qc-wx-sub)}
+.qc-zact.on{color:var(--qc-wx-text)}
+.qc-zact.on svg{color:var(--qc-wx-text)}
+.qc-zone-title{color:var(--qc-wx-text);text-shadow:none}
+.qc-zone-me-tx b{color:var(--qc-wx-text)}
+.qc-zone-stat{color:var(--qc-wx-sub)}
 body.night .qc-zact,body.night .qc-zact svg{color:#c9cdd4}
 body.night .qc-zact.on,body.night .qc-zact.on svg{color:#fff}
 body.night .qc-zone-me-tx b{color:#f2f2f2}
 body.night .qc-zone-stat{color:#c3c7cc}
+
+/* 自定义空间背景图时，顶部信息切到浅色 + 轻微暗角保证可读 */
+.qc-app .qc-zone.has-zone-bg .qc-zone-cover::after{
+  content:"";display:block;position:absolute;left:0;right:0;top:0;bottom:0;
+  width:auto;height:auto;border-radius:0;
+  background:linear-gradient(180deg,rgba(0,0,0,.32) 0%,rgba(0,0,0,0) 100%);
+  pointer-events:none;z-index:1;
+}
+.qc-app .qc-zone.has-zone-bg .qc-zone-title,
+.qc-app .qc-zone.has-zone-bg .qc-zone-me-tx b{color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.45)}
+.qc-app .qc-zone.has-zone-bg .qc-zone-stat{color:rgba(255,255,255,.9);text-shadow:0 1px 4px rgba(0,0,0,.4)}
+.qc-app .qc-zone.has-zone-bg .qc-zone-back,
+.qc-app .qc-zone.has-zone-bg .qc-zone-gear{background:rgba(0,0,0,.24);color:#fff}
+.qc-app .qc-zone.has-zone-bg .qc-zone-back:active,
+.qc-app .qc-zone.has-zone-bg .qc-zone-gear:active{background:rgba(0,0,0,.4)}
 
 /* ============================================================
    装扮：底部栏图标/选中色、头像挂件、气泡颜色、聊天背景、来电铃声

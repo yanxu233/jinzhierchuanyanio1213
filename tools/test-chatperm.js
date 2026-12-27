@@ -88,4 +88,22 @@ global.localStorage = fakeStorage();
 P.setGlobal('snow', 'sms', true);
 assert.strictEqual(P.summary('snow'), '聊天 / 短信');
 
+/* 最近活跃聊天框：跟随当前聊天框用；写入其他权限时不能丢，非法框忽略 */
+global.localStorage = fakeStorage();
+global.Y.contacts = { activeId() { return 'ta'; } };
+assert.strictEqual(P.markActive('vchat'), true);
+let la = P.lastActive();
+assert.strictEqual(la.box, 'vchat');
+assert.ok(Date.now() - la.at < 5000);
+P.markActive('badbox');
+assert.strictEqual(P.lastActive().box, 'vchat');
+P.markActive('sms', 'c2');
+assert.strictEqual(P.lastActive('c2').box, 'sms');
+assert.strictEqual(P.lastActive('ta').box, 'vchat');
+P.markActive('qchat', 'c2');
+assert.strictEqual(P.lastActive('c2').box, 'qchat');
+P.setGlobal('snow', 'sms', true);
+assert.strictEqual(P.lastActive('c2').box, 'qchat');
+assert.strictEqual(P.load().active.c2.box, 'qchat');
+
 console.log('chatperm tests passed');

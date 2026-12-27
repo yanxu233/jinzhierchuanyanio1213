@@ -40,6 +40,7 @@
     panel: '',            /* '' | 'emoji' | 'plus' */
     emojiTab: 'emoji',
     emojiGroup: 'all',
+    emojiSrc: 'all',
     emojiItems: [],
     emojiGroups: [],
     voiceMode: false,
@@ -78,6 +79,13 @@
       if (!P || typeof P.can !== 'function') return true;
       return !!P.can(cap, box, cid || undefined);
     } catch (e) { return true; }
+  }
+  function markQchatActive(cid) {
+    try {
+      if (!cid) return;
+      const R = window.Y && window.Y.reply;
+      if (R && typeof R.markActiveBox === 'function') R.markActiveBox('qchat', cid);
+    } catch (e) {}
   }
   function relayOutgoing(cid, m) {
     if (!m || m.from !== 'me' || m.kind === 'poke') return;
@@ -513,6 +521,26 @@
       if (p2) p2.style.backgroundImage = 'url("' + String(src).replace(/"/g, '%22') + '")';
     });
   }
+  function applyZoneBg() {
+    if (!UI.app) return;
+    const zone = UI.app.querySelector('#qc-pane-zone .qc-zone');
+    if (!zone) return;
+    const ref = DB && DB.look && DB.look.zoneBg;
+    if (!ref) {
+      zone.style.backgroundImage = '';
+      zone.classList.remove('has-zone-bg');
+      return;
+    }
+    zone.classList.add('has-zone-bg');
+    const direct = resolveRef(ref);
+    if (direct) { zone.style.backgroundImage = 'url("' + direct.replace(/"/g, '%22') + '")'; return; }
+    zone.style.backgroundImage = '';
+    mediaSrcAsync(ref).then(function (src) {
+      if (!src || !alive()) return;
+      const z2 = UI.app.querySelector('#qc-pane-zone .qc-zone');
+      if (z2) z2.style.backgroundImage = 'url("' + String(src).replace(/"/g, '%22') + '")';
+    });
+  }
   function applyLookTheme() {
     if (!UI.app) return;
     const look = (DB && DB.look) || {};
@@ -546,6 +574,7 @@
     }
     updateNavIcons();
     applyHomeBg();
+    applyZoneBg();
     UI.lastMeAvatarKey = '';
   }
   function chatBgRefFor(cid) {
@@ -626,7 +655,10 @@
     th.msgs.push(m);
     if (th.msgs.length > Q.MAX_MSGS) th.msgs.splice(0, th.msgs.length - Q.MAX_MSGS);
     th.updatedAt = Math.max(th.updatedAt || 0, m.at);
-    if (m.from === 'me') relayOutgoing(cid, m);
+    if (m.from === 'me') {
+      markQchatActive(cid);
+      relayOutgoing(cid, m);
+    }
     return m;
   }
   function findMsg(th, mid) {
@@ -1326,15 +1358,19 @@
           '<span class="qc-me-title">我的</span>' +
           '<button type="button" class="qc-me-x" data-qc="me-settings" aria-label="设置">' + IC.gear + '</button>' +
         '</div>' +
-        '<div class="qc-me-card">' +
-          '<div class="qc-me-head-row">' +
-            '<span class="qc-me-ava-big">' + avatarHtml('me', '', 'xxl') + '</span>' +
-            '<div class="qc-me-name-wrap">' +
+        '<button type="button" class="qc-me-card qc-me-card-btn" data-qc="me-profile" aria-label="编辑我的资料">' +
+          '<span class="qc-me-head-row">' +
+            '<span class="qc-me-ava-big" data-qc="me-avatar" role="button" aria-label="更换头像">' + avatarHtml('me', '', 'xxl') +
+              '<i class="qc-me-ava-edit" aria-hidden="true">' + IC.camera + '</i>' +
+            '</span>' +
+            '<span class="qc-me-name-wrap">' +
               '<b>' + esc(pr.nick) + '</b>' +
               '<em>' + esc(pr.sign || '这个人很懒，什么都没写') + '</em>' +
-            '</div>' +
-          '</div>' +
-        '</div>' +
+              '<small class="qc-me-edit-tip">点头像换头像 · 点卡片编辑资料</small>' +
+            '</span>' +
+            '<i class="qc-me-farrow">' + IC.chevron + '</i>' +
+          '</span>' +
+        '</button>' +
         '<div class="qc-me-list">' +
           rows.map(function (r) {
             return '<button type="button" class="qc-me-frow" data-qc="' + r.qc + '">' +
@@ -1554,6 +1590,7 @@
     }
     html += '</div>';
     box.innerHTML = html;
+    applyZoneBg();
     hydrateMedia(box);
     try { if (H && typeof H.hydrateShotCards === 'function') H.hydrateShotCards(box); } catch (e) {}
     box.scrollTop = prev;
@@ -1613,6 +1650,7 @@
     UI.activeCid = cid;
     UI.view = 'chat';
     UI.search = '';
+    markQchatActive(cid);
     const th = threadOf(cid, true);
     th.unread = 0;
     const meta = metaOf(cid);
@@ -1646,6 +1684,7 @@
     UI.quote = null;
     UI.emojiTab = 'emoji';
     UI.emojiGroup = 'all';
+    UI.emojiSrc = 'all';
     UI.emojiItems = [];
     UI.emojiGroups = [];
     stopVoicePlay();
@@ -1892,6 +1931,18 @@
       pl.classList.toggle('active', UI.panel === 'plus');
     }
   }
+  const EMOJI_TABS = [
+    { k: 'emoji', label: 'emoji' },
+    { k: 'kao', label: '颜文字' },
+    { k: 'sticker', label: '表情包' },
+    { k: 'image', label: '图片' }
+  ];
+  const EMOJI_SRCS = [
+    { k: 'all', label: '全部' },
+    { k: 'preset', label: '系统预设' },
+    { k: 'public', label: '公用字卡' },
+    { k: 'exclusive', label: '专属字卡' }
+  ];
   function renderEmojiPanel() {
     if (!UI.chatEl) return;
     const panel = UI.chatEl.querySelector('#qc-panel-emoji');
@@ -1899,58 +1950,101 @@
     if (UI.panel !== 'emoji') { panel.hidden = true; panel.innerHTML = ''; return; }
     panel.hidden = false;
     const cid = UI.activeCid || 'ta';
-    const tab = UI.emojiTab === 'kao' || UI.emojiTab === 'sticker' ? UI.emojiTab : 'emoji';
+    const tab = (UI.emojiTab === 'kao' || UI.emojiTab === 'sticker' || UI.emojiTab === 'image') ? UI.emojiTab : 'emoji';
     UI.emojiTab = tab;
-    const tabs = [
-      { k: 'emoji', label: '表情' },
-      { k: 'kao', label: '颜文字' },
-      { k: 'sticker', label: '表情包' }
-    ];
-    const pool = function (path) {
-      const M = Y.materials;
+    const src = (UI.emojiSrc === 'preset' || UI.emojiSrc === 'public' || UI.emojiSrc === 'exclusive') ? UI.emojiSrc : 'all';
+    UI.emojiSrc = src;
+    const M = Y.materials;
+    function rawPool(path, book) {
       if (!M || !M.pool) return [];
-      try { if (M.invalidate) M.invalidate(); return (M.pool(cid, path) || []).slice(); } catch (e) { return []; }
-    };
-    let items = [];
-    if (tab === 'emoji') {
-      pool('import.emoji').forEach(function (x) {
-        const t = String((x && x.text) || '').trim();
-        if (t) items.push({ kind: 'emoji', text: t });
-      });
-    } else if (tab === 'kao') {
-      pool('import.颜文字').forEach(function (x) {
-        const t = String((x && x.text) || '').trim();
-        if (t) items.push({ kind: 'text', text: t });
-      });
-    } else {
-      const seen = {};
-      pool('import.表情包').concat(pool('import.图片')).forEach(function (x) {
-        if (!x || !x.src) return;
-        const src = String(x.src);
-        if (seen[src]) return;
-        seen[src] = 1;
-        items.push({ kind: 'image', src: src, text: String(x.text || '表情包') });
-      });
+      try { if (M.invalidate) M.invalidate(); return (M.pool(cid, path, book) || []).slice(); } catch (e) { return []; }
     }
-    UI.emojiItems = items;
+    const path = tab === 'emoji' ? 'import.emoji' : tab === 'kao' ? 'import.颜文字' : tab === 'image' ? 'import.图片' : 'import.表情包';
+    const isImg = tab === 'sticker' || tab === 'image';
+    const seen = {};
+    const allItems = [];
+    function addCard(x, scope) {
+      if (!x) return;
+      let item;
+      if (isImg) {
+        const sp = String(x.src || '').trim();
+        if (!sp) return;
+        const key = 's:' + sp;
+        if (seen[key]) return;
+        seen[key] = 1;
+        item = { kind: 'image', src: sp, text: String(x.text || (tab === 'image' ? '图片' : '表情包')), group: String(x.group || '').trim() || '未分组', scope: scope };
+      } else {
+        const t = String(x.text || x.title || x.name || '').trim();
+        if (!t || /^(data:|mref:|https?:)/i.test(t)) return;
+        const key = 't:' + t;
+        if (seen[key]) return;
+        seen[key] = 1;
+        item = { kind: tab === 'emoji' ? 'emoji' : 'text', text: t, group: String(x.group || '').trim() || '未分组', scope: scope };
+      }
+      allItems.push(item);
+    }
+    rawPool(path, 'preset').forEach(function (x) { addCard(x, 'preset'); });
+    rawPool(path, 'added').forEach(function (x) {
+      addCard(x, x && x._scope === 'exclusive' ? 'exclusive' : 'public');
+    });
+    const sourceItems = src === 'all' ? allItems.slice() : allItems.filter(function (x) { return x.scope === src; });
+    const groups = [];
+    const gmap = {};
+    sourceItems.forEach(function (it) {
+      if (!gmap[it.group]) { gmap[it.group] = { name: it.group, count: 0 }; groups.push(gmap[it.group]); }
+      gmap[it.group].count++;
+    });
+    let group = UI.emojiGroup || 'all';
+    if (group !== 'all' && !gmap[group]) group = 'all';
+    UI.emojiGroup = group;
+    const items = group === 'all' ? sourceItems.slice() : sourceItems.filter(function (it) { return it.group === group; });
+    const ordered = [];
+    const cls = isImg ? 'sticker' : tab;
     let body = '';
     if (!items.length) {
-      body = '<div class="qc-panel-empty">这一类字卡还没有内容<span>去桌面「字卡库」添加后这里会出现</span></div>';
-    } else if (tab === 'emoji') {
-      body = '<div class="qc-emoji-grid emoji">' + items.map(function (it, i) {
-        return '<button type="button" class="qc-eitem qc-eitem-emoji" data-qc="pick-card" data-i="' + i + '">' + esc(it.text) + '</button>';
-      }).join('') + '</div>';
-    } else if (tab === 'sticker') {
-      body = '<div class="qc-emoji-grid sticker">' + items.map(function (it, i) {
-        return '<button type="button" class="qc-eitem qc-eitem-sticker" data-qc="pick-card" data-i="' + i + '" aria-label="' + esc(it.text) + '">' + imgTag(it.src, 'qc-stk-img', it.text) + '</button>';
-      }).join('') + '</div>';
+      const hadAny = src !== 'all' && allItems.length;
+      body = '<div class="qc-panel-empty">' + (hadAny ? '当前来源还没有字卡' : '这一类字卡还没有内容') +
+        '<span>' + (hadAny ? '切回「全部」或去桌面「字卡库」添加' : '去桌面「字卡库」添加后这里会出现') + '</span></div>';
     } else {
-      body = '<div class="qc-emoji-grid kao">' + items.map(function (it, i) {
+      let html = '';
+      let idx = 0;
+      function cell(it, i) {
+        ordered.push(it);
+        if (isImg) {
+          return '<button type="button" class="qc-eitem qc-eitem-sticker" data-qc="pick-card" data-i="' + i + '" aria-label="' + esc(it.text) + '">' + imgTag(it.src, 'qc-stk-img', it.text) + '</button>';
+        }
+        if (tab === 'emoji') {
+          return '<button type="button" class="qc-eitem qc-eitem-emoji" data-qc="pick-card" data-i="' + i + '">' + esc(it.text) + '</button>';
+        }
         return '<button type="button" class="qc-eitem qc-eitem-txt" data-qc="pick-card" data-i="' + i + '">' + esc(it.text) + '</button>';
-      }).join('') + '</div>';
+      }
+      if (group === 'all' && groups.length > 1) {
+        groups.forEach(function (g) {
+          html += '<div class="qc-egroup-hd"><b>' + esc(g.name) + '</b><span>' + g.count + '</span></div>';
+          items.forEach(function (it) {
+            if (it.group !== g.name) return;
+            html += cell(it, idx++);
+          });
+        });
+      } else {
+        items.forEach(function (it) { html += cell(it, idx++); });
+      }
+      body = '<div class="qc-emoji-grid ' + cls + '">' + html + '</div>';
     }
-    panel.innerHTML = '<div class="qc-emoji-body">' + body + '</div>' +
-      '<div class="qc-emoji-bar"><div class="qc-emoji-tabs">' + tabs.map(function (t) {
+    UI.emojiItems = ordered;
+    const srcHtml = EMOJI_SRCS.map(function (s) {
+      const on = src === s.k;
+      return '<button type="button" class="qc-emoji-chip' + (on ? ' on' : '') + '" data-qc="emoji-src" data-src="' + s.k + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + s.label + '</button>';
+    }).join('');
+    const groupHtml = '<button type="button" class="qc-emoji-gchip' + (group === 'all' ? ' on' : '') + '" data-qc="emoji-group" data-g="all">全部 · ' + sourceItems.length + '</button>' + groups.map(function (g) {
+      return '<button type="button" class="qc-emoji-gchip' + (group === g.name ? ' on' : '') + '" data-qc="emoji-group" data-g="' + esc(g.name) + '">' + esc(g.name) + ' · ' + g.count + '</button>';
+    }).join('');
+    panel.innerHTML = '<div class="qc-emoji-head">' +
+        '<div class="qc-emoji-srcs" role="tablist" aria-label="字卡来源">' + srcHtml + '</div>' +
+        '<div class="qc-emoji-groups" role="tablist" aria-label="字卡分组">' + groupHtml + '</div>' +
+      '</div>' +
+      '<div class="qc-emoji-body">' + body + '</div>' +
+      '<div class="qc-emoji-bar"><div class="qc-emoji-tabs">' + EMOJI_TABS.map(function (t) {
         return '<button type="button" class="qc-etab' + (tab === t.k ? ' on' : '') + '" data-qc="emoji-tab" data-tab="' + t.k + '">' + t.label + '</button>';
       }).join('') + '</div>' +
       '<button type="button" class="qc-panel-done" data-qc="panel-close">完成</button></div>';
@@ -2335,6 +2429,27 @@
         sheetAction('聊天背景', 'chat-bg-open'),
         sheetAction('清空聊天记录', 'chat-clear', '', 'danger')
       ].join(''));
+    } else if (sh.type === 'zone-look') {
+      mode = 'sheet-mode';
+      const look = DB.look;
+      html = '<div class="qc-mask" data-qc="sheet-close"></div>' +
+        '<div class="qc-look-sheet" role="dialog" aria-label="空间设置">' +
+          '<div class="qc-look-head"><b>空间设置</b><button type="button" class="qc-look-x" data-qc="sheet-close" aria-label="关闭">' + IC.close + '</button></div>' +
+          '<div class="qc-look-body">' +
+            '<section class="qc-look-sec"><h4>空间背景</h4>' +
+              '<div class="qc-look-bgprev">' + (look.zoneBg ? imgTag(look.zoneBg, 'qc-look-bgimg', '空间背景') : '<em>默认纯白</em>') + '</div>' +
+              '<p class="qc-look-hint">默认是纯白背景；可以上传任意图片作为「我的空间」的背景。</p>' +
+              '<div class="qc-look-rowbtns">' +
+                '<button type="button" class="qc-look-btn" data-qc="zone-bg-upload">上传背景图片</button>' +
+                (look.zoneBg ? '<button type="button" class="qc-look-btn ghost" data-qc="zone-bg-clear">恢复默认纯白</button>' : '') +
+              '</div>' +
+            '</section>' +
+            '<section class="qc-look-sec"><h4>更多装扮</h4>' +
+              '<p class="qc-look-hint">底部栏图标、气泡、聊天背景与主题配色在个人装扮里设置。</p>' +
+              '<button type="button" class="qc-look-btn" data-qc="zone-open-look">打开个人装扮</button>' +
+            '</section>' +
+          '</div>' +
+        '</div>';
     } else if (sh.type === 'settings') {
       mode = 'dialog-mode';
       const p = DB.prefs;
@@ -2433,6 +2548,14 @@
               '<div class="qc-look-rowbtns">' +
                 '<button type="button" class="qc-look-btn" data-qc="look-homebg-upload">上传主页图片</button>' +
                 (look.homeBg ? '<button type="button" class="qc-look-btn ghost" data-qc="look-homebg-clear">恢复默认</button>' : '') +
+              '</div>' +
+            '</section>' +
+            '<section class="qc-look-sec"><h4>空间背景</h4>' +
+              '<div class="qc-look-bgprev">' + (look.zoneBg ? imgTag(look.zoneBg, 'qc-look-bgimg', '空间背景') : '<em>默认纯白</em>') + '</div>' +
+              '<p class="qc-look-hint">只改「我的空间」的动态页背景，默认纯白，可自由上传图片。</p>' +
+              '<div class="qc-look-rowbtns">' +
+                '<button type="button" class="qc-look-btn" data-qc="zone-bg-upload">上传空间背景</button>' +
+                (look.zoneBg ? '<button type="button" class="qc-look-btn ghost" data-qc="zone-bg-clear">恢复默认纯白</button>' : '') +
               '</div>' +
             '</section>' +
             '<section class="qc-look-sec"><h4>我的头像</h4>' +
@@ -3096,6 +3219,20 @@
       });
       return;
     }
+    if (UI.fileMode === 'zone-bg') {
+      if (!/^image\//i.test(file.type || '')) { toast('请选择图片文件'); return; }
+      compressFile(file, 1600, 0.86).then(function (dataUrl) {
+        if (!alive()) return;
+        DB.look.zoneBg = holdMedia(dataUrl, 'qchat-zone-bg');
+        saveNow();
+        applyZoneBg();
+        renderLayer();
+        toast('空间背景已更新');
+      }, function (err) {
+        toast(err && err.message === 'too big' ? '图片太大了，换一张小一点的' : '图片读取失败，换一张试试');
+      });
+      return;
+    }
     if (!UI.activeCid) return;
     compressFile(file, 1280, 0.82).then(function (dataUrl) {
       if (!alive()) return;
@@ -3202,7 +3339,21 @@
         closeMe();
         break;
       case 'zone-settings':
-        openSheet('settings');
+        openSheet('zone-look');
+        break;
+      case 'zone-open-look':
+        openSheet('look');
+        break;
+      case 'zone-bg-upload':
+        UI.fileMode = 'zone-bg';
+        uiFilePick('image/*', false);
+        break;
+      case 'zone-bg-clear':
+        DB.look.zoneBg = '';
+        saveNow();
+        applyZoneBg();
+        renderLayer();
+        toast('已恢复默认纯白背景');
         break;
       case 'zone-more':
         openSheet('top-menu');
@@ -3324,6 +3475,13 @@
         break;
       case 'me-look':
         openSheet('look');
+        break;
+      case 'me-profile':
+        openSheet('profile-edit');
+        break;
+      case 'me-avatar':
+        UI.fileMode = 'avatar';
+        uiFilePick('image/*', false);
         break;
       case 'me-settings':
         openSheet('settings');
@@ -3916,6 +4074,7 @@
         } else {
           UI.emojiTab = 'emoji';
           UI.emojiGroup = 'all';
+          UI.emojiSrc = 'all';
           setPanel('emoji');
         }
         break;
@@ -3926,6 +4085,7 @@
         } else {
           UI.emojiTab = 'emoji';
           UI.emojiGroup = 'all';
+          UI.emojiSrc = 'all';
           setPanel('emoji');
         }
         break;
@@ -3952,6 +4112,11 @@
         UI.emojiGroup = 'all';
         renderEmojiPanel();
         updateToolIcons();
+        break;
+      case 'emoji-src':
+        UI.emojiSrc = el.getAttribute('data-src') || 'all';
+        UI.emojiGroup = 'all';
+        renderEmojiPanel();
         break;
       case 'emoji-group':
         UI.emojiGroup = el.getAttribute('data-g') || 'all';
@@ -3998,6 +4163,7 @@
         } else if (act === 'sticker') {
           UI.emojiTab = 'sticker';
           UI.emojiGroup = 'all';
+          UI.emojiSrc = 'all';
           setPanel('emoji');
         } else if (act === 'gift') {
           const cid = UI.activeCid;
@@ -4527,6 +4693,7 @@
     if (UI.activeCid && UI.chatEl) renderChatMessages({});
     if (UI.drawer) renderDrawer();
     if (UI.sheet && UI.sheet.type === 'post') renderLayer();
+    scheduleTick();
   });
   window.addEventListener('keydown', onWinKeyDown);
   window.addEventListener('pointermove', onWinPointerMove, { passive: true });

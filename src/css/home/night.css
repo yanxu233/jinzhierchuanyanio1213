@@ -11,6 +11,14 @@ body.night{
   --ink-3:#8f8a80;
   --paper:#141519;
   --line:rgba(236,233,225,.12);
+  --surface:#1b1d23;
+  --surface-2:#15171b;
+  --surface-3:#21232a;
+  --accent:#ece9e1;
+  --accent-ink:#17181d;
+  --accent-2:#bcb7ad;
+  --accent-soft:rgba(236,233,225,.08);
+  --accent-line:rgba(236,233,225,.14);
   background:#07080a;
 }
 body.night .home{background:#0b0c0e}
@@ -98,6 +106,8 @@ body.night .w-pick{background:#21232a;border-color:rgba(255,255,255,.06);color:v
 body.night .w-pick.on{background:#ece9e1;color:#15161b;border-color:transparent}
 body.night .w-pick.on small{color:rgba(21,22,27,.62)}
 body.night .w-sheet-note,body.night .w-sheet-sub,body.night .w-empty{color:var(--ink-3)}
+body.night .w-anniv-chip{background:#21232a;border-color:rgba(255,255,255,.08);color:var(--ink-2)}
+body.night .w-anniv-chip.on{background:#ece9e1;border-color:#ece9e1;color:#15161b}
 body.night .w-anniv-date,
 body.night .w-date{background:#21232a;border-color:rgba(255,255,255,.08);color:var(--ink);color-scheme:dark}
 /* 装修小菜单（点卡片调透明度）：深色档里的按钮、滑杆与预览底 */
@@ -478,3 +488,21 @@ body.night .cw-rd-bar{background:rgba(236,233,225,.12)}
 body.night .cw-rd-bar i{background:linear-gradient(90deg,rgba(236,233,225,.42),rgba(236,233,225,.78))}
 body.night .cw-editor-tip{background:rgba(255,255,255,.04)}
 body.night .cw-lb-mem button{background:#ece9e1;color:#17181d}
+
+/* 字卡库夜间补齐：浅底计数 / 权重 / 导入预览 / 批量条 / 语音键 */
+body.night .lib-count,
+body.night .st-weight,
+body.night .pv-g{background:#23252c;color:var(--ink-3)}
+body.night .st-weight input{color:var(--ink)}
+body.night .pv-txt-tip,
+body.night .pv-dest{background:#20222a;border-color:rgba(255,255,255,.06);color:var(--ink-3)}
+body.night .pv-txt-tip b{color:var(--ink)}
+body.night .pv-dest-warn{color:#e0a07c}
+body.night .pv-run-bar{background:#2a2d36}
+body.night .pv-run-bar i{background:#ece9e1}
+body.night .gm-row,
+body.night .lib-tools,
+body.night .link-import{border-color:rgba(255,255,255,.09)}
+body.night .batch-bar{background:rgba(27,29,35,.92);border-color:rgba(255,255,255,.08)}
+body.night .lib-voice-play{background:#23252c;border-color:rgba(255,255,255,.14);color:var(--ink)}
+body.night .lib-voice-play.playing{background:#ece9e1;border-color:#ece9e1;color:#17181d}

@@ -6012,6 +6012,8 @@
   Y.system.ringStart = ringStart;
   Y.system.ringStop = function () { stopRing(true); };
   Y.system.play = playEvent;
+  /* 全站共用一个 AudioContext：游戏音效等也复用它，避免新建上下文抢音频通道把音乐顶停 */
+  Y.system.audioCtx = acGet;
   Y.system.settings = function () { return JSON.parse(JSON.stringify(S)); };
   Y.system.get = function () { return JSON.parse(JSON.stringify(S)); };
   Y.system.isDnd = dndActive;

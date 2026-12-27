@@ -133,8 +133,12 @@ ok('装扮 look 归一化：默认与非法颜色回退', (() => {
   return d.look.navColor === '' && d.look.bubbleColor === '#abcdef' && d.look.navIcons.msg === 'mref:nav' && !d.look.navIcons.bad && d.look.theme === 'blue' && d.look.colors.accent === '' && d.look.callRing.on === false;
 })());
 ok('装扮 look 保留选中关闭/挂件/背景/多首铃声/主页图', (() => {
-  const d = Q.normDb({ look: { navColor: 'off', avatarFrame: 'mref:fr', theme: 'brown', colors: { accent: '#8A5F3C', bg: '#F5F1EA' }, homeBg: 'mref:home', chatBg: 'mref:bg', chatBgBy: { ta: 'mref:b2', bad: '' }, callRing: { on: true, activeId: 'r1', list: [{ id: 'r1', name: '铃一', ref: 'mref:r1', at: 10 }, { id: 'r2', name: '铃二', ref: 'mref:r2', at: 20 }, { id: 'bad', name: 'x', ref: '' }] } } });
-  return d.look.navColor === 'off' && d.look.avatarFrame === 'mref:fr' && d.look.theme === 'brown' && d.look.colors.accent === '#8a5f3c' && d.look.colors.bg === '#f5f1ea' && d.look.homeBg === 'mref:home' && d.look.chatBg === 'mref:bg' && d.look.chatBgBy.ta === 'mref:b2' && !d.look.chatBgBy.bad && d.look.callRing.on === true && d.look.callRing.activeId === 'r1' && d.look.callRing.list.length === 2;
+  const d = Q.normDb({ look: { navColor: 'off', avatarFrame: 'mref:fr', theme: 'brown', colors: { accent: '#8A5F3C', bg: '#F5F1EA' }, homeBg: 'mref:home', zoneBg: 'mref:zone', chatBg: 'mref:bg', chatBgBy: { ta: 'mref:b2', bad: '' }, callRing: { on: true, activeId: 'r1', list: [{ id: 'r1', name: '铃一', ref: 'mref:r1', at: 10 }, { id: 'r2', name: '铃二', ref: 'mref:r2', at: 20 }, { id: 'bad', name: 'x', ref: '' }] } } });
+  return d.look.navColor === 'off' && d.look.avatarFrame === 'mref:fr' && d.look.theme === 'brown' && d.look.colors.accent === '#8a5f3c' && d.look.colors.bg === '#f5f1ea' && d.look.homeBg === 'mref:home' && d.look.zoneBg === 'mref:zone' && d.look.chatBg === 'mref:bg' && d.look.chatBgBy.ta === 'mref:b2' && !d.look.chatBgBy.bad && d.look.callRing.on === true && d.look.callRing.activeId === 'r1' && d.look.callRing.list.length === 2;
+})());
+ok('空间背景默认留空（纯白）可上传图片', (() => {
+  const d = Q.normDb({ look: {} });
+  return d.look.zoneBg === '';
 })());
 ok('旧版单首铃声自动迁入多首列表', (() => {
   const d = Q.normDb({ look: { ringtone: { mode: 'custom', ref: 'mref:old', name: '旧铃声' } } });

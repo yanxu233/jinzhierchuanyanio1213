@@ -697,7 +697,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">PROACTIVE</span>' +
         '<h3 class="rp-hero-t">TA 主动找我</h3>' +
-        '<p class="rp-hero-p">放着一阵没说话，TA 会自己找上门。主动消息落在短信 / 动态私信，和「回复」的节奏分开算；允许在哪些聊天框主动发消息可在「聊天框」页统一控制。</p>' +
+        '<p class="rp-hero-p">放着一阵没说话，TA 会自己找上门。默认跟随你正在聊的聊天框（可在「回复」页关闭）；允许在哪些聊天框主动发消息可在「聊天框」页统一控制。</p>' +
       '</div>' +
       '<div class="rp-jump">' +
         '<button type="button" data-pro-jump="g-pro">开关</button>' +
@@ -2299,6 +2299,8 @@
     shotUnit: { fields: ['shotMinSec', 'shotMaxSec'], def: [5, 60], defUnit: 's' },
     vchatPublishUnit: { fields: ['vchatMinPublishIntervalMin', 'vchatMaxPublishIntervalMin'], def: [90, 480], defUnit: 'min' },
     vchatPublishCooldownUnit: { fields: ['vchatPublishCooldownMin'], def: [60], defUnit: 'min', zero: true },
+    vchatStatusUnit: { fields: ['vchatStatusMinIntervalMin', 'vchatStatusMaxIntervalMin'], def: [90, 480], defUnit: 'min' },
+    vchatStatusCooldownUnit: { fields: ['vchatStatusCooldownMin'], def: [60], defUnit: 'min', zero: true },
     qchatPublishUnit: { fields: ['qchatMinPublishIntervalMin', 'qchatMaxPublishIntervalMin'], def: [90, 480], defUnit: 'min' },
     qchatPublishCooldownUnit: { fields: ['qchatPublishCooldownMin'], def: [60], defUnit: 'min', zero: true }
   };
@@ -2325,6 +2327,7 @@
       vchatPost: (o.vchatPostEnabled ? '开' : '关') + ' · ' + o.vchatPublishProbability + '% · 每天最多 ' + o.vchatDailyMax + ' 条',
       vchatText: '发动态 ' + o.vchatPostMomentCardProb + '% · 聊天 ' + o.vchatPostChatCardProb + '% · 配图 ' + o.vchatPostImageProb + '%',
       vchatReact: '赞 ' + o.vchatLikeProbability + '% · 评论 ' + o.vchatCommentProbability + '% · 回评 ' + o.vchatReplyProbability + '%',
+      vchatStatus: (o.vchatStatusEnabled ? '开' : '关') + ' · ' + o.vchatStatusProbability + '% · 每天最多 ' + o.vchatStatusDailyMax + ' 条',
       qchatPost: (o.qchatPostEnabled ? '开' : '关') + ' · ' + o.qchatPublishProbability + '% · 每天最多 ' + o.qchatDailyMax + ' 条',
       qchatText: '发动态 ' + o.qchatPostMomentCardProb + '% · 聊天 ' + o.qchatPostChatCardProb + '% · 配图 ' + o.qchatPostImageProb + '%',
       qchatReact: '赞 ' + o.qchatLikeProbability + '% · 评论 ' + o.qchatCommentProbability + '% · 回评 ' + o.qchatReplyProbability + '%'
@@ -2398,6 +2401,31 @@
     );
   }
 
+  function vchatStatusSectionHtml(o, s) {
+    return group('mm-g-vstatus', '09', 'vchat 状态',
+      mcard('vchatStatus', 'TA 会设置 vchat 状态', s.vchatStatus, msw('vchatStatusEnabled', o.vchatStatusEnabled),
+        '<div class="rp-grid">' +
+          tile('到点就设的概率', mnum('vchatStatusProbability', o.vchatStatusProbability, 0, 100) + '<em>%</em>') +
+          tile('每天最多', mnum('vchatStatusDailyMax', o.vchatStatusDailyMax, 0, 99) + '<em>条</em>') +
+        '</div>' +
+        '<div class="rp-line col"><span class="rp-k">设置间隔<small>两次之间等多久</small></span>' +
+          timeRange(mnum('vchatStatusMinIntervalMin', o.vchatStatusMinIntervalMin, 0.000001, 172800, true),
+            mnum('vchatStatusMaxIntervalMin', o.vchatStatusMaxIntervalMin, 0.000001, 172800, true),
+            'data-mm-unit', 'vchatStatusUnit', o.vchatStatusUnit) + '</div>' +
+        '<div class="rp-line"><span class="rp-k">设完歇一歇</span>' +
+          timeWrap(mnum('vchatStatusCooldownMin', o.vchatStatusCooldownMin, 0, 172800, true),
+            'data-mm-unit', 'vchatStatusCooldownUnit', o.vchatStatusCooldownUnit) + '</div>' +
+        '<p class="rp-hint">联系人默认没有状态；打开后每到点按概率替 TA 设一个状态，状态 24 小时内可见，过期后不再显示但会以记录保留。首轮先等 2~10 分钟开始掷概率；可设区间：概率 0–100%，每天最多 0–99 条，设置间隔 / 设完歇一歇可选秒 / 分钟 / 小时，最长 48 小时。</p>') +
+      mcard('vchatStatusPerm', 'vchat 状态：字卡权限与可见位置', '', '',
+        '<p class="rp-hint">开关就是权限：关掉「TA 会设置 vchat 状态」或概率填 0% 就不会自动设置；多联系人各自保存，上方可切换联系人分别设置。<br>' +
+        '· 状态内容：像发朋友圈一样从字卡库取已启用的字卡，优先「字卡库 → 顶部栏 → 聊天状态 / 心情」（系统预设 + 自行添加，权重照字卡库），也会从聊天主字卡 / 动态短句字卡里取不超过 20 字的句子；关闭 / 停用的字卡不会被抽到。<br>' +
+        '· 状态记录：写入 yanio.vchat.v1 的 statusLog，每位联系人独立；过期后不会从记录里删除，聊天顶栏 / 通讯录 / 朋友圈页都会显示当前状态，点开可看详情。<br>' +
+        '· 查看位置：点 vchat 聊天顶栏联系人名字，或聊天「⋯ → 查看 TA 的朋友圈与状态」，进入联系人朋友圈页后可在「朋友圈 / 状态记录」两个页签之间切换，回看动态与每一次状态。</p>' +
+        '<div class="add-row"><span class="rp-hint add-note">用当前字卡设置立刻为 TA 生成一条状态（测试用，不计每日上限）。</span>' +
+        '<button class="id-btn" type="button" id="mm-test-vchat-status">立刻试发一条状态</button></div>')
+    );
+  }
+
   function momentsHtml(o) {
     const s = msum(o);
     const sx = snowExt();
@@ -2417,6 +2445,7 @@
         '<button type="button" data-mm-jump="mm-g-content">内容</button>' +
         '<button type="button" data-mm-jump="mm-g-shot">TA 会截图</button>' +
         '<button type="button" data-mm-jump="mm-g-vchat">vchat 朋友圈</button>' +
+        '<button type="button" data-mm-jump="mm-g-vstatus">vchat 状态</button>' +
         '<button type="button" data-mm-jump="mm-g-qchat">qchat 动态</button>' +
         '<button type="button" data-mm-jump="mm-g-snow">雪迹去向</button>' +
         '<button type="button" data-mm-jump="mm-g-ranges">数值范围</button>' +
@@ -2582,8 +2611,9 @@
           '<p class="rp-hint">截图发动态的同时，有概率把同一张截图再存进 TA 手机的「截图」相册；填 0 就只发动态。可设区间：概率 0–100%。</p>')
       ) +
       platformPostSectionHtml('vchat', '08', 'vchat 朋友圈', o, s, notes, pool) +
-      platformPostSectionHtml('qchat', '09', 'qchat 动态', o, s, notes, pool) +
-      group('mm-g-snow', '10', '雪迹图片发到动态平台',
+      vchatStatusSectionHtml(o, s) +
+      platformPostSectionHtml('qchat', '10', 'qchat 动态', o, s, notes, pool) +
+      group('mm-g-snow', '11', '雪迹图片发到动态平台',
         mcard('snowDest', '雪迹作品去向（权限 + 概率）', '', '',
           '<p class="rp-hint">雪迹图片 / 作品发到动态平台的权限开关与概率。和桌面「查岗 → 被查岗 → 雪迹作品外发与提醒」读写同一份设置（`yanio.snow.v1`），这里改完那边同步。<br>' +
           '· 这里只管雪迹发到<b>站内动态 / vchat 朋友圈 / qchat 动态</b>；发到聊天框（聊天 / 短信 / 私信 / qchat 聊天 / vchat 聊天 / 音乐私信）是另一套，在「聊天框」页 → 雪迹发送。</p>' +
@@ -2595,12 +2625,12 @@
             '<span class="rp-time">' + snowSwitch('qchatOn', sx.qchatOn) + snowNum('qchatPct', sx.qchatPct, 0, 100) + '<em>%</em></span></div>' +
           '<p class="rp-hint">开关是权限，关掉或概率填 0% 就不会发到对应平台；三个平台各掷各的概率，可同时命中。默认站内动态开启 20%，vchat 朋友圈 / qchat 动态默认关闭 20%。</p>')
       ) +
-      group('mm-g-ranges', '11', '数值范围一览',
+      group('mm-g-ranges', '12', '数值范围一览',
         mcard('ranges', '可调数值范围一览', '', '',
           '<p class="rp-hint">所有输入框都可以直接修改，超出区间会自动收回到边界内：<br>' +
-          '· 概率类：0–100%（站内动态、vchat 朋友圈、qchat 动态各自的发圈概率 / 发动态字卡 / 聊天字卡 / 带图片 / 点赞 / 评论 / 回评；截图触发、截图去向（动态 / vchat / qchat）、截图配文来源、追加图片、隐藏 / 删除、emoji / 颜文字、截图存相册）。<br>' +
-          '· 每天最多：发圈 0–99 条；截图 0–99 条。<br>' +
-          '· 时间间隔：发圈间隔、发完歇一歇（可为 0）、隐藏 / 删除生效、截图冷却（可为 0）、点赞 / 评论 / 回复 / 自己追加评论、截图多久后发出来都可用「秒 / 分钟 / 小时」单位，最长 48 小时。<br>' +
+          '· 概率类：0–100%（站内动态、vchat 朋友圈 / vchat 状态、qchat 动态各自的发圈概率 / 发动态字卡 / 聊天字卡 / 带图片 / 点赞 / 评论 / 回评；截图触发、截图去向（动态 / vchat / qchat）、截图配文来源、追加图片、隐藏 / 删除、emoji / 颜文字、截图存相册）。<br>' +
+          '· 每天最多：发圈 0–99 条；vchat 状态 0–99 条；截图 0–99 条。<br>' +
+          '· 时间间隔：发圈间隔、发完歇一歇（可为 0）、vchat 状态设置间隔与歇一歇、隐藏 / 删除生效、截图冷却（可为 0）、点赞 / 评论 / 回复 / 自己追加评论、截图多久后发出来都可用「秒 / 分钟 / 小时」单位，最长 48 小时。<br>' +
           '· 图片数量：正常发圈「最多几张图」1–9 张；截图动态「最多追加」1–9 张；「每次最多截图」1–6 张。<br>' +
           '· 顶部栏字卡权重：0–100（字卡库 → 顶部栏；系统预设与自行添加都可改，聊天状态默认 5、心情默认 1，填 0 不参与随机）。</p>')
       ) +
@@ -2639,6 +2669,7 @@
       if (k === 'vchatPost') row.classList.toggle('off', !o.vchatPostEnabled);
       if (k === 'vchatText') row.classList.toggle('off', !o.vchatPostEnabled);
       if (k === 'vchatReact') row.classList.toggle('off', !o.vchatPostEnabled);
+      if (k === 'vchatStatus') row.classList.toggle('off', !o.vchatStatusEnabled);
       if (k === 'qchatPost') row.classList.toggle('off', !o.qchatPostEnabled);
       if (k === 'qchatText') row.classList.toggle('off', !o.qchatPostEnabled);
       if (k === 'qchatReact') row.classList.toggle('off', !o.qchatPostEnabled);
@@ -2665,15 +2696,15 @@
         o[key] = !o[key];
         Y.momentsConfig.save(o, settingsContactId());
         syncMoments(el);
-        if ((key === 'postEnabled' && o.postEnabled) || (key === 'vchatPostEnabled' && o.vchatPostEnabled) || (key === 'qchatPostEnabled' && o.qchatPostEnabled)) {
+        if ((key === 'postEnabled' && o.postEnabled) || (key === 'vchatPostEnabled' && o.vchatPostEnabled) || (key === 'vchatStatusEnabled' && o.vchatStatusEnabled) || (key === 'qchatPostEnabled' && o.qchatPostEnabled)) {
           if (H.social && H.social.kick) H.social.kick();
         }
         return;
       }
-      const testBtn = e.target.closest('#mm-test-post, #mm-test-shot, #mm-test-vchat, #mm-test-qchat, #mm-test-shot-vchat, #mm-test-shot-qchat');
+      const testBtn = e.target.closest('#mm-test-post, #mm-test-shot, #mm-test-vchat, #mm-test-qchat, #mm-test-shot-vchat, #mm-test-shot-qchat, #mm-test-vchat-status');
       if (testBtn) {
         const id = testBtn.id;
-        const kind = id === 'mm-test-shot' ? 'shot' : id === 'mm-test-vchat' ? 'vchat-post' : id === 'mm-test-qchat' ? 'qchat-post' : id === 'mm-test-shot-vchat' ? 'shot-vchat' : id === 'mm-test-shot-qchat' ? 'shot-qchat' : 'post';
+        const kind = id === 'mm-test-shot' ? 'shot' : id === 'mm-test-vchat' ? 'vchat-post' : id === 'mm-test-qchat' ? 'qchat-post' : id === 'mm-test-shot-vchat' ? 'shot-vchat' : id === 'mm-test-shot-qchat' ? 'shot-qchat' : id === 'mm-test-vchat-status' ? 'vchat-status' : 'post';
         if (!H.social || typeof H.social.testPost !== 'function') { H.toast('动态模块还没准备好'); return; }
         const res = H.social.testPost(kind, settingsContactId());
         if (res && res.msg) H.toast(res.msg, res.ok ? 2600 : 4500);
@@ -2823,6 +2854,62 @@
     );
   }
 
+  function followSummary(f) {
+    if (!f || !f.on) return '关 · 手动选框与频率';
+    return '开 · 跟随 ' + timeText(f.window, f.windowUnit, 30, 'min');
+  }
+  function followGroupHtml(o) {
+    const f = (o && o.follow) || (Y.reply.DEFAULTS && Y.reply.DEFAULTS.follow) || { on: true, window: 30, windowUnit: 'min' };
+    const P = chatPermApi();
+    const cid = settingsContactId();
+    const r = relayLoad();
+    const p = (r && r.proactive) || (H.relay && H.relay.DEFAULTS ? H.relay.DEFAULTS.proactive : { pct: 30, min: 1, max: 10, unit: 'min' });
+    const chips = P ? P.BOXES.map(function (b) {
+      const on = P.can('proact', b.id, cid);
+      return '<button type="button" class="cb-chip' + (on ? ' on' : '') + '" data-fb-box="' + esc(b.id) +
+        '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(b.hint || b.name) + '">' + esc(b.name) + '</button>';
+    }).join('') : '';
+    const rateInp = '<input class="rp-input" type="number" inputmode="numeric" min="0" max="100" value="' + p.pct + '" data-fb-num="pct">';
+    const minInp = '<input class="rp-input" type="number" inputmode="decimal" step="any" min="0.001" max="172800" value="' + p.min + '" data-fb-num="min">';
+    const maxInp = '<input class="rp-input" type="number" inputmode="decimal" step="any" min="0.001" max="172800" value="' + p.max + '" data-fb-num="max">';
+    return group('g-follow', '00', '跟随当前聊天框',
+      '<div class="rp-card" data-follow-card>' +
+        '<div class="rp-top">' +
+          '<span class="rp-name">你在哪个聊天框聊，TA 主动消息就发到哪个框</span>' +
+          '<span class="rp-badge" data-follow-sum>' + followSummary(f) + '</span>' +
+          sw('follow.on', !!(f && f.on)) +
+        '</div>' +
+        '<div class="rp-fields">' +
+          '<p class="rp-hint">默认开启。你在任意一个聊天框（聊天 / 短信 / 动态私信 / qchat / vchat / 音乐私信）里发过消息后，下面这段时间内，TA 的主动消息（含主动查岗）只发到这个聊天框，不会到处乱发；时间过了再按平时规则来。</p>' +
+          '<div class="rp-grid">' +
+            tile('跟随时间（聊过之后多久内还算在这个框）', timeWrap(num('follow.window', f.window, 0.001, 172800, true), 'data-rp-unit', 'follow.windowUnit', f.windowUnit)) +
+          '</div>' +
+          '<p class="rp-hint">时间范围 1 秒 ~ 48 小时，默认 30 分钟；点数值右侧单位可在秒 / 分钟 / 小时之间切换，切换时自动换算。</p>' +
+          '<div class="rp-follow-manual" data-follow-manual hidden>' +
+            '<p class="rp-hint">已关闭跟随：下面由你决定「' + esc(cnameOfCurrent()) + '」能在哪些聊天框主动发消息、多久主动一次（主动权限与「聊天框」页、频率与「主动」页是同一份设置）。</p>' +
+            '<div class="cb-chips" data-follow-chips>' + chips + '</div>' +
+            '<div class="cb-quick">' +
+              '<button type="button" class="cb-mini" data-fb-all="1">全选</button>' +
+              '<button type="button" class="cb-mini" data-fb-all="0">清空</button>' +
+            '</div>' +
+            '<div class="rp-grid">' +
+              tile('每次到点开口的概率', rateInp + '<em>%</em>') +
+              tile('最短间隔', timeWrap(minInp, 'data-fb-unit', 'proactive', p.unit)) +
+              tile('最长间隔', timeWrap(maxInp, 'data-fb-unit', 'proactive', p.unit)) +
+            '</div>' +
+            '<p class="rp-hint">关闭跟随后，TA 会从上面勾选的聊天框里挑（优先你最近聊过且勾选的框），到点按概率掷一次；没掷中会再等一轮随机的 最短~最长 间隔。免打扰时段不主动发。这里改的是当前联系人的主动权限，全局权限在「聊天框」页。</p>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+  function cnameOfCurrent() {
+    try {
+      const cid = settingsContactId();
+      if (window.Y && Y.contacts && Y.contacts.name) return Y.contacts.name(cid, 'sms') || '联系人';
+    } catch (e) {}
+    return '联系人';
+  }
   function replyHtml(o) {
     const chans = Y.reply.CHANNELS || [];
     const split = !!(o.channels && o.channels.mode === 'split');
@@ -2834,6 +2921,7 @@
       '</div>' +
       (split ? '' :
         '<div class="rp-jump">' +
+          '<button type="button" data-rp-jump="g-follow">跟框</button>' +
           '<button type="button" data-rp-jump="g-pace">节奏</button>' +
           '<button type="button" data-rp-jump="g-talk">回不回</button>' +
           '<button type="button" data-rp-jump="g-voice">怎么说话</button>' +
@@ -2852,6 +2940,7 @@
           '<p class="rp-hint">统一＝下面整套回复设置（节奏 / 回不回 / 怎么说话 / 余韵）六个聊天框共用；分开＝聊天 / 短信 / 动态私信各有一整套，qchat / vchat / 音乐私信各调自己的回复节奏。第一次切开会复制当前统一值。</p>' +
         '</div>' +
       '</div>' +
+      followGroupHtml(o) +
       (split ? chans.map(function (c) {
           const px = 'channels.' + c.id + '.';
           const body = o.channels[c.id] || o;
@@ -2907,6 +2996,57 @@
       const sym = Y.reply.SYMS[Number(b.dataset.rpSym)];
       b.classList.toggle('on', list.indexOf(sym) >= 0);
     });
+    el.querySelectorAll('[data-follow-sum]').forEach(function (node) {
+      node.textContent = followSummary(o.follow);
+    });
+    el.querySelectorAll('[data-follow-manual]').forEach(function (node) {
+      node.hidden = !!(o.follow && o.follow.on);
+    });
+    syncFollowManual(el);
+  }
+
+  function syncFollowManual(el) {
+    if (!el) return;
+    const P = chatPermApi();
+    const cid = settingsContactId();
+    el.querySelectorAll('[data-fb-box]').forEach(function (btn) {
+      const on = P ? P.can('proact', btn.dataset.fbBox, cid) : false;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const o = relayLoad();
+    const p = o && o.proactive;
+    if (!p) return;
+    el.querySelectorAll('[data-fb-num]').forEach(function (input) {
+      if (document.activeElement === input) return;
+      const key = input.dataset.fbNum;
+      if (p[key] != null && String(input.value) !== String(p[key])) input.value = p[key];
+    });
+    el.querySelectorAll('[data-fb-unit]').forEach(function (sel) {
+      const u = timeUnitOf(p.unit);
+      if (sel.value !== u) sel.value = u;
+      syncUnitSel(sel);
+    });
+  }
+
+  function saveFollowNum(el, input, commit) {
+    const o = relayLoad();
+    if (!o || !o.proactive) return;
+    const key = input.dataset.fbNum;
+    const def = key === 'pct' ? 30 : (key === 'max' ? 10 : 1);
+    let v = Number(input.value);
+    if (!isFinite(v)) v = def;
+    if (key === 'pct') v = Math.max(0, Math.min(100, Math.round(v)));
+    else v = timeNorm(v, o.proactive.unit, def, 'min');
+    o.proactive[key] = v;
+    if (o.proactive.max < o.proactive.min) {
+      if (key === 'min') o.proactive.max = o.proactive.min;
+      else o.proactive.min = o.proactive.max;
+    }
+    const out = relaySave(o);
+    try { window.dispatchEvent(new CustomEvent('yanio:reply-changed')); } catch (e) {}
+    syncFollowManual(el);
+    if (commit && out && out.proactive) input.value = out.proactive[key];
   }
 
   function saveAndSync(el, o) {
@@ -2923,6 +3063,28 @@
           const top = el.scrollTop + g.getBoundingClientRect().top - el.getBoundingClientRect().top - 6;
           el.scrollTop = top;
         }
+        return;
+      }
+
+      const fbAll = e.target.closest('[data-fb-all]');
+      if (fbAll) {
+        const P = chatPermApi();
+        if (!P) return;
+        const cid = settingsContactId();
+        const on = fbAll.dataset.fbAll === '1';
+        P.BOX_IDS.forEach(function (b) { P.setContact('proact', b, on, cid); });
+        syncFollowManual(el);
+        return;
+      }
+
+      const fbBox = e.target.closest('[data-fb-box]');
+      if (fbBox) {
+        const P = chatPermApi();
+        if (!P) return;
+        const cid = settingsContactId();
+        const box = fbBox.dataset.fbBox;
+        P.setContact('proact', box, !P.can('proact', box, cid), cid);
+        syncFollowManual(el);
         return;
       }
 
@@ -3064,6 +3226,8 @@
 
     /* 边输边存：不等失焦，避免改完直接返回时数字没落盘 */
     el.addEventListener('input', function (e) {
+      const fb = e.target.closest('[data-fb-num]');
+      if (fb) { saveFollowNum(el, fb, false); return; }
       const input = e.target.closest('[data-rp-num]');
       if (!input) return;
       const o = R();
@@ -3073,6 +3237,23 @@
     });
 
     el.addEventListener('change', function (e) {
+      const fbSel = e.target.closest('[data-fb-unit]');
+      if (fbSel) {
+        const o = relayLoad();
+        if (!o || !o.proactive) return;
+        const next = timeUnitOf(fbSel.value);
+        const oldUnit = timeUnitOf(o.proactive.unit);
+        if (next === oldUnit) return;
+        o.proactive.min = timeConvert(o.proactive.min, oldUnit, next);
+        o.proactive.max = timeConvert(o.proactive.max, oldUnit, next);
+        o.proactive.unit = next;
+        relaySave(o);
+        try { window.dispatchEvent(new CustomEvent('yanio:reply-changed')); } catch (e2) {}
+        syncFollowManual(el);
+        return;
+      }
+      const fbNum = e.target.closest('[data-fb-num]');
+      if (fbNum) { saveFollowNum(el, fbNum, true); return; }
       const sel = e.target.closest('[data-rp-unit]');
       if (sel) {
         const o = R();
@@ -3302,7 +3483,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">CHATBOX</span>' +
         '<h3 class="rp-hero-t">六个聊天框的权限</h3>' +
-        '<p class="rp-hero-p">聊天、短信、动态私信、qchat、vchat、音乐私信共用一套权限：决定 TA 能在哪个框主动发消息、自动回复、把消息转发到哪个框，以及联系人留下的雪迹作品默认只发桌面「聊天」、允许时再发到其他聊天框（注意：这里是聊天框权限，雪迹发到动态 / 朋友圈 / 说说在「动态」页设置）。多联系人时可以给某位联系人单独覆盖。</p>' +
+        '<p class="rp-hero-p">聊天、短信、动态私信、qchat、vchat、音乐私信共用一套权限：决定 TA 能在哪个框主动发消息、自动回复、把消息转发到哪个框，以及联系人留下的雪迹作品默认只发桌面「聊天」、允许时再发到其他聊天框（注意：这里是聊天框权限，雪迹发到动态 / 朋友圈 / 说说在「动态」页设置）。回复设置默认开启「跟随当前聊天框」，主动消息会优先落到你正在聊的框；关掉跟随后按这里的主动发消息权限挑框。多联系人时可以给某位联系人单独覆盖。</p>' +
       '</div>' +
       '<div class="rp-jump">' +
         '<button type="button" data-cb-jump="cb-global">全局权限</button>' +

@@ -19,6 +19,7 @@
 
   let cache = null;
   let cacheSig = '';
+  let statsCid = 'all';
   /* 统计结果按存储版本缓存：重复打开 / 切页签不重新遍历全部消息；数据或日期变了自动重算。 */
   function statsKeyRev(key) {
     try {
@@ -33,7 +34,7 @@
     return raw.length + ':' + raw.slice(0, 24) + ':' + raw.slice(-32);
   }
   function statsSig() {
-    const parts = [dateKey(Date.now()), statsKeyRev('yanio.glass.home.v1'), statsKeyRev('yanio.chat.v1'), statsKeyRev('yanio.contacts.v1')];
+    const parts = [String(statsCid || 'all'), dateKey(Date.now()), statsKeyRev('yanio.glass.home.v1'), statsKeyRev('yanio.chat.v1'), statsKeyRev('yanio.contacts.v1')];
     try {
       if (window.Y && Y.contacts && Y.contacts.list) {
         (Y.contacts.list() || []).forEach(function (c) {
@@ -123,22 +124,60 @@
     } catch (e) {}
     try { return JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null'); } catch (e) { return null; }
   }
-  function allChatDocs() {
+  function statsContacts() {
+    try {
+      const C = window.Y && Y.contacts;
+      if (C && typeof C.list === 'function') return C.list() || [];
+    } catch (e) {}
+    return [];
+  }
+  function statsContactName(cid) {
+    try {
+      const C = window.Y && Y.contacts;
+      if (C && typeof C.contactName === 'function') {
+        const n = C.contactName(cid);
+        if (n) return String(n);
+      }
+    } catch (e) {}
+    const hit = statsContacts().filter(function (c) { return c && String(c.id) === String(cid); })[0];
+    return hit ? String(hit.name || '联系人') : '联系人';
+  }
+  /* 返回当前有效的联系人筛选 cid；'all' / 已删除的联系人返回 ''（全部） */
+  function statsCidActive() {
+    if (!statsCid || statsCid === 'all') return '';
+    const list = statsContacts();
+    if (list.length && !list.some(function (c) { return c && String(c.id) === String(statsCid); })) return '';
+    return String(statsCid);
+  }
+  function rootChatCid(root) {
+    const id = root && root.profile && root.profile.id;
+    if (id) return String(id);
+    try {
+      const C = window.Y && Y.contacts;
+      if (C && typeof C.activeId === 'function') return String(C.activeId() || '');
+    } catch (e) {}
+    return '';
+  }
+  function allChatDocsWithCid() {
     const out = [];
     const root = chatDoc();
-    if (root && Array.isArray(root.messages)) out.push(root);
+    const rcid = root ? rootChatCid(root) : '';
+    if (root && Array.isArray(root.messages)) out.push({ doc: root, cid: rcid });
     try {
       const C = window.Y && Y.contacts;
       if (C && C.list) {
         C.list().forEach(function (c) {
           if (!c || !c.id) return;
-          if (root && root.profile && String(root.profile.id || '') === String(c.id)) return;
+          if (root && rcid === String(c.id)) return;
           const d = C.chatDoc ? C.chatDoc(c.id) : null;
-          if (d && Array.isArray(d.messages)) out.push(d);
+          if (d && Array.isArray(d.messages)) out.push({ doc: d, cid: String(c.id) });
         });
       }
     } catch (e) {}
     return out;
+  }
+  function allChatDocs() {
+    return allChatDocsWithCid().map(function (x) { return x.doc; });
   }
   function allMsgs() {
     const out = [];
@@ -195,10 +234,19 @@
     const hi = Math.max(isFinite(a) && a > 1e11 ? a : 0, isFinite(b) && b > 1e11 ? b : 0);
     return hi || (+m.at || 0);
   }
-  function callStats() {
+  function callStats(cid) {
     const raw = (H.S && Array.isArray(H.S.calls)) ? H.S.calls : [];
-    const list = raw.filter(function (x) { return x && typeof x === 'object'; })
-      .slice().sort(function (a, b) { return (+b.at || 0) - (+a.at || 0); });
+    let list = raw.filter(function (x) { return x && typeof x === 'object'; });
+    if (cid) {
+      const cname = statsContactName(cid);
+      list = list.filter(function (x) {
+        const xcid = x.contactId ? String(x.contactId) : '';
+        if (xcid) return xcid === String(cid);
+        const nm = String(x.name || x.contactName || '').trim();
+        return !!nm && !!cname && nm === cname;
+      });
+    }
+    list = list.slice().sort(function (a, b) { return (+b.at || 0) - (+a.at || 0); });
     let totalSec = 0, outN = 0, inN = 0, missN = 0, connected = 0, longest = null;
     list.forEach(function (x) {
       const sec = Math.max(0, Number(x.sec) || 0);
@@ -219,14 +267,23 @@
   }
 
   function compute() {
-    const docs = allChatDocs();
+    const picked = statsCidActive();
+    let docsWith = allChatDocsWithCid();
+    if (picked) docsWith = docsWith.filter(function (x) { return x.cid === picked; });
+    const docs = docsWith.map(function (x) { return x.doc; });
     const doc = docs[0] || {};
-    const list = allMsgs();
+    const list = [];
+    docsWith.forEach(function (x) {
+      (x.doc.messages || []).forEach(function (m) {
+        if (m && typeof m === 'object' && (+m.at || 0) > 0 && m.kind !== 'quiet') list.push(m);
+      });
+    });
     const p = doc.profile || {};
     let meName = String(p.me == null ? '' : p.me).trim();
     if (!meName || meName === '我' || meName === '序') meName = '用户';
     let peerName = String(p.name == null ? '' : p.name).trim() || '联系人';
-    if (docs.length > 1) peerName = '全部联系人';
+    if (picked) peerName = statsContactName(picked) || peerName;
+    else if (docs.length > 1) peerName = '全部联系人';
 
     const out = {
       meName: meName, peerName: peerName, total: list.length,
@@ -244,7 +301,7 @@
       topEmoji: [], topChars: [], topRank: { me: [], ta: [] },
       maxDayKey: '', maxDayN: 0,
       monthBars: [], milestones: [], dayRows: [],
-      calls: callStats()
+      calls: callStats(picked)
     };
 
     list.forEach(function (m) {
@@ -825,7 +882,23 @@
     }
   }
 
+  function contactsBarHtml() {
+    const list = statsContacts();
+    if (list.length <= 1) return '';
+    const cur = statsCidActive() || 'all';
+    return '<div class="st-contacts" role="group" aria-label="选择联系人">' +
+      '<span class="st-contacts-k">看谁</span>' +
+      '<button type="button" class="st-contact-chip' + (cur === 'all' ? ' on' : '') + '" data-st-cid="all">全部</button>' +
+      list.map(function (c) {
+        if (!c || !c.id) return '';
+        const nm = statsContactName(c.id);
+        return '<button type="button" class="st-contact-chip' + (cur === String(c.id) ? ' on' : '') + '" data-st-cid="' + esc(c.id) + '">' + esc(nm) + '</button>';
+      }).join('') +
+    '</div>';
+  }
+
   function paint(el) {
+    if (statsCid !== 'all' && !statsCidActive()) statsCid = 'all';
     const s = statsFor();
     let root = el.querySelector('.pg-stats');
     if (!root) {
@@ -847,10 +920,12 @@
     else if (tab === 'timeline') panel = timelineHtml(s);
     else panel = overviewHtml(s);
 
+    const pickedName = statsCidActive() ? statsContactName(statsCidActive()) : '';
     root.innerHTML =
       H.hero('STATS', '我们说了多少话', '只统计这台设备上的真实记录：聊天、收藏与通话都在本机现算，不联网、不上传。') +
+      contactsBarHtml() +
       '<div class="rp-card st-top-card"><div class="st-top-grid">' +
-        tile(fmtNum(s.total), '聊天消息') +
+        tile(fmtNum(s.total), pickedName ? pickedName + ' 的消息' : '聊天消息') +
         tile(fmtNum(s.dayCount), '聊天天数') +
         tile(fmtNum(s.streakLongest), '最长连续') +
       '</div></div>' +
@@ -862,6 +937,16 @@
       '<button class="rp-reset" type="button" data-st-again>再算一次</button>';
 
     root.onclick = function (e) {
+      const cidBtn = e.target.closest('[data-st-cid]');
+      if (cidBtn) {
+        const next = String(cidBtn.dataset.stCid || 'all');
+        if (next !== statsCid) {
+          statsCid = next;
+          statsState = RK.createState();
+          paint(el);
+        }
+        return;
+      }
       const tabBtn = e.target.closest('[data-st-tab]');
       if (tabBtn) {
         if (tab !== tabBtn.dataset.stTab) {

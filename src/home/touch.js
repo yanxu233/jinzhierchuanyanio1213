@@ -3574,6 +3574,9 @@
     try { patchNotifyRoute(); } catch (e) {}
     setTimeout(function () { try { patchNotifyRoute(); } catch (e) {} }, 300);
     window.addEventListener('yanio:panel-close', resetPanelA11y);
+    window.addEventListener('yanio:quick-app-close', function (e) {
+      if (e && e.detail && e.detail.app === 'touch') resetPanelA11y();
+    });
     try {
       const pbody = document.getElementById('panel-body');
       if (pbody && window.MutationObserver) {

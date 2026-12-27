@@ -1,0 +1,303 @@
+/* yanio · 小游戏：消灭星星
+   10×10 连片消除：点一块 ≥2 的同色星星一起消，上方下落、空列左移；
+   每关有目标分，消无可消时结算（全清 +2000），够目标进下一关，不够本局结束。 */
+(function () {
+  "use strict";
+  const H = window.Home;
+  const M = window.YanioMini;
+  if (!H || !M) return;
+  const N = M.POP_N;
+  const GAP = 4;
+  const COLORS = [
+    { a: '#f7a092', b: '#db6b5d', glyph: '✦' },
+    { a: '#f9c67d', b: '#df983c', glyph: '●' },
+    { a: '#acdda0', b: '#6caf65', glyph: '◆' },
+    { a: '#9ac9f2', b: '#5d92d0', glyph: '✚' },
+    { a: '#c5adf2', b: '#8f72d2', glyph: '▲' }
+  ];
+
+  function build(root) {
+    const st0 = M.stat('pop');
+    root.innerHTML =
+      '<div class="mg-app mg-pop-app">' +
+        M.headHtml({
+          kicker: 'MATCH & POP',
+          title: '消灭星星',
+          sub: '点一块星星，相邻同色的会一起消除；消到目标分就能过关。',
+          stats: [
+            { id: 'mg-pop-best', val: M.fmtScore(st0.best), label: '最高分' },
+            { id: 'mg-pop-bestlvl', val: String(st0.lvl || 0), label: '最高关' }
+          ]
+        }) +
+        '<div class="mg-stage mg-pop-stage">' +
+          '<div class="mg-pop-grid" id="mg-pop-grid" aria-label="消灭星星棋盘"></div>' +
+          '<div class="mg-overlay" id="mg-pop-over" hidden></div>' +
+        '</div>' +
+        '<div class="mg-hud mg-pop-hud">' +
+          '<span class="mg-score-wrap">第 <b id="mg-pop-lvl">1</b> 关 · <b id="mg-pop-lvlscore">0</b> <em>/ <span id="mg-pop-target">800</span></em></span>' +
+          '<div class="mg-progress"><i id="mg-pop-bar"></i></div>' +
+          '<span class="mg-pill">总分 <b id="mg-pop-total">0</b></span>' +
+        '</div>' +
+        '<div class="mg-actions">' +
+          '<button type="button" class="mg-btn primary" id="mg-pop-restart">重新开始</button>' +
+        '</div>' +
+      '</div>';
+
+    const gridEl = root.querySelector('#mg-pop-grid');
+    const overEl = root.querySelector('#mg-pop-over');
+    const lvlEl = root.querySelector('#mg-pop-lvl');
+    const lvlScoreEl = root.querySelector('#mg-pop-lvlscore');
+    const targetEl = root.querySelector('#mg-pop-target');
+    const totalEl = root.querySelector('#mg-pop-total');
+    const barEl = root.querySelector('#mg-pop-bar');
+    const bestEl = root.querySelector('#mg-pop-best');
+    const bestLvlEl = root.querySelector('#mg-pop-bestlvl');
+    const restartBtn = root.querySelector('#mg-pop-restart');
+
+    let cells = [];
+    let nextId = 1;
+    let lvl = 1, target = M.popLevelTarget(1), colorN = M.popLevelColors(1);
+    let lvlScore = 0, score = 0;
+    let over = false, busy = false;
+    let tileEls = new Map();
+    let cellSize = 28;
+
+    const GLYPHS = COLORS.map(function (c) { return c.glyph; });
+
+    function colorGrid() {
+      return cells.map(function (c) { return c ? c.color : -1; });
+    }
+    function measure() {
+      const W = gridEl.clientWidth || 0;
+      if (!W) return;
+      cellSize = Math.max(12, (W - GAP * (N - 1)) / N);
+      tileEls.forEach(function (el) {
+        el.style.width = cellSize + 'px';
+        el.style.height = cellSize + 'px';
+        el.style.fontSize = Math.max(8, Math.round(cellSize * 0.42)) + 'px';
+      });
+    }
+    function place(el, idx) {
+      const r = Math.floor(idx / N), c = idx % N;
+      el.style.transform = 'translate(' + (c * (cellSize + GAP)).toFixed(2) + 'px,' + (r * (cellSize + GAP)).toFixed(2) + 'px)';
+    }
+    function settleCells() {
+      const cols = [];
+      for (let c = 0; c < N; c++) {
+        const col = [];
+        for (let r = N - 1; r >= 0; r--) {
+          const b = cells[r * N + c];
+          if (b) col.push(b);
+        }
+        cols.push(col);
+      }
+      const live = cols.filter(function (a) { return a.length; });
+      const next = new Array(N * N).fill(null);
+      live.forEach(function (col, nc) {
+        col.forEach(function (b, i) { next[(N - 1 - i) * N + nc] = b; });
+      });
+      cells = next;
+    }
+    function render() {
+      measure();
+      const alive = new Set();
+      for (let i = 0; i < N * N; i++) {
+        const cell = cells[i];
+        if (!cell) continue;
+        alive.add(cell.id);
+        let el = tileEls.get(cell.id);
+        if (!el) {
+          el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'mg-pop-tile';
+          const col = COLORS[cell.color % COLORS.length];
+          el.style.background = 'radial-gradient(circle at 34% 28%,' + col.a + ',' + col.b + ')';
+          el.innerHTML = '<i>' + GLYPHS[cell.color % GLYPHS.length] + '</i>';
+          el.dataset.cid = String(cell.id);
+          el.style.width = cellSize + 'px';
+          el.style.height = cellSize + 'px';
+          el.style.fontSize = Math.max(8, Math.round(cellSize * 0.42)) + 'px';
+          gridEl.appendChild(el);
+          tileEls.set(cell.id, el);
+        }
+        el.dataset.pos = String(i);
+        place(el, i);
+      }
+      tileEls.forEach(function (el, id) {
+        if (!alive.has(id)) {
+          el.remove();
+          tileEls.delete(id);
+        }
+      });
+    }
+    function updateHud() {
+      lvlEl.textContent = String(lvl);
+      lvlScoreEl.textContent = M.fmtScore(lvlScore);
+      targetEl.textContent = M.fmtScore(target);
+      totalEl.textContent = M.fmtScore(score);
+      barEl.style.width = Math.max(0, Math.min(100, lvlScore / target * 100)).toFixed(1) + '%';
+    }
+    function floatText(txt, cx, cy) {
+      const f = document.createElement('span');
+      f.className = 'mg-float';
+      f.textContent = txt;
+      f.style.left = cx.toFixed(1) + 'px';
+      f.style.top = cy.toFixed(1) + 'px';
+      gridEl.appendChild(f);
+      setTimeout(function () { f.remove(); }, 820);
+    }
+    function buildBoard() {
+      cells = [];
+      for (let i = 0; i < N * N; i++) {
+        cells.push({ id: nextId++, color: Math.floor(Math.random() * colorN) % colorN });
+      }
+      tileEls.forEach(function (el) { el.remove(); });
+      tileEls.clear();
+      gridEl.querySelectorAll('.mg-float').forEach(function (el) { el.remove(); });
+      render();
+    }
+    function finish() {
+      if (over) return;
+      over = true;
+      busy = false;
+      const rec = M.record('pop', score, lvl);
+      bestEl.textContent = M.fmtScore(rec.best);
+      bestLvlEl.textContent = String(rec.lvl || lvl);
+      overEl.innerHTML =
+        '<b>倒在第 ' + lvl + ' 关</b>' +
+        '<span>本关 ' + M.fmtScore(lvlScore) + ' / ' + M.fmtScore(target) + ' · 总分 ' + M.fmtScore(score) + '</span>' +
+        '<button type="button" class="mg-btn primary" id="mg-pop-again">再来一局</button>';
+      overEl.hidden = false;
+      const again = overEl.querySelector('#mg-pop-again');
+      if (again) again.addEventListener('click', restart);
+    }
+    function nextLevel(doneLvl) {
+      M.record('pop', score, doneLvl, { noPlay: true });
+      lvl++;
+      target = M.popLevelTarget(lvl);
+      colorN = M.popLevelColors(lvl);
+      lvlScore = 0;
+      over = false;
+      buildBoard();
+      updateHud();
+      bestEl.textContent = M.fmtScore(Math.max(M.stat('pop').best, score));
+      bestLvlEl.textContent = String(Math.max(M.stat('pop').lvl || 0, lvl));
+      try { if (H.toast) H.toast('第 ' + doneLvl + ' 关通过 · 进入第 ' + lvl + ' 关'); } catch (e) {}
+    }
+    function resolveLevel() {
+      if (over) return;
+      const cleared = cells.every(function (c) { return !c; });
+      if (cleared) {
+        score += M.POP_CLEAR_BONUS;
+        lvlScore += M.POP_CLEAR_BONUS;
+        const W = gridEl.clientWidth || 280;
+        floatText('全清 +' + M.POP_CLEAR_BONUS, W / 2, W / 2);
+      }
+      if (lvlScore >= target) {
+        updateHud();
+        setTimeout(function () {
+          if (!root.isConnected || over) return;
+          nextLevel(lvl);
+        }, 320);
+      } else {
+        updateHud();
+        finish();
+      }
+    }
+    function tapCell(idx) {
+      if (over || busy || !cells[idx]) return;
+      const groups = M.popGroups(colorGrid(), N);
+      const grp = groups.find(function (g) { return g.indexOf(idx) >= 0; });
+      if (!grp) {
+        const cell = cells[idx];
+        const el = cell && tileEls.get(cell.id);
+        if (el) {
+          el.classList.remove('no');
+          void el.offsetWidth;
+          el.classList.add('no');
+          setTimeout(function () { if (el.isConnected) el.classList.remove('no'); }, 320);
+        }
+        return;
+      }
+      busy = true;
+      const n = grp.length;
+      let cx = 0, cy = 0;
+      grp.forEach(function (i) {
+        cx += (i % N);
+        cy += Math.floor(i / N);
+      });
+      cx = (cx / n) * (cellSize + GAP) + cellSize / 2;
+      cy = (cy / n) * (cellSize + GAP) + cellSize / 2;
+      const gain = M.popScore(n);
+      score += gain;
+      lvlScore += gain;
+      grp.forEach(function (i) {
+        const cell = cells[i];
+        if (!cell) return;
+        const el = tileEls.get(cell.id);
+        if (el) {
+          tileEls.delete(cell.id);
+          el.classList.add('bye');
+          el.style.transform += ' scale(.25)';
+          setTimeout(function () { el.remove(); }, 190);
+        }
+        cells[i] = null;
+      });
+      settleCells();
+      render();
+      updateHud();
+      floatText('+' + gain, cx, cy);
+      setTimeout(function () {
+        busy = false;
+        if (!root.isConnected || over) return;
+        if (!M.popGroups(colorGrid(), N).length) resolveLevel();
+      }, 170);
+    }
+
+    gridEl.addEventListener('click', function (e) {
+      if (over || busy) return;
+      const el = e.target && e.target.closest ? e.target.closest('.mg-pop-tile') : null;
+      if (!el) return;
+      const idx = Number(el.dataset.pos);
+      if (isFinite(idx)) tapCell(idx);
+    });
+    /* 拖动的落点容错：点在格缝附近时按几何找格子 */
+    gridEl.addEventListener('pointerup', function (e) {
+      if (over || busy) return;
+      if (e.target && e.target.closest && e.target.closest('.mg-pop-tile')) return;
+      const r = gridEl.getBoundingClientRect();
+      const col = Math.floor((e.clientX - r.left + GAP / 2) / (cellSize + GAP));
+      const row = Math.floor((e.clientY - r.top + GAP / 2) / (cellSize + GAP));
+      if (col < 0 || col >= N || row < 0 || row >= N) return;
+      tapCell(row * N + col);
+    });
+
+    function restart() {
+      lvl = 1;
+      target = M.popLevelTarget(1);
+      colorN = M.popLevelColors(1);
+      lvlScore = 0;
+      score = 0;
+      over = false;
+      busy = false;
+      overEl.hidden = true;
+      overEl.innerHTML = '';
+      buildBoard();
+      updateHud();
+      const st = M.stat('pop');
+      bestEl.textContent = M.fmtScore(st.best);
+      bestLvlEl.textContent = String(st.lvl || 0);
+    }
+    restartBtn.addEventListener('click', restart);
+    overEl.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('#mg-pop-again')) return;
+    });
+    function onResize() { if (root.isConnected && cells.length) render(); }
+    window.addEventListener('resize', onResize);
+    M.onClose(root, function () { window.removeEventListener('resize', onResize); });
+
+    restart();
+  }
+
+  H.register('pop', { title: '消灭星星', build: build });
+})();

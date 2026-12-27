@@ -200,7 +200,8 @@
 .mz-mini-btn:active{transform:scale(.95)}
 .mz-timer{text-align:right;display:flex;flex-direction:column;gap:0;flex:none}
 .mz-timer span{font-size:9px;letter-spacing:.1em;color:var(--mz-muted)}
-.mz-timer b{font-family:var(--serif);font-size:23px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}
+.mz-timer b{font-family:var(--serif);font-size:23px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums;transition:color .16s ease}
+.mz-timer.danger b,.mz-timer.danger span{color:#b3453a}
 .mz-players{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .mz-player{
   display:flex;align-items:center;gap:8px;min-width:0;padding:8px 9px;border-radius:15px;
@@ -240,6 +241,7 @@
 .mz-dot.me{background:var(--mz-red)}
 .mz-dot.ta{background:var(--mz-blue)}
 .mz-dot.exit{width:8px;height:8px;background:transparent;border:1.5px solid var(--mz-gold)}
+.mz-dot.key{width:8px;height:8px;background:var(--mz-gold);box-shadow:0 0 0 1px rgba(138,100,44,.35)}
 .mz-result{
   position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;
   align-items:center;justify-content:center;gap:6px;padding:18px;text-align:center;
@@ -249,6 +251,7 @@
 }
 .mz-result-kicker{font-size:9px;letter-spacing:.2em;color:var(--mz-muted)}
 .mz-result b{font-family:var(--serif);font-size:22px;font-weight:600;letter-spacing:.08em;color:var(--mz-green)}
+.mz-result.lose b{color:#a15045}
 .mz-result em{font-style:normal;font-size:10px;line-height:1.7;color:var(--mz-muted)}
 .mz-result-acts{display:flex;gap:7px;margin-top:5px;flex-wrap:wrap;justify-content:center}
 .mz-result-acts .mz-btn{min-height:40px;padding:0 16px}
@@ -268,8 +271,19 @@
   padding:9px 11px;border-radius:14px;
   background:rgba(79,125,79,.09);border:1px solid rgba(79,125,79,.18);
 }
+.mz-take-row.lend{background:rgba(71,118,154,.08);border-color:rgba(71,118,154,.18)}
+.mz-take-row.lend .mz-take-state{color:#3f6c8e}
+.mz-take-row.lend .mz-take-state::before{background:var(--mz-blue);box-shadow:0 0 0 3px rgba(71,118,154,.15)}
 .mz-take-state{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--mz-green)}
 .mz-take-state::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--mz-green);box-shadow:0 0 0 3px rgba(79,125,79,.15)}
+.mz-take-duo{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.mz-take-duo .mz-btn.big{min-height:46px;padding:0 8px;font-size:11.5px;line-height:1.3;letter-spacing:.01em;white-space:normal}
+.mz-lend-offer{display:flex;flex-direction:column;gap:8px;padding:10px 11px;border-radius:14px;background:rgba(71,118,154,.08);border:1px solid rgba(71,118,154,.18)}
+.mz-lend-offer-copy{display:flex;flex-direction:column;gap:2px}
+.mz-lend-offer-copy b{font-size:11.5px;font-weight:650;color:var(--ink)}
+.mz-lend-offer-copy em{font-style:normal;font-size:9.5px;line-height:1.55;color:var(--mz-muted)}
+.mz-lend-offer-acts{display:flex;gap:6px}
+.mz-lend-offer-acts .mz-btn{flex:1;min-height:36px}
 .mz-take-note{font-size:10.5px;line-height:1.6;text-align:center;color:var(--mz-muted);padding:2px 0}
 .mz-take-note.ok{color:var(--mz-green)}
 .mz-spin{
@@ -395,7 +409,12 @@ body.night .mz-player.done{background:rgba(124,178,124,.12)}
 body.night .mz-status{background:rgba(255,255,255,.055);border-color:rgba(255,255,255,.05);color:rgba(236,233,225,.74)}
 body.night .mz-status.flash{background:rgba(220,120,105,.12);color:#e58b7e;border-color:rgba(220,120,105,.18)}
 body.night .mz-take-row{background:rgba(124,178,124,.1);border-color:rgba(124,178,124,.2)}
+body.night .mz-take-row.lend{background:rgba(111,166,214,.1);border-color:rgba(111,166,214,.2)}
+body.night .mz-take-row.lend .mz-take-state{color:#8dbbe2}
 body.night .mz-take-state,body.night .mz-take-note.ok{color:#9cc79c}
+body.night .mz-lend-offer{background:rgba(111,166,214,.09);border-color:rgba(111,166,214,.18)}
+body.night .mz-timer.danger b,body.night .mz-timer.danger span{color:#e58b7e}
+body.night .mz-result.lose b{color:#e58b7e}
 body.night .mz-switch{background:rgba(255,255,255,.055);border-color:rgba(255,255,255,.05)}
 body.night .mz-seg{color:rgba(236,233,225,.74)}
 body.night .mz-seg.on{background:#ece9e1;color:#1d1e22}

@@ -352,9 +352,9 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
   -webkit-user-select:none;user-select:none;
 }
 
-/* 贴在消息气泡上的贴纸（iMessage Tapback 风格）：迷你圆角气泡 + 贴合气泡的小尾巴
-   贴纸在气泡上层（z-index 2 > 气泡 1），压在自己气泡左上 / 对方气泡右上；
-   配色保持原来的 自己浅灰白 / 对方 iMessage 蓝（夜间深灰 / 蓝），不再有悬空小圆点 */
+/* 贴在消息气泡上的贴纸（iMessage Tapback / 贴纸）：思考泡泡形状＝大圆 + 斜角小尾巴 + 一颗小圆点
+   贴纸在气泡上层（z-index 2 > 气泡 1），压在气泡外上角边缘，自己气泡在左上、对方气泡在右上；
+   自己气泡上＝浅灰白（夜间深灰），对方气泡上＝iMessage 蓝（夜间同蓝），配色对齐 iOS 信息 */
 .sms-row.has-react{margin-top:38px}
 .sms-row.has-react-img{margin-top:38px}
 .sms-react{
@@ -362,29 +362,31 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
   --sz:44px;
   position:absolute;z-index:2;
   box-sizing:border-box;
-  width:var(--sz);height:40px;
+  width:var(--sz);height:var(--sz);
   display:flex;align-items:center;justify-content:center;
-  padding:0 4px;border-radius:14px;
+  padding:0;border-radius:50%;
   background:var(--rb);color:#000;
-  font-size:24px;line-height:1;letter-spacing:0;
+  font-size:calc(var(--sz) * .56);line-height:1;letter-spacing:0;
   cursor:pointer;-webkit-user-select:none;user-select:none;
-  filter:drop-shadow(0 1.5px 2.5px rgba(0,0,0,.22));
+  filter:drop-shadow(0 1px 1.6px rgba(0,0,0,.16));
   transition:transform .12s ease,filter .12s ease;
 }
-.sms-react.has-img{--sz:44px;height:44px;padding:4px;border-radius:14px} /* 统一 44px：emoji 贴纸外框和透明底图片贴纸一样饱满 */
+.sms-react.has-img{--sz:44px;padding:4px;border-radius:50%} /* 统一 44px：emoji 贴纸外框和透明底图片贴纸一样饱满 */
 .sms-react img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
-/* 小尾巴：贴纸朝气泡内侧的底角伸出一角，和主框连成一个完整小气泡 */
-.sms-react::before{
-  content:"";position:absolute;bottom:-4px;
-  width:13px;height:13px;border-radius:3px;
-  background:var(--rb);transform:rotate(45deg);
-  pointer-events:none;
+.sms-react::before,.sms-react::after{
+  content:"";position:absolute;border-radius:50%;
+  background:var(--rb);pointer-events:none;
 }
-/* 贴纸压在气泡外上角边缘：自己气泡在左上（尾巴朝右下），对方气泡在右上（尾巴朝左下） */
-.sms-row.me .sms-react{top:calc(var(--sz) * -.70);left:calc(var(--sz) * -.48);--rb:#e9e8eb;color:#000;transform-origin:100% 100%}
-.sms-row.them .sms-react{right:calc(var(--sz) * -.48);top:calc(var(--sz) * -.70);--rb:#007aff;color:#fff;transform-origin:0 100%}
-.sms-row.me .sms-react::before{right:7px}
-.sms-row.them .sms-react::before{left:7px}
+/* 贴着主圆斜下方的小尾巴（只露出一点弧边），以及再往外一颗独立小圆点 */
+.sms-react::before{width:calc(var(--sz) * .24);height:calc(var(--sz) * .24)}
+.sms-react::after{width:calc(var(--sz) * .16);height:calc(var(--sz) * .16)}
+/* 贴纸压在气泡外上角边缘：自己气泡在左上，对方气泡在右上，贴在消息边缘上方 */
+.sms-row.me .sms-react{top:calc(var(--sz) * -.77);left:calc(var(--sz) * -.48);--rb:#e9e8eb;color:#000;transform-origin:100% 100%}
+.sms-row.them .sms-react{right:calc(var(--sz) * -.48);top:calc(var(--sz) * -.77);--rb:#007aff;color:#fff;transform-origin:0 100%}
+.sms-row.me .sms-react::before{left:calc(var(--sz) * .023);bottom:calc(var(--sz) * .023)}
+.sms-row.me .sms-react::after{left:calc(var(--sz) * -.13);bottom:calc(var(--sz) * -.23)}
+.sms-row.them .sms-react::before{right:calc(var(--sz) * .023);bottom:calc(var(--sz) * .023)}
+.sms-row.them .sms-react::after{right:calc(var(--sz) * -.13);bottom:calc(var(--sz) * -.23)}
 .sms-react:active{transform:scale(.9)}
 .sms-react.pop{animation:smsReactPop .4s cubic-bezier(.2,1.35,.4,1)}
 .sms-react.out{opacity:0;transform:scale(.72)}
@@ -395,12 +397,12 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
   100%{opacity:1;transform:scale(1)}
 }
 @media (hover:hover) and (pointer:fine){
-  .sms-react:hover{filter:brightness(1.04) drop-shadow(0 2px 4px rgba(0,0,0,.24))}
+  .sms-react:hover{filter:brightness(1.04) drop-shadow(0 2px 3px rgba(0,0,0,.18))}
 }
 html.night .sms-nav-ava{background:#2c2c2e;color:#a8a8a3}
 html.night .sms-row.me .sms-react{--rb:#252527;color:#fff}
 html.night .sms-row.them .sms-react{--rb:#0a84ff;color:#fff}
-html.night .sms-react{filter:drop-shadow(0 1.5px 3px rgba(0,0,0,.55))}
+html.night .sms-react{filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))}
 
 /* 贴纸 / 表情选择面板：字卡库 emoji + 常用 emoji + 短信贴纸 */
 .sms-react-pick{

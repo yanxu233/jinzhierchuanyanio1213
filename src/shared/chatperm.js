@@ -8,7 +8,9 @@
    - reply   允许 TA 在该框自动回复
    - fwdIn   允许 TA 把消息转发到这个框
    - fwdOut  允许把这些框里我说的话转发出去
-   - snow    允许联系人留下的雪迹作品发到这个框（默认只发桌面「聊天」） */
+   - snow    允许联系人留下的雪迹作品发到这个框（默认只发桌面「聊天」）
+   另外记录每位联系人最近在哪个框说过话（active.<cid>.{box,at}），
+   供回复设置「跟随当前聊天框」在设定时间内把 TA 的主动消息落回同一个框。 */
 (function (root, factory) {
   var api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -64,9 +66,26 @@
   function defaults() {
     const g = {};
     CAP_IDS.forEach(function (c) { g[c] = defaultCap(c); });
-    return { v: 1, global: g, byContact: {} };
+    return { v: 1, global: g, byContact: {}, active: {} };
   }
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  const ACTIVE_KEEP_MS = 7 * 24 * 3600e3;
+  function normActive(raw) {
+    const out = {};
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const now = Date.now();
+    Object.keys(src).forEach(function (cid) {
+      if (!cid || cid.length > 64) return;
+      const it = src[cid];
+      if (!it || typeof it !== 'object') return;
+      if (BOX_IDS.indexOf(it.box) < 0) return;
+      const at = Number(it.at);
+      if (!isFinite(at) || at <= 0) return;
+      if (now - at > ACTIVE_KEEP_MS) return;
+      out[cid] = { box: it.box, at: Math.round(at) };
+    });
+    return out;
+  }
 
   function storage() {
     try { return root && root.localStorage ? root.localStorage : null; } catch (e) { return null; }
@@ -127,6 +146,7 @@
       if (!c || typeof c !== 'object' || c.override !== true) return;
       out.byContact[cid] = Object.assign({ override: true }, normCaps(c, out.global));
     });
+    out.active = normActive(src.active);
     return out;
   }
 
@@ -245,6 +265,34 @@
   function resetAll() {
     return save(defaults());
   }
+  function activeContactId() {
+    try {
+      if (root && root.Y && root.Y.contacts && root.Y.contacts.activeId) {
+        const v = String(root.Y.contacts.activeId() || '');
+        if (v) return v;
+      }
+    } catch (e) {}
+    return 'ta';
+  }
+  /* 用户在某个聊天框里发消息 / 打开会话时记一下：只保留最近一次，同一框 2 秒内不重复写 */
+  function markActive(box, cid) {
+    if (BOX_IDS.indexOf(box) < 0) return false;
+    const id = String(cid || activeContactId() || 'ta');
+    if (!id || id.length > 64) return false;
+    const doc = load();
+    const now = Date.now();
+    const cur = doc.active[id];
+    if (cur && cur.box === box && now - cur.at < 2000) return false;
+    if (!doc.active || typeof doc.active !== 'object') doc.active = {};
+    doc.active[id] = { box: box, at: now };
+    save(doc);
+    return true;
+  }
+  function lastActive(cid) {
+    const doc = load();
+    const it = doc.active[cidOf(cid)];
+    return it ? { box: it.box, at: it.at } : null;
+  }
   /* 按聊天框汇总一行摘要，给设置 / 查岗页面展示 */
   function summary(cap, cid, sep) {
     const arr = allowed(cap, cid).map(function (b) { return BOX_NAME[b] || b; });
@@ -277,6 +325,8 @@
     setContact: setContact,
     resetContact: resetContact,
     resetAll: resetAll,
-    summary: summary
+    summary: summary,
+    markActive: markActive,
+    lastActive: lastActive
   };
 });

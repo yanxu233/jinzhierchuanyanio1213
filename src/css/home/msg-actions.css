@@ -58,6 +58,42 @@
 .ymm-selecting [data-ymm-sel="1"]{opacity:1}
 .ymm-selecting{cursor:pointer}
 
+/* vchat：微信原生长按菜单（纯文字横排白底 + 指向气泡的小三角） */
+.ymm-pop.ymm-wx .ymm-card{
+  flex-wrap:wrap;align-items:center;justify-content:center;gap:0;
+  width:auto;max-width:calc(100vw - 12px);padding:0;border-radius:8px;
+  background:#ffffff;border:0;color:#111111;
+  box-shadow:0 5px 24px rgba(0,0,0,.18),0 0 1px rgba(0,0,0,.16);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei","Noto Sans SC",sans-serif;
+}
+.ymm-pop.ymm-wx .ymm-card button{
+  flex-direction:row;align-items:center;justify-content:center;gap:0;
+  width:auto;min-width:0;height:48px;padding:0 clamp(9px,2.7vw,13px);border-radius:8px;
+  font-size:15px;line-height:1;letter-spacing:0;color:#111111;white-space:nowrap;
+}
+.ymm-pop.ymm-wx .ymm-card button span{display:block}
+.ymm-pop.ymm-wx .ymm-card button:active{background:rgba(0,0,0,.06);transform:none}
+.ymm-pop.ymm-wx .ymm-card button.danger{color:#111111}
+.ymm-pop.ymm-wx .ymm-arrow{
+  position:fixed;width:12px;height:12px;pointer-events:none;z-index:-1;
+  background:#ffffff;border-radius:1px;transform:rotate(45deg);
+  box-shadow:2px 2px 5px rgba(0,0,0,.10);
+}
+.ymm-pop.ymm-wx.below .ymm-arrow{box-shadow:-2px -2px 5px rgba(0,0,0,.08)}
+.ymm-pop.ymm-wx.ymm-dark .ymm-card{background:#2c2c2c;color:#e5e5e5;box-shadow:0 5px 24px rgba(0,0,0,.5),0 0 1px rgba(255,255,255,.12)}
+.ymm-pop.ymm-wx.ymm-dark .ymm-card button{color:#e5e5e5}
+.ymm-pop.ymm-wx.ymm-dark .ymm-card button:active{background:rgba(255,255,255,.09)}
+.ymm-pop.ymm-wx.ymm-dark .ymm-card button.danger{color:#e5e5e5}
+.ymm-pop.ymm-wx.ymm-dark .ymm-arrow{background:#2c2c2c;box-shadow:2px 2px 6px rgba(0,0,0,.4)}
+.ymm-pop.ymm-wx.ymm-dark.below .ymm-arrow{box-shadow:-2px -2px 6px rgba(0,0,0,.4)}
+/* 长按中的微信消息气泡轻微压暗（微信原生按住反馈） */
+.vc-msg.ymm-held .vc-bubble,
+.vc-msg.ymm-held .vc-card,
+.vc-msg.ymm-held .vc-bubble-img,
+.vc-msg.ymm-held .vc-emoji-big,
+.vc-msg.ymm-held .vc-dice-msg{filter:brightness(.9)}
+
 html.night .ymm-card{
   background:linear-gradient(160deg,rgba(42,43,46,.97),rgba(28,29,32,.94));
   border-color:rgba(255,255,255,.12);
@@ -91,28 +127,30 @@ html.night .ymm-selacts button.danger{color:#e08a82;background:rgba(224,138,130,
 }
 .qc-fav-star{align-self:center;margin:0 4px}
 .vc-quote{
-  display:flex;flex-direction:column;gap:2px;
-  margin-bottom:5px;padding:5px 8px;
-  border-left:2.5px solid rgba(0,0,0,.18);
-  border-radius:0 8px 8px 0;background:rgba(0,0,0,.045);
-  font-size:11.5px;line-height:1.45;color:#5c5c5c;
+  display:block;max-width:100%;
+  margin:3px 0 0;padding:8px 11px;
+  border:0;border-radius:5px;
+  background:#e1e1e1;
+  font-size:calc(14px * var(--vc-scale,1));line-height:1.42;color:#656565;
+  white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
 }
-.vc-quote b{font-size:10px;font-weight:600;color:#8a8a8a}
-.vc-quote span{word-break:break-word}
-.vc-msg.me .vc-quote{border-left-color:rgba(255,255,255,.45);background:rgba(255,255,255,.16);color:inherit}
-.vc-msg.me .vc-quote b{color:inherit;opacity:.72}
+.vc-quote-in{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.vc-quote b{font-size:inherit;font-weight:400;color:#656565}
+.vc-msg.them.has-quote .vc-msg-body{align-items:flex-start}
+/* 输入框上方「引用」灰条 */
 .vc-quote-bar{
-  display:flex;align-items:center;gap:8px;
-  margin:0 10px 6px;padding:7px 8px 7px 11px;
-  border-radius:12px;background:rgba(0,0,0,.055);
-  font-size:12px;color:#555;
+  flex:none;display:flex;align-items:center;gap:8px;
+  margin:0;padding:7px 10px 7px 12px;
+  border-top:.5px solid var(--wx-border);
+  background:#f2f2f2;
+  font-size:12px;color:#7f7f7f;
 }
-.vc-quote-bar .vc-quote-label{flex:none;font-size:10px;font-weight:600;color:#888;letter-spacing:.04em}
+.vc-quote-bar .vc-quote-label{flex:none;font-size:11px;font-weight:500;color:#07c160;letter-spacing:0}
 .vc-quote-bar .vc-quote-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-quote-x{
-  flex:none;width:22px;height:22px;border-radius:50%;
-  display:grid;place-items:center;font-size:14px;line-height:1;
-  background:rgba(0,0,0,.08);color:#666;
+  flex:none;width:22px;height:22px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;font-size:15px;line-height:1;cursor:pointer;
+  background:rgba(0,0,0,.08);color:#7f7f7f;font-family:inherit;
 }
 .vc-quote-x svg{width:11px;height:11px}
 
@@ -139,11 +177,16 @@ html.night .ymm-selacts button.danger{color:#e08a82;background:rgba(224,138,130,
   background:rgba(0,0,0,.08);color:var(--mu-sub);
 }
 
-html.night .vc-quote{background:rgba(255,255,255,.07);border-left-color:rgba(255,255,255,.25);color:rgba(236,235,231,.78)}
-html.night .vc-quote b{color:rgba(236,235,231,.55)}
-html.night .vc-quote-bar{background:rgba(255,255,255,.09);color:rgba(236,235,231,.78)}
-html.night .vc-quote-bar .vc-quote-label{color:rgba(236,235,231,.52)}
-html.night .vc-quote-x{background:rgba(255,255,255,.14);color:#e8e6e0}
+body.night .vc-app:not(.is-light) .vc-quote,
+.vc-app.is-dark .vc-quote{background:#2f2f2f;color:#9b9b9b}
+body.night .vc-app:not(.is-light) .vc-quote b,
+.vc-app.is-dark .vc-quote b{color:#9b9b9b}
+body.night .vc-app:not(.is-light) .vc-quote-bar,
+.vc-app.is-dark .vc-quote-bar{background:#1c1c1c;border-top-color:#242424;color:#9b9b9f}
+body.night .vc-app:not(.is-light) .vc-quote-bar .vc-quote-label,
+.vc-app.is-dark .vc-quote-bar .vc-quote-label{color:#07c160}
+body.night .vc-app:not(.is-light) .vc-quote-x,
+.vc-app.is-dark .vc-quote-x{background:rgba(255,255,255,.14);color:#c9c9cc}
 body.night .mu-dm-quote{background:rgba(255,255,255,.07);border-left-color:rgba(255,255,255,.22)}
 body.night .mu-dm-quote-bar{background:rgba(255,255,255,.1)}
 body.night .mu-dm-quote-x{background:rgba(255,255,255,.16)}

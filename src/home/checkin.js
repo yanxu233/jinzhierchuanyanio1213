@@ -735,7 +735,26 @@
     } catch (e) {}
     return CHANNELS.slice();
   }
-  function pickChannels(c, mode, cid) {
+  /* 回复设置「跟随当前聊天框」：开着跟随时，主动 / 自动查岗只发到当前聊天框，不再多框乱发 */
+  function followBoxFor(cid) {
+    try {
+      const R = window.Y && window.Y.reply;
+      if (!R || typeof R.followState !== 'function') return '';
+      const st = R.followState(cid);
+      if (!st || !st.on) return '';
+      return st.box || '';
+    } catch (e) { return ''; }
+  }
+  function pickChannels(c, mode, cid, manual) {
+    if (!manual) {
+      const fb = followBoxFor(cid);
+      if (fb) {
+        if (CHANNELS.indexOf(fb) < 0) return [];
+        if (checkAllowedBoxes(cid).indexOf(fb) < 0) return [];
+        if (appOff(channelApp(fb))) return [];
+        return [fb];
+      }
+    }
     const w = {
       chat: isFinite(Number(c && c.chatPct)) ? Number(c.chatPct) : 100,
       sms: isFinite(Number(c && c.smsPct)) ? Number(c.smsPct) : 100,
@@ -787,7 +806,7 @@
     if (mode === 'snow') {
       const SN = window.YanioSnow;
       if (!SN || typeof SN.checkStart !== 'function') return { ok: false, reason: 'snow' };
-      const plan = pickChannels(c, 'snow', cid);
+      const plan = pickChannels(c, 'snow', cid, !!opts.manual);
       if (!plan.length) return { ok: false, reason: 'perm' };
       const res = SN.checkStart({ contactId: cid, channels: plan, manual: !!opts.manual, source: source, probe: probe });
       if (!res || !res.ok) return res || { ok: false, reason: 'send' };
@@ -800,7 +819,7 @@
     }
     const text = pickGroup(GROUPS.open, cid);
     if (!text) return { ok: false, reason: 'empty' };
-    const plan = pickChannels(c, 'text', cid);
+    const plan = pickChannels(c, 'text', cid, !!opts.manual);
     if (!plan.length) return { ok: false, reason: 'perm' };
     const id = uid('chk-');
     const at = Date.now();

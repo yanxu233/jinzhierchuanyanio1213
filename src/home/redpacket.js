@@ -1,6 +1,6 @@
 /* yanio · 桌面第三页：红包
    - 只读汇总聊天 / qchat / vchat 里的红包记录：我发出的、收到的、联系人的红包；
-   - 「全部余额」把当前各功能里能看到的余额收在一页：礼物铺余额、红包往来、
+   - 「全部余额」把当前各功能里能看到的余额收在一页：商城余额、红包往来、
      通话话费、vchat 亲属卡、斗地主欢乐豆、大富翁现金；
    - 不新增存储键，点击记录 / 联系人可看详情或跳回来源应用。 */
 (function () {
@@ -250,9 +250,9 @@
     const cards = familyCards();
     const cash = monopolyCash();
     let html = '<section class="rpk-bal">' +
-      '<div class="rpk-bal-card rpk-bal-hero"><div class="rpk-bal-head"><b>礼物铺余额</b><em>礼物</em></div>' +
+      '<div class="rpk-bal-card rpk-bal-hero"><div class="rpk-bal-head"><b>商城余额</b><em>商城</em></div>' +
         '<div class="rpk-bal-big">' + esc(fenMoney(giftWalletFen())) + '</div>' +
-        '<p class="rpk-bal-note">礼物铺里可用来给联系人挑小礼物，余额不足可在那里充值。</p></div>' +
+        '<p class="rpk-bal-note">商城里可用来给联系人挑小礼物，余额不足可在那里充值。</p></div>' +
       '<div class="rpk-bal-card"><div class="rpk-bal-head"><b>红包往来</b><em>本机记录</em></div>' +
         '<div class="rpk-kv"><span>我发出的红包</span><b>' + esc(money(sum.sentSum)) + ' · ' + sum.sentN + ' 个</b></div>' +
         '<div class="rpk-kv"><span>已收到的红包</span><b>' + esc(money(sum.recvSum)) + ' · ' + sum.recvN + ' 个</b></div>' +

@@ -1,0 +1,233 @@
+/* yanio · 小游戏：连连看
+   8×10 牌面，两张同图案的牌能用不超过两次转折的线连起来就能消除；
+   每对 +10、4 秒内连对 +5、整盘清空 +100；死局自动洗牌。 */
+(function () {
+  "use strict";
+  const H = window.Home;
+  const M = window.YanioMini;
+  if (!H || !M) return;
+  const esc = M.esc;
+  const ROWS = 8, COLS = 10;
+  const PAIR_PT = 10, COMBO_PT = 5, CLEAR_PT = 100;
+  const FACES = [
+    { a: '#f5a39d', b: '#d8655b', svg: '<path d="M12 20S4.8 15.2 2.9 10.8A5.1 5.1 0 0 1 12 6.2a5.1 5.1 0 0 1 9.1 4.6C19.2 15.2 12 20 12 20Z"/>' },
+    { a: '#f7c88e', b: '#de9a4c', svg: '<path d="M5 19C5 10.5 11.5 5 19 5c0 8-5.5 14-14 14Z"/><path d="M5 19c2.5-5 6-8 10-10"/>' },
+    { a: '#f5dc8a', b: '#d8b54b', svg: '<path d="M7 18.5h10a3.5 3.5 0 0 0 .5-6.9A5.5 5.5 0 0 0 6.5 12 3.4 3.4 0 0 0 7 18.5Z"/>' },
+    { a: '#aee0a6', b: '#72b86b', svg: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>' },
+    { a: '#98d6cf', b: '#5caa9f', svg: '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8Z"/>' },
+    { a: '#a4d8ec', b: '#68a8cd', svg: '<path d="M12 3.5c3.5 4 6 7 6 10a6 6 0 0 1-12 0c0-3 2.5-6 6-10Z"/>' },
+    { a: '#aecbf2', b: '#7397d6', svg: '<circle cx="12" cy="12" r="2.2"/><path d="M12 9.8C10.5 8 10.5 5 12 3.8c1.5 1.2 1.5 4.2 0 6ZM14.2 12c1.8-1.5 4.8-1.5 6 0-1.2 1.5-4.2 1.5-6 0ZM12 14.2c1.5 1.8 1.5 4.8 0 6-1.5-1.2-1.5-4.2 0-6ZM9.8 12c-1.8 1.5-4.8 1.5-6 0 1.2-1.5 4.2-1.5 6 0Z"/>' },
+    { a: '#ccb8f3', b: '#9a7fd9', svg: '<path d="M6.5 4h11L21 9l-9 11L3 9Z"/><path d="M3 9h18M9 4l-1.5 5L12 20l4.5-11L15 4"/>' },
+    { a: '#f2b3d1', b: '#d985ad', svg: '<path d="M5 6h11v6a5.5 5.5 0 0 1-11 0Z"/><path d="M16 8h1.8a2.2 2.2 0 0 1 0 4.4H16M4.5 20h12"/>' },
+    { a: '#ecb99e', b: '#cf8c69', svg: '<path d="M6 16.5v-5a6 6 0 0 1 12 0v5l1.8 2.5H4.2Z"/><path d="M10 21.5a2.2 2.2 0 0 0 4 0"/>' },
+    { a: '#cbd59f', b: '#9dad6f', svg: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M13.5 9.5 16 12"/>' },
+    { a: '#b7c5cf', b: '#8798a6', svg: '<path d="M4 5.5c2.7-.9 5.4-.8 8 .6 2.6-1.4 5.3-1.5 8-.6v12.6c-2.7-.9-5.4-.8-8 .6-2.6-1.4-5.3-1.5-8-.6z"/><path d="M12 6.1v12.6"/>' }
+  ];
+
+  function build(root) {
+    const st0 = M.stat('link');
+    root.innerHTML =
+      '<div class="mg-app mg-link-app">' +
+        M.headHtml({
+          kicker: 'LINK & PAIR',
+          title: '连连看',
+          sub: '点两张相同的牌，连线转折不超过两次就能消除。',
+          stats: [
+            { id: 'mg-link-best', val: M.fmtScore(st0.best), label: '最高分' },
+            { id: 'mg-link-plays', val: String(st0.plays), label: '局数' }
+          ]
+        }) +
+        '<div class="mg-stage mg-link-stage">' +
+          '<div class="mg-link-grid" id="mg-link-grid" aria-label="连连看棋盘"></div>' +
+          '<div class="mg-overlay" id="mg-link-over" hidden></div>' +
+        '</div>' +
+        '<div class="mg-hud">' +
+          '<span class="mg-score-wrap">本局 <b id="mg-link-score">0</b> 分</span>' +
+          '<span class="mg-pill" id="mg-link-left">剩 80 块</span>' +
+        '</div>' +
+        '<div class="mg-actions">' +
+          '<button type="button" class="mg-btn primary" id="mg-link-restart">重新开始</button>' +
+        '</div>' +
+      '</div>';
+
+    const gridEl = root.querySelector('#mg-link-grid');
+    const overEl = root.querySelector('#mg-link-over');
+    const scoreEl = root.querySelector('#mg-link-score');
+    const leftEl = root.querySelector('#mg-link-left');
+    const bestEl = root.querySelector('#mg-link-best');
+    const playsEl = root.querySelector('#mg-link-plays');
+    const restartBtn = root.querySelector('#mg-link-restart');
+
+    let kinds = [];
+    let score = 0, left = ROWS * COLS, sel = null, over = false, busy = false;
+    let streakAt = 0, reshuffles = 0;
+
+    function updateHud() {
+      scoreEl.textContent = M.fmtScore(score);
+      leftEl.textContent = '剩 ' + left + ' 块';
+    }
+    function tileHtml(i) {
+      const k = kinds[i];
+      if (k == null || k < 0) return '<span class="mg-link-slot"></span>';
+      const f = FACES[k % FACES.length];
+      return '<span class="mg-link-slot">' +
+        '<button type="button" class="mg-link-tile' + (sel === i ? ' sel' : '') + '" data-lidx="' + i + '" ' +
+        'aria-label="第 ' + (i + 1) + ' 格牌" style="background:linear-gradient(155deg,' + f.a + ',' + f.b + ')">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true">' + f.svg + '</svg></button></span>';
+    }
+    function renderGrid() {
+      let html = '';
+      for (let i = 0; i < ROWS * COLS; i++) html += tileHtml(i);
+      gridEl.innerHTML = html;
+    }
+    function geometry() {
+      const W = gridEl.clientWidth || 0;
+      const H = gridEl.clientHeight || 0;
+      const cs = getComputedStyle(gridEl);
+      const gap = parseFloat(cs.columnGap || cs.gap || '0') || 4;
+      const cell = (W - gap * (COLS - 1)) / COLS;
+      return { W: W, H: H, gap: gap, cell: cell };
+    }
+    function drawLine(pts, color) {
+      const g = geometry();
+      if (!g.W || !g.H || !pts || pts.length < 2) return;
+      let svg = gridEl.querySelector('.mg-link-lines');
+      if (!svg) {
+        svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'mg-link-lines');
+        gridEl.appendChild(svg);
+      }
+      svg.setAttribute('viewBox', '0 0 ' + g.W + ' ' + g.H);
+      const cx = function (p) { return Math.max(2, Math.min(g.W - 2, (p[1] - 1) * (g.cell + g.gap) + g.cell / 2)); };
+      const cy = function (p) { return Math.max(2, Math.min(g.H - 2, (p[0] - 1) * (g.cell + g.gap) + g.cell / 2)); };
+      const d = pts.map(function (p, idx) {
+        return (idx ? 'L' : 'M') + cx(p).toFixed(1) + ' ' + cy(p).toFixed(1);
+      }).join(' ');
+      const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      el.setAttribute('d', d);
+      el.setAttribute('class', 'mg-link-line');
+      el.setAttribute('pathLength', '100');
+      if (color) el.style.stroke = color;
+      svg.appendChild(el);
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 320);
+    }
+    function floatText(txt, a, b) {
+      const g = geometry();
+      const ax = (a % COLS), ay = Math.floor(a / COLS);
+      const bx = (b % COLS), by = Math.floor(b / COLS);
+      const f = document.createElement('span');
+      f.className = 'mg-float';
+      f.textContent = txt;
+      f.style.left = (((ax + bx) / 2) * (g.cell + g.gap) + g.cell / 2).toFixed(1) + 'px';
+      f.style.top = (((ay + by) / 2) * (g.cell + g.gap) + g.cell / 2).toFixed(1) + 'px';
+      gridEl.appendChild(f);
+      setTimeout(function () { f.remove(); }, 820);
+    }
+    function finish() {
+      if (over) return;
+      over = true;
+      busy = false;
+      score += CLEAR_PT;
+      updateHud();
+      const g = geometry();
+      if (g.W) floatText('全清 +' + CLEAR_PT, 0, ROWS * COLS - 1);
+      const rec = M.record('link', score);
+      bestEl.textContent = M.fmtScore(rec.best);
+      playsEl.textContent = String(rec.plays);
+      overEl.innerHTML =
+        '<b>整盘连完了！</b>' +
+        '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
+        (rec.newBest ? ' · 新纪录' : '') + (reshuffles ? ' · 洗牌 ' + reshuffles + ' 次' : '') + '</span>' +
+        '<button type="button" class="mg-btn primary" id="mg-link-again">再来一局</button>';
+      overEl.hidden = false;
+      const again = overEl.querySelector('#mg-link-again');
+      if (again) again.addEventListener('click', restart);
+    }
+    function doMatch(a, b, path) {
+      busy = true;
+      sel = null;
+      const kind = kinds[a];
+      kinds[a] = null;
+      kinds[b] = null;
+      left -= 2;
+      const now = Date.now();
+      const chained = now - streakAt < 4000;
+      if (chained) score += COMBO_PT;
+      streakAt = now;
+      score += PAIR_PT;
+      drawLine(path.pts, FACES[kind % FACES.length] && FACES[kind % FACES.length].b);
+      const ea = gridEl.querySelector('.mg-link-tile[data-lidx="' + a + '"]');
+      const eb = gridEl.querySelector('.mg-link-tile[data-lidx="' + b + '"]');
+      if (ea) { ea.classList.remove('sel'); ea.classList.add('bye'); }
+      if (eb) { eb.classList.remove('sel'); eb.classList.add('bye'); }
+      updateHud();
+      floatText((chained ? '连对 +' : '+') + (chained ? PAIR_PT + COMBO_PT : PAIR_PT), a, b);
+      setTimeout(function () {
+        if (!root.isConnected || over) return;
+        const g = gridEl.querySelector('.mg-link-lines');
+        if (g) g.remove();
+        if (left <= 0) { renderGrid(); finish(); return; }
+        if (!M.linkMatches(kinds, ROWS, COLS).length) {
+          kinds = M.shuffleLinkKinds(kinds, ROWS, COLS);
+          reshuffles++;
+          try { if (H.toast) H.toast('没有能连的了，自动洗了一轮牌'); } catch (e) {}
+        }
+        busy = false;
+        renderGrid();
+      }, 290);
+    }
+    function tap(i) {
+      if (over || busy || kinds[i] == null || kinds[i] < 0) return;
+      if (sel === i) { sel = null; renderGrid(); return; }
+      if (sel == null) { sel = i; renderGrid(); return; }
+      const a = sel;
+      if (kinds[a] === kinds[i]) {
+        const path = M.linkFindPath(kinds, ROWS, COLS, a, i);
+        if (path) { doMatch(a, i, path); return; }
+      }
+      sel = i;
+      renderGrid();
+      const el = gridEl.querySelector('.mg-link-tile[data-lidx="' + i + '"]');
+      if (el) {
+        el.classList.remove('no');
+        void el.offsetWidth;
+        el.classList.add('no');
+        setTimeout(function () { if (el.isConnected) el.classList.remove('no'); }, 320);
+      }
+    }
+    function restart() {
+      kinds = M.newLinkKinds(ROWS, COLS, FACES.length);
+      if (!M.linkMatches(kinds, ROWS, COLS).length) kinds = M.shuffleLinkKinds(kinds, ROWS, COLS);
+      score = 0;
+      left = ROWS * COLS;
+      sel = null;
+      over = false;
+      busy = false;
+      streakAt = 0;
+      reshuffles = 0;
+      overEl.hidden = true;
+      overEl.innerHTML = '';
+      renderGrid();
+      updateHud();
+      const st = M.stat('link');
+      bestEl.textContent = M.fmtScore(st.best);
+      playsEl.textContent = String(st.plays);
+    }
+
+    gridEl.addEventListener('click', function (e) {
+      const b = e.target && e.target.closest ? e.target.closest('.mg-link-tile') : null;
+      if (!b) return;
+      const i = Number(b.dataset.lidx);
+      if (isFinite(i)) tap(i);
+    });
+    restartBtn.addEventListener('click', restart);
+    overEl.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('#mg-link-again')) return;
+    });
+    M.onClose(root, function () {});
+
+    restart();
+  }
+
+  H.register('link', { title: '连连看', build: build });
+})();

@@ -581,6 +581,7 @@
       theme: theme,
       colors: colors,
       homeBg: str(srcLook.homeBg, 300000),
+      zoneBg: str(srcLook.zoneBg, 300000),
       chatBg: str(srcLook.chatBg, 300000),
       chatBgBy: chatBgBy,
       callRing: { on: crOn, activeId: crActive, list: crList }

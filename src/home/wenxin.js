@@ -4169,6 +4169,14 @@
     lastWenxinEl = null;
     activeRoot = null;
   });
+  window.addEventListener('yanio:quick-app-close', function (e) {
+    if (!e || !e.detail || e.detail.app !== 'wenxin') return;
+    cancelRun();
+    draft = null;
+    composeMode = false;
+    lastWenxinEl = null;
+    activeRoot = null;
+  });
   let wenxinCid = activeCid();
   function wenxinVisible() {
     /* #panel-body 会被所有桌面应用复用：只看 isConnected 会把别的应用误认成问心，

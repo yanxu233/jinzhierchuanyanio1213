@@ -38,7 +38,8 @@
   const STEAL_NAME = { chat: '聊天偷发', sms: '短信偷发', dm: '私信偷发', like: '偷赞', comment: '偷评', repost: '偷转', post: '偷发动态' };
   const STATUS_NAME = { 'direct': '直接更换', 'request': '提出申请', 'request-direct': '申请已同意', 'request-declined': '申请被拒' };
   const TABS = [
-    { id: 'check', name: '被查岗' },
+    { id: 'rec', name: '记录' },
+    { id: 'check', name: '设置' },
     { id: 'steal', name: '偷拿手机' },
     { id: 'status', name: '换状态' },
     { id: 'fwd', name: '转发' },
@@ -46,8 +47,9 @@
   ];
 
   const state = {
-    tab: 'check',
+    tab: 'rec',
     cid: '',
+    recCid: '',
     recTab: 'text',
     recText: RK.createState ? RK.createState() : { query: '', from: '', to: '', open: {} },
     recSnow: RK.createState ? RK.createState() : { query: '', from: '', to: '', open: {} }
@@ -372,11 +374,24 @@
 
   /* ---------------- 查岗记录 ---------------- */
   function recState(mode) { return mode === 'snow' ? state.recSnow : state.recText; }
-  function recList(mode) {
+  function recListAll(mode) {
     try {
       if (mode === 'snow') return (window.YanioSnow && typeof window.YanioSnow.checkRecords === 'function') ? window.YanioSnow.checkRecords() : [];
       return (window.YanioCheck && typeof window.YanioCheck.records === 'function') ? window.YanioCheck.records() : [];
     } catch (e) { return []; }
+  }
+  function recList(mode) {
+    const list = recListAll(mode);
+    if (state.recCid) {
+      const contacts = contactList();
+      if (contacts.length && !contacts.some(function (c) { return c && String(c.id) === String(state.recCid); })) state.recCid = '';
+    }
+    if (!state.recCid) return list;
+    const want = String(state.recCid);
+    return list.filter(function (r) {
+      const cid = String((r && r.contactId) || 'ta');
+      return cid === want;
+    });
   }
   function chsText(r, withRole) {
     const chs = Array.isArray(r.channels) ? r.channels : [];
@@ -510,11 +525,25 @@
     if (!wrap || !wrap.querySelector('[data-rk-bar]')) return;
     if (RK.bind) RK.bind(wrap, { state: recState(state.recTab), onChange: function () { refreshRecs(); } });
   }
+  function recContactFilterHtml() {
+    const list = contactList();
+    if (list.length < 2) return '';
+    const cur = state.recCid || '';
+    return '<div class="ck-rec-cids" role="group" aria-label="按联系人筛选查岗记录">' +
+      '<span class="ck-rec-cids-k">记录联系人</span>' +
+      '<button type="button" class="' + (!cur ? 'on' : '') + '" data-ck-rec-cid="" aria-pressed="' + (!cur ? 'true' : 'false') + '">全部</button>' +
+      list.map(function (c) {
+        const on = cur === String(c.id);
+        return '<button type="button" class="' + (on ? 'on' : '') + '" data-ck-rec-cid="' + esc(c.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + esc(contactName(c.id)) + '</button>';
+      }).join('') +
+    '</div>';
+  }
   function recordsCardHtml() {
     const textList = recList('text');
     const snowList = recList('snow');
     const mode = state.recTab === 'snow' ? 'snow' : 'text';
     return '<div class="ck-card ck-recs">' +
+      recContactFilterHtml() +
       '<div class="ck-rec-tabs" role="tablist" aria-label="查岗记录分类">' +
         '<button type="button" role="tab" aria-selected="' + (mode === 'text' ? 'true' : 'false') + '" class="' + (mode === 'text' ? 'on' : '') + '" data-ck-rec-mode="text">' +
           '<span>文字查岗</span><em>' + textList.length + '</em></button>' +
@@ -526,6 +555,50 @@
         : '文字查岗单独记录：来源（手动 / 自动 / TA 主动）、TA 看过的动静、开场文案、发到的框、我的回复、追问与联动结果。') + '</p>' +
       '<div data-ck-recs-wrap>' + recWrapHtml(mode) + '</div>' +
     '</div>';
+  }
+  /* 查岗记录首屏（被查岗应用默认页）：当前状态 + 最新记录 + 完整历史 */
+  function recLogHtml() {
+    const cid = curCid();
+    const o = relayLoad(cid);
+    const ck = (o && o.check) || checkDefaults();
+    const on = !!ck.on;
+    const mode = ck.mode === 'snow' ? 'snow' : 'text';
+    const modeLabel = mode === 'snow' ? '雪迹查岗' : '普通查岗';
+    const allText = recListAll('text');
+    const allSnow = recListAll('snow');
+    const all = allText.concat(allSnow);
+    const pending = all.filter(function (r) { return r && r.state === 'pending'; }).length;
+    const latest = all.slice().sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); })[0];
+    const whoName = contactName(cid);
+    const latestLine = latest
+      ? ('最近一条：' + (recordContactName(latest) || whoName) + ' · ' + (SRC_NAME[latest.source] || '查岗') + ' · ' + esc(H.hm(Number(latest.at) || Date.now())) + '「' + esc(String(latest.text || '').slice(0, 28)) + '」')
+      : '还没有查岗记录；TA 来查岗时会自动写在这里。';
+    return '<div class="ck-master ck-log-hero' + (on ? '' : ' is-off') + '">' +
+      '<div class="ck-master-top">' +
+        '<div class="ck-master-main">' +
+          '<span class="ck-kicker">被查岗</span>' +
+          '<h3 class="ck-title">查岗记录</h3>' +
+          '<p class="ck-sub">' + (on
+            ? ('当前对「' + esc(whoName) + '」是「' + modeLabel + '」模式' + (ck.auto ? ('，自动每 ' + timeText(ck.every, ck.everyUnit, 30, 'min') + ' 掷 ' + (Number(ck.pct) || 0) + '%') : '，仅手动触发') + '。')
+            : '查岗总开关已关闭：自动查岗、雪迹查岗与联动都会暂停；已有历史记录仍可查看。') + '</p>' +
+        '</div>' +
+        '<div class="ck-master-ctrl"><span class="ck-master-k">总开关</span>' + onBadge(on) + '</div>' +
+      '</div>' +
+      '<div class="ck-log-stats">' +
+        '<span><b>' + all.length + '</b><em>全部记录</em></span>' +
+        '<span class="' + (pending ? 'is-pending' : '') + '"><b>' + pending + '</b><em>等你回复</em></span>' +
+        '<span><b>' + allText.length + '</b><em>文字查岗</em></span>' +
+        '<span><b>' + allSnow.length + '</b><em>雪迹查岗</em></span>' +
+      '</div>' +
+      '<p class="ck-log-latest">' + latestLine + '</p>' +
+      '<div class="ck-master-act">' +
+        '<button type="button" class="ck-primary" data-ck-act="check-now"' + (on ? '' : ' disabled') + '>' +
+          (mode === 'snow' ? '让 TA 留雪迹查岗' : '让 TA 查一次岗') + '（' + esc(whoName) + '）</button>' +
+        '<span class="ck-act-hint">手动发起立即生效；记录下方按时间倒序排列。' +
+          '<button type="button" class="ck-inline-btn" data-ck-tab="check">去查岗设置</button></span>' +
+      '</div>' +
+    '</div>' +
+    recordsCardHtml();
   }
 
   /* ---------------- 查岗页 ---------------- */
@@ -700,7 +773,8 @@
         '<p class="ck-hint">权重 0–100：0 不会被自动抽到；空着按 100。每位联系人的模式、开关与概率都各自独立保存。</p>' +
       '</div>') : '';
 
-    const recSec = section(nextNo(), '查岗记录', '文字查岗与雪迹查岗分开记录、分开搜索；每次查岗完成后自动写回。', recordsCardHtml());
+    const recSec = '<div class="ck-log-link"><button type="button" class="ck-btn" data-ck-tab="rec">查看查岗记录（' +
+      (recListAll('text').length + recListAll('snow').length) + ' 条）</button></div>';
 
     return '<div class="ck-page' + (on ? '' : ' master-off') + '">' + master +
       '<div class="ck-body' + (on ? '' : ' is-muted') + '">' +
@@ -910,16 +984,23 @@
     if (!rootEl) return;
     const top = rootEl.scrollTop;
     let body = '';
-    if (state.tab === 'steal') body = stealHtml();
+    if (state.tab === 'rec') body = recLogHtml();
+    else if (state.tab === 'check') body = checkHtml();
+    else if (state.tab === 'steal') body = stealHtml();
     else if (state.tab === 'status') body = statusHtml();
     else if (state.tab === 'fwd') body = fwdHtml();
     else if (state.tab === 'fav') body = favHtml();
-    else body = checkHtml();
-    rootEl.innerHTML = '<div class="ck-app">' + contactBarHtml() + tabsHtml() + body + '</div>';
+    else body = recLogHtml();
+    rootEl.innerHTML = '<div class="ck-app">' + (state.tab === 'rec' ? '' : contactBarHtml()) + tabsHtml() + body + '</div>';
     rootEl.scrollTop = top;
     try { if (H.labelSwitches) H.labelSwitches(rootEl); } catch (e) {}
     bindRecs();
     paintPageCard();
+  }
+  function switchTab(tab) {
+    state.tab = tab || 'rec';
+    if (rootEl) rootEl.scrollTop = 0;
+    paint();
   }
 
   function emitCheckUpdated() {
@@ -1114,8 +1195,8 @@
       return;
     }
     if (act === 'open-snow') { if (typeof H.openApp === 'function') H.openApp('xueji'); return; }
-    if (act === 'jump-steal') { state.tab = 'steal'; paint(); return; }
-    if (act === 'jump-status') { state.tab = 'status'; paint(); return; }
+    if (act === 'jump-steal') { switchTab('steal'); return; }
+    if (act === 'jump-status') { switchTab('status'); return; }
     if (act === 'check-reset') {
       H.confirm('恢复默认', '把查岗恢复默认值？不会动已有的查岗记录、聊天记录和雪迹作品。', '恢复').then(function (ok) {
         if (!ok) return;
@@ -1351,8 +1432,15 @@
     const t = e.target;
     if (!t || !t.closest) return;
     let el;
-    if ((el = t.closest('[data-ck-tab]'))) { state.tab = el.dataset.ckTab; paint(); return; }
+    if ((el = t.closest('[data-ck-tab]'))) { switchTab(el.dataset.ckTab); return; }
     if ((el = t.closest('[data-ck-cid]'))) { state.cid = el.dataset.ckCid || ''; paint(); return; }
+    if ((el = t.closest('[data-ck-rec-cid]'))) {
+      state.recCid = el.dataset.ckRecCid || '';
+      if (state.recCid) state.cid = state.recCid;
+      if (rootEl) rootEl.scrollTop = 0;
+      paint();
+      return;
+    }
     if ((el = t.closest('[data-ck-mode]'))) { setMode(el.dataset.ckMode); return; }
     if ((el = t.closest('[data-ck-rec-mode]'))) { state.recTab = el.dataset.ckRecMode === 'snow' ? 'snow' : 'text'; paint(); return; }
     if ((el = t.closest('[data-ck-act]'))) { handleAct(el.dataset.ckAct); return; }
@@ -1445,6 +1533,11 @@
   }
 
   H.register('checkin', { title: '被查岗', build: build });
+  /* 桌面小组件等外部入口：直接落在指定页签（rec = 查岗记录） */
+  H.openCheckin = function (tab) {
+    if (tab) state.tab = tab;
+    try { if (typeof H.openApp === 'function') H.openApp('checkin'); } catch (e) {}
+  };
 
   function initPage() {
     const card = document.getElementById(PAGE);

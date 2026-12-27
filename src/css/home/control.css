@@ -420,10 +420,10 @@ body.night .home-notify-check{background:rgba(255,255,255,.1);border-color:rgba(
 .mm-slider{display:flex;align-items:center;gap:10px}
 .mm-slider input[type=range]{
   flex:1;min-width:0;height:24px;margin:0;padding:0;
-  accent-color:#8f5f45;background:transparent;cursor:pointer;
+  accent-color:#26241f;background:transparent;cursor:pointer;
 }
 .mm-slider em{
   flex:none;min-width:44px;text-align:right;font-style:normal;
   font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums;
 }
-html.night .mm-slider input[type=range],body.night .mm-slider input[type=range]{accent-color:#e0b08c}
+html.night .mm-slider input[type=range],body.night .mm-slider input[type=range]{accent-color:#ece9e1}

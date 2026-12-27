@@ -121,6 +121,16 @@ window.Y = window.Y || {};
     vchatCommentProbability: 70,
     vchatReplyProbability: 70,
 
+    /* vchat 联系人状态：默认没有状态，按概率自动设置（内容取字卡库顶部栏 聊天状态 / 心情） */
+    vchatStatusEnabled: true,
+    vchatStatusProbability: 30,
+    vchatStatusDailyMax: 2,
+    vchatStatusMinIntervalMin: 90,
+    vchatStatusMaxIntervalMin: 480,
+    vchatStatusUnit: 'min',
+    vchatStatusCooldownMin: 60,
+    vchatStatusCooldownUnit: 'min',
+
     /* qchat 动态（QQ 空间）：联系人自己发说说 + 回应我的说说 */
     qchatPostEnabled: true,
     qchatPublishProbability: 30,
@@ -198,6 +208,11 @@ window.Y = window.Y || {};
     vchatLikeProbability: [0, 100],
     vchatCommentProbability: [0, 100],
     vchatReplyProbability: [0, 100],
+    vchatStatusProbability: [0, 100],
+    vchatStatusDailyMax: [0, 99],
+    vchatStatusMinIntervalMin: [1, 1440],
+    vchatStatusMaxIntervalMin: [1, 1440],
+    vchatStatusCooldownMin: [0, 1440],
     qchatPublishProbability: [0, 100],
     qchatDailyMax: [0, 99],
     qchatMinPublishIntervalMin: [1, 1440],
@@ -233,18 +248,23 @@ window.Y = window.Y || {};
     vchatMinPublishIntervalMin: { unit: 'vchatPublishUnit', defUnit: 'min' },
     vchatMaxPublishIntervalMin: { unit: 'vchatPublishUnit', defUnit: 'min' },
     vchatPublishCooldownMin: { unit: 'vchatPublishCooldownUnit', defUnit: 'min', zero: true },
+    vchatStatusMinIntervalMin: { unit: 'vchatStatusUnit', defUnit: 'min' },
+    vchatStatusMaxIntervalMin: { unit: 'vchatStatusUnit', defUnit: 'min' },
+    vchatStatusCooldownMin: { unit: 'vchatStatusCooldownUnit', defUnit: 'min', zero: true },
     qchatMinPublishIntervalMin: { unit: 'qchatPublishUnit', defUnit: 'min' },
     qchatMaxPublishIntervalMin: { unit: 'qchatPublishUnit', defUnit: 'min' },
     qchatPublishCooldownMin: { unit: 'qchatPublishCooldownUnit', defUnit: 'min', zero: true }
   };
   const UNIT_KEYS = ['publishUnit', 'publishCooldownUnit', 'hideUnit', 'selfCommentUnit',
     'likeUnit', 'commentUnit', 'replyUnit', 'shotCooldownUnit', 'shotUnit',
-    'vchatPublishUnit', 'vchatPublishCooldownUnit', 'qchatPublishUnit', 'qchatPublishCooldownUnit'];
+    'vchatPublishUnit', 'vchatPublishCooldownUnit', 'vchatStatusUnit', 'vchatStatusCooldownUnit',
+    'qchatPublishUnit', 'qchatPublishCooldownUnit'];
   const UNIT_DEF = {
     publishUnit: 'min', publishCooldownUnit: 'min', hideUnit: 'min',
     selfCommentUnit: 's', likeUnit: 's', commentUnit: 's', replyUnit: 's',
     shotCooldownUnit: 'min', shotUnit: 's',
     vchatPublishUnit: 'min', vchatPublishCooldownUnit: 'min',
+    vchatStatusUnit: 'min', vchatStatusCooldownUnit: 'min',
     qchatPublishUnit: 'min', qchatPublishCooldownUnit: 'min'
   };
 
@@ -266,6 +286,7 @@ window.Y = window.Y || {};
     out.shotVchatEnabled = o.shotVchatEnabled == null ? DEFAULTS.shotVchatEnabled : !!o.shotVchatEnabled;
     out.shotQchatEnabled = o.shotQchatEnabled == null ? DEFAULTS.shotQchatEnabled : !!o.shotQchatEnabled;
     out.vchatPostEnabled = o.vchatPostEnabled == null ? DEFAULTS.vchatPostEnabled : !!o.vchatPostEnabled;
+    out.vchatStatusEnabled = o.vchatStatusEnabled == null ? DEFAULTS.vchatStatusEnabled : !!o.vchatStatusEnabled;
     out.qchatPostEnabled = o.qchatPostEnabled == null ? DEFAULTS.qchatPostEnabled : !!o.qchatPostEnabled;
     out.defaultVisibility = o.defaultVisibility === 'contacts' ? 'contacts' : 'all';
     Object.keys(RANGE).forEach(function (k) {
@@ -297,6 +318,7 @@ window.Y = window.Y || {};
     if (out.replyMaxSec < out.replyMinSec) out.replyMaxSec = out.replyMinSec;
     if (out.selfCommentMaxSec < out.selfCommentMinSec) out.selfCommentMaxSec = out.selfCommentMinSec;
     if (out.vchatMaxPublishIntervalMin < out.vchatMinPublishIntervalMin) out.vchatMaxPublishIntervalMin = out.vchatMinPublishIntervalMin;
+    if (out.vchatStatusMaxIntervalMin < out.vchatStatusMinIntervalMin) out.vchatStatusMaxIntervalMin = out.vchatStatusMinIntervalMin;
     if (out.qchatMaxPublishIntervalMin < out.qchatMinPublishIntervalMin) out.qchatMaxPublishIntervalMin = out.qchatMinPublishIntervalMin;
     /* 旧版出厂默认（隐藏 30% / 自己追加评论 55% / 截图默认开）迁移到新版默认，
        用户改过的值保持不动；用 defaultsRev 标记只迁一次。 */

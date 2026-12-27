@@ -86,6 +86,14 @@
     api.start({ ctx: 'sms', cid: (c && c.id) || 'ta', name: (c && c.name) || '联系人' });
   }
   function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
+  /* 回复设置「跟随当前聊天框」：我在短信里说话 / 打开会话时记一下 */
+  function markSmsActive(cid) {
+    if (POV) return;
+    try {
+      const R = window.Y && window.Y.reply;
+      if (R && typeof R.markActiveBox === 'function') R.markActiveBox('sms', cid || (contact() || {}).id);
+    } catch (e) {}
+  }
   function contactList() {
     const C = contactsApi();
     if (!C) return [];
@@ -1184,7 +1192,10 @@
     H.save();
     if (active && active.thread === t) active.forceBottom = true;
     paintActive();
-    if (!POV) replyTo('拍了拍你', t);
+    if (!POV) {
+      markSmsActive(t && t.id ? String(t.id).replace(/^sms-/, '') : contact().id);
+      replyTo('拍了拍你', t);
+    }
   }
 
   /* 联系人手机里「未发出的短信」草稿（联系人视角保留旧手机功能） */
@@ -2453,6 +2464,7 @@
         if (active) active.forceBottom = true;
         paintActive();
         if (!POV) {
+          markSmsActive(contact().id);
           if (H.relay && H.relay.autoSms) {
             try { H.relay.autoSms('短信', { kind: 'image', img: item.src, text: im.text }, contact().id); } catch (e) {}
           }
@@ -2476,6 +2488,7 @@
       if (active) active.forceBottom = true;
       paintActive();
       if (!POV) {
+        markSmsActive(contact().id);
         if (H.relay && H.relay.autoSms) {
           try { H.relay.autoSms('短信', { kind: msg.kind === 'emoji' ? 'emoji' : 'text', text: msg.text, big: msg.big }, contact().id); } catch (e) {}
         }
@@ -3199,6 +3212,7 @@
       try { const C0 = contactsApi(); if (C0 && C0.readAt) unreadAt = Number(C0.readAt('sms', c.id)) || 0; } catch (e) {}
     }
     active = { el: el, log: log, typing: typing, thread: t, c: c, forceBottom: true, from: null, openedAt: Date.now() };
+    if (!POV) markSmsActive(c.id);
     paintActive();
     syncTyping();
     setTimeout(syncHeadMini, 0);
@@ -3345,6 +3359,7 @@
       if (active) active.forceBottom = true;
       paintActive();
       if (!POV) {
+        markSmsActive(contact().id);
         replyTo(v, th);
         if (H.relay && H.relay.autoSms) H.relay.autoSms('短信', v, contact().id);
       }

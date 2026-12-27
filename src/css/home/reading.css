@@ -235,17 +235,17 @@ body.night .rd-mini-btn.danger{color:#e38d82}
 
 /* ---------- 阅读器 ---------- */
 .rd-reader{
-  --rd-bg:#f7f4ec;
-  --rd-ink:#2e2b26;
-  --rd-sub:rgba(46,43,38,.58);
-  --rd-faint:rgba(46,43,38,.4);
+  --rd-bg:#fbfaf6;
+  --rd-ink:#26241f;
+  --rd-sub:rgba(38,36,31,.58);
+  --rd-faint:rgba(38,36,31,.4);
   --rd-line:rgba(38,36,31,.1);
   --rd-card:rgba(255,255,255,.64);
   --rd-card2:rgba(255,255,255,.84);
   --rd-sheet:#fbfaf6;
   --rd-sheet2:#f2eee5;
-  --rd-top:rgba(247,244,236,.9);
-  --rd-foot:rgba(247,244,236,.94);
+  --rd-top:rgba(251,250,246,.9);
+  --rd-foot:rgba(251,250,246,.94);
   --rd-shadow:0 14px 32px -28px rgba(38,36,31,.48);
   flex:1 1 auto;min-height:0;width:100%;position:relative;overflow:hidden;
   display:flex;flex-direction:column;

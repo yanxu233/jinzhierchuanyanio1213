@@ -257,6 +257,13 @@
   function isDmOpen(cid) {
     return !!(alive() && UI.tab === 'dm' && UI.dmCid && String(UI.dmCid) === String(cid));
   }
+  function markMusicActive(cid) {
+    try {
+      if (!cid) return;
+      const R = window.Y && window.Y.reply;
+      if (R && typeof R.markActiveBox === 'function') R.markActiveBox('music', cid);
+    } catch (e) {}
+  }
   function dmPush(cid, msg, opts) {
     if (!DB || !cid) return null;
     cid = String(cid);
@@ -276,7 +283,10 @@
       th.unread = Math.min(99, (Number(th.unread) || 0) + 1);
     }
     if (!(opts && opts.noSave)) saveSoon();
-    if (nm.from === 'me') relayOutgoing(cid, nm);
+    if (nm.from === 'me') {
+      markMusicActive(cid);
+      relayOutgoing(cid, nm);
+    }
     return nm;
   }
   function dmPreview(th) {
@@ -1690,6 +1700,22 @@
     try { ms.metadata = null; ms.playbackState = 'none'; } catch (e) {}
   }
 
+  /* 桌面音乐小组件（第二页）通过这里读取播放状态 / 控制播放；
+     不打开音乐面板也能工作，播放事件用 throttled 自定义事件通知桌面刷新。 */
+  let widgetTimer = 0;
+  function notifyWidget(now) {
+    if (now) {
+      if (widgetTimer) { clearTimeout(widgetTimer); widgetTimer = 0; }
+      try { window.dispatchEvent(new CustomEvent('yanio:music')); } catch (e) {}
+      return;
+    }
+    if (widgetTimer) return;
+    widgetTimer = setTimeout(function () {
+      widgetTimer = 0;
+      try { window.dispatchEvent(new CustomEvent('yanio:music')); } catch (e) {}
+    }, 250);
+  }
+
   /* ---------------- 音频引擎 ---------------- */
   function ensureAudio() {
     if (audioEl) return audioEl;
@@ -1710,6 +1736,7 @@
       }
       updateMediaPosition(true);
       paintProgress();
+      notifyWidget(true);
     });
     audioEl.addEventListener('timeupdate', function () {
       if (!DB) return;
@@ -1717,6 +1744,7 @@
       if (isFinite(t)) DB.currentTime = t;
       if (alive() && !UI.progressRaf) paintProgress();
       updateMediaPosition(false);
+      notifyWidget(false);
       if (!alive() && Date.now() - (UI.bgSaveAt || 0) > 5000) {
         UI.bgSaveAt = Date.now();
         saveSoon();
@@ -1727,6 +1755,7 @@
       startProgressLoop();
       syncMediaSessionState();
       paintPlayState();
+      notifyWidget(true);
     });
     audioEl.addEventListener('pause', function () {
       if (DB && audioEl.dataset.tid === DB.currentId) UI.playing = false;
@@ -1736,12 +1765,14 @@
       syncMediaSessionState();
       paintPlayState();
       paintProgress();
+      notifyWidget(true);
     });
     audioEl.addEventListener('ended', function () {
       if (DB && audioEl.dataset.tid === DB.currentId) UI.playing = false;
       stopProgressLoop();
       syncMediaSessionState();
       paintPlayState();
+      notifyWidget(true);
       onTrackEnded();
     });
     audioEl.addEventListener('error', function () {
@@ -1805,6 +1836,7 @@
       UI.loading = false; UI.playing = false;
       if (alive()) { render(); paintPlayState(); }
       audioFailToast(track);
+      notifyWidget(true);
       return;
     }
     const url = UI.srcList[UI.srcIdx];
@@ -1830,6 +1862,7 @@
           onTrackStarted(track);
         }
         if (alive()) { paintPlayState(); paintProgress(); if (UI.tab === 'play') render(); }
+        notifyWidget(true);
       }, function (err) {
         if (token !== UI.token) return;
         handlePlayFail(err, track, token);
@@ -1840,6 +1873,7 @@
       if (!opts.resume) { recordHistory(track, DB.together ? 'together' : 'play'); onTrackStarted(track); }
       startProgressLoop();
       if (alive()) { paintPlayState(); paintProgress(); }
+      notifyWidget(true);
     }
   }
   function handlePlayFail(err, track, token) {
@@ -1850,6 +1884,7 @@
       UI.fallbackBusy = false;
       if (alive()) { paintPlayState(); render(); }
       toast('点一下播放键继续');
+      notifyWidget(true);
       return;
     }
     if (name === 'AbortError') return;
@@ -1869,6 +1904,7 @@
       UI.playing = false;
       if (alive()) { render(); paintPlayState(); }
       audioFailToast(track);
+      notifyWidget(true);
     } finally {
       UI.fallbackBusy = false;
     }
@@ -1900,6 +1936,7 @@
     if (!opts.resume && !opts.keepTime) DB.currentTime = startAt;
     saveSoon();
     if (alive()) render();
+    notifyWidget(true);
     try {
       const urls = await resolveStreamList(track);
       if (token !== UI.token) return;
@@ -1907,6 +1944,7 @@
         UI.loading = false; UI.playing = false;
         if (alive()) { render(); paintPlayState(); }
         toast(track.source === 'local' ? '找不到本机音频文件，可能已被清理' : '没有可用的播放地址');
+        notifyWidget(true);
         return;
       }
       UI.srcList = urls;
@@ -1918,6 +1956,7 @@
       UI.loading = false; UI.playing = false;
       if (alive()) { render(); paintPlayState(); }
       toast('播放失败，换一首试试');
+      notifyWidget(true);
     }
   }
   function togglePlay() {
@@ -1935,9 +1974,10 @@
     if (audio.dataset.tid === t.id && audio.getAttribute('src')) {
       if (audio.paused) {
         if (audio.ended) { try { audio.currentTime = 0; } catch (e) {} }
-        audio.play().then(function () { UI.playing = true; UI.loading = false; paintPlayState(); }, function (err) {
+        audio.play().then(function () { UI.playing = true; UI.loading = false; paintPlayState(); notifyWidget(true); }, function (err) {
           if (err && err.name === 'NotAllowedError') toast('点一下播放键继续');
           else { UI.srcIdx = 0; UI.fallbackBusy = false; if (UI.srcList.length) loadAndPlay(UI.token, t, Number(DB.currentTime) || 0); else playTrack(t.id, { at: Number(DB.currentTime) || 0, resume: true, keepTime: true, keepQueue: true }); }
+          notifyWidget(true);
         });
       } else {
         audio.pause();
@@ -4463,6 +4503,7 @@
         UI.dmCid = cid;
         UI.dmQuote = null;
         UI.selCid = cid;
+        markMusicActive(cid);
         dmMarkRead(cid);
         saveSoon();
         render({ scroll: 0 });
@@ -5298,6 +5339,7 @@
         UI.tab = 'dm';
         UI.dmCid = wantCid;
         UI.selCid = wantCid;
+        markMusicActive(wantCid);
         if (dmOf(wantCid, true)) dmMarkRead(wantCid);
         saveSoon();
       }
@@ -5335,6 +5377,9 @@
   }
 
   window.addEventListener('yanio:panel-close', function () { if (UI.root) detachUI(); });
+  window.addEventListener('yanio:quick-app-close', function (e) {
+    if (e && e.detail && e.detail.app === 'music' && UI.root) detachUI();
+  });
   window.addEventListener('pagehide', function () { savePlaybackNow(); });
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('yanio:contacts-changed', function () {
@@ -5362,6 +5407,62 @@
     render();
     refreshCovers();
   });
+
+  /* ---------------- 桌面音乐小组件 API ---------------- */
+  function widgetEnsureDb() {
+    if (!DB) { try { loadDb(); } catch (e) {} }
+    return DB;
+  }
+  function widgetState() {
+    const db = widgetEnsureDb();
+    if (!db) {
+      return { ready: false, hasTrack: false, count: 0, playing: false, loading: false, cur: 0, dur: 0, mode: 'order' };
+    }
+    const t = currentTrack();
+    const dur = t ? effectiveDur(t) : 0;
+    let cur = 0;
+    try { cur = waveformTime(); } catch (e) { cur = Number(db.currentTime) || 0; }
+    if (!isFinite(cur) || cur < 0) cur = 0;
+    return {
+      ready: true,
+      hasTrack: !!t,
+      id: t ? t.id : '',
+      title: t ? t.title : '',
+      artist: t ? (t.artist || '') : '',
+      cover: t ? (coverSrcOf(t) || String(t.cover || '')) : '',
+      source: t ? t.source : '',
+      dur: dur,
+      cur: cur,
+      playing: isPlaying(),
+      loading: !!UI.loading,
+      mode: db.mode || 'order',
+      count: db.tracks.length,
+      currentId: db.currentId || ''
+    };
+  }
+  window.YanioMusic = {
+    state: widgetState,
+    toggle: function () {
+      widgetEnsureDb();
+      if (!DB) return;
+      togglePlay();
+      notifyWidget(true);
+    },
+    next: function () {
+      widgetEnsureDb();
+      if (!DB) return;
+      if (!currentTrack() && DB.tracks.length) { togglePlay(); notifyWidget(true); return; }
+      playNext(true);
+      notifyWidget(true);
+    },
+    prev: function () {
+      widgetEnsureDb();
+      if (!DB) return;
+      if (!currentTrack() && DB.tracks.length) { togglePlay(); notifyWidget(true); return; }
+      playPrev();
+      notifyWidget(true);
+    }
+  };
 
   H.register('music', { title: '音乐', build: build });
 })();

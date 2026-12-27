@@ -93,6 +93,14 @@
     } catch(e) {}
     return 'ta';
   }
+  /* 回复设置「跟随当前聊天框」：我在这边发消息时记一下当前联系人正在聊天框 */
+  function markChatActive(){
+    if(POV || PREVIEW) return;
+    try {
+      var R = window.Y && window.Y.reply;
+      if(R && typeof R.markActiveBox === 'function') R.markActiveBox('chat', currentChatCid());
+    } catch(e) {}
+  }
   function readStyleCfg(){
     try {
       var raw = localStorage.getItem(STYLE_KEY);
@@ -1172,6 +1180,16 @@
       } else {
         inner = '<div class="bubble card">' + body + '</div>';
       }
+    } else if(item.kind === 'gift'){
+      const gf = item.gift && typeof item.gift === 'object' ? item.gift : {};
+      const gname = String(gf.name || '').trim() || String(item.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
+      const gnote = String(gf.note || gf.wish || '').trim();
+      const gemoji = String(gf.emoji || '🎁').trim() || '🎁';
+      inner = '<div class="bubble qk-card qk-gift">' +
+        '<span class="qk-ic" aria-hidden="true">' + escHtml(gemoji) + '</span>' +
+        '<span class="qk-main"><b>' + escHtml(gname) + '</b>' + (gnote ? '<em>' + escHtml(gnote) + '</em>' : '') + '</span>' +
+        '<span class="qk-tag">礼物</span>' +
+      '</div>';
     } else if(item.kind === 'music'){
       const mu = item.music && typeof item.music === 'object' ? item.music : {};
       const title = String(mu.title || '').trim() || '分享音乐';
@@ -1908,6 +1926,7 @@
       setTimeout(povCaught, 1200);
       return;
     }
+    markChatActive();
     lastMineText = text;
     lastMineQuote = text;
     turnSeq++;
@@ -1982,12 +2001,14 @@
       setTimeout(povCaught, 1200);
       return rec;
     }
+    markChatActive();
     turnSeq++;
     const label = payload.kind === 'text' ? String(payload.text || '')
       : payload.kind === 'emoji' ? '表情'
       : payload.kind === 'sticker' ? '表情包'
       : payload.kind === 'voice' ? '语音'
       : payload.kind === 'packet' ? '红包'
+      : payload.kind === 'gift' ? '礼物'
       : payload.kind === 'music' ? '音乐'
       : payload.kind === 'wenxin' ? '问心'
       : payload.kind === 'touch' ? '触碰'
@@ -2530,6 +2551,7 @@
         setTimeout(povCaught, 1200);
         return;
       }
+      markChatActive();
       lastMineText = '图片';
       turnSeq++;
       enqueue({ type: 'image', text: '图片', seq: turnSeq, mid: rec && rec.id });
@@ -2924,6 +2946,7 @@
     if(item.kao) m.kao = item.kao;
     if(item.card) m.card = item.card;
     if(item.packet && typeof item.packet === 'object') m.packet = item.packet;
+    if(item.gift && typeof item.gift === 'object') m.gift = item.gift;
     if(item.music && typeof item.music === 'object') m.music = item.music;
     if(item.wenxin && typeof item.wenxin === 'object') m.wenxin = item.wenxin;
     if(item.touch && typeof item.touch === 'object') m.touch = item.touch;
@@ -3106,7 +3129,7 @@
     }
     const el = makeMsg(side, {
       kind: m.kind || 'text', text: m.text || '', dur: m.dur, audio: m.audio,
-      quote: m.quote, kao: m.kao, card: m.card, packet: m.packet, url: m.url, big: m.big, at: ts,
+      quote: m.quote, kao: m.kao, card: m.card, packet: m.packet, gift: m.gift, url: m.url, big: m.big, at: ts,
       music: m.music, wenxin: m.wenxin, touch: m.touch, snow: m.snow,
       viaPhone: m.viaPhone, fwdVia: m.fwdVia
     });
@@ -3123,6 +3146,7 @@
     if(m.kind === 'pic' || m.kind === 'image') return !!(m.img || m.src || m.art);
     if(m.kind === 'voice') return !!(m.dur || m.audio);
     if(m.kind === 'packet') return !!(m.packet && (Number(m.packet.amount) || m.packet.bless));
+    if(m.kind === 'gift') return !!(String(m.text || '').trim() || (m.gift && m.gift.name));
     if(m.kind === 'music') return !!(String(m.text || '').trim() || (m.music && m.music.title));
     if(m.kind === 'wenxin') return !!(String(m.text || '').trim() || (m.wenxin && m.wenxin.qtext));
     if(m.kind === 'touch') return !!(String(m.text || '').trim() || (m.touch && ((m.touch.actions && m.touch.actions.length) || m.touch.note)));

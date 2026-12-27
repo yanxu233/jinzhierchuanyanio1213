@@ -15,7 +15,7 @@
   function eventApp(ev) {
     if (!ev) return '';
     const k = String(ev.kind || '');
-    if (k === 'vchat-post' || k === 'vchat-like' || k === 'vchat-comment') return 'vchat';
+    if (k === 'vchat-post' || k === 'vchat-like' || k === 'vchat-comment' || k === 'vchat-status') return 'vchat';
     if (k === 'qchat-post' || k === 'qchat-like' || k === 'qchat-comment') return 'qchat';
     if (k === 'post' || k === 'like' || k === 'comment' || k === 'vanish') return 'moments';
     if (k === 'shot') {
@@ -25,6 +25,11 @@
     }
     return '';
   }
+  const VCHAT_STATUS_FEED = {
+    enabled: 'vchatStatusEnabled', prob: 'vchatStatusProbability', daily: 'vchatStatusDailyMax',
+    min: 'vchatStatusMinIntervalMin', max: 'vchatStatusMaxIntervalMin', unit: 'vchatStatusUnit',
+    cool: 'vchatStatusCooldownMin', coolUnit: 'vchatStatusCooldownUnit'
+  };
   const PLATFORM_FEED = {
     moments: {
       enabled: 'postEnabled', prob: 'publishProbability', daily: 'dailyMaxMoments',
@@ -85,6 +90,7 @@
     if (!d.unread || typeof d.unread !== 'object') d.unread = {};
     if (!d.cards || typeof d.cards !== 'object') d.cards = {};
     if (!Array.isArray(d.paySlips)) d.paySlips = [];
+    if (!Array.isArray(d.statusLog)) d.statusLog = [];
     if (!d.settings || typeof d.settings !== 'object') d.settings = { enterSend: true, days3: true };
     if (!d.v) d.v = 1;
     return d;
@@ -317,10 +323,16 @@
             if (isFinite(Number(raw.nextQchat[k]))) nextQchat[k] = Number(raw.nextQchat[k]);
           });
         }
-        return { v: 2, pending: pending, next: next, nextVchat: nextVchat, nextQchat: nextQchat, lastShotAt: Number(raw.lastShotAt) || 0, lastShotAtBy: lastShotBy };
+        const nextVchatStatus = {};
+        if (raw.nextVchatStatus && typeof raw.nextVchatStatus === 'object') {
+          Object.keys(raw.nextVchatStatus).forEach(function (k) {
+            if (isFinite(Number(raw.nextVchatStatus[k]))) nextVchatStatus[k] = Number(raw.nextVchatStatus[k]);
+          });
+        }
+        return { v: 2, pending: pending, next: next, nextVchat: nextVchat, nextQchat: nextQchat, nextVchatStatus: nextVchatStatus, lastShotAt: Number(raw.lastShotAt) || 0, lastShotAtBy: lastShotBy };
       }
     } catch (e) {}
-    return { v: 2, pending: [], next: {}, nextVchat: {}, nextQchat: {}, lastShotAt: 0, lastShotAtBy: {} };
+    return { v: 2, pending: [], next: {}, nextVchat: {}, nextQchat: {}, nextVchatStatus: {}, lastShotAt: 0, lastShotAtBy: {} };
   }
   let state = load();
   function save() {
@@ -331,6 +343,7 @@
         next: state.next,
         nextVchat: state.nextVchat || {},
         nextQchat: state.nextQchat || {},
+        nextVchatStatus: state.nextVchatStatus || {},
         lastShotAt: Number(state.lastShotAt) || 0,
         lastShotAtBy: state.lastShotAtBy || {}
       }));
@@ -709,6 +722,34 @@
       }
       return did;
     }
+    if (ev.kind === 'vchat-status') {
+      const doc = loadVchatDoc();
+      const cid = String(ev.byId || '');
+      const text = String(ev.text || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+      if (!cid || !text) return false;
+      const at = Number(ev.due) || Date.now();
+      if (!Array.isArray(doc.statusLog)) doc.statusLog = [];
+      if (doc.statusLog.some(function (x) {
+        return x && String(x.cid || '') === cid && Number(x.at) === at && String(x.text || '') === text;
+      })) return false;
+      /* 新状态生效时把同一联系人的旧状态结束掉，记录仍保留 */
+      doc.statusLog.forEach(function (x) {
+        if (x && String(x.cid || '') === cid) {
+          const u = Number(x.until) || 0;
+          if (u > at) x.until = at;
+        }
+      });
+      const entry = {
+        id: H.uid(ev.test ? 'testvcs' : 'vcs'),
+        cid: cid, text: text, at: at, until: at + 24 * 3600e3, auto: 1
+      };
+      if (ev.emoji) entry.emoji = String(ev.emoji).slice(0, 8);
+      if (ev.statusId) entry.statusId = String(ev.statusId).slice(0, 24);
+      if (ev.test) entry.test = 1;
+      doc.statusLog.push(entry);
+      if (doc.statusLog.length > 200) doc.statusLog.splice(0, doc.statusLog.length - 200);
+      return saveDoc(VCHAT_KEY, doc, 'yanio:vchat-changed');
+    }
     if (ev.kind === 'vchat-like') {
       const doc = loadVchatDoc();
       const m = doc.posts.filter(function (x) { return x && x.id === ev.postId; })[0];
@@ -939,6 +980,114 @@
       chatPct: c.shotChatCardProb,
       withCaption: true
     });
+  }
+  /* vchat 联系人状态：像朋友圈一样从字卡库取内容（顶部栏 · 聊天状态 / 心情，以及短句主字卡 / 动态卡） */
+  const STATUS_FALLBACK = [
+    { text: '美滋滋', emoji: '😊', statusId: 'happy' },
+    { text: '摸鱼', emoji: '🐟', statusId: 'slack' },
+    { text: '搬砖', emoji: '💼', statusId: 'work' },
+    { text: '喝咖啡', emoji: '☕', statusId: 'coffee' },
+    { text: '听歌', emoji: '🎧', statusId: 'music' },
+    { text: '想睡', emoji: '😴', statusId: 'sleep' },
+    { text: '发呆', emoji: '🫧', statusId: 'daze' },
+    { text: '等天晴', emoji: '☀️', statusId: 'sunny' },
+    { text: '在路上', emoji: '🚶', statusId: 'trip' },
+    { text: '有点想你', emoji: '💭', statusId: 'happy' }
+  ];
+  const STATUS_TONE_MAP = {
+    online: 'energy', justnow: 'happy', connecting: 'energy', busy: 'busy', dnd: 'dnd',
+    away: 'daze', later: 'slack', rest: 'sleep', invisible: 'zen', offline: 'zen'
+  };
+  const STATUS_ICON_IDS = ['happy', 'energy', 'coffee', 'slack', 'music', 'cat', 'game', 'sleep', 'sunny', 'wave', 'trip', 'eat', 'study', 'work'];
+  function pickWeightedStatus(list) {
+    const pool = (list || []).filter(function (x) { return x && x.text && Number(x.weight == null ? 1 : x.weight) > 0; });
+    if (!pool.length) return null;
+    const total = pool.reduce(function (n, x) { return n + Number(x.weight == null ? 1 : x.weight); }, 0);
+    let r = Math.random() * total;
+    for (let i = 0; i < pool.length; i++) {
+      r -= Number(pool[i].weight == null ? 1 : pool[i].weight);
+      if (r < 0) return pool[i];
+    }
+    return pool[pool.length - 1];
+  }
+  function pickVchatStatus(id, used) {
+    const M = window.Y && window.Y.materials;
+    const usedSet = {};
+    (used || []).forEach(function (t) { const s = String(t || '').replace(/\s+/g, ' ').trim(); if (s) usedSet[s] = 1; });
+    const pools = [];
+    if (M && typeof M.pool === 'function') {
+      const mood = [];
+      try {
+        (M.pool(id, 'status.心情') || []).forEach(function (c) {
+          const text = String(c && (c.text || c.title || c.name) || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+          if (!text) return;
+          mood.push({
+            text: text,
+            emoji: String(c && c.emoji || '').trim().slice(0, 8),
+            statusId: '', weight: Math.max(1, Math.min(100, Number(c && c.weight) || 5))
+          });
+        });
+      } catch (e) {}
+      if (mood.length) pools.push({ share: 45, list: mood });
+      const chat = [];
+      try {
+        (M.pool(id, 'status.聊天状态') || []).forEach(function (c) {
+          const text = String(c && (c.text || c.title || c.name) || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+          if (!text) return;
+          const tone = String(c && c.tone || 'online');
+          chat.push({
+            text: text, emoji: '',
+            statusId: STATUS_TONE_MAP[tone] || 'happy',
+            weight: Math.max(1, Math.min(100, Number(c && c.weight) || 5))
+          });
+        });
+      } catch (e) {}
+      if (chat.length) pools.push({ share: 20, list: chat });
+      const shorts = [];
+      const seen = {};
+      poolText(id, chatCardPaths().concat(MOMENT_PATHS), 20).forEach(function (t) {
+        const s = String(t || '').replace(/\s+/g, ' ').trim();
+        if (!s || s.length > 20 || seen[s]) return;
+        seen[s] = 1;
+        shorts.push({
+          text: s, emoji: '',
+          statusId: STATUS_ICON_IDS[Math.floor(Math.random() * STATUS_ICON_IDS.length)],
+          weight: 1
+        });
+      });
+      if (shorts.length) pools.push({ share: 35, list: shorts });
+    }
+    if (!pools.length) {
+      return pickWeightedStatus(STATUS_FALLBACK.map(function (x) {
+        return { text: x.text, emoji: x.emoji, statusId: x.statusId, weight: 1 };
+      }));
+    }
+    const totalShare = pools.reduce(function (n, p) { return n + p.share; }, 0);
+    let r = Math.random() * totalShare;
+    let chosen = pools[0];
+    for (let i = 0; i < pools.length; i++) {
+      r -= pools[i].share;
+      if (r < 0) { chosen = pools[i]; break; }
+    }
+    let list = chosen.list.filter(function (x) { return !usedSet[x.text]; });
+    if (!list.length) list = chosen.list;
+    return pickWeightedStatus(list) || pickWeightedStatus(pools[0].list);
+  }
+  function recentVchatStatusTexts(cid, n) {
+    const doc = rawDoc(VCHAT_KEY);
+    const who = String(cid || '');
+    const list = doc && Array.isArray(doc.statusLog)
+      ? doc.statusLog.filter(function (x) { return x && String(x.cid || '') === who; })
+      : [];
+    return list.slice(-(n || 12)).map(function (x) { return String(x.text || ''); });
+  }
+  function vchatStatusCountToday(cid, today) {
+    const doc = rawDoc(VCHAT_KEY);
+    const who = String(cid || '');
+    if (!doc || !Array.isArray(doc.statusLog)) return 0;
+    return doc.statusLog.filter(function (x) {
+      return x && String(x.cid || '') === who && dayKey(x.at) === today && !x.test && !/^test/i.test(String(x.id || ''));
+    }).length;
   }
   /* 配图从字卡库「聊天 → 表情包 / 图片」里取启用的图片字卡 */
   function imageCardPool(id) {
@@ -2515,6 +2664,62 @@
     save();
   }
   function ensureFeedFor(p) { ensurePlatformFeedFor('moments', p); }
+  function vchatStatusStateMap() {
+    if (!state.nextVchatStatus || typeof state.nextVchatStatus !== 'object') state.nextVchatStatus = {};
+    return state.nextVchatStatus;
+  }
+  function vchatStatusNext(c, posted, now) {
+    const F = VCHAT_STATUS_FEED;
+    const lo = timeMsOf(c, F.min, F.unit, 90, 'min');
+    const hi = Math.max(lo, timeMsOf(c, F.max, F.unit, 480, 'min'));
+    let t = now + rnd(lo, hi);
+    if (posted) {
+      const cool = timeMsOf(c, F.cool, F.coolUnit, 60, 'min', true);
+      t = Math.max(t, now + cool);
+    }
+    return t;
+  }
+  function ensureVchatStatusFor(p) {
+    if (!p || !p.id || appOff('vchat')) return;
+    const F = VCHAT_STATUS_FEED;
+    const c = conf(p.id);
+    const now = Date.now();
+    const map = vchatStatusStateMap();
+    const next = Number(map[p.id]);
+    const today = dayKey(now);
+    const todayCount = vchatStatusCountToday(p.id, today);
+    if (!c[F.enabled]) {
+      if (!isFinite(next) || next <= now) {
+        map[p.id] = vchatStatusNext(c, false, now);
+        save();
+      }
+      return;
+    }
+    /* 和发圈一样：首轮先摊 2~10 分钟，之后每到点掷概率 */
+    if (!isFinite(next)) {
+      map[p.id] = now + rnd(120, 600) * 1000;
+      save();
+      return;
+    }
+    if (now < next) return;
+    const stale = now - next > 24 * 3600e3;
+    let posted = false;
+    if (!stale && !dndOn() && todayCount < Number(c[F.daily] || 0) && chance(c[F.prob])) {
+      const card = pickVchatStatus(p.id, recentVchatStatusTexts(p.id, 12));
+      if (card && card.text) {
+        queue({
+          kind: 'vchat-status', by: p.name, byId: p.id,
+          text: card.text, emoji: card.emoji || '', statusId: card.statusId || '',
+          due: now
+        });
+        flush();
+        posted = true;
+      }
+    }
+    const total = todayCount + (posted ? 1 : 0);
+    map[p.id] = total >= Number(c[F.daily] || 0) ? tomorrowAt(now) : vchatStatusNext(c, posted, now);
+    save();
+  }
   function ensureFeed() {
     const list = contactListSafe();
     const seen = {};
@@ -2534,6 +2739,9 @@
         try { ensurePlatformFeedFor(platform, p); } catch (e) {}
       });
     });
+    contacts.forEach(function (p) {
+      try { ensureVchatStatusFor(p); } catch (e) {}
+    });
     schedule();
   }
 
@@ -2543,6 +2751,24 @@
     if (!p) return { ok: false, msg: '还没有联系人，先去聊天建立联系人' };
     const c = conf(p.id);
     const now = Date.now();
+    if (kind === 'vchat-status') {
+      if (appOff('vchat')) return { ok: false, msg: 'vchat 已卸载，先在应用中心重新下载' };
+      const card = pickVchatStatus(p.id, recentVchatStatusTexts(p.id, 12));
+      if (!card || !card.text) {
+        return { ok: false, msg: '没有可用的状态字卡，请到字卡库添加或启用顶部栏字卡' };
+      }
+      const ev = {
+        kind: 'vchat-status', by: p.name, byId: p.id,
+        text: card.text, emoji: card.emoji || '', statusId: card.statusId || '',
+        due: now, test: 1
+      };
+      if (!apply(ev)) return { ok: false, msg: '试发失败，请稍后再试' };
+      emit();
+      return {
+        ok: true,
+        msg: '已为 ' + p.name + ' 生成一条 vchat 状态「' + card.text + '」，去 vchat 看看'
+      };
+    }
     if (kind === 'shot' || kind === 'shot-vchat' || kind === 'shot-qchat') {
       const text = decorate(pickShotCaption(p.id, c, []), c, false, p.id);
       if (!text) {
@@ -2602,6 +2828,7 @@
       state.next[p.id] = t;
       platformStateMap('vchat')[p.id] = t;
       platformStateMap('qchat')[p.id] = t;
+      vchatStatusStateMap()[p.id] = t;
     });
     save();
     ensureFeed();
@@ -2814,7 +3041,7 @@
     testPost: testPost,
     kick: kick,
     reset: function () {
-      state = { v: 2, pending: [], next: {}, nextVchat: {}, nextQchat: {}, lastShotAt: 0, lastShotAtBy: {} };
+      state = { v: 2, pending: [], next: {}, nextVchat: {}, nextQchat: {}, nextVchatStatus: {}, lastShotAt: 0, lastShotAtBy: {} };
       try { localStorage.removeItem(KEY); } catch (e) {}
     },
     pendingCount: function () { return state.pending.length; }

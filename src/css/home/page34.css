@@ -4,9 +4,12 @@
    第四页：迷宫 / 斗地主 / 大富翁 / 飞行棋 + 游戏战绩卡
    与第一、二页共用纸白玻璃与 4 列宫格；顶部纸页卡高度由 pager.js 对齐。
    ============================================================ */
-.home-apps .apps-page.p3-page,
-.home-apps .apps-page.p4-page{
+.home-apps .apps-page.p3-page{
   display:flex;flex-direction:column;align-items:stretch;
+}
+.home-apps .apps-page.p4-page{
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;
+  row-gap:10px;align-content:start;align-items:stretch;
 }
 .p3-apps,.p4-apps{
   flex:none;margin-top:clamp(20px,3.8vh,36px);
@@ -14,14 +17,18 @@
   column-gap:12px;row-gap:clamp(18px,3.4vh,30px);
   align-content:start;
 }
+.p4-page .p4-apps{margin-top:calc(clamp(20px,3.8vh,36px) - 10px)}
 
 /* ---------------- 第三 / 四页小组件行 ---------------- */
 .p3-widgets,.p4-widgets{
-  flex:none;margin-top:clamp(14px,2.4vh,22px);
+  flex:none;
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
   gap:12px;min-width:0;
 }
-.p4-widgets{grid-template-columns:1fr}
+/* 第三页：小组件在应用上方，紧接动态主页卡（间距与第二页卡片行距一致，顶部总高交给 pager.js 对齐） */
+.p3-widgets{margin-top:10px}
+#p2-xprof[data-uninstalled="1"] + .p3-widgets{margin-top:0}
+.p4-widgets{margin-top:clamp(14px,2.4vh,22px);grid-template-columns:1fr}
 
 .p3-mini,.p4-games{
   position:relative;width:100%;min-width:0;flex:none;overflow:hidden;isolation:isolate;
@@ -125,15 +132,20 @@ body.night .p4-game:active{background:rgba(255,255,255,.09)}
 
 /* ---------------- 矮屏收紧（与第一、二页宫格同一档） ---------------- */
 @media (max-height:820px), (min-width:520px) and (min-height:640px) and (max-height:882px){
+  .home-apps .apps-page.p4-page{row-gap:8px}
   .p3-apps,.p4-apps{column-gap:10px;row-gap:10px;margin-top:16px}
-  .p3-widgets,.p4-widgets{margin-top:12px;gap:10px}
+  .p4-page .p4-apps{column-gap:10px;row-gap:10px;margin-top:8px}
+  .p3-widgets{margin-top:8px;gap:10px}
+  .p4-widgets{margin-top:12px;gap:10px}
   .p3-mini{min-height:112px;padding:10px 12px 9px}
   .p4-games{padding:10px 12px 10px}
   .p4-game{min-height:60px}
 }
 @media (max-height:720px), (min-width:520px) and (min-height:640px) and (max-height:782px){
   .p3-apps,.p4-apps{row-gap:6px;margin-top:10px}
-  .p3-widgets,.p4-widgets{margin-top:9px}
+  .p4-page .p4-apps{row-gap:6px;margin-top:2px}
+  .p3-widgets{margin-top:8px}
+  .p4-widgets{margin-top:9px}
   .p3-mini{min-height:100px;padding:8px 11px 8px}
   .p3-heart-spark{height:18px}
   .p3-heart-row b,.p3-snow-count b{font-size:25px}

@@ -33,7 +33,7 @@
     { id: 'data', name: '统计', icon: 'i-data', sec: 'p3', desc: '相处天数、消息与互动统计' },
     { id: 'favorites', name: '收藏', icon: 'i-star', sec: 'p3', desc: '聊天、动态与信件收藏' },
     { id: 'redpacket', name: '红包', icon: 'i-redpacket', sec: 'p3', desc: '红包记录、联系人红包与全部余额' },
-    { id: 'gift', name: '礼物', icon: 'i-gift', sec: 'p3', desc: '小小心意铺、手作礼物与礼物册' },
+    { id: 'gift', name: '商城', icon: 'i-gift', sec: 'p3', desc: '商城、手作礼物与礼物册' },
     { id: 'weather', name: '天气', icon: 'i-weather', sec: 'p3', desc: '实时天气、逐时与 7 日预报' },
     { id: 'xueji', name: '雪迹', icon: 'i-xueji', sec: 'p3', desc: '雪地画板、主题画板与作品外发' },
     { id: 'wenxin', name: '问心', icon: 'i-wenxin', sec: 'p3', desc: '互动问答、投票与接龙' },
@@ -43,6 +43,10 @@
     { id: 'ddz', name: '斗地主', icon: 'i-ddz', sec: 'p4', desc: '纸白牌桌、欢乐豆与战绩' },
     { id: 'monopoly', name: '大富翁', icon: 'i-monopoly', sec: 'p4', desc: '掷骰买地、随机事件与拍卖' },
     { id: 'flychess', name: '飞行棋', icon: 'i-flychess', sec: 'p4', desc: '四方飞机、撞回与聊天战报' },
+    { id: 'merge', name: '合成大西瓜', icon: 'i-merge', sec: 'p4', desc: 'Q 弹物理合成，合出大西瓜' },
+    { id: 'g2048', name: '2048', icon: 'i-2048', sec: 'p4', desc: '滑动合并数字，冲击 2048' },
+    { id: 'pop', name: '消灭星星', icon: 'i-pop', sec: 'p4', desc: '连片消除，闯关得分' },
+    { id: 'link', name: '连连看', icon: 'i-link', sec: 'p4', desc: '同牌两折内连线配对' },
 
     { id: 'calls', name: '通话', icon: 'i-call', sec: 'dock', desc: '语音视频通话与模拟话费' },
     { id: 'sms', name: '短信', icon: 'i-sms', sec: 'dock', desc: 'iMessage 风格短信与贴纸' },
@@ -68,9 +72,17 @@
     heartbeat: ['#p3-heart'],
     xueji: ['#p3-snow', '[data-p34-open="xueji"]'],
     moments: ['#p2-xprof'],
+    music: ['#p2-music'],
+    mailbox: ['#p4-mail'],
     ddz: ['[data-p34-open="ddz"]'],
     monopoly: ['[data-p34-open="monopoly"]'],
     flychess: ['[data-p34-open="flychess"]']
+  };
+  /* 装修里自选、点了要打开对应应用的小组件：随应用一起隐藏 */
+  const CW_DEPENDENT = {
+    compass: 'compass',
+    heart: 'heartbeat',
+    reading: 'reading'
   };
 
   let ST = { v: 1, removed: {} };
@@ -134,22 +146,24 @@
         document.querySelectorAll(sel).forEach(function (el) { mark(el, off); });
       });
     });
+    /* 装修自选小组件（指南针 / 心跳 / 阅读）：对应应用卸载后一并收起，组内全空就收起整组 */
+    Object.keys(CW_DEPENDENT).forEach(function (type) {
+      const off = !installed(CW_DEPENDENT[type]);
+      document.querySelectorAll('.cw-card.cw-type-' + type).forEach(function (el) { mark(el, off); });
+    });
+    document.querySelectorAll('.cw-host').forEach(function (host) {
+      const cards = host.querySelectorAll('.cw-card');
+      if (!cards.length) { mark(host, false); return; }
+      let anyOn = false;
+      cards.forEach(function (c) { if (c.getAttribute('data-uninstalled') !== '1') anyOn = true; });
+      mark(host, !anyOn);
+    });
     /* 整组小组件都卸载时收起整张卡，不留空壳；只留一张时改成单列铺满 */
     const p3w = document.querySelector('.p3-widgets');
     if (p3w) {
       const p3On = (installed('heartbeat') ? 1 : 0) + (installed('xueji') ? 1 : 0);
       mark(p3w, p3On === 0);
       if (p3On === 1) p3w.setAttribute('data-single', '1'); else p3w.removeAttribute('data-single');
-    }
-    const p4AllOff = !installed('ddz') && !installed('monopoly') && !installed('flychess');
-    const p4g = document.getElementById('p4-games');
-    if (p4g) mark(p4g, p4AllOff);
-    const p4w = document.querySelector('.p4-widgets');
-    if (p4w) mark(p4w, p4AllOff);
-    const p4grid = document.querySelector('.p4-games-grid');
-    if (p4grid) {
-      const n = (installed('ddz') ? 1 : 0) + (installed('monopoly') ? 1 : 0) + (installed('flychess') ? 1 : 0);
-      if (n > 0 && n < 3) p4grid.setAttribute('data-count', String(n)); else p4grid.removeAttribute('data-count');
     }
   }
 
@@ -169,6 +183,13 @@
     if (!on) {
       /* 正在看它 / 正开着它的 iframe 视图时一并退回桌面 */
       try { if (H.current === id) H.closePanel(); } catch (e) {}
+      try {
+        /* 音乐在退出面板后会继续播：卸载时停掉，免得只剩后台声音没有入口 */
+        if (id === 'music' && window.YanioMusic && typeof window.YanioMusic.toggle === 'function' &&
+            typeof window.YanioMusic.state === 'function' && window.YanioMusic.state().playing) {
+          window.YanioMusic.toggle();
+        }
+      } catch (e) {}
       try {
         if (id === 'chat') {
           const vc = document.getElementById('view-chat');
@@ -338,7 +359,7 @@
       const obs = new MutationObserver(function () { applyDom(); });
       ['apps', 'dock'].forEach(function (id) {
         const el = document.getElementById(id);
-        if (el) obs.observe(el, { childList: true });
+        if (el) obs.observe(el, { childList: true, subtree: true });
       });
     }
   } catch (e) {}

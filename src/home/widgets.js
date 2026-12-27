@@ -33,6 +33,12 @@
     });
     if (typeof w.wall.peerMigrated !== 'boolean') w.wall.peerMigrated = false;
     if (typeof w.anniv.start !== 'string') w.anniv.start = '';
+    /* 纪念日按联系人分别保存：anniv.by.<charId> = 'YYYY-MM-DD'；旧 anniv.start 首次迁到当前联系人 */
+    if (!w.anniv.by || typeof w.anniv.by !== 'object' || Array.isArray(w.anniv.by)) w.anniv.by = {};
+    Object.keys(w.anniv.by).forEach(function (k) {
+      if (!parseDay(w.anniv.by[k])) delete w.anniv.by[k];
+    });
+    if (typeof w.anniv.migrated !== 'boolean') w.anniv.migrated = false;
     if (typeof w.weather.name !== 'string') w.weather.name = '';
     if (typeof w.weather.lat !== 'number') w.weather.lat = null;
     if (typeof w.weather.lon !== 'number') w.weather.lon = null;
@@ -177,6 +183,19 @@
       if (!Object.prototype.hasOwnProperty.call(w.wall.peerBy, cid)) w.wall.peerBy[cid] = legacy;
     }
     w.wall.peerMigrated = true;
+    if (legacy) save();
+  })();
+
+  /* 旧单联系人纪念日（widgets.anniv.start）只迁到首次读取时的当前联系人，之后每位联系人各自独立 */
+  (function migrateLegacyAnniv() {
+    const w = store();
+    if (w.anniv.migrated) return;
+    const legacy = parseDay(w.anniv.start) ? w.anniv.start : '';
+    if (legacy) {
+      const cid = activeContactId();
+      if (!Object.prototype.hasOwnProperty.call(w.anniv.by, cid)) w.anniv.by[cid] = legacy;
+    }
+    w.anniv.migrated = true;
     if (legacy) save();
   })();
 
@@ -791,8 +810,28 @@
   }
   function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 
+  /* 纪念日按联系人分别保存；不传 cid 时跟随桌面当前联系人（与桌面头像同一位） */
+  function annivStartFor(cid) {
+    const w = store();
+    const id = String(cid || noteSource().id || '');
+    const v = w.anniv.by && typeof w.anniv.by[id] === 'string' ? w.anniv.by[id] : '';
+    return parseDay(v) ? v : '';
+  }
+  function setAnnivFor(cid, v) {
+    const w = store();
+    const id = String(cid || noteSource().id || '');
+    if (!id) return false;
+    if (parseDay(v)) w.anniv.by[id] = v;
+    else delete w.anniv.by[id];
+    w.anniv.migrated = true;
+    save();
+    paintCal();
+    try { window.dispatchEvent(new CustomEvent('yanio:widgets')); } catch (e) {}
+    return true;
+  }
+
   function annivDays() {
-    const d = parseDay(store().anniv.start);
+    const d = parseDay(annivStartFor());
     if (!d) return null;
     return Math.round((startOfDay(new Date()) - startOfDay(d)) / DAY);
   }
@@ -978,8 +1017,12 @@
     });
   }
 
-  function openAnnivSheet() {
-    const start = store().anniv.start || '';
+  function openAnnivSheet(pickCid) {
+    const list = contactList();
+    let cid = String(pickCid || noteSource().id || activeContactId());
+    if (list.length && !list.some(function (c) { return c && c.id === cid; })) cid = list[0].id;
+    const who = contactDisplayName(cid, activeContactId());
+    const start = annivStartFor(cid) || '';
     const mt = /^(\d{4})-(\d{2})-(\d{2})$/.exec(start);
     const now = new Date();
     /* 月历状态：正在翻的年月 + 选中日期（YYYY-MM-DD） */
@@ -988,10 +1031,24 @@
       m: mt ? Number(mt[2]) - 1 : now.getMonth(),
       picked: mt ? start : ''
     };
+    const people = list.length > 1
+      ? '<div class="w-anniv-people" role="group" aria-label="选择联系人">' +
+          list.map(function (c) {
+            if (!c || !c.id) return '';
+            const n = contactDisplayName(c.id, activeContactId());
+            return '<button type="button" class="w-anniv-chip' + (c.id === cid ? ' on' : '') + '" data-wanniv-cid="' + esc(c.id) + '">' +
+              esc(n) + '</button>';
+          }).join('') +
+        '</div>'
+      : '';
+    const noteText = list.length > 1
+      ? '选和 ' + esc(who) + ' 在一起的那一天，桌面日历会显示一起走过的天数。每位联系人的纪念日分开保存，上方可切换要改哪一位；桌面日历卡显示当前联系人。'
+      : '选和 ' + esc(who) + ' 在一起的那一天，桌面日历会显示一起走过的天数。';
     const el = openSheet(
-      '<div class="w-sheet-head"><b>纪念日</b>' +
+      '<div class="w-sheet-head"><b>纪念日 · ' + esc(who) + '</b>' +
         '<button class="w-sheet-x" type="button" data-wclose aria-label="关闭">×</button></div>' +
-      '<p class="w-sheet-note">选在一起的那一天，桌面日历会显示一起走过的天数。</p>' +
+      people +
+      '<p class="w-sheet-note">' + noteText + '</p>' +
       '<div class="w-anniv-quick">' +
         '<label for="w-anniv-input">直接输入日期（如 2024-05-20）</label>' +
         '<input type="text" id="w-anniv-input" class="w-anniv-date" value="' + esc(start) + '"' +
@@ -1003,6 +1060,12 @@
         '<button class="w-btn" type="button" data-wsave>保存</button>' +
       '</div>'
     );
+    el.querySelectorAll('[data-wanniv-cid]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const id = b.dataset.wannivCid;
+        if (id && id !== cid) openAnnivSheet(id);
+      });
+    });
     const dp = el.querySelector('#w-dp');
     function pad2(n) { return String(n).padStart(2, '0'); }
     function renderDp() {
@@ -1082,18 +1145,14 @@
         st.picked = v;
       }
       if (!st.picked) { H.toast('先选一个日期'); return; }
-      store().anniv.start = st.picked;
-      save();
-      paintCal();
+      setAnnivFor(cid, st.picked);
       closeSheet();
-      H.toast('纪念日已保存');
+      H.toast('已保存 ' + who + ' 的纪念日');
     });
     el.querySelector('[data-wclear]').addEventListener('click', function () {
-      store().anniv.start = '';
-      save();
-      paintCal();
+      setAnnivFor(cid, '');
       closeSheet();
-      H.toast('已清除纪念日');
+      H.toast('已清除 ' + who + ' 的纪念日');
     });
   }
 
@@ -1163,6 +1222,7 @@
   }
   H.widgets = {
     refresh: refresh, setWall: setWall, openWallSheet: openWallSheet, wallInfo: wallInfo,
+    annivStart: annivStartFor, setAnniv: setAnnivFor,
     openWeatherSheet: openWeatherSheet,
     weather: function () { return Object.assign({}, wx); },
     weatherCity: function () { const p = store().weather; return { name: p.name || '', lat: p.lat, lon: p.lon }; },
@@ -1193,6 +1253,7 @@
       bumpNoteCache();
       paintWall();
       paintPost();
+      paintCal();
       try { window.dispatchEvent(new CustomEvent('yanio:widgets')); } catch (e) {}
     });
   });

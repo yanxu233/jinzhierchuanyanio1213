@@ -43,6 +43,23 @@ const d2 = V.normalize({ chats: { ta: 'bad' }, unread: {}, posts: [{ id: 'x', ci
 ok('坏会话变空数组 / 陌生人动态丢弃', Array.isArray(d2.chats.ta) && d2.chats.ta.length === 0 && d2.posts.length === 0);
 ok('坏输入不抛错', !!V.normalize(null, ['ta']).profile.name);
 
+console.log('联系人状态记录');
+const stDoc = V.normalize({
+  statusLog: [
+    { id: 's1', cid: 'ta', text: ' 美滋滋 ', emoji: '😊', at: 1000, until: 2000, auto: 1 },
+    { id: 's2', cid: 'ta', text: '已结束', at: 500, until: 900 },
+    { id: 's3', cid: 'ghost', text: '陌生人', at: 1000, until: 9999999999999 },
+    { id: 's4', cid: 'me', text: '我的状态', statusId: 'coffee', at: 1200 },
+    { id: 's5', cid: 'ta', text: '   ', at: 1300 }
+  ]
+}, ['ta']);
+ok('blankState 带状态记录数组', Array.isArray(V.blankState().statusLog) && V.blankState().statusLog.length === 0);
+ok('状态记录过滤陌生人与空文本并归一', stDoc.statusLog.length === 3 && stDoc.statusLog[0].text === '美滋滋' && stDoc.statusLog[0].emoji === '😊' && stDoc.statusLog[0].auto === 1);
+ok('状态缺省有效期补 24 小时', stDoc.statusLog[2].cid === 'me' && stDoc.statusLog[2].statusId === 'coffee' && stDoc.statusLog[2].until === 1200 + 24 * 3600e3);
+ok('当前状态取未过期最新一条', V.activeStatusOf(stDoc, 'ta', 1500) && V.activeStatusOf(stDoc, 'ta', 1500).id === 's1');
+ok('状态过期后当前为空但历史保留', V.activeStatusOf(stDoc, 'ta', 2500) === null && stDoc.statusLog.some(function (x) { return x.id === 's1'; }));
+ok('我的状态独立于联系人', V.activeStatusOf(stDoc, 'me', 1500).text === '我的状态' && V.activeStatusOf(stDoc, 'ta', 1500).cid === 'ta');
+
 console.log('红包 / 转账 / 亲属卡 / 礼物');
 const now = Date.now();
 const rich = V.normalize({
@@ -82,7 +99,7 @@ const richGift = V.normMessage({
   from: 'me', kind: 'gift', at: 11,
   gift: { name: '草莓蛋糕', emoji: '🍰', fen: 2800, gid: 'g_strawberry_cake', cat: '甜一口', wish: '奶油不多', note: '甜的归你', recordId: 'gfr1', shop: 1, needReply: 1, img: 'javascript:alert(1)' }
 });
-ok('礼物消息保留礼物铺真实礼物信息并过滤坏图', richGift.gift.name === '草莓蛋糕' && richGift.gift.emoji === '🍰' && richGift.gift.fen === 2800 && richGift.gift.gid === 'g_strawberry_cake' && richGift.gift.cat === '甜一口' && richGift.gift.recordId === 'gfr1' && richGift.gift.shop === 1 && richGift.gift.needReply === 1 && !richGift.gift.img);
+ok('礼物消息保留商城真实礼物信息并过滤坏图', richGift.gift.name === '草莓蛋糕' && richGift.gift.emoji === '🍰' && richGift.gift.fen === 2800 && richGift.gift.gid === 'g_strawberry_cake' && richGift.gift.cat === '甜一口' && richGift.gift.recordId === 'gfr1' && richGift.gift.shop === 1 && richGift.gift.needReply === 1 && !richGift.gift.img);
 ok('礼物预览优先显示礼物名', V.previewOf(richGift) === '[礼物] 草莓蛋糕');
 const fm = V.normMessage({ kind: 'file', file: { name: '  方案  终稿.docx ', size: 11264 } });
 ok('文件消息归一名称与大小', fm.kind === 'file' && fm.file.name === '方案 终稿.docx' && fm.file.size === 11264 && V.normMessage({ kind: 'file', file: { name: ' ' } }) === null);
@@ -92,6 +109,12 @@ const d9 = V.normMessage({ id: 'dz2', from: 'them', kind: 'dice', dice: { value:
 const d0 = V.normMessage({ id: 'dz3', from: 'me', kind: 'dice' });
 ok('骰子消息保留 1–6 点并夹紧坏值', d6.kind === 'dice' && d6.dice.value === 6 && d9.dice.value === 6 && d0.dice.value === 1);
 ok('骰子消息预览与转发文案', V.previewOf(d6) === '[骰子]' && V.previewOf(d9) === '[骰子]');
+const em1 = V.normMessage({ id: 'em1', from: 'me', kind: 'emoji', text: '😀', big: 1 });
+const em0 = V.normMessage({ id: 'em2', from: 'them', kind: 'emoji', text: ' ' });
+ok('表情消息归一并保留大表情标记', em1.kind === 'emoji' && em1.text === '😀' && em1.big === 1 && em0 === null);
+ok('表情消息预览', V.previewOf(em1) === '[表情]');
+const mrefDoc = V.normalize({ profile: { cover: 'mref:img-cover', avatar: 'mref:img-ava' }, look: { chatBg: 'mref:img-bg', chatBgBy: { ta: 'mref:img-bg2' } } }, ['ta']);
+ok('封面、头像与聊天背景接受 mref 引用', mrefDoc.profile.cover === 'mref:img-cover' && mrefDoc.profile.avatar === 'mref:img-ava' && mrefDoc.look.chatBg === 'mref:img-bg' && mrefDoc.look.chatBgBy.ta === 'mref:img-bg2');
 ok('文件大小格式化', V.formatSize(512) === '512 B' && V.formatSize(11264) === '11.0 KB' && V.formatSize(2097152) === '2.0 MB');
 const d3 = V.normalize({ cards: { ta: { limit: 500, state: 'pending', createdAt: now - 60000 } } }, ['ta']);
 ok('超时待领取亲属卡自动生效', d3.cards.ta.state === 'active');

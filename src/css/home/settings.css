@@ -392,7 +392,7 @@ body.night .via-mark b,html.night .via-mark b{color:rgba(236,233,225,.76)}
   color:var(--ink-3);font-size:13px;line-height:1;
   transition:background .16s ease,color .16s ease;
 }
-.st-edit:hover{background:rgba(176,138,126,.14);color:#8f6c61}
+.st-edit:hover{background:rgba(38,36,31,.07);color:var(--ink-2)}
 .id-note{margin:0;font-size:9.5px;line-height:1.6;color:var(--ink-3)}
 .id-hint{margin:9px 0 0;font-size:9.5px;line-height:1.7;color:var(--ink-3)}
 .id-empty{
@@ -553,3 +553,10 @@ html.night .id-contact-chip.on{background:#ece9e1;border-color:#ece9e1;color:#17
 body.night .cb-chip{background:#23252c;border-color:rgba(255,255,255,.08);color:#b9b7b0}
 body.night .cb-chip.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
 body.night .cb-mini{border-color:rgba(255,255,255,.14);color:#b9b7b0}
+
+/* ---------------- 回复设置：跟随当前聊天框 ---------------- */
+.rp-follow-manual{margin-top:12px;padding-top:12px;border-top:1px dashed rgba(38,36,31,.12)}
+.rp-follow-manual[hidden]{display:none!important}
+.rp-follow-manual .cb-chips{margin-top:0}
+.rp-follow-manual .rp-grid{margin-top:10px}
+body.night .rp-follow-manual{border-top-color:rgba(255,255,255,.12)}

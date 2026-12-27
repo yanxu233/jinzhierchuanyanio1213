@@ -235,6 +235,17 @@
     catch (e) { return ''; }
   }
   function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
+  /* 回复设置「跟随当前聊天框」：我在动态私信里说话 / 打开会话时记一下 */
+  function markDmActive(tid) {
+    if (POV) return;
+    try {
+      const C = contactsApi();
+      let cid = (C && C.contactFromThreadId && tid ? (C.contactFromThreadId(tid) || {}).id : '') || contactId();
+      if (!cid && tid) cid = String(tid).replace(/^(?:sms|dm)-/, '');
+      const R = window.Y && window.Y.reply;
+      if (R && typeof R.markActiveBox === 'function') R.markActiveBox('dm', cid);
+    } catch (e) {}
+  }
   /* 私信切联系人只改「私信页自己的选择」，不动聊天档案，也不带动聊天 / 短信 */
   function setDmContactByThread(tid) {
     if (POV) return false;
@@ -4309,6 +4320,7 @@
   function sendStkItem(item) {
     const t = threadOf(dmId);
     if (!t || !item) return;
+    markDmActive(t.id);
     const at = Date.now();
     let m, context;
     if (item.src) {
@@ -4362,6 +4374,7 @@
   function sendDmPoke(action, fmt, tpl, t){
     t = t && t.id ? (threadOf(t.id) || t) : (threadOf(dmId) || t);
     if (!t) return;
+    markDmActive(t.id);
     const at = Date.now();
     const fmts = (window.Y && window.Y.reply && window.Y.reply.POKE_FMTS) || ['std', 'raw', 'subj', 'tpl'];
     const f = fmts.indexOf(fmt) >= 0 ? fmt : 'std';
@@ -4422,6 +4435,7 @@
   function sendDmMedia(t, kind, img, context) {
     if (t && t.id) { const cur = threadOf(t.id); if (cur) t = cur; }
     if (!t || !img) return;
+    markDmActive(t.id);
     const at = Date.now();
     const mm = {
       from: POV ? 'them' : 'me',
@@ -5015,7 +5029,7 @@
     const uMsg = e.target.closest('[data-xusermsg]');
     if (uMsg) {
       const t = threadForUser(uMsg.dataset.xusermsg, uMsg.dataset.xuid || (page === 'user' ? userId : ''));
-      if (t) { page = 'dm'; dmId = t.id; readThreads.add(t.id); saveUI(); setDmContactByThread(t.id); render(); }
+      if (t) { page = 'dm'; dmId = t.id; markDmActive(t.id); readThreads.add(t.id); saveUI(); setDmContactByThread(t.id); render(); }
       else H.toast('还没有和 TA 的私信');
       return;
     }
@@ -5101,7 +5115,7 @@
     if (e.target.closest('[data-xbookmarks]')) { page = 'bookmarks'; render(); return; }
     if (e.target.closest('[data-xbm-back]')) { page = 'settings'; render(); return; }
     const dm = e.target.closest('[data-xdm]');
-    if (dm) { dmId = dm.dataset.xdm; dmQuote = null; readThreads.add(dmId); saveUI(); setDmContactByThread(dmId); render(); return; }
+    if (dm) { dmId = dm.dataset.xdm; markDmActive(dmId); dmQuote = null; readThreads.add(dmId); saveUI(); setDmContactByThread(dmId); render(); return; }
     if (e.target.closest('[data-xdm-call]')) {
       if (POV) return;
       const dt = threadOf(dmId);
@@ -5133,7 +5147,7 @@
         if (!ok) return;
         try { if (typeof H.ensureDmThread === 'function') H.ensureDmThread(id); } catch (err) {}
         IDENT = loadIdentity();
-        page = 'dm'; dmId = 'dm-' + id; dmQuote = null; stkOpen = false; gifOpen = false;
+        page = 'dm'; dmId = 'dm-' + id; markDmActive(dmId); dmQuote = null; stkOpen = false; gifOpen = false;
         readThreads.add(dmId); saveUI(); render();
       });
       return;
@@ -5462,6 +5476,7 @@
         if (!v) return;
         const t = threadOf(dmId);
         if (!t) return;
+        markDmActive(t.id);
         const nm = POV ? { from: 'them', text: v, at: Date.now(), viaPhone: 1 } : { from: 'me', text: v, at: Date.now() };
         if (dmQuote && dmQuote.threadId === dmId) {
           nm.quote = { from: dmQuote.from, text: dmQuote.text };
@@ -5916,6 +5931,7 @@
     page = 'dm';
     if (t) {
       dmId = t.id;
+      markDmActive(t.id);
       readThreads.add(t.id);
       setDmContactByThread(t.id);
     } else {

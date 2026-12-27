@@ -59,7 +59,10 @@ window.Y = window.Y || {};
     },
     /* 收藏（设置 → 查岗 → 收藏）：联系人按概率给消息 / 动态标星；
        消息按发出人分开记：taFav＝收藏我发的，taSelfFav＝收藏自己发的 */
-    fav: { on: true, msgMinePct: 55, msgSelfPct: 12, postMinePct: 40, postSelfPct: 10 }
+    fav: { on: true, msgMinePct: 55, msgSelfPct: 12, postMinePct: 40, postSelfPct: 10 },
+    /* 跟随当前聊天框：你在这个框里发过消息后的 window 时间内，TA 的主动消息
+       默认落到同一个聊天框；关掉则按聊天框权限与主动频率手动决定发到哪儿 */
+    follow: { on: true, window: 30, windowUnit: 'min' }
   };
 
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
@@ -221,6 +224,18 @@ window.Y = window.Y || {};
       postSelfPct: num(o.postSelfPct, d.postSelfPct, 0, 100)
     };
   }
+  function normFollow(src, def) {
+    const o = obj(src);
+    const d = obj(def);
+    const windowUnit = U.timeUnitOf ? U.timeUnitOf(o.windowUnit) : 'min';
+    const dw = d.window == null ? 30 : d.window;
+    const dwu = d.windowUnit || 'min';
+    return {
+      on: bool(o.on, d.on),
+      window: U.timeNorm ? U.timeNorm(o.window, windowUnit, dw, dwu) : num(o.window, dw, 1, 2880),
+      windowUnit: windowUnit
+    };
+  }
 
   /* 一套完整回复配置（节奏 + 回不回 + 怎么说话 + 余韵）；统一值和每个渠道都用这个形状 */
   function normBody(src, def) {
@@ -260,6 +275,7 @@ window.Y = window.Y || {};
 
     out.steal = normSteal(o.steal, d.steal);
     out.fav = normFav(o.fav, d.fav);
+    out.follow = normFollow(o.follow, d.follow);
     return out;
   }
 
@@ -311,6 +327,11 @@ window.Y = window.Y || {};
       raw.byContact[id] = out;
     }
     writeDoc(raw);
+    try {
+      if (typeof window !== 'undefined' && window.dispatchEvent && typeof window.CustomEvent === 'function') {
+        window.dispatchEvent(new window.CustomEvent('yanio:reply-changed', { detail: { cid: id } }));
+      }
+    } catch (e) {}
     return out;
   }
 
@@ -586,6 +607,48 @@ window.Y = window.Y || {};
     return m;
   }
 
+  /* ============================================================
+     跟随当前聊天框
+     · markActiveBox(box, cid)：在某个聊天框发消息 / 打开会话时记一笔
+       （落在 YanioChatPerm 的 active.<cid>，不新增存储键）
+     · followState(cid)：读回复设置的 follow 开关与时间窗，返回当前还在跟随的框
+       { on, box, at, windowMs, expired }；关掉时 on=false，按聊天框权限手动挑框
+     ============================================================ */
+  function permApi() {
+    try {
+      if (window.YanioChatPerm) return window.YanioChatPerm;
+      if (window.Y && window.Y.chatPerm) return window.Y.chatPerm;
+      if (window.parent && window.parent !== window && window.parent.YanioChatPerm) return window.parent.YanioChatPerm;
+    } catch (e) {}
+    return null;
+  }
+  function followMs(f) {
+    const o = f || DEFAULTS.follow;
+    const u = U.timeUnitOf ? U.timeUnitOf(o.windowUnit) : 'min';
+    if (U.timeMs) return U.timeMs(o.window, u, DEFAULTS.follow.window, DEFAULTS.follow.windowUnit);
+    const k = ({ s: 1000, min: 60000, h: 3600000 })[u] || 60000;
+    return (Number(o.window) || DEFAULTS.follow.window) * k;
+  }
+  function markActiveBox(box, cid) {
+    const P = permApi();
+    if (!P || typeof P.markActive !== 'function') return false;
+    try { return !!P.markActive(box, cid || undefined); } catch (e) { return false; }
+  }
+  function followState(cid) {
+    const id = cid == null || cid === '' ? activeCid() : String(cid);
+    let f = DEFAULTS.follow;
+    try { f = load(id).follow || DEFAULTS.follow; } catch (e) { f = DEFAULTS.follow; }
+    if (!f.on) return { on: false, box: '', at: 0, windowMs: followMs(f), expired: false };
+    const P = permApi();
+    let la = null;
+    try { if (P && typeof P.lastActive === 'function') la = P.lastActive(id); } catch (e) { la = null; }
+    const winMs = followMs(f);
+    if (!la || !la.box || !la.at) return { on: true, box: '', at: 0, windowMs: winMs, expired: true };
+    const age = Date.now() - (Number(la.at) || 0);
+    if (age > winMs) return { on: true, box: '', at: Number(la.at) || 0, windowMs: winMs, expired: true };
+    return { on: true, box: la.box, at: Number(la.at) || 0, windowMs: winMs, expired: false };
+  }
+
   Y.reply = {
     KEY: KEY,
     SYMS: SYMS.slice(),
@@ -607,6 +670,8 @@ window.Y = window.Y || {};
     cfgFor: cfgFor,
     seedFor: seedFor,
     pickSteal: pickSteal,
-    makeStealRecord: makeStealRecord
+    makeStealRecord: makeStealRecord,
+    markActiveBox: markActiveBox,
+    followState: followState
   };
 })();

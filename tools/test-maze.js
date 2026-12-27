@@ -33,7 +33,9 @@ function openStats(g) {
 console.log('地图配置');
 ['small', 'medium', 'large'].forEach(function (id) {
   const m = M.MAPS[id];
-  ok(id + ' 已配置且尺寸递增', !!m && m.n === (id === 'small' ? 15 : id === 'medium' ? 21 : 25));
+  ok(id + ' 已配置且尺寸递增', !!m && m.n === (id === 'small' ? 15 : id === 'medium' ? 21 : 25) &&
+    Array.isArray(m.sizes) && m.sizes.length >= 3 && m.sizes.indexOf(m.n) >= 0 &&
+    m.sizes.every(function (v, i) { return v % 2 === 1 && (i === 0 || v > m.sizes[i - 1]); }));
 });
 ok('未知地图回退到默认', M.normalizeMap('nope') === M.DEFAULT_MAP && M.normalizeMap('large') === 'large');
 ok('mapInfo 回退默认', M.mapInfo('x').id === M.DEFAULT_MAP);
@@ -133,6 +135,91 @@ ok('rollTakeover 边界正确',
   M.rollTakeover(true, function () { return 0.95; }) === false &&
   M.rollTakeover(false, function () { return 0.8; }) === false &&
   M.rollTakeover(false, function () { return 0.5; }) === true);
+
+console.log('随机地貌与完整关卡（21 种地貌 × 随机尺寸）');
+ok('配置了 21 种不同地貌', M.STYLE_ORDER.length === 21 && M.STYLE_ORDER.every(function (id) { return !!M.STYLES[id]; }));
+(function () {
+  let allValid = true, allConnected = true, allKeys = true, allLocked = true, allSeen = true, allLimit = true;
+  const mapIds = ['small', 'medium', 'large'];
+  M.STYLE_ORDER.forEach(function (style, si) {
+    mapIds.forEach(function (id, mi) {
+      const lv = M.makeLevel(id, { seed: (mi + 1) * 101 + si * 37, style: style });
+      const g = lv.grid, n = g.length, sp = lv.spots;
+      if (lv.style !== style || M.MAPS[id].sizes.indexOf(n) < 0) allValid = false;
+      if (g[1][1] !== 0 || g[n - 2][n - 2] !== 0) allValid = false;
+      if (!(g[0].every(function (v) { return v === 1; }) && g[n - 1].every(function (v) { return v === 1; }) &&
+            g.every(function (row) { return row[0] === 1 && row[n - 1] === 1; }))) allValid = false;
+      const reach = M.distMap(g, 1, 1);
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (g[y][x] === 0 && reach[y][x] < 0) allConnected = false;
+      if (lv.keys.length !== M.MAPS[id].keys) allKeys = false;
+      if (M.unlocked(lv)) allLocked = false;
+      lv.keys.forEach(function (k) {
+        if (g[k.y][k.x] !== 0 || (k.x === sp.exit.x && k.y === sp.exit.y) || k.taken) allValid = false;
+        if (!M.bfs(g, sp.me.x, sp.me.y, k.x, k.y).length || !M.bfs(g, sp.ta.x, sp.ta.y, k.x, k.y).length) allValid = false;
+      });
+      if (!M.bfs(g, sp.me.x, sp.me.y, sp.exit.x, sp.exit.y).length || !M.bfs(g, sp.ta.x, sp.ta.y, sp.exit.x, sp.exit.y).length) allValid = false;
+      if (sp.me.x === sp.exit.x && sp.me.y === sp.exit.y) allValid = false;
+      if (sp.ta.x === sp.exit.x && sp.ta.y === sp.exit.y) allValid = false;
+      const t1 = M.pickTarget(g, sp.me.x, sp.me.y, lv.keys, lv.exit);
+      if (!lv.keys.some(function (k) { return k.x === t1.x && k.y === t1.y; })) allValid = false;
+      lv.keys.forEach(function (k) { k.taken = true; });
+      if (!M.unlocked(lv)) allLocked = false;
+      const t2 = M.pickTarget(g, sp.me.x, sp.me.y, lv.keys, lv.exit);
+      if (t2.x !== lv.exit.x || t2.y !== lv.exit.y) allValid = false;
+      let seenCount = 0;
+      lv.seen.forEach(function (row) { row.forEach(function (v) { seenCount += v; }); });
+      if (!(seenCount > 0 && seenCount < n * n)) allSeen = false;
+      if (!lv.seen[sp.me.y][sp.me.x] || !lv.seen[sp.ta.y][sp.ta.x]) allSeen = false;
+      if (!(lv.limitMs >= 35000 && lv.limitMs <= 600000)) allLimit = false;
+    });
+  });
+  ok('21 种地貌 × 三档随机尺寸都能生成连通的完整迷宫', allValid && allConnected);
+  ok('每关都放齐钥匙并锁住出口，拿齐后解锁', allKeys && allLocked);
+  ok('开局迷雾只点亮起点周围', allSeen);
+  ok('限时按实际路线长度计算在合理区间', allLimit);
+})();
+(function () {
+  ['small', 'medium', 'large'].forEach(function (id) {
+    const styles = {}, grids = {}, sizes = {};
+    for (let seed = 1; seed <= 40; seed++) {
+      const lv = M.makeLevel(id, { seed: seed * 7919 });
+      styles[lv.style] = 1;
+      sizes[lv.grid.length] = 1;
+      grids[lv.grid.map(function (r) { return r.join(''); }).join('|')] = 1;
+    }
+    ok(id + ' 40 个种子覆盖至少 12 种地貌', Object.keys(styles).length >= 12);
+    ok(id + ' 40 个种子覆盖至少 3 种尺寸', Object.keys(sizes).length >= 3);
+    ok(id + ' 40 个种子生成至少 38 张不同地图', Object.keys(grids).length >= 38);
+  });
+  const base = M.makeLevel('medium', { seed: 777 });
+  const next = M.makeLevel('medium', { seed: 778, avoidStyle: base.style, avoidSize: base.grid.length });
+  ok('连续两局不重复地貌和尺寸', next.style !== base.style && next.grid.length !== base.grid.length);
+  const a = M.makeLevel('medium', { seed: 12345, style: 'pillars' });
+  const b = M.makeLevel('medium', { seed: 12345, style: 'pillars' });
+  const c = M.makeLevel('medium', { seed: 12346, style: 'pillars' });
+  ok('同种子同地貌生成同一张地图', JSON.stringify(a.grid) === JSON.stringify(b.grid) && a.exit.x === b.exit.x && a.exit.y === b.exit.y);
+  ok('换种子就换一张不同地图', JSON.stringify(a.grid) !== JSON.stringify(c.grid));
+  ok('pickStyle 随种子变化', (function () {
+    const set = {};
+    for (let s = 1; s <= 60; s++) set[M.pickStyle(s)] = 1;
+    return Object.keys(set).length >= 8;
+  })());
+})();
+
+console.log('迷雾与钥匙规则');
+(function () {
+  const seen = M.emptySeen(9);
+  ok('初始迷雾全暗', seen.every(function (row) { return row.every(function (v) { return v === 0; }); }));
+  M.reveal(seen, 4, 4, 2);
+  ok('reveal 点亮半径内格子', seen[4][4] === 1 && seen[2][4] === 1 && seen[4][2] === 1 && seen[4][6] === 1);
+  ok('reveal 不点亮远处', seen[4][8] === 0 && seen[0][4] === 0 && seen[0][0] === 0);
+  ok('inSight 按两人视野判断', M.inSight(9, 4, 2, { x: 4, y: 4 }, { x: 8, y: 8 }, 2) &&
+    !M.inSight(9, 0, 0, { x: 4, y: 4 }, { x: 8, y: 8 }, 2) &&
+    M.inSight(9, 8, 7, { x: 4, y: 4 }, { x: 8, y: 8 }, 2));
+  const keys = [{ x: 1, y: 1, taken: false }, { x: 2, y: 1, taken: true }];
+  ok('remainingKeys 只数未拿的钥匙', M.remainingKeys(keys) === 1);
+  ok('unlocked 在钥匙拿齐后才为真', !M.unlocked({ keys: keys }) && M.unlocked({ keys: [{ x: 1, y: 1, taken: true }] }) && M.unlocked({ keys: [] }));
+})();
 
 console.log('计时格式');
 ok('不足一分钟', M.fmtTime(5500) === '05.5' && M.fmtTime(0) === '00.0');

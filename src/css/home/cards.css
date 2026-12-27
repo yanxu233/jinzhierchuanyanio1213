@@ -363,3 +363,37 @@
 .lib-contact{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 2px 0}
 .lib-contact-k{flex:0 0 auto;color:rgba(38,36,31,.48)}
 body.night .lib-contact-k{color:rgba(236,233,225,.55)}
+
+/* 图片大图 / 语音试听 */
+.lib-thumb-btn{flex:none;width:40px;height:40px;padding:0;border:0;border-radius:12px;background:none;cursor:zoom-in;-webkit-tap-highlight-color:transparent}
+.lib-thumb-btn .lib-thumb{display:block}
+.lib-thumb-btn:active{transform:scale(.96)}
+.lib-voice-play{
+  flex:none;width:28px;height:28px;display:grid;place-items:center;
+  border-radius:50%;border:1px solid rgba(38,36,31,.12);
+  background:#fff;color:var(--ink);font-size:11px;line-height:1;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;
+  transition:background .16s ease,color .16s ease,transform .12s ease;
+}
+.lib-voice-play.playing{background:#2b2a25;border-color:#2b2a25;color:#fbfaf6}
+.lib-voice-play:active{transform:scale(.94)}
+.lib-lightbox{background:rgba(16,16,14,.82);z-index:92;padding:18px}
+.lib-lightbox-inner{position:relative;max-width:min(92vw,920px);max-height:90vh;display:flex;flex-direction:column;align-items:center;gap:8px}
+.lib-lightbox-img{display:block;max-width:100%;max-height:calc(90vh - 34px);object-fit:contain;border-radius:14px;background:#fff;box-shadow:0 24px 60px -24px rgba(0,0,0,.65)}
+.lib-lightbox-x{
+  position:absolute;top:-10px;right:-10px;z-index:2;width:36px;height:36px;
+  border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#221f1a;
+  font-size:22px;line-height:1;cursor:pointer;box-shadow:0 6px 18px -8px rgba(0,0,0,.5);
+}
+.lib-lightbox-cap{max-width:100%;font-size:11px;line-height:1.6;color:rgba(255,255,255,.82);text-align:center;word-break:break-word}
+
+/* 导入预览：导入目标范围 + TXT 目标分类 */
+.pv-dest{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#f5f4f1;border:1px solid rgba(38,36,31,.06)}
+.pv-dest-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pv-dest-k{font-size:10px;letter-spacing:.08em;color:var(--ink-3);margin-right:2px}
+.pv-dest .lib-app{height:26px;padding:0 10px;font-size:10px}
+.pv-dest-hint{margin:6px 0 0;font-size:9.5px;line-height:1.6;color:var(--ink-3)}
+.pv-dest-warn{margin:6px 0 0;font-size:9.5px;line-height:1.6;color:#b05a35}
+.pv-txt-target{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 8px}
+.pv-txt-target > span{font-size:10px;letter-spacing:.06em;color:var(--ink-3)}
+.pv-target-btn{height:28px;padding:0 10px;font-size:10.5px}

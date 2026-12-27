@@ -919,18 +919,119 @@
     } catch (e) { return true; }
   }
   function chatPermDenied(cap, box, cid) { return !chatPermCan(cap, box, cid); }
-  function proactiveBoxes(cid) {
-    let list = ['sms', 'dm'];
+  const PRO_BOXES = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'];
+  function boxApp(box) {
+    if (box === 'sms') return 'sms';
+    if (box === 'dm') return 'moments';
+    return box;
+  }
+  function boxAlive(box) { return PRO_BOXES.indexOf(box) >= 0 && !appOff(boxApp(box)); }
+  function allProactiveBoxes(cid) {
+    let list = PRO_BOXES.slice();
     try {
       const P = window.YanioChatPerm || (window.Y && window.Y.chatPerm);
-      if (P && typeof P.allowed === 'function') list = P.allowed('proact', cid);
-      else list = list.filter(function (b) { return chatPermCan('proact', b, cid); });
+      if (P && typeof P.allowed === 'function') {
+        const allow = P.allowed('proact', cid) || [];
+        list = list.filter(function (b) { return allow.indexOf(b) >= 0; });
+      } else {
+        list = list.filter(function (b) { return chatPermCan('proact', b, cid); });
+      }
     } catch (e) {}
-    return list.filter(function (b) {
-      if (b === 'sms') return !appOff('sms');
-      if (b === 'dm') return !appOff('moments');
-      return false;
-    });
+    return list.filter(boxAlive);
+  }
+  function lastActiveOf(cid) {
+    try {
+      const P = window.YanioChatPerm || (window.Y && window.Y.chatPerm);
+      if (P && typeof P.lastActive === 'function') return P.lastActive(cid);
+    } catch (e) {}
+    return null;
+  }
+  /* 回复设置「跟随当前聊天框」：
+     follow ＝ 开着跟随、时间窗内、当前框允许主动发 → 只发这个框
+     blocked ＝ 开着跟随、有最近聊过的框但该框不允许主动发 / 应用已卸载 → 先按住不发
+     off ＝ 用户关掉跟随，从允许主动发的框里挑（优先最近聊过的框）
+     idle ＝ 开着跟随但最近没在任何框聊过，沿用原来短信 / 私信最近会话的选法 */
+  function followPlan(cid) {
+    const R = window.Y && window.Y.reply;
+    if (!R || typeof R.followState !== 'function') return { mode: 'off' };
+    const st = R.followState(cid);
+    if (!st || !st.on) return { mode: 'off' };
+    if (!st.box) return { mode: 'idle' };
+    if (PRO_BOXES.indexOf(st.box) < 0) return { mode: 'idle' };
+    if (!boxAlive(st.box) || !chatPermCan('proact', st.box, cid)) return { mode: 'blocked', box: st.box };
+    return { mode: 'follow', box: st.box, at: Number(st.at) || Date.now() };
+  }
+  function fallbackProactiveBox(all, cid, mode, la) {
+    const legacy = all.filter(function (b) { return b === 'sms' || b === 'dm'; });
+    if (legacy.length) {
+      const t = threadForContact(cid, legacy);
+      let box = legacy[0];
+      if (t) {
+        const isD = t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0;
+        box = isD ? 'dm' : 'sms';
+      }
+      if (all.indexOf(box) < 0) box = legacy[0];
+      const msgs = t && t.msgs;
+      const lastAt = msgs && msgs.length ? (Number(msgs[msgs.length - 1].at) || 0) : 0;
+      return { mode: mode, box: box, lastAt: lastAt };
+    }
+    const box = all[0];
+    const lastAt = (la && la.box === box && la.at) ? (Number(la.at) || 0) : 0;
+    return { mode: mode, box: box, lastAt: lastAt };
+  }
+  function proactivePlan(cid) {
+    const fp = followPlan(cid);
+    if (fp.mode === 'blocked') return { blocked: true, box: fp.box };
+    const all = allProactiveBoxes(cid);
+    const la = lastActiveOf(cid);
+    if (fp.mode === 'follow') return { mode: 'follow', box: fp.box, lastAt: fp.at };
+    if (!all.length) return { blocked: true };
+    if (fp.mode === 'off') {
+      if (la && la.box && all.indexOf(la.box) >= 0 && boxAlive(la.box)) {
+        return { mode: 'manual', box: la.box, lastAt: Number(la.at) || 0 };
+      }
+      return fallbackProactiveBox(all, cid, 'manual', la);
+    }
+    return fallbackProactiveBox(all, cid, 'idle', null);
+  }
+  function proKey(info) { return String(info.box || '') + ':' + (Number(info.lastAt) || 0); }
+  function proSig(c, info) {
+    return [c.unit || 'min', c.min, c.max, info.mode || '', info.box || ''].join('|');
+  }
+  function proactivePayload(card) {
+    if (typeof card === 'string') return card ? { text: card } : null;
+    if (!card || typeof card !== 'object') return null;
+    const text = cardText(card);
+    if (card.kind === 'image' || card.kind === 'sticker') {
+      const img = String(card.src || card.img || '');
+      if (img) return { text: text || '[图片]', img: img };
+    }
+    if (card.kind === 'voice') return { text: text || '[语音]' };
+    return text ? { text: text } : null;
+  }
+  function sendProactive(cid, box) {
+    if (!box || !boxAlive(box)) return false;
+    if (!chatPermCan('proact', box, cid)) return false;
+    const card = cardForContact(box === 'dm' ? 'dm' : box, cid);
+    if (box === 'sms' || box === 'dm') {
+      const t = box === 'dm' ? ensureDmThread(cid) : ensureThread(cid);
+      if (!t || !Array.isArray(t.msgs)) return false;
+      push(t, card);
+      return true;
+    }
+    const payload = proactivePayload(card);
+    if (!payload) return false;
+    if (!H.chatBox || typeof H.chatBox.deliver !== 'function') return false;
+    const ok = H.chatBox.deliver(box, cid, payload, { from: 'ta' });
+    if (ok) {
+      /* 让桌面角标 / 小组件知道有新消息（短信 / 私信由 push 自己发，避免重复） */
+      emit('yanio:contact-message', {
+        id: box + '-' + cid, name: contactNameOf(cid, box), at: Date.now(),
+        from: 'them', text: payload.text || '[图片]', img: payload.img || '',
+        contactId: cid, box: box
+      });
+    }
+    return ok;
   }
   function threadForContact(cid, allowed) {
     const allow = Array.isArray(allowed) ? allowed : ['sms', 'dm'];
@@ -972,14 +1073,11 @@
     if (dndOn()) { clearPokeTimer(cid); pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
     const c = pcfg(cid);
     if (!c.on) { clearPokeTimer(cid); pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
-    const boxes = proactiveBoxes(cid);
-    if (!boxes.length) { clearPokeTimer(cid); pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
-    const t = threadForContact(cid, boxes);
-    if (!t || !Array.isArray(t.msgs)) return;
-    const last = t.msgs[t.msgs.length - 1];
-    const lastAt = last ? (Number(last.at) || 0) : 0;
-    const key = String(t.id || '') + ':' + lastAt;
-    const sig = [c.unit || 'min', c.min, c.max].join('|');
+    const info = proactivePlan(cid);
+    if (!info || info.blocked || !info.box) { clearPokeTimer(cid); pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
+    const lastAt = Number(info.lastAt) || 0;
+    const key = proKey(info);
+    const sig = proSig(c, info);
     const now = Date.now();
     let plan = pokePlans[cid];
     if (!plan || plan.key !== key || plan.sig !== sig || !plan.due) {
@@ -1014,14 +1112,11 @@
     if (dndOn()) { pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
     const c = pcfg(cid);
     if (!c.on) { pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
-    const boxes = proactiveBoxes(cid);
-    if (!boxes.length) { pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
-    const t = threadForContact(cid, boxes);
-    if (!t || !Array.isArray(t.msgs)) return;
-    const last = t.msgs[t.msgs.length - 1];
-    const lastAt = last ? (Number(last.at) || 0) : 0;
-    const key = String(t.id || '') + ':' + lastAt;
-    const sig = [c.unit || 'min', c.min, c.max].join('|');
+    const info = proactivePlan(cid);
+    if (!info || info.blocked || !info.box) { pokePlans[cid] = { key: '', sig: '', due: 0 }; return; }
+    const lastAt = Number(info.lastAt) || 0;
+    const key = proKey(info);
+    const sig = proSig(c, info);
     const now = Date.now();
     const plan = pokePlans[cid];
     if (!plan || plan.key !== key || plan.sig !== sig) {
@@ -1034,8 +1129,7 @@
     }
     if (Math.random() * 100 < (Number(c.pct) || 0)) {
       pokePlans[cid] = { key: '', sig: '', due: 0 };
-      const ch = t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0 ? 'dm' : 'sms';
-      push(t, cardForContact(ch, cid));
+      sendProactive(cid, info.box);
       setTimeout(function () { try { maybePokeFor(cid); } catch (e) {} }, 1200);
       return;
     }
@@ -1074,6 +1168,7 @@
     try { maybePoke(); } catch (e) {}
   });
   window.addEventListener('yanio:chatperm', function () { try { maybePoke(); } catch (e) {} });
+  window.addEventListener('yanio:reply-changed', function () { try { maybePoke(); } catch (e) {} });
   window.addEventListener('storage', function (e) {
     if (!e || e.key !== 'yanio.chatperm.v1') return;
     try { maybePoke(); } catch (err) {}

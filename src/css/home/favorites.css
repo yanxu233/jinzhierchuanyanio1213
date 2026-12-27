@@ -42,9 +42,9 @@
 }
 .favc-seal{
   flex:none;width:20px;height:20px;border-radius:5px;display:grid;place-items:center;
-  font-family:var(--serif);font-size:11px;line-height:1;color:#fbf4e9;
-  background:linear-gradient(145deg,#c08b6b,#9c6450);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 2px 5px rgba(90,50,40,.2);
+  font-family:var(--serif);font-size:11px;line-height:1;color:#fbfaf6;
+  background:linear-gradient(145deg,#3a3832,#26241f);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 2px 5px rgba(38,36,31,.2);
   transform:rotate(-3deg);
 }
 .favc-star{
