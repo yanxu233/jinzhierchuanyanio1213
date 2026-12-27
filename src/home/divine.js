@@ -50,7 +50,22 @@
     const c = state.card;
     if (!c) {
       return '<div class="dvn-empty" aria-live="polite">' +
-        '<span class="dvn-backstack" aria-hidden="true"><i></i><i></i><i></i></span>' +
+        '<span class="dvn-backstack" aria-hidden="true">' +
+          '<svg viewBox="0 0 104 108">' +
+            '<g class="dvn-bk" transform="rotate(-13 52 52)">' +
+              '<rect class="dvn-bk-card" x="30" y="12" width="44" height="80" rx="7"/>' +
+              '<path class="dvn-bk-star" d="M52 42l2.5 7.5L62 52l-7.5 2.5L52 62l-2.5-7.5L42 52l7.5-2.5z"/>' +
+            '</g>' +
+            '<g class="dvn-bk" transform="rotate(12 52 52)">' +
+              '<rect class="dvn-bk-card" x="30" y="12" width="44" height="80" rx="7"/>' +
+              '<path class="dvn-bk-star" d="M52 42l2.5 7.5L62 52l-7.5 2.5L52 62l-2.5-7.5L42 52l7.5-2.5z"/>' +
+            '</g>' +
+            '<g class="dvn-bk">' +
+              '<rect class="dvn-bk-card" x="30" y="12" width="44" height="80" rx="7"/>' +
+              '<path class="dvn-bk-star" d="M52 42l2.5 7.5L62 52l-7.5 2.5L52 62l-2.5-7.5L42 52l7.5-2.5z"/>' +
+            '</g>' +
+          '</svg>' +
+        '</span>' +
         '<b>还没有抽牌</b>' +
         '<span>选好牌副与谁来抽，点下面的按钮随机看一张牌面意思。</span>' +
       '</div>';
@@ -65,7 +80,11 @@
       '</div>' +
       '<div class="dvn-card-main">' +
         '<span class="dvn-mark" aria-hidden="true">' +
-          '<svg viewBox="0 0 48 48"><rect x="10" y="6" width="22" height="32" rx="4"/><rect x="17" y="10" width="22" height="32" rx="4"/><path d="M28 17l1.7 4.3L34 23l-4.3 1.7L28 29l-1.7-4.3L22 23l4.3-1.7z"/></svg>' +
+          '<svg viewBox="0 0 48 48">' +
+            '<rect x="10.5" y="4.5" width="27" height="39" rx="5.5"/>' +
+            '<path class="dvn-mark-moon" transform="translate(23.2 25) scale(.58) translate(-12 -12)" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>' +
+            '<path class="dvn-mark-star" d="M31.2 13l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z"/>' +
+          '</svg>' +
         '</span>' +
         '<h4 class="dvn-card-name">' + esc(c.name || '未知牌') + '</h4>' +
         '<span class="dvn-card-en">' + esc(c.en || '') + '</span>' +

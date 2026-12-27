@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.4', build: '20261227m', date: '2026-12-27', name: '初雪内测' };
+  const APP = { version: '0.4.5', build: '20261227n', date: '2026-12-27', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,14 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.5", d: "2026-12-27", name: "占卜牌面与图标矢量重绘",
+      items: [
+        "「占卜」牌面中央徽记重画：改成卡框内一枚月牙加星芒的矢量图，正位 / 逆位都更干净",
+        "「占卜」未抽牌时的空状态插画改为三张扇形叠放的牌背矢量图，浅色与夜间模式同步适配",
+        "桌面「占卜」应用图标同步重画：卡框内换成月牙星芒，与牌面徽记保持一致"
+      ]
+    },
     {
       v: "0.4.4", d: "2026-12-27", name: "音乐私信联动与 qchat 我的页精修",
       items: [

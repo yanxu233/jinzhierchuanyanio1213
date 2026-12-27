@@ -55,19 +55,10 @@
 }
 .dvn-empty b{font-family:var(--serif);font-size:15px;font-weight:600;letter-spacing:.04em;color:var(--ink-2)}
 .dvn-empty > span:last-child{max-width:220px;font-size:10px;line-height:1.7;color:var(--ink-3)}
-.dvn-backstack{position:relative;width:70px;height:92px;margin-bottom:4px}
-.dvn-backstack i{
-  position:absolute;left:50%;top:50%;width:52px;height:74px;border-radius:9px;
-  border:1px solid rgba(38,36,31,.14);
-  background:
-    radial-gradient(circle at 50% 50%, rgba(38,36,31,.13) 0 2px, rgba(38,36,31,0) 2.6px),
-    repeating-linear-gradient(45deg, rgba(38,36,31,.035) 0 2px, rgba(38,36,31,0) 2px 6px),
-    linear-gradient(155deg,#fffdf9,#eeeae1);
-  box-shadow:0 9px 18px -15px rgba(20,24,30,.45),inset 0 1px 0 rgba(255,255,255,.96);
-}
-.dvn-backstack i:nth-child(1){transform:translate(-50%,-50%) rotate(-9deg) translate(-13px,1px)}
-.dvn-backstack i:nth-child(2){transform:translate(-50%,-50%) rotate(7deg) translate(13px,1px)}
-.dvn-backstack i:nth-child(3){transform:translate(-50%,-50%) rotate(-1deg)}
+.dvn-backstack{display:block;width:94px;height:98px;margin-bottom:2px}
+.dvn-backstack svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 7px 10px rgba(20,24,30,.1))}
+.dvn-backstack .dvn-bk-card{fill:#fffdf9;stroke:rgba(38,36,31,.16);stroke-width:1.1}
+.dvn-backstack .dvn-bk-star{fill:rgba(38,36,31,.15);stroke:none}
 
 .dvn-card{
   position:relative;overflow:hidden;
@@ -97,9 +88,11 @@
 }
 .dvn-pill.rev{color:#fbfaf6;background:#3a3832}
 .dvn-card-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2px 2px 0}
-.dvn-mark{display:grid;place-items:center;width:54px;height:54px;margin-bottom:8px;color:var(--ink-2);opacity:.82}
+.dvn-mark{display:grid;place-items:center;width:54px;height:54px;margin-bottom:8px;color:var(--ink-2);opacity:.9}
 .dvn-card.is-rev .dvn-mark svg{transform:rotate(180deg)}
 .dvn-mark svg{width:48px;height:48px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s ease}
+.dvn-mark svg .dvn-mark-moon{fill:currentColor;stroke:none;opacity:.9}
+.dvn-mark svg .dvn-mark-star{fill:currentColor;stroke:none;opacity:.82}
 .dvn-card-name{
   margin:0;font-family:var(--serif);font-size:25px;font-weight:600;
   line-height:1.22;letter-spacing:.06em;color:var(--ink);overflow-wrap:anywhere;
@@ -151,13 +144,8 @@ body.night .dvn-card.is-rev{
     radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.09), rgba(255,255,255,0) 58%),
     linear-gradient(152deg,rgba(32,33,40,.9),rgba(18,19,24,.8));
 }
-body.night .dvn-backstack i{
-  background:
-    radial-gradient(circle at 50% 50%, rgba(236,233,225,.16) 0 2px, rgba(236,233,225,0) 2.6px),
-    repeating-linear-gradient(45deg, rgba(236,233,225,.035) 0 2px, rgba(236,233,225,0) 2px 6px),
-    linear-gradient(155deg,rgba(60,62,72,.9),rgba(34,36,43,.9));
-  border-color:rgba(255,255,255,.12);
-}
+body.night .dvn-backstack .dvn-bk-card{fill:#2b2d37;stroke:rgba(255,255,255,.14)}
+body.night .dvn-backstack .dvn-bk-star{fill:rgba(236,233,225,.18)}
 body.night .dvn-pill{background:rgba(255,255,255,.1);color:var(--ink-2)}
 body.night .dvn-pill.rev{background:#ece9e1;color:#17181d}
 body.night .dvn-card-foot{border-top-color:rgba(236,233,225,.1)}
