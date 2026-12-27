@@ -55,13 +55,6 @@
     comment: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.2A2.2 2.2 0 0 1 6.7 4h10.6a2.2 2.2 0 0 1 2.2 2.2v7.2a2.2 2.2 0 0 1-2.2 2.2h-4.6L8.4 19.4v-3.8H6.7a2.2 2.2 0 0 1-2.2-2.2z"/></svg>',
     chatTab: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 4.5c-3.1 0-5.6 2.1-5.6 4.7 0 1.2.5 2.2 1.3 3l-.7 2.3 2.6-.9c.8.3 1.6.4 2.4.4 3.1 0 5.6-2.1 5.6-4.8S12.3 4.5 9.2 4.5z"/><path d="M15.1 8.9c2.7.2 4.9 2.1 4.9 4.5 0 1-.4 1.9-1.1 2.7l.8 2.3-2.7-.9c-.7.2-1.4.3-2.1.3-2.4 0-4.4-1.2-5-3"/></svg>',
     contactsTab: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.8 19.5c.5-3.2 2.6-5 5.2-5s4.7 1.8 5.2 5"/><circle cx="17" cy="9.8" r="2.2"/><path d="M16.2 14.9c2.2.2 3.7 1.6 4.3 4.2"/></svg>',
-    discoverTab: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5 13.6 13.6 8.5 15.5 10.4 10.4Z"/></svg>',
-    video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="12.6" height="12" rx="2.4"/><path d="m16.1 10.4 4.4-2.6v8.4l-4.4-2.6z"/><path d="M8 10.2l3.6 1.8-3.6 1.8z" fill="currentColor" stroke="none"/></svg>',
-    scan: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9V5.5H8M16 5.5h3.5V9M19.5 15v3.5H16M8 18.5H4.5V15"/><path d="M4.5 12h15"/></svg>',
-    shake: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.8" width="8" height="16.4" rx="2"/><path d="M4.5 9v6M2.4 10.2v3.6M19.5 9v6M21.6 10.2v3.6"/></svg>',
-    look: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 12c1.8-3.3 4.8-5.2 8.6-5.2S18.8 8.7 20.6 12c-1.8 3.3-4.8 5.2-8.6 5.2S5.2 15.3 3.4 12z"/><circle cx="12" cy="12" r="2.6"/></svg>',
-    nearby: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.4s6-5 6-10a6 6 0 1 0-12 0c0 5 6 10 6 10z"/><circle cx="12" cy="10.2" r="2"/></svg>',
-    qr: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h1.5M20 14v1.5"/></svg>',
     meTab: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.4"/><path d="M5 20c.7-3.8 3.3-6 7-6s6.3 2.2 7 6"/></svg>'
   };
 
@@ -70,7 +63,6 @@
     chats: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><path d="M9.3 4.4c-3.2 0-5.8 2.1-5.8 4.8 0 1.3.6 2.4 1.6 3.3l-.8 2.5 2.9-1.1c.6.1 1.3.2 2.1.2 3.2 0 5.8-2.2 5.8-4.9S12.5 4.4 9.3 4.4z"/><path class="vc-fill-gap" d="M15.8 10.4c-2.5 0-4.5 1.8-4.5 4.1 0 1.1.5 2 1.3 2.7l-.6 2.1 2.4-.9c.4.1.9.1 1.4.1 2.5 0 4.5-1.8 4.5-4s-2-4.1-4.5-4.1z"/></svg>',
     contacts: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><path d="M9 5.2a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4zM3.6 19.6c.3-3.4 2.4-5.6 5.4-5.6s5.1 2.2 5.4 5.6z"/><path d="M16.8 8.4a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM14.4 14.6c.7-.4 1.5-.6 2.4-.6 2.2 0 3.7 1.6 4.1 4.3z"/></svg>',
     moments: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><rect x="3.2" y="4.8" width="17.6" height="14.4" rx="3.2"/><circle class="vc-fill-cut" cx="8.7" cy="9.6" r="1.6"/><path class="vc-fill-cut" d="M5.1 17.5l4.7-4.6 3.1 3 2.4-2.3 4 3.8z"/></svg>',
-    discover: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><circle cx="12" cy="12" r="8.6"/><path class="vc-fill-cut" d="M15.8 8.2 13.8 13.8 8.2 15.8 10.2 10.2Z"/></svg>',
     me: '<svg viewBox="0 0 24 24" aria-hidden="true" class="vc-fill-svg"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20c.6-4 3.2-6.2 7.2-6.2s6.6 2.2 7.2 6.2z"/></svg>'
   };
 
@@ -87,7 +79,7 @@
   ];
   const EMOJI_TABS = [{ id: 'recent', label: '最近', icon: '🕘' }].concat(EMOJI_GROUPS.map(function (g) {
     return { id: g.id, label: g.label, icon: g.icon };
-  }));
+  })).concat([{ id: 'sticker', label: '表情包', icon: '🖼️' }]);
   const EMOJIS = EMOJI_GROUPS.reduce(function (all, g) { return all.concat(g.list); }, []);
 
   const BLESSINGS = [
@@ -128,7 +120,8 @@
     paw: '<circle cx="7" cy="9" r="2"/><circle cx="12" cy="6.4" r="2"/><circle cx="17" cy="9" r="2"/><path d="M7.5 15.5c0-2.5 2-4.5 4.5-4.5s4.5 2 4.5 4.5c0 2-1.8 3.5-4.5 3.5s-4.5-1.5-4.5-3.5z"/>',
     game: '<rect x="3.5" y="8" width="17" height="9" rx="4.5"/><path d="M8 10.5v4M6 12.5h4M15.5 11.5h.01M17.8 13.5h.01" stroke-width="2"/>',
     headphones: '<path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><rect x="3.5" y="13.5" width="4" height="6.5" rx="1.6"/><rect x="16.5" y="13.5" width="4" height="6.5" rx="1.6"/>',
-    person: '<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20c.5-3.8 2.9-6 6.5-6s6 2.2 6.5 6"/>'
+    person: '<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20c.5-3.8 2.9-6 6.5-6s6 2.2 6.5 6"/>',
+    poke: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 11V5.8a1.5 1.5 0 0 1 3 0V10"/><path d="M12.2 9.8a1.4 1.4 0 0 1 2.8 0v1.4"/><path d="M15 11a1.4 1.4 0 0 1 2.8 0v2.8c0 3.6-2.2 5.8-5.6 5.8h-1.1c-1.9 0-3.4-.9-4.5-2.6l-2.4-3.9a1.5 1.5 0 0 1 2.4-1.7l1.6 1.5"/></svg>'
   };
   const STATUS_GROUPS = [
     { title: '心情想法', items: [
@@ -363,7 +356,7 @@
       paySlips: [],
       payUnread: 0,
       settings: { enterSend: true, days3: true },
-      look: { dark: 'auto', fontScale: 1, chatBg: '', chatBgBy: {}, momentsSeenAt: 0 },
+      look: { dark: 'auto', fontScale: 1, chatBg: '', chatBgBy: {} },
       seededAt: Date.now()
     };
   }
@@ -381,7 +374,9 @@
     }
     if (kind === 'img') {
       if (!m.img) return null;
-      return { id: id, from: from, kind: 'img', text: '', img: String(m.img), at: at };
+      const o = { id: id, from: from, kind: 'img', text: '', img: String(m.img), at: at };
+      if (m.sticker) o.sticker = 1;
+      return o;
     }
     if (kind === 'packet') {
       const p = m.packet || {};
@@ -640,7 +635,6 @@
       });
     }
     out.look.chatBgBy = bgBy;
-    out.look.momentsSeenAt = Number(out.look.momentsSeenAt) || 0;
     return out;
   }
 
@@ -696,7 +690,7 @@
   function unreadTotal() { return unreadTotalOf(DB); }
   function previewOf(m) {
     if (!m) return '';
-    if (m.kind === 'img') return '[图片]';
+    if (m.kind === 'img') return m.sticker ? '[表情]' : '[图片]';
     if (m.kind === 'packet') {
       const bless = String((m.packet && m.packet.bless) || '').trim();
       return '[微信红包]' + (bless ? ' ' + bless : '');
@@ -822,6 +816,7 @@
     statusBusy: false,
     lastView: '', prevView: '', navAnim: '',
     emojiTab: 'smile', recentEmojis: [],
+    stickerItems: [], lastAvaTap: null,
     bgScope: 'global',
     modal: null,
     pending: {}, timers: []
@@ -842,7 +837,7 @@
     }
     if (UI.view === 'moments') {
       return '<header class="vc-top vc-top-cover">' +
-        '<button type="button" class="vc-top-backtext vc-top-backicon" data-vc="back" aria-label="返回">' + ICO.back + '</button>' +
+        '<span class="vc-top-sp" aria-hidden="true"></span>' +
         '<button type="button" class="vc-top-btn" data-vc="new-post" aria-label="发布动态">' + ICO.camera + '</button>' +
       '</header>';
     }
@@ -868,7 +863,6 @@
       return '<header class="vc-top vc-top-chats">' +
         '<b class="vc-top-title vc-top-left">微信</b>' +
         '<div class="vc-top-actions">' +
-          '<button type="button" class="vc-top-icon" data-vc="open-chat-search" aria-label="搜索聊天记录">' + ICO.search + '</button>' +
           '<button type="button" class="vc-top-icon" data-vc="toggle-plus-menu" aria-label="更多">' + ICO.plus + '</button>' +
         '</div>' +
       '</header>';
@@ -880,21 +874,12 @@
         '<button type="button" class="vc-top-icon" data-vc="contacts-info" aria-label="添加朋友">' + ICO.plus + '</button>' +
       '</header>';
     }
-    if (UI.view === 'discover') {
-      return '<header class="vc-top vc-top-main">' +
-        '<span class="vc-top-sp" aria-hidden="true"></span>' +
-        '<b class="vc-top-title">发现</b>' +
-        '<span class="vc-top-sp" aria-hidden="true"></span>' +
-      '</header>';
-    }
     const titles = {
       collection: '收藏', settings: '设置', profile: '个人资料',
       pay: '微信支付', cards: '亲属卡', works: '作品', emojis: '表情',
       newfriends: '新的朋友', groups: '群聊', tags: '标签',
       slip: '账单详情', chatbg: '聊天背景', darkmode: '深色模式',
-      fontsize: '字体大小', about: '关于 VChat',
-      video: '视频号', live: '直播', scan: '扫一扫', shake: '摇一摇',
-      look: '看一看', search: '搜一搜', nearby: '附近'
+      fontsize: '字体大小', about: '关于 VChat'
     };
     let title = titles[UI.view] || '';
     if (UI.view === 'official' || UI.view === 'service') title = UI.subTitle || '公众号';
@@ -913,7 +898,7 @@
     const list = [
       { id: 'chats', label: '微信', line: ICO.chatTab, fill: TAB_FILL.chats, badge: unread },
       { id: 'contacts', label: '通讯录', line: ICO.contactsTab, fill: TAB_FILL.contacts },
-      { id: 'discover', label: '发现', line: ICO.discoverTab, fill: TAB_FILL.discover },
+      { id: 'moments', label: '朋友圈', line: ICO.image, fill: TAB_FILL.moments },
       { id: 'me', label: '我', line: ICO.meTab, fill: TAB_FILL.me }
     ];
     return '<nav class="vc-tabs" aria-label="VChat 导航">' + list.map(function (t) {
@@ -974,45 +959,6 @@
         '</span>' +
       '</span>' +
     '</button>';
-  }
-
-  function latestContactPostAt() {
-    let latest = 0;
-    (DB.posts || []).forEach(function (p) {
-      if (p && p.cid !== 'me' && findContact(p.cid)) latest = Math.max(latest, Number(p.at) || 0);
-    });
-    return latest;
-  }
-  function discoverTemplate() {
-    const dot = latestContactPostAt() > (Number(DB.look && DB.look.momentsSeenAt) || 0);
-    function row(go, title, ic, cls, extra) {
-      return '<button type="button" class="vc-row vc-disc-row" data-vc="go" data-go="' + esc(go) + '" data-title="' + esc(title) + '">' +
-        '<span class="vc-row-ic ' + cls + '">' + ic + '</span>' +
-        '<span class="vc-row-main"><b>' + esc(title) + '</b></span>' +
-        (extra || '') +
-        '<span class="vc-chev">' + ICO.chev + '</span>' +
-      '</button>';
-    }
-    return '<div class="vc-body vc-discover-body">' +
-      '<div class="vc-card-list">' +
-        row('moments', '朋友圈', ICO.image, 'd-moments', dot ? '<i class="vc-row-dot" aria-label="有新动态"></i>' : '') +
-      '</div>' +
-      '<div class="vc-card-list">' +
-        row('video', '视频号', ICO.video, 'd-video') +
-        row('live', '直播', ICO.camera, 'd-live') +
-      '</div>' +
-      '<div class="vc-card-list">' +
-        row('scan', '扫一扫', ICO.scan, 'd-scan') +
-        row('shake', '摇一摇', ICO.shake, 'd-shake') +
-      '</div>' +
-      '<div class="vc-card-list">' +
-        row('look', '看一看', ICO.look, 'd-look') +
-        row('search', '搜一搜', ICO.search, 'd-search') +
-      '</div>' +
-      '<div class="vc-card-list">' +
-        row('nearby', '附近', ICO.nearby, 'd-nearby') +
-      '</div>' +
-    '</div>';
   }
 
   function chatsTemplate() {
@@ -1847,7 +1793,7 @@
 
   function vcMsgPreview(m) {
     if (!m) return '';
-    if (m.kind === 'img') return '[图片]';
+    if (m.kind === 'img') return m.sticker ? '[表情]' : '[图片]';
     if (m.kind === 'voice') return '[语音 ' + Math.max(1, Math.round(Number(m.voice && m.voice.dur) || 1)) + '″]';
     if (m.kind === 'packet') return '[红包] ' + ((m.packet && m.packet.bless) || '');
     if (m.kind === 'transfer') return '[转账]' + ((m.transfer && m.transfer.note) ? ' ' + m.transfer.note : '');
@@ -1870,7 +1816,7 @@
     const qHtml = vcQuoteHtml(m, c);
     let content;
     if (m.kind === 'img' && m.img) {
-      content = '<button type="button" class="vc-bubble-img" data-vc="preview" data-mid="' + mid + '" aria-label="查看图片">' +
+      content = '<button type="button" class="vc-bubble-img' + (m.sticker ? ' sticker' : '') + '" data-vc="preview" data-mid="' + mid + '" aria-label="' + (m.sticker ? '查看表情包' : '查看图片') + '">' +
         (postImgTag(m.img) || '<img src="' + esc(m.img) + '" alt="聊天图片">') + '</button>';
     } else if (m.kind === 'voice') {
       const dur = Math.max(1, Math.round(Number(m.voice && m.voice.dur) || 1));
@@ -1920,6 +1866,8 @@
       { act: 'pick-img', label: '相册', ic: ICO.image },
       { act: 'pick-camera', label: '拍摄', ic: ICO.camera },
       { act: 'pick-file', label: '文件', ic: ICO.file },
+      { act: 'open-sticker', label: '表情包', ic: ICO.face },
+      { act: 'poke-contact', label: '拍一拍', ic: ICO.poke },
       { act: 'open-packet', label: '红包', ic: ICO.packet },
       { act: 'open-transfer', label: '转账', ic: ICO.transfer },
       { act: 'open-family', label: '亲属卡', ic: ICO.familyCard },
@@ -1930,6 +1878,28 @@
       return '<button type="button" class="vc-plus-item" data-vc="' + it.act + '">' +
         '<span class="vc-plus-ic">' + it.ic + '</span><span>' + it.label + '</span></button>';
     }).join('');
+  }
+
+  /* 手动发送用的字卡库表情包（聊天 · 表情包）与拍一拍动作 */
+  function vcStickerItems(cid) {
+    const out = [];
+    const seen = {};
+    vcMaterialPool(cid, 'import.表情包').forEach(function (x) {
+      if (!x || !x.src) return;
+      const src = String(x.src).trim();
+      if (!src || seen[src]) return;
+      seen[src] = 1;
+      out.push({ src: src, text: String(x.text || '表情包') });
+    });
+    return out;
+  }
+  function vcPokeAction(cid) {
+    const list = [];
+    vcMaterialPool(cid, 'import.拍一拍').forEach(function (x) {
+      const t = vcCardText(x);
+      if (t && list.indexOf(t) < 0) list.push(t);
+    });
+    return list.length ? list[Math.floor(Math.random() * list.length)] : '拍了拍';
   }
 
   function chatTemplate() {
@@ -1983,18 +1953,31 @@
     const canSend = draft.trim().length > 0 && !UI.voiceMode;
     const tabId = UI.emojiTab || 'smile';
     let emojiList = UI.recentEmojis || [];
-    if (tabId !== 'recent') {
-      let found = false;
-      for (let gi = 0; gi < EMOJI_GROUPS.length; gi++) {
-        if (EMOJI_GROUPS[gi].id === tabId) { emojiList = EMOJI_GROUPS[gi].list; found = true; break; }
+    let stickerList = [];
+    let emojiHtml = '';
+    if (tabId === 'sticker') {
+      stickerList = vcStickerItems(UI.cid);
+      UI.stickerItems = stickerList;
+      emojiHtml = stickerList.length
+        ? stickerList.map(function (it, i) {
+            const src = postImgTag(it.src) || '<img src="' + esc(it.src) + '" alt="">';
+            return '<button type="button" class="vc-sticker-cell" data-vc="send-sticker" data-i="' + i + '" aria-label="表情包 ' + esc(it.text) + '">' + src + '</button>';
+          }).join('')
+        : '<div class="vc-emoji-empty">还没有表情包<span>去桌面「字卡库 → 聊天 → 表情包」添加后这里会出现</span></div>';
+    } else {
+      if (tabId !== 'recent') {
+        let found = false;
+        for (let gi = 0; gi < EMOJI_GROUPS.length; gi++) {
+          if (EMOJI_GROUPS[gi].id === tabId) { emojiList = EMOJI_GROUPS[gi].list; found = true; break; }
+        }
+        if (!found) emojiList = EMOJI_GROUPS[0].list;
       }
-      if (!found) emojiList = EMOJI_GROUPS[0].list;
+      emojiHtml = emojiList.length
+        ? emojiList.map(function (e) {
+            return '<button type="button" data-vc="emoji" data-emoji="' + esc(e) + '" aria-label="表情 ' + esc(e) + '">' + e + '</button>';
+          }).join('')
+        : '<div class="vc-emoji-empty">' + (tabId === 'recent' ? '还没有用过的表情' : '暂无表情') + '</div>';
     }
-    const emojiHtml = emojiList.length
-      ? emojiList.map(function (e) {
-          return '<button type="button" data-vc="emoji" data-emoji="' + esc(e) + '" aria-label="表情 ' + esc(e) + '">' + e + '</button>';
-        }).join('')
-      : '<div class="vc-emoji-empty">' + (tabId === 'recent' ? '还没有用过的表情' : '暂无表情') + '</div>';
     const emojiTabsHtml = EMOJI_TABS.map(function (t) {
       return '<button type="button" class="vc-emoji-tab' + (t.id === tabId ? ' on' : '') + '" data-vc="emoji-tab" data-tab="' + esc(t.id) + '" aria-label="' + esc(t.label) + '">' +
         '<span>' + t.icon + '</span><em>' + esc(t.label) + '</em></button>';
@@ -2007,13 +1990,8 @@
         '<span class="vc-quote-text">' + esc(String(q.text || '').slice(0, 120)) + '</span>' +
         '<button type="button" class="vc-quote-x" data-vc="quote-cancel" aria-label="取消引用">×</button></div>'
       : '';
-    return '<div class="vc-chat' + (bg ? ' has-bg' : '') + '"' + chatStyle + '>' +
+    return '<div class="vc-chat' + (bg ? ' has-bg' : '') + (UI.panel ? ' has-panel' : '') + '"' + chatStyle + '>' +
       '<div class="vc-msgs" data-vc-msgs>' + body + '</div>' +
-      '<div class="vc-panel vc-emoji-panel" data-vc-panel="emoji"' + (UI.panel === 'emoji' ? '' : ' hidden') + '>' +
-        '<div class="vc-emoji">' + emojiHtml + '</div>' +
-        '<div class="vc-emoji-tabs">' + emojiTabsHtml + '</div>' +
-      '</div>' +
-      '<div class="vc-panel vc-plus" data-vc-panel="plus"' + (UI.panel === 'plus' ? '' : ' hidden') + '>' + plusPanelHtml() + '</div>' +
       quoteBar +
       '<div class="vc-inputbar' + (UI.voiceMode ? ' is-voice' : '') + '">' +
         '<button type="button" class="vc-inp-btn vc-inp-voice' + (UI.voiceMode ? ' on' : '') + '" data-vc="toggle-voice" aria-label="' + (UI.voiceMode ? '切换键盘输入' : '语音输入') + '" aria-pressed="' + (UI.voiceMode ? 'true' : 'false') + '">' + (UI.voiceMode ? ICO.keyboard : ICO.voice) + '</button>' +
@@ -2024,6 +2002,11 @@
         '<button type="button" class="vc-inp-btn' + (UI.panel === 'plus' ? ' on' : '') + '" data-vc="toggle-plus" aria-label="更多功能" aria-expanded="' + (UI.panel === 'plus' ? 'true' : 'false') + '"' + (canSend ? ' hidden' : '') + '>' + ICO.plus + '</button>' +
         '<button type="button" class="vc-send" data-vc="send"' + (canSend ? '' : ' hidden') + '>发送</button>' +
       '</div>' +
+      '<div class="vc-panel vc-emoji-panel" data-vc-panel="emoji"' + (UI.panel === 'emoji' ? '' : ' hidden') + '>' +
+        '<div class="vc-emoji' + (tabId === 'sticker' ? ' vc-sticker-grid' : '') + '">' + emojiHtml + '</div>' +
+        '<div class="vc-emoji-tabs">' + emojiTabsHtml + '</div>' +
+      '</div>' +
+      '<div class="vc-panel vc-plus" data-vc-panel="plus"' + (UI.panel === 'plus' ? '' : ' hidden') + '>' + plusPanelHtml() + '</div>' +
     '</div>';
   }
 
@@ -2274,7 +2257,6 @@
       case 'chat': content = chatTemplate(); break;
       case 'chats': content = chatsTemplate(); break;
       case 'contacts': content = contactsTemplate(); break;
-      case 'discover': content = discoverTemplate(); break;
       case 'me': content = meTemplate(); break;
       case 'status': content = statusTemplate(); break;
       case 'moments': content = momentsTemplate(); break;
@@ -2296,23 +2278,17 @@
       case 'official':
       case 'service': content = officialTemplate(); break;
       case 'slip': content = slipTemplate(); break;
-      default:
-        if (['video', 'live', 'scan', 'shake', 'look', 'search', 'nearby'].indexOf(UI.view) >= 0) {
-          content = emptySubTemplate((UI.subTitle || '这个功能') + '暂未开放', 'VChat 目前把重点放在聊天和朋友圈，这个入口先保留在这里。');
-        } else {
-          content = chatsTemplate();
-        }
+      default: content = chatsTemplate();
     }
     const isChat = UI.view === 'chat';
-    const ROOTS = ['chats', 'contacts', 'discover', 'me'];
+    const ROOTS = ['chats', 'contacts', 'moments', 'me'];
     const isRoot = ROOTS.indexOf(UI.view) >= 0;
     const look = DB.look || {};
     const darkCls = look.dark === 'on' ? ' is-dark' : (look.dark === 'off' ? ' is-light' : '');
     const animCls = UI.navAnim === 'push' ? ' vc-push' : (UI.navAnim === 'fade' ? ' vc-enter' : '');
     const cls = 'vc-app' + (isChat ? ' is-chat' : '') + (isRoot ? '' : ' is-sub') + darkCls + animCls +
       ((UI.view === 'moments' || UI.view === 'author') ? ' is-moments' : '') + (UI.view === 'contacts' ? ' is-contacts' : '') +
-      (UI.view === 'me' ? ' is-me' : '') + (UI.view === 'chats' ? ' is-chats' : '') +
-      (UI.view === 'discover' ? ' is-discover' : '');
+      (UI.view === 'me' ? ' is-me' : '') + (UI.view === 'chats' ? ' is-chats' : '');
     const homebar = isRoot ? '<button type="button" class="vc-homebar" data-vc="exit" aria-label="返回桌面" title="返回桌面"><i></i></button>' : '';
     return '<div class="' + cls + '" data-vc-app style="--vc-scale:' + fontScaleValue() + '">' +
       topTemplate() + content + (isRoot ? tabsTemplate() + homebar : '') +
@@ -2622,7 +2598,7 @@
     UI.modal = null;
   }
   function enterTab(tab) {
-    if (['chats', 'contacts', 'discover', 'me'].indexOf(tab) < 0) tab = 'chats';
+    if (['chats', 'contacts', 'moments', 'me'].indexOf(tab) < 0) tab = 'chats';
     UI.stack = [];
     UI.tab = tab;
     UI.view = tab;
@@ -2654,13 +2630,6 @@
     clearTransient();
     if (view === 'pay') markPayRead();
     paint({ scrollBody: 0 });
-  }
-  function openMoments() {
-    if (DB.look) {
-      DB.look.momentsSeenAt = Date.now();
-      saveSoon();
-    }
-    openSub('moments', '朋友圈');
   }
   function openSlip(sid) {
     UI.stack.push(UI.view);
@@ -2696,7 +2665,7 @@
     if (UI.panel) { UI.panel = ''; paint(); return; }
     UI.navAnim = '';
     if (!UI.stack.length) {
-      if (['chats', 'contacts', 'discover', 'me'].indexOf(UI.view) >= 0) return;
+      if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) >= 0) return;
       UI.view = UI.tab || 'chats';
       paint({ scrollBody: 0 });
       return;
@@ -2708,7 +2677,7 @@
     UI.voiceMode = false; UI.expandStack = ''; UI.holdStart = 0; UI.holdEl = null;
     if (UI.view !== 'author') UI.authorCid = '';
     if (wasChat) UI.cid = '';
-    if (['chats', 'contacts', 'discover', 'me'].indexOf(UI.view) >= 0) UI.tab = UI.view;
+    if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) >= 0) UI.tab = UI.view;
     if (wasChat && UI.view === 'contacts') paint({ scrollBody: 0 });
     else if (UI.view === 'chat') paint({ scrollBottom: true });
     else paint({ scrollBody: 0 });
@@ -2863,6 +2832,32 @@
     }
     const timer = setTimeout(deliver, baseWait);
     UI.timers.push(timer);
+  }
+
+  function sendSticker(item) {
+    if (!item || !item.src || UI.view !== 'chat' || !UI.cid) return null;
+    const cid = UI.cid;
+    const sent = appendMsg(cid, { from: 'me', kind: 'img', img: item.src, sticker: 1 });
+    if (sent) {
+      paint({ scrollBottom: true });
+      scheduleReply(cid);
+    }
+    return sent;
+  }
+
+  function sendPoke(cid) {
+    if (!cid || !findContact(cid)) return null;
+    const c = findContact(cid);
+    const raw = vcPokeAction(cid) || '拍了拍';
+    const name = '「' + ((c && c.name) || '对方') + '」';
+    const action = raw.replace(/你(?!们)/g, name);
+    const line = /^我/.test(action) ? action.replace(/^我/, '你') : ('你' + action);
+    const m = appendMsg(cid, { kind: 'sys', text: line });
+    if (m) {
+      if (UI.view === 'chat' && UI.cid === cid) paint({ scrollBottom: true });
+      scheduleReply(cid);
+    }
+    return m;
   }
 
   function sendText() {
@@ -3174,7 +3169,7 @@
     else prev = UI.view || prev;
     UI.view = prev;
     UI.navAnim = '';
-    if (['chats', 'contacts', 'discover', 'me'].indexOf(UI.view) >= 0) UI.tab = UI.view;
+    if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) >= 0) UI.tab = UI.view;
     UI.search = ''; UI.postMenu = ''; UI.panel = ''; UI.sheet = ''; UI.preview = ''; UI.plusMenu = false; UI.modal = null;
     UI.voiceMode = false; UI.expandStack = ''; UI.holdStart = 0; UI.holdEl = null;
     if (UI.view !== 'author') UI.authorCid = '';
@@ -3391,8 +3386,8 @@
     }
     if (UI.view === 'author' && UI.authorCid !== 'me' && !findContact(UI.authorCid)) {
       UI.stack = [];
-      UI.view = 'discover';
-      UI.tab = 'discover';
+      UI.view = 'moments';
+      UI.tab = 'moments';
       UI.authorCid = '';
     }
     if (DB) {
@@ -3593,6 +3588,22 @@
   function onClick(e) {
     if (!UI.root) return;
     const t = e.target;
+    /* 微信式拍一拍：双击聊天里任意头像 */
+    if (UI.view === 'chat' && UI.cid && t && t.closest) {
+      const ava = t.closest('.vc-msg .vc-ava');
+      if (ava) {
+        const row = ava.closest('.vc-msg');
+        const mid = row ? (row.getAttribute('data-mid') || '') : '';
+        const now = Date.now();
+        if (UI.lastAvaTap && UI.lastAvaTap.mid === mid && (now - UI.lastAvaTap.at) < 420) {
+          UI.lastAvaTap = null;
+          UI.panel = '';
+          sendPoke(UI.cid);
+          return;
+        }
+        UI.lastAvaTap = { mid: mid, at: now };
+      }
+    }
     if (UI.panel && t && t.closest && !t.closest('.vc-inputbar') && !t.closest('.vc-panel')) {
       UI.panel = '';
       paint({ scrollBottom: true });
@@ -3609,7 +3620,7 @@
         return;
       case 'tab': {
         const tab = el.getAttribute('data-tab');
-        if (tab && ['chats', 'contacts', 'discover', 'me'].indexOf(tab) >= 0) {
+        if (tab && ['chats', 'contacts', 'moments', 'me'].indexOf(tab) >= 0) {
           enterTab(tab);
           paint({ scrollBody: 0 });
         }
@@ -3627,7 +3638,8 @@
         const title = el.getAttribute('data-title') || '';
         UI.plusMenu = false;
         if (go === 'moments') {
-          openMoments();
+          enterTab('moments');
+          paint({ scrollBody: 0 });
           return;
         }
         openSub(go, title);
@@ -4086,6 +4098,28 @@
         UI.emojiTab = el.getAttribute('data-tab') || 'smile';
         paint({ scrollBottom: true });
         return;
+      case 'open-sticker':
+        UI.emojiTab = 'sticker';
+        UI.panel = 'emoji';
+        UI.voiceMode = false;
+        UI.plusMenu = false;
+        paint({ scrollBottom: true });
+        if (isCoarse()) {
+          const inp = UI.root.querySelector('[data-vc-input]');
+          if (inp) { try { inp.blur(); } catch (err) {} }
+        }
+        return;
+      case 'send-sticker': {
+        const idx = Number(el.getAttribute('data-i'));
+        const it = (UI.stickerItems || [])[idx];
+        if (it) sendSticker(it);
+        return;
+      }
+      case 'poke-contact':
+        UI.panel = '';
+        UI.plusMenu = false;
+        sendPoke(UI.cid);
+        return;
       default:
         return;
     }
@@ -4177,7 +4211,7 @@
       if (UI.plusMenu) { UI.plusMenu = false; paint(); e.preventDefault(); return; }
       if (UI.postMenu) { UI.postMenu = ''; paint(); e.preventDefault(); return; }
       if (UI.view === 'chat' && UI.panel) { UI.panel = ''; paint(); e.preventDefault(); return; }
-      if (['chats', 'contacts', 'discover', 'me'].indexOf(UI.view) < 0) { goBack(); e.preventDefault(); }
+      if (['chats', 'contacts', 'moments', 'me'].indexOf(UI.view) < 0) { goBack(); e.preventDefault(); }
     }
   }
 

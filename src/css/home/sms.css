@@ -353,11 +353,11 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
 /* 贴在消息气泡上的贴纸（iMessage Tapback / 贴纸）：思考泡泡形状＝大圆 + 斜角小尾巴 + 一颗小圆点
    贴纸在气泡上层（z-index 2 > 气泡 1），压在气泡外上角边缘，自己气泡在左上、对方气泡在右上；
    自己气泡上＝浅灰白（夜间深灰），对方气泡上＝iMessage 蓝（夜间同蓝），配色对齐 iOS 信息 */
-.sms-row.has-react{margin-top:32px}
+.sms-row.has-react{margin-top:38px}
 .sms-row.has-react-img{margin-top:38px}
 .sms-react{
   --rb:#e9e8eb;
-  --sz:36px;
+  --sz:44px;
   position:absolute;z-index:2;
   box-sizing:border-box;
   width:var(--sz);height:var(--sz);
@@ -369,7 +369,7 @@ html.night .sms-nav-line{background:rgba(255,255,255,.1)}
   filter:drop-shadow(0 1px 1.6px rgba(0,0,0,.16));
   transition:transform .12s ease,filter .12s ease;
 }
-.sms-react.has-img{--sz:44px;padding:4px;border-radius:50%}
+.sms-react.has-img{--sz:44px;padding:4px;border-radius:50%} /* 统一 44px：emoji 贴纸外框和透明底图片贴纸一样饱满 */
 .sms-react img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
 .sms-react::before,.sms-react::after{
   content:"";position:absolute;border-radius:50%;

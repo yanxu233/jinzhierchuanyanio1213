@@ -143,9 +143,9 @@ ok('uid 不重复', V.uid('m') !== V.uid('m'));
 
 console.log('外观与资料');
 const lk = V.blankState();
-ok('默认外观字段', lk.look.dark === 'auto' && lk.look.fontScale === 1 && lk.look.chatBg === '' && !!lk.look.chatBgBy && lk.look.momentsSeenAt === 0);
-const nl = V.normalize({ profile: { name: 'A', avatar: 'data:image/png;base64,xx' }, look: { dark: 'on', fontScale: 2, chatBg: 'javascript:x', chatBgBy: { ta: 'data:image/png;base64,aa', ghost: 'data:image/png;base64,bb', bad: 'no' }, momentsSeenAt: 123 } }, ['ta']);
-ok('外观与头像归一', nl.look.dark === 'on' && nl.look.fontScale === 1.3 && nl.look.chatBg === '' && Object.keys(nl.look.chatBgBy).join(',') === 'ta' && nl.look.momentsSeenAt === 123 && nl.profile.avatar.indexOf('data:image/') === 0);
+ok('默认外观字段', lk.look.dark === 'auto' && lk.look.fontScale === 1 && lk.look.chatBg === '' && !!lk.look.chatBgBy);
+const nl = V.normalize({ profile: { name: 'A', avatar: 'data:image/png;base64,xx' }, look: { dark: 'on', fontScale: 2, chatBg: 'javascript:x', chatBgBy: { ta: 'data:image/png;base64,aa', ghost: 'data:image/png;base64,bb', bad: 'no' } } }, ['ta']);
+ok('外观与头像归一', nl.look.dark === 'on' && nl.look.fontScale === 1.3 && nl.look.chatBg === '' && Object.keys(nl.look.chatBgBy).join(',') === 'ta' && !('momentsSeenAt' in nl.look) && nl.profile.avatar.indexOf('data:image/') === 0);
 const nl2 = V.normalize({ look: { dark: 'x', fontScale: 'bad', chatBg: 'data:image/png;base64,aa' } }, []);
 ok('外观坏值回落', nl2.look.dark === 'auto' && nl2.look.fontScale === 1 && nl2.look.chatBg.indexOf('data:image/') === 0);
 

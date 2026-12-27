@@ -204,7 +204,9 @@ body.night .vc-app:not(.is-light), .vc-app.is-dark{
   border-top:.5px solid var(--wx-border);border-bottom:.5px solid var(--wx-border);box-shadow:none;
 }
 .vc-conv-list{background:var(--wx-bg);border-top:0;border-bottom:0}
-.vc-conv-list .vc-conv + .vc-conv::before{background:var(--wx-border)}
+.vc-conv-list .vc-conv + .vc-conv::before{display:none}
+.vc-conv-list .vc-conv::after{content:"";position:absolute;left:76px;right:0;bottom:0;height:.5px;background:rgba(0,0,0,.1)}
+body.night .vc-app:not(.is-light) .vc-conv-list .vc-conv::after, .vc-app.is-dark .vc-conv-list .vc-conv::after{background:var(--wx-border)}
 .vc-body > .vc-card-list{margin-top:8px}
 .vc-conv,.vc-row,.vc-set-row,.vc-me-row{
   position:relative;display:flex;align-items:center;width:100%;
@@ -321,17 +323,6 @@ body.night .vc-app:not(.is-light), .vc-app.is-dark{
 }
 .vc-row-ic svg{width:22px;height:22px;stroke-width:1.7}
 .vc-row-ic.ic-moments{color:#4a9df8}
-.vc-row-ic.d-moments{color:#4a9df8}
-.vc-row-ic.d-video{color:#f59a3f}
-.vc-row-ic.d-live{color:#ef6f5b}
-.vc-row-ic.d-scan{color:#3b82f6}
-.vc-row-ic.d-shake{color:#3b82f6}
-.vc-row-ic.d-look{color:#e8b93c}
-.vc-row-ic.d-search{color:#fa5151}
-.vc-row-ic.d-nearby{color:#3b82f6}
-.vc-row-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--wx-red);margin-left:auto}
-.vc-discover-body{padding-top:0}
-.vc-discover-body > .vc-card-list:first-child{margin-top:0;border-top:.5px solid var(--wx-border)}
 .vc-set-val{flex:none;max-width:60%;font-size:15px;color:var(--wx-text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
 .vc-profile-ava{flex:none;display:block;width:48px;height:48px}
 .vc-profile-ava .vc-ava{width:48px;height:48px;border-radius:6px}
@@ -405,7 +396,7 @@ body.night .vc-app:not(.is-light) .vc-me-chev, .vc-app.is-dark .vc-me-chev{color
 body.night .vc-app:not(.is-light) .vc-sys-line, .vc-app.is-dark .vc-sys-line{background:rgba(255,255,255,.07);color:#9b9b9f}
 .vc-msg{display:flex;align-items:flex-start;gap:10px;width:100%;min-width:0}
 .vc-msg.me{align-self:flex-end;flex-direction:row-reverse}
-.vc-msg .vc-ava{width:40px;height:40px;border-radius:5px}
+.vc-msg .vc-ava{width:40px;height:40px;border-radius:5px;cursor:pointer}
 .vc-msg-body{min-width:0;max-width:72%;display:flex;flex-direction:column;gap:3px;position:relative}
 .vc-msg.me .vc-msg-body{align-items:flex-end}
 .vc-bubble{
@@ -439,6 +430,8 @@ body.night .vc-app:not(.is-light) .vc-bubble, .vc-app.is-dark .vc-bubble{box-sha
 .vc-bubble-img{display:block;padding:0;border:0;border-radius:8px;overflow:hidden;background:transparent;line-height:0;max-width:180px;cursor:zoom-in;-webkit-appearance:none;appearance:none;box-shadow:0 1px 3px rgba(0,0,0,.08);transition:transform .14s ease}
 .vc-bubble-img:active{transform:scale(.98)}
 .vc-bubble-img img{display:block;max-width:180px;max-height:240px;min-width:44px;min-height:44px;width:auto;height:auto;object-fit:cover;border-radius:8px}
+.vc-bubble-img.sticker{box-shadow:none;background:transparent}
+.vc-bubble-img.sticker img{max-width:150px;max-height:200px;object-fit:contain;border-radius:6px}
 .vc-stack-body{overflow:visible}
 .vc-msg-stack .vc-msg-body{align-items:flex-start;flex:none;max-width:176px}
 .vc-msg-stack.me .vc-msg-body{align-items:flex-end}
@@ -552,8 +545,12 @@ body.night .vc-app:not(.is-light) .vc-msg.them.kind-family .vc-msg-body::after, 
   padding:8px;background:var(--wx-bg);
 }
 .vc-emoji-empty{grid-column:1/-1;padding:38px 0;text-align:center;font-size:13px;color:var(--wx-text3)}
+.vc-emoji-empty span{display:block;margin-top:4px;font-size:12px;color:var(--wx-text3)}
+.vc-emoji.vc-sticker-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px}
+.vc-emoji.vc-sticker-grid .vc-sticker-cell{height:78px;padding:4px;overflow:hidden;border-radius:8px}
+.vc-sticker-cell img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;border-radius:4px}
 .vc-emoji-tabs{
-  display:flex;align-items:center;gap:2px;height:42px;padding:0 6px;
+  display:flex;align-items:center;gap:2px;min-height:42px;padding:0 6px var(--safe-b,0px);
   background:var(--wx-bar);border-top:.5px solid var(--wx-border);overflow-x:auto;
 }
 .vc-emoji-tab{
@@ -588,6 +585,7 @@ body.night .vc-app:not(.is-light) .vc-emoji button:active, .vc-app.is-dark .vc-e
   padding:8px 8px calc(8px + var(--safe-b,0px));
   background:var(--wx-bar);border-top:.5px solid var(--wx-border);
 }
+.vc-chat.has-panel .vc-inputbar{padding-bottom:8px}
 .vc-inp-btn{
   flex:none;width:34px;height:40px;border:0;border-radius:0;padding:0;
   display:grid;place-items:center;cursor:pointer;background:transparent;color:var(--wx-text);

@@ -114,6 +114,7 @@
     let pressEl = null;
     let sx = 0, sy = 0;
     let suppress = false;
+    let suppressEl = null;
     let suppressTimer = null;
     let lastPointer = 'mouse';
 
@@ -153,6 +154,7 @@
       /* 新的手势开始：上一发长按若还没过 450ms 静默期，也允许重新长按 */
       if (suppress) {
         suppress = false;
+        suppressEl = null;
         if (suppressTimer) { clearTimeout(suppressTimer); suppressTimer = null; }
       }
       const t = e.target;
@@ -171,6 +173,7 @@
         pressEl = null;
         if (!el || !el.isConnected) return;
         suppress = true;
+        suppressEl = el;
         try { if (navigator.vibrate) navigator.vibrate(8); } catch (err) {}
         if (typeof opts.onOpen === 'function') opts.onOpen(el, e.clientX, e.clientY, e);
       }, 480);
@@ -185,8 +188,13 @@
     }
     function onClickCapture(e) {
       if (!suppress) return;
+      /* 只吞长按那一发补发的同一条消息上的 click，别把紧接着点菜单 / 发送 / 其他消息也吞掉 */
+      const t = e.target;
+      const same = !!(suppressEl && t && (suppressEl === t || (suppressEl.contains && suppressEl.contains(t)) || (t.contains && t.contains(suppressEl))));
       suppress = false;
+      suppressEl = null;
       if (suppressTimer) { clearTimeout(suppressTimer); suppressTimer = null; }
+      if (!same) return;
       e.preventDefault();
       e.stopPropagation();
     }
