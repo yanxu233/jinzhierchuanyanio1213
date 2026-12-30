@@ -3009,7 +3009,7 @@ body.night .mu-importbar i{background:rgba(255,255,255,.1)}
 
 .mu-dm-wenxin{display:flex;flex-direction:column;gap:4px;min-width:150px}
 .mu-dm-wx-top{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.72}
-.mu-dm-wx-top i{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;background:var(--mu-accent,#7c6ee6);color:#fff;font-size:11px}
+.mu-dm-wx-top i{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;background:var(--mu-accent,#7c6ee6);color:var(--mu-on-accent,#fff);font-size:11px}
 .mu-dm-wx-q{font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
 .mu-dm-wx-opts{display:flex;flex-wrap:wrap;gap:4px}
 .mu-dm-wx-opts span{font-size:11px;padding:2px 7px;border-radius:99px;background:rgba(0,0,0,.06)}

@@ -29,6 +29,7 @@
             { id: 'mg-merge-plays', val: String(st0.plays), label: '局数' }
           ]
         }) +
+        M.dailyBarHtml('merge') +
         '<div class="mg-duo" id="mg-merge-duo"></div>' +
         '<div class="yrand-bar" id="mg-merge-rand"></div>' +
         '<div class="mg-stage mg-merge-stage">' +
@@ -561,7 +562,7 @@
         duo.noteHtml() +
         M.contribHtml(duo, contrib) +
         '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
-        (rec.newBest ? ' · 新纪录' : '') + '</span>' +
+        (rec.newBest ? ' · 新纪录' : '') + M.achText(rec.unlocked) + '</span>' +
         '<div class="mg-over-btns">' +
           '<button type="button" class="mg-btn primary" id="mg-merge-again">再来一罐</button>' +
           M.sendBtnHtml('mg-merge-send', duo) +

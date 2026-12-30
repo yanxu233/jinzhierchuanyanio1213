@@ -819,11 +819,12 @@
         meAv = v.meAvatar || '';
         peerAv = v.peerAvatar || '';
       }
-      if (!meAv || !peerAv) {
+      if (!meAv || (cid === 'ta' && !peerAv)) {
+        /* 顶层 peerAvatar 只是默认联系人 ta 的兼容镜像，不能补给其它联系人 */
         const raw = JSON.parse(localStorage.getItem('yanio.chat.style.v1') || 'null');
         if (raw) {
           if (!meAv && raw.meAvatar) meAv = raw.meAvatar;
-          if (!peerAv && raw.peerAvatar) peerAv = raw.peerAvatar;
+          if (cid === 'ta' && !peerAv && raw.peerAvatar) peerAv = raw.peerAvatar;
         }
       }
     } catch (e) {}
@@ -3545,7 +3546,8 @@
     setInterval(function () { if (document.hidden) tickAllContacts(); }, 30000);
     setInterval(function () { if (!document.hidden) updateBadge(); }, 5000);
     /* 冷却倒计时只更新当前可见的按钮文案，面板不可见 / 页面隐藏时完全不跑 */
-    setInterval(function () { if (isVisible()) updateManualCta(); }, 1000);
+    /* 旧 iOS / 低配 + 流畅模式：冷却文案降到 2 秒刷新一次 */
+    setInterval(function () { if (isVisible()) updateManualCta(); }, document.documentElement.classList.contains('perf-lite') ? 2000 : 1000);
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
       updateBadge();

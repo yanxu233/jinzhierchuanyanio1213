@@ -728,6 +728,195 @@
     out.sort(function(a, b){ return (Number(b.at) || 0) - (Number(a.at) || 0); });
     return out;
   };
+  /* 统一「收藏」发送面板：7 个聊天框的加号 / 快捷菜单都走这里挑收藏并投递 */
+  var fvpHost = null;
+  function fvpStyle() {
+    if (document.getElementById('fvp-style')) return;
+    var st = document.createElement('style');
+    st.id = 'fvp-style';
+    st.textContent =
+      '.fvp-mask{position:fixed;inset:0;z-index:480;background:rgba(20,22,26,.42);display:flex;align-items:flex-end;justify-content:center;padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px));box-sizing:border-box}' +
+      '.fvp-panel{width:min(460px,100%);max-height:min(82vh,640px);display:flex;flex-direction:column;background:#fff;color:#26241f;border-radius:18px;overflow:hidden;box-shadow:0 24px 60px -24px rgba(0,0,0,.45)}' +
+      'body.night .fvp-panel,html.night .fvp-panel{background:#24262c;color:#ece9e1}' +
+      '.fvp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 8px}' +
+      '.fvp-head b{font-size:15px;font-weight:600}.fvp-head span{font-size:12px;opacity:.55;margin-left:6px}' +
+      '.fvp-x{width:32px;height:32px;border:0;border-radius:50%;background:rgba(0,0,0,.06);color:inherit;font-size:18px;line-height:1;cursor:pointer}' +
+      'body.night .fvp-x,html.night .fvp-x{background:rgba(255,255,255,.1)}' +
+      '.fvp-search{margin:0 14px 8px;display:flex;align-items:center;gap:6px;padding:8px 11px;border-radius:12px;background:rgba(0,0,0,.05)}' +
+      'body.night .fvp-search,html.night .fvp-search{background:rgba(255,255,255,.08)}' +
+      '.fvp-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:inherit;font-family:inherit;font-size:14px}' +
+      '.fvp-list{flex:1;min-height:0;overflow-y:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:6px}' +
+      '.fvp-item{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:12px;background:rgba(0,0,0,.035);color:inherit;font-family:inherit;text-align:left;cursor:pointer}' +
+      'body.night .fvp-item,html.night .fvp-item{background:rgba(255,255,255,.06)}' +
+      '.fvp-item:active{background:rgba(0,0,0,.08)}' +
+      '.fvp-thumb{flex:0 0 42px;width:42px;height:42px;border-radius:9px;overflow:hidden;background:rgba(0,0,0,.07);display:grid;place-items:center;font-size:18px}' +
+      '.fvp-thumb img{width:100%;height:100%;object-fit:cover;display:block}' +
+      '.fvp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}' +
+      '.fvp-meta{font-style:normal;font-size:11px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.fvp-text{font-size:13px;line-height:1.5;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}' +
+      '.fvp-go{flex:0 0 auto;font-size:12px;padding:4px 9px;border-radius:99px;background:rgba(79,124,255,.12);color:#4f7cff}' +
+      '.fvp-empty{padding:26px 16px;text-align:center;font-size:13px;opacity:.6;line-height:1.7}' +
+      '.fvp-cancel{margin:0 14px 12px;height:42px;border:0;border-radius:12px;background:rgba(0,0,0,.05);color:inherit;font-family:inherit;font-size:14px;cursor:pointer}' +
+      'body.night .fvp-cancel,html.night .fvp-cancel{background:rgba(255,255,255,.08)}';
+    try { (document.head || document.documentElement).appendChild(st); } catch (e) {}
+  }
+  function fvpImg(v) {
+    var s = String(v || '');
+    if (/^mref:/i.test(s)) {
+      try { var m = window.Y && Y.store && Y.store.media; return (m && m.src && m.src(s)) || ''; } catch (e) { return ''; }
+    }
+    return /^(?:data:image\/|https?:\/\/)/i.test(s) ? s : '';
+  }
+  function fvpClose() {
+    if (fvpHost && fvpHost.parentNode) fvpHost.parentNode.removeChild(fvpHost);
+    fvpHost = null;
+    document.removeEventListener('keydown', fvpKey, true);
+  }
+  function fvpKey(e) {
+    if (e && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fvpClose(); }
+  }
+  function fvpSend(box, cid, it) {
+    if (!it) return false;
+    var payload = null;
+    if (it.img) payload = { kind: 'image', src: it.img, img: it.img, text: String(it.text || it.preview || '收藏图片').slice(0, 60), sticker: it.sticker ? 1 : 0 };
+    else {
+      var text = String(it.text || it.preview || '').trim();
+      if (!text) return false;
+      payload = { kind: 'text', text: text.slice(0, 500) };
+    }
+    try {
+      if (box === 'chat') {
+        var f = document.getElementById('chat-frame');
+        if (f && f.contentWindow) {
+          f.contentWindow.postMessage({ type: 'yanio:chat-quick-send', payload: payload, from: 'me' }, '*');
+          return true;
+        }
+        if (H.chatBox && typeof H.chatBox.deliver === 'function') {
+          return !!H.chatBox.deliver('chat', cid, { text: payload.text || '', img: payload.src || '', caption: payload.text || '' }, { from: 'me' });
+        }
+        return false;
+      }
+      window.dispatchEvent(new CustomEvent('yanio:' + box + '-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
+      return true;
+    } catch (e) { return false; }
+  }
+  function openFavPicker(opts) {
+    opts = opts || {};
+    var box = String(opts.box || 'chat');
+    var cid = String(opts.cid || '');
+    if (!cid) { try { cid = String((Y.contacts && Y.contacts.activeId && Y.contacts.activeId()) || 'ta'); } catch (e) { cid = 'ta'; } }
+    var name = String(opts.name || '');
+    fvpStyle();
+    fvpClose();
+    var items = [];
+    try { items = (typeof H.favPickItems === 'function' ? H.favPickItems() : []) || []; } catch (e) { items = []; }
+    var host = document.createElement('div');
+    host.className = 'fvp-mask';
+    host.setAttribute('data-box', box || 'chat');
+    try {
+      var darkCtx = false;
+      var nightOn = document.documentElement.classList.contains('night') || document.body.classList.contains('night');
+      if (box === 'vchat') {
+        var vp = H && H.panel;
+        darkCtx = !!(vp && vp.classList && (vp.classList.contains('vchat-dark') || (nightOn && !vp.classList.contains('vchat-light'))));
+      } else if (box === 'dm') {
+        darkCtx = !!document.querySelector('.panel-x.x-dark');
+      } else if (box !== 'tchat') {
+        darkCtx = nightOn;
+      }
+      host.setAttribute('data-theme', darkCtx ? 'dark' : 'light');
+      if (box === 'qchat') {
+        var qapp = document.querySelector('.qc-app');
+        if (qapp) {
+          var qcs = getComputedStyle(qapp);
+          var qa = (qcs.getPropertyValue(darkCtx ? '--t-accent-night' : '--t-accent') || qcs.getPropertyValue('--t-accent') || '').trim();
+          if (qa) host.style.setProperty('--fv-accent', qa);
+        }
+      } else if (box === 'sms') {
+        var sapp = document.querySelector('.sms-app');
+        if (sapp) {
+          var scs = getComputedStyle(sapp);
+          var sm = (scs.getPropertyValue('--sms-me-bg') || '').trim();
+          var sf = (scs.getPropertyValue('--sms-me-fg') || '').trim();
+          if (sm) host.style.setProperty('--fv-accent', sm);
+          if (sf) host.style.setProperty('--fv-accent-ink', sf);
+        }
+      } else if (box === 'music') {
+        var mapp = document.querySelector('.mu-app');
+        if (mapp) {
+          var mcs = getComputedStyle(mapp);
+          var ma = (mcs.getPropertyValue('--mu-accent') || '').trim();
+          var mo = (mcs.getPropertyValue('--mu-on-accent') || '').trim();
+          if (ma) host.style.setProperty('--fv-accent', ma);
+          if (mo) host.style.setProperty('--fv-accent-ink', mo);
+        }
+      }
+    } catch (e) {}
+    host.innerHTML =
+      '<section class="fvp-panel" role="dialog" aria-modal="true" aria-label="发送收藏内容">' +
+        '<div class="fvp-head"><b>收藏' + (name ? '<span>发给 ' + esc(name) + '</span>' : '') + '</b><button type="button" class="fvp-x" data-fvp-close aria-label="关闭">×</button></div>' +
+        '<label class="fvp-search"><input type="search" data-fvp-q placeholder="搜索收藏的文字 / 来源 / 联系人" maxlength="50" autocomplete="off"></label>' +
+        '<div class="fvp-list" data-fvp-list></div>' +
+        '<button type="button" class="fvp-cancel" data-fvp-close>取消</button>' +
+      '</section>';
+    function renderList() {
+      var inp = host.querySelector('[data-fvp-q]');
+      var q = String((inp && inp.value) || '').trim().toLowerCase();
+      var shown = items.filter(function (it) {
+        if (!q) return true;
+        return ((it.preview || '') + ' ' + (it.text || '') + ' ' + (it.source || '') + ' ' + (it.who || '')).toLowerCase().indexOf(q) >= 0;
+      });
+      var list = host.querySelector('[data-fvp-list]');
+      if (!shown.length) {
+        list.innerHTML = '<div class="fvp-empty">' + (items.length && q ? '没有匹配的收藏内容' : '还没有收藏的内容<br>长按消息 → 多选 → 收藏后就会出现在这里') + '</div>';
+        return;
+      }
+      list.innerHTML = shown.map(function (it, i) {
+        var src = fvpImg(it.img);
+        var thumb = it.img
+          ? '<span class="fvp-thumb">' + (src ? '<img src="' + esc(src) + '" alt="">' : (it.sticker ? '表情' : '图')) + '</span>'
+          : '<span class="fvp-thumb">文</span>';
+        var meta = [it.source || '', it.who || ''].filter(Boolean).join(' · ');
+        return '<button type="button" class="fvp-item" data-fvp-send="' + i + '">' + thumb +
+          '<span class="fvp-main"><em class="fvp-meta">' + esc(meta || '收藏') + '</em>' +
+          '<span class="fvp-text">' + esc(String(it.preview || it.text || '').slice(0, 160)) + '</span></span>' +
+          '<span class="fvp-go">发送</span></button>';
+      }).join('');
+      list._shown = shown;
+    }
+    host.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t.closest && t.closest('[data-fvp-close]')) { e.preventDefault(); fvpClose(); return; }
+      if (t === host) { fvpClose(); return; }
+      var send = t.closest && t.closest('[data-fvp-send]');
+      if (send) {
+        e.preventDefault();
+        var list = host.querySelector('[data-fvp-list]');
+        var shown = list && list._shown;
+        var it = shown && shown[Number(send.getAttribute('data-fvp-send'))];
+        if (!it) return;
+        if (fvpSend(box, cid, it)) {
+          fvpClose();
+          try { if (typeof H.toast === 'function') H.toast('已发送收藏内容'); } catch (err) {}
+        } else {
+          try { if (typeof H.toast === 'function') H.toast('发送失败，请重试'); } catch (err) {}
+        }
+      }
+    });
+    host.addEventListener('input', function (e) {
+      if (e.target && e.target.hasAttribute('data-fvp-q')) renderList();
+    });
+    document.body.appendChild(host);
+    fvpHost = host;
+    renderList();
+    document.addEventListener('keydown', fvpKey, true);
+    setTimeout(function () { try { host.querySelector('[data-fvp-q]').focus(); } catch (e) {} }, 40);
+  }
+  H.openFavPicker = openFavPicker;
+  window.addEventListener('yanio:open-fav-picker', function (e) {
+    var d = e && e.detail || {};
+    openFavPicker({ box: d.box || 'chat', cid: d.cid, name: d.name });
+  });
   H.register('favorites', { title: '收藏', build: buildFavs });
   /* 联系人的自动标星到点时，正开着收藏页就刷新一下 */
   window.addEventListener('yanio:fav-updated', function(){

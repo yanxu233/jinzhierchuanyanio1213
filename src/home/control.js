@@ -159,6 +159,8 @@
     /* 流畅模式：默认开；关掉后恢复完整雪迹滤镜 / 动画与全部页面绘制（高配设备可关）；
        tipShown 记首次打开控制中心时给旧设备 + 开保活用户的轻提示已弹过 */
     perf: { on: true, tipShown: false },
+    /* 控制中心格子布局：order 全部格子的顺序（可含隐藏项），hidden 隐藏的格子 id */
+    ctrl: { order: [], hidden: [] },
     diag: { errors: [] }
   };
 
@@ -189,12 +191,23 @@
   /* 旧版只有一枚全局铃声：按听感映射到新预设，老用户不会突然换声 */
   const OLD_RING_MAP = { plain: 'ring', wood: 'pop', water: 'ringSoft', night: 'ringBell', old: 'ringOld', glass: 'ringChime' };
 
+  function idList(v) {
+    const out = [];
+    (Array.isArray(v) ? v : []).forEach(function (x) {
+      if (typeof x !== 'string') return;
+      x = x.trim();
+      if (!x || x.length > 40 || out.indexOf(x) >= 0) return;
+      out.push(x);
+    });
+    return out.slice(0, 40);
+  }
+
   function load() {
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
     const o = raw && typeof raw === 'object' ? raw : {};
     const out = JSON.parse(JSON.stringify(DEF));
-    ['sound', 'ring', 'keep', 'notify', 'voice', 'night', 'dnd', 'full', 'lock', 'perf', 'diag'].forEach(function (k) {
+    ['sound', 'ring', 'keep', 'notify', 'voice', 'night', 'dnd', 'full', 'lock', 'perf', 'ctrl', 'diag'].forEach(function (k) {
       if (!o[k] || typeof o[k] !== 'object') o[k] = {};
     });
 
@@ -357,6 +370,8 @@
 
     out.perf.on = o.perf && o.perf.on === false ? false : true;
     out.perf.tipShown = !!(o.perf && o.perf.tipShown);
+    out.ctrl.order = idList(o.ctrl.order);
+    out.ctrl.hidden = idList(o.ctrl.hidden);
     out.diag.errors = Array.isArray(o.diag.errors) ? o.diag.errors.slice(0, 20).filter(Boolean) : [];
     return out;
   }
@@ -3081,7 +3096,10 @@
       return;
     }
     if (route === 'reading') {
+      if (dmId) H._readingTarget = String(dmId);
+      try { if (typeof H.markReadingRead === 'function') H.markReadingRead(dmId); } catch (e) {}
       if (H.current !== 'reading' && typeof H.openApp === 'function') H.openApp('reading');
+      else if (dmId && typeof H.openReadingBook === 'function') H.openReadingBook(dmId);
       return;
     }
     try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
@@ -4420,6 +4438,7 @@
     const p = bgMissed;
     bgMissed = null;
     if (!p.incoming) return;
+    if (digest.count > 0) return;
     const missed = Math.max(0, p.incoming - Math.min(p.incoming, p.notified));
     if (missed <= 0) return;
     const why = (lastNotifySuppress && lastNotifySuppress.at >= p.at)
@@ -4431,15 +4450,72 @@
     };
     setTimeout(function () {
       if (S.notify.banner) showBanner('yanio · 通知提醒', text, action, 'msg', '', '');
-      else toast(text, 5200);
+      else if (H.toast) H.toast(text, 5200);
     }, 500);
   }
+
+  /* 离开期间 / 免打扰期间的消息汇总：不逐条弹横幅，回来或免打扰结束后合成一条，
+     点开汇总横幅再看明细。 */
+  let digest = { count: 0, items: [] };
+  const digestSeen = Object.create(null);
+  let digestTimer = 0;
+  function justReturned() {
+    return visSince > 0 && Date.now() - visSince < 2600;
+  }
+  function addDigest(route, cid, at, name, text, count) {
+    const n = Math.max(1, Math.floor(Number(count) || 1));
+    const key = String(route || 'msg') + '|' + String(cid || '') + '|' + String(at || 0) + '|' + String(text || '').slice(0, 60);
+    if (digestSeen[key]) return;
+    digestSeen[key] = Date.now();
+    const now = Date.now();
+    Object.keys(digestSeen).forEach(function (k) { if (now - digestSeen[k] > 5 * 60e3) delete digestSeen[k]; });
+    digest.count += n;
+    if (digest.items.length < 30) {
+      const label = ({ chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信', reading: '阅读', mailbox: '信箱', gift: '商城' })[route] || '';
+      const nm = String(name || '').trim() || label || 'TA';
+      digest.items.push({ route: route || '', name: nm, text: String(text || '').slice(0, 120), at: Number(at) || now, count: n });
+    }
+    scheduleDigestFlush();
+  }
+  function digestFlush() {
+    if (document.hidden || dndActive() || !digest.count) return;
+    const p = { count: digest.count, items: digest.items.slice() };
+    digest = { count: 0, items: [] };
+    const shown = p.items.slice(0, 3).map(function (x) { return x.name + '：' + String(x.text || '').slice(0, 42); }).join('；');
+    const preview = shown + (p.count > p.items.length ? ' 等 ' + p.count + ' 条' : (p.count > 3 ? ' 等 ' + p.count + ' 条' : ''));
+    const title = '离开期间收到 ' + p.count + ' 条新消息';
+    const detail = function () {
+      const lines = p.items.map(function (x) {
+        return '· ' + x.name + '：' + String(x.text || '').slice(0, 90) + (x.count > 1 ? '（共 ' + x.count + ' 条）' : '');
+      });
+      if (p.count > p.items.length) lines.push('…另有 ' + (p.count - p.items.length) + ' 条');
+      try {
+        if (typeof H.confirm === 'function') H.confirm(title, lines.join('\n') || preview, '知道了');
+        else if (H.toast) H.toast(lines.join(' / '), 6000);
+      } catch (e) {}
+    };
+    if (S.notify.banner) showBanner(title, preview, detail, 'msg', '', '');
+    else if (H.toast) H.toast(title + ' · ' + preview, 5200);
+    else detail();
+  }
+  function scheduleDigestFlush(delay) {
+    if (digestTimer) return;
+    digestTimer = setTimeout(function () {
+      digestTimer = 0;
+      digestFlush();
+    }, delay == null ? 1200 : delay);
+  }
+  setInterval(function () {
+    if (!document.hidden && !dndActive() && digest.count) digestFlush();
+  }, 5000);
+
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
       bgMissed = { at: Date.now(), incoming: 0, notified: 0 };
       return;
     }
     showBgMissedBanner();
+    scheduleDigestFlush(1400);
   });
 
   /* 聊天里的新消息 → 提示音 / 横幅 / 系统通知 */
@@ -4681,6 +4757,10 @@
     const msgAt = Number(last.at) || Date.now();
     /* 回到前台后才补到的旧事件（后台积压的 storage / 定时回调）：不补响、不补横幅、不补通知 */
     const stale = !hiddenNow && visSince > 0 && msgAt < visSince;
+    if (hiddenNow || dndActive() || stale || justReturned()) {
+      const dn = String((d.profile && d.profile.name) || '').trim() || peerName();
+      addDigest('chat', chatCid, msgAt, dn, msgText(last), freshTa.length);
+    }
     const soundMode = bgSoundMode('chat', 'chat');
     if (!stale && soundMode !== 'system') playEvent('chatMsg');
     if (dndActive()) return;   /* 免打扰：消息照收，不弹不响（声音已在 playEvent 里拦） */
@@ -4701,7 +4781,7 @@
     if (S.notify.msg !== false) {
       const np = systemNotify(name, msgText(last), 'yanio-msg', {
         route: 'chat', kind: 'msg', avatar: ava, contactId: chatCid || undefined, at: msgAt,
-        count: freshTa.length,
+        count: freshTa.length, noDigest: true,
         pageSound: soundMode === 'page+silent',
         valid: function () { return !alreadyRead('chat', '', msgAt, chatCid); }
       });
@@ -4734,6 +4814,13 @@
     if (alreadyRead(kind, rid, msgAt)) return;
     /* 回到前台后才补到的旧事件（后台积压的回调）：不补响、不补横幅、不补通知 */
     const stale = !hiddenNow && visSince > 0 && msgAt < visSince;
+    if (hiddenNow || dndActive() || stale || justReturned()) {
+      const cid0 = String(d.contactId || threadContactId(id) || '');
+      let nm0 = '';
+      try { const C0 = contactsLink(); if (cid0 && C0 && C0.name) nm0 = C0.name(cid0, isSms ? 'sms' : 'moments') || ''; } catch (e) {}
+      if (!nm0) nm0 = String(d.name || '').trim() || '联系人';
+      addDigest(isSms ? 'sms' : 'dm', id, msgAt, nm0, contactMsgText(d, cid0), 1);
+    }
     const soundMode = bgSoundMode(isSms ? 'sms' : 'dm', isSms ? 'sms' : 'dm');
     if (!stale && soundMode !== 'system') playEvent(isSms ? 'smsMsg' : 'dmMsg');
     if (dndActive()) return;
@@ -4786,6 +4873,7 @@
     if (hiddenNow && !bannerShown) noteBgIncoming(1);
     const np = systemNotify(name, text, 'yanio-msg', {
       route: isSms ? 'sms' : 'dm', dmId: isSms ? '' : id, kind: kind, avatar: ava, contactId: cid || undefined, at: msgAt,
+      noDigest: true,
       pageSound: soundMode === 'page+silent',
       valid: function () { return !alreadyRead(kind, rid, msgAt); }
     });
@@ -4852,6 +4940,10 @@
     chatBoxNotifySeen[dk] = now;
     const route = box === 'qchat' ? 'qchat-chat' : (box === 'vchat' ? 'vchat-chat' : (box === 'tchat' ? 'tchat-chat' : (box === 'music' ? 'music-dm' : 'chat')));
     const stale = !hiddenNow && visSince > 0 && msgAt < visSince;
+    if (hiddenNow || dndActive() || stale || justReturned()) {
+      addDigest(box, cid, msgAt, chatBoxPeerName(cid, d.name),
+        contactMsgText({ kind: kind, text: d.text, img: d.img, sticker: d.sticker, giftName: d.giftName, trackTitle: d.trackTitle, from: 'ta' }, cid), 1);
+    }
     const soundKey = notifyEventKey('msg', route) || 'chatMsg';
     const soundMode = bgSoundMode('msg', route);
     if (!stale && soundMode !== 'system') playEvent(soundKey);
@@ -4888,6 +4980,7 @@
     if (hiddenNow && !bannerShown) noteBgIncoming(1);
     const np = systemNotify(name, text, 'yanio-msg', {
       route: route, kind: 'msg', avatar: ava, contactId: cid, at: msgAt, count: 1,
+      noDigest: true,
       pageSound: soundMode === 'page+silent'
     });
     if (hiddenNow && np && np.then) np.then(function (ok) { if (ok) noteBgNotified(1); });
@@ -4895,6 +4988,22 @@
   }
   window.addEventListener('yanio:chatbox-message', function (e) {
     if (e && e.detail) notifyChatBoxIncoming(e.detail);
+  });
+  window.addEventListener('yanio:mailbox-changed', function (e) {
+    const d = (e && e.detail) || {};
+    const hiddenNow = bgActive();
+    const at = Number(d.at) || Date.now();
+    if (hiddenNow || dndActive() || (!hiddenNow && visSince > 0 && at < visSince) || justReturned()) {
+      addDigest('mailbox', '', at, '信箱', '有新的来信' + (d.unread ? '（未读 ' + d.unread + ' 封）' : ''), d.added || 1);
+    }
+  });
+  window.addEventListener('yanio:gift-delivered', function (e) {
+    const d = (e && e.detail) || {};
+    const hiddenNow = bgActive();
+    const at = Number(d.at) || Date.now();
+    if (hiddenNow || dndActive() || (!hiddenNow && visSince > 0 && at < visSince) || justReturned()) {
+      addDigest('gift', '', at, '商城', '送出的礼物已送达并收到回复', d.count || 1);
+    }
   });
 
   /* ================= 信息诊断 ================= */
@@ -6235,7 +6344,7 @@
     throw new Error(mmWhy(lastErr));
   }
 
-  /* ================= 控制中心 12 格 ================= */
+  /* ================= 控制中心（首屏快捷控制 + 格子） ================= */
   const TILES = [
     { id: 'sound', name: '音效', icon: '<path d="M4.5 9.5h3l4-3.2v11.4l-4-3.2h-3z"/><path d="M15 9.2a4 4 0 0 1 0 5.6"/><path d="M17.7 6.7a7.6 7.6 0 0 1 0 10.6"/>' },
     { id: 'ring', name: '来电铃声', icon: '<path d="M6.2 16.5h11.6c-1.1-1.3-1.6-3-1.6-5.2a4.2 4.2 0 0 0-8.4 0c0 2.2-.5 3.9-1.6 5.2z"/><path d="M10.4 19a1.8 1.8 0 0 0 3.2 0"/>' },
@@ -6250,11 +6359,20 @@
     { id: 'dnd', name: '免打扰', icon: '<path d="M6.2 16.5h11.6c-1.1-1.3-1.6-3-1.6-5.2a4.2 4.2 0 0 0-8.4 0c0 2.2-.5 3.9-1.6 5.2z"/><path d="M10.4 19a1.8 1.8 0 0 0 3.2 0"/><path d="M4 4l16 16"/>' },
     { id: 'data', name: '数据', icon: '<ellipse cx="12" cy="6.2" rx="6.6" ry="2.8"/><path d="M5.4 6.2v11.6c0 1.6 3 2.8 6.6 2.8s6.6-1.2 6.6-2.8V6.2"/><path d="M5.4 12c0 1.6 3 2.8 6.6 2.8s6.6-1.2 6.6-2.8"/>' }
   ];
+  const TILE_BY_ID = {};
+  TILES.forEach(function (t) { TILE_BY_ID[t.id] = t; });
+  const TOGGLE_TILES = { sound: true, night: true, dnd: true };
+  const LONG_DETAIL = { sound: 'sound', night: 'night', dnd: 'dnd', lock: 'lockscreen' };
+  const MUSIC_KEY = 'yanio.music.v1';
+  const BACKUP_KEY = 'yanio.backup.v1';
 
   let openOn = false;
   let openedAt = 0;
   let fullTileShown = false;
   let swipeCloseAt = 0;
+  let editOn = false;
+  let lpSuppressUntil = 0;
+  let playerTimer = 0;
   const layer = document.createElement('div');
   layer.className = 'ctrl-layer';
   layer.hidden = true;
@@ -6264,8 +6382,40 @@
       '<div class="ctrl-grip" aria-hidden="true"></div>' +
       '<header class="ctrl-head">' +
         '<div class="ctrl-head-tx"><b>控制中心</b><span id="ctrl-sub"></span></div>' +
-        '<button class="ctrl-done" type="button" data-ctrl-close>完成</button>' +
+        '<div class="ctrl-head-acts">' +
+          '<button class="ctrl-edit" type="button" id="ctrl-edit" data-ctrl-edit aria-pressed="false">编辑</button>' +
+          '<button class="ctrl-done" type="button" data-ctrl-close>完成</button>' +
+        '</div>' +
       '</header>' +
+      '<button class="ctrl-update" type="button" id="ctrl-update" data-ctrl-update hidden>' +
+        '<span class="cu-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4.2v10.4"/><path d="M8.2 8 12 4.2 15.8 8"/><path d="M5 14.2v3.6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3.6"/></svg></span>' +
+        '<span class="cu-tx"><b data-ctrl-up-ver>发现新版本</b><em>点按下载并刷新到新版</em></span>' +
+        '<span class="cu-go">刷新</span>' +
+      '</button>' +
+      '<div class="ctrl-tools">' +
+        '<div class="ctrl-player" id="ctrl-player" hidden>' +
+          '<button class="cp-open" type="button" data-ctrl-music="open" aria-label="打开音乐">' +
+            '<span class="cp-cover">' +
+              '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6.5l10-2v11.2"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.7" r="2.5"/></svg>' +
+              '<img id="ctrl-player-img" alt="" hidden>' +
+            '</span>' +
+            '<span class="cp-tx"><b id="ctrl-player-title"></b><em id="ctrl-player-artist"></em></span>' +
+          '</button>' +
+          '<span class="cp-ctls">' +
+            '<button class="cp-btn" type="button" data-ctrl-music="prev" aria-label="上一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6h2v12H7zM18.5 6v12l-8.2-6z"/></svg></button>' +
+            '<button class="cp-btn cp-play" type="button" data-ctrl-music="toggle" aria-label="播放">' +
+              '<svg class="cp-ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.6v12.8l9.4-6.4z"/></svg>' +
+              '<svg class="cp-ic-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5.5" width="3.2" height="13" rx="1"/><rect x="13.8" y="5.5" width="3.2" height="13" rx="1"/></svg>' +
+            '</button>' +
+            '<button class="cp-btn" type="button" data-ctrl-music="next" aria-label="下一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6h2v12h-2zM5.5 6v12l8.2-6z"/></svg></button>' +
+          '</span>' +
+        '</div>' +
+        '<div class="ctrl-vol" id="ctrl-vol-row">' +
+          '<span class="cv-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 9.5h3l4-3.2v11.4l-4-3.2h-3z"/><path d="M15 9.2a4 4 0 0 1 0 5.6"/><path d="M17.7 6.7a7.6 7.6 0 0 1 0 10.6"/></svg></span>' +
+          '<input class="cv-range" id="ctrl-vol" type="range" min="0" max="100" step="1" aria-label="音量">' +
+          '<span class="cv-val" id="ctrl-vol-val">55%</span>' +
+        '</div>' +
+      '</div>' +
       '<div class="ctrl-quick">' +
         '<button class="ctrl-quick-btn" type="button" id="ctrl-perf" data-ctrl-perf role="switch" aria-checked="true">' +
           '<span class="cq-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3.5 6.5 13h4.6L10 20.5 17.5 11h-4.7z"/></svg></span>' +
@@ -6274,14 +6424,27 @@
         '</button>' +
       '</div>' +
       '<div class="ctrl-grid" id="ctrl-grid"></div>' +
-      '<div class="ctrl-foot"><span class="ctrl-dot"></span><span>下拉打开 · 上滑或点「完成」收起</span></div>' +
+      '<div class="ctrl-edit-list" id="ctrl-edit-list" hidden></div>' +
+      '<div class="ctrl-foot"><span class="ctrl-dot"></span><span>点按切换 / 打开 · 长按进设置 · 上滑收起</span></div>' +
     '</section>';
   HOME.appendChild(layer);
 
   const grid = layer.querySelector('#ctrl-grid');
+  const editList = layer.querySelector('#ctrl-edit-list');
+  const editBtn = layer.querySelector('#ctrl-edit');
   const sub = layer.querySelector('#ctrl-sub');
   const perfBtn = layer.querySelector('#ctrl-perf');
   const perfText = layer.querySelector('[data-ctrl-perf-text]');
+  const volRow = layer.querySelector('#ctrl-vol-row');
+  const volRange = layer.querySelector('#ctrl-vol');
+  const volVal = layer.querySelector('#ctrl-vol-val');
+  const playerEl = layer.querySelector('#ctrl-player');
+  const playerTitle = layer.querySelector('#ctrl-player-title');
+  const playerArtist = layer.querySelector('#ctrl-player-artist');
+  const playerImg = layer.querySelector('#ctrl-player-img');
+  const playerPlay = layer.querySelector('[data-ctrl-music="toggle"]');
+  const updateBtn = layer.querySelector('#ctrl-update');
+  const updateVer = layer.querySelector('[data-ctrl-up-ver]');
   function perfQuickText() {
     const on = perfOn(), low = perfDeviceLow();
     if (on) return low ? '已开启 · 旧设备建议保持' : '已开启 · 可关闭';
@@ -6317,39 +6480,499 @@
       }
       case 'voice': return (S.voice.on && S.voice.key) ? ('音色 ' + voiceShort(mmVoiceCfg(mmCidOf()).voice)) : '未配置';
       case 'decor': return '长按桌面继续';
-      case 'lock': return '设计我的锁屏';
+      case 'lock': return '点按锁屏';
       case 'diag': return S.diag.errors.length ? (S.diag.errors.length + ' 条记录') : '全部正常';
       case 'night': return nightLabel();
       case 'full': return isFull() ? '已全屏' : '窗口';
       case 'dnd': return dndLabel();
-      case 'data': return '存储 · 导入导出';
+      case 'data': return backupInfo().text;
     }
     return '';
   }
+
+  /* ---------------- 格子顺序 / 隐藏 ---------------- */
+  function tileIds() { return TILES.map(function (t) { return t.id; }); }
+  function tileOrder() {
+    const ids = tileIds(), seen = [], out = [];
+    (Array.isArray(S.ctrl.order) ? S.ctrl.order : []).forEach(function (id) {
+      if (ids.indexOf(id) >= 0 && seen.indexOf(id) < 0) { seen.push(id); out.push(id); }
+    });
+    ids.forEach(function (id) { if (seen.indexOf(id) < 0) { seen.push(id); out.push(id); } });
+    return out;
+  }
+  function tileIsHidden(id) {
+    return (Array.isArray(S.ctrl.hidden) ? S.ctrl.hidden : []).indexOf(id) >= 0;
+  }
+  function visibleTiles() {
+    return tileOrder().map(function (id) { return TILE_BY_ID[id]; }).filter(function (t) {
+      return t && !tileIsHidden(t.id);
+    });
+  }
+  function ensureTileOrder() {
+    const ids = tileIds(), seen = [], out = [];
+    (Array.isArray(S.ctrl.order) ? S.ctrl.order : []).forEach(function (id) {
+      if (ids.indexOf(id) >= 0 && seen.indexOf(id) < 0) { seen.push(id); out.push(id); }
+    });
+    ids.forEach(function (id) { if (seen.indexOf(id) < 0) { seen.push(id); out.push(id); } });
+    S.ctrl.order = out;
+    S.ctrl.hidden = (Array.isArray(S.ctrl.hidden) ? S.ctrl.hidden : []).filter(function (id, i, arr) {
+      return ids.indexOf(id) >= 0 && arr.indexOf(id) === i;
+    });
+  }
+  function tileOn(id) {
+    if (id === 'sound') return !!S.sound.on;
+    if (id === 'night') return !!S.night.on;
+    if (id === 'dnd') return !!(S.dnd.on || S.dnd.nightOn);
+    if (id === 'full') return isFull();
+    return false;
+  }
+
+  /* ---------------- 上次备份时间（数据格状态） ---------------- */
+  function backupInfo() {
+    let o = null;
+    try { o = JSON.parse(localStorage.getItem(BACKUP_KEY) || 'null'); } catch (e) {}
+    const at = o && Number(o.at) > 0 ? Number(o.at) : 0;
+    if (!at) return { text: '还没备份过', warn: false };
+    const age = Date.now() - at;
+    const days = Math.floor(age / 86400000);
+    const warn = age > 7 * 86400000;
+    if (age < 3600000) return { text: '刚备份', warn: false };
+    if (days === 0) return { text: '今天已备份', warn: warn };
+    if (warn) return { text: days + ' 天未备份', warn: true };
+    return { text: days + ' 天前备份', warn: false };
+  }
+
+  /* ---------------- 音量滑条 ---------------- */
+  function paintVol() {
+    if (!volRange) return;
+    const v = Math.max(0, Math.min(100, Math.round(Number(S.sound.vol) || 0)));
+    if (document.activeElement !== volRange) volRange.value = String(v);
+    volRange.style.setProperty('--fill', v + '%');
+    if (volVal) volVal.textContent = v + '%';
+    if (volRow) volRow.classList.toggle('muted', !S.sound.on);
+    volRange.setAttribute('aria-valuetext', (S.sound.on ? '' : '静音，') + v + '%');
+  }
+  if (volRange) {
+    volRange.addEventListener('input', function () {
+      const v = Math.max(0, Math.min(100, Math.round(Number(volRange.value) || 0)));
+      S.sound.vol = v;
+      if (v > 0 && !S.sound.on) S.sound.on = true;
+      paintVol();
+      setTileStatus('sound', tileStatus('sound'));
+      save();
+    });
+    volRange.addEventListener('change', function () {
+      S.sound.vol = Math.max(0, Math.min(100, Math.round(Number(volRange.value) || 0)));
+      if (S.sound.vol > 0 && !S.sound.on) S.sound.on = true;
+      saveNow();
+      paintGrid();
+    });
+  }
+
+  /* ---------------- 正在播放（复用音乐后台模块） ---------------- */
+  const playerCoverCache = Object.create(null);
+  const playerCoverPending = Object.create(null);
+  const playerCoverErr = Object.create(null);
+  let playerCoverKey = '';
+  let musicBusy = false;
+
+  function readMusicDoc() {
+    try {
+      const o = JSON.parse(localStorage.getItem(MUSIC_KEY) || 'null');
+      return o && typeof o === 'object' ? o : {};
+    } catch (e) { return {}; }
+  }
+  function loadPlayerCover(key) {
+    if (playerCoverPending[key]) return playerCoverPending[key];
+    const p = new Promise(function (resolve) {
+      if (!window.indexedDB) return resolve('');
+      let rq;
+      try { rq = indexedDB.open('yanio-music', 1); } catch (e) { return resolve(''); }
+      rq.onupgradeneeded = function () {
+        try {
+          if (!rq.result.objectStoreNames.contains('audio')) rq.result.createObjectStore('audio');
+          if (!rq.result.objectStoreNames.contains('covers')) rq.result.createObjectStore('covers');
+        } catch (e) {}
+      };
+      rq.onerror = function () { resolve(''); };
+      rq.onblocked = function () { resolve(''); };
+      rq.onsuccess = function () {
+        const db = rq.result;
+        try {
+          const tx = db.transaction('covers', 'readonly');
+          const g = tx.objectStore('covers').get(key);
+          g.onsuccess = function () { resolve(typeof g.result === 'string' ? g.result : ''); };
+          g.onerror = function () { resolve(''); };
+        } catch (e) { resolve(''); }
+      };
+    }).then(function (src) {
+      playerCoverCache[key] = src || '';
+      delete playerCoverPending[key];
+      return playerCoverCache[key];
+    });
+    playerCoverPending[key] = p;
+    return p;
+  }
+  function paintPlayerCover(raw) {
+    if (!playerImg) return;
+    const ref = String(raw || '');
+    if (ref === playerCoverKey) return;
+    playerCoverKey = ref;
+    const setSrc = function (src) {
+      if (!src || playerCoverErr[src]) {
+        playerImg.hidden = true;
+        playerImg.removeAttribute('src');
+        return;
+      }
+      if (playerImg.getAttribute('src') !== src) playerImg.src = src;
+      playerImg.hidden = false;
+    };
+    if (!ref) { setSrc(''); return; }
+    if (ref.indexOf('idb:') === 0) {
+      const key = ref.slice(4);
+      if (playerCoverCache[key]) setSrc(playerCoverCache[key]);
+      else {
+        playerImg.hidden = true;
+        if (!playerCoverPending[key]) {
+          loadPlayerCover(key).then(function (src) {
+            if (playerCoverKey !== ref) return;
+            setSrc(src);
+          });
+        }
+      }
+    } else setSrc(ref);
+  }
+  if (playerImg) {
+    playerImg.addEventListener('error', function () {
+      const s = playerImg.getAttribute('src') || '';
+      if (s) playerCoverErr[s] = 1;
+      playerImg.hidden = true;
+    });
+  }
+  function readPlayerInfo() {
+    const doc = readMusicDoc();
+    const tracks = Array.isArray(doc.tracks) ? doc.tracks : [];
+    let track = null, hasCurrent = false;
+    const curId = String(doc.currentId || '');
+    if (curId) {
+      for (let i = 0; i < tracks.length; i++) {
+        if (tracks[i] && String(tracks[i].id) === curId) { track = tracks[i]; hasCurrent = true; break; }
+      }
+    }
+    if (!track && tracks.length) track = tracks[0];
+    let playing = false, loading = false;
+    const api = window.YanioMusic;
+    if (api && typeof api.state === 'function') {
+      let st = null;
+      try { st = api.state(); } catch (e) {}
+      if (st && st.ready) {
+        playing = !!st.playing;
+        loading = !!st.loading;
+        if (st.hasTrack) {
+          hasCurrent = true;
+          let same = null;
+          for (let j = 0; j < tracks.length; j++) {
+            if (tracks[j] && String(tracks[j].id) === String(st.id)) { same = tracks[j]; break; }
+          }
+          track = same || { id: st.id, title: st.title, artist: st.artist, cover: st.cover, source: st.source };
+        }
+      }
+    }
+    if (!track) return null;
+    const SRC = { ncm: '网易云', local: '本机文件', url: '直链' };
+    return {
+      track: track,
+      title: String(track.title || '未命名'),
+      artist: String(track.artist || SRC[track.source] || '未知歌手'),
+      cover: track.cover || track.origCover || '',
+      playing: playing,
+      loading: loading,
+      hasCurrent: hasCurrent
+    };
+  }
+  function paintPlayer() {
+    if (!playerEl) return;
+    const blocked = !!(H.appInstalled && !H.appInstalled('music'));
+    const info = blocked ? null : readPlayerInfo();
+    if (!info) {
+      playerEl.hidden = true;
+      playerEl.classList.remove('is-playing', 'is-loading');
+      return;
+    }
+    playerEl.hidden = false;
+    if (playerTitle) playerTitle.textContent = info.title;
+    if (playerArtist) playerArtist.textContent = info.artist + (info.loading ? ' · 加载中' : '');
+    playerEl.classList.toggle('is-playing', info.playing);
+    playerEl.classList.toggle('is-loading', info.loading);
+    if (playerPlay) playerPlay.setAttribute('aria-label', info.playing ? '暂停' : '播放');
+    paintPlayerCover(info.cover);
+  }
+  function schedulePlayerPaint(ms) {
+    setTimeout(function () { if (openOn) paintPlayer(); }, ms || 80);
+  }
+  function callMusicApi(kind) {
+    const api = window.YanioMusic;
+    if (!api || typeof api.toggle !== 'function') return false;
+    try {
+      if (kind === 'next' && typeof api.next === 'function') api.next();
+      else if (kind === 'prev' && typeof api.prev === 'function') api.prev();
+      else api.toggle();
+      return true;
+    } catch (e) { return false; }
+  }
+  function musicControl(kind) {
+    const doc = readMusicDoc();
+    const tracks = Array.isArray(doc.tracks) ? doc.tracks : [];
+    let liveTrack = false;
+    try {
+      if (window.YanioMusic && typeof window.YanioMusic.state === 'function') {
+        const st = window.YanioMusic.state();
+        liveTrack = !!(st && st.ready && st.hasTrack);
+      }
+    } catch (e) {}
+    if (!tracks.length && !liveTrack) {
+      close();
+      setTimeout(function () { H.openApp('music'); }, 170);
+      return;
+    }
+    if (window.YanioMusic && typeof window.YanioMusic.toggle === 'function') {
+      if (!callMusicApi(kind)) return;
+      schedulePlayerPaint(40);
+      return;
+    }
+    if (musicBusy) return;
+    const L = window.YanioLazy;
+    if (!L || typeof L.load !== 'function' || typeof L.has !== 'function' || !L.has('music')) {
+      close();
+      setTimeout(function () { H.openApp('music'); }, 170);
+      return;
+    }
+    musicBusy = true;
+    L.load('music').then(function () {
+      musicBusy = false;
+      if (!window.YanioMusic || typeof window.YanioMusic.toggle !== 'function') {
+        toast('音乐没加载成功，稍后再试');
+        return;
+      }
+      callMusicApi(kind);
+      schedulePlayerPaint(40);
+      schedulePlayerPaint(400);
+    }, function () {
+      musicBusy = false;
+      toast('音乐没加载成功，稍后再试');
+    });
+  }
+  function startPlayerTick() {
+    if (playerTimer) clearInterval(playerTimer);
+    playerTimer = setInterval(function () {
+      if (!openOn) return;
+      paintPlayer();
+    }, 1000);
+  }
+  function stopPlayerTick() {
+    if (playerTimer) { clearInterval(playerTimer); playerTimer = 0; }
+  }
+  window.addEventListener('yanio:music', function () {
+    if (openOn) paintPlayer();
+  });
+
+  /* ---------------- 新版提示条 ---------------- */
+  function updateInfo() {
+    try {
+      const b = window.YanioBeta;
+      if (!b || !b.hasUpdate || !b.latest) return null;
+      return { version: String(b.latest.version || ''), build: String(b.latest.build || '') };
+    } catch (e) { return null; }
+  }
+  function paintUpdateBanner() {
+    if (!updateBtn) return;
+    const info = updateInfo();
+    if (!info) { updateBtn.hidden = true; return; }
+    updateBtn.hidden = false;
+    if (updateVer) updateVer.textContent = '发现新版本 v' + (info.version || info.build || '');
+    updateBtn.setAttribute('aria-label', '发现新版本 v' + (info.version || '') + '，点按刷新到新版');
+  }
+  window.addEventListener('yanio:version', function () {
+    if (openOn) paintUpdateBanner();
+  });
+  function doUpdateNow() {
+    const b = window.YanioBeta;
+    close();
+    setTimeout(function () {
+      try {
+        if (b && b.hasUpdate && typeof b.applyUpdate === 'function') b.applyUpdate();
+        else if (b && typeof b.open === 'function') b.open();
+        else location.reload();
+      } catch (e) {}
+    }, 200);
+  }
+
+  /* ---------------- 点按切换 / 立刻锁屏 / 编辑布局 ---------------- */
+  function toggleSound() {
+    S.sound.on = !S.sound.on;
+    saveNow();
+    paintGrid();
+    toast(S.sound.on ? '音效已开启' : '音效已关闭');
+  }
+  function toggleNight() {
+    S.night.on = !S.night.on;
+    applyNight();
+    saveNow();
+    paintGrid();
+    toast(S.night.on ? '夜间模式已开启' : '夜间模式已关闭');
+  }
+  function toggleDnd() {
+    if (S.dnd.on || S.dnd.nightOn) {
+      S.dnd.on = false;
+      S.dnd.nightOn = false;
+      S.dnd.by = '';
+      S.dnd.askedDay = nightKey();
+      toast('免打扰已关闭');
+    } else {
+      S.dnd.on = true;
+      toast('免打扰已开启');
+    }
+    saveNow();
+    paintGrid();
+  }
+  function openDetail(app) {
+    close();
+    setTimeout(function () { H.openApp(app); }, 170);
+  }
+  function lockNow() {
+    close();
+    setTimeout(function () {
+      try {
+        if (window.YanioLock && typeof window.YanioLock.lock === 'function') window.YanioLock.lock();
+        else H.openApp('lockscreen');
+      } catch (e) { H.openApp('lockscreen'); }
+    }, 170);
+  }
+  function paintEditHead() {
+    if (editBtn) {
+      editBtn.textContent = editOn ? '完成编辑' : '编辑';
+      editBtn.setAttribute('aria-pressed', editOn ? 'true' : 'false');
+      editBtn.classList.toggle('on', editOn);
+    }
+    layer.classList.toggle('ctrl-editing', editOn);
+  }
+  function subText() {
+    if (editOn) return '编辑控制中心 · 上下调整顺序 · 点按钮隐藏 / 显示';
+    return dateLine() + ' · 点按切换 · 长按进设置';
+  }
+  function paintSub() {
+    if (!sub) return;
+    const t = subText();
+    if (sub.textContent !== t) sub.textContent = t;
+  }
+  function editRowHtml(t, idx, all) {
+    const hid = tileIsHidden(t.id);
+    return '<div class="ce-row' + (hid ? ' off' : '') + '" data-edit-row="' + t.id + '">' +
+      '<span class="ce-ic" aria-hidden="true"><svg viewBox="0 0 24 24">' + t.icon + '</svg></span>' +
+      '<span class="ce-tx"><b>' + esc(t.name) + '</b><em>' + (hid ? '已隐藏 · 不在主面板出现' : tileStatus(t.id)) + '</em></span>' +
+      '<span class="ce-acts">' +
+        '<button class="ce-btn" type="button" data-edit-act="up" data-edit-id="' + t.id + '" aria-label="上移 ' + esc(t.name) + '"' + (idx === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button class="ce-btn" type="button" data-edit-act="down" data-edit-id="' + t.id + '" aria-label="下移 ' + esc(t.name) + '"' + (idx === all.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button class="ce-btn eye' + (hid ? ' off' : '') + '" type="button" data-edit-act="hide" data-edit-id="' + t.id + '" aria-pressed="' + (hid ? 'false' : 'true') + '">' + (hid ? '显示' : '隐藏') + '</button>' +
+      '</span></div>';
+  }
+  function renderEditList() {
+    if (!editList) return;
+    const order = tileOrder();
+    editList.innerHTML = '<p class="ce-hint">点 ↑ ↓ 调整顺序，点「隐藏」收起不常用的格子；改动立刻保存，主面板只显示未隐藏的格子。</p>' +
+      order.map(function (id, i) { return editRowHtml(TILE_BY_ID[id], i, order); }).join('') +
+      '<button class="ce-reset" type="button" data-edit-act="reset">恢复默认布局</button>';
+  }
+  function handleEditAction(act, id) {
+    if (!act) return;
+    ensureTileOrder();
+    if (act === 'reset') {
+      S.ctrl.order = [];
+      S.ctrl.hidden = [];
+      saveNow();
+      paintGrid();
+      paintSub();
+      toast('已恢复默认布局');
+      return;
+    }
+    if (!id || tileIds().indexOf(id) < 0) return;
+    if (act === 'hide') {
+      const hid = tileIsHidden(id);
+      if (hid) S.ctrl.hidden = S.ctrl.hidden.filter(function (x) { return x !== id; });
+      else S.ctrl.hidden = S.ctrl.hidden.concat(id);
+      saveNow();
+      paintGrid();
+      toast(hid ? ('已显示「' + TILE_BY_ID[id].name + '」') : ('已隐藏「' + TILE_BY_ID[id].name + '」'));
+      return;
+    }
+    const order = S.ctrl.order.slice();
+    const idx = order.indexOf(id);
+    if (act === 'up' && idx > 0) {
+      order[idx] = order[idx - 1];
+      order[idx - 1] = id;
+    } else if (act === 'down' && idx >= 0 && idx < order.length - 1) {
+      order[idx] = order[idx + 1];
+      order[idx + 1] = id;
+    } else return;
+    S.ctrl.order = order;
+    saveNow();
+    paintGrid();
+    paintSub();
+  }
+
   function paintGrid() {
     paintQuick();
-    grid.innerHTML = TILES.map(function (t) {
+    paintVol();
+    paintEditHead();
+    if (editOn) {
+      grid.hidden = true;
+      if (editList) { editList.hidden = false; renderEditList(); }
+      return;
+    }
+    if (editList) editList.hidden = true;
+    grid.hidden = false;
+    grid.innerHTML = visibleTiles().map(function (t) {
       const st = tileStatus(t.id);
-      return '<button class="ctrl-tile" type="button" data-ctrl="' + t.id + '" aria-label="' + esc(t.name + '，' + st) + '">' +
+      const isTog = !!TOGGLE_TILES[t.id];
+      const on = tileOn(t.id);
+      const warn = t.id === 'data' && backupInfo().warn;
+      const cls = 'ctrl-tile' + (isTog ? ' is-toggle' : '') + (on ? ' on' : '') + (warn ? ' warn' : '');
+      const title = isTog ? (t.name + '：点按切换，长按进设置')
+        : (t.id === 'lock' ? '点按立刻锁屏，长按进设置'
+          : (LONG_DETAIL[t.id] ? (t.name + '：长按进设置') : t.name));
+      return '<button class="' + cls + '" type="button" data-ctrl="' + t.id + '"' +
+        (isTog ? ' role="switch" aria-checked="' + (on ? 'true' : 'false') + '"' : '') +
+        ' aria-label="' + esc(t.name + '，' + st) + '" title="' + esc(title) + '">' +
         '<span class="ct-ic"><svg viewBox="0 0 24 24">' + t.icon + '</svg></span>' +
         '<span class="ct-tx"><b>' + esc(t.name) + '</b><em>' + esc(st) + '</em></span>' +
       '</button>';
     }).join('');
+  }
+  function tileVisual(id) {
+    const tile = grid.querySelector('[data-ctrl="' + id + '"]');
+    if (!tile) return;
+    const on = tileOn(id);
+    tile.classList.toggle('on', on);
+    if (TOGGLE_TILES[id]) tile.setAttribute('aria-checked', on ? 'true' : 'false');
+    if (id === 'data') tile.classList.toggle('warn', backupInfo().warn);
   }
   function setTileStatus(id, text) {
     const em = grid.querySelector('[data-ctrl="' + id + '"] em');
     if (em && em.textContent !== text) em.textContent = text;
     const tile = grid.querySelector('[data-ctrl="' + id + '"]');
     if (tile) {
-      const name = (TILES.filter(function (x) { return x.id === id; })[0] || {}).name || '';
+      const def = TILE_BY_ID[id];
+      const name = def ? def.name : '';
       const label = name + '，' + text;
       if (name && tile.getAttribute('aria-label') !== label) tile.setAttribute('aria-label', label);
     }
+    tileVisual(id);
   }
   function refreshKeepTile() {
     if (S.keep.on) setTileStatus('keep', tileStatus('keep'));
   }
   function refreshOpenTiles() {
+    if (editOn) return;
     TILES.forEach(function (t) {
       const id = t.id;
       if (id === 'keep') { if (S.keep.on) setTileStatus('keep', tileStatus('keep')); return; }
@@ -6377,16 +7000,22 @@
     if (openOn) return;
     openOn = true;
     openedAt = Date.now();
+    editOn = false;
     lastFocusEl = document.activeElement && document.activeElement !== document.body ? document.activeElement : brandBtn;
-    paintGrid();
-    openDateText = dateLine();
     fullTileShown = isFull();
-    if (sub) sub.textContent = openDateText + ' · 点一格进入设置';
+    paintGrid();
+    paintPlayer();
+    paintUpdateBanner();
+    openDateText = dateLine();
+    paintSub();
     layer.hidden = false;
     setBgInert(true);
     void layer.offsetWidth;
     layer.classList.add('on');
+    startPlayerTick();
     maybePerfTip();
+    /* 顺手查一次版号：有新构建时顶部出现「发现新版本」提示条 */
+    try { if (window.YanioBeta && typeof window.YanioBeta.check === 'function') window.YanioBeta.check(false); } catch (e) {}
     /* 安卓返回键：推一条历史，按返回时收起控制中心而不是离开站点（通话中不抢历史） */
     const callEl = document.getElementById('call');
     if (!callEl || callEl.hidden) {
@@ -6409,7 +7038,11 @@
   function close(fromPop) {
     if (!openOn) return;
     openOn = false;
+    editOn = false;
+    stopPlayerTick();
+    cancelLp();
     layer.classList.remove('on');
+    layer.classList.remove('ctrl-editing');
     setBgInert(false);
     const ae = document.activeElement;
     if (ae && layer.contains(ae)) {
@@ -6510,52 +7143,70 @@
     brandBtn.addEventListener('touchcancel', cancelBrandTimer);
   }
 
-  /* 全屏模式格子：点按开关全屏；长按（约 0.52 秒）即使关过「不再提醒」也能再看提示 */
-  let fullPressTimer = 0, fullPressPoint = null, fullPressAt = 0;
-  let fullLongFired = false;
-  function cancelFullPress() {
-    if (fullPressTimer) { clearTimeout(fullPressTimer); fullPressTimer = 0; }
-    fullPressPoint = null;
+  /* 长按格子（约 0.52 秒）：
+     · 音效 / 夜间模式 / 免打扰 / 手机锁屏：进对应设置页（点按分别是切换 / 立刻锁屏）；
+     · 全屏模式：再看一次浏览器全屏限制提示。 */
+  let lpTimer = 0, lpPoint = null, lpId = '';
+  function cancelLp() {
+    if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
+    lpPoint = null;
+    lpId = '';
   }
-  function fireFullLongPress() {
-    fullPressTimer = 0;
-    fullPressPoint = null;
-    fullLongFired = true;
-    fullPressAt = Date.now();
-    close();
-    setTimeout(function () { showFullTip(true); }, 190);
+  function fireLp(suppress) {
+    const id = lpId;
+    lpTimer = 0;
+    lpPoint = null;
+    lpId = '';
+    if (!id) return;
+    if (suppress !== false) lpSuppressUntil = Date.now() + 1200;
+    if (id === 'full') {
+      close();
+      setTimeout(function () { showFullTip(true); }, 190);
+      return;
+    }
+    if (id === 'lock') { openDetail('lockscreen'); return; }
+    if (LONG_DETAIL[id]) openDetail(LONG_DETAIL[id]);
   }
   layer.addEventListener('pointerdown', function (e) {
-    if (!openOn || e.button) return;
-    const tile = e.target.closest && e.target.closest('[data-ctrl="full"]');
+    if (!openOn || editOn || e.button) return;
+    const tile = e.target.closest && e.target.closest('.ctrl-tile[data-ctrl]');
     if (!tile) return;
-    cancelFullPress();
-    fullLongFired = false;
-    fullPressPoint = { x: e.clientX, y: e.clientY };
-    fullPressTimer = setTimeout(fireFullLongPress, 520);
+    const id = tile.dataset.ctrl;
+    if (!(LONG_DETAIL[id] || id === 'full')) return;
+    cancelLp();
+    lpPoint = { x: e.clientX, y: e.clientY };
+    lpId = id;
+    lpTimer = setTimeout(fireLp, 520);
   }, true);
   layer.addEventListener('pointermove', function (e) {
-    if (!fullPressTimer || !fullPressPoint) return;
-    if (Math.abs(e.clientX - fullPressPoint.x) > 10 || Math.abs(e.clientY - fullPressPoint.y) > 10) cancelFullPress();
+    if (!lpTimer || !lpPoint) return;
+    if (Math.abs(e.clientX - lpPoint.x) > 10 || Math.abs(e.clientY - lpPoint.y) > 10) cancelLp();
   }, { passive: true });
-  layer.addEventListener('pointerup', cancelFullPress, { passive: true });
-  layer.addEventListener('pointercancel', cancelFullPress, { passive: true });
+  layer.addEventListener('pointerup', cancelLp, { passive: true });
+  layer.addEventListener('pointercancel', cancelLp, { passive: true });
   /* 长按后松手的那一下 click 不要误触（触屏浏览器还会补发一次 click） */
   window.addEventListener('click', function (e) {
-    if (!fullLongFired) return;
-    fullLongFired = false;
-    if (fullPressAt && Date.now() - fullPressAt < 1800) {
-      fullPressAt = 0;
-      try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
+    if (!lpSuppressUntil) return;
+    const age = Date.now() - lpSuppressUntil;
+    lpSuppressUntil = 0;
+    if (age <= 0) {
+      try { e.preventDefault(); } catch (err) {}
+      try { e.stopPropagation(); } catch (err) {}
+      try { e.stopImmediatePropagation(); } catch (err) {}
     }
   }, true);
   layer.addEventListener('contextmenu', function (e) {
-    if (!openOn) return;
-    const tile = e.target.closest && e.target.closest('[data-ctrl="full"]');
+    if (!openOn || editOn) return;
+    const tile = e.target.closest && e.target.closest('.ctrl-tile[data-ctrl]');
     if (!tile) return;
+    const id = tile.dataset.ctrl;
+    if (!(LONG_DETAIL[id] || id === 'full')) return;
     e.preventDefault();
-    cancelFullPress();
-    if (!fullPressAt || Date.now() - fullPressAt > 900) fireFullLongPress();
+    cancelLp();
+    if (!lpSuppressUntil || lpSuppressUntil < Date.now()) {
+      lpId = id;
+      fireLp(false);
+    }
   });
 
   layer.addEventListener('click', function (e) {
@@ -6569,6 +7220,34 @@
       /* 面板刚弹出的 450ms 内忽略关闭点击，挡住迟到的合成 click 落到遮罩/完成键 */
       if (Date.now() - openedAt < 450) return;
       close();
+      return;
+    }
+    const editToggle = e.target.closest('[data-ctrl-edit]');
+    if (editToggle) {
+      e.preventDefault();
+      editOn = !editOn;
+      paintGrid();
+      paintSub();
+      return;
+    }
+    const editAct = e.target.closest('[data-edit-act]');
+    if (editAct) {
+      e.preventDefault();
+      handleEditAction(editAct.dataset.editAct, editAct.dataset.editId);
+      return;
+    }
+    const updBtn = e.target.closest('[data-ctrl-update]');
+    if (updBtn) {
+      e.preventDefault();
+      doUpdateNow();
+      return;
+    }
+    const musicBtn = e.target.closest('[data-ctrl-music]');
+    if (musicBtn) {
+      e.preventDefault();
+      const act = musicBtn.dataset.ctrlMusic;
+      if (act === 'open') { close(); setTimeout(function () { H.openApp('music'); }, 170); }
+      else musicControl(act);
       return;
     }
     const perfToggle = e.target.closest('[data-ctrl-perf]');
@@ -6586,20 +7265,15 @@
     const tile = e.target.closest('[data-ctrl]');
     if (!tile) return;
     const id = tile.dataset.ctrl;
-    if (id === 'full' && fullPressAt && Date.now() - fullPressAt < 1800) {
-      fullPressAt = 0;
-      return;
-    }
+    if (id === 'sound') { toggleSound(); return; }
+    if (id === 'night') { toggleNight(); return; }
+    if (id === 'dnd') { toggleDnd(); return; }
     if (id === 'decor') {
       close();
       setTimeout(function () { if (H.decor && H.decor.open) H.decor.open(); }, 220);
       return;
     }
-    if (id === 'lock') {
-      close();
-      setTimeout(function () { H.openApp('lockscreen'); }, 170);
-      return;
-    }
+    if (id === 'lock') { lockNow(); return; }
     if (id === 'full') {
       /* 快捷开关：直接切全屏，不再跳设置页。先在点击手势内发起全屏，
          再收控制中心，避免延迟后手势失效被浏览器拦。 */
@@ -6607,9 +7281,7 @@
       close();
       return;
     }
-    close();
-    const app = id === 'data' ? 'storage' : id;
-    setTimeout(function () { H.openApp(app); }, 170);
+    openDetail(id === 'data' ? 'storage' : id);
   });
 
   /* 上滑收起：从格子 / 按钮上起手也算，拖过阈值就收起并吃掉随后那次 click */
@@ -6795,22 +7467,25 @@
   /* 1s 一拍只做真正需要秒级的焦点轮询 / 已读同步；通知体检会重算 UA 与多项权限，
      没必要每秒跑，降到 10 秒一次（状态变化处另有即时刷新）。 */
   let notifyChipTick = 0;
+  /* 旧 iOS / 低配 + 流畅模式：焦点 / 已读巡检降到 2 秒一拍，通知体检仍保持约 10 秒一次 */
+  const ctrlPerfLite = document.documentElement.classList.contains('perf-lite');
+  const ctrlNotifyEvery = ctrlPerfLite ? 5 : 10;
   setInterval(function () {
     tickFocusBg();
     if (openOn) {
       const dt = dateLine();
       if (dt !== openDateText) {
         openDateText = dt;
-        if (sub) sub.textContent = dt + ' · 点一格进入设置';
+        paintSub();
       }
       refreshOpenTiles();
     }
     sweepReadNotify();
-    if (++notifyChipTick >= 10) {
+    if (++notifyChipTick >= ctrlNotifyEvery) {
       notifyChipTick = 0;
       refreshHomeNotifyChip();
     }
-  }, 1000);
+  }, ctrlPerfLite ? 2000 : 1000);
   setInterval(dndTick, 30000);
   setTimeout(dndTick, 800);
 
@@ -6840,13 +7515,19 @@
   Y.system.notify = function (kind, title, body, opts) {
     const hiddenNow = bgActive();
     const stamp = Number(opts && opts.at) || Date.now();
+    const route = (opts && opts.route) || (kind === 'social' ? 'moments' : kind === 'sms' ? 'sms' : kind === 'dm' ? 'dm' : 'chat');
+    const isMsgKind = !kind || kind === 'msg' || kind === 'sms' || kind === 'dm';
+    if (isMsgKind && !(opts && opts.noDigest) &&
+        (hiddenNow || dndActive() || (!hiddenNow && visSince > 0 && stamp < visSince) || justReturned())) {
+      const dcid = opts && (opts.contactId || opts.cid) ? String(opts.contactId || opts.cid) : '';
+      addDigest(route, dcid, stamp, title, body, opts && opts.count);
+    }
     /* 页面已经回到前台，却才处理到后台积压的旧事件（比如动态排期 due 很久以前）：
        不补提示音 / 横幅 / 通知，免得一切回来就弹一串旧提醒 */
     if (!hiddenNow && visSince > 0 && stamp < visSince) {
       notifySuppress('页面在前台（收到后台积压旧事件，已忽略）', '', true);
       return false;
     }
-    const route = (opts && opts.route) || (kind === 'social' ? 'moments' : kind === 'sms' ? 'sms' : kind === 'dm' ? 'dm' : 'chat');
     const soundMode = kind === 'social' ? bgSoundMode('social', route) : 'none';
     if (kind === 'social' && soundMode !== 'system') playEvent('socialMsg');
     if (dndActive()) { notifySuppress('免打扰中', '', false); return false; }

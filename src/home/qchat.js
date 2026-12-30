@@ -1285,6 +1285,7 @@
   }
   function playBlip() {
     if (!DB || !DB.prefs.sound) return;
+    try { if (window.Y && Y.system && typeof Y.system.isDnd === 'function' && Y.system.isDnd()) return; } catch (e) {}
     playBlipTone();
   }
   function callRingItem(list, id) {
@@ -2474,6 +2475,7 @@
       { act: 'poke', label: '拍一拍', ic: IC.plusPoke },
       { act: 'gift', label: '礼物', ic: IC.plusGift },
       { act: 'music', label: '音乐', ic: IC.plusMusic },
+      { act: 'fav', label: '收藏', ic: IC.star },
       { act: 'snow', label: '雪迹', ic: IC.plusSnow },
       { act: 'wenxin', label: '问心', ic: IC.plusWenxin },
       { act: 'touch', label: '触碰', ic: IC.plusTouch }
@@ -3732,6 +3734,14 @@
     }, delay);
   }
   function tick() {
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('qchat', tickLocked).then(function (ran) { if (ran === false) scheduleTick(); }, function () { scheduleTick(); });
+      return;
+    }
+    tickLocked();
+  }
+  function tickLocked() {
     const uiAlive = alive();
     if (!uiAlive && !DB) { try { loadDb(); } catch (e) {} }
     if (!DB) { scheduleTick(); return; }
@@ -5040,6 +5050,11 @@
           const cid = UI.activeCid;
           closePanels();
           if (window.YanioChatQuick) window.YanioChatQuick.open('gift', { box: 'qchat', cid: cid });
+        } else if (act === 'fav') {
+          const cid = UI.activeCid;
+          closePanels();
+          if (typeof H.openFavPicker === 'function') H.openFavPicker({ box: 'qchat', cid: cid, name: contactName(cid) });
+          else toast('收藏功能还没准备好');
         } else if (act === 'music' || act === 'snow' || act === 'wenxin' || act === 'touch') {
           const cid = UI.activeCid;
           closePanels();

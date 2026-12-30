@@ -619,7 +619,7 @@ button.dc-font-row{cursor:pointer;-webkit-appearance:none;appearance:none}
   font-style:normal;font-size:11px;color:rgba(38,36,31,.45);
   font-variant-numeric:tabular-nums;
 }
-.dc-slider-ctl{display:flex;align-items:center;gap:8px;touch-action:pan-y}
+.dc-slider-ctl{display:flex;align-items:center;gap:8px;touch-action:pan-y;cursor:pointer;-webkit-user-select:none;user-select:none}
 .dc-step{
   flex:none;width:34px;height:34px;border-radius:11px;
   display:grid;place-items:center;
@@ -654,10 +654,8 @@ button.dc-font-row{cursor:pointer;-webkit-appearance:none;appearance:none}
   width:16px;height:16px;border:3px solid #fbfaf6;border-radius:50%;background:#26241f;
   box-shadow:0 2px 6px rgba(0,0,0,.28);
 }
-/* 触屏不让原生 range 抢走纵向滚动手势：由 decor.js 识别横向拖动后再改值 */
-@media (hover:none),(pointer:coarse){
-  .dc-slider input[type=range]{pointer-events:none}
-}
+/* 原生 range 不直接接手势：统一由 decor.js 驱动（鼠标直接拖，触屏先判横向防误触，旧 iOS 走 touch 回退） */
+.dc-slider input[type=range]{pointer-events:none}
 
 /* 相册缩略图 */
 .dc-album{

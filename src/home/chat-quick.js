@@ -399,6 +399,48 @@
     var name = String(opts.name || contactName(cid));
     var host = document.createElement('div');
     host.className = 'cq-pop';
+    host.setAttribute('data-box', box || 'chat');
+    try {
+      var darkCtx = false;
+      var nightOn = document.documentElement.classList.contains('night') || document.body.classList.contains('night');
+      if (box === 'vchat') {
+        var vp = H && H.panel;
+        darkCtx = !!(vp && vp.classList && (vp.classList.contains('vchat-dark') || (nightOn && !vp.classList.contains('vchat-light'))));
+      } else if (box === 'dm') {
+        darkCtx = !!document.querySelector('.panel-x.x-dark');
+      } else if (box !== 'tchat') {
+        darkCtx = nightOn;
+      }
+      host.setAttribute('data-theme', darkCtx ? 'dark' : 'light');
+      /* 跟着当前聊天页的自定义主色走：qchat 主题色 / 短信气泡色 / 音乐外观主色 */
+      var csA = null;
+      if (box === 'qchat') {
+        var qapp = document.querySelector('.qc-app');
+        if (qapp) {
+          csA = getComputedStyle(qapp);
+          var qa = (csA.getPropertyValue(darkCtx ? '--t-accent-night' : '--t-accent') || csA.getPropertyValue('--t-accent') || '').trim();
+          if (qa) host.style.setProperty('--cq-accent', qa);
+        }
+      } else if (box === 'sms') {
+        var sapp = document.querySelector('.sms-app');
+        if (sapp) {
+          csA = getComputedStyle(sapp);
+          var sm = (csA.getPropertyValue('--sms-me-bg') || '').trim();
+          var sf = (csA.getPropertyValue('--sms-me-fg') || '').trim();
+          if (sm) host.style.setProperty('--cq-accent', sm);
+          if (sf) host.style.setProperty('--cq-accent-ink', sf);
+        }
+      } else if (box === 'music') {
+        var mapp = document.querySelector('.mu-app');
+        if (mapp) {
+          csA = getComputedStyle(mapp);
+          var ma = (csA.getPropertyValue('--mu-accent') || '').trim();
+          var mo = (csA.getPropertyValue('--mu-on-accent') || '').trim();
+          if (ma) host.style.setProperty('--cq-accent', ma);
+          if (mo) host.style.setProperty('--cq-accent-ink', mo);
+        }
+      }
+    } catch (e) {}
     host.innerHTML =
       '<div class="cq-mask" data-cq-close></div>' +
       '<section class="cq-panel" role="dialog" aria-modal="true" aria-label="' + esc(APP_NAME[app] || '') + '" tabindex="-1">' +
@@ -1166,6 +1208,9 @@
     if (!d || typeof d !== 'object') return;
     if (d.type === 'yanio:chat-quick') openQuickSheet(d.tool, { box: 'chat', cid: d.cid, name: d.name, opener: e.source });
     else if (d.type === 'yanio:open-gift') openQuickSheet('gift', { box: 'chat', cid: d.cid, opener: e.source });
+    else if (d.type === 'yanio:open-fav-picker') {
+      if (H && typeof H.openFavPicker === 'function') H.openFavPicker({ box: 'chat', cid: d.cid, name: d.name });
+    }
     else if (d.type === 'yanio:start-call') {
       var callCid = String(d.cid || activeCid());
       if (H && typeof H.isInCall === 'function' && H.isInCall()) { toast('通话中，请先点击挂断'); return; }

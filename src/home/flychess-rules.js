@@ -64,7 +64,10 @@
           contactId: String(contactIds[i] || '').slice(0, 64),
           start: def.start,
           planes: [-1, -1, -1, -1],
-          finished: 0
+          finished: 0,
+          items: { shield: 1, boost: 1, intercept: 1 },
+          boostNext: 0,
+          shield: false
         };
       }),
       log: []
@@ -111,7 +114,14 @@
         contactId: String(p.contactId || '').slice(0, 64),
         start: PLAYERS[i].start,
         planes: planes,
-        finished: finished
+        finished: finished,
+        items: {
+          shield: p.items && p.items.shield != null ? Math.max(0, Math.min(1, Math.trunc(Number(p.items.shield)) || 0)) : 1,
+          boost: p.items && p.items.boost != null ? Math.max(0, Math.min(1, Math.trunc(Number(p.items.boost)) || 0)) : 1,
+          intercept: p.items && p.items.intercept != null ? Math.max(0, Math.min(1, Math.trunc(Number(p.items.intercept)) || 0)) : 1
+        },
+        boostNext: Math.max(0, Math.min(2, Math.trunc(Number(p.boostNext) || 0))),
+        shield: !!p.shield
       });
     }
     if (Array.isArray(raw.log)) {
@@ -166,6 +176,13 @@
       dice = rngInt(fn, 1, 6);
     }
     if (game.rand && game.rand.eventId === 'rollBonus' && (dice === 1 || dice === 2)) dice += 1;
+    const plNow = game.players && game.players[p];
+    if (plNow && plNow.boostNext > 0) {
+      dice += plNow.boostNext;
+      pushLog(game, playerName(game, p) + ' 使用「连跳」加成 +' + plNow.boostNext);
+      plNow.boostNext = 0;
+    }
+    if (dice > 6) dice = 6;
     game.lastDice = dice;
     game.now = nowOf({ now: Date.now() }); /* 仅日志时间；测试可忽略 */
     const moves = legalMoves(game, p, dice);
@@ -216,10 +233,18 @@
     game.now = nowOf(opts);
     pl.planes[idx] = move.to;
     const captured = [];
+    const blocked = [];
     if (!move.launch && move.to <= TRACK - 1) {
       capturedBy(game, p, move.to).forEach(function (c) {
         const victim = game.players[c.player];
-        if (victim) victim.planes[c.plane] = -1;
+        if (!victim) return;
+        if (victim.shield) {
+          victim.shield = false;
+          blocked.push(c);
+          pushLog(game, playerName(game, c.player) + ' 的「护盾」挡下了一次撞击');
+          return;
+        }
+        victim.planes[c.plane] = -1;
         captured.push(c);
       });
     }
@@ -233,6 +258,12 @@
     if (captured.length) {
       const names = captured.map(function (c) { return playerName(game, c.player); });
       text += '，撞回了 ' + names.join('、') + ' 的飞机';
+      if (!pl.items) pl.items = { shield: 0, boost: 0, intercept: 0 };
+      const gainKey = ['shield', 'boost', 'intercept'][(captured.length + p + captured[0].plane) % 3];
+      if ((Number(pl.items[gainKey]) || 0) < 2) {
+        pl.items[gainKey] = (Number(pl.items[gainKey]) || 0) + 1;
+        text += '，缴获道具「' + ({ shield: '护盾', boost: '连跳', intercept: '拦截' }[gainKey]) + '」';
+      }
     }
     pushLog(game, text);
 
@@ -245,7 +276,7 @@
       game.extra = false;
       game.dice = 0;
       pushLog(game, playerName(game, p) + ' 的 4 架飞机全部到家，赢下这一局！');
-      return { move: move, captured: captured, win: true, extra: false, nextTurn: p };
+      return { move: move, captured: captured, blocked: blocked, win: true, extra: false, nextTurn: p };
     }
 
     const extra = dice === 6 || (game.rand && game.rand.modeId === 'swift' && dice === 5) || (game.rand && game.rand.eventId === 'extraRoll' && dice === 3) || captured.length > 0 || move.to === GOAL;
@@ -261,7 +292,7 @@
       game.dice = 0;
       game.turn = (p + 1) % 4;
     }
-    return { move: move, captured: captured, win: false, extra: extra, nextTurn: game.turn };
+    return { move: move, captured: captured, blocked: blocked, win: false, extra: extra, nextTurn: game.turn };
   }
 
   function trackThreats(game, playerIndex, to) {
@@ -329,6 +360,53 @@
     return best ? best.plane : null;
   }
 
+  function useItem(game, playerIndex, item, opts) {
+    opts = opts || {};
+    if (!game || game.over || game.turn !== playerIndex || game.rolled) return { ok: false, msg: '只能在自己掷骰前使用道具' };
+    const pl = game.players && game.players[playerIndex];
+    if (!pl) return { ok: false, msg: '没有玩家' };
+    if (!pl.items) pl.items = { shield: 1, boost: 1, intercept: 1 };
+    item = String(item || '');
+    if (!pl.items[item]) return { ok: false, msg: '这个道具已经用过了' };
+    if (item === 'shield') {
+      if (pl.shield) return { ok: false, msg: '护盾已经生效中' };
+      pl.items.shield = 0;
+      pl.shield = true;
+      pushLog(game, playerName(game, playerIndex) + ' 使用了「护盾」：下次被撞时免于回机场。');
+      return { ok: true, msg: '护盾已生效，下次被撞免回机场' };
+    }
+    if (item === 'boost') {
+      pl.items.boost = 0;
+      pl.boostNext = 2;
+      pushLog(game, playerName(game, playerIndex) + ' 使用了「连跳」：下次掷骰 +2（最多 6）。');
+      return { ok: true, msg: '连跳已准备：下次掷骰 +2' };
+    }
+    if (item === 'intercept') {
+      let target = null;
+      const prefer = opts.targetPlayer != null ? Math.trunc(Number(opts.targetPlayer)) : -1;
+      const order = [];
+      if (prefer >= 0 && prefer < 4 && prefer !== playerIndex) order.push(prefer);
+      for (let op = 0; op < 4; op++) if (op !== playerIndex && op !== prefer) order.push(op);
+      for (let k = 0; k < order.length && !target; k++) {
+        const op = order[k];
+        const other = game.players[op];
+        if (!other) continue;
+        for (let i = 0; i < PLANES; i++) {
+          const q = Number(other.planes[i]);
+          if (q >= 0 && q <= TRACK - 1) { target = { player: op, plane: i }; break; }
+        }
+      }
+      if (!target) return { ok: false, msg: '对手没有在外的飞机可以拦截' };
+      const victim = game.players[target.player];
+      victim.planes[target.plane] = -1;
+      victim.finished = victim.planes.filter(function (x) { return x === GOAL; }).length;
+      pl.items.intercept = 0;
+      pushLog(game, playerName(game, playerIndex) + ' 使用了「拦截」：把 ' + playerName(game, target.player) + ' 的一架飞机送回机场。');
+      return { ok: true, msg: '已拦截 ' + playerName(game, target.player) + ' 的飞机' };
+    }
+    return { ok: false, msg: '未知道具' };
+  }
+
   function allHome(game, playerIndex) {
     const p = game && game.players && game.players[playerIndex];
     if (!p) return false;
@@ -351,6 +429,7 @@
     capturedBy: capturedBy,
     movePlane: movePlane,
     pickAiMove: pickAiMove,
+    useItem: useItem,
     allHome: allHome,
     playerName: playerName
   };

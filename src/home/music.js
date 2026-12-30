@@ -2734,8 +2734,9 @@
       if (!due.length) return;
       th.pending = th.pending.filter(function (p) { return p && now < (Number(p.at) || 0); });
       due.forEach(function (p) {
-        if (p.img) dmPush(cid, { from: 'ta', type: 'img', img: p.img, text: p.text || '图片' }, { noSave: true });
-        else dmPush(cid, { from: 'ta', type: 'text', text: p.text }, { noSave: true });
+        const at = Number(p.at) || now;
+        if (p.img) dmPush(cid, { from: 'ta', type: 'img', img: p.img, text: p.text || '图片', at: at }, { noSave: true });
+        else dmPush(cid, { from: 'ta', type: 'text', text: p.text, at: at }, { noSave: true });
         any = true;
       });
       if (isDmOpen(cid) && !openPainted) {
@@ -2790,6 +2791,14 @@
   }
   function musicBgRun() {
     if (musicAppOff()) return;
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('music', musicBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleMusicBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    musicBgRunLocked();
+  }
+  function musicBgRunLocked() {
     if (alive()) { scheduleMusicBg(); return; }
     if (!DB) { try { loadDb(); } catch (e) {} }
     if (!DB) return;
@@ -3373,6 +3382,7 @@
       wenxin: '<svg viewBox="0 0 24 24"><path d="M5 5.2h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.4l-4.6 3.2v-3.2H5a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z"/><path d="M10.3 9.7a2 2 0 1 1 2.9 1.8c-.8.4-1.2.9-1.2 1.7"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>',
       touch: '<svg viewBox="0 0 24 24"><path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/><path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/><path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-2 0-3.5-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>',
       phone: '<svg viewBox="0 0 24 24"><path d="M6.8 4.1 9.3 6.6c.3.3.4.8.1 1.2L8.1 9.3c1.1 2 2.6 3.5 4.6 4.6l1.5-1.3c.4-.3.9-.2 1.2.1l2.5 2.5c.4.4.4 1 0 1.4l-1.2 1.1c-.5.4-1.1.5-1.7.4-5.2-.8-9-4.6-9.8-9.8-.1-.6 0-1.2.4-1.7l1.1-1.2c.4-.4 1-.4 1.4-.1Z"/></svg>',
+      star: '<svg viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8L12 3.8Z"/></svg>',
       quote: '<svg viewBox="0 0 24 24"><path d="M9.5 7.5c-2.7.8-4.3 2.6-4.3 5.1v3.9h4.6v-4.6H7.3c.1-1.1.8-2 2.2-2.6zM18.8 7.5c-2.7.8-4.3 2.6-4.3 5.1v3.9h4.6v-4.6h-2.5c.1-1.1.8-2 2.2-2.6z"/></svg>'
     };
     return map[name] || '';
@@ -4536,6 +4546,8 @@
             '<span class="mu-dm-more-ic">' + ico('image') + '</span><b>发送图片</b><em>从本机选一张</em></button>' +
           '<button type="button" class="mu-dm-more-item" data-mu="dm-quick" data-tool="gift">' +
             '<span class="mu-dm-more-ic">' + ico('gift') + '</span><b>礼物</b><em>送 TA 一份</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-fav">' +
+            '<span class="mu-dm-more-ic">' + ico('star') + '</span><b>收藏</b><em>发一条收藏内容</em></button>' +
           '<button type="button" class="mu-dm-more-item" data-mu="dm-quick" data-tool="snow">' +
             '<span class="mu-dm-more-ic">' + ico('snow') + '</span><b>雪迹</b><em>写一句发过去</em></button>' +
           '<button type="button" class="mu-dm-more-item" data-mu="dm-quick" data-tool="wenxin">' +
@@ -5110,6 +5122,13 @@
         const Q = window.YanioChatQuick;
         if (Q && typeof Q.open === 'function') Q.open(tool, { box: 'music', cid: cid, name: contactName(cid) });
         else toast('快捷功能还没准备好');
+        return;
+      }
+      case 'dm-fav': {
+        if (UI.modal) { UI.modal = null; renderModal(); }
+        const cid = UI.dmCid || selectedCid();
+        if (H && typeof H.openFavPicker === 'function') H.openFavPicker({ box: 'music', cid: cid, name: contactName(cid) });
+        else toast('收藏功能还没准备好');
         return;
       }
       case 'dm-call': {
@@ -6077,7 +6096,8 @@
     }
   });
   window.addEventListener('storage', function (e) {
-    if (!e || e.key !== KEY || e.storageArea !== localStorage) return;
+    /* idb-storage 合成 / 跨 iframe 的 storage 事件 storageArea 可能是 null，不能按它过滤 */
+    if (!e || e.key !== KEY) return;
     if (!alive()) {
       try { loadDb(); } catch (err) {}
       try { scheduleMusicBg(true); } catch (err) {}

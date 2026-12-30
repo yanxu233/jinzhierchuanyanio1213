@@ -4816,7 +4816,7 @@
     const cid = threadCid(t) || contactId() || 'ta';
     const name = dmPeerName(t) || '联系人';
     const items = [
-      ['gift', '礼物'], ['music', '音乐'], ['snow', '雪迹'], ['wenxin', '问心'], ['touch', '触碰']
+      ['gift', '礼物'], ['music', '音乐'], ['fav', '收藏'], ['snow', '雪迹'], ['wenxin', '问心'], ['touch', '触碰']
     ];
     const menu = document.createElement('div');
     menu.className = 'x-dm-quick-menu';
@@ -4832,6 +4832,11 @@
       const tool = b.getAttribute('data-dm-quick');
       const mode = b.getAttribute('data-dm-call');
       closeDmQuick();
+      if (tool === 'fav') {
+        if (H && typeof H.openFavPicker === 'function') H.openFavPicker({ box: 'dm', cid: cid, name: name });
+        else if (H.toast) H.toast('收藏功能还没准备好');
+        return;
+      }
       if (tool) {
         const Q = window.YanioChatQuick;
         if (Q && typeof Q.open === 'function') Q.open(tool, { box: 'dm', cid: cid, name: name });
@@ -6083,6 +6088,18 @@
   function buildMoments(el) {
     bodyEl = el;
     IDENT = loadIdentity();
+    /* 联系人没有开启动态 / 私信账号：在联系人手机里盖一层未开通引导，不读写动态数据 */
+    if (POV) {
+      const gateCid = contactId();
+      if (gateCid && !momentsAccountOn(gateCid)) {
+        const gateName = contactNameById(gateCid, 'moments') || IDENT.me || '联系人';
+        el.innerHTML = '<div class="x-shell"><div class="x-empty" style="padding:84px 22px 30px">' +
+          '<b>「' + esc(gateName) + '」没有开启动态</b>' +
+          '<span>去桌面「联系人 → 详情」里可以随时开启动态与私信账号，开启后这里就能看了。</span>' +
+        '</div></div>';
+        return;
+      }
+    }
     page = 'home';
     homeTab = 'foryou';
     meTab = 'posts';

@@ -598,6 +598,14 @@
   }
   function bgRun(silentToast) {
     if (!H) return 0;
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('mailbox', function () { return bgRunLocked(silentToast); }).then(function (ran) { if (ran === false) bgSchedule(); }, function () {});
+      return 0;
+    }
+    return bgRunLocked(silentToast);
+  }
+  function bgRunLocked(silentToast) {
     if (bgAppOff()) { bgSchedule(); return 0; }
     const doc = readDoc();
     bgEnsureBoxes(doc);
@@ -613,7 +621,9 @@
         }));
       } catch (e) {}
       if (!silentToast && H.current !== 'mailbox' && typeof H.toast === 'function') {
-        try { H.toast('信箱里有新的来信'); } catch (e) {}
+        let dnd = false;
+        try { dnd = !!(window.Y && Y.system && typeof Y.system.isDnd === 'function' && Y.system.isDnd()); } catch (e) {}
+        if (!dnd) { try { H.toast('信箱里有新的来信'); } catch (e) {} }
       }
     }
     bgSchedule();
@@ -627,7 +637,7 @@
     if (bgReady || !H || typeof window === 'undefined') return;
     bgReady = true;
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { try { bgRun(false); } catch (e) {} }
+      if (!document.hidden) { try { bgRun(true); } catch (e) {} }
     });
     window.addEventListener('focus', function () { try { bgRun(false); } catch (e) {} });
     window.addEventListener('pageshow', function () { try { bgRun(false); } catch (e) {} });
@@ -1387,7 +1397,9 @@
       const added = processActive(doc);
       const after = allUnread(doc);
       if (after > before || added.length) {
-        H.toast && H.toast('信箱里有新的来信');
+        let dnd = false;
+        try { dnd = !!(window.Y && Y.system && typeof Y.system.isDnd === 'function' && Y.system.isDnd()); } catch (e) {}
+        if (!dnd) H.toast && H.toast('信箱里有新的来信');
       }
       if (state.view !== 'compose') paint(false);
       scheduleDue();

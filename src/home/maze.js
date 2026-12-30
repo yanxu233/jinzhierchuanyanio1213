@@ -1344,6 +1344,23 @@
       me: me, ta: ta, control: control, takeover: takeover, lend: lend,
       startedAt: startedAt, endedAt: over ? (endedAt || startedAt + duration) : 0,
       duration: duration, limitMs: limitMs,
+      pickups: (function () {
+        const out = [];
+        if (Array.isArray(raw.pickups)) raw.pickups.forEach(function (q) {
+          if (!q || typeof q !== 'object' || out.length >= 6) return;
+          const x = Math.trunc(Number(q.x)), y = Math.trunc(Number(q.y));
+          if (x < 0 || y < 0 || x >= n || y >= n || grid[y][x] !== 0) return;
+          const item = ['torch', 'freeze', 'relay'].indexOf(q.item) >= 0 ? q.item : 'torch';
+          out.push({ x: x, y: y, item: item, taken: !!q.taken });
+        });
+        return out;
+      })(),
+      items: {
+        torch: raw.items && raw.items.torch != null ? Math.max(0, Math.min(1, Math.trunc(Number(raw.items.torch)) || 0)) : 1,
+        freeze: raw.items && raw.items.freeze != null ? Math.max(0, Math.min(1, Math.trunc(Number(raw.items.freeze)) || 0)) : 1,
+        relay: raw.items && raw.items.relay != null ? Math.max(0, Math.min(1, Math.trunc(Number(raw.items.relay)) || 0)) : 1
+      },
+      daily: !!raw.daily, dailyKey: String(raw.dailyKey || ''),
       lastMoveAt: Number(raw.lastMoveAt) || startedAt,
       lastSeenAt: Number(raw.lastSeenAt) || 0,
       over: over, result: result, settled: !!raw.settled
@@ -1410,7 +1427,17 @@
     g.settled = true;
     const st = d.stats || (d.stats = { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 });
     st.games = (Number(st.games) || 0) + 1;
-    if (g.result === 'lose') return;
+    if (g.result === 'lose') {
+      if (RAND.recordOther) RAND.recordOther('maze', 0, { ach: [] });
+      return;
+    }
+    if (RAND.recordOther) {
+      const ach = [{ id: 'win', label: '首次一起逃出' }];
+      if (g.daily) ach.push({ id: 'daily', label: '每日迷宫挑战' });
+      if ((Number(g.limitMs) || 0) && g.duration && g.duration < g.limitMs * 0.5) ach.push({ id: 'fast', label: '快速逃出' });
+      const rec = RAND.recordOther('maze', Math.max(0, 100000 - Math.floor((g.duration || 0) / 1000)), { ach: ach });
+      if (rec && rec.unlocked && rec.unlocked.length) try { toast('成就解锁：' + rec.unlocked.join('、')); } catch (e) {}
+    }
     st.escapes = (Number(st.escapes) || 0) + 1;
     const total = (Number(g.me.steps) || 0) + (Number(g.ta.steps) || 0);
     if (!st.bestTime || g.duration < st.bestTime) st.bestTime = g.duration;
@@ -1432,6 +1459,23 @@
     if (g.lend) g.lend.state = 'none';
     g.control = 'me';
     settle(d, g);
+    if (g.daily) {
+      const today = g.dailyKey || dailyKey();
+      const oldD = d.daily && d.daily.lastDate ? d.daily : null;
+      let streak = 1;
+      if (oldD && oldD.lastDate === today) streak = Math.max(1, Number(oldD.streak) || 1);
+      else if (oldD) {
+        const yd = new Date(); yd.setDate(yd.getDate() - 1);
+        const ykey = yd.getFullYear() + '-' + String(yd.getMonth() + 1).padStart(2, '0') + '-' + String(yd.getDate()).padStart(2, '0');
+        if (oldD.lastDate === ykey) streak = Math.max(1, Number(oldD.streak) || 1) + 1;
+      }
+      const prev = d.daily && d.daily.date === today ? d.daily : { best: 0, wins: 0 };
+      d.daily = {
+        date: today, lastDate: today, wins: (prev.wins || 0) + 1,
+        best: prev.best ? Math.min(prev.best, g.duration) : g.duration,
+        streak: streak
+      };
+    }
     const r = d.room;
     if (r) {
       pushLog(r, '你们一起走出了「' + levelLabel(g) + '」！用时 ' + MC.fmtTime(g.duration) +
@@ -1455,6 +1499,59 @@
       toast('时间到了，这次没能一起出去');
     }
     sfx('lose');
+  }
+
+  function startDaily() {
+    const d = load();
+    const list = contactList();
+    const cid = list.length ? (list[0] && list[0].id) : '';
+    if (!cid) { toast('先在通讯录添加一位联系人，再开始每日挑战'); return false; }
+    const name = contactName(cid, '联系人');
+    d.room = {
+      code: genCode(), createdAt: Date.now(), map: d.map,
+      seat: { kind: 'contact', contactId: String(cid), name: name, state: 'accepted', due: 0, invitedAt: Date.now() },
+      log: [], game: null
+    };
+    pushLog(d.room, '每日挑战：固定种子 ' + dailyKey() + '，和 ' + name + ' 一起逃出。');
+    UI.confirmDissolve = false; UI.inviteOpen = false;
+    save();
+    return startGame({ daily: true });
+  }
+  function useMazeItem(item) {
+    const d = load();
+    const r = d.room;
+    const g = r && r.game;
+    if (!g || g.over) return false;
+    if (!g.items) g.items = { torch: 1, freeze: 1, relay: 1 };
+    item = String(item || '');
+    if (!g.items[item]) { toast('这个道具已经用过了'); return false; }
+    if (item === 'torch') {
+      (g.keys || []).forEach(function (k) { if (k && !k.taken) MC.reveal(g.seen, k.x, k.y, 2); });
+      MC.reveal(g.seen, g.exit.x, g.exit.y, 2);
+      g.items.torch = 0;
+      pushLog(r, '使用「火把」：照亮了所有钥匙与出口附近。');
+      toast('火把点亮：钥匙和出口位置已在地图上显现');
+    } else if (item === 'freeze') {
+      g.limitMs = (Number(g.limitMs) || 0) + 20000;
+      g.items.freeze = 0;
+      pushLog(r, '使用「沙漏」：限时增加 20 秒。');
+      toast('沙漏：限时 +20 秒');
+    } else if (item === 'relay') {
+      if (g.ta.done) { toast('TA 已经在出口了'); return false; }
+      const old = { x: g.ta.x, y: g.ta.y };
+      const target = MC.pickTarget(g.grid, old.x, old.y, g.keys, g.exit);
+      const next = MC.autoStep(g.grid, old, target, g.ta.prev, Math.random, { noWander: true, recent: g.ta.trail });
+      if (!next) { toast('TA 现在无路可走'); return false; }
+      g.items.relay = 0;
+      const moved = stepActor(d, r, g, 'ta', next.x, next.y, { quiet: false });
+      if (!moved) { g.items.relay = 1; return false; }
+      pushLog(r, '使用「接力」：让 TA 立刻朝钥匙 / 出口走了一步。');
+      toast('接力：TA 立刻走了一步');
+    } else return false;
+    sfx('click');
+    save();
+    render();
+    return true;
   }
 
   /* ---------------- 房间动作 ---------------- */
@@ -1568,15 +1665,21 @@
     }
     return true;
   }
-  function startGame() {
+  function dailyKey() { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }
+  function hashStr(str) { let h = 2166136261; str = String(str || ''); for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function dailySeed() { return hashStr('maze:' + dailyKey()); }
+  function startGame(opts) {
+    opts = opts || {};
     const d = load();
     const r = d.room;
     if (!r) { toast('先开一个房间'); return false; }
     if (!roomReady(r)) { toast('先邀请一位联系人并等 TA 同意'); return false; }
-    const mapId = MC.normalizeMap(r.map);
+    const daily = !!opts.daily;
+    const dseed = daily ? dailySeed() : null;
+    const mapId = daily ? MC.MAP_ORDER[dseed % MC.MAP_ORDER.length] : MC.normalizeMap(r.map);
     const info = MC.mapInfo(mapId);
     const prev = r.game;
-    const lv = MC.makeLevel(mapId, {
+    const lv = MC.makeLevel(mapId, daily ? { seed: dseed } : {
       avoidStyle: (prev && prev.style) || d.lastStyle,
       avoidSize: (prev && prev.n) || d.lastSize
     });
@@ -1592,11 +1695,35 @@
       takeover: { state: 'none', tries: 0, due: 0, retryAt: 0, acceptedAt: 0 },
       lend: { state: 'none', tries: 0, due: 0, retryAt: 0, acceptedAt: 0 },
       startedAt: now, endedAt: 0, duration: 0, limitMs: lv.limitMs,
+      items: { torch: 1, freeze: 1, relay: 1 }, daily: daily, dailyKey: daily ? dailyKey() : '',
       lastMoveAt: now, lastSeenAt: now,
       over: false, result: '', settled: false
     };
     if (RAND.randomRoll) r.game.rand = RAND.randomRoll('maze', null);
     ensureRand(r.game);
+    try {
+      const pr = MC.seeded((Number(lv.seed || 1) ^ 0x51f15e) >>> 0);
+      const taken = {};
+      taken[(r.game.me.x) + ',' + (r.game.me.y)] = 1;
+      taken[(r.game.ta.x) + ',' + (r.game.ta.y)] = 1;
+      taken[(r.game.exit.x) + ',' + (r.game.exit.y)] = 1;
+      (r.game.keys || []).forEach(function (k) { taken[k.x + ',' + k.y] = 1; });
+      const cand = [];
+      for (let y = 1; y < lv.grid.length - 1; y++) {
+        for (let x = 1; x < lv.grid.length - 1; x++) {
+          if (lv.grid[y][x] !== 0 || taken[x + ',' + y]) continue;
+          cand.push({ x: x, y: y });
+        }
+      }
+      const picks = [];
+      const keys = ['torch', 'freeze', 'relay'];
+      for (let i = 0; i < 2 && cand.length; i++) {
+        const idx = Math.floor(pr() * cand.length) % cand.length;
+        const cell = cand.splice(idx, 1)[0];
+        picks.push({ x: cell.x, y: cell.y, item: keys[(Math.floor(pr() * 3) + i) % 3], taken: false });
+      }
+      r.game.pickups = picks;
+    } catch (e) { r.game.pickups = []; }
     if (randEvent(r.game) === 'timePlus') r.game.limitMs = Math.round(r.game.limitMs * 1.25);
     else if (randEvent(r.game) === 'timeTight') r.game.limitMs = Math.round(r.game.limitMs * 0.85);
     if (randEvent(r.game) === 'keyGlow') (r.game.keys || []).forEach(function (k) { if (k) MC.reveal(r.game.seen, k.x, k.y, 1.5); });
@@ -1670,6 +1797,22 @@
     }
     return true;
   }
+  function collectPickupAt(r, g, who, x, y, quiet) {
+    if (!Array.isArray(g.pickups)) return false;
+    let picked = null;
+    for (let i = 0; i < g.pickups.length; i++) {
+      const q = g.pickups[i];
+      if (q && !q.taken && q.x === x && q.y === y) { q.taken = true; picked = q; break; }
+    }
+    if (!picked) return false;
+    if (!g.items) g.items = { torch: 0, freeze: 0, relay: 0 };
+    g.items[picked.item] = Math.max(0, Number(g.items[picked.item]) || 0) + 1;
+    const label = { torch: '火把', freeze: '沙漏', relay: '接力' }[picked.item] || '道具';
+    const nm = who === 'ta' ? taName(r) : '你';
+    pushLog(r, nm + ' 捡到合作道具「' + label + '」。');
+    if (!quiet && who === 'me') { toast('捡到道具「' + label + '」'); sfx('key'); }
+    return true;
+  }
   function refreshDone(d, r, g, who, opts) {
     opts = opts || {};
     const open = MC.unlocked(g);
@@ -1710,6 +1853,7 @@
     if (a.trail.length > 240) a.trail = a.trail.slice(-240);
     revealActor(g, a);
     collectKeysAt(r, g, who, nx, ny, opts.quiet);
+    collectPickupAt(r, g, who, nx, ny, opts.quiet);
     refreshDone(d, r, g, who, opts);
     return true;
   }
@@ -2081,6 +2225,17 @@
       '<text x="160" y="70.5" text-anchor="middle" font-size="11" fill="#8a642c" font-weight="700" font-family="serif">出</text>' +
     '</svg>';
   }
+  function dailyLabel() {
+    const d = load();
+    const day = d.daily;
+    if (!day || !day.lastDate) return '';
+    const today = dailyKey();
+    const yd = new Date(); yd.setDate(yd.getDate() - 1);
+    const ykey = yd.getFullYear() + '-' + String(yd.getMonth() + 1).padStart(2, '0') + '-' + String(yd.getDate()).padStart(2, '0');
+    if (day.lastDate === today) return ' · 今日已过' + (day.streak > 1 ? ' · 连续 ' + day.streak + ' 天' : '');
+    if (day.lastDate === ykey) return ' · 连续 ' + (Number(day.streak) || 1) + ' 天，今天继续';
+    return '';
+  }
   function welcomeHtml() {
     return '<section class="mz-panel mz-welcome">' +
       '<div class="mz-welcome-art">' + welcomeSvg() + '</div>' +
@@ -2088,7 +2243,8 @@
         '<span class="mz-kicker">CO-OP ESCAPE</span>' +
         '<h3>和 TA 一起走出迷宫</h3>' +
         '<p>开一个房间邀请联系人。每局都会从 21 种地貌和多种尺寸里随机长出一张新地图：迷雾探索、找齐钥匙开出口、限时逃出；你还能和 TA 互相接管对方的方向。</p>' +
-        '<button type="button" class="mz-btn primary big" data-mz-create>开房间</button>' +
+        '<div class="mz-welcome-acts"><button type="button" class="mz-btn primary big" data-mz-create>开房间</button>' +
+        '<button type="button" class="mz-btn big ghost" data-mz-daily>每日挑战' + (d0DailyText()) + '</button></div>' +
       '</div>' +
     '</section>';
   }
@@ -2116,7 +2272,9 @@
   }
   function statsHtml(d) {
     const st = d.stats;
-    return '<section class="mz-panel mz-stats-card">' +
+    const dd = d.daily && d.daily.lastDate === dailyKey() ? d.daily : null;
+    const dailyLine = dd ? '<p class="mz-tip">每日挑战：今日最佳 ' + (dd.best ? MC.fmtTime(dd.best) : '—') + ' · 连续 ' + (Number(dd.streak) || 1) + ' 天</p>' : (d.daily && d.daily.streak ? '<p class="mz-tip">每日挑战已连续 ' + d.daily.streak + ' 天，今天再来一次吧。</p>' : '');
+    return '<section class="mz-panel mz-stats-card">' + (RAND.dailyBarHtml ? RAND.dailyBarHtml('maze') : '') + dailyLine +
       '<div class="mz-panel-head"><span class="mz-kicker">一起逃出的记录</span><span class="mz-panel-meta">RECORD</span></div>' +
       '<div class="mz-stats-grid">' +
         '<div><span>成功逃出</span><b>' + st.escapes + '<small>次</small></b></div>' +
@@ -2387,8 +2545,16 @@
     else if (accepted) padLabel = '<b>' + esc(g.control === 'ta' ? ta : '我') + '</b><em>控制中</em>';
     else padLabel = '<b>我</b><em>红色棋子</em>';
     const dirs = [['up', '↑', '向上'], ['left', '←', '向左'], ['down', '↓', '向下'], ['right', '→', '向右']];
+    let itemBar = '';
+    if (g.items) {
+      itemBar = '<div class="mz-items" role="group" aria-label="合作技能道具">' +
+        '<button type="button" class="mz-item" data-mz-item="torch"' + (g.items.torch ? '' : ' disabled') + '>火把 · 照亮钥匙' + (g.items.torch ? '' : '（已用）') + '</button>' +
+        '<button type="button" class="mz-item" data-mz-item="freeze"' + (g.items.freeze ? '' : ' disabled') + '>沙漏 · +20 秒' + (g.items.freeze ? '' : '（已用）') + '</button>' +
+        '<button type="button" class="mz-item" data-mz-item="relay"' + (g.items.relay ? '' : ' disabled') + '>接力 · TA 走一步' + (g.items.relay ? '' : '（已用）') + '</button>' +
+      '</div>';
+    }
     return '<section class="mz-panel mz-controls">' +
-      offerHtml + takeBlock + switchHtml +
+      offerHtml + itemBar + takeBlock + switchHtml +
       '<div class="mz-pad-wrap">' +
         '<div class="mz-pad-label"><span>移动</span>' + padLabel + '</div>' +
         '<div class="mz-pad" role="group" aria-label="方向键">' +
@@ -2926,6 +3092,30 @@
       }
     }
 
+    /* 合作道具（探索到才显示） */
+    if (Array.isArray(g.pickups)) {
+      for (let i = 0; i < g.pickups.length; i++) {
+        const p = g.pickups[i];
+        if (!p || p.taken || !seenAt(p.x, p.y)) continue;
+        const px = p.x * cs + cs / 2, py = p.y * cs + cs / 2;
+        const sight = MC.inSight(n, p.x, p.y, g.me, g.ta, fogR);
+        const ch = { torch: '火', freeze: '沙', relay: '接' }[p.item] || '道';
+        ctx.save();
+        if (!sight) ctx.globalAlpha = 0.62;
+        const rr = Math.max(4.5, cs * 0.32);
+        ctx.fillStyle = dark ? '#3b4d5c' : '#5d7f8d';
+        ctx.beginPath();
+        ctx.arc(px, py, rr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = '700 ' + Math.max(7, cs * 0.34) + 'px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(ch, px, py + cs * 0.02);
+        ctx.restore();
+      }
+    }
+
     /* 足迹：柔和连线 + 小点（只看探索过的格子） */
     function trail(list, color) {
       if (!Array.isArray(list) || !list.length) return;
@@ -3211,6 +3401,8 @@
     const dir = b.dataset && b.dataset.mzDir;
     if (dir) { moveActive(dir); return; }
     if (b.hasAttribute('data-mz-create')) { createRoom(); return; }
+    if (b.hasAttribute('data-mz-daily')) { startDaily(); return; }
+    if (b.dataset && b.dataset.mzItem) { useMazeItem(b.dataset.mzItem); return; }
     if (b.hasAttribute('data-mz-invite-open')) {
       UI.inviteOpen = true;
       render();
@@ -3393,6 +3585,14 @@
     }, wait);
   }
   function mazeInviteBgRun() {
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('maze-invite', mazeInviteBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleMazeInviteBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    mazeInviteBgRunLocked();
+  }
+  function mazeInviteBgRunLocked() {
     if (mazeAppOff() || alive()) { scheduleMazeInviteBg(); return; }
     try { tickInvitesCore(); } catch (e) {}
     scheduleMazeInviteBg();

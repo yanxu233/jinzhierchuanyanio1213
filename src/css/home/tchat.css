@@ -50,10 +50,9 @@
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   letter-spacing:.01em;
 }
-.tc-menu{
-  justify-self:end;width:36px;height:36px;display:grid;place-items:center;padding:0;
-}
-.tc-menu:active{opacity:.5}
+.tc-top-actions{justify-self:end;display:flex;align-items:center;gap:2px}
+.tc-menu,.tc-top-search{width:36px;height:36px;display:grid;place-items:center;padding:0}
+.tc-menu:active,.tc-top-search:active{opacity:.5}
 
 /* ---------------- 消息区 ---------------- */
 .tc-chat-stage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
@@ -535,6 +534,25 @@
 }
 .tc-sheet-search svg{flex:none;color:#5c7182}
 .tc-sheet-search:active{background:#e4eaef}
+.tc-sheet-toggle{
+  display:flex;align-items:center;gap:12px;width:100%;
+  padding:10px 6px 12px;margin-bottom:4px;text-align:left;
+  border-bottom:1px solid rgba(29,32,37,.07);
+}
+.tc-sheet-toggle-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tc-sheet-toggle-main b{font-size:14px;font-weight:600;color:#1d2025}
+.tc-sheet-toggle-main em{font-style:normal;font-size:12px;line-height:1.45;color:rgba(29,32,37,.55)}
+.tc-sheet-switch{
+  position:relative;flex:none;width:42px;height:25px;border-radius:999px;
+  background:rgba(29,32,37,.16);transition:background .18s ease;
+}
+.tc-sheet-switch::after{
+  content:"";position:absolute;top:2.5px;left:2.5px;width:20px;height:20px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 3px rgba(15,25,35,.28);
+  transition:transform .18s ease;
+}
+.tc-sheet-toggle.on .tc-sheet-switch{background:#337b87}
+.tc-sheet-toggle.on .tc-sheet-switch::after{transform:translateX(17px)}
 .tc-sheet-label{
   padding:2px 2px 2px;font-size:11px;font-weight:600;letter-spacing:.08em;
   color:rgba(29,32,37,.45);

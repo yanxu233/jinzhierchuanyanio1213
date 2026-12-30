@@ -27,6 +27,28 @@
   function saveHome() {
     try { localStorage.setItem(HOME_KEY, JSON.stringify(S)); return true; } catch (e) { return false; }
   }
+  /* 原生页（短信 / 动态）追加消息时会调 H.saveFields；只改变更的顶层字段，失败退回整份保存 */
+  function saveHomeFields(fields) {
+    try {
+      if (Array.isArray(fields) && fields.length && window.Y && window.Y.store &&
+          typeof window.Y.store.patchJsonFields === 'function') {
+        const changes = {};
+        fields.forEach(function (k) { changes[k] = S[k]; });
+        if (window.Y.store.patchJsonFields(HOME_KEY, changes)) return true;
+      }
+    } catch (e) {}
+    return saveHome();
+  }
+  /* 桌面应用中心卸载状态：手机 iframe 没载入 appcenter.js，直接读同一份 yanio.appcenter.v1 */
+  function appInstalled(id) {
+    if (!id) return true;
+    try {
+      const raw = localStorage.getItem('yanio.appcenter.v1');
+      if (!raw) return true;
+      const doc = JSON.parse(raw);
+      return !(doc && doc.removed && doc.removed[id]);
+    } catch (e) { return true; }
+  }
 
   function phoneData() {
     try {
@@ -501,7 +523,8 @@
         try {
           Y.chat.push({
             from: 'ta', kind: 'pic', img: ref,
-            text: p.cap && p.cap !== '一张照片' ? p.cap : '这张发给你', fav: false, taFav: 0
+            text: p.cap && p.cap !== '一张照片' ? p.cap : '这张发给你', fav: false, taFav: 0,
+            viaPhone: 1, viaSender: 'user'
           });
           toast('已发到聊天 · 在聊天里能存进你的相册');
         } catch (e) {}
@@ -840,6 +863,9 @@
       return (d.getMonth() + 1) + '月' + d.getDate() + '日';
     },
     save: saveHome,
+    saveFields: saveHomeFields,
+    appInstalled: appInstalled,
+    util: U,
     photoSrc: mediaSrc,
     contact: contact,
     ensureContactThread: ensureContactThread,

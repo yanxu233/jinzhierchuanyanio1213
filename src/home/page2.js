@@ -856,7 +856,8 @@
     const visible = force || (!page2Ready && !isPerfLite()) || page2Visible();
     page2Ready = true;
     if (!visible) {
-      try { paintMusic(); } catch (e) {}
+      /* 流畅模式 + 旧 iOS / 低配：不在第二页时连音乐卡也先不读（避免首屏解析音乐存档），翻过去再画 */
+      if (!isPerfLite()) { try { paintMusic(); } catch (e) {} }
       return;
     }
     try { paintProfile(); } catch (e) {}

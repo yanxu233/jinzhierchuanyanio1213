@@ -292,6 +292,14 @@
   }
   function dmBgRun() {
     if (H && typeof H.appInstalled === 'function' && !H.appInstalled('moments')) return;
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('dm', dmBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleDmBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    dmBgRunLocked();
+  }
+  function dmBgRunLocked() {
     if (!H.S || !Array.isArray(H.S.sms)) return;
     const now = Date.now();
     let any = false;
@@ -1319,7 +1327,7 @@
       stealBgLast = now;
     }
     stealTimerTick();
-  }, 1000);
+  }, document.documentElement.classList.contains('perf-lite') ? 5000 : 1000);
   /* 后台到点补发动态私信回复：脚本常驻，刷新 / 切后台回来按 dmReplyPending 补落线程 */
   try { scheduleDmBg(); } catch (e) {}
   setTimeout(function () { try { dmBgRun(); } catch (e) {} }, 1200);

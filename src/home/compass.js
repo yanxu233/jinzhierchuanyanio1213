@@ -1360,6 +1360,14 @@
   function cmpBgRun() {
     if (!H) return;
     if (cmpAppOff() || cmpPanelVisible()) { scheduleCmpBg(); return; }
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('compass', cmpBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleCmpBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    cmpBgRunLocked();
+  }
+  function cmpBgRunLocked() {
     const root = loadRoot();
     let changed = false;
     const now = nowMs();

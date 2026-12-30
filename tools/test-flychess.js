@@ -131,5 +131,49 @@ console.log('随机玩法');
   ok('normalize 保留随机玩法', !!(nm && nm.rand && nm.rand.modeId === 'lucky6'));
 }
 
+console.log('道具');
+{
+  const g = newGame();
+  g.players[0].planes = [3, -1, -1, -1];
+  g.players[1].planes = [0, -1, -1, -1];
+  ok('护盾道具生效并消耗', R.useItem(g, 0, 'shield').ok && g.players[0].shield && !g.players[0].items.shield);
+  ok('连跳使下次点数 +2', R.useItem(g, 0, 'boost').ok && g.players[0].boostNext === 2 && !g.players[0].items.boost);
+  g.rolled = true;
+  ok('掷骰阶段禁止再用道具', !R.useItem(g, 0, 'intercept').ok);
+  g.rolled = false;
+  const ri = R.useItem(g, 0, 'intercept');
+  ok('拦截把对手飞机送回机场', ri.ok && g.players[1].planes[0] === -1 && !g.players[0].items.intercept);
+  const nm = R.normalizeGame(JSON.parse(JSON.stringify(g)));
+  ok('normalize 保留道具与护盾状态', !!(nm && nm.players[0].shield && nm.players[0].boostNext === 2 && nm.players[0].items.intercept === 0));
+  const g2 = newGame();
+  g2.players[1].shield = true;
+  g2.players[1].planes[0] = 49;
+  g2.players[0].planes[0] = 6;
+  g2.dice = 4; g2.rolled = true;
+  const mv = R.movePlane(g2, 0);
+  ok('护盾挡下撞击且不送回机场', !!(mv && mv.blocked && mv.blocked.length === 1 && g2.players[1].planes[0] === 49 && !g2.players[1].shield));
+  const g3 = newGame();
+  g3.players[0].planes[0] = 1; g3.players[0].boostNext = 2;
+  const rr = R.roll(g3, function () { return 0; });
+  ok('连跳让下次点数 +2', !!(rr && rr.dice >= 3 && g3.players[0].boostNext === 0));
+}
+
+console.log('拦截选目标与缴获道具');
+{
+  const g = newGame();
+  g.players[0].planes = [3, -1, -1, -1];
+  g.players[1].planes = [5, -1, -1, -1];
+  g.players[2].planes = [9, -1, -1, -1];
+  const r = R.useItem(g, 0, 'intercept', { targetPlayer: 2 });
+  ok('拦截可指定目标玩家', r.ok && g.players[1].planes[0] === 5 && g.players[2].planes[0] === -1);
+  const g2 = newGame();
+  g2.players[0].planes = [6, -1, -1, -1];
+  g2.dice = 4; g2.rolled = true;
+  g2.players[1].planes[0] = 49;
+  const before = JSON.stringify(g2.players[0].items);
+  const mv = R.movePlane(g2, 0);
+  ok('撞回对手后缴获一个道具', !!(mv && mv.captured.length === 1 && JSON.stringify(g2.players[0].items) !== before));
+}
+
 if (failed) { console.log('\n失败 ' + failed + ' 项'); process.exit(1); }
 console.log('\n全部通过');

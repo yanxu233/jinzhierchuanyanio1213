@@ -112,7 +112,7 @@
       const dt = now - last;
       if (dt > 0) {
         rollDay(now);
-        doc.days[curDay] = (Number(doc.days[curDay]) || 0) + Math.min(dt, 2500) / 1000;
+        doc.days[curDay] = (Number(doc.days[curDay]) || 0) + Math.min(dt, 4000) / 1000;
         dirty = true;
       }
     }
@@ -133,7 +133,7 @@
       const dt = now - last;
       if (dt > 0) {
         rollDay(now);
-        doc.days[curDay] = (Number(doc.days[curDay]) || 0) + Math.min(dt, 2500) / 1000;
+        doc.days[curDay] = (Number(doc.days[curDay]) || 0) + Math.min(dt, 4000) / 1000;
         dirty = true;
       }
       last = now;
@@ -142,7 +142,8 @@
     emit(true);
   }
 
-  setInterval(tick, 1000);
+  /* 旧 iOS / 低配 + 流畅模式：累计步长从 1 秒放宽到 3 秒（dt 上限同步放宽） */
+  setInterval(tick, document.documentElement.classList.contains('perf-lite') ? 3000 : 1000);
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') flush();
     else { last = Date.now(); emit(true); }

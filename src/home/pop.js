@@ -29,6 +29,7 @@
             { id: 'mg-pop-bestlvl', val: String(st0.lvl || 0), label: '最高关' }
           ]
         }) +
+        M.dailyBarHtml('pop') +
         '<div class="mg-duo" id="mg-pop-duo"></div>' +
         '<div class="yrand-bar" id="mg-pop-rand"></div>' +
         '<div class="mg-stage mg-pop-stage">' +
@@ -335,7 +336,7 @@
         '<b>倒在第 ' + lvl + ' 关</b>' +
         duo.noteHtml() +
         M.contribHtml(duo, contrib) +
-        '<span>本关 ' + M.fmtScore(lvlScore) + ' / ' + M.fmtScore(target) + ' · 总分 ' + M.fmtScore(score) + '</span>' +
+        '<span>本关 ' + M.fmtScore(lvlScore) + ' / ' + M.fmtScore(target) + ' · 总分 ' + M.fmtScore(score) + M.achText(rec.unlocked) + '</span>' +
         '<div class="mg-over-btns">' +
           '<button type="button" class="mg-btn primary" id="mg-pop-again">再来一局</button>' +
           M.sendBtnHtml('mg-pop-send', duo) +

@@ -1653,12 +1653,14 @@
     const d = canvasDims(canvasId);
     const ws = DATA.works.filter(function (w) { return w.canvasId === canvasId; });
     const sig = ws.map(function (w) { return (w && w.id) + ':' + (w && w.cw) + 'x' + (w && w.ch) + ':' + (w && w.ox || 0) + ',' + (w && w.oy || 0); }).join(',');
-    const key = (dataCid || '') + '|' + canvasId + '|' + curTheme() + '|' + sig;
+    const key = (dataCid || '') + '|' + canvasId + '|' + curTheme() + '|' + (perfLite() ? '1' : '0') + '|' + sig;
     const hit = previewCache.get(key);
     if (hit) return hit;
+    /* 旧 iOS / 低配 + 流畅模式：首页预览只画最近 40 份作品，避免单块雪地作品很多时一次拼出上百份 SVG */
+    const list = (perfLite() && ws.length > 40) ? ws.slice(-40) : ws;
     const out = '<svg class="xj-preview xj-theme-' + curTheme() + '" viewBox="0 0 ' + d.w + ' ' + d.h + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
       sceneMarkup(true, {}, d) +
-      ws.map(function (w) { return renderWork(w, { animate: false, lite: true }); }).join('') + '</svg>';
+      list.map(function (w) { return renderWork(w, { animate: false, lite: true }); }).join('') + '</svg>';
     if (previewCache.size > 8) previewCache.clear();
     previewCache.set(key, out);
     return out;
@@ -3481,7 +3483,7 @@
           ? (w.sent ? ('已发送' + (dest ? ' · ' + (w.check ? '查岗 · ' : '') + dest : '')) : '未发送')
           : ('已收到' + (dest ? ' · 发到 ' + dest : ''));
         return '<div class="xj-rec' + (w.creator === 'contact' && !w.read ? ' unread' : '') + '">' +
-          '<button type="button" class="xj-rec-thumb" data-open-work="' + esc(w.id) + '">' + thumbSvg(w) + '</button>' +
+          '<button type="button" class="xj-rec-thumb" data-open-work="' + esc(w.id) + '"><span class="xj-thumb-slot" data-thumb-id="' + esc(w.id) + '"></span></button>' +
           '<div class="xj-rec-info">' +
             '<button type="button" class="xj-rec-main" data-open-work="' + esc(w.id) + '">' +
               '<span class="xj-rec-top"><b>' + RK.highlight(who, parsed) + '</b><em class="xj-tag">' + RK.highlight(typeLabel, parsed) + '</em>' +
@@ -3550,11 +3552,46 @@
       '<div id="xj-rec-list">' + recordsListHtml() + '</div>' +
     '</div>';
   }
+  /* 记录列表缩略图按视口懒渲染：只给接近屏幕的条目生成 SVG，滚动到哪画到哪
+     （用 rect 判断而不是 IntersectionObserver，兼容旧内核 / 内置浏览器 / IAB） */
+  let recThumbRaf = 0;
+  function renderRecordThumb(slot) {
+    if (!slot || slot.dataset.done) return;
+    const w = findWork(slot.dataset.thumbId);
+    if (!w) return;
+    slot.dataset.done = '1';
+    slot.innerHTML = thumbSvg(w);
+  }
+  function renderVisibleRecordThumbs() {
+    if (!appRoot || ui.screen !== 'records') return;
+    const slots = appRoot.querySelectorAll('[data-thumb-id]:not([data-done])');
+    if (!slots.length) return;
+    const main = appRoot.querySelector('.xj-main');
+    const vr = main ? main.getBoundingClientRect() : { top: 0, bottom: window.innerHeight || 800 };
+    for (let i = 0; i < slots.length; i++) {
+      const r = slots[i].getBoundingClientRect();
+      if (r.bottom >= vr.top - 300 && r.top <= vr.bottom + 300) renderRecordThumb(slots[i]);
+    }
+  }
+  function observeRecordThumbs() {
+    if (!appRoot || ui.screen !== 'records') return;
+    const main = appRoot.querySelector('.xj-main');
+    if (main && !main.__xjThumbScroll) {
+      main.__xjThumbScroll = true;
+      main.addEventListener('scroll', function () {
+        if (recThumbRaf) return;
+        recThumbRaf = requestAnimationFrame(function () { recThumbRaf = 0; renderVisibleRecordThumbs(); });
+      }, { passive: true });
+    }
+    renderVisibleRecordThumbs();
+    requestAnimationFrame(renderVisibleRecordThumbs);
+  }
   function refreshRecordsList() {
     if (!appRoot || ui.screen !== 'records') return;
     const wrap = appRoot.querySelector('#xj-rec-list');
     if (!wrap) { renderApp(); return; }
     wrap.innerHTML = recordsListHtml();
+    observeRecordThumbs();
     const cnt = appRoot.querySelector('.xj-records [data-rk-count]');
     if (cnt) {
       const id = identity();
@@ -3815,34 +3852,61 @@
     const html = renderSelection(sel);
     if (html) layerEl.insertAdjacentHTML('beforeend', html);
   }
+  let paintToken = 0;
   function paintCanvas() {
     if (!layerEl) return;
+    const token = ++paintToken;
     const works = layerWorks();
-    let html = '';
-    works.forEach(function (w) {
-      const animate = !!animIds[w.id] && !!DATA.settings.animOn && !perfLite();
-      html += renderWork(w, { animate: animate });
+    /* 作品层与草稿层分开：作品多时（旧 iOS / 低配 >20 份、其它 >120 份）
+       先画第一批，其余分帧追加，避免打开画布 / 撤销时一次把上百份 SVG 同步塞进 DOM */
+    layerEl.innerHTML = '<g id="xj-works-layer"></g><g id="xj-draft-layer"></g>';
+    const worksLayer = layerEl.querySelector('#xj-works-layer');
+    const draftLayer = layerEl.querySelector('#xj-draft-layer');
+    liveStrokeEl = null;
+    livePathEl = null;
+    const low = perfLite();
+    const chunkSize = low ? 20 : (works.length > 120 ? 60 : Math.max(1, works.length));
+    const first = low ? Math.min(works.length, 20) : (works.length > 120 ? 60 : works.length);
+    const appendWork = function (w) {
+      if (!w || !worksLayer.isConnected) return;
+      const animate = !!animIds[w.id] && !!DATA.settings.animOn && !low;
+      worksLayer.insertAdjacentHTML('beforeend', renderWork(w, { animate: animate }));
       if (ui.focusWorkId === w.id) {
         const r = unionWorkRect(w);
         if (r) {
-          html += '<rect class="xj-focus-rect" x="' + (r.x - 8).toFixed(1) + '" y="' + (r.y - 8).toFixed(1) + '" width="' + (r.w + 16).toFixed(1) + '" height="' + (r.h + 16).toFixed(1) + '" rx="10"/>';
+          draftLayer.insertAdjacentHTML('beforeend', '<rect class="xj-focus-rect" x="' + (r.x - 8).toFixed(1) + '" y="' + (r.y - 8).toFixed(1) + '" width="' + (r.w + 16).toFixed(1) + '" height="' + (r.h + 16).toFixed(1) + '" rx="10"/>');
         }
       }
       delete animIds[w.id];
-    });
+    };
+    for (let i = 0; i < first; i++) appendWork(works[i]);
     ui.draft.forEach(function (o) {
-      const animate = !!animIds[o.id] && !!DATA.settings.animOn && !perfLite();
-      html += renderObject(o, { animate: animate, draft: true });
+      const animate = !!animIds[o.id] && !!DATA.settings.animOn && !low;
+      draftLayer.insertAdjacentHTML('beforeend', renderObject(o, { animate: animate, draft: true }));
       delete animIds[o.id];
     });
-    if (ui.liveStroke) html += renderObject(ui.liveStroke, { animate: false, live: true });
+    if (ui.liveStroke) {
+      draftLayer.insertAdjacentHTML('beforeend', renderObject(ui.liveStroke, { animate: false, live: true }));
+      liveStrokeEl = draftLayer.lastElementChild;
+      livePathEl = liveStrokeEl ? liveStrokeEl.querySelector('path.xj-strk') : null;
+    }
     if (ui.selectedId) {
       const sel = findDraft(ui.selectedId);
-      if (sel) html += renderSelection(sel);
+      if (sel) {
+        const sh = renderSelection(sel);
+        if (sh) layerEl.insertAdjacentHTML('beforeend', sh);
+      }
     }
-    layerEl.innerHTML = html;
-    liveStrokeEl = null;
-    livePathEl = null;
+    let idx = first;
+    if (idx < works.length) {
+      const more = function () {
+        if (token !== paintToken || !layerEl || !worksLayer.isConnected) return;
+        const end = Math.min(works.length, idx + chunkSize);
+        for (; idx < end; idx++) appendWork(works[idx]);
+        if (idx < works.length) setTimeout(more, 16);
+      };
+      setTimeout(more, 16);
+    }
     lastCanvasSig = canvasStateSig();
     updateCanvasHint();
     syncOpButtons();
@@ -4236,7 +4300,18 @@
     if (DATA.settings.animOn) animIds[o.id] = 1;
     if (ta) ta.value = '';
     closeSheet();
-    paintCanvas();
+    /* 增量：只把新文字挂到画布末尾并更新选框，不重画已有作品 */
+    if (layerEl) {
+      const animate = !!animIds[o.id] && !!DATA.settings.animOn && !perfLite();
+      const target = layerEl.querySelector('#xj-draft-layer') || layerEl;
+      target.insertAdjacentHTML('beforeend', renderObject(o, { animate: animate, draft: true }));
+      delete animIds[o.id];
+      refreshSelection();
+      lastCanvasSig = canvasStateSig();
+      updateCanvasHint();
+    } else {
+      paintCanvas();
+    }
   }
   function saveDraft(send) {
     if (!ui.draft.length) {
@@ -5083,6 +5158,7 @@
     if (ui.screen === 'records' && RK.bind) {
       RK.bind(appRoot, { state: ui.recState, onChange: refreshRecordsList });
     }
+    if (ui.screen === 'records') observeRecordThumbs();
   }
   /* 设置页原地同步：改数字/切开关不再重建整页，保留滚动、焦点和键盘 */
   function settingPath(path) {

@@ -879,12 +879,35 @@
   /* ---------------- 牌型识别 ---------------- */
   /* ---------------- 候选出牌生成 ---------------- */
   /* ---------------- 开局 / 叫地主 / 抢地主 / 加倍 / 出牌流程 ---------------- */
-  function freshGame() {
-    const deck = shuffle(makeDeck());
+  function dailyKey() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function hashStr(str) { let h = 2166136261; str = String(str || ''); for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function seededRng(seed) { let a = (Number(seed) || 1) >>> 0; return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const PERSONAS = [
+    { id: 'steady', name: '稳健', bid: 0.8, aggro: 0.7, bomb: 0.75 },
+    { id: 'bold', name: '激进', bid: -0.9, aggro: -0.8, bomb: 1.35 },
+    { id: 'tricky', name: '记牌', bid: -0.2, aggro: 0.1, bomb: 1.05 },
+    { id: 'casual', name: '随性', bid: 0.4, aggro: 0.2, bomb: 0.95 }
+  ];
+  function personaOf(place) {
+    if (!place) return PERSONAS[0];
+    const r = room();
+    const seat = r && r.seats && r.seats[place - 1];
+    const key = seat ? (seat.contactId || seat.name || ('ai' + place)) : ('seat' + place);
+    return PERSONAS[hashStr(key) % PERSONAS.length];
+  }
+  function shuffledDeck(seed) {
+    const deck = makeDeck();
+    if (seed == null) return shuffle(deck);
+    const rng = seededRng(seed);
+    for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = deck[i]; deck[i] = deck[j]; deck[j] = t; }
+    return deck;
+  }
+  function freshGame(seed) {
+    const deck = shuffledDeck(seed);
     const hands = [deck.slice(0, 17), deck.slice(17, 34), deck.slice(34, 51)];
     hands.forEach(sortHand);
     const bottom = sortHand(deck.slice(51));
-    const bidStart = Math.floor(Math.random() * 3);
+    const bidStart = seed != null ? Math.floor(seededRng(seed ^ 0x9e3779b9)() * 3) : Math.floor(Math.random() * 3);
     const rand = RAND.randomRoll ? RAND.randomRoll('ddz', null) : null;
     return {
       phase: 'bid', turn: bidStart, bidTurn: bidStart, bidStart: bidStart, bidCaller: null, bidReRobDone: false,
@@ -892,14 +915,76 @@
       bottom: bottom, hands: hands, acts: [null, null, null], last: null, passes: 0, mult: 1,
       played: [], playCount: [0, 0, 0], moves: [], spring: '', delta: 0, beans: 0, auto: false, afterLine: '',
       winner: null, userWin: undefined, settled: false, ming: [false, false, false],
-      base: 1, cap: 0, rand: rand,
+      base: 1, cap: 0, rand: rand, daily: seed != null, dailyKey: seed != null ? dailyKey() : '',
       note: bidStart === 0 ? '叫地主：轮到你决定' : '叫地主阶段，等待其他玩家…', log: []
     };
   }
-  function startDeal() {
+  function cardById(id) {
+    const all = makeDeck();
+    for (let i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return null;
+  }
+  function makeChallengeGame(stage) {
+    stage = Math.max(1, Math.min(10, Math.floor(Number(stage) || 1)));
+    const sets = [
+      { me: ['15-0', '15-1', '16-0', '17-0'], p1: ['3-0', '4-0', '4-1'], p2: ['5-0', '6-0', '6-1'], name: '双王在手', par: 1 },
+      { me: ['10-0', '10-1', '14-0', '14-1', '15-0'], p1: ['7-0', '8-0', '8-1', '9-0'], p2: ['11-0', '11-1', '12-0', '13-0'], name: '对子连出', par: 2 },
+      { me: ['15-0', '15-1', '16-0', '17-0', '8-0'], p1: ['6-0', '7-0', '7-1', 'J-0', 'J-1', '2-0'], p2: ['5-0', '6-0', '6-1', 'Q-0', 'Q-1', 'A-0'], name: '王炸收尾', par: 2 },
+      { me: ['15-0', '15-1', '14-0', '14-1', '13-0'], p1: ['3-0', '4-0', '5-0', '6-0'], p2: ['7-0', '8-0', '9-0', '10-0'], name: '高牌压制', par: 2 },
+      { me: ['17-0', '15-0', '15-1', '10-0', '10-1'], p1: ['8-0', '9-0', '9-1', '11-0', '11-1'], p2: ['6-0', '7-0', '12-0', '12-1', '13-0'], name: '单双切换', par: 2 },
+      { me: ['16-0', '17-0', '13-0', '13-1'], p1: ['4-0', '5-0', '6-0', '7-0', '8-0', '9-0'], p2: ['3-0', '3-1', '10-0', '11-0', '12-0'], name: '王炸开路', par: 2 },
+      { me: ['15-0', '15-1', '14-0', '14-1', '9-0', '9-1'], p1: ['5-0', '6-0', '7-0', '8-0', '10-0'], p2: ['3-0', '4-0', '4-1', '11-0', '12-0', '13-0'], name: '连对逼宫', par: 3 },
+      { me: ['17-0', '16-0', '14-0', '14-1', '10-0'], p1: ['6-0', '6-1', '7-0', '7-1', '8-0', '8-1'], p2: ['3-0', '4-0', '5-0', '11-0', '12-0', '13-0'], name: '双王对守', par: 3 },
+      { me: ['15-0', '15-1', '13-0', '13-1', '12-0', '12-1'], p1: ['7-0', '8-0', '9-0', '10-0', '11-0'], p2: ['3-0', '4-0', '5-0', '6-0', '14-0', '14-1'], name: '三对连发', par: 3 },
+      { me: ['16-0', '17-0', '15-0', '15-1', '14-0', '14-1', '10-0', '10-1'], p1: ['3-0', '4-0', '5-0', '6-0', '7-0', '8-0', '9-0', '11-0'], p2: ['3-1', '4-1', '5-1', '6-1', '7-1', '8-1', '12-0', '13-0'], name: '终极残局', par: 4 }
+    ];
+    const def = sets[stage - 1];
+    const map = function (ids) { return sortHand(ids.map(function (id) { const c = cardById(id); return c ? { id: c.id, r: c.r, s: c.s } : null; }).filter(Boolean)); };
+    const hands = [map(def.me), map(def.p1), map(def.p2)];
+    const rand = RAND.randomRoll ? RAND.randomRoll('ddz', null) : null;
+    return {
+      phase: 'play', turn: 0, bidTurn: 0, bidStart: 0, bidCaller: 0, bidReRobDone: true,
+      landlord: 0, bids: ['call', 'pass', 'pass'], doubles: ['no', 'no', 'no'], doubleTurn: 0,
+      bottom: [], hands: hands, acts: [null, null, null], last: null, passes: 0, mult: 1,
+      played: [], playCount: [0, 0, 0], moves: [], spring: '', delta: 0, beans: 0, auto: false, afterLine: '',
+      winner: null, userWin: undefined, settled: false, ming: [false, false, false],
+      base: 1, cap: 0, rand: rand, daily: false, challenge: stage, challengeName: def.name, challengePar: def.par || 2,
+      note: '残局挑战 · 第 ' + stage + ' 关「' + def.name + '」你先出牌', log: []
+    };
+  }
+  function startDailyMode() {
+    const d = load();
+    d.room = {
+      code: 'DAILY', createdAt: Date.now(),
+      seats: [{ kind: 'ai', name: '小稳' }, { kind: 'ai', name: '阿冲' }],
+      rules: { base: 1, cap: 0 }, log: [{ at: Date.now(), text: '每日牌局已开局：' + dailyKey() }], game: null
+    };
+    save();
+    UI.inviteOpen = false; UI.inviteSel = {}; UI.sel = {};
+    const ok = startDeal(hashStr(dailyKey() + ':ddz'));
+    if (ok) { toast('每日牌局 · ' + dailyKey()); sfx('deal'); }
+    return ok;
+  }
+  function startChallengeMode() {
+    const d = load();
+    const st = d.challenge && Number(d.challenge.stage) || 0;
+    const stage = st >= 10 ? 1 : st + 1;
+    d.room = {
+      code: 'CH' + stage, createdAt: Date.now(),
+      seats: [{ kind: 'ai', name: stage === 1 ? '阿澈' : (stage === 2 ? '小满' : '知夏') }, { kind: 'ai', name: stage === 1 ? '北北' : (stage === 2 ? '南枝' : '阿遥') }],
+      rules: { base: 1, cap: 0 }, log: [{ at: Date.now(), text: '残局闯关 · 第 ' + stage + ' 关' }], game: null
+    };
+    d.room.game = makeChallengeGame(stage);
+    UI.inviteOpen = false; UI.inviteSel = {}; UI.sel = {};
+    save();
+    toast('残局挑战 · 第 ' + stage + ' 关');
+    sfx('deal');
+    return true;
+  }
+  function startDeal(seed) {
     const r = room();
     if (!r || !roomReady(r)) { toast('还差两位同意加入的联系人（或叫路人补位）'); return false; }
-    const g = freshGame();
+    const g = freshGame(seed);
     const rules = normRules(r.rules);
     g.base = rules.base;
     g.cap = rules.cap;
@@ -992,7 +1077,8 @@
     const score = handStrength(g.hands[place]) + Math.max(0, shapeScore(g.hands[place], {})) * 0.12;
     const lv = aiLevel();
     const md = randMode(g);
-    const adj = (lv === 'easy' ? 0.8 : (lv === 'hard' ? -0.5 : 0)) + (md === 'aggro' ? -0.7 : (md === 'steady' ? 0.7 : 0));
+    const ps = personaOf(place);
+    const adj = (lv === 'easy' ? 0.8 : (lv === 'hard' ? -0.5 : 0)) + (md === 'aggro' ? -0.7 : (md === 'steady' ? 0.7 : 0)) + ps.aggro * 0.6;
     if (g.landlord === place && !(g.ming && g.ming[place]) && score > (lv === 'hard' ? 5.4 : 6.0) + (md === 'steady' ? 0.6 : (md === 'aggro' ? -0.6 : 0)) && Math.random() < (lv === 'easy' ? 0.06 : (lv === 'hard' ? 0.3 : 0.18)) + (md === 'aggro' ? 0.12 : 0)) {
       doMing(g, place);
     }
@@ -1073,7 +1159,8 @@
     const score = handStrength(g.hands[place]) + Math.max(0, shapeScore(g.hands[place], {})) * 0.12;
     const lv = aiLevel();
     const md = randMode(g);
-    const adj = (lv === 'easy' ? 0.9 : (lv === 'hard' ? -0.6 : 0)) + (md === 'aggro' ? -0.9 : (md === 'steady' ? 0.9 : 0));
+    const ps = personaOf(place);
+    const adj = (lv === 'easy' ? 0.9 : (lv === 'hard' ? -0.6 : 0)) + (md === 'aggro' ? -0.9 : (md === 'steady' ? 0.9 : 0)) + ps.bid;
     if (g.bidCaller == null) {
       const call = score + 1.2 > 2.0 + Math.random() * 2.2 + adj;
       doBid(g, place, call ? 'call' : 'pass');
@@ -1142,6 +1229,42 @@
         if (userWin) st.fmWins = (st.fmWins || 0) + 1;
       }
       if (g.mult > (st.bestMult || 0)) st.bestMult = g.mult;
+      let stars = 0;
+      if (g.challenge && userWin) {
+        d.challenge = d.challenge && typeof d.challenge === 'object' ? d.challenge : { stage: 0 };
+        if (Number(g.challenge) > (Number(d.challenge.stage) || 0)) d.challenge.stage = Number(g.challenge);
+        const used = Number(g.playCount && g.playCount[0]) || 1;
+        const par = Number(g.challengePar) || 2;
+        stars = used <= par ? 3 : (used <= par + 1 ? 2 : 1);
+        d.challenge.stars = d.challenge.stars && typeof d.challenge.stars === 'object' ? d.challenge.stars : {};
+        if (stars > (Number(d.challenge.stars[g.challenge]) || 0)) d.challenge.stars[g.challenge] = stars;
+        try { toast('残局第 ' + g.challenge + ' 关通过 · ' + '★★★'.slice(0, stars) + '（' + used + ' 手）'); } catch (e) {}
+      }
+      if (RAND.recordOther) {
+        const ach = [];
+        if (userWin) ach.push({ id: 'win', label: '斗地主首胜' });
+        if (userWin && g.spring) ach.push({ id: 'spring', label: '打出春天' });
+        if ((Number(g.mult) || 1) >= 4) ach.push({ id: 'bomb', label: '炸弹翻倍局' });
+        if (g.daily) ach.push({ id: 'daily', label: '完成每日牌局' });
+        if (g.challenge) ach.push({ id: 'challenge' + g.challenge, label: '残局第 ' + g.challenge + ' 关' });
+        if (stars === 3) ach.push({ id: 'star3', label: '残局三星通关' });
+        const rec = RAND.recordOther('ddz', userWin ? (Number(g.mult) || 1) * 100 : 0, { ach: ach });
+        if (rec && rec.unlocked && rec.unlocked.length) setTimeout(function () { try { toast('成就解锁：' + rec.unlocked.join('、')); } catch (e) {} }, 900);
+      }
+      if (g.daily) {
+        const today = g.dailyKey || dailyKey();
+        const oldD = d.daily && d.daily.lastDate ? d.daily : null;
+        let streak = 1;
+        if (oldD && oldD.lastDate === today) streak = Math.max(1, Number(oldD.streak) || 1);
+        else if (oldD) {
+          const yd = new Date(); yd.setDate(yd.getDate() - 1);
+          const ykey = yd.getFullYear() + '-' + String(yd.getMonth() + 1).padStart(2, '0') + '-' + String(yd.getDate()).padStart(2, '0');
+          if (oldD.lastDate === ykey) streak = Math.max(1, Number(oldD.streak) || 1) + 1;
+        }
+        const keepPlays = d.daily && d.daily.date === today ? (Number(d.daily.plays) || 0) : 0;
+        const keepWins = d.daily && d.daily.date === today ? (Number(d.daily.wins) || 0) : 0;
+        d.daily = { date: today, lastDate: today, plays: keepPlays + 1, wins: keepWins + (userWin ? 1 : 0), streak: streak };
+      }
       const r = d.room;
       let cid = '';
       if (r && r.seats) r.seats.forEach(function (seat) { if (!cid && seat && seat.kind === 'contact') cid = seat.contactId; });
@@ -1266,6 +1389,7 @@
     }
     const danger = minOpp <= (lv === 'hard' ? 3 : 2);
     const feedMate = mateLeft <= 2 && g.landlord !== place;
+    const ps = personaOf(place);
     let best = null, bestScore = -Infinity;
     for (let i = 0; i < moves.length; i++) {
       const m = moves[i];
@@ -1312,6 +1436,10 @@
         const rest = hand.filter(function (x) { return !ids[x.id]; });
         sc += shapeScore(rest, cnt) * (lv === 'hard' ? 0.8 : 0.35);
       }
+      if (ps.id === 'bold' && (c.type === 'single' || c.type === 'pair' || c.type === 'triple_single') && c.main >= 13) sc += 8;
+      if (ps.id === 'steady' && (c.type === 'bomb' || c.type === 'rocket')) sc -= 400;
+      if (ps.id === 'tricky' && danger && (c.type === 'single' || c.type === 'pair') && c.main >= 12) sc += 6;
+      if (ps.id === 'casual') sc += Math.random() * 6;
       if (sc > bestScore) { bestScore = sc; best = m; }
     }
     return best;
@@ -1359,7 +1487,7 @@
     const bombLimit = lv === 'hard' ? 4 : (lv === 'easy' ? 2 : 3);
     const urgent = md === 'bomb' || hand.length <= 5 || minOpp <= bombLimit || (g.last && g.last.cards && g.last.cards.length >= 4);
     if (!urgent && lv === 'easy' && Math.random() < 0.22) return null;
-    const chance = md === 'bomb' ? 0.62 : (lv === 'hard' ? 0.42 : (lv === 'easy' ? 0.12 : 0.28));
+    const chance = (md === 'bomb' ? 0.62 : (lv === 'hard' ? 0.42 : (lv === 'easy' ? 0.12 : 0.28))) * personaOf(place).bomb;
     if (urgent || Math.random() < chance) return bombs[0];
     return null;
   }
@@ -1804,7 +1932,7 @@
   /* ---------------- 界面：渲染 ---------------- */
   function statText() {
     const st = load().stats;
-    return '<div class="ddz-stats ddz-stats-5">' +
+    return (RAND.dailyBarHtml ? RAND.dailyBarHtml('ddz') : '') + '<div class="ddz-stats ddz-stats-5">' +
       '<div><span>欢乐豆</span><b>' + (st.beans == null ? 1000 : st.beans) + '</b></div>' +
       '<div><span>总局数</span><b>' + st.games + '</b></div>' +
       '<div><span>胜</span><b>' + st.wins + '</b></div>' +
@@ -1999,6 +2127,10 @@
           '<h2>斗地主</h2>' +
           '<p>开一个房间，拉两位联系人上桌。对方会同意或拒绝；也可以叫路人补位。</p>' +
           '<button class="ddz-btn primary big" type="button" data-ddz-create>开房间</button>' +
+          '<div class="ddz-room-sub">' +
+            '<button class="ddz-btn sm" type="button" data-ddz-daily>每日牌局' + (d.daily && d.daily.streak ? ' · 连胜 ' + d.daily.streak : '') + '</button>' +
+            '<button class="ddz-btn sm" type="button" data-ddz-challenge>残局闯关 ' + ((d.challenge && d.challenge.stage) || 0) + '/10' + (d.challenge && d.challenge.stars ? ' · ★' + Object.keys(d.challenge.stars).reduce(function (a, k) { return a + (Number(d.challenge.stars[k]) || 0); }, 0) : '') + '</button>' +
+          '</div>' +
         '</section>' +
         '<section class="ddz-panel">' + statText() + '</section>' +
         '<section class="ddz-panel">' + prefsHtml() + '</section>' +
@@ -2065,6 +2197,7 @@
       '<div class="ddz-opp-head">' + avatarHtml(name, ava, 'md') +
         '<div class="ddz-opp-main"><b>' + esc(name) + '</b>' +
           '<small>' + (role ? '<em class="ddz-role ' + (place === g.landlord ? 'lord' : 'farm') + '">' + role + '</em> · ' : '') +
+            '<em class="ddz-persona">' + personaOf(place).name + '</em> · ' +
             (g.ming && g.ming[place - 1] ? '<em class="ddz-ming-tag">明牌</em> · ' : '') +
             (count > 0 && count <= 2 ? '<em class="ddz-leftwarn' + (count === 1 ? ' one' : '') + '">' + (count === 1 ? '报单' : '报双') + '</em> · ' : '') +
             '剩 ' + count + ' 张</small></div>' +
@@ -2805,6 +2938,16 @@
       toast('房间已关闭');
       return;
     }
+    if (ds.ddzDaily != null) {
+      startDailyMode();
+      renderRoot();
+      return;
+    }
+    if (ds.ddzChallenge != null) {
+      startChallengeMode();
+      renderRoot();
+      return;
+    }
     if (ds.ddzCreate != null) {
       createRoom();
       sfx('open');
@@ -3078,6 +3221,14 @@
     }, wait);
   }
   function ddzInviteBgRun() {
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('ddz-invite', ddzInviteBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleDdzInviteBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    ddzInviteBgRunLocked();
+  }
+  function ddzInviteBgRunLocked() {
     if (ddzAppOff() || isActive()) { scheduleDdzInviteBg(); return; }
     try { if (tickInvites()) save(); } catch (e) {}
     scheduleDdzInviteBg();

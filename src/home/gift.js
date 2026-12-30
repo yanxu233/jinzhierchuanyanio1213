@@ -710,16 +710,16 @@
   /* ---------------- 清理 / 待送达 ---------------- */
   function reconcile() {
     const now = Date.now();
-    let changed = false;
+    let count = 0;
     DB.records.forEach(function (r) {
       if (r.from !== 'me' || r.status !== 'pending') return;
       if (!r.openDue || r.openDue > now) return;
       r.status = 'opened';
       r.reply = REPLIES[Math.floor(Math.random() * REPLIES.length)];
-      changed = true;
+      count++;
     });
-    if (changed) save();
-    return changed;
+    if (count) save();
+    return count;
   }
 
   /* ---------------- 后台送达：不打开商城也按时签收并回一句 ----------------
@@ -758,9 +758,21 @@
   function giftBgRun() {
     if (!H) return;
     if (giftAppOff() || giftUiVisible()) { scheduleGiftBg(); return; }
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('gift', giftBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleGiftBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    giftBgRunLocked();
+  }
+  function giftBgRunLocked() {
     DB = normalize(readJSON(KEY));
-    if (reconcile()) {
+    const justOpened = reconcile();
+    if (justOpened) {
       save();
+      try {
+        window.dispatchEvent(new CustomEvent('yanio:gift-delivered', { detail: { count: justOpened, at: Date.now() } }));
+      } catch (e) {}
       try { if (typeof H.page2Refresh === 'function') H.page2Refresh(); } catch (e) {}
     }
     scheduleGiftBg();

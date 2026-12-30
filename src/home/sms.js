@@ -73,7 +73,7 @@
     '<path d="M15.9 10.5a1.15 1.15 0 0 1 2.3 0v4.9c0 3.2-2.1 5.4-5.3 5.4h-1.2c-1.9 0-3-.8-4-2.4l-2.4-3.8a1.2 1.2 0 0 1 2-1.3L9 16"/>' +
     '</svg>';
 
-  /* 短信输入栏「+」快捷面板：12 项（含真实语音） */
+  /* 短信输入栏「+」快捷面板：13 项（含真实语音 / 收藏） */
   const SMS_PLUS_IC = {
     album: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3.2"/><circle cx="9" cy="10" r="1.6"/><path d="m5.6 16.6 4.2-4.1 3 2.6 2.7-2.2 2.9 3.7"/></svg>',
     camera: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.2h3.2l1.3-2h7l1.3 2H20a1.5 1.5 0 0 1 1.5 1.5v8.8A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V9.7A1.5 1.5 0 0 1 4 8.2Z"/><circle cx="12" cy="13.8" r="3.2"/></svg>',
@@ -86,7 +86,8 @@
     music: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 17.4V6.8l8.2-2v10.6"/><ellipse cx="7.4" cy="17.6" rx="2.4" ry="1.9"/><ellipse cx="15.6" cy="15.4" rx="2.4" ry="1.9"/></svg>',
     snow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4v17.2M4.6 7.6l14.8 8.8M19.4 7.6 4.6 16.4"/><path d="m9.6 5.2 2.4 1.9 2.4-1.9M9.6 18.8l2.4-1.9 2.4 1.9"/></svg>',
     wenxin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.2h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.4l-4.6 3.2v-3.2H5a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z"/><path d="M10.3 9.7a2 2 0 1 1 2.9 1.8c-.8.4-1.2.9-1.2 1.7"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>',
-    touch: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/><path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/><path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-1.9 0-3.4-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>'
+    touch: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/><path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/><path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-1.9 0-3.4-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>',
+    fav: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8L12 3.8Z"/></svg>'
   };
   const SMS_PLUS_ITEMS = [
     { key: 'image', label: '相册', ic: SMS_PLUS_IC.album },
@@ -98,6 +99,7 @@
     { key: 'sticker', label: '表情包', ic: SMS_PLUS_IC.sticker },
     { key: 'gift', label: '礼物', ic: SMS_PLUS_IC.gift },
     { key: 'music', label: '音乐', ic: SMS_PLUS_IC.music },
+    { key: 'fav', label: '收藏', ic: SMS_PLUS_IC.fav },
     { key: 'snow', label: '雪迹', ic: SMS_PLUS_IC.snow },
     { key: 'wenxin', label: '问心', ic: SMS_PLUS_IC.wenxin },
     { key: 'touch', label: '触碰', ic: SMS_PLUS_IC.touch }
@@ -1481,6 +1483,14 @@
   }
   function smsBgRun() {
     if (POV) return;
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('sms', smsBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleSmsBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    smsBgRunLocked();
+  }
+  function smsBgRunLocked() {
     if (H && typeof H.appInstalled === 'function' && !H.appInstalled('sms')) return;
     if (!H.S || !Array.isArray(H.S.sms)) return;
     const now = Date.now();
@@ -1868,7 +1878,9 @@
         '</form>' +
         '<div class="sms-plus-panel" id="sms-plus-panel" hidden>' +
           '<div class="sms-plus-grid" role="group" aria-label="更多功能">' +
-            SMS_PLUS_ITEMS.map(function (it) {
+            (POV ? SMS_PLUS_ITEMS.filter(function (it) {
+              return ['image', 'camera', 'voice', 'packet', 'transfer', 'poke', 'sticker'].indexOf(it.key) >= 0;
+            }) : SMS_PLUS_ITEMS).map(function (it) {
               return '<button type="button" class="sms-plus-item" data-sms-plus="' + it.key + '" aria-label="' + it.label + '">' +
                 '<span class="sms-plus-ic">' + it.ic + '</span><em>' + it.label + '</em></button>';
             }).join('') +
@@ -4159,6 +4171,11 @@
         openEmoji(true, 'sticker');
       } else if (act === 'gift' || act === 'music' || act === 'snow' || act === 'wenxin' || act === 'touch') {
         openSmsQuick(act);
+      } else if (act === 'fav') {
+        const cc = contact();
+        if (POV) { if (H.toast) H.toast('请到桌面短信里使用收藏'); }
+        else if (typeof H.openFavPicker === 'function') H.openFavPicker({ box: 'sms', cid: cc.id || 'ta', name: cc.name || '联系人' });
+        else if (H.toast) H.toast('收藏功能还没准备好');
       }
     });
     plus.addEventListener('click', function () {

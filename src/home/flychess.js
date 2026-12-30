@@ -159,6 +159,7 @@
       v: 2,
       sound: true,
       fast: false,
+      skin: 'classic',
       stats: { games: 0, wins: 0, losses: 0, streak: 0, bestStreak: 0 },
       history: [],
       room: null
@@ -214,6 +215,7 @@
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
     out.fast = !!v.fast;
+    out.skin = ['classic', 'paper', 'night'].indexOf(v.skin) >= 0 ? v.skin : 'classic';
     const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
     out.stats = {
       games: Math.max(0, Math.trunc(Number(st.games) || 0)),
@@ -782,6 +784,15 @@
       st.losses += 1;
       st.streak = 0;
     }
+    if (RAND.recordOther) {
+      const ach = [];
+      if (win) ach.push({ id: 'win', label: '飞行棋首胜' });
+      if (win && (st.streak || 0) >= 3) ach.push({ id: 'streak3', label: '三连胜' });
+      const used = g.players && g.players[0] && g.players[0].items;
+      if (used && used.shield === 0 && used.boost === 0 && used.intercept === 0) ach.push({ id: 'allitems', label: '道具全用上' });
+      const rec = RAND.recordOther('flychess', win ? 100 : 0, { ach: ach });
+      if (rec && rec.unlocked && rec.unlocked.length) try { toast('成就解锁：' + rec.unlocked.join('、')); } catch (e) {}
+    }
     if (!Array.isArray(d.history)) d.history = [];
     d.history.push({
       at: Date.now(),
@@ -1090,9 +1101,10 @@
         '<p>开房间拉通讯录联系人，最多 4 人同桌；掷出 6 起飞，绕场一周进归航道，4 架全到家获胜。</p>' +
         '<div class="fc-hero-art" aria-hidden="true">' + heroArtHtml() + '</div>' +
         '<div class="fc-hero-actions"><button class="fc-btn primary big" type="button" data-fc-create>开房间</button></div>' +
-        '<div class="fc-prefs">' + soundBtnHtml() + fastBtnHtml() + '</div>' +
+        '<div class="fc-prefs">' + soundBtnHtml() + fastBtnHtml() +
+          '<button class="fc-btn sm ghost" type="button" data-fc-skin>棋盘：' + ({ classic: '经典', paper: '纸白', night: '夜航' }[d.skin || 'classic']) + '</button></div>' +
       '</section>' +
-      '<section class="fc-panel">' + kicker('战绩') +
+      '<section class="fc-panel">' + (RAND.dailyBarHtml ? RAND.dailyBarHtml('flychess') : '') + kicker('战绩') +
         '<div class="fc-stats">' +
           statBox('对局', st.games) + statBox('胜', st.wins) + statBox('负', st.losses) + statBox('最高连胜', st.bestStreak) +
         '</div>' +
@@ -1212,7 +1224,7 @@
         ' style="left:' + info.left + ';top:' + info.top + '">' + PLANE_SVG + '</button>';
     }).join('');
     return '<div class="fc-board-card">' +
-      '<div class="fc-board" role="group" aria-label="飞行棋棋盘：红黄蓝绿四方，外圈 52 格">' +
+      '<div class="fc-board fc-skin-' + esc((load().skin || 'classic')) + '" role="group" aria-label="飞行棋棋盘：红黄蓝绿四方，外圈 52 格">' +
         '<div class="fc-board-deco" aria-hidden="true">' +
           '<span class="fc-base fc-base-yellow"></span>' +
           '<span class="fc-base fc-base-blue"></span>' +
@@ -1354,7 +1366,30 @@
           '<span class="fc-die-face">' + dieText + '</span></div>' +
       '</div>';
     }
-    return '<section class="fc-control">' + top + '<div class="fc-actions">' + btn + '</div></section>';
+    const me = g.players && g.players[0];
+    let itemBar = '';
+    if (you && !g.rolled && me && me.items) {
+      const canIntercept = g.players.some(function (p, idx) { return idx !== 0 && p && p.planes && p.planes.some(function (q) { return q >= 0 && q <= 51; }); });
+      const targets = g.players.map(function (op, idx) {
+        if (idx === 0 || !op || !op.planes) return null;
+        const n = op.planes.filter(function (q) { return q >= 0 && q <= 51; }).length;
+        return n > 0 ? { idx: idx, name: op.name, n: n } : null;
+      }).filter(Boolean);
+      if (ui.itemPick === 'intercept' && me.items.intercept && targets.length) {
+        itemBar = '<div class="fc-items fc-item-targets">' +
+          targets.map(function (t) {
+            return '<button class="fc-item target" type="button" data-fc-intercept="' + t.idx + '">拦截 ' + esc(t.name) + '（' + t.n + ' 架）</button>';
+          }).join('') +
+          '<button class="fc-item" type="button" data-fc-intercept-cancel>取消</button></div>';
+      } else {
+        itemBar = '<div class="fc-items">' +
+          '<button class="fc-item' + (me.shield ? ' on' : '') + '" type="button" data-fc-item="shield"' + (me.items.shield ? '' : ' disabled') + '>护盾' + (me.shield ? ' · 生效中' : (me.items.shield ? ' ' + me.items.shield : ' 0')) + '</button>' +
+          '<button class="fc-item' + (me.boostNext ? ' on' : '') + '" type="button" data-fc-item="boost"' + (me.items.boost ? '' : ' disabled') + '>连跳' + (me.boostNext ? ' +' + me.boostNext : (me.items.boost ? ' ' + me.items.boost : ' 0')) + '</button>' +
+          '<button class="fc-item" type="button" data-fc-item="intercept"' + ((me.items.intercept && canIntercept) ? '' : ' disabled') + '>拦截' + (me.items.intercept ? ' ' + me.items.intercept : ' 0') + '</button>' +
+          '</div>';
+      }
+    }
+    return '<section class="fc-control">' + top + itemBar + '<div class="fc-actions">' + btn + '</div></section>';
   }
   function logPanelHtml(g) {
     const list = (g.log || []).slice(-4).reverse();
@@ -1559,6 +1594,45 @@
       if (DB.sound) sfx('click');
       render(); return;
     }
+    if (ds.fcSkin != null) {
+      const order = ['classic', 'paper', 'night'];
+      DB.skin = order[(order.indexOf(DB.skin || 'classic') + 1) % order.length];
+      save(); sfx('click');
+      toast('棋盘皮肤：' + ({ classic: '经典', paper: '纸白', night: '夜航' }[DB.skin]));
+      render(); return;
+    }
+    if (ds.fcItem) {
+      const g0 = currentGame();
+      if (!g0) return;
+      if (String(ds.fcItem) === 'intercept') {
+        const p0 = g0.players && g0.players[0];
+        const any = g0.players.some(function (p, i) {
+          return i !== 0 && p && p.planes && p.planes.some(function (q) { return q >= 0 && q <= 51; });
+        });
+        if (!p0 || !p0.items || !p0.items.intercept) { toast('拦截道具已经用完了'); return; }
+        if (!any) { toast('对手没有在外的飞机可以拦截'); return; }
+        ui.itemPick = 'intercept';
+        sfx('click'); render(); return;
+      }
+      ui.itemPick = '';
+      const res = R.useItem(g0, 0, String(ds.fcItem));
+      if (res && res.ok) { sfx('click'); toast(res.msg || '道具已使用'); save(); render(); }
+      else { sfx('pass'); toast((res && res.msg) || '现在不能使用这个道具'); render(); }
+      return;
+    }
+    if (ds.fcIntercept != null) {
+      const g0 = currentGame();
+      if (!g0) return;
+      ui.itemPick = '';
+      const res = R.useItem(g0, 0, 'intercept', { targetPlayer: Number(ds.fcIntercept) });
+      if (res && res.ok) { sfx('click'); toast(res.msg || '拦截成功'); save(); render(); }
+      else { sfx('pass'); toast((res && res.msg) || '无法拦截该玩家'); render(); }
+      return;
+    }
+    if (ds.fcInterceptCancel != null) {
+      ui.itemPick = '';
+      sfx('click'); render(); return;
+    }
     if (ds.fcFast != null) {
       DB.fast = !DB.fast;
       save();
@@ -1725,6 +1799,14 @@
     }, wait);
   }
   function flyInviteBgRun() {
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('fly-invite', flyInviteBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleFlyInviteBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    flyInviteBgRunLocked();
+  }
+  function flyInviteBgRunLocked() {
     if (flyAppOff() || isActive()) { scheduleFlyInviteBg(); return; }
     try { if (tickInvites()) save(); } catch (e) {}
     scheduleFlyInviteBg();

@@ -4647,6 +4647,14 @@
     return false;
   }
   function vcFlushPending() {
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('vchat', vcFlushPendingLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleVcBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    vcFlushPendingLocked();
+  }
+  function vcFlushPendingLocked() {
     if (!DB && typeof window !== 'undefined') { try { loadDb(); } catch (e) {} }
     if (!DB) return;
     const uiAlive = !!(UI.root && UI.root.isConnected && H.current === 'vchat' && (!H.panel || !H.panel.hidden));

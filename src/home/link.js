@@ -37,6 +37,7 @@
             { id: 'mg-link-plays', val: String(st0.plays), label: '局数' }
           ]
         }) +
+        M.dailyBarHtml('link') +
         '<div class="mg-duo" id="mg-link-duo"></div>' +
         '<div class="yrand-bar" id="mg-link-rand"></div>' +
         '<div class="mg-stage mg-link-stage">' +
@@ -294,7 +295,7 @@
       updateHud();
       const g = geometry();
       if (g.W) floatText('全清 +' + clearGain, 0, ROWS * COLS - 1);
-      const rec = M.record('link', score);
+      const rec = M.record('link', score, 0, { cleared: true });
       bestEl.textContent = M.fmtScore(rec.best);
       playsEl.textContent = String(rec.plays);
       overEl.innerHTML =
@@ -302,7 +303,7 @@
         duo.noteHtml() +
         M.contribHtml(duo, contrib) +
         '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
-        (rec.newBest ? ' · 新纪录' : '') + (reshuffles ? ' · 洗牌 ' + reshuffles + ' 次' : '') + '</span>' +
+        (rec.newBest ? ' · 新纪录' : '') + (reshuffles ? ' · 洗牌 ' + reshuffles + ' 次' : '') + M.achText(rec.unlocked) + '</span>' +
         '<div class="mg-over-btns">' +
           '<button type="button" class="mg-btn primary" id="mg-link-again">再来一局</button>' +
           M.sendBtnHtml('mg-link-send', duo) +

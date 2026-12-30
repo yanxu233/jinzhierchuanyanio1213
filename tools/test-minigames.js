@@ -250,5 +250,23 @@ console.log('随机玩法');
   })());
 }
 
+console.log('每日记录与成就');
+{
+  const mem = {};
+  global.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+    setItem: function (k, v) { mem[k] = String(v); },
+    removeItem: function (k) { delete mem[k]; }
+  };
+  const r1 = M.record('merge', 1200, 0, {});
+  ok('record 返回今日最佳与解锁成就', r1.dailyBest === 1200 && r1.unlocked.indexOf('第一罐') >= 0 && r1.unlocked.indexOf('合成千分') >= 0);
+  const day = M.daily('merge');
+  ok('daily 读取今日最佳与局数', day.best === 1200 && day.plays === 1);
+  const r2 = M.record('pop', 500, 5, {});
+  ok('pop 记录最高关并解锁第五关', r2.lvl >= 5 && r2.unlocked.indexOf('第五关') >= 0);
+  const other = M.recordOther('ddz', 300, { ach: [{ id: 'win', label: '斗地主首胜' }] });
+  ok('recordOther 记录其他游戏每日最佳与成就', other.best === 300 && other.unlocked.length === 1 && M.dailyBarHtml('ddz').indexOf('300') >= 0);
+}
+
 console.log('\n' + (fail ? '失败 ' + fail + ' 项 / ' : '') + '全部通过（' + pass + ' 项）');
 process.exit(fail ? 1 : 0);

@@ -101,7 +101,7 @@ ok('总资产含现金 + 买地 + 升级投入', R.netWorth(g, 0) > g.players[0]
 console.log('随机事件（等概率抽取）');
 const EV_N = R.EVENTS.length;
 const evRng = i => seq([(i + 0.5) / EV_N]);
-ok('事件数量 14 且按索引抽取', EV_N === 14);
+ok('事件数量 16 且按索引抽取', EV_N === 16);
 const ge = newGame(1);
 R.applyEvent(ge, 0, evRng(0));
 ok('意外之财 +500', ge.players[0].cash === R.START_CASH + 500);
@@ -305,6 +305,39 @@ console.log('随机玩法');
   gr.rand = { modeId: '', eventId: 'rentDown' };
   ok('租金降温事件降低租金', R.rentOf(gr, 1) < baseRent && R.rentOf(gr, 1) === Math.round(baseRent * 0.7 / 10) * 10);
   ok('囤地热提高联系人买地意愿', R.botWantsBuy(function () { return 0.85; }, { rand: { modeId: 'greedy' } }) === true && R.botWantsBuy(function () { return 0.85; }, { rand: null }) === false);
+}
+
+console.log('抵押 / 赎回 / 交易');
+{
+  const g = R.createGame([{ name: 'A' }, { name: 'B' }], { map: 'small', rng: function () { return 0.1; } });
+  const t = R.boardOf(g).find(function (x) { return x.type === 'prop'; });
+  g.owners[t.i] = 0; g.levels[t.i] = 1; g.players[0].cash = 1000;
+  const mq = R.mortgageQuote(g, t.i);
+  ok('抵押地产获得资金并停止收租', R.mortgageProperty(g, 0, t.i) === mq && g.players[0].cash === 1000 + mq && R.rentOf(g, t.i) === 0 && R.isMortgaged(g, t.i));
+  ok('抵押期间不能升级', !R.upgradeProperty(g, 0, t.i));
+  g.players[0].cash = 5000;
+  ok('赎回恢复收租并扣费', R.redeemProperty(g, 0, t.i) && !R.isMortgaged(g, t.i) && R.rentOf(g, t.i) > 0 && g.players[0].cash < 5000);
+  g.owners[t.i] = 1; g.players[0].cash = 99999;
+  const price = R.tradeQuote(g, t.i);
+  ok('交易把地产转给买家并结算现金', R.executeTrade(g, 0, 1, t.i, price) && g.owners[t.i] === 0 && g.players[1].cash >= price);
+  g.owners[t.i] = 1;
+  ok('AI 谈判按价格与局势随机决定', R.aiAcceptTrade(g, 1, t.i, 0, function () { return 0.99; }) === false && R.aiAcceptTrade(g, 1, t.i, price * 3, function () { return 0.01; }) === true);
+}
+
+console.log('事件牌堆与 AI 主动交易');
+{
+  const g = R.createGame([{ name: 'A' }, { name: 'B' }], { map: 'small', rng: function () { return 0.1; } });
+  const ids = [];
+  for (let i = 0; i < 8; i++) { const ev = R.drawPileEvent(g, 'chance', function () { return 0.3; }); if (ev) ids.push(ev.id); }
+  ok('机会牌堆 8 张不重复', ids.length === 8 && new Set(ids).size === 8);
+  const ev9 = R.drawPileEvent(g, 'chance', function () { return 0.3; });
+  ok('机会牌堆抽完自动洗回', !!ev9 && R.EVENT_PILES.chance.indexOf(ev9.id) >= 0);
+  const t = R.boardOf(g).find(function (x) { return x.type === 'prop'; });
+  g.owners[t.i] = 0; g.players[1].cash = 99999;
+  const offer = R.botTradeOffer(g, 1, function () { return 0; });
+  ok('AI 会向玩家发起收购报价', !!(offer && offer.type === 'tradeOffer' && offer.from === 1 && offer.tile === t.i && offer.price > 0));
+  R.executeTrade(g, offer.from, 0, offer.tile, offer.price);
+  ok('成交后转给买家并提高交易信任', g.owners[offer.tile] === 1 && g.tradeTrust && g.tradeTrust[0] === 1);
 }
 
 console.log('布局回归');

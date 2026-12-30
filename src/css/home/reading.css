@@ -1134,8 +1134,6 @@ body.night .rd-now-cover::before{background:linear-gradient(155deg,#30333a,#2123
 
 /* 阅读页：平时顶栏透明，展开工具时才落玻璃底 */
 .rd-reader{background:var(--rd-bg)}
-.rd-reader.rd-enter{animation:rdPageIn .22s ease both}
-@keyframes rdPageIn{from{opacity:.25;transform:translateY(5px)}to{opacity:1;transform:none}}
 .rd-top{transition:background .18s ease,border-color .18s ease,box-shadow .18s ease}
 .rd-reader:not(.rd-tools-open) .rd-top{background:transparent;border-bottom-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
 .rd-reader.rd-tools-open .rd-top{box-shadow:0 8px 18px -18px rgba(0,0,0,.35)}

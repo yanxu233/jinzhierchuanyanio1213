@@ -1729,7 +1729,8 @@ html.night .sms-decor-toggle.on i{background:#0a84ff}
   scrollbar-width:none;
 }
 .sms-plus-panel::-webkit-scrollbar{display:none}
-.sms-plus-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 0;justify-items:center}
+.sms-plus-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 0}
+.sms-plus-grid .sms-plus-item{flex:0 0 25%;max-width:25%}
 .sms-plus-item{
   display:flex;flex-direction:column;align-items:center;gap:6px;
   width:100%;padding:8px 4px;border:0;border-radius:12px;background:none;

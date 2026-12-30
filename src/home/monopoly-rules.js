@@ -288,6 +288,9 @@
       players: players,
       owners: {},
       levels: {},
+      mortgaged: {},
+      eventDecks: {},
+      tradeTrust: {},
       turnIndex: startIdx,
       turnCount: 0,
       dice: null,
@@ -328,6 +331,7 @@
   function rentForLevel(game, tileIdx, level) {
     const tile = tileAt(tileIdx, game);
     if (!tile || !isBuyable(tile)) return 0;
+    if (game && game.mortgaged && game.mortgaged[tileIdx]) return 0;
     if (tile.type === 'station') {
       const owner = game && game.owners ? game.owners[tileIdx] : undefined;
       if (owner == null) return 0;
@@ -358,6 +362,102 @@
     const invested = Math.max(0, Number(tile.price) || 0) + levelOf(game, tileIdx) * Math.max(0, Number(tile.upgrade) || 0);
     return Math.round(invested * 0.6 / 10) * 10;
   }
+  function mortgageQuote(game, tileIdx) {
+    const tile = tileAt(tileIdx, game);
+    if (!tile || !isBuyable(tile)) return 0;
+    const invested = Math.max(0, Number(tile.price) || 0) + levelOf(game, tileIdx) * Math.max(0, Number(tile.upgrade) || 0);
+    return Math.round(invested * 0.5 / 10) * 10;
+  }
+  function redeemQuote(game, tileIdx) {
+    return Math.round(mortgageQuote(game, tileIdx) * 1.1 / 10) * 10;
+  }
+  function isMortgaged(game, tileIdx) { return !!(game && game.mortgaged && game.mortgaged[tileIdx]); }
+  function mortgageProperty(game, playerIdx, tileIdx) {
+    const p = game && game.players && game.players[playerIdx];
+    const tile = tileAt(tileIdx, game);
+    if (!p || p.bankrupt || !tile || !isBuyable(tile) || game.owners[tileIdx] !== playerIdx || isMortgaged(game, tileIdx)) return 0;
+    const amount = mortgageQuote(game, tileIdx);
+    if (amount <= 0) return 0;
+    if (!game.mortgaged) game.mortgaged = {};
+    game.mortgaged[tileIdx] = true;
+    p.cash += amount;
+    log(game, p.name + ' 抵押了「' + tile.name + '」，获得 ' + amount + ' 元（期间不收租）。');
+    return amount;
+  }
+  function redeemProperty(game, playerIdx, tileIdx) {
+    const p = game && game.players && game.players[playerIdx];
+    const tile = tileAt(tileIdx, game);
+    if (!p || p.bankrupt || !tile || !isBuyable(tile) || game.owners[tileIdx] !== playerIdx || !isMortgaged(game, tileIdx)) return false;
+    const cost = redeemQuote(game, tileIdx);
+    if (p.cash < cost) return false;
+    p.cash -= cost;
+    delete game.mortgaged[tileIdx];
+    log(game, p.name + ' 赎回「' + tile.name + '」，支付 ' + cost + ' 元。');
+    return true;
+  }
+  function tradeQuote(game, tileIdx) {
+    const tile = tileAt(tileIdx, game);
+    if (!tile || !isBuyable(tile)) return 0;
+    const invested = Math.max(0, Number(tile.price) || 0) + levelOf(game, tileIdx) * Math.max(0, Number(tile.upgrade) || 0);
+    return Math.round(invested * 1.5 / 10) * 10;
+  }
+  function aiAcceptTrade(game, sellerIdx, tileIdx, price, rng) {
+    const seller = game && game.players && game.players[sellerIdx];
+    const tile = tileAt(tileIdx, game);
+    if (!seller || seller.bankrupt || !tile || game.owners[tileIdx] !== sellerIdx) return false;
+    const base = Math.max(1, Number(tile.price) || 0);
+    const offer = Math.max(0, Number(price) || 0);
+    let chance = 0.35;
+    if (offer >= tradeQuote(game, tileIdx)) chance += 0.25;
+    if (offer >= base * 2) chance += 0.2;
+    if (tile.type === 'prop' && ownsGroup(game, sellerIdx, tile.group)) chance -= 0.45;
+    if (seller.cash < 300) chance += 0.35;
+    if (isMortgaged(game, tileIdx)) chance += 0.3;
+    const trust = Math.max(-3, Math.min(3, Number(game.tradeTrust && game.tradeTrust[sellerIdx]) || 0));
+    chance += trust * 0.08;
+    return rngValue(rng) < Math.max(0.05, Math.min(0.95, chance));
+  }
+  function executeTrade(game, buyerIdx, sellerIdx, tileIdx, price) {
+    const buyer = game && game.players && game.players[buyerIdx];
+    const seller = game && game.players && game.players[sellerIdx];
+    const tile = tileAt(tileIdx, game);
+    if (!buyer || !seller || !tile || game.owners[tileIdx] !== sellerIdx) return false;
+    const cost = Math.max(0, Math.round(Number(price) || 0));
+    if (buyer.cash < cost) return false;
+    buyer.cash -= cost;
+    seller.cash += cost;
+    game.owners[tileIdx] = buyerIdx;
+    if (game.mortgaged) delete game.mortgaged[tileIdx];
+    if (!game.tradeTrust) game.tradeTrust = {};
+    game.tradeTrust[sellerIdx] = Math.min(3, (Number(game.tradeTrust[sellerIdx]) || 0) + 1);
+    log(game, buyer.name + ' 以 ' + cost + ' 元向 ' + seller.name + ' 买下了「' + tile.name + '」。');
+    return true;
+  }
+  function botTradeOffer(game, aiIdx, rng) {
+    if (!game || game.phase !== 'play' || game.pending) return null;
+    const ai = game.players && game.players[aiIdx];
+    if (!ai || ai.isUser || ai.bankrupt) return null;
+    if (rngValue(rng) > 0.26) return null;
+    const cand = [];
+    Object.keys(game.owners || {}).forEach(function (k) {
+      const ti = Number(k);
+      if (game.owners[ti] !== 0) return;
+      const tile = tileAt(ti, game);
+      if (!tile || !isBuyable(tile)) return;
+      let want = 0;
+      if (tile.type === 'prop') {
+        const mates = groupTiles(tile.group, game).filter(function (t) { return t.i !== ti; });
+        if (mates.some(function (t) { return game.owners[t.i] === aiIdx; })) want += 2;
+      }
+      const price = Math.max(10, Math.round(tradeQuote(game, ti) * (1 + rngValue(rng) * 0.2) / 10) * 10);
+      if (ai.cash < price) return;
+      cand.push({ tile: ti, price: price, want: want });
+    });
+    if (!cand.length) return null;
+    cand.sort(function (a, b) { return b.want - a.want; });
+    const pick = cand[Math.floor(rngValue(rng) * Math.min(cand.length, 3))] || cand[0];
+    return { type: 'tradeOffer', player: 0, from: aiIdx, tile: pick.tile, price: pick.price };
+  }
   function sellProperty(game, playerIdx, tileIdx) {
     const p = game && game.players && game.players[playerIdx];
     const tile = tileAt(tileIdx, game);
@@ -367,6 +467,7 @@
     if (amount <= 0) return 0;
     delete game.owners[tileIdx];
     if (game.levels) delete game.levels[tileIdx];
+    if (game.mortgaged) delete game.mortgaged[tileIdx];
     p.cash += amount;
     log(game, p.name + ' 变卖了「' + tile.name + '」，回收 ' + amount + ' 元（60%）。');
     return amount;
@@ -493,6 +594,7 @@
     p.cash -= cost;
     game.owners[tileIdx] = playerIdx;
     game.levels[tileIdx] = 0;
+    if (game.mortgaged) delete game.mortgaged[tileIdx];
     log(game, p.name + ' 买下了「' + tile.name + '」（-' + cost + ' 元）。');
     if (tile.type === 'prop' && ownsGroup(game, playerIdx, tile.group)) {
       log(game, p.name + ' 集齐了「' + tile.group + '」组地块，租金 ×1.5。');
@@ -507,7 +609,7 @@
     const tile = tileAt(tileIdx, game);
     const p = game.players && game.players[playerIdx];
     if (!tile || tile.type !== 'prop' || !p || p.bankrupt) return false;
-    if (game.owners[tileIdx] !== playerIdx) return false;
+    if (game.owners[tileIdx] !== playerIdx || isMortgaged(game, tileIdx)) return false;
     const lvl = levelOf(game, tileIdx);
     if (lvl >= MAX_LEVEL || p.cash < tile.upgrade) return false;
     p.cash -= tile.upgrade;
@@ -531,11 +633,42 @@
     { id: 'station', type: 'goto', target: 'station', title: '搭上列车', text: '前往最近的车站。' },
     { id: 'jail', type: 'jail', title: '违章罚款', text: '被巡警带去监狱，下回合暂停。' },
     { id: 'free', type: 'free', title: '免租券', text: '获得一张免租券，下次付租免单。' },
-    { id: 'ride5', type: 'step', steps: 5, title: '顺风车升级', text: '搭上快车，前进 5 格。' }
+    { id: 'ride5', type: 'step', steps: 5, title: '顺风车升级', text: '搭上快车，前进 5 格。' },
+    { id: 'dividend', type: 'cash', amount: 400, title: '分红到账', text: '持有的小店分红到账，+400 元。' },
+    { id: 'coffee', type: 'cash', amount: -200, title: '请喝咖啡', text: '请同事喝咖啡，花了 200 元。' }
   ];
 
   function drawEvent(rng) {
     return EVENTS[Math.floor(rngValue(rng) * EVENTS.length)] || null;
+  }
+  const EVENT_PILES = {
+    chance: ['found', 'royalty', 'gift', 'dinner', 'repair', 'home', 'ride', 'collect'],
+    fate: ['treat', 'back', 'station', 'jail', 'free', 'ride5', 'dividend', 'coffee']
+  };
+  function shuffledIds(ids, rng) {
+    const arr = ids.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rngValue(rng) * (i + 1));
+      const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+  function drawPileEvent(game, pile, rng) {
+    if (!game || typeof game !== 'object') return drawEvent(rng);
+    const key = pile === 'fate' ? 'fate' : 'chance';
+    if (!game.eventDecks || typeof game.eventDecks !== 'object') game.eventDecks = {};
+    let deck = game.eventDecks[key] && typeof game.eventDecks[key] === 'object' ? game.eventDecks[key] : null;
+    if (!deck) deck = game.eventDecks[key] = { deck: [], discard: [] };
+    if (!Array.isArray(deck.deck)) deck.deck = [];
+    if (!Array.isArray(deck.discard)) deck.discard = [];
+    if (!deck.deck.length) {
+      deck.deck = deck.discard.length ? shuffledIds(deck.discard, rng) : shuffledIds(EVENT_PILES[key], rng);
+      deck.discard = [];
+    }
+    const id = deck.deck.shift();
+    const ev = eventById(id) || drawEvent(rng);
+    if (ev) deck.discard.push(ev.id);
+    return ev;
   }
   function eventById(id) {
     const key = String(id || '');
@@ -746,6 +879,14 @@
     rentOf: rentOf,
     upgradeCost: upgradeCost,
     sellQuote: sellQuote,
+    mortgageQuote: mortgageQuote,
+    redeemQuote: redeemQuote,
+    isMortgaged: isMortgaged,
+    mortgageProperty: mortgageProperty,
+    redeemProperty: redeemProperty,
+    tradeQuote: tradeQuote,
+    aiAcceptTrade: aiAcceptTrade,
+    executeTrade: executeTrade,
     sellProperty: sellProperty,
     autoRaise: autoRaise,
     netWorth: netWorth,
@@ -755,6 +896,9 @@
     upgradeProperty: upgradeProperty,
     drawEvent: drawEvent,
     eventById: eventById,
+    EVENT_PILES: EVENT_PILES,
+    drawPileEvent: drawPileEvent,
+    botTradeOffer: botTradeOffer,
     eventRequired: eventRequired,
     applyEventDef: applyEventDef,
     applyEvent: applyEvent,

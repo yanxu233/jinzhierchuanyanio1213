@@ -803,3 +803,5 @@ body.night .mp-invite-empty{color:rgba(236,233,225,.52)}
   .mp-token.on,.mp-dice.fresh .mp-die,.mp-dice-rolling .mp-die,.mp-think i,.mp-invite-sheet,.mp-tile.arrive{animation:none!important}
   .mp-token-float{transition:none!important}
 }
+.mp-tile.mortgaged{filter:saturate(.35);opacity:.82}
+.mp-mortgage-mark{position:absolute;top:2px;right:2px;z-index:2;width:15px;height:15px;border-radius:4px;background:#8a5a4a;color:#fff;font-size:10px;line-height:15px;text-align:center;font-weight:700}

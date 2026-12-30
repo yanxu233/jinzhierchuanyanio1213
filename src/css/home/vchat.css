@@ -1071,7 +1071,6 @@ body.night .vc-app:not(.is-light) .vc-ep-src.on, .vc-app.is-dark .vc-ep-src.on{b
 .vc-modal.vc-compose-page{
   width:100%;max-width:none;max-height:none;height:100%;border-radius:0;box-shadow:none;
   display:flex;flex-direction:column;overflow:hidden;background:var(--wx-card);
-  animation:vcPageIn .18s ease both;
 }
 .vc-compose-head{
   flex:none;display:grid;grid-template-columns:72px minmax(0,1fr) 72px;align-items:center;
@@ -1276,13 +1275,9 @@ body.night .vc-app:not(.is-light) .vc-chatbg-demo-bubble.them, .vc-app.is-dark .
 .vc-qr-card p{margin:0;font-size:12px;line-height:1.6;color:var(--wx-text2)}
 .vc-qr-card em{font-style:normal;font-size:11px;color:var(--wx-text3)}
 
-/* ---------- 入场 / 触控细节 ---------- */
-.vc-app.vc-push{animation:vcPushIn .26s cubic-bezier(.22,.8,.28,1) both}
-@keyframes vcPushIn{from{transform:translateX(100%)}to{transform:none}}
-.vc-app.vc-enter .vc-status-page{animation:vcPageIn .2s ease both}
-.vc-app.vc-enter .vc-post, .vc-app.vc-push .vc-post{animation:vcPostIn .24s ease both}
-@keyframes vcPostIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@keyframes vcPageIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+/* ---------- 入场 / 触控细节 ----------
+   页面切换不再做整页滑入 / 淡入：vchat 每次 paint() 都会重建整棵 DOM，
+   带动画时每点一次页面都像整页重新加载闪一下，低端机 / 移动浏览器更明显。 */
 .vc-top-actions .vc-top-icon{width:40px}
 .vc-searchbar{transition:box-shadow .16s ease,background-color .16s ease}
 

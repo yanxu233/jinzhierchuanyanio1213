@@ -490,3 +490,11 @@ body.night .yrand-bar{
   .mg-2048-tile,.mg-pop-tile,.mg-link-tile,.mg-duo-card{transition:none!important}
   .mg-2048-tile.is-new,.mg-2048-tile.is-merge,.mg-float,.mg-link-line,.mg-pop-tile.no,.mg-link-tile.no,.mg-sheet,.mg-mask{animation:none!important}
 }
+.mg-daily{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;align-items:center;margin:2px 0 8px;padding:6px 10px;border:1px solid var(--line,#e7e2d8);border-radius:10px;background:rgba(255,255,255,.55);font-size:11px;color:var(--ink-2,#7a7468);line-height:1.4}
+.mg-daily b{color:var(--ink,#2c2a25);font-weight:600}
+body.night .mg-daily{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.1);color:var(--ink-2,#9b968c)}
+.mg-ach{flex-basis:100%;font-size:11px}
+.mg-ach summary{cursor:pointer;color:#8a6f52;font-weight:600}
+.mg-ach-tasks,.mg-ach-list{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:5px}
+.mg-ach-item{opacity:.55}
+.mg-ach-item.on{opacity:1;color:#6f5a3d;font-weight:600}

@@ -182,6 +182,31 @@
         if (lv) game.levels[ti] = lv;
       });
     }
+    if (raw.mortgaged && typeof raw.mortgaged === 'object') {
+      game.mortgaged = {};
+      Object.keys(raw.mortgaged).forEach(function (k) {
+        const ti = Number(k);
+        if (game.owners[ti] != null && raw.mortgaged[k]) game.mortgaged[ti] = true;
+      });
+    }
+    if (raw.eventDecks && typeof raw.eventDecks === 'object') {
+      game.eventDecks = {};
+      ['chance', 'fate'].forEach(function (key) {
+        const dk = raw.eventDecks[key];
+        if (!dk || typeof dk !== 'object') return;
+        game.eventDecks[key] = {
+          deck: Array.isArray(dk.deck) ? dk.deck.filter(function (id) { return !!R.eventById(id); }).slice(-20) : [],
+          discard: Array.isArray(dk.discard) ? dk.discard.filter(function (id) { return !!R.eventById(id); }).slice(-20) : []
+        };
+      });
+    }
+    if (raw.tradeTrust && typeof raw.tradeTrust === 'object') {
+      game.tradeTrust = {};
+      Object.keys(raw.tradeTrust).forEach(function (k) {
+        const i = Number(k);
+        if (Number.isInteger(i) && i >= 0 && i < players.length) game.tradeTrust[i] = Math.max(-3, Math.min(3, Math.trunc(Number(raw.tradeTrust[k]) || 0)));
+      });
+    }
     let ti = Math.trunc(Number(raw.turnIndex));
     if (!(ti >= 0 && ti < players.length) || players[ti].bankrupt) {
       ti = players.findIndex(function (p) { return !p.bankrupt; });
@@ -206,6 +231,12 @@
           }
           if (total > 0 && (reason !== 'event' || eventId)) {
             game.pending = { type: 'raise', player: 0, total: total, to: to, reason: reason, tile: tileIdx, eventId: eventId };
+          }
+        } else if (raw.pending.type === 'tradeOffer') {
+          const fromIdx = Number(raw.pending.from);
+          const price = Math.max(0, Math.round(Number(raw.pending.price) || 0));
+          if (pt >= 0 && pt < boardLen && Number.isInteger(fromIdx) && fromIdx > 0 && fromIdx < players.length && price > 0) {
+            game.pending = { type: 'tradeOffer', player: 0, from: fromIdx, tile: pt, price: price };
           }
         } else if (pt >= 0 && pt < boardLen && ['buy', 'upgrade', 'auction'].indexOf(raw.pending.type) >= 0) {
           game.pending = { type: raw.pending.type, player: 0, tile: pt };
@@ -876,6 +907,14 @@
     if (won) { st.wins += 1; st.streak += 1; } else { st.losses += 1; st.streak = 0; }
     st.bestStreak = Math.max(st.bestStreak || 0, st.streak);
     const userWorth = R.netWorth(g, 0);
+    if (RAND.recordOther) {
+      const ach = [];
+      if (won) ach.push({ id: 'win', label: '大富翁首胜' });
+      if (userWorth >= 5000) ach.push({ id: 'rich', label: '资产过五千' });
+      if ((g.turnCount || 0) >= 20) ach.push({ id: 'marathon', label: '持久战' });
+      const rec = RAND.recordOther('monopoly', userWorth, { ach: ach });
+      if (rec && rec.unlocked && rec.unlocked.length) try { toast('成就解锁：' + rec.unlocked.join('、')); } catch (e) {}
+    }
     st.bestWorth = Math.max(st.bestWorth || 0, userWorth);
     const winner = g.winner != null ? g.players[g.winner] : null;
     const entry = {
@@ -1101,7 +1140,7 @@
     }
     if (tile.type === 'chance' || tile.type === 'fate') {
       R.log(g, who + ' 抽了一张' + (tile.type === 'chance' ? '机会' : '命运') + '卡。');
-      const ev = R.drawEvent(Math.random);
+      const ev = R.drawPileEvent ? R.drawPileEvent(g, tile.type, Math.random) : R.drawEvent(Math.random);
       if (!ev) return;
       if (!isBot) {
         const need = R.eventRequired(g, 0, ev);
@@ -1186,6 +1225,14 @@
     if (g.move && p.pos !== g.move.to) g.move.to = p.pos;
     finishLanding(g, landingStart, idx, p.pos);
     if (g.phase !== 'over' && !g.pending) randSwap(idx, g);
+    if (g.phase !== 'over' && !g.pending && R.botTradeOffer) {
+      const offer = R.botTradeOffer(g, idx, Math.random);
+      if (offer) {
+        const ot = R.tileAt(offer.tile, g);
+        if (ot) R.log(g, p.name + ' 想以 ' + offer.price + ' 元收购你的「' + ot.name + '」，等你回应。');
+        g.pending = offer;
+      }
+    }
     if (g.phase !== 'over' && !g.pending) R.endTurn(g);
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
   }
@@ -1260,6 +1307,33 @@
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
     save();
   }
+  function userTradeOffer(accept) {
+    const r = room();
+    const g = r && r.game;
+    const pd = g && g.pending;
+    if (!g || !pd || pd.type !== 'tradeOffer') return false;
+    const tile = R.tileAt(pd.tile, g);
+    const fromP = g.players[pd.from];
+    if (accept) {
+      if (!R.executeTrade(g, pd.from, 0, pd.tile, pd.price)) {
+        toast((fromP ? fromP.name : '对手') + ' 现金不足，交易取消');
+        sfx('click');
+        return false;
+      }
+      toast('以 ' + money(pd.price) + ' 把「' + (tile ? tile.name : '') + '」卖给 ' + (fromP ? fromP.name : '对手'));
+      sfx('buy');
+    } else {
+      if (!g.tradeTrust) g.tradeTrust = {};
+      g.tradeTrust[pd.from] = Math.max(-3, (Number(g.tradeTrust[pd.from]) || 0) - 1);
+      R.log(g, '你婉拒了 ' + (fromP ? fromP.name : '对手') + ' 收购「' + (tile ? tile.name : '') + '」的报价。');
+      sfx('click');
+    }
+    g.pending = null;
+    if (g.phase !== 'over') R.endTurn(g);
+    if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
+    save();
+    return true;
+  }
   function autoUserPending() {
     const r = room();
     const g = r && r.game;
@@ -1272,6 +1346,11 @@
     }
     if (pd.type === 'auction') {
       userAuction(true);
+      return true;
+    }
+    if (pd.type === 'tradeOffer') {
+      const fromP = g.players[pd.from];
+      userTradeOffer(!!(fromP && fromP.cash >= pd.price && Math.random() < 0.5));
       return true;
     }
     if (pd.type === 'raise') {
@@ -1439,6 +1518,49 @@
     sfx('buy');
     save();
     return true;
+  }
+
+  function userMortgageFromSheet(tileIdx) {
+    const g = room() && room().game;
+    if (!g || g.phase !== 'play' || g.pending) return false;
+    const p = R.currentPlayer(g);
+    if (!p || !p.isUser) { toast('只能在自己的回合抵押地产'); return false; }
+    const tile = R.tileAt(tileIdx, g);
+    const amount = R.mortgageProperty(g, 0, tileIdx);
+    if (!amount) { toast('现在不能抵押这块地'); return false; }
+    toast('抵押「' + tile.name + '」获得 ' + money(amount));
+    sfx('buy'); save(); return true;
+  }
+  function userRedeemFromSheet(tileIdx) {
+    const g = room() && room().game;
+    if (!g || g.phase !== 'play' || g.pending) return false;
+    const p = R.currentPlayer(g);
+    if (!p || !p.isUser) { toast('只能在自己的回合赎回地产'); return false; }
+    const tile = R.tileAt(tileIdx, g);
+    const cost = R.redeemQuote(g, tileIdx);
+    if (p.cash < cost) { toast('现金不足，还差 ' + money(cost - p.cash)); sfx('click'); return false; }
+    if (!R.redeemProperty(g, 0, tileIdx)) { toast('现在不能赎回这块地'); return false; }
+    toast('赎回「' + tile.name + '」支付 ' + money(cost));
+    sfx('buy'); save(); return true;
+  }
+  function userOfferTrade(tileIdx) {
+    const g = room() && room().game;
+    if (!g || g.phase !== 'play' || g.pending) return false;
+    const owner = g.owners && g.owners[tileIdx];
+    if (owner == null || owner === 0) return false;
+    const seller = g.players[owner];
+    const tile = R.tileAt(tileIdx, g);
+    const offer = R.tradeQuote(g, tileIdx);
+    const me = g.players[0];
+    if (me.cash < offer) { toast('现金不足，出价需要 ' + money(offer)); sfx('click'); return false; }
+    if (!R.aiAcceptTrade(g, owner, tileIdx, offer, Math.random)) {
+      R.log(g, seller.name + ' 婉拒了你以 ' + offer + ' 元收购「' + tile.name + '」的提议。');
+      toast(seller.name + ' 没接受这次报价，可以等 TA 缺钱时再试');
+      sfx('click'); save(); return false;
+    }
+    R.executeTrade(g, 0, owner, tileIdx, offer);
+    toast('交易成功：' + money(offer) + ' 买下「' + tile.name + '」');
+    sfx('buy'); save(); return true;
   }
 
   /* ---------------- 定时器 / 多标签互斥 ---------------- */
@@ -1641,6 +1763,7 @@
     const cls = ['mp-tile', 'is-' + tile.type];
     if (tile.i % 5 === 0) cls.push('corner');
     if (owner != null) cls.push('owned');
+    if (R.isMortgaged && R.isMortgaged(g, tile.i)) cls.push('mortgaged');
     const tokens = g.players.map(function (p, idx) {
       if (p.pos !== tile.i || p.bankrupt) return '';
       const ava = playerAvatar(p);
@@ -1666,6 +1789,7 @@
       else if (tile.type === 'police') inner += '<small class="mp-tile-sub">去监狱</small>';
     }
     if (owner != null) inner += '<span class="mp-owner-dot" aria-hidden="true"></span>';
+    if (R.isMortgaged && R.isMortgaged(g, tile.i)) inner += '<span class="mp-mortgage-mark" aria-hidden="true">抵</span>';
     if (tokens) inner += '<span class="mp-tokens">' + tokens + '</span>';
     let aria = tile.name;
     if (R.isBuyable(tile)) {
@@ -1706,7 +1830,16 @@
     const isMe = !!(p && p.isUser);
     const pending = g.pending;
     let body = '';
-    if (pending && isMe) {
+    if (pending && pending.type === 'tradeOffer') {
+      const t = R.tileAt(pending.tile, g);
+      const fromP = g.players[pending.from];
+      const p0 = g.players[0];
+      const afford = !!(fromP && t && fromP.cash >= pending.price);
+      body = '<div class="mp-prompt">' + esc(fromP ? fromP.name : '对手') + ' 想收购你的「' + esc(t ? t.name : '') + '」<small>报价 ' + money(pending.price) + ' · 你现有 ' + money(p0 ? p0.cash : 0) + '</small></div>' +
+        '<div class="mp-actions"><button class="mp-btn primary sm" type="button" data-mp-trade-accept' + (afford ? '' : ' disabled') + '>接受交易</button>' +
+        '<button class="mp-btn sm ghost" type="button" data-mp-trade-reject>婉拒</button></div>' +
+        (afford ? '' : '<p class="mp-sheet-hint">现金不足，先筹钱或婉拒。</p>');
+    } else if (pending && isMe) {
       const tile = R.tileAt(pending.tile, g);
       const lvl = R.levelOf(g, pending.tile);
       if (pending.type === 'raise') {
@@ -1877,10 +2010,19 @@
         actions += '<p class="mp-sheet-hint">已经是满级，不能再升级。</p>';
       }
       if (myTurn) {
+        if (R.isMortgaged(g, idx)) {
+          actions += '<button class="mp-btn sm primary" type="button" data-mp-tile-redeem="' + idx + '">赎回地产 · ' + money(R.redeemQuote(g, idx)) + '</button>';
+        } else {
+          actions += '<button class="mp-btn sm ghost" type="button" data-mp-tile-mortgage="' + idx + '">抵押地产 · 得 ' + money(R.mortgageQuote(g, idx)) + '</button>';
+        }
         actions += '<button class="mp-btn sm ghost danger" type="button" data-mp-tile-sell="' + idx + '">变卖地产 · 回收 ' + money(R.sellQuote(g, idx)) + '</button>';
       } else if (!g.pending) {
-        actions += '<p class="mp-sheet-hint">变卖和升级都需要在自己的回合操作。</p>';
+        actions += '<p class="mp-sheet-hint">变卖、抵押和升级都需要在自己的回合操作。</p>';
       }
+    } else if (owner != null && owner !== 0 && ownerP && R.isBuyable(tile)) {
+      const offer = R.tradeQuote(g, idx);
+      actions += '<button class="mp-btn sm primary" type="button" data-mp-tile-offer="' + idx + '">出价求购 · ' + money(offer) + '</button>';
+      actions += '<p class="mp-sheet-hint">向 ' + esc(ownerP.name) + ' 提出收购，联系人会按心情与价格随机决定是否接受。</p>';
     } else if (owner == null && R.isBuyable(tile)) {
       actions += '<p class="mp-sheet-hint">落在这一格后，你可以选择买下（' + money(tile.price) + '）。</p>';
     }
@@ -1988,7 +2130,15 @@
     const isMe = !!(p && p.isUser);
     const pending = g.pending;
     let main = '';
-    if (pending && isMe) {
+    if (pending && pending.type === 'tradeOffer') {
+      const t = R.tileAt(pending.tile, g);
+      const fromP = g.players[pending.from];
+      const p0 = g.players[0];
+      const afford = !!(fromP && t && fromP.cash >= pending.price);
+      main = '<div class="mp-dock-text">' + esc(fromP ? fromP.name : '对手') + ' 报价 ' + money(pending.price) + ' 收购「' + esc(t ? t.name : '') + '」</div>' +
+        '<span class="mp-dock-btns"><button class="mp-btn primary sm" type="button" data-mp-trade-accept' + (afford ? '' : ' disabled') + '>接受</button>' +
+        '<button class="mp-btn sm ghost" type="button" data-mp-trade-reject>婉拒</button></span>';
+    } else if (pending && isMe) {
       if (pending.type === 'raise') {
         const short = Math.max(0, pending.total - p.cash);
         main = '<div class="mp-dock-text">需要先筹钱<small>需付 ' + money(pending.total) + ' · 还差 ' + money(short) + '</small></div>' +
@@ -2208,6 +2358,7 @@
       '</div>';
     }).join('') : '<p class="mp-tip">还没打完过一局，开个房间试试。</p>';
     return '<div class="mp mp-lobby">' +
+      '<section class="mp-panel">' + (RAND.dailyBarHtml ? RAND.dailyBarHtml('monopoly') : '') + '</section>' +
       '<section class="mp-panel mp-hero">' +
         '<span class="mp-kicker">桌面第三页 · 大富翁</span>' +
         '<h2>大富翁</h2>' +
@@ -2644,6 +2795,9 @@
     if (ds.mpTileClose != null) { UI.tileDetail = null; sfx('click'); renderRoot(); return; }
     if (ds.mpTileUpgrade != null) { userUpgradeFromSheet(Number(ds.mpTileUpgrade)); renderRoot(); return; }
     if (ds.mpTileSell != null) { userSellFromSheet(Number(ds.mpTileSell)); renderRoot(); return; }
+    if (ds.mpTileMortgage != null) { userMortgageFromSheet(Number(ds.mpTileMortgage)); renderRoot(); return; }
+    if (ds.mpTileRedeem != null) { userRedeemFromSheet(Number(ds.mpTileRedeem)); renderRoot(); return; }
+    if (ds.mpTileOffer != null) { userOfferTrade(Number(ds.mpTileOffer)); renderRoot(); return; }
     if (ds.mpRaiseOpen != null) { UI.raiseOpen = true; UI.bankruptConfirm = false; sfx('click'); renderRoot(); return; }
     if (ds.mpRaiseClose != null) { UI.raiseOpen = false; UI.bankruptConfirm = false; sfx('click'); renderRoot(); return; }
     if (ds.mpRaiseSell != null) { userSellWhilePending(Number(ds.mpRaiseSell)); renderRoot(); return; }
@@ -2709,6 +2863,8 @@
     if (ds.mpSkip != null) { userDecide(false); renderRoot(); return; }
     if (ds.mpAuction != null) { userAuction(true); renderRoot(); return; }
     if (ds.mpAuctionSkip != null) { userAuction(false); renderRoot(); return; }
+    if (ds.mpTradeAccept != null) { userTradeOffer(true); renderRoot(); return; }
+    if (ds.mpTradeReject != null) { userTradeOffer(false); renderRoot(); return; }
     if (ds.mpChangeMap != null) {
       const r = room();
       if (r) {
@@ -2853,6 +3009,14 @@
     }, wait);
   }
   function monoInviteBgRun() {
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('mono-invite', monoInviteBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleMonoInviteBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    monoInviteBgRunLocked();
+  }
+  function monoInviteBgRunLocked() {
     if (monoAppOff() || isActive()) { scheduleMonoInviteBg(); return; }
     try { if (tickInvites()) save(); } catch (e) {}
     scheduleMonoInviteBg();

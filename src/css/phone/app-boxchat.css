@@ -1,0 +1,99 @@
+/* yanio · 梦角手机：qchat / vchat / tchat / 音乐私信（联系人视角） */
+.pbox-app{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  background:var(--p-paper);color:var(--p-ink);
+  --pbox-mine:#3b82f6;--pbox-mine-ink:#fff;--pbox-other:var(--p-card-solid);
+}
+.pbox-app[data-box="qchat"]{--pbox-mine:#12b7f5;--pbox-mine-ink:#fff}
+.pbox-app[data-box="vchat"]{--pbox-mine:#07c160;--pbox-mine-ink:#fff}
+.pbox-app[data-box="tchat"]{--pbox-mine:#f2c94c;--pbox-mine-ink:#2b2411}
+.pbox-app[data-box="music"]{--pbox-mine:#e4776b;--pbox-mine-ink:#fff}
+.pbox-top{
+  position:relative;flex:none;display:flex;align-items:center;gap:8px;
+  height:calc(56px + var(--safe-t, env(safe-area-inset-top, 0px)));
+  padding:var(--safe-t, env(safe-area-inset-top, 0px)) 46px 0 8px;
+  border-bottom:1px solid var(--p-hair);
+  background:var(--p-paper);
+}
+.pbox-top .app-back{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:50%;color:var(--p-ink-2)}
+.pbox-top .app-back svg{width:20px;height:20px}
+.pbox-top-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.pbox-title{font-size:16px;font-weight:700;letter-spacing:.01em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbox-sub{font-size:10px;color:var(--p-ink-3);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbox-log{
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  display:flex;flex-direction:column;gap:9px;
+  padding:14px 12px 18px;scrollbar-width:none;
+  background:var(--p-paper);
+}
+.pbox-log::-webkit-scrollbar{display:none}
+.pbox-time{align-self:center;font-size:10px;color:var(--p-ink-3);padding:2px 9px;border-radius:999px;background:var(--p-tint)}
+.pbox-sys{align-self:center;max-width:86%;text-align:center;font-size:10.5px;line-height:1.6;color:var(--p-ink-3);padding:3px 10px;border-radius:999px;background:var(--p-tint)}
+.pbox-row{display:flex;flex-direction:column;max-width:82%}
+.pbox-row.mine{align-self:flex-end;align-items:flex-end}
+.pbox-row.other{align-self:flex-start;align-items:flex-start}
+.pbox-bubble{
+  padding:8px 11px;border-radius:16px;
+  font-size:13.5px;line-height:1.52;word-break:break-word;
+  background:var(--pbox-other);border:1px solid var(--p-hair);
+  box-shadow:0 4px 12px -10px rgba(38,36,31,.45);
+}
+.pbox-row.mine .pbox-bubble{
+  background:var(--pbox-mine);color:var(--pbox-mine-ink);border-color:transparent;
+}
+.pbox-row.other .pbox-bubble{border-bottom-left-radius:6px}
+.pbox-row.mine .pbox-bubble{border-bottom-right-radius:6px}
+.pbox-via{font-size:9px;color:var(--p-ink-3);margin-top:3px;padding:0 2px}
+.pbox-fwd{display:inline-block;margin-right:5px;font-size:10px;opacity:.72}
+.pbox-quote{
+  display:block;margin-bottom:5px;padding:4px 7px;border-radius:8px;
+  font-size:11px;line-height:1.45;opacity:.82;
+  background:rgba(127,127,127,.14);border-left:2px solid currentColor;
+}
+.pbox-emoji-big{font-size:30px;line-height:1.25}
+.pbox-img{display:block;max-width:190px;max-height:230px;border-radius:10px;object-fit:cover}
+.pbox-img.sticker{max-width:120px;max-height:120px;object-fit:contain;background:transparent}
+.pbox-voice{display:inline-flex;align-items:center;gap:4px;font-weight:600}
+.pbox-card-line{display:flex;flex-direction:column;gap:2px;text-align:left}
+.pbox-card-line b{font-size:13px;font-weight:700}
+.pbox-card-line em{font-size:11px;font-style:normal;opacity:.78;line-height:1.4}
+.pbox-empty,.pbox-gate{
+  margin:auto;max-width:270px;padding:30px 18px;text-align:center;
+  display:flex;flex-direction:column;gap:6px;align-items:center;
+  color:var(--p-ink-3);font-size:11.5px;line-height:1.75;
+}
+.pbox-empty b,.pbox-gate b{color:var(--p-ink);font-size:13px;font-weight:600}
+.pbox-form{
+  flex:none;display:flex;align-items:center;gap:8px;
+  padding:8px 10px calc(18px + var(--safe-b, env(safe-area-inset-bottom, 0px)));
+  border-top:1px solid var(--p-hair);background:var(--p-paper);
+}
+.pbox-input{
+  flex:1;min-width:0;height:38px;padding:0 14px;border-radius:19px;
+  border:1px solid var(--p-line);background:var(--p-card-solid);
+  color:var(--p-ink);font-size:13.5px;font-family:inherit;outline:none;
+}
+.pbox-input::placeholder{color:var(--p-ink-3)}
+.pbox-input:focus{border-color:var(--p-ink-3)}
+.pbox-send{
+  flex:none;height:38px;padding:0 15px;border-radius:19px;border:0;
+  background:var(--pbox-mine);color:var(--pbox-mine-ink);
+  font-size:12.5px;font-weight:600;font-family:inherit;cursor:pointer;
+}
+.pbox-send:active{transform:scale(.96)}
+body[data-app="qchat"] .phone-close,
+body[data-app="vchat"] .phone-close,
+body[data-app="tchat"] .phone-close,
+body[data-app="music"] .phone-close{display:none}
+
+/* 桌面新增 4 个聊天应用（共 14 个）：矮屏可滚、小屏收紧间距不裁切 */
+.home-wrap{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.home-wrap::-webkit-scrollbar{display:none}
+@media (max-height:720px){
+  .home-clock{font-size:46px;margin-top:6px}
+  .home-apps{margin-top:12px;gap:10px}
+  .tile-ico{width:48px;height:48px;border-radius:14px}
+  .tile-ico svg{width:22px;height:22px}
+  .tile-label{font-size:10px}
+}
+

@@ -347,7 +347,8 @@ body.night .ctrl-tile{
 }
 body.night .ctrl-tile:hover{background:linear-gradient(160deg,rgba(46,48,58,.9),rgba(31,33,40,.8))}
 body.night .ct-ic{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.09);box-shadow:none}
-body.night .ctrl-done{background:#23252c;color:var(--ink-2);border-color:rgba(255,255,255,.08)}
+body.night .ctrl-done,body.night .ctrl-edit{background:#23252c;color:var(--ink-2);border-color:rgba(255,255,255,.08);box-shadow:none}
+body.night .ctrl-edit.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
 body.night .ctrl-quick-btn{
   background:linear-gradient(160deg,rgba(38,40,48,.84),rgba(26,28,34,.7));
   border-color:rgba(255,255,255,.06);
@@ -358,6 +359,33 @@ body.night .cq-ic{background:rgba(255,255,255,.07);border-color:rgba(255,255,255
 body.night .cq-sw{background:rgba(255,255,255,.16)}
 body.night .ctrl-quick-btn.on .cq-sw{background:#ece9e1}
 body.night .ctrl-quick-btn.on .cq-sw i{background:#17181d}
+body.night .ctrl-update,
+body.night .ctrl-player,
+body.night .ctrl-vol,
+body.night .ce-row{
+  background:linear-gradient(160deg,rgba(38,40,48,.84),rgba(26,28,34,.7));
+  border-color:rgba(255,255,255,.06);
+  box-shadow:0 10px 22px -20px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.05);
+}
+body.night .cu-ic,
+body.night .cp-cover,
+body.night .ce-ic{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.09);box-shadow:none}
+body.night .cu-go{background:#ece9e1;color:#17181d}
+body.night .cp-btn{color:var(--ink)}
+body.night .cp-btn.cp-play{background:rgba(255,255,255,.08)}
+body.night .cp-btn:active{background:rgba(255,255,255,.12)}
+body.night .cv-range::-webkit-slider-runnable-track{
+  background:linear-gradient(90deg,#ece9e1 0 var(--fill),rgba(255,255,255,.16) var(--fill) 100%);
+}
+body.night .cv-range::-moz-range-track{background:rgba(255,255,255,.16)}
+body.night .cv-range::-moz-range-progress{background:#ece9e1}
+body.night .cv-range::-webkit-slider-thumb{background:#24262e;border-color:rgba(255,255,255,.2)}
+body.night .cv-range::-moz-range-thumb{background:#24262e;border-color:rgba(255,255,255,.2)}
+body.night .ctrl-tile.on .ct-ic{background:#ece9e1;color:#17181d;border-color:#ece9e1}
+body.night .ctrl-tile.warn .ct-tx em{color:#ff8f86}
+body.night .ce-btn{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08);color:var(--ink-2)}
+body.night .ce-btn.eye.off{background:#ece9e1;color:#17181d;border-color:#ece9e1}
+body.night .ce-reset{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08);color:var(--ink-2)}
 body.night .ctrl-grip{background:rgba(236,233,225,.18)}
 body.night .ctrl-foot{color:var(--ink-3)}
 body.night .ctrl-scrim{background:rgba(0,0,0,.5)}

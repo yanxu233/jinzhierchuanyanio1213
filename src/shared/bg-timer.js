@@ -203,3 +203,61 @@
   window.clearTimeout = function (id) { clearAny(id, nativeClearTimeout); };
   window.clearInterval = function (id) { clearAny(id, nativeClearInterval); };
 })();
+
+/* yanio · 后台队列跨标签锁
+   多个标签页同时开着站点时，后台待发回复 / 来信队列只让一个标签真正落库，
+   避免同一条回复、同一封来信被两个页面各自处理一遍。优先 Web Locks；
+   不支持时退回 localStorage 短锁（只在同一个同步任务内持有）。 */
+(function () {
+  'use strict';
+  if (window.YanioBgLock) return;
+  var seq = 0;
+  var tabId = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function fallback(name, fn) {
+    var key = 'yanio.bg-lock.' + name;
+    var token = tabId + '-' + (++seq);
+    var now = Date.now();
+    try {
+      var raw = localStorage.getItem(key);
+      if (raw) {
+        var cur = JSON.parse(raw);
+        if (cur && cur.exp > now && cur.tab !== tabId) return Promise.resolve(false);
+      }
+      localStorage.setItem(key, JSON.stringify({ id: token, tab: tabId, exp: now + 2000 }));
+      var chk = null;
+      try { chk = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e2) {}
+      if (chk && chk.id !== token) return Promise.resolve(false);
+    } catch (e) {
+      return Promise.resolve().then(fn).then(function (v) { return v === undefined ? true : v; }, function () { return false; });
+    }
+    function release() {
+      try {
+        var c = JSON.parse(localStorage.getItem(key) || 'null');
+        if (c && c.id === token) localStorage.removeItem(key);
+      } catch (e) {}
+    }
+    return Promise.resolve().then(fn).then(function (v) {
+      release();
+      return v === undefined ? true : v;
+    }, function () {
+      release();
+      return false;
+    });
+  }
+  window.YanioBgLock = {
+    run: function (name, fn) {
+      name = String(name || 'bg');
+      try {
+        if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+          return navigator.locks.request('yanio-bg-' + name, { ifAvailable: true }, function (lock) {
+            if (!lock) return false;
+            return Promise.resolve().then(fn).then(function (v) { return v === undefined ? true : v; }, function () { return false; });
+          }).catch(function () {
+            return Promise.resolve().then(fn).then(function (v) { return v === undefined ? true : v; }, function () { return false; });
+          });
+        }
+      } catch (e) {}
+      return fallback(name, fn);
+    }
+  };
+})();

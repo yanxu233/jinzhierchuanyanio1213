@@ -2013,19 +2013,30 @@
       return;
     }
 
-    const items = composeBatch(cfg, { text: job.text || s.lastMineText, cap: fast ? 1 : 0 }, s);
+    let items, doneBefore = 0;
+    if(Array.isArray(job.items) && job.items.length){
+      items = job.items;
+      doneBefore = Math.max(0, Math.min(items.length, Math.floor(Number(job.done) || 0)));
+    }else{
+      items = composeBatch(cfg, { text: job.text || s.lastMineText, cap: fast ? 1 : 0 }, s);
+      if(items.length){
+        try { job.items = JSON.parse(JSON.stringify(items)).slice(0, 12); job.done = 0; persistReplyJob(cid, job); } catch(e) {}
+      }
+    }
     if(!items.length){
       hideTyping(s);
       clearReplyStatus(s);
       return;
     }
     const batch = [];
-    for(let i = 0; i < items.length; i++){
-      if(i > 0) showTyping(s);
-      await wait(i === 0 ? 480 + Math.random() * 620 : 420 + Math.random() * 620);
+    for(let i = doneBefore; i < items.length; i++){
+      if(i > doneBefore) showTyping(s);
+      await wait(i === doneBefore ? 480 + Math.random() * 620 : 420 + Math.random() * 620);
       if(epoch !== s.epoch){ hideTyping(s); return; }
       hideTyping(s);
       batch.push(deliverItem(items[i], s));
+      job.done = i + 1;
+      persistReplyJob(cid, job);
     }
     clearReplyStatus(s);
     if(epoch !== s.epoch) return;
@@ -3866,6 +3877,9 @@
       seq: Number(job.seq) || 0, mid: String(job.mid || '').slice(0, 80),
       at: Number(job.at) || Date.now(), enqueuedAt: Number(job.enqueuedAt) || Number(job.at) || Date.now()
     };
+    if (Array.isArray(job.items) && job.items.length) {
+      try { snap.items = JSON.parse(JSON.stringify(job.items)).slice(0, 12); snap.done = Math.max(0, Math.floor(Number(job.done) || 0)); } catch(e) {}
+    }
     updateReplyJobsMeta(cid, function(arr){
       const out = arr.filter(function(x){ return x && x.id !== snap.id; });
       out.push(snap);
@@ -3892,22 +3906,30 @@
     jobs.forEach(function(job){
       if(!job || !job.id) return;
       const enq = Number(job.enqueuedAt) || Number(job.at) || 0;
-      let delivered = false;
-      if(enq > 0){
-        for(let i = 0; i < msgs.length; i++){
-          const m = msgs[i];
-          if(m && m.from === 'ta' && !m.viaPhone && (Number(m.at) || 0) > enq){ delivered = true; break; }
+      const hasPlan = Array.isArray(job.items) && job.items.length > 0;
+      const done = Math.max(0, Math.min(hasPlan ? job.items.length : 0, Math.floor(Number(job.done) || 0)));
+      if(hasPlan){
+        if(done >= job.items.length) return;
+      } else {
+        let delivered = false;
+        if(enq > 0){
+          for(let i = 0; i < msgs.length; i++){
+            const m = msgs[i];
+            if(m && m.from === 'ta' && !m.viaPhone && (Number(m.at) || 0) > enq){ delivered = true; break; }
+          }
         }
+        if(delivered) return;
       }
-      if(delivered) return;
       keep.push(job);
       if(s.seenJobs[job.id]) return;
       s.seenJobs[job.id] = 1;
-      s.queue.push({
+      const qjob = {
         id: job.id, type: job.type || 'text', text: String(job.text == null ? '' : job.text),
         seq: Number(job.seq) || 0, mid: String(job.mid || ''),
         at: Number(job.at) || Date.now(), enqueuedAt: enq || Date.now()
-      });
+      };
+      if(hasPlan){ qjob.items = job.items; qjob.done = done; }
+      s.queue.push(qjob);
       queued = true;
     });
     if(keep.length !== jobs.length) {

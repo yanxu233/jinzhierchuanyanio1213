@@ -599,3 +599,11 @@ body.night .fc-invite-empty{color:rgba(236,233,225,.52)}
   .fc-token.can-move,.fc-dice.is-rolling,.fc-token.is-moved,.fc-sheet,.fc-result{animation:none!important}
   .fc-token{transition:none!important}
 }
+.fc-items{display:flex;gap:6px;margin:8px 0 2px;flex-wrap:wrap}
+.fc-item{flex:1;min-width:74px;padding:7px 8px;border-radius:10px;border:1px solid var(--fc-line,#e4ddcf);background:rgba(255,255,255,.6);color:var(--fc-ink,#3a352d);font-size:12px;font-weight:600}
+.fc-item.on{border-color:#c45b4d;color:#a8493c}
+.fc-item:disabled{opacity:.45}
+.fc-board.fc-skin-paper{background:#fbf7ee;filter:sepia(.06)}
+.fc-board.fc-skin-night{background:#20242c;filter:brightness(.82) contrast(1.05)}
+.fc-item.target{border-color:#b85748;color:#9d4437;background:rgba(196,91,77,.12)}
+.fc-item-targets{flex-wrap:wrap}

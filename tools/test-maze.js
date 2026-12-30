@@ -253,5 +253,14 @@ ok('不足一分钟', M.fmtTime(5500) === '05.5' && M.fmtTime(0) === '00.0');
 ok('超过一分钟', M.fmtTime(90500) === '1:30.5' && M.fmtTime(60000) === '1:00.0');
 ok('负数归零', M.fmtTime(-100) === '00.0');
 
+console.log('每日固定种子');
+{
+  const a = M.makeLevel('small', { seed: 123456 });
+  const b = M.makeLevel('small', { seed: 123456 });
+  ok('同种子生成同一张地图', a.seed === b.seed && JSON.stringify(a.grid) === JSON.stringify(b.grid) && a.exit.x === b.exit.x && a.exit.y === b.exit.y);
+  const c = M.makeLevel('small', { seed: 123457 });
+  ok('不同种子地图不同', JSON.stringify(a.grid) !== JSON.stringify(c.grid));
+}
+
 console.log(failed ? '迷宫规则单测失败 ' + failed + ' 项' : '迷宫规则单测全部通过');
 process.exit(failed ? 1 : 0);

@@ -50,6 +50,8 @@
     '<path d="M10.3 9.7a2 2 0 1 1 2.9 1.8c-.8.4-1.2.9-1.2 1.7"/>' +
     '<circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>';
   var ICON_TOUCH = ICON_POKE;
+  var ICON_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8L12 3.8Z"/></svg>';
 
   function actHtml(act, icon, label) {
     return '<button class="plus-act" type="button" data-plus-act="' + act + '" aria-label="' + label + '">' +
@@ -70,6 +72,7 @@
     actHtml('packet', ICON_PACKET, '红包') +
     actHtml('gift', ICON_GIFT, '礼物') +
     actHtml('music', ICON_MUSIC, '音乐') +
+    actHtml('fav', ICON_STAR, '收藏') +
     actHtml('snow', ICON_SNOW, '雪迹') +
     actHtml('wenxin', ICON_WENXIN, '问心') +
     actHtml('touch', ICON_TOUCH, '触碰') +
@@ -446,6 +449,8 @@
       openSendDialog();
     } else if (act === 'gift') {
       postParent({ type: 'yanio:open-gift', cid: chatCid() });
+    } else if (act === 'fav') {
+      postParent({ type: 'yanio:open-fav-picker', cid: chatCid(), name: POV ? peerDisplay() : chatPeerName(chatCid()) });
     } else if (act === 'music' || act === 'snow' || act === 'wenxin' || act === 'touch') {
       postParent({ type: 'yanio:chat-quick', tool: act, cid: chatCid(), name: POV ? peerDisplay() : chatPeerName(chatCid()) });
     } else if (act === 'call') {

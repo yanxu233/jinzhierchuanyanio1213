@@ -496,3 +496,7 @@ body.night .mz-contact-state{color:var(--mz-muted)}
 @media (prefers-reduced-motion:reduce){
   .mz-app,.mz-app *,.mz-mask,.mz-sheet{animation:none!important;transition:none!important}
 }
+.mz-welcome-acts{display:flex;gap:8px;flex-wrap:wrap}
+.mz-items{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.mz-item{flex:1;min-width:92px;padding:7px 8px;border-radius:10px;border:1px solid rgba(160,140,110,.35);background:rgba(255,255,255,.55);color:#4a4337;font-size:12px;font-weight:600}
+.mz-item:disabled{opacity:.45}

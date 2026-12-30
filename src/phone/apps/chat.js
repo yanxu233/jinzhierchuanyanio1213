@@ -17,8 +17,43 @@
     return '../../views/chat/index.html?pov=ta' + (b ? '&v=' + encodeURIComponent(b) : '');
   }
 
+  /* 联系人没开通聊天账号：在手机里盖一层未开通引导，不加载聊天 iframe */
+  function chatAccountGate() {
+    try {
+      const C = Y.contacts;
+      let cid = '';
+      let name = '';
+      if (C) {
+        if (typeof C.activeId === 'function') cid = String(C.activeId() || '');
+        if (cid && typeof C.name === 'function') name = String(C.name(cid, 'chat') || '');
+        if (!cid && typeof C.active === 'function') {
+          const c = C.active();
+          if (c) { cid = String(c.id || ''); name = String(c.name || ''); }
+        }
+        if (cid && typeof C.accountOn === 'function' && !C.accountOn(cid, 'chat')) {
+          const p = (Y.chat && typeof Y.chat.profile === 'function') ? Y.chat.profile() : null;
+          if (!name) name = String((p && p.name) || '联系人');
+          const esc = Y.util && Y.util.esc ? Y.util.esc : function (v) { return String(v == null ? '' : v); };
+          return '<div class="pbox-app" data-box="chat">' +
+            '<header class="pbox-top">' +
+              '<button class="app-back" type="button" data-app-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+              '<span class="pbox-top-main"><b class="pbox-title">聊天</b></span>' +
+            '</header>' +
+            '<div class="pbox-gate" role="status">' +
+              '<b>' + esc('「' + name + '」没有开通聊天') + '</b>' +
+              '<span>去桌面「联系人 → 详情」里可以随时开启这个账号，开启后这里就能看了。</span>' +
+            '</div>' +
+          '</div>';
+        }
+      }
+    } catch (e) {}
+    return '';
+  }
+
   Y.phoneApps.register('chat', {
     render() {
+      const gate = chatAccountGate();
+      if (gate) return { bare: true, title: '聊天', body: gate };
       return {
         bare: true,
         title: '聊天',

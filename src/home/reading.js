@@ -1185,6 +1185,7 @@
       at: Date.now()
     };
     book.lastReadAt = Date.now();
+    if (book.unread) book.unread = 0;
     DB.currentId = book.id;
     DB.lastOpenAt = book.lastReadAt;
     save();
@@ -2147,15 +2148,18 @@
     if (!book) return;
     const name = contactName(cid);
     const chatOpen = alive() && UI.view === 'reader' && UI.bookId === book.id && UI.drawer === 'chat';
+    const msgAt = Number(opts.at) || Date.now();
     const m = pushMessage(book, {
       id: uid('rm-'), from: 'contact', contactId: cid,
-      text: text, at: Date.now(), read: chatOpen
+      text: text, at: msgAt, read: chatOpen
     });
     if (!m) return;
     if (!chatOpen) {
       book.unread = (Number(book.unread) || 0) + 1;
       const inReader = alive() && UI.view === 'reader' && UI.bookId === book.id;
-      if (inReader) {
+      let dnd = false;
+      try { dnd = !!(window.Y && Y.system && typeof Y.system.isDnd === 'function' && Y.system.isDnd()); } catch (e) {}
+      if (inReader && !dnd) {
         toast(name + '：' + String(text).slice(0, 80), 2800);
       }
       /* 正在读这本书时用页内 toast；其余情况（包括在桌面 / 别的应用里）统一走通知层，
@@ -2165,7 +2169,7 @@
           const sys = Y.system;
           if (sys && typeof sys.notify === 'function') {
             sys.notify('msg', name, '《' + shortTitle(book.title) + '》' + String(text).slice(0, 100), {
-              route: 'reading', contactId: cid, avatar: contactAvatar(cid), at: m.at
+              route: 'reading', contactId: cid, dmId: book.id, avatar: contactAvatar(cid), at: m.at
             });
           }
         } catch (e) {}
@@ -3084,6 +3088,14 @@
   }
   function readingBgRun() {
     if (!H || readingAppOff()) return;
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('reading', readingBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleReadingBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    readingBgRunLocked();
+  }
+  function readingBgRunLocked() {
     if (!alive()) { DB = null; load(); }
     if (!DB) return;
     const now = Date.now();
@@ -3109,7 +3121,7 @@
         const target = acceptedReaders(book).filter(function (r) { return r.contactId === p.cid; })[0];
         if (!target) return;
         const line = R.replyLine(p.text || '', book, p.chTitle || '', Math.random());
-        sendContactMessage(book, p.cid, line, { reply: true });
+        sendContactMessage(book, p.cid, line, { reply: true, at: Math.max(0, Math.min(now, Number(p.due) || now)) });
       });
       if (rest.length) map[bid] = rest; else delete map[bid];
       changed = true;
@@ -3206,6 +3218,11 @@
     startTimers();
     try { scheduleReadingBg(true); } catch (e) {}
     renderShelf();
+    try {
+      const want = H && H._readingTarget ? String(H._readingTarget) : '';
+      if (H) H._readingTarget = '';
+      if (want && bookById(want)) openBook(want);
+    } catch (e) {}
   }
 
   window.addEventListener('yanio:panel-close', teardown);
@@ -3232,6 +3249,24 @@
     if (UI.view === 'shelf') renderShelf();
     else if (UI.drawer === 'chat') { captureDraft(); renderDrawer(); }
   });
+
+  H.openReadingBook = function (bookId) {
+    try {
+      if (!DB) load();
+      const id = String(bookId || '');
+      if (!id) { if (H.current !== 'reading' && typeof H.openApp === 'function') H.openApp('reading'); return; }
+      if (H.current === 'reading' && UI.root && bookById(id)) { openBook(id); return; }
+      H._readingTarget = id;
+      if (H.current !== 'reading' && typeof H.openApp === 'function') H.openApp('reading');
+    } catch (e) {}
+  };
+  H.markReadingRead = function (bookId) {
+    try {
+      if (!DB) load();
+      const b = bookId ? bookById(String(bookId)) : null;
+      if (b && b.unread) { b.unread = 0; save(); }
+    } catch (e) {}
+  };
 
   /* 后台调度：脚本预热后就开始跑，不依赖面板打开；回前台 / 切页面立即补算 */
   try { load(); scheduleReadingBg(); } catch (e) {}

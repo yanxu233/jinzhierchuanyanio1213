@@ -181,7 +181,8 @@
     PD.save();
     Y.chat.push({
       from: 'ta', kind: 'pic', img: ref,
-      text: o.text || '刚拍的，给你看看', fav: false, taFav: 0
+      text: o.text || '刚拍的，给你看看', fav: false, taFav: 0,
+      viaPhone: 1, viaSender: 'user'
     });
   }
 

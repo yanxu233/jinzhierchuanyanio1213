@@ -25,17 +25,22 @@
     try { return C.list() || []; } catch (e) { return []; }
   }
 
-  /* 桌面 10 个应用：聊天 / 短信 / 动态 / 通话 / 相册 / 相机 / 浏览器 / 天气 / 收藏 / 健康（TA 的心率） */
+  /* 手机上的应用：七个聊天框（聊天 / 短信 / 动态 / qchat / vchat / tchat / 音乐私信）+ 原生小应用 */
   const GRID = [
     ['chat', 'sms', 'moments'],
-    ['calls', 'album', 'camera'],
-    ['browser', 'weather', 'favs'],
-    ['health']
+    ['qchat', 'vchat', 'tchat'],
+    ['music', 'calls', 'album'],
+    ['camera', 'browser', 'weather'],
+    ['favs', 'health']
   ];
   const META = {
     chat: { label: '聊天', ico: 'chat' },
     sms: { label: '短信', ico: 'sms' },
     moments: { label: '动态', ico: 'moments' },
+    qchat: { label: 'qchat', ico: 'chat' },
+    vchat: { label: 'vchat', ico: 'sms' },
+    tchat: { label: 'tchat', ico: 'note' },
+    music: { label: '音乐私信', ico: 'music' },
     calls: { label: '通话', ico: 'call' },
     album: { label: '相册', ico: 'album' },
     camera: { label: '相机', ico: 'camera' },

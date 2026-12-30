@@ -23,8 +23,36 @@
   }
 
   /* ---------------- 统计：最高分 / 局数 / 最高关 + 音效设置 ---------------- */
+  const MINI_IDS = ['merge', 'g2048', 'pop', 'link'];
+  const ACH_DEFS = {
+    merge: [
+      { id: 'first', label: '第一罐', test: function (s, o) { return s.plays >= 1 || o.val > 0; } },
+      { id: 'k1', label: '合成千分', test: function (s, o) { return s.best >= 1000; } },
+      { id: 'k5', label: '果香满溢', test: function (s, o) { return s.best >= 5000; } }
+    ],
+    g2048: [
+      { id: 'first', label: '第一步', test: function (s, o) { return s.plays >= 1 || o.val > 0; } },
+      { id: 'k2048', label: '合出 2048', test: function (s, o) { return s.best >= 2048 || (o.tile || 0) >= 2048; } },
+      { id: 'k8k', label: '数字大师', test: function (s, o) { return s.best >= 8000; } }
+    ],
+    pop: [
+      { id: 'first', label: '点亮星星', test: function (s, o) { return s.plays >= 1 || o.val > 0; } },
+      { id: 'lvl5', label: '第五关', test: function (s, o) { return (s.lvl || 0) >= 5; } },
+      { id: 'k10', label: '星空猎手', test: function (s, o) { return s.best >= 10000; } }
+    ],
+    link: [
+      { id: 'first', label: '连上第一对', test: function (s, o) { return s.plays >= 1 || o.val > 0; } },
+      { id: 'clear', label: '整盘清空', test: function (s, o) { return !!o.cleared || s.best >= 500; } },
+      { id: 'k3', label: '眼疾手快', test: function (s, o) { return s.best >= 3000; } }
+    ]
+  };
+  function todayStr(d) {
+    const t = d ? new Date(d) : new Date();
+    const y = t.getFullYear(), m = String(t.getMonth() + 1).padStart(2, '0'), day = String(t.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
   function blankStats() {
-    return { v: 1, sound: true, vol: 70, solo: {}, duo: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
+    return { v: 1, sound: true, vol: 70, solo: {}, duo: {}, daily: {}, ach: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
   }
   function normStat(raw, id) {
     const src = raw && typeof raw === 'object' ? raw : {};
@@ -57,9 +85,27 @@
         if (one && typeof one === 'object' && one.cid) out.duo[id] = one;
       });
     }
+    if (d.daily && typeof d.daily === 'object') {
+      Object.keys(d.daily).forEach(function (id) {
+        const one = d.daily[id];
+        if (!one || typeof one !== 'object' || !/^[a-z0-9]+$/i.test(id)) return;
+        out.daily[id] = {
+          date: String(one.date || ''),
+          best: Math.max(0, Math.floor(Number(one.best) || 0)),
+          plays: Math.max(0, Math.floor(Number(one.plays) || 0))
+        };
+        if (id === 'pop') out.daily[id].lvl = Math.max(0, Math.floor(Number(one.lvl) || 0));
+      });
+    }
+    if (d.ach && typeof d.ach === 'object') {
+      Object.keys(d.ach).forEach(function (k) {
+        const one = d.ach[k];
+        if (one && typeof one === 'object' && one.at) out.ach[k] = { at: Number(one.at) || 0, label: String(one.label || '成就') };
+      });
+    }
     const gs = d.games && typeof d.games === 'object' ? d.games : null;
     if (!gs) return out;
-    ['merge', 'g2048', 'pop', 'link'].forEach(function (id) {
+    MINI_IDS.forEach(function (id) {
       if (gs[id]) out.games[id] = normStat(gs[id], id);
     });
     return out;
@@ -109,20 +155,128 @@
     if (data == null) delete d.duo[game]; else d.duo[game] = data;
     return writeStats(d);
   }
+  function unachieved(doc, id, label) {
+    if (!doc.ach || typeof doc.ach !== 'object') doc.ach = {};
+    if (doc.ach[id]) return false;
+    doc.ach[id] = { at: Date.now(), label: label || '成就' };
+    return true;
+  }
   function record(id, score, lvl, opts) {
+    opts = opts || {};
     const doc = readStats();
     const g = doc.games[id] || (doc.games[id] = normStat({}, id));
     const val = Math.max(0, Math.floor(Number(score) || 0));
     const prevBest = g.best;
-    if (!(opts && opts.noPlay)) g.plays += 1;
+    if (!opts.noPlay) g.plays += 1;
     if (val > g.best) g.best = val;
     if (id === 'pop') {
       const l = Math.max(0, Math.floor(Number(lvl) || 0));
       if (l > (g.lvl || 0)) g.lvl = l;
       if (lvl != null) g.lvl = Math.max(g.lvl || 0, l);
     }
+    const today = todayStr();
+    if (!doc.daily || typeof doc.daily !== 'object') doc.daily = {};
+    let day = doc.daily[id];
+    if (!day || day.date !== today) {
+      day = doc.daily[id] = { date: today, best: 0, plays: 0 };
+      if (id === 'pop') day.lvl = 0;
+    }
+    day.plays += 1;
+    if (val > day.best) day.best = val;
+    if (id === 'pop') day.lvl = Math.max(day.lvl || 0, g.lvl || 0);
+    const unlocked = [];
+    (ACH_DEFS[id] || []).forEach(function (a) {
+      if (a.test(g, { val: val, tile: opts.tile || 0, cleared: !!opts.cleared })) {
+        if (unachieved(doc, id + '.' + a.id, a.label)) unlocked.push(a.label);
+      }
+    });
     writeStats(doc);
-    return { best: g.best, plays: g.plays, lvl: g.lvl || 0, newBest: val > prevBest };
+    return { best: g.best, plays: g.plays, lvl: g.lvl || 0, newBest: val > prevBest, dailyBest: day.best, dailyPlays: day.plays, unlocked: unlocked };
+  }
+  function daily(id) {
+    const d = readStats();
+    const today = todayStr();
+    const one = d.daily && d.daily[id];
+    if (!one || one.date !== today) {
+      const out = { date: today, best: 0, plays: 0 };
+      if (id === 'pop') out.lvl = 0;
+      return out;
+    }
+    return one;
+  }
+  function achievements() {
+    const d = readStats();
+    const out = [], seen = {};
+    MINI_IDS.forEach(function (id) {
+      (ACH_DEFS[id] || []).forEach(function (a) {
+        const key = id + '.' + a.id;
+        seen[key] = 1;
+        out.push({ id: key, label: a.label, game: id, at: d.ach[key] ? d.ach[key].at : 0 });
+      });
+    });
+    Object.keys(d.ach || {}).forEach(function (key) {
+      if (seen[key]) return;
+      out.push({ id: key, label: (d.ach[key] && d.ach[key].label) || '成就', game: key.split('.')[0], at: d.ach[key].at || 1 });
+    });
+    return out;
+  }
+  function achievementCount() {
+    const list = achievements();
+    return { got: list.filter(function (a) { return a.at > 0; }).length, total: list.length };
+  }
+  function dailyTasks() {
+    const d = readStats();
+    const today = todayStr();
+    let totalPlays = 0, gamesPlayed = 0;
+    Object.keys(d.daily || {}).forEach(function (k) {
+      const one = d.daily[k];
+      if (!one || one.date !== today) return;
+      const n = Math.max(0, Math.floor(Number(one.plays) || 0));
+      if (n > 0) gamesPlayed += 1;
+      totalPlays += n;
+    });
+    return [
+      { id: 'play1', label: '玩 1 局小游戏', done: totalPlays >= 1 },
+      { id: 'play2', label: '玩 2 局小游戏', done: totalPlays >= 2 },
+      { id: 'try2', label: '尝试 2 款游戏', done: gamesPlayed >= 2 }
+    ];
+  }
+  function achText(unlocked) {
+    return (Array.isArray(unlocked) && unlocked.length) ? ' · 成就解锁：' + unlocked.join('、') : '';
+  }
+  function dailyBarHtml(id) {
+    const day = daily(id);
+    const ac = achievementCount();
+    const tasks = dailyTasks();
+    const done = tasks.filter(function (t) { return t.done; }).length;
+    const list = achievements().map(function (a) {
+      return '<span class="mg-ach-item' + (a.at > 0 ? ' on' : '') + '">' + (a.at > 0 ? '✓ ' : '· ') + esc(a.label) + '</span>';
+    }).join('');
+    return '<div class="mg-daily" data-game="' + id + '"><span>今日最佳 <b>' + fmtScore(day.best) + '</b> 分 · ' + day.plays + ' 局</span>' +
+      '<span>' + (id === 'pop' ? '今日第 ' + (day.lvl || 0) + ' 关' : '每日挑战') + ' · 任务 ' + done + '/' + tasks.length + ' · 成就 ' + ac.got + '/' + ac.total + '</span>' +
+      '<details class="mg-ach"><summary>每日任务与成就</summary>' +
+        '<div class="mg-ach-tasks">' + tasks.map(function (t) { return '<span class="mg-ach-item' + (t.done ? ' on' : '') + '">' + (t.done ? '✓ ' : '· ') + esc(t.label) + '</span>'; }).join('') + '</div>' +
+        '<div class="mg-ach-list">' + list + '</div>' +
+      '</details></div>';
+  }
+  function recordOther(game, score, opts) {
+    opts = opts || {};
+    const doc = readStats();
+    const today = todayStr();
+    if (!doc.daily || typeof doc.daily !== 'object') doc.daily = {};
+    let day = doc.daily[game];
+    if (!day || day.date !== today) day = doc.daily[game] = { date: today, best: 0, plays: 0 };
+    const val = Math.max(0, Math.floor(Number(score) || 0));
+    day.plays += 1;
+    const newBest = val > day.best;
+    if (newBest) day.best = val;
+    const unlocked = [];
+    (opts.ach || []).forEach(function (a) {
+      if (!a || !a.id) return;
+      if (unachieved(doc, game + '.' + a.id, a.label)) unlocked.push(a.label);
+    });
+    writeStats(doc);
+    return { best: day.best, plays: day.plays, newBest: newBest, unlocked: unlocked };
   }
   function fmtStats(id) {
     const s = stat(id);
@@ -1373,7 +1527,7 @@
     STATS_KEY: STATS_KEY,
     clamp: clamp, esc: esc, fmtScore: fmtScore,
     blankStats: blankStats, parseStats: parseStats, readStats: readStats, writeStats: writeStats,
-    stat: stat, record: record, fmtStats: fmtStats, soloLoad: soloLoad, soloSet: soloSet, duoLoad: duoLoad, duoSet: duoSet,
+    stat: stat, record: record, fmtStats: fmtStats, daily: daily, dailyTasks: dailyTasks, achievements: achievements, achievementCount: achievementCount, dailyBarHtml: dailyBarHtml, achText: achText, recordOther: recordOther, todayStr: todayStr, soloLoad: soloLoad, soloSet: soloSet, duoLoad: duoLoad, duoSet: duoSet,
     VOL_LEVELS: VOL_LEVELS, volTier: volTier, volLabel: volLabel, haptic: haptic,
     isSoundOn: isSoundOn, setSound: setSound, setSoundVol: setSoundVol, sfx: sfx,
     soundBtnHtml: soundBtnHtml, syncSound: syncSound, bindSound: bindSound,

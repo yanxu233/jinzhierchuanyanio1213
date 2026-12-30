@@ -164,6 +164,24 @@
       return true;
     } catch (e) { return false; }
   }
+
+  function topSearchOn() { return readStore().topSearch === true; }
+  function setTopSearch(on) {
+    const s = readStore();
+    s.topSearch = !!on;
+    return writeStore(s);
+  }
+  function syncTopSearchUi() {
+    if (!UI.root) return;
+    const on = topSearchOn();
+    const btn = UI.root.querySelector('.tc-top-search');
+    if (btn) btn.hidden = !on;
+    const tg = UI.root.querySelector('.tc-sheet-toggle');
+    if (tg) {
+      tg.classList.toggle('on', on);
+      tg.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+  }
   function docOf(cid) {
     cid = String(cid || '');
     const s = readStore();
@@ -434,6 +452,14 @@
   }
   function tchatBgRun() {
     if (!H) return;
+    const L = window.YanioBgLock;
+    if (L && typeof L.run === 'function') {
+      L.run('tchat', tchatBgRunLocked).then(function (ran) { if (ran === false) setTimeout(function () { try { scheduleTchatBg(); } catch (e) {} }, 900); }, function () {});
+      return;
+    }
+    tchatBgRunLocked();
+  }
+  function tchatBgRunLocked() {
     if (!appInstalled()) {
       try { const st = readStore(); st.pending = {}; writeStore(st); } catch (e) {}
       return;
@@ -1004,6 +1030,7 @@
     renderTop();
     renderMessages(forceBottom);
     renderContactSheet();
+    syncTopSearchUi();
     if (UI.searchOpen) renderSearch();
     syncComposerState();
     syncQuoteBar();
@@ -1875,9 +1902,14 @@
         '<header class="tc-top">' +
           '<button class="tc-back" type="button" data-tc="back" aria-label="返回主页">‹</button>' +
           '<button class="tc-title" type="button" data-tc="contacts" aria-label="切换联系人">—</button>' +
-          '<button class="tc-menu" type="button" data-tc="contacts" aria-label="联系人与菜单">' +
-            '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z" fill="currentColor"/></svg>' +
-          '</button>' +
+          '<div class="tc-top-actions">' +
+            '<button class="tc-top-search" type="button" data-tc="open-search" aria-label="搜索聊天记录" title="搜索聊天记录" hidden>' +
+              '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.6 15.6 4.3 4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' +
+            '</button>' +
+            '<button class="tc-menu" type="button" data-tc="contacts" aria-label="联系人与菜单">' +
+              '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z" fill="currentColor"/></svg>' +
+            '</button>' +
+          '</div>' +
         '</header>' +
         '<div class="tc-chat-stage">' +
           '<div class="tc-body"></div>' +
@@ -1919,6 +1951,10 @@
             '<button type="button" class="tc-sheet-search" data-tc="open-search">' +
               '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.6 15.6 4.3 4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' +
               '<span>搜索聊天记录</span>' +
+            '</button>' +
+            '<button type="button" class="tc-sheet-toggle" data-tc="toggle-top-search" role="switch" aria-checked="false">' +
+              '<span class="tc-sheet-toggle-main"><b>顶部搜索按钮</b><em>在顶栏右侧显示搜索图标，方便直接搜聊天记录</em></span>' +
+              '<span class="tc-sheet-switch" aria-hidden="true"></span>' +
             '</button>' +
             '<div class="tc-sheet-label">联系人</div>' +
             '<div class="tc-sheet-list"></div>' +
@@ -2042,6 +2078,7 @@
         if (a === 'contacts') { if (UI.emojiOpen) stkClose(); UI.sheetOpen = true; renderContactSheet(); const sl = root.querySelector('.tc-sheet-layer'); if (sl) sl.hidden = false; return; }
         if (a === 'close-sheet') { UI.sheetOpen = false; const sl = root.querySelector('.tc-sheet-layer'); if (sl) sl.hidden = true; return; }
         if (a === 'open-search') { openSearch(); return; }
+        if (a === 'toggle-top-search') { setTopSearch(!topSearchOn()); syncTopSearchUi(); return; }
         if (a === 'search-close') { closeSearch(); return; }
         if (a === 'search-clear') {
           UI.searchQuery = '';

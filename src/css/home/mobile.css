@@ -123,3 +123,34 @@ html.perf-lite .cw-card::before,
 html.perf-lite .p3-mini::before,
 html.perf-lite .p4-games::before,
 html.perf-lite .panel::before{display:none!important}
+
+/* 流畅模式 + 旧 iOS / 低配：卡片 / 底栏 / 图标去掉多层径向渐变、外阴影与滤镜，
+   保留纸白底色和细边，减少每一帧的合成与重绘（高配 / 关闭流畅模式保持原样） */
+html.perf-lite .home-wall,
+html.perf-lite .w-card,
+html.perf-lite .p2-card,
+html.perf-lite .p3-mini,
+html.perf-lite .p4-games,
+html.perf-lite .cw-card{
+  background:#ffffff!important;background-image:none!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+html.perf-lite .dock{
+  background:rgba(255,255,255,.78)!important;background-image:none!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+html.perf-lite .app-ic,
+html.perf-lite .dock-app svg{background:#ffffff!important;box-shadow:none!important}
+html.perf-lite body.night .home-wall,
+html.perf-lite body.night .w-card,
+html.perf-lite body.night .p2-card,
+html.perf-lite body.night .p3-mini,
+html.perf-lite body.night .p4-games,
+html.perf-lite body.night .cw-card{background:#1d1f25!important;background-image:none!important}
+html.perf-lite body.night .dock{background:rgba(29,31,37,.86)!important}
+html.perf-lite body.night .app-ic,
+html.perf-lite body.night .dock-app svg{background:#24262d!important}
+html.perf-lite .p2-sun-art{filter:none!important}
+html.perf-lite .moon{display:none!important}

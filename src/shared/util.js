@@ -979,6 +979,169 @@
     });
   })();
 
+  /* ---------- 滑杆防误触（全站统一） ----------
+     原生 range 在触屏上手指一按到滑轨就会跳到按压位置并触发 input：
+     在可滚动页面里上下滑动时擦过滑轨，值被悄悄改掉，接着还会弹「已保存」。
+     这里统一把 range 设为 pointer-events:none，改由文档级指针事件接管：
+     · 鼠标：按下即落点可拖（和原生一致）
+     · 触屏：只有明显横向拖动才调值；纵向滑动 / 轻触都不碰值，交给页面滚动
+     · 装修面板的滑杆已有自己的 .dc-slider-ctl 手势，跳过不重复接管 */
+  (function installSafeRanges() {
+    if (window.__yanioSafeRanges) return;
+    window.__yanioSafeRanges = true;
+    try {
+      const st = document.createElement('style');
+      st.id = 'yanio-safe-range-style';
+      st.textContent = 'input[type=range]{pointer-events:none}';
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) {}
+    let cur = null;
+    function isCustomRange(r) {
+      try { return !!(r.closest && r.closest('.dc-slider-ctl')); } catch (e) { return false; }
+    }
+    function pickRange(x, y) {
+      let list;
+      try { list = document.querySelectorAll('input[type=range]'); } catch (e) { return null; }
+      if (!list || !list.length) return null;
+      let best = null;
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i];
+        if (!r || r.disabled) continue;
+        if (isCustomRange(r)) continue;
+        const b = r.getBoundingClientRect();
+        if (b.width < 4 || b.height < 4) continue;
+        if (x < b.left || x > b.right || y < b.top || y > b.bottom) continue;
+        /* 被别的弹层盖住的不算：range 自身 pointer-events:none，点到的应是它的祖先 */
+        try {
+          const top = document.elementFromPoint(x, y);
+          if (top && top !== r && !top.contains(r) && !r.contains(top)) continue;
+        } catch (e) {}
+        best = r;
+      }
+      return best;
+    }
+    function emit(r, type) {
+      let ev = null;
+      try { ev = new Event(type, { bubbles: true }); }
+      catch (e) {
+        try { ev = document.createEvent('Event'); ev.initEvent(type, true, true); } catch (e2) { ev = null; }
+      }
+      if (!ev) return;
+      try { r.dispatchEvent(ev); } catch (e) {}
+    }
+    function valFromX(r, x) {
+      const b = r.getBoundingClientRect();
+      const lo = Number(r.min), hi = Number(r.max);
+      const min = isFinite(lo) ? lo : 0;
+      const max = isFinite(hi) ? hi : 100;
+      const pct = b.width > 0 ? Math.max(0, Math.min(1, (x - b.left) / b.width)) : 0;
+      let v = min + pct * (max - min);
+      const step = r.step && r.step !== 'any' ? Number(r.step) : 0;
+      if (step > 0) v = min + Math.round((v - min) / step) * step;
+      v = Math.max(min, Math.min(max, v));
+      const dec = step > 0 ? (String(step).split('.')[1] || '').length : 2;
+      return String(dec ? Number(v.toFixed(dec)) : Math.round(v));
+    }
+    function applyX(st, x) {
+      const v = valFromX(st.range, x);
+      if (String(st.range.value) === String(v)) return;
+      st.range.value = v;
+      st.changed = true;
+      emit(st.range, 'input');
+    }
+    /* 鼠标 / 触控笔走 pointer 事件；手指走 touch 事件（触屏横向拖动要 preventDefault 才不会被浏览器当成滑动吞掉） */
+    document.addEventListener('pointerdown', function (e) {
+      if (!e) return;
+      const pt = e.pointerType || '';
+      const isMouse = pt === 'mouse' || (pt === '' && !('ontouchstart' in window) && !(navigator.maxTouchPoints > 0));
+      if (!isMouse && pt !== 'pen') return;
+      if (isMouse && e.button) return;
+      if (e.isPrimary === false) return;
+      const r = pickRange(e.clientX, e.clientY);
+      if (!r) return;
+      cur = { range: r, kind: isMouse ? 'mouse' : 'pen', id: e.pointerId, x0: e.clientX, y0: e.clientY, dragging: isMouse, changed: false };
+      if (isMouse) {
+        if (e.cancelable) { try { e.preventDefault(); } catch (err) {} }
+        try { r.focus({ preventScroll: true }); } catch (err) { try { r.focus(); } catch (e2) {} }
+        applyX(cur, e.clientX);
+      }
+    }, { capture: true, passive: false });
+    document.addEventListener('pointermove', function (e) {
+      const st = cur;
+      if (!st || st.kind === 'touch' || e.pointerId !== st.id) return;
+      if (!st.dragging) {
+        const dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+        if (Math.abs(dy) > 6 && Math.abs(dy) >= Math.abs(dx)) { cur = null; return; }
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.1) st.dragging = true;
+        else return;
+      }
+      if (e.cancelable) { try { e.preventDefault(); } catch (err) {} }
+      applyX(st, e.clientX);
+    }, { capture: true, passive: false });
+    function finishPointer(e, cancelled) {
+      const st = cur;
+      if (!st || st.kind === 'touch' || (e && e.pointerId != null && e.pointerId !== st.id)) return;
+      cur = null;
+      if (cancelled) return;
+      if (st.dragging && st.changed) emit(st.range, 'change');
+    }
+    document.addEventListener('pointerup', function (e) { finishPointer(e, false); }, { capture: true, passive: true });
+    document.addEventListener('pointercancel', function (e) { finishPointer(e, true); }, { capture: true, passive: true });
+    function touchById(list, id) {
+      if (!list) return null;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && list[i].identifier === id) return list[i];
+      }
+      return null;
+    }
+    document.addEventListener('touchstart', function (e) {
+      if (!e || !e.changedTouches || !e.changedTouches.length) return;
+      if (e.touches && e.touches.length > 1) { if (cur && cur.kind === 'touch') cur = null; return; }
+      const t = e.changedTouches[0];
+      const r = pickRange(t.clientX, t.clientY);
+      if (!r) return;
+      cur = { range: r, kind: 'touch', id: t.identifier, x0: t.clientX, y0: t.clientY, dragging: false, changed: false };
+    }, { capture: true, passive: true });
+    document.addEventListener('touchmove', function (e) {
+      const st = cur;
+      if (!st || st.kind !== 'touch') return;
+      const t = touchById(e.changedTouches, st.id) || touchById(e.touches, st.id);
+      if (!t) return;
+      if (!st.dragging) {
+        const dx = t.clientX - st.x0, dy = t.clientY - st.y0;
+        if (Math.abs(dy) > 6 && Math.abs(dy) >= Math.abs(dx)) { cur = null; return; }
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.1) st.dragging = true;
+        else return;
+      }
+      if (e.cancelable) { try { e.preventDefault(); } catch (err) {} }
+      applyX(st, t.clientX);
+    }, { capture: true, passive: false });
+    document.addEventListener('touchend', function (e) {
+      const st = cur;
+      if (!st || st.kind !== 'touch') return;
+      if (!touchById(e.changedTouches, st.id)) return;
+      cur = null;
+      if (st.dragging && st.changed) emit(st.range, 'change');
+    }, { capture: true, passive: true });
+    document.addEventListener('touchcancel', function (e) {
+      const st = cur;
+      if (!st || st.kind !== 'touch') return;
+      const list = e.changedTouches;
+      if (!list || !list.length || touchById(list, st.id)) cur = null;
+    }, { capture: true, passive: true });
+    window.addEventListener('blur', function () { cur = null; });
+  })();
+
+  /* 滚轮滑过已聚焦的数字框 / 下拉框时，浏览器会把滚轮当成改值：
+     让滚轮先松开焦点，页面正常滚动，值不会被悄悄改掉。 */
+  document.addEventListener('wheel', function (e) {
+    const t = e && e.target;
+    if (!t || !t.matches) return;
+    try {
+      if (document.activeElement === t && t.matches('input[type=number],select')) t.blur();
+    } catch (err) {}
+  }, { capture: true, passive: true });
+
   /* ---------- 转发消息小标 / 转发卡片（七个聊天框共用） ---------- */
   U.fwdCardHtml = function (card, source) {
     if (!card) return '';

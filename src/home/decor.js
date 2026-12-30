@@ -2628,11 +2628,13 @@
     return true;
   }
 
-  /* ---------------- 触屏滑杆防误触 ----------------
-     原先每项设置就是一根原生 range：上下滑面板时手指擦过滑轨，range 会直接吃掉手势并改值。
-     触屏下把原生 range 设为 pointer-events:none，改由 .dc-slider-ctl 识别「明显横向拖动」才调值；
-     纵向滑动完全不拦截，交给面板滚动，拖动也支持按住后继续横向移动。 */
-  let touchRange = null;
+  /* ---------------- 滑杆拖动（鼠标 / 触屏 / 旧 iOS 统一） ----------------
+     原生 range 设为 pointer-events:none，改由 .dc-slider-ctl 统一接手势：
+     - 鼠标：按下即跳到点击位置，按住直接拖；
+     - 触屏：先判定「明显横向拖动」才接管调值，纵向滑动完全不拦截，交给面板滚动；
+     - 没有 PointerEvent 的旧 iOS / 旧浏览器走 touch 事件回退，避免滑杆完全拖不动；
+     - 轻点滑轨也可直接落点，拖出滑轨后仍继续跟手。 */
+  let rangeDrag = null;
   function setRangeFromX(range, clientX) {
     if (!range) return;
     const rc = range.getBoundingClientRect();
@@ -2645,34 +2647,89 @@
     range.value = String(next);
     onRangeInput({ target: range });
   }
-  document.addEventListener('pointerdown', function (e) {
-    if (e.pointerType === 'mouse' || e.button) return;
-    const ctl = e.target && e.target.closest ? e.target.closest('.dc-slider-ctl') : null;
-    if (!ctl || (e.target.closest && e.target.closest('.dc-step'))) return;
+  function rangeHit(target) {
+    const ctl = target && target.closest ? target.closest('.dc-slider-ctl') : null;
+    if (!ctl) return null;
+    if (target.closest && target.closest('.dc-step')) return null;
     const range = ctl.querySelector('input[type=range]');
-    if (!range) return;
-    touchRange = { range: range, ctl: ctl, id: e.pointerId, x: e.clientX, y: e.clientY, active: false };
-  }, { passive: true });
-  document.addEventListener('pointermove', function (e) {
-    if (!touchRange || e.pointerId !== touchRange.id) return;
-    const dx = e.clientX - touchRange.x;
-    const dy = e.clientY - touchRange.y;
-    if (!touchRange.active) {
-      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 6) { touchRange = null; return; }
-      if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
-        touchRange.active = true;
-        try { if (touchRange.ctl.setPointerCapture) touchRange.ctl.setPointerCapture(e.pointerId); } catch (err) {}
-        setRangeFromX(touchRange.range, e.clientX);
-      }
-      return;
-    }
-    setRangeFromX(touchRange.range, e.clientX);
-  }, { passive: true });
-  function endTouchRange(e) {
-    if (touchRange && (!e || e.pointerId === touchRange.id)) touchRange = null;
+    return range ? { ctl: ctl, range: range } : null;
   }
-  document.addEventListener('pointerup', endTouchRange, { passive: true });
-  document.addEventListener('pointercancel', endTouchRange, { passive: true });
+  function beginRangeDrag(ctl, range, id, x, y, isTouch) {
+    rangeDrag = { range: range, ctl: ctl, id: id, x: x, y: y, active: !isTouch };
+    if (!isTouch) {
+      try { if (ctl.setPointerCapture && id != null) ctl.setPointerCapture(id); } catch (err) {}
+      setRangeFromX(range, x);
+    }
+  }
+  function moveRangeDrag(x, y) {
+    const s = rangeDrag;
+    if (!s) return false;
+    if (!s.active) {
+      const dx = x - s.x, dy = y - s.y;
+      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 6) { rangeDrag = null; return false; }
+      if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+        s.active = true;
+        try { if (s.ctl.setPointerCapture && s.id != null) s.ctl.setPointerCapture(s.id); } catch (err) {}
+        setRangeFromX(s.range, x);
+        return true;
+      }
+      return false;
+    }
+    setRangeFromX(s.range, x);
+    return true;
+  }
+  function endRangeDrag(x, y, cancelled) {
+    const s = rangeDrag;
+    rangeDrag = null;
+    if (!s || cancelled || s.active) return;
+    /* 轻点滑轨直接落点（滑动超过阈值时 active 已经接管） */
+    if (x != null && Math.abs(x - s.x) <= 6 && Math.abs(y - s.y) <= 6) setRangeFromX(s.range, x);
+  }
+  if (window.PointerEvent) {
+    document.addEventListener('pointerdown', function (e) {
+      if (e.isPrimary === false) return;
+      if (e.pointerType === 'mouse' && e.button) return;
+      const hit = rangeHit(e.target);
+      if (!hit) return;
+      beginRangeDrag(hit.ctl, hit.range, e.pointerId, e.clientX, e.clientY, e.pointerType !== 'mouse');
+    }, { passive: true });
+    document.addEventListener('pointermove', function (e) {
+      if (!rangeDrag || e.pointerId !== rangeDrag.id) return;
+      moveRangeDrag(e.clientX, e.clientY);
+    }, { passive: true });
+    document.addEventListener('pointerup', function (e) {
+      if (!rangeDrag || e.pointerId !== rangeDrag.id) return;
+      endRangeDrag(e.clientX, e.clientY, false);
+    }, { passive: true });
+    document.addEventListener('pointercancel', function (e) {
+      if (!rangeDrag || e.pointerId !== rangeDrag.id) return;
+      endRangeDrag(null, null, true);
+    }, { passive: true });
+  } else {
+    document.addEventListener('touchstart', function (e) {
+      if (e.touches && e.touches.length > 1) { rangeDrag = null; return; }
+      const t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      const hit = rangeHit(e.target);
+      if (!hit) return;
+      beginRangeDrag(hit.ctl, hit.range, t.identifier, t.clientX, t.clientY, true);
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (!rangeDrag) return;
+      const t = e.touches && e.touches[0];
+      if (!t || (rangeDrag.id != null && t.identifier !== rangeDrag.id)) return;
+      if (moveRangeDrag(t.clientX, t.clientY) && e.cancelable) {
+        try { e.preventDefault(); } catch (err) {}
+      }
+    }, { passive: false });
+    document.addEventListener('touchend', function (e) {
+      if (!rangeDrag) return;
+      const t = e.changedTouches && e.changedTouches[0];
+      if (t && rangeDrag.id != null && t.identifier !== rangeDrag.id) return;
+      endRangeDrag(t ? t.clientX : null, t ? t.clientY : null, false);
+    }, { passive: true });
+    document.addEventListener('touchcancel', function () { endRangeDrag(null, null, true); }, { passive: true });
+  }
 
   function setPreset(id) {
     if (!PRESET_NAME[id]) return;
@@ -3427,7 +3484,8 @@
   ensureFontInput();
   applyAll();
   renderCustomWidgets();
-  setInterval(cwTick, 1000);
+  /* 旧 iOS / 低配 + 流畅模式：时钟 / 跨天巡检降到 5 秒一拍，减少后台唤醒 */
+  setInterval(cwTick, document.documentElement.classList.contains('perf-lite') ? 5000 : 1000);
   /* 盯住三张桌面卡片的 DOM 变化，让打开中的预览跟着真实内容走 */
   try {
     if (typeof MutationObserver === 'function') {
