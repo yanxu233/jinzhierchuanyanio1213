@@ -401,33 +401,12 @@
     const targetText = String(targetMsg.text || '');
     const pool = autoReactPool(cid);
     if (!pool.length) return;
-    setTimeout(function () {
-      const t = resolveThread(thread) || (function () {
-        const list = H.S && Array.isArray(H.S.sms) ? H.S.sms : [];
-        for (let i = 0; i < list.length; i++) if (list[i] && list[i].id === thread.id) return list[i];
-        return null;
-      })();
-      if (!t || !Array.isArray(t.msgs)) return;
-      let m = null;
-      for (let i = t.msgs.length - 1; i >= 0; i--) {
-        const x = t.msgs[i];
-        if (x && x.from === 'me' && x.kind !== 'poke' &&
-            (Number(x.at) || 0) === targetAt && String(x.text || '') === targetText) { m = x; break; }
-      }
-      if (!m) return;
-      if (getReacts(m).length) return;
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      if (!pick) return;
-      const rec = { from: 'them', at: Date.now() };
-      if (pick.img) rec.img = pick.img; else rec.emoji = pick.emoji;
-      setReacts(m, [rec]);
-      H.save();
-      if (channel === 'sms') {
-        if (active && active.thread && active.thread.id === t.id) paintActive();
-      } else if (typeof H.refreshDmThread === 'function') {
-        try { H.refreshDmThread(t); } catch (e) {}
-      }
-    }, 1100 + Math.random() * 2600);
+    pushThreadPending(target, [{
+      id: smsPendingId(), type: 'react',
+      channel: channel, cid: cid,
+      targetAt: targetAt, targetText: targetText,
+      due: Date.now() + 1100 + Math.random() * 2600
+    }]);
   }
   H.smsAutoReact = scheduleAutoReact;
   H.smsReactLibrary = reactLibrary;
@@ -1401,12 +1380,16 @@
     const pace = (window.Y && window.Y.reply && window.Y.reply.paceFor) ? window.Y.reply.paceFor('sms', conf) : conf.pace;
     let wait = Math.max(700, span(pace.min, pace.max) * 1000);
     if (poke) wait = Math.min(wait, 4200);
-    const token = showTyping(t, true);
-    setTimeout(function () {
-      hideTyping(t, token);
-      t = resolveThread(t);
-      if (!t || !Array.isArray(t.msgs)) return;
-      if (poke) { deliver(t, [pickPoke(conf, cid)], 0); return; }
+    const now = Date.now();
+    let due = now + wait;
+    const items = [];
+    const addItem = function (it) {
+      const msg = typeof it === 'string' ? { text: it } : Object.assign({}, it);
+      due += items.length === 0 ? 280 : (650 + Math.random() * 700);
+      items.push({ id: smsPendingId(), type: 'msg', due: Math.round(due), msg: msg });
+    };
+    if (poke) addItem(pickPoke(conf, cid));
+    else {
       const maxB = Math.max(1, Math.min(5, Number(pace.bubbles) || 3));
       const n = 1 + Math.floor(Math.random() * maxB);
       const lines = [];
@@ -1416,8 +1399,143 @@
         while (lines.some(function (x) { return cardText(x) === cardText(line); }) && guard++ < 6) line = cardFor('sms', cid);
         lines.push(line);
       }
-      deliver(t, lines, 0);
+      lines.forEach(addItem);
+    }
+    if (!items.length) return;
+    items[items.length - 1].afterSteal = true;
+    const live = resolveThread(t) || t;
+    if (!live) return;
+    showTyping(live, true);
+    pushThreadPending(live, items);
+  }
+
+  /* 短信待发队列：存在 thread.replyPending，面板关闭 / 刷新后仍按原定时间补发 */
+  function smsThreadAppOff(t) {
+    try {
+      const app = (t && (t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0)) ? 'moments' : 'sms';
+      return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled(app));
+    } catch (e) { return false; }
+  }
+  function smsPendingId() {
+    return 'sr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function pushThreadPending(thread, items) {
+    if (POV) return false;
+    const t = resolveThread(thread) || thread;
+    if (!t || !t.id || !items || !items.length) return false;
+    const arr = Array.isArray(t.replyPending) ? t.replyPending.slice() : [];
+    items.forEach(function (it) { if (it) arr.push(it); });
+    arr.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+    t.replyPending = arr.slice(0, 60);
+    H.saveFields(['sms']);
+    scheduleSmsBg();
+    return true;
+  }
+  let smsBgTimer = 0;
+  function smsPendingDue() {
+    if (POV || !H.S || !Array.isArray(H.S.sms)) return 0;
+    let due = 0;
+    H.S.sms.forEach(function (t) {
+      if (!t || isDmThread(t) || !Array.isArray(t.replyPending)) return;
+      t.replyPending.forEach(function (p) {
+        const d = p && Number(p.due);
+        if (d > 0 && (!due || d < due)) due = d;
+      });
+    });
+    return due;
+  }
+  function scheduleSmsBg(soon) {
+    if (POV) return;
+    if (smsBgTimer) { clearTimeout(smsBgTimer); smsBgTimer = 0; }
+    if (H && typeof H.appInstalled === 'function' && !H.appInstalled('sms')) return;
+    const due = smsPendingDue();
+    if (!due) return;
+    let wait = Math.max(120, due - Date.now());
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 120);
+    smsBgTimer = setTimeout(function () {
+      smsBgTimer = 0;
+      try { smsBgRun(); } catch (e) {}
     }, wait);
+  }
+  function applyPendingReact(t, p) {
+    if (!t || !Array.isArray(t.msgs) || !p) return;
+    const targetAt = Number(p.targetAt) || 0;
+    const targetText = String(p.targetText || '');
+    let m = null;
+    for (let i = t.msgs.length - 1; i >= 0; i--) {
+      const x = t.msgs[i];
+      if (x && x.from === 'me' && x.kind !== 'poke' &&
+          (Number(x.at) || 0) === targetAt && String(x.text || '') === targetText) { m = x; break; }
+    }
+    if (!m || getReacts(m).length) return;
+    const pool = autoReactPool(p.cid || ((contact() || {}).id) || 'ta');
+    if (!pool.length) return;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (!pick) return;
+    const rec = { from: 'them', at: Date.now() };
+    if (pick.img) rec.img = pick.img; else rec.emoji = pick.emoji;
+    setReacts(m, [rec]);
+    H.saveFields(['sms']);
+    if (active && active.thread && active.thread.id === t.id) paintActive();
+  }
+  function smsBgRun() {
+    if (POV) return;
+    if (H && typeof H.appInstalled === 'function' && !H.appInstalled('sms')) return;
+    if (!H.S || !Array.isArray(H.S.sms)) return;
+    const now = Date.now();
+    let any = false;
+    H.S.sms.slice().forEach(function (t0) {
+      if (!t0 || isDmThread(t0) || !Array.isArray(t0.replyPending) || !t0.replyPending.length) return;
+      const due = [];
+      const rest = [];
+      t0.replyPending.forEach(function (p) {
+        if (!p) return;
+        if ((Number(p.due) || 0) <= now) due.push(p);
+        else rest.push(p);
+      });
+      if (!due.length) return;
+      due.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+      const live = resolveThread(t0) || t0;
+      if (rest.length) live.replyPending = rest; else delete live.replyPending;
+      any = true;
+      due.forEach(function (p) {
+        if (p.type === 'react') { applyPendingReact(live, p); return; }
+        if (!p.msg || !Array.isArray(live.msgs) || smsThreadAppOff(live)) return;
+        const msg = Object.assign({}, p.msg);
+        msg.from = 'them';
+        msg.at = Math.max(0, Math.min(now, Number(p.due) || now));
+        live.msgs.push(msg);
+        if (!POV) {
+          for (let k = live.msgs.length - 2; k >= 0; k--) {
+            const old = live.msgs[k];
+            if (old && old.from === 'me' && !old.readAt) old.readAt = msg.at;
+          }
+        }
+        H.saveFields(['sms']);
+        try {
+          window.dispatchEvent(new CustomEvent('yanio:contact-message', {
+            detail: {
+              id: live.id, name: live.name, text: msg.text, at: msg.at,
+              from: msg.from || 'them', kind: msg.kind || '', sticker: msg.sticker ? 1 : 0,
+              pokeFmt: msg.pokeFmt || '', pokeTpl: msg.pokeTpl || '',
+              img: String(msg.img || msg.src || '').trim()
+            }
+          }));
+        } catch (e) {}
+        if (active && active.thread && active.thread.id === live.id) {
+          active.forceBottom = true;
+          paintActive();
+        }
+        if (p.afterSteal && H && typeof H.maybeStealPhone === 'function') {
+          try { H.maybeStealPhone(live, 'sms', function () { if (active) paintActive(); }); } catch (e) {}
+        }
+      });
+      hideTyping(live);
+      if (live.replyPending && live.replyPending.length) showTyping(live, true);
+    });
+    if (any) H.saveFields(['sms']);
+    scheduleSmsBg();
   }
 
   /* 落一条拍一拍：和聊天同口径（动作原文 + 发送那一刻的格式/模板入库），
@@ -4305,5 +4423,21 @@
     appendSmsQuick(d);
   });
 
+  /* 后台到点补发：注册在 contacts.js 之后，模块常驻；关面板 / 刷新后按 replyPending 补落到对应线程 */
+  if (!POV && typeof window !== 'undefined') {
+    try { scheduleSmsBg(); } catch (e) {}
+    setTimeout(function () { try { smsBgRun(); } catch (e) {} }, 1200);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) { try { smsBgRun(); } catch (e) {} }
+    });
+    window.addEventListener('focus', function () { try { smsBgRun(); } catch (e) {} });
+    window.addEventListener('pageshow', function () { try { smsBgRun(); } catch (e) {} });
+    window.addEventListener('storage', function (e) {
+      if (e && e.key === 'yanio.glass.home.v1') { try { scheduleSmsBg(); } catch (err) {} }
+    });
+    window.addEventListener('yanio-state-write', function (e) {
+      if (e && e.detail && e.detail.key === 'yanio.glass.home.v1') { try { scheduleSmsBg(true); } catch (err) {} }
+    });
+  }
   H.register('sms', { title: '短信', build: buildSms });
 })();

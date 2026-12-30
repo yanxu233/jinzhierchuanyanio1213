@@ -45,6 +45,7 @@
   const SORT_LABEL = { desc: '大→小', asc: '小→大', suit: '按花色' };
 
   function toast(msg) {
+    if (!isActive()) return;
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); else if (U.toast) U.toast(msg); } catch (e) {}
   }
   function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
@@ -197,6 +198,7 @@
     tone(175, 0.08, { type: 'triangle', to: 105, vol: 0.055, at: at || 0 });
   }
   function sfx(kind) {
+    if (!isActive()) return;
     sfxTick++;
     if (!soundOn() || soundVol() <= 0) return;
     const ctx = ac();
@@ -3043,6 +3045,51 @@
       try { paintPage(); } catch (e2) {}
     }
   });
+
+  /* 邀请到点后台处理：关掉斗地主面板后也按 due 决定同意 / 婉拒，重开直接看到结果 */
+  function ddzAppOff() { try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('ddz')); } catch (e) { return false; } }
+  let ddzInviteBgTimer = 0;
+  function ddzInviteDue() {
+    try {
+      const d = load(); const r = d && d.room;
+      if (!r || r.game) return 0;
+      let due = 0;
+      for (let i = 0; i < 2; i++) {
+        const s = r.seats[i];
+        if (s && s.kind === 'contact' && s.state === 'pending') {
+          const t = Number(s.due) || 0;
+          if (t > 0 && (!due || t < due)) due = t;
+        }
+      }
+      return due;
+    } catch (e) { return 0; }
+  }
+  function scheduleDdzInviteBg(soon) {
+    if (ddzInviteBgTimer) { clearTimeout(ddzInviteBgTimer); ddzInviteBgTimer = 0; }
+    if (ddzAppOff() || isActive()) return;
+    const due = ddzInviteDue();
+    if (!due) return;
+    let wait = Math.max(150, due - Date.now());
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 150);
+    ddzInviteBgTimer = setTimeout(function () {
+      ddzInviteBgTimer = 0;
+      try { ddzInviteBgRun(); } catch (e) {}
+    }, wait);
+  }
+  function ddzInviteBgRun() {
+    if (ddzAppOff() || isActive()) { scheduleDdzInviteBg(); return; }
+    try { if (tickInvites()) save(); } catch (e) {}
+    scheduleDdzInviteBg();
+  }
+  try { scheduleDdzInviteBg(); } catch (e) {}
+  setTimeout(function () { try { ddzInviteBgRun(); } catch (e) {} }, 1200);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { ddzInviteBgRun(); } catch (e) {} } });
+  window.addEventListener('focus', function () { try { ddzInviteBgRun(); } catch (e) {} });
+  window.addEventListener('pageshow', function () { try { ddzInviteBgRun(); } catch (e) {} });
+  window.addEventListener('storage', function (e) { if (e && e.key === KEY) { try { scheduleDdzInviteBg(true); } catch (err) {} } });
+  window.addEventListener('yanio-state-write', function (e) { if (e && e.detail && e.detail.key === KEY) { try { scheduleDdzInviteBg(); } catch (err) {} } });
+  window.addEventListener('yanio:panel-close', function () { setTimeout(function () { try { scheduleDdzInviteBg(true); } catch (e) {} }, 0); });
 
   H.register('ddz', { title: '斗地主', build: build });
 

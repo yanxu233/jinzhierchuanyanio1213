@@ -335,7 +335,8 @@ function loadWenxin(env) {
   ok('旧式联系人默认 7 个账号都开启', C.accountOn(a.id, 'chat') && C.accountOn(a.id, 'sms') && C.accountOn(a.id, 'vchat') && C.accountOn(a.id, 'tchat') && C.accountOn(a.id, 'music') && C.accountOn(a.id, 'qchat') && C.accountOn(a.id, 'moments'));
   const b = C.add({ name: '小号', accounts: { vchat: true } });
   ok('新建联系人只开指定账号', !!b && C.accountOn(b.id, 'vchat') === true && C.accountOn(b.id, 'chat') === false && C.accountOn(b.id, 'sms') === false);
-  ok('新联系人未开聊天的当前不可强切', C.switchTo(b.id) === false && C.activeId() === 'ta');
+  ok('未开聊天的联系人也可设为当前联系人（聊天页会提示未开通）', C.switchTo(b.id) === true && C.activeId() === b.id);
+  ok('切回默认联系人', C.switchTo('ta') === true && C.activeId() === 'ta');
   ok('关闭某账号后仍保留其他账号', C.setAccount(b.id, 'qchat', true) === true && C.accountOn(b.id, 'qchat') === true && C.accountOn(b.id, 'vchat') === true);
   ok('可单独关闭指定账号', C.setAccount(b.id, 'vchat', false) === true && C.accountOn(b.id, 'vchat') === false && C.accountOn(b.id, 'qchat') === true);
   ok('手动开启聊天后可切为当前联系人', C.setAccount(b.id, 'chat', true) === true && C.switchTo(b.id) === true && C.activeId() === b.id);

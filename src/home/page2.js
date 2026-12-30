@@ -493,6 +493,20 @@
   const MUSIC_MODE_LABEL = { order: '顺序播放', one: '单曲循环', shuffle: '随机播放' };
   const MUSIC_SOURCE_LABEL = { ncm: '网易云', local: '本机文件', url: '直链' };
   const musicCoverCache = Object.create(null);
+  /* 只在真的播放时才每秒兜底校准进度，未播放时不再每秒醒一次 */
+  let musicTickTimer = 0;
+  function ensureMusicTick() {
+    if (musicTickTimer) return;
+    musicTickTimer = setInterval(function () {
+      try {
+        const api = window.YanioMusic;
+        if (!api || typeof api.state !== 'function') { clearInterval(musicTickTimer); musicTickTimer = 0; return; }
+        const st = api.state();
+        if (st && st.playing) paintMusic();
+        else { clearInterval(musicTickTimer); musicTickTimer = 0; }
+      } catch (e) { clearInterval(musicTickTimer); musicTickTimer = 0; }
+    }, 1000);
+  }
   const musicCoverPending = Object.create(null);
   const musicCoverErr = Object.create(null);
   let musicControlBusy = false;
@@ -629,6 +643,8 @@
     if (playBtn) playBtn.setAttribute('aria-label', playing ? '暂停' : '播放');
     card.setAttribute('aria-label', track ? ('音乐小组件：' + title + (artist ? ' - ' + artist : '') + '，点一下打开音乐') : '音乐小组件，点一下打开音乐');
     paintMusicCover(track ? (track.cover || track.origCover || '') : '');
+    if (playing) ensureMusicTick();
+    else if (musicTickTimer) { clearInterval(musicTickTimer); musicTickTimer = 0; }
   }
   function openMusicApp() {
     try { if (typeof H.openApp === 'function') H.openApp('music'); } catch (e) {}
@@ -830,10 +846,14 @@
     return p == null || p === '' || p === '1' || p === '2' || p === '3';
   }
   let page2Ready = false;
+  function isPerfLite() {
+    try { return document.documentElement.classList.contains('perf-lite'); } catch (e) { return false; }
+  }
   function refresh(force) {
-    const visible = force || !page2Ready || page2Visible();
-    /* 首次先画一遍保证分页高度测量正确；之后不在屏幕上时只维护音乐卡，
-       回到第二页立刻是最新的播放状态（不依赖刚好接住某一次刷新事件）。 */
+    /* 首次先画一遍保证分页高度测量正确；流畅模式 + 旧 iOS / 低配时
+       首屏在第一页先不解析雪迹 / 信箱等大存档，等切到第二页或强制刷新时再画。
+       之后不在屏幕上时只维护音乐卡，回到第二页立刻是最新的播放状态。 */
+    const visible = force || (!page2Ready && !isPerfLite()) || page2Visible();
     page2Ready = true;
     if (!visible) {
       try { paintMusic(); } catch (e) {}
@@ -891,15 +911,6 @@
   window.addEventListener('focus', function () { scheduleRefresh(0); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) scheduleRefresh(0); });
   setInterval(refresh, 60000);
-  /* 正在播放时每秒兜底刷新一次进度 / 状态，任何漏掉的播放事件都会在下一次对上 */
-  setInterval(function () {
-    try {
-      const api = window.YanioMusic;
-      if (!api || typeof api.state !== 'function') return;
-      const st = api.state();
-      if (st && st.playing) paintMusic();
-    } catch (e) {}
-  }, 1000);
 
   H.page2 = { refresh: refresh };
 })();

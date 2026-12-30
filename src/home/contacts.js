@@ -215,7 +215,7 @@
     if (appOff(threadAppOf(t))) return;
     const m = item && typeof item === 'object' ? Object.assign({}, item) : { text: String(item == null ? '' : item) };
     m.from = 'them';
-    m.at = Date.now();
+    m.at = Number(item && item.at) || Date.now();
     t.msgs.push(m);
     H.save();
     emit('yanio:contact-message', {
@@ -241,6 +241,92 @@
       if (hooks && hooks.onMessage) hooks.onMessage(lines[i]);
       deliver(t, lines, i + 1, hooks);
     }, i === 0 ? 280 : 650 + Math.random() * 700);
+  }
+
+  /* ---------------- 动态私信待发队列：thread.replyPending ----------------
+     把「联系人回复」存进私信线程，关面板 / 刷新 / 切后台回来都按原定时间补发。 */
+  function dmPendingId() {
+    return 'dp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function dmIsThread(t) {
+    return !!(t && (t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0));
+  }
+  function dmPendingField(t) { return dmIsThread(t) ? 'dmReplyPending' : 'replyPending'; }
+  function dmAppendPending(thread, items) {
+    const t = resolveThread(thread) || thread;
+    if (!t || !t.id || !items || !items.length) return false;
+    const key = dmPendingField(t);
+    const arr = Array.isArray(t[key]) ? t[key].slice() : [];
+    items.forEach(function (it) { if (it) arr.push(it); });
+    arr.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+    t[key] = arr.slice(0, 60);
+    if (H && typeof H.saveFields === 'function') H.saveFields(['sms']); else H.save();
+    scheduleDmBg();
+    return true;
+  }
+  let dmBgTimer = 0;
+  function dmPendingDue() {
+    if (!H.S || !Array.isArray(H.S.sms)) return 0;
+    let due = 0;
+    H.S.sms.forEach(function (t) {
+      if (!dmIsThread(t) || !Array.isArray(t.dmReplyPending)) return;
+      t.dmReplyPending.forEach(function (p) {
+        const d = p && Number(p.due);
+        if (d > 0 && (!due || d < due)) due = d;
+      });
+    });
+    return due;
+  }
+  function scheduleDmBg(soon) {
+    if (dmBgTimer) { clearTimeout(dmBgTimer); dmBgTimer = 0; }
+    if (H && typeof H.appInstalled === 'function' && !H.appInstalled('moments')) return;
+    const due = dmPendingDue();
+    if (!due) return;
+    let wait = Math.max(120, due - Date.now());
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 120);
+    dmBgTimer = setTimeout(function () {
+      dmBgTimer = 0;
+      try { dmBgRun(); } catch (e) {}
+    }, wait);
+  }
+  function dmBgRun() {
+    if (H && typeof H.appInstalled === 'function' && !H.appInstalled('moments')) return;
+    if (!H.S || !Array.isArray(H.S.sms)) return;
+    const now = Date.now();
+    let any = false;
+    H.S.sms.slice().forEach(function (t0) {
+      if (!dmIsThread(t0) || !Array.isArray(t0.dmReplyPending) || !t0.dmReplyPending.length) return;
+      const due = [];
+      const rest = [];
+      t0.dmReplyPending.forEach(function (p) {
+        if (!p) return;
+        if ((Number(p.due) || 0) <= now) due.push(p);
+        else rest.push(p);
+      });
+      if (!due.length) return;
+      due.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+      const live = resolveThread(t0) || t0;
+      if (rest.length) live.dmReplyPending = rest; else delete live.dmReplyPending;
+      any = true;
+      due.forEach(function (p) {
+        if (!p.msg || appOff(threadAppOf(live))) return;
+        const msg = Object.assign({}, p.msg);
+        msg.at = Math.max(0, Math.min(now, Number(p.due) || now));
+        push(live, msg);
+        if (p.afterSteal && typeof H.maybeStealPhone === 'function') {
+          try {
+            H.maybeStealPhone(live, 'dm', function (t) {
+              if (t && typeof H.refreshDmThread === 'function') {
+                try { H.refreshDmThread(t); } catch (e) {}
+              }
+            });
+          } catch (e) {}
+        }
+      });
+    });
+    if (any) { if (H && typeof H.saveFields === 'function') H.saveFields(['sms']); else H.save(); }
+    scheduleDmBg();
   }
 
   /* ---------------- 偷拿手机：短信 / 私信发消息 + 动态点赞 / 评论 / 转推 / 发动态 ----------------
@@ -823,29 +909,19 @@
     const pace = (window.Y && window.Y.reply && window.Y.reply.paceFor) ? window.Y.reply.paceFor('dm', conf) : conf.pace;
     let wait = Math.max(700, span(pace.min, pace.max) * 1000);
     if (poke) wait = Math.min(wait, 4200);
-    if (hooks.onTyping) hooks.onTyping(true);
-    setTimeout(function () {
-      if (hooks.onTyping) hooks.onTyping(false);
-      thread = resolveThread(thread);
-      if (!thread || !Array.isArray(thread.msgs)) return;
-      if (poke && typeof H.smsPokeFor === 'function') {
-        const pk = H.smsPokeFor('dm', conf, cid);
-        const prevDone2 = hooks && hooks.onDone;
-        const pokeHooks = Object.assign({}, hooks, {
-          onDone: function () {
-            if (typeof prevDone2 === 'function') { try { prevDone2(); } catch (e) {} }
-            if (typeof H.maybeStealPhone === 'function') {
-              H.maybeStealPhone(thread, 'dm', function (t) {
-                if (t && typeof H.refreshDmThread === 'function') {
-                  try { H.refreshDmThread(t); } catch (e) {}
-                }
-              });
-            }
-          }
-        });
-        deliver(thread, [pk], 0, pokeHooks);
-        return;
-      }
+    const live = resolveThread(thread) || thread;
+    if (!live || !live.id) return;
+    const now = Date.now();
+    let due = now + wait;
+    const items = [];
+    const addItem = function (it) {
+      const msg = typeof it === 'string' ? { text: it } : Object.assign({}, it);
+      due += items.length === 0 ? 280 : (650 + Math.random() * 700);
+      items.push({ id: dmPendingId(), type: 'msg', due: Math.round(due), msg: msg });
+    };
+    if (poke && typeof H.smsPokeFor === 'function') {
+      addItem(H.smsPokeFor('dm', conf, cid));
+    } else {
       const maxB = Math.max(1, Math.min(5, Number(pace.bubbles) || 3));
       const n = 1 + Math.floor(Math.random() * maxB);
       const lines = [];
@@ -855,21 +931,15 @@
         while (lines.some(function (x) { return cardText(x) === cardText(line); }) && guard++ < 6) line = cardFor('dm', cid);
         lines.push(line);
       }
-      const prevDone = hooks && hooks.onDone;
-      const nextHooks = Object.assign({}, hooks, {
-        onDone: function () {
-          if (typeof prevDone === 'function') { try { prevDone(); } catch (e) {} }
-          if (typeof H.maybeStealPhone === 'function') {
-            H.maybeStealPhone(thread, 'dm', function (t) {
-              if (t && typeof H.refreshDmThread === 'function') {
-                try { H.refreshDmThread(t); } catch (e) {}
-              }
-            });
-          }
-        }
-      });
-      deliver(thread, lines, 0, nextHooks);
-    }, wait);
+      lines.forEach(addItem);
+    }
+    if (!items.length) return;
+    items[items.length - 1].afterSteal = true;
+    if (hooks.onTyping) { try { hooks.onTyping(true); } catch (e) {} }
+    if (hooks.onTyping) {
+      setTimeout(function () { try { hooks.onTyping(false); } catch (e) {} }, Math.max(300, wait + 300));
+    }
+    dmAppendPending(live, items);
   };
 
   /* 手动让 TA 主动发一条（动态私信顶栏的小星星） */
@@ -891,16 +961,16 @@
       : ensureThread(cid);
     if (!t) return false;
     if (appOff(threadAppOf(t))) return false;
-    if (hooks.onTyping) hooks.onTyping(true);
-    setTimeout(function () {
-      if (hooks.onTyping) hooks.onTyping(false);
-      t = resolveThread(t);
-      if (!t || !Array.isArray(t.msgs)) return;
-      const ch = t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0 ? 'dm' : 'sms';
-      push(t, cardForContact(ch, cid));
-      if (hooks.onMessage) hooks.onMessage();
-    }, 700 + Math.random() * 900);
-    return true;
+    const ch = dmIsThread(t) ? 'dm' : 'sms';
+    const msg = cardForContact(ch, cid);
+    const m = typeof msg === 'string' ? { text: msg } : Object.assign({}, msg);
+    if (hooks.onTyping) { try { hooks.onTyping(true); } catch (e) {} }
+    setTimeout(function () { try { if (hooks.onTyping) hooks.onTyping(false); } catch (e) {} }, 1700);
+    return dmAppendPending(t, [{
+      id: dmPendingId(), type: 'msg',
+      due: Date.now() + 700 + Math.random() * 900,
+      msg: m
+    }]);
   };
 
   /* ---------------- 安静一阵子：TA 主动发一条 ----------------
@@ -1250,4 +1320,18 @@
     }
     stealTimerTick();
   }, 1000);
+  /* 后台到点补发动态私信回复：脚本常驻，刷新 / 切后台回来按 dmReplyPending 补落线程 */
+  try { scheduleDmBg(); } catch (e) {}
+  setTimeout(function () { try { dmBgRun(); } catch (e) {} }, 1200);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { try { dmBgRun(); } catch (e) {} }
+  });
+  window.addEventListener('focus', function () { try { dmBgRun(); } catch (e) {} });
+  window.addEventListener('pageshow', function () { try { dmBgRun(); } catch (e) {} });
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === 'yanio.glass.home.v1') { try { scheduleDmBg(true); } catch (err) {} }
+  });
+  window.addEventListener('yanio-state-write', function (e) {
+    if (e && e.detail && e.detail.key === 'yanio.glass.home.v1') { try { scheduleDmBg(); } catch (err) {} }
+  });
 })();

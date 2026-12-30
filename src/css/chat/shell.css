@@ -129,3 +129,35 @@ input[type=search]{-webkit-appearance:none;appearance:none}
 input[type=search]::-webkit-search-cancel-button,
 input[type=search]::-webkit-search-results-button,
 input[type=search]::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+
+
+/* 当前联系人没有开通聊天账号：盖住消息区与输入栏，只留顶栏可返回 / 切人 */
+body.chat-account-blocked .chat,
+body.chat-account-blocked .composer-wrap,
+body.chat-account-blocked #typing,
+body.chat-account-blocked .chat-actions-bar,
+body.chat-account-blocked .quote-bar{visibility:hidden!important;pointer-events:none!important}
+.chat-account-gate{
+  position:absolute;inset:0;z-index:16;display:flex;align-items:center;justify-content:center;
+  padding:96px 24px 110px;box-sizing:border-box;
+  background:rgba(252,252,251,.94);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+}
+html.night .chat-account-gate{background:rgba(16,17,21,.94)}
+.cag-card{
+  width:100%;max-width:286px;padding:22px 20px 18px;border-radius:22px;text-align:center;
+  background:#fff;border:1px solid rgba(38,36,31,.1);
+  box-shadow:0 18px 44px -30px rgba(0,0,0,.35);
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+}
+html.night .cag-card{background:#1c1e24;border-color:rgba(255,255,255,.1)}
+.cag-card b{font-size:15px;font-weight:600;color:#26251f;line-height:1.45}
+html.night .cag-card b{color:#f1f1ee}
+.cag-card span{font-size:12px;line-height:1.65;color:#8a857b}
+html.night .cag-card span{color:#a5a29a}
+.cag-btn{
+  margin-top:6px;height:36px;padding:0 18px;border:0;border-radius:999px;
+  background:#26251f;color:#fff;font-family:inherit;font-size:12.5px;font-weight:600;
+}
+html.night .cag-btn{background:#f1f1ee;color:#17181c}
+.cag-btn:active{transform:scale(.96);opacity:.88}

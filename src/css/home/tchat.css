@@ -653,3 +653,7 @@
   .tc-typing-bubble i{animation:none}
   .tc-msg.tc-hit-flash .tc-bubble{animation:none}
 }
+
+.tc-wx-opts{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.tc-wx-opts i{font-style:normal;font-size:11px;padding:2px 7px;border-radius:99px;background:rgba(0,0,0,.06)}
+body.night .tc-wx-opts i{background:rgba(255,255,255,.1)}

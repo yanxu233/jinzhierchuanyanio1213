@@ -12,6 +12,18 @@
   const POV = !!(H && H.pov === 'ta');
 
   const MAX_DIAL = 15;
+  /* 新增联系人时可自由勾选要开通的窗口账号；默认只开聊天，不再默认全开 */
+  const ADD_ACCOUNTS = [
+    { key: 'chat', label: '聊天', glyph: '聊' },
+    { key: 'sms', label: '短信', glyph: '短' },
+    { key: 'music', label: '音乐私信', glyph: '乐' },
+    { key: 'moments', label: '动态私信', glyph: '动' },
+    { key: 'vchat', label: 'vchat', glyph: 'V' },
+    { key: 'qchat', label: 'qchat', glyph: 'Q' },
+    { key: 'tchat', label: 'tchat', glyph: 'T' }
+  ];
+  const ADD_ACCOUNT_MAP = {};
+  ADD_ACCOUNTS.forEach(function (a) { ADD_ACCOUNT_MAP[a.key] = a; });
 
   function contact() {
     const raw = H.contact ? H.contact('chat') : { id: 'ta', name: '联系人', me: '用户', digits: '520', number: '520' };
@@ -941,6 +953,7 @@
   let contactView = 'list';
   let selectedContactId = '';
   let addingContact = false;
+  let newContactAccounts = { chat: true };
   let dialCache = '';
   /* 「最近通话」编辑态：只让记录可删，不影响回拨 / 看消息 */
   let editing = false;
@@ -951,6 +964,7 @@
       lastTab = H._callsStartTab === 'contacts' ? 'contacts' : 'recent';
       contactView = 'list';
       addingContact = false;
+      newContactAccounts = { chat: true };
       H._callsStartTab = '';
     }
     /* 每次进入页面重新读话费 / 偏好与通话合并列表，避免拿到别的页面改盘前的旧缓存 */
@@ -1133,6 +1147,15 @@
           ? (addingContact
             ? '<div class="contact-add-form">' +
                 '<input class="contact-line-input" id="contact-new-name" type="search" maxlength="16" placeholder="联系人昵称" aria-label="新联系人昵称" enterkeyhint="done">' +
+                '<div class="contact-add-acc-wrap">' +
+                  '<span class="contact-add-acc-k">开通账号</span>' +
+                  '<div class="contact-add-accs" role="group" aria-label="选择要开通的账号">' + ADD_ACCOUNTS.map(function (a) {
+                    const on = !!newContactAccounts[a.key];
+                    return '<button type="button" class="contact-add-acc' + (on ? ' on' : '') + '" data-add-contact-acc="' + esc(a.key) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+                      '<i>' + esc(a.glyph) + '</i><span>' + esc(a.label) + '</span></button>';
+                  }).join('') + '</div>' +
+                '</div>' +
+                '<p class="contact-add-note">只勾选需要的账号即可，未勾选的不会自动创建；创建后也能在联系人详情里随时开关，关闭后记录保留。</p>' +
                 '<div class="contact-add-acts"><button class="id-btn" type="button" data-add-contact-save>添加</button><button class="id-btn ghost" type="button" data-add-contact-cancel>取消</button></div>' +
               '</div>'
             : '<button class="contact-add-btn" type="button" data-add-contact>＋ 新增联系人</button>')
@@ -1352,6 +1375,7 @@
       }
       if (e.target.closest('[data-add-contact]')) {
         addingContact = true;
+        newContactAccounts = { chat: true };
         drawContacts(true);
         const inp = pane.querySelector('#contact-new-name');
         if (inp) { try { inp.focus(); } catch (err) {} }
@@ -1359,7 +1383,18 @@
       }
       if (e.target.closest('[data-add-contact-cancel]')) {
         addingContact = false;
+        newContactAccounts = { chat: true };
         drawContacts(true);
+        return;
+      }
+      const addAcc = e.target.closest('[data-add-contact-acc]');
+      if (addAcc) {
+        const k = addAcc.getAttribute('data-add-contact-acc') || '';
+        if (ADD_ACCOUNT_MAP[k]) {
+          newContactAccounts[k] = !newContactAccounts[k];
+          addAcc.classList.toggle('on', !!newContactAccounts[k]);
+          addAcc.setAttribute('aria-pressed', newContactAccounts[k] ? 'true' : 'false');
+        }
         return;
       }
       if (e.target.closest('[data-add-contact-save]')) {
@@ -1368,15 +1403,24 @@
         const C = contactsApi();
         if (!C) return;
         if (!nm) { H.toast('先写一个联系人昵称'); if (inp) inp.focus(); return; }
-        /* 通话这边新增联系人只默认开通聊天和动态私信，其余账号可在联系人详情里自由开关 */
-        const created = C.add({ name: nm, accounts: { chat: true, moments: true } });
+        const picked = {};
+        ADD_ACCOUNTS.forEach(function (a) { if (newContactAccounts[a.key]) picked[a.key] = true; });
+        const created = C.add({ name: nm, accounts: picked });
+        if (!created || !created.id) { H.toast('添加失败，请稍后再试'); return; }
         addingContact = false;
+        newContactAccounts = { chat: true };
         selectedContactId = created.id;
         contactView = 'detail';
+        try {
+          if (picked.sms && H.ensureContactThread) H.ensureContactThread(created.id);
+          if (picked.moments && window.Home && window.Home.ensureDmThread) window.Home.ensureDmThread(created.id);
+        } catch (err) {}
         drawContacts();
-        try { if (window.Home && window.Home.ensureDmThread) window.Home.ensureDmThread(created.id); } catch (err) {}
+        const chosen = ADD_ACCOUNTS.filter(function (a) { return picked[a.key]; }).map(function (a) { return a.label; });
         const msg = '已添加联系人「' + nm + '」。' + String.fromCharCode(10, 10) +
-          '已开通 TA 的聊天账号和动态私信账号；其他账号可到「联系人」详情里按需开关。';
+          (chosen.length
+            ? '已开通：' + chosen.join(' / ') + '；可在「联系人」详情里随时开关。'
+            : '未开通账号；可在「联系人」详情里按需开启。');
         if (H.confirm) {
           H.confirm('联系人账号已创建', msg, '知道了').then(function () {
             H.toast('已添加联系人「' + nm + '」');

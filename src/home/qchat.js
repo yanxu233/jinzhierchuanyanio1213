@@ -1736,7 +1736,8 @@
   }
   function zoneCommentsOf(pid) {
     const arr = DB.zoneComments && DB.zoneComments[pid];
-    return Array.isArray(arr) ? arr : [];
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(function (c) { return c && (c.cid === 'me' || contactExists(c.cid)); });
   }
   function addZoneComment(pid, raw) {
     const text = String(raw || '').trim().slice(0, 120);
@@ -1763,7 +1764,9 @@
     const exact = Array.isArray(p && p.likers);
     if (exact) {
       p.likers.forEach(function (id) {
-        if (names.length < 6) addName(id === 'me' ? meName() : contactName(id));
+        if (names.length >= 6) return;
+        if (id === 'me') { addName(meName()); return; }
+        if (contactExists(id)) addName(contactName(id));
       });
     }
     if (liked) addName(meName());
@@ -3046,7 +3049,7 @@
       (DB.zonePosts || []).forEach(function (p) { if (p && p.id) postSet[p.id] = 1; });
       Object.keys(DB.zoneComments || {}).forEach(function (pid) {
         if (!postSet[pid]) return;
-        (DB.zoneComments[pid] || []).forEach(function (c) { if (c && c.cid !== 'me') cmtTotal++; });
+        (DB.zoneComments[pid] || []).forEach(function (c) { if (c && c.cid !== 'me' && contactExists(c.cid)) cmtTotal++; });
       });
       const rows = friends.length ? friends.map(function (r) {
         const n = r.last || {};
@@ -3283,6 +3286,7 @@
         const p = map[pid];
         if (!p) return;
         (DB.zoneComments[pid] || []).forEach(function (c) {
+          if (!c || (c.cid && c.cid !== 'me' && !contactExists(c.cid))) return;
           const cwho = c.cid && c.cid !== 'me' ? contactName(c.cid) : meName();
           rows.push({ text: c.text, at: c.at, who: cwho, excerpt: p.text || '[图片]' });
         });

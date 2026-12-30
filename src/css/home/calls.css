@@ -426,6 +426,30 @@ html.night .contact-add-btn{border-color:rgba(255,255,255,.22);color:rgba(255,25
   background:rgba(255,255,255,.55);display:flex;flex-direction:column;gap:8px;
 }
 html.night .contact-add-form{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}
+.contact-add-acc-wrap{display:flex;flex-direction:column;gap:6px}
+.contact-add-acc-k{font-size:11px;font-weight:600;letter-spacing:.04em;color:rgba(60,60,67,.55)}
+.contact-add-accs{display:flex;flex-wrap:wrap;gap:6px}
+.contact-add-acc{
+  display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px 0 5px;
+  border:1px solid rgba(38,36,31,.14);border-radius:999px;background:rgba(255,255,255,.72);
+  color:rgba(38,36,31,.64);font:600 11.5px/1 inherit;cursor:pointer;
+  transition:background .14s ease,color .14s ease,border-color .14s ease,transform .12s ease;
+}
+.contact-add-acc i{
+  width:20px;height:20px;border-radius:7px;display:grid;place-items:center;
+  font-style:normal;font-size:10px;font-weight:700;line-height:1;
+  background:rgba(38,36,31,.07);color:rgba(38,36,31,.56);
+}
+.contact-add-acc.on{background:#2b2a25;border-color:transparent;color:#fbfaf6}
+.contact-add-acc.on i{background:rgba(255,255,255,.18);color:#fff}
+.contact-add-acc:active{transform:scale(.96)}
+.contact-add-note{margin:0;font-size:10.5px;line-height:1.55;color:rgba(38,36,31,.48)}
+html.night .contact-add-acc-k{color:rgba(255,255,255,.55)}
+html.night .contact-add-acc{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:rgba(255,255,255,.75)}
+html.night .contact-add-acc i{background:rgba(255,255,255,.08);color:rgba(255,255,255,.7)}
+html.night .contact-add-acc.on{background:#f1eee7;border-color:transparent;color:#1c1d1f}
+html.night .contact-add-acc.on i{background:rgba(0,0,0,.12);color:#1c1d1f}
+html.night .contact-add-note{color:rgba(255,255,255,.48)}
 .contact-add-acts{display:flex;gap:8px;justify-content:flex-end}
 .contact-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
 .contact-cur-note{font-size:11px;color:rgba(38,36,31,.55);letter-spacing:.04em}

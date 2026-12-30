@@ -33,7 +33,9 @@
   function openMenu(anchor) {
     closeMenu();
     var items = list();
-    if (items.length <= 1) return;
+    var cur0 = curId();
+    var other = items.filter(function (c) { return c.id !== cur0; }).length;
+    if (other === 0) return;
     /* 当前正在看这位联系人的聊天：先把 TA 的未读收掉，菜单里只给其他联系人显示未读条数 */
     markSeen(curId());
     var menu = document.createElement('div');
@@ -72,6 +74,46 @@
     });
   }
 
+  function chatOn(cid) {
+    try { return typeof C.accountOn !== 'function' ? true : !!C.accountOn(cid, 'chat'); } catch (e) { return true; }
+  }
+  function curBlocked() {
+    var id = curId();
+    return !!(id && !chatOn(id));
+  }
+  /* 当前联系人没有开通聊天账号：盖一层提示并收起输入栏，避免往停用账号发消息 */
+  function syncAccountGate() {
+    var app = document.getElementById('app') || document.body;
+    var gate = document.getElementById('chatAccountGate');
+    var blocked = curBlocked();
+    document.body.classList.toggle('chat-account-blocked', blocked);
+    if (!blocked) { if (gate) gate.remove(); return; }
+    var cid = curId();
+    var name = '';
+    try { name = C.name(cid, 'chat') || C.name(cid, 'sms') || ''; } catch (e) {}
+    if (!name) name = '联系人';
+    if (!gate) {
+      gate = document.createElement('div');
+      gate.id = 'chatAccountGate';
+      gate.className = 'chat-account-gate';
+      gate.setAttribute('role', 'dialog');
+      gate.setAttribute('aria-modal', 'true');
+      gate.innerHTML = '<div class="cag-card"><b id="cagTitle"></b><span>这个联系人没有开通聊天账号，当前聊天内容已清空，也不会在这里收发消息。</span><button type="button" class="cag-btn">去联系人里开启</button></div>';
+      (app || document.body).appendChild(gate);
+      gate.querySelector('.cag-btn').addEventListener('click', function () {
+        try {
+          var top = window.top || window;
+          if (top.YanioShell && typeof top.YanioShell.home === 'function') top.YanioShell.home();
+          if (top.Home) {
+            if (typeof top.Home.openContactsHub === 'function') top.Home.openContactsHub(cid);
+            else if (typeof top.Home.openApp === 'function') top.Home.openApp('contacts');
+          }
+        } catch (e) {}
+      });
+    }
+    var title = document.getElementById('cagTitle');
+    if (title) title.textContent = '「' + name + '」没有开通聊天账号';
+  }
   function ensureBtn() {
     var btn = document.getElementById('peerSwitchBtn');
     if (!btn) {
@@ -87,7 +129,10 @@
       peer.appendChild(btn);
     }
     var items = list();
-    btn.hidden = items.length <= 1;
+    var cur = curId();
+    var otherCount = items.filter(function (c) { return c.id !== cur; }).length;
+    btn.hidden = otherCount === 0;
+    syncAccountGate();
     if (btn.dataset.bound !== '1') {
       btn.dataset.bound = '1';
       btn.addEventListener('click', function (e) {
@@ -108,6 +153,9 @@
   });
   window.addEventListener('yanio:contacts-changed', ensureBtn);
   window.addEventListener('yanio:contact-switched', function () { closeMenu(); ensureBtn(); });
+  window.addEventListener('storage', function (e) { if (!e || e.key === 'yanio.contacts.v1' || e.key === 'yanio.chat.v1') ensureBtn(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) ensureBtn(); });
   setTimeout(ensureBtn, 0);
   setTimeout(ensureBtn, 320);
+  setTimeout(ensureBtn, 1200);
 })();

@@ -574,7 +574,7 @@
   function normDmMsgBase(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'ta' ? 'ta' : (raw.from === 'sys' ? 'sys' : 'me');
-    const types = ['text', 'invite', 'track', 'sys', 'img'];
+    const types = ['text', 'invite', 'track', 'sys', 'img', 'wenxin'];
     let type = types.indexOf(raw.type) >= 0 ? raw.type : 'text';
     if (from === 'sys') type = 'sys';
     const msg = {
@@ -593,6 +593,19 @@
       msg.text = msg.text || '图片';
       return msg;
     }
+    if (type === 'wenxin') {
+      const wq = (raw.wenxin && typeof raw.wenxin === 'object') ? raw.wenxin : {};
+      const qtext = String(wq.qtext || '').trim().slice(0, 200);
+      if (!msg.text && !qtext) return null;
+      msg.text = msg.text || ('[问心] ' + qtext);
+      msg.wenxin = {
+        id: String(wq.id || '').slice(0, 60),
+        qtype: String(wq.qtype || '').slice(0, 20),
+        qtext: qtext,
+        options: (Array.isArray(wq.options) ? wq.options : []).slice(0, 8).map(function (x) { return String(x == null ? '' : x).trim().slice(0, 60); }).filter(Boolean)
+      };
+      return msg;
+    }
     if (!msg.text && type !== 'track' && type !== 'invite') return null;
     return msg;
   }
@@ -606,6 +619,7 @@
       o.quote = q;
     }
     if (m && m.fav) o.fav = Number(m.fav) || 1;
+    if (m && m.snow) o.snow = 1;
     if (m && m.recalled) {
       o.recalled = 1;
       if (m.recalledAt) o.recalledAt = Number(m.recalledAt) || 0;
@@ -4105,6 +4119,17 @@
         '<div class="mu-dm-card-state' + (live ? ' live' : '') + '"><i></i><span>' + esc(stateTxt) + '</span></div>' +
         acts +
       '</div>';
+    } else if (m.type === 'wenxin') {
+      const wq = (m.wenxin && typeof m.wenxin === 'object') ? m.wenxin : {};
+      const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
+      const qtype = String(wq.qtype || '');
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
+      inner = '<div class="mu-dm-bubble mu-dm-wenxin">' +
+        '<span class="mu-dm-wx-top"><i>?</i><b>问心 · ' + esc(qlabel) + '</b></span>' +
+        '<span class="mu-dm-wx-q">' + esc(qtext) + '</span>' +
+        (opts.length ? '<span class="mu-dm-wx-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+      '</div>';
     } else if (m.type === 'img') {
       let imgRef = String(m.img || '');
       if (/^mref:/i.test(imgRef)) {
@@ -4113,7 +4138,7 @@
           imgRef = (med && typeof med.src === 'function' && med.src(imgRef)) || '';
         } catch (e) { imgRef = ''; }
       }
-      inner = '<div class="mu-dm-bubble mu-dm-imgwrap"><img class="mu-dm-img" src="' + esc(imgRef) + '" alt="' + esc(m.text || '图片') + '" loading="lazy"></div>';
+      inner = '<div class="mu-dm-bubble mu-dm-imgwrap' + (m.snow ? ' mu-dm-snow' : '') + '"><img class="mu-dm-img" src="' + esc(imgRef) + '" alt="' + esc(m.text || '图片') + '" loading="lazy"></div>';
     } else {
       const V = window.YanioVoiceUI;
       const speak = (V && typeof V.btnHTML === 'function' && !mine) || (V && typeof V.btnHTML === 'function' && V.allowMine && V.allowMine() && mine)
@@ -4767,10 +4792,6 @@
     else if (UI.tab === 'me') html = renderMe();
     else html = renderSet();
     body.classList.toggle('mu-dm-body', inDmThread);
-    /* 切页微动效只在真正换页时播一次，同页内点击重绘不再闪 */
-    const viewKey = UI.tab + '|' + (UI.libSeg || '') + '|' + (UI.plId || '') + '|' + (UI.dmCid || '');
-    body.classList.toggle('mu-enter', UI._paintKey !== viewKey);
-    UI._paintKey = viewKey;
     body.innerHTML = html;
     body.scrollTop = inDmThread ? 0 : scroll;
     if (inDmThread) {
@@ -6001,6 +6022,9 @@
       let src = String(p.src || p.img || '');
       if (!src) return;
       msg = { from: 'me', type: 'img', img: src, text: String(p.text || '图片').slice(0, 80) };
+      if (p.snow) msg.snow = 1;
+    } else if (p.kind === 'wenxin') {
+      msg = { from: 'me', type: 'wenxin', text: String(p.text || '[问心]').slice(0, 300), wenxin: p.wenxin };
     } else if (p.kind === 'voice') {
       msg = { from: 'me', type: 'text', text: String(p.text || '[语音]').slice(0, 500) };
     } else {

@@ -1212,10 +1212,7 @@ body.night .mu-pl-tracks{border-color:rgba(255,255,255,.07)}
 .mu-mood-chip i{flex:none;width:7px;height:7px;border-radius:50%;}
 
 
-/* 切页微动效 */
-.mu-body.mu-enter>div{animation:muPageIn .24s cubic-bezier(.22,.8,.3,1) both}
-.mu-body.mu-dm-body>div{animation:none}
-@keyframes muPageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+/* 切页不再做整页淡入：旧版透明淡入会让每次切页都像整页重载闪一下 */
 
 /* 私信点歌弹层 */
 .mu-dm-pick-sheet{max-height:88%}
@@ -3009,3 +3006,11 @@ body.night .mu-dt-bar{background:rgba(255,255,255,.1)}
 .mu-importbar i{display:block;height:3px;border-radius:999px;background:rgba(38,36,31,.08);overflow:hidden}
 body.night .mu-importbar i{background:rgba(255,255,255,.1)}
 .mu-importbar i b{display:block;height:100%;width:0;border-radius:inherit;background:var(--mu-accent);transition:width .18s ease}
+
+.mu-dm-wenxin{display:flex;flex-direction:column;gap:4px;min-width:150px}
+.mu-dm-wx-top{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.72}
+.mu-dm-wx-top i{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;background:var(--mu-accent,#7c6ee6);color:#fff;font-size:11px}
+.mu-dm-wx-q{font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.mu-dm-wx-opts{display:flex;flex-wrap:wrap;gap:4px}
+.mu-dm-wx-opts span{font-size:11px;padding:2px 7px;border-radius:99px;background:rgba(0,0,0,.06)}
+body.night .mu-dm-wx-opts span{background:rgba(255,255,255,.1)}

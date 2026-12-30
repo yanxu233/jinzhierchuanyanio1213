@@ -883,7 +883,8 @@
       barrierHeld: false,
       barrierTimer: 0,
       typing: false,
-      typingSince: 0
+      typingSince: 0,
+      seenJobs: {}
     };
   }
   function activeCid(){
@@ -2041,6 +2042,13 @@
 
   function enqueue(job, sess){
     const s = sess && sess.cid ? sess : activeSession();
+    if(job && !job.id) job.id = 'rj' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    if(job && !job.enqueuedAt) job.enqueuedAt = Date.now();
+    if(job){
+      if(!s.seenJobs) s.seenJobs = {};
+      s.seenJobs[job.id] = 1;
+      persistReplyJob(s.cid, job);
+    }
     s.queue.push(job);
     if(!s.draining) drainQueue(s);
   }
@@ -2056,6 +2064,7 @@
         hideTyping(s);
         clearReplyStatus(s);
       }
+      if(job && job.id) removeReplyJob(s.cid, job.id);
     }
     if(token === s.drainToken) s.draining = false;
   }
@@ -2901,7 +2910,7 @@
       var d = readChatDocFor(cid) || readChatDoc();
       if(d && Array.isArray(d.messages)){
         d.messages = [];
-        if(d.meta){ delete d.meta.block; delete d.meta.draft; }
+        if(d.meta){ delete d.meta.block; delete d.meta.draft; delete d.meta.replyJobs; }
         writeChatDocFor(cid, d);
       }
     } catch(e) {}
@@ -3365,9 +3374,11 @@
   }
   function parentStore(){
     try {
-      /* 聊天视图自己就引了 shared/store.js（直接打开也能用）；嵌在桌面里时再回退到父页 */
+      /* 嵌在桌面里时优先用父页的 store：雪迹等 mref 刚由桌面 hold 进内存，父页能同步解析；
+         独立打开聊天页时再回退到自己的 store。 */
+      if(window.parent && window.parent !== window && window.parent.Y && window.parent.Y.store) return window.parent.Y.store;
       if(window.Y && window.Y.store) return window.Y.store;
-      return (window.parent && window.parent !== window && window.parent.Y && window.parent.Y.store) || null;
+      return null;
     } catch(e) { return null; }
   }
   function mediaStore(){
@@ -3814,6 +3825,101 @@
     loadingOlder = false;
   }
 
+  /* 待回复 job 持久化：刷新 / 重载聊天 iframe 后，未开始吐出的自动回复仍接着回。
+     job 存在聊天文档 meta.replyJobs，完成或发现已吐出过 TA 消息后清掉，避免重复。 */
+  function updateReplyJobsMeta(cid, mutate) {
+    cid = String(cid || '');
+    if(!cid) return false;
+    let ok = false;
+    try {
+      ok = patchChatMetaFast(cid, function(meta){
+        const arr = Array.isArray(meta.replyJobs) ? meta.replyJobs.slice() : [];
+        const next = mutate(arr, meta);
+        if(next === false) return false;
+        if(Array.isArray(next)) {
+          if(next.length) meta.replyJobs = next;
+          else delete meta.replyJobs;
+        }
+        return true;
+      });
+    } catch(e) { ok = false; }
+    if(ok) return true;
+    try {
+      const doc = readChatDocFor(cid);
+      if(!doc) return false;
+      if(!doc.meta || typeof doc.meta !== 'object') doc.meta = {};
+      const arr = Array.isArray(doc.meta.replyJobs) ? doc.meta.replyJobs.slice() : [];
+      const next = mutate(arr, doc.meta);
+      if(next === false) return false;
+      if(Array.isArray(next)) {
+        if(next.length) doc.meta.replyJobs = next;
+        else delete doc.meta.replyJobs;
+      }
+      return writeChatDocFor(cid, doc);
+    } catch(e) { return false; }
+  }
+  function persistReplyJob(cid, job) {
+    if(POV || PREVIEW || !cid || !job || !job.id) return;
+    const snap = {
+      id: String(job.id), type: String(job.type || 'text').slice(0, 12),
+      text: String(job.text == null ? '' : job.text).slice(0, 1000),
+      seq: Number(job.seq) || 0, mid: String(job.mid || '').slice(0, 80),
+      at: Number(job.at) || Date.now(), enqueuedAt: Number(job.enqueuedAt) || Number(job.at) || Date.now()
+    };
+    updateReplyJobsMeta(cid, function(arr){
+      const out = arr.filter(function(x){ return x && x.id !== snap.id; });
+      out.push(snap);
+      return out.slice(-8);
+    });
+  }
+  function removeReplyJob(cid, jobId) {
+    if(POV || PREVIEW || !cid || !jobId) return;
+    updateReplyJobsMeta(cid, function(arr){
+      const out = arr.filter(function(x){ return x && x.id !== jobId; });
+      return out.length === arr.length ? false : out;
+    });
+  }
+  function resumePendingReplies(cid) {
+    if(POV || PREVIEW || !cid || appOffChat()) return;
+    const doc = readChatDocFor(cid);
+    const jobs = doc && doc.meta && Array.isArray(doc.meta.replyJobs) ? doc.meta.replyJobs.slice() : [];
+    if(!jobs.length) return;
+    const s = sessionFor(cid);
+    if(!s.seenJobs) s.seenJobs = {};
+    const msgs = Array.isArray(doc.messages) ? doc.messages : [];
+    const keep = [];
+    let queued = false;
+    jobs.forEach(function(job){
+      if(!job || !job.id) return;
+      const enq = Number(job.enqueuedAt) || Number(job.at) || 0;
+      let delivered = false;
+      if(enq > 0){
+        for(let i = 0; i < msgs.length; i++){
+          const m = msgs[i];
+          if(m && m.from === 'ta' && !m.viaPhone && (Number(m.at) || 0) > enq){ delivered = true; break; }
+        }
+      }
+      if(delivered) return;
+      keep.push(job);
+      if(s.seenJobs[job.id]) return;
+      s.seenJobs[job.id] = 1;
+      s.queue.push({
+        id: job.id, type: job.type || 'text', text: String(job.text == null ? '' : job.text),
+        seq: Number(job.seq) || 0, mid: String(job.mid || ''),
+        at: Number(job.at) || Date.now(), enqueuedAt: enq || Date.now()
+      });
+      queued = true;
+    });
+    if(keep.length !== jobs.length) {
+      updateReplyJobsMeta(cid, function(arr){
+        const ids = {};
+        keep.forEach(function(j){ ids[j.id] = 1; });
+        return arr.filter(function(j){ return j && ids[j.id]; });
+      });
+    }
+    if(queued && !s.draining) drainQueue(s);
+  }
+
   /* 进页面：存储里有记录就按记录分页渲染（含相机照片、网页卡）。
      没有记录（含首次访问和清空过）一律显示空状态。 */
   function hydrateChat(){
@@ -3855,6 +3961,7 @@
       showChatEmpty();
       syncTypingUi();
       markChatHydrated();
+      resumePendingReplies(nextCid);
       return;
     }
     loadFrom = Math.max(0, chatList.length - CHAT_PAGE);
@@ -3869,6 +3976,7 @@
     markChatHydrated();
     scheduleBarrier(nextCid);
     deliverHeldIfAny(nextCid);
+    resumePendingReplies(nextCid);
   }
   /* 首屏铺好 / 空状态铺好都通知父页：父页不用只靠 load + 轮询窗口判断聊天是否可打开，
      慢设备上初始化超过轮询窗口时也能自动收掉「没能打开」层并按需掀开。 */

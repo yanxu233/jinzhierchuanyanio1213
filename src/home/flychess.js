@@ -71,6 +71,7 @@
     if (inviteTimer) { clearTimeout(inviteTimer); inviteTimer = null; }
   }
   function toast(msg) {
+    if (!isActive()) return;
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
   }
   function ensureRand(g) {
@@ -341,6 +342,7 @@
     } catch (e) {}
   }
   function sfx(kind) {
+    if (!isActive()) return;
     sfxTick++;
     if (!soundOn() || soundVol() <= 0) return;
     const ctx = ac();
@@ -1691,4 +1693,48 @@
       }
     } catch (err) {}
   });
+  /* 邀请到点后台处理：关掉飞行棋面板后也按 due 决定同意 / 婉拒，重开直接看到结果 */
+  function flyAppOff() { try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('flychess')); } catch (e) { return false; } }
+  let flyInviteBgTimer = 0;
+  function flyInviteDue() {
+    try {
+      const d = load(); const r = d && d.room;
+      if (!r || r.game) return 0;
+      let due = 0;
+      for (let i = 0; i < ROOM_SEATS; i++) {
+        const s = r.seats[i];
+        if (s && s.kind === 'contact' && s.state === 'pending') {
+          const t = Number(s.due) || 0;
+          if (t > 0 && (!due || t < due)) due = t;
+        }
+      }
+      return due;
+    } catch (e) { return 0; }
+  }
+  function scheduleFlyInviteBg(soon) {
+    if (flyInviteBgTimer) { clearTimeout(flyInviteBgTimer); flyInviteBgTimer = 0; }
+    if (flyAppOff() || isActive()) return;
+    const due = flyInviteDue();
+    if (!due) return;
+    let wait = Math.max(150, due - Date.now());
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 150);
+    flyInviteBgTimer = setTimeout(function () {
+      flyInviteBgTimer = 0;
+      try { flyInviteBgRun(); } catch (e) {}
+    }, wait);
+  }
+  function flyInviteBgRun() {
+    if (flyAppOff() || isActive()) { scheduleFlyInviteBg(); return; }
+    try { if (tickInvites()) save(); } catch (e) {}
+    scheduleFlyInviteBg();
+  }
+  try { scheduleFlyInviteBg(); } catch (e) {}
+  setTimeout(function () { try { flyInviteBgRun(); } catch (e) {} }, 1200);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { flyInviteBgRun(); } catch (e) {} } });
+  window.addEventListener('focus', function () { try { flyInviteBgRun(); } catch (e) {} });
+  window.addEventListener('pageshow', function () { try { flyInviteBgRun(); } catch (e) {} });
+  window.addEventListener('storage', function (e) { if (e && e.key === KEY) { try { scheduleFlyInviteBg(true); } catch (err) {} } });
+  window.addEventListener('yanio-state-write', function (e) { if (e && e.detail && e.detail.key === KEY) { try { scheduleFlyInviteBg(); } catch (err) {} } });
+  window.addEventListener('yanio:panel-close', function () { setTimeout(function () { try { scheduleFlyInviteBg(true); } catch (e) {} }, 0); });
 })();

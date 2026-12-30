@@ -744,6 +744,14 @@
           toast('雪迹生成失败，请重试');
           return;
         }
+        /* 雪迹 PNG 很大（常 1MB+），各聊天框会截断/拒绝超长 dataURL；先转成共享 mref 再发 */
+        try {
+          var M = window.Y && window.Y.store && window.Y.store.media;
+          if (M && payload.src && String(payload.src).indexOf('data:') === 0) {
+            var ref = (typeof M.hold === 'function') ? M.hold(payload.src, 'snow-chat') : '';
+            if (ref) payload = Object.assign({}, payload, { src: ref });
+          }
+        } catch (e) {}
         var ok = sendToTarget(target, payload);
         if (ok) {
           toast('雪迹已发送');

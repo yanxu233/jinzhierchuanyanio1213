@@ -143,9 +143,18 @@
     paintSnow();
     paintGames();
   }
+  function isPerfLite() {
+    try { return document.documentElement.classList.contains('perf-lite'); } catch (e) { return false; }
+  }
+  function p34PageVisible() {
+    const t = document.getElementById('apps');
+    const p = t && t.dataset.page;
+    return p === '2' || p === '3';
+  }
   function schedule() {
     if (timer) return;
-    timer = setTimeout(function () { timer = null; paint(); }, 160);
+    if (!p34PageVisible()) return;
+    timer = setTimeout(function () { timer = null; if (p34PageVisible()) paint(); }, 160);
   }
 
   /* 点卡片：打开对应面板应用（装修模式下让给装修交互） */
@@ -158,10 +167,22 @@
     try { if (H.openApp) H.openApp(id); } catch (err) {}
   });
 
-  paint();
-  setTimeout(paint, 320);
-  window.addEventListener('load', paint);
-  setInterval(function () { if (!document.hidden) paint(); }, 60000);
+  if (isPerfLite()) {
+    /* 旧 iOS / 低配 + 流畅模式：第三 / 四页小组件先不解析雪迹 / 心跳大存档，
+       翻到第三 / 四页时再画 */
+    if (p34PageVisible()) paint();
+  } else {
+    paint();
+    setTimeout(paint, 320);
+    window.addEventListener('load', paint);
+  }
+  setInterval(function () { if (!document.hidden && p34PageVisible()) paint(); }, 60000);
+  window.addEventListener('yanio:home-page', function (e) {
+    const pg = e && e.detail ? Number(e.detail.page) : -1;
+    if (pg !== 2 && pg !== 3) return;
+    if (isPerfLite()) setTimeout(function () { if (p34PageVisible()) paint(); }, 360);
+    else paint();
+  });
   ['yanio:contacts-changed', 'yanio:contact-switched', 'yanio:identity', 'yanio:social',
     'yanio:contact-message', 'yanio:panel-close', 'yanio:widgets', 'yanio:state-write']
     .forEach(function (name) { window.addEventListener(name, schedule); });

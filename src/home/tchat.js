@@ -769,6 +769,15 @@
     } else if (kind === 'card') {
       const card = m.card || {};
       body = '<span class="tc-card"><em>' + esc(card.label || '随机字卡') + '</em><b>' + esc(card.quote || m.text || '') + '</b></span>';
+    } else if (kind === 'wenxin') {
+      const wq = (m.wenxin && typeof m.wenxin === 'object') ? m.wenxin : {};
+      const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
+      const qtype = String(wq.qtype || '');
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
+      body = '<span class="tc-card tc-wenxin"><em>问心 · ' + esc(qlabel) + '</em><b>' + esc(qtext) + '</b>' +
+        (opts.length ? '<span class="tc-wx-opts">' + opts.map(function (o) { return '<i>' + esc(o) + '</i>'; }).join('') + '</span>' : '') +
+      '</span>';
     } else {
       let txt = m.text || m.kao || '';
       if (kind === 'gift') txt = '🎁 ' + ((m.gift && m.gift.name) || txt || '一份礼物');

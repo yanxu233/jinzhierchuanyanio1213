@@ -156,8 +156,9 @@
       quote: '', name: '', notif: true, quick: true,
       quickL: 'camera', quickR: 'album', pass: '', uiV2: true
     },
-    /* 流畅模式：默认开；关掉后恢复完整雪迹滤镜 / 动画与全部页面绘制（高配设备可关） */
-    perf: { on: true },
+    /* 流畅模式：默认开；关掉后恢复完整雪迹滤镜 / 动画与全部页面绘制（高配设备可关）；
+       tipShown 记首次打开控制中心时给旧设备 + 开保活用户的轻提示已弹过 */
+    perf: { on: true, tipShown: false },
     diag: { errors: [] }
   };
 
@@ -355,6 +356,7 @@
     }
 
     out.perf.on = o.perf && o.perf.on === false ? false : true;
+    out.perf.tipShown = !!(o.perf && o.perf.tipShown);
     out.diag.errors = Array.isArray(o.diag.errors) ? o.diag.errors.slice(0, 20).filter(Boolean) : [];
     return out;
   }
@@ -6264,6 +6266,13 @@
         '<div class="ctrl-head-tx"><b>控制中心</b><span id="ctrl-sub"></span></div>' +
         '<button class="ctrl-done" type="button" data-ctrl-close>完成</button>' +
       '</header>' +
+      '<div class="ctrl-quick">' +
+        '<button class="ctrl-quick-btn" type="button" id="ctrl-perf" data-ctrl-perf role="switch" aria-checked="true">' +
+          '<span class="cq-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3.5 6.5 13h4.6L10 20.5 17.5 11h-4.7z"/></svg></span>' +
+          '<span class="cq-tx"><b>流畅模式</b><em data-ctrl-perf-text>已开启</em></span>' +
+          '<span class="cq-sw" aria-hidden="true"><i></i></span>' +
+        '</button>' +
+      '</div>' +
       '<div class="ctrl-grid" id="ctrl-grid"></div>' +
       '<div class="ctrl-foot"><span class="ctrl-dot"></span><span>下拉打开 · 上滑或点「完成」收起</span></div>' +
     '</section>';
@@ -6271,6 +6280,22 @@
 
   const grid = layer.querySelector('#ctrl-grid');
   const sub = layer.querySelector('#ctrl-sub');
+  const perfBtn = layer.querySelector('#ctrl-perf');
+  const perfText = layer.querySelector('[data-ctrl-perf-text]');
+  function perfQuickText() {
+    const on = perfOn(), low = perfDeviceLow();
+    if (on) return low ? '已开启 · 旧设备建议保持' : '已开启 · 可关闭';
+    return low ? '已关闭 · 旧设备可能更卡' : '已关闭';
+  }
+  function paintQuick() {
+    if (!perfBtn) return;
+    const on = perfOn();
+    perfBtn.classList.toggle('on', on);
+    perfBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+    const txt = perfQuickText();
+    perfBtn.setAttribute('aria-label', '流畅模式，' + txt + '，点按切换');
+    if (perfText && perfText.textContent !== txt) perfText.textContent = txt;
+  }
 
   function tileStatus(id) {
     switch (id) {
@@ -6302,6 +6327,7 @@
     return '';
   }
   function paintGrid() {
+    paintQuick();
     grid.innerHTML = TILES.map(function (t) {
       const st = tileStatus(t.id);
       return '<button class="ctrl-tile" type="button" data-ctrl="' + t.id + '" aria-label="' + esc(t.name + '，' + st) + '">' +
@@ -6360,6 +6386,7 @@
     setBgInert(true);
     void layer.offsetWidth;
     layer.classList.add('on');
+    maybePerfTip();
     /* 安卓返回键：推一条历史，按返回时收起控制中心而不是离开站点（通话中不抢历史） */
     const callEl = document.getElementById('call');
     if (!callEl || callEl.hidden) {
@@ -6367,6 +6394,17 @@
     }
     const done = layer.querySelector('.ctrl-done');
     if (done) setTimeout(function () { try { done.focus({ preventScroll: true }); } catch (e) {} }, 30);
+  }
+  /* 首次打开控制中心：旧 iOS / 低配 + 开着后台保活时轻提示一次（按用户存档记 tipShown） */
+  function maybePerfTip() {
+    try {
+      if (!perfDeviceLow() || !S.keep.on || S.perf.tipShown) return;
+      S.perf.tipShown = true;
+      if (Y.util && Y.util.quiet) Y.util.quiet(saveNow); else saveNow();
+      setTimeout(function () {
+        if (openOn) toast('旧设备建议保持流畅模式；不需要锁屏保活可关掉保活', 4800);
+      }, 260);
+    } catch (e) {}
   }
   function close(fromPop) {
     if (!openOn) return;
@@ -6531,6 +6569,18 @@
       /* 面板刚弹出的 450ms 内忽略关闭点击，挡住迟到的合成 click 落到遮罩/完成键 */
       if (Date.now() - openedAt < 450) return;
       close();
+      return;
+    }
+    const perfToggle = e.target.closest('[data-ctrl-perf]');
+    if (perfToggle) {
+      const v = !perfOn();
+      S.perf.on = v;
+      applyPerfMode();
+      saveNow();
+      paintGrid();
+      toast(v
+        ? (perfDeviceLow() ? '流畅模式已开启：旧设备建议保持' : '流畅模式已开启：可随时关闭')
+        : (perfDeviceLow() ? '已关闭流畅模式：旧设备可能更卡' : '已关闭流畅模式：恢复全部页面绘制'));
       return;
     }
     const tile = e.target.closest('[data-ctrl]');

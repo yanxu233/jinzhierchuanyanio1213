@@ -966,6 +966,7 @@
     } catch (e) {}
   }
   function sfx(kind) {
+    if (!alive()) return;
     sfxTick++;
     if (!soundOn() || soundVol() <= 0) return;
     const ctx = ac();
@@ -1041,6 +1042,7 @@
   }
 
   function toast(msg) {
+    if (!alive()) return;
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
   }
   function randInt(a, b) { return MC.randInt(a, b); }
@@ -2014,15 +2016,18 @@
     save();
     render();
   }
-  function tickInvites() {
-    if (!alive()) return;
+  function tickInvitesCore() {
     const d = load();
     const r = d.room;
-    if (!r || r.game || !r.seat || r.seat.state !== 'pending') return;
-    if ((r.seat.due || 0) > Date.now()) return;
-    if (!resolveSeat(r)) return;
+    if (!r || r.game || !r.seat || r.seat.state !== 'pending') return false;
+    if ((r.seat.due || 0) > Date.now()) return false;
+    if (!resolveSeat(r)) return false;
     save();
-    render();
+    return true;
+  }
+  function tickInvites() {
+    if (!alive()) return;
+    if (tickInvitesCore()) render();
   }
   function flashStatus(msg) {
     const el = UI.root && UI.root.querySelector('#mz-status');
@@ -3363,6 +3368,43 @@
       draw();
     });
   }
+
+  /* 邀请到点后台处理：关掉迷宫面板后也按 due 决定同意 / 婉拒，重开直接看到结果 */
+  function mazeAppOff() { try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('maze')); } catch (e) { return false; } }
+  let mazeInviteBgTimer = 0;
+  function mazeInviteDue() {
+    try {
+      const d = load(); const r = d && d.room;
+      if (!r || r.game || !r.seat || r.seat.kind !== 'contact' || r.seat.state !== 'pending') return 0;
+      return Number(r.seat.due) || 0;
+    } catch (e) { return 0; }
+  }
+  function scheduleMazeInviteBg(soon) {
+    if (mazeInviteBgTimer) { clearTimeout(mazeInviteBgTimer); mazeInviteBgTimer = 0; }
+    if (mazeAppOff() || alive()) return;
+    const due = mazeInviteDue();
+    if (!due) return;
+    let wait = Math.max(150, due - Date.now());
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 150);
+    mazeInviteBgTimer = setTimeout(function () {
+      mazeInviteBgTimer = 0;
+      try { mazeInviteBgRun(); } catch (e) {}
+    }, wait);
+  }
+  function mazeInviteBgRun() {
+    if (mazeAppOff() || alive()) { scheduleMazeInviteBg(); return; }
+    try { tickInvitesCore(); } catch (e) {}
+    scheduleMazeInviteBg();
+  }
+  try { scheduleMazeInviteBg(); } catch (e) {}
+  setTimeout(function () { try { mazeInviteBgRun(); } catch (e) {} }, 1200);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { mazeInviteBgRun(); } catch (e) {} } });
+  window.addEventListener('focus', function () { try { mazeInviteBgRun(); } catch (e) {} });
+  window.addEventListener('pageshow', function () { try { mazeInviteBgRun(); } catch (e) {} });
+  window.addEventListener('storage', function (e) { if (e && e.key === KEY) { try { scheduleMazeInviteBg(true); } catch (err) {} } });
+  window.addEventListener('yanio-state-write', function (e) { if (e && e.detail && e.detail.key === KEY) { try { scheduleMazeInviteBg(); } catch (err) {} } });
+  window.addEventListener('yanio:panel-close', function () { setTimeout(function () { try { scheduleMazeInviteBg(true); } catch (e) {} }, 0); });
 
   H.register('maze', { title: '迷宫', build: build });
 })();

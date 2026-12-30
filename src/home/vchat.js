@@ -1843,20 +1843,24 @@
     });
   }
   function postNames(list) {
-    return (Array.isArray(list) ? list : []).map(contactName).filter(Boolean);
+    return (Array.isArray(list) ? list : [])
+      .filter(function (x) { return x === 'me' || (!!x && !!findContact(x)); })
+      .map(contactName).filter(Boolean);
   }
   function postHtml(p) {
     const who = p.cid === 'me' ? DB.profile : (findContact(p.cid) || { name: '联系人' });
     const likes = postNames(p.likes);
     const liked = !!p.liked;
-    const comments = Array.isArray(p.comments) ? p.comments : [];
+    const comments = (Array.isArray(p.comments) ? p.comments : []).filter(function (c) {
+      return c && (c.cid === 'me' || !!findContact(c.cid));
+    });
     const menuOpen = UI.postMenu === p.id;
     const box = (likes.length || comments.length)
       ? '<div class="vc-post-box">' +
           (likes.length ? '<div class="vc-post-likes">' + ICO.heart + '<span>' + esc(likes.slice(0, 8).join('，')) + '</span></div>' : '') +
           (comments.length ? '<div class="vc-post-comments">' + comments.map(function (c) {
             const cname = contactName(c.cid);
-            const rname = c.replyTo ? contactName(c.replyTo) : '';
+            const rname = (c.replyTo && (c.replyTo === 'me' || findContact(c.replyTo))) ? contactName(c.replyTo) : '';
             return '<p><button type="button" class="vc-cmt-name" data-vc="reply-comment" data-pid="' + esc(p.id) + '" data-cid="' + esc(c.cid) + '">' + esc(cname) + '</button>' +
               (rname ? ' 回复 <button type="button" class="vc-cmt-name" data-vc="reply-comment" data-pid="' + esc(p.id) + '" data-cid="' + esc(c.replyTo) + '">' + esc(rname) + '</button>' : '') +
               '：' + esc(c.text) + '</p>';

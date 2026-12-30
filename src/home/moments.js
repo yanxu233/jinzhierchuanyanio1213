@@ -570,9 +570,17 @@
     const r = rng(hashStr(String(m.id || '') + '|' + String(m.text || '')));
     const hrs = Math.max(0, (Date.now() - (Number(m.at) || Date.now())) / 36e5);
     const grow = k => Math.min(1, hrs / k);
-    const cm = Array.isArray(m.comments) ? m.comments.length : 0;
-    const lk = Array.isArray(m.likes) ? m.likes.length : 0;
-    const rp = Array.isArray(m.reposts) ? m.reposts.length : 0;
+    const visibleCount = function (arr) {
+      if (!Array.isArray(arr)) return 0;
+      return arr.filter(function (x) {
+        if (!x || itemAccountIsUser(x)) return true;
+        const aid = String(x.byId || '').replace(/^(?:sms|dm)-/, '');
+        return !aid || momentsAccountOn(aid);
+      }).length;
+    };
+    const cm = visibleCount(m.comments);
+    const lk = visibleCount(m.likes);
+    const rp = visibleCount(m.reposts);
     return {
       reply: cm,
       repost: Math.floor((3 + r() * 160) * grow(7)) + rp,
@@ -1053,6 +1061,27 @@
     } catch (e) {}
     return 'ta';
   }
+  function momentsAccountOn(cid) {
+    const C = contactsApi();
+    if (!C || typeof C.accountOn !== 'function' || !cid) return true;
+    try { return !!C.accountOn(cid, 'moments'); } catch (e) { return true; }
+  }
+  function authorMomentCid(m) {
+    if (!m || !m.by) return '';
+    if (m.byId) return String(m.byId);
+    const nm = String(m.by || '').trim();
+    try {
+      const C = contactsApi();
+      if (C && typeof C.list === 'function') {
+        const list = C.list() || [];
+        const hits = list.filter(function (x) {
+          return x && (x.name === nm || (C.name && (C.name(x.id, 'moments') === nm || C.name(x.id, 'sms') === nm || C.name(x.id, 'chat') === nm)));
+        });
+        if (hits.length === 1) return String(hits[0].id);
+      }
+    } catch (e) {}
+    return String(defaultContactId() || '');
+  }
   function visiblePost(m) {
     if (!m) return false;
     /* 联系人手机视角只看这位联系人自己发的 + 用户发的动态：
@@ -1063,6 +1092,11 @@
       if (!cid) return true;
       if (m.byId) return String(m.byId) === cid;
       return cid === defaultContactId();
+    }
+    /* 没开「动态私信」账号的联系人不出现在动态时间线里（关闭隐藏，删除会清数据） */
+    if (!POV && m.by) {
+      const aid = authorMomentCid(m);
+      if (aid && !momentsAccountOn(aid)) return false;
     }
     /* 联系人自己发的动态被隐藏 / 删除后，用户端不再无声消失：
        保留「撤回了一条动态」占位，可点开查看原文；联系人手机里照旧带已隐藏 / 已删除标记 */
@@ -1627,7 +1661,12 @@
     return '';
   }
   function commentsHtml(m) {
-    const all = Array.isArray(m.comments) ? m.comments : [];
+    const all = (Array.isArray(m.comments) ? m.comments : []).filter(function (c) {
+      if (!c) return false;
+      if (itemAccountIsUser(c)) return true;
+      const aid = String(c.byId || '').replace(/^(?:sms|dm)-/, '');
+      return !aid || momentsAccountOn(aid);
+    });
     if (!all.length) return '';
     const opened = cmtOpen.has(m.id);
     const from = opened ? 0 : Math.max(0, all.length - 6);
@@ -2777,6 +2816,21 @@
         const fcHtml = window.Y && Y.util && Y.util.fwdCardHtml ? Y.util.fwdCardHtml(m.fwdCard, m.fwd) : '';
         html += lineOpen(side, m, mi) +
           '<div class="x-dm-bubble x-dm-fwd-card ' + side + '">' + fcHtml + '</div>' + dmFavMark(m) + '</div>';
+        html += viaMark(m);
+        return;
+      }
+      if (m.kind === 'wenxin') {
+        const wq = (m.wenxin && typeof m.wenxin === 'object') ? m.wenxin : {};
+        const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
+        const qtype = String(wq.qtype || '');
+        const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
+        const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
+        html += lineOpen(side, m, mi) +
+          '<div class="x-dm-bubble x-dm-wenxin ' + side + '">' +
+            '<span class="x-dm-wx-top"><i>?</i><b>问心 · ' + esc(qlabel) + '</b></span>' +
+            '<span class="x-dm-wx-q">' + esc(qtext) + '</span>' +
+            (opts.length ? '<span class="x-dm-wx-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+          '</div>' + dmFavMark(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -4671,7 +4725,7 @@
     reader.readAsDataURL(file);
   }
 
-  function sendDmMedia(t, kind, img, context) {
+  function sendDmMedia(t, kind, img, context, extra) {
     if (t && t.id) { const cur = threadOf(t.id); if (cur) t = cur; }
     if (!t || !img) return;
     markDmActive(t.id);
@@ -4683,6 +4737,7 @@
       text: kind === 'gif' ? '[GIF]' : '[图片]',
       at: at
     };
+    if (extra && extra.snow) mm.snow = 1;
     if (POV) mm.viaPhone = 1;
     t.msgs.push(mm);
     H.saveFields(['sms']);
@@ -6120,10 +6175,41 @@
     if (p.kind === 'image') {
       const img = String(p.src || p.img || '');
       if (!img) return;
-      sendDmMedia(t, 'image', img, p.text || '[图片]');
+      sendDmMedia(t, 'image', img, p.text || '[图片]', { snow: p.snow ? 1 : 0 });
       return;
     }
     const text = String(p.text || '').trim().slice(0, 300);
+    if (p.kind === 'wenxin') {
+      const wq = (p.wenxin && typeof p.wenxin === 'object') ? p.wenxin : {};
+      if (!text && !wq.qtext) return;
+      markDmActive(t.id);
+      const wm = {
+        from: 'me', kind: 'wenxin',
+        text: text || ('[问心] ' + String(wq.qtext || '')),
+        wenxin: {
+          id: String(wq.id || '').slice(0, 60),
+          qtype: String(wq.qtype || '').slice(0, 20),
+          qtext: String(wq.qtext || '').trim().slice(0, 200),
+          options: (Array.isArray(wq.options) ? wq.options : []).slice(0, 8).map(function (x) { return String(x == null ? '' : x).trim().slice(0, 60); }).filter(Boolean)
+        },
+        at: Date.now()
+      };
+      t.msgs.push(wm);
+      t.xDraft = '';
+      H.saveFields(['sms']);
+      if (H.social && typeof H.social.onUserMessage === 'function') {
+        try { H.social.onUserMessage('dm', wm, t.msgs, cid); } catch (err) {}
+      }
+      if (page === 'dm' && dmId === t.id) refreshDmBody(t, false, true);
+      scheduleDmRead(t, wm.at);
+      if (H.relay && H.relay.autoSms) {
+        try { H.relay.autoSms('私信', wm.text, cid); } catch (err) {}
+      }
+      if (isPrimaryThread(t) && typeof H.contactReply === 'function') {
+        H.contactReply(t, wm.text, { onTyping: function (on) { setDmTyping(t.id, on); } });
+      }
+      return;
+    }
     if (!text) return;
     markDmActive(t.id);
     const m = { from: 'me', kind: 'text', text: text, at: Date.now() };

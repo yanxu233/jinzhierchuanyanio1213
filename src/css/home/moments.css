@@ -2089,3 +2089,11 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
   .ddp.x-ddp.x-dark .ddp-item:hover{background:rgba(255,255,255,.03)}
   .ddp.x-ddp.x-dark .ddp-item.on:hover{background:rgba(255,255,255,.08)}
 }
+
+.x-dm-bubble.x-dm-wenxin{display:flex;flex-direction:column;gap:4px;min-width:150px;max-width:min(290px,78%)}
+.x-dm-wx-top{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.72}
+.x-dm-wx-top i{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;background:#4f7cff;color:#fff;font-size:11px}
+.x-dm-wx-q{font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.x-dm-wx-opts{display:flex;flex-wrap:wrap;gap:4px}
+.x-dm-wx-opts span{font-size:11px;padding:2px 7px;border-radius:99px;background:rgba(0,0,0,.06)}
+body.night .x-dm-wx-opts span{background:rgba(255,255,255,.1)}

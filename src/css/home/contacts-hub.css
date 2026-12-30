@@ -637,6 +637,45 @@ body.night .ch-btn.danger{background:rgba(165,82,76,.12);color:#d0a09a;border-co
 }
 .ch-sheet-body .ch-b-nicks{max-height:44vh}
 
+.ch-undo{
+  position:sticky;bottom:10px;z-index:6;
+  margin:10px 16px 0;padding:9px 10px 9px 13px;border-radius:14px;
+  display:flex;align-items:center;gap:10px;
+  background:var(--ch-card);border:1px solid var(--ch-line);box-shadow:var(--ch-shadow);
+  font-size:11.5px;color:var(--ch-ink2);
+}
+.ch-undo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-undo button{
+  flex:none;height:28px;padding:0 12px;border:0;border-radius:999px;
+  background:var(--ch-ink);color:var(--ch-on-ink);
+  font-family:inherit;font-size:11px;font-weight:600;
+}
+.ch-undo button:active{transform:scale(.96);opacity:.88}
+
+/* ---------- 批量账号管理 ---------- */
+.ch-b-accts{display:flex;flex-direction:column;gap:5px}
+.ch-b-acc-row{
+  display:grid;grid-template-columns:28px minmax(0,1fr) auto auto;align-items:center;gap:6px;
+  padding:6px 7px;border-radius:11px;background:var(--ch-soft);
+}
+.ch-b-acc-badge{
+  width:28px;height:28px;border-radius:9px;display:grid;place-items:center;
+  color:#fff;background:var(--tone);font-size:12px;font-weight:700;line-height:1;
+}
+.ch-b-acc-main{min-width:0;display:flex;flex-direction:column;gap:1px}
+.ch-b-acc-main b{font-size:11.5px;font-weight:600;color:var(--ch-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-b-acc-main em{font-style:normal;font-size:9.5px;color:var(--ch-ink3)}
+.ch-b-acc-on,.ch-b-acc-del{
+  height:27px;padding:0 8px;border-radius:8px;border:1px solid var(--ch-line);
+  background:var(--ch-card);color:var(--ch-ink);
+  font-family:inherit;font-size:10px;font-weight:600;white-space:nowrap;
+}
+.ch-b-acc-on.on{background:var(--ch-ink);color:var(--ch-on-ink);border-color:transparent}
+.ch-b-acc-del{color:#a5524c;border-color:rgba(165,82,76,.2);background:rgba(165,82,76,.06)}
+body.night .ch-b-acc-del{color:#d0a09a;border-color:rgba(165,82,76,.26);background:rgba(165,82,76,.12)}
+.ch-b-acc-del:disabled{opacity:.35}
+.ch-b-acc-on:active,.ch-b-acc-del:active{transform:scale(.96)}
+
 /* ---------- 小屏适配 ---------- */
 @media (max-width:420px){
   .ch-head{padding:11px 14px 7px}
@@ -644,6 +683,7 @@ body.night .ch-btn.danger{background:rgba(165,82,76,.12);color:#d0a09a;border-co
   .ch-hero{margin:2px 12px 6px;padding:13px 14px 12px}
   .ch-me,.ch-list,.ch-acc-list,.ch-edit,.ch-acts,.ch-batch{margin-left:12px;margin-right:12px}
   .ch-missing{margin-left:12px;margin-right:12px}
+  .ch-undo{margin-left:12px;margin-right:12px}
   .ch-add-card{margin-left:12px;margin-right:12px}
   .ch-sec{margin-left:17px;margin-right:17px}
   .ch-profile-ava{width:78px;height:78px}

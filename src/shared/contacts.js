@@ -1001,8 +1001,6 @@
     if (!id || id === r.activeId) return false;
     const target = getEntry(id);
     if (!target) return false;
-    /* 没开聊天账号的联系人不能设为当前聊天联系人（仍可在联系人详情单独开关后再切） */
-    if (!accountOn(id, 'chat')) return false;
     const from = r.activeId;
     /* 1) 当前聊天档案归档 */
     const cur = rawChatDoc();

@@ -38,6 +38,7 @@
   let lockWatch = null;
 
   function toast(msg) {
+    if (!isActive()) return;
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
   }
   function ensureRand(g) {
@@ -386,6 +387,7 @@
     } catch (e) {}
   }
   function sfx(kind) {
+    if (!isActive()) return;
     sfxTick++;
     if (!soundOn() || soundVol() <= 0) return;
     const ctx = ac();
@@ -2818,6 +2820,51 @@
       }
     } catch (err) {}
   });
+
+  /* 邀请到点后台处理：关掉大富翁面板后也按 due 决定同意 / 婉拒，重开直接看到结果 */
+  function monoAppOff() { try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('monopoly')); } catch (e) { return false; } }
+  let monoInviteBgTimer = 0;
+  function monoInviteDue() {
+    try {
+      const d = load(); const r = d && d.room;
+      if (!r || r.game) return 0;
+      let due = 0;
+      for (let i = 0; i < ROOM_SEATS; i++) {
+        const s = r.seats[i];
+        if (s && s.kind === 'contact' && s.state === 'pending') {
+          const t = Number(s.due) || 0;
+          if (t > 0 && (!due || t < due)) due = t;
+        }
+      }
+      return due;
+    } catch (e) { return 0; }
+  }
+  function scheduleMonoInviteBg(soon) {
+    if (monoInviteBgTimer) { clearTimeout(monoInviteBgTimer); monoInviteBgTimer = 0; }
+    if (monoAppOff() || isActive()) return;
+    const due = monoInviteDue();
+    if (!due) return;
+    let wait = Math.max(150, due - Date.now());
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 150);
+    monoInviteBgTimer = setTimeout(function () {
+      monoInviteBgTimer = 0;
+      try { monoInviteBgRun(); } catch (e) {}
+    }, wait);
+  }
+  function monoInviteBgRun() {
+    if (monoAppOff() || isActive()) { scheduleMonoInviteBg(); return; }
+    try { if (tickInvites()) save(); } catch (e) {}
+    scheduleMonoInviteBg();
+  }
+  try { scheduleMonoInviteBg(); } catch (e) {}
+  setTimeout(function () { try { monoInviteBgRun(); } catch (e) {} }, 1200);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { monoInviteBgRun(); } catch (e) {} } });
+  window.addEventListener('focus', function () { try { monoInviteBgRun(); } catch (e) {} });
+  window.addEventListener('pageshow', function () { try { monoInviteBgRun(); } catch (e) {} });
+  window.addEventListener('storage', function (e) { if (e && e.key === KEY) { try { scheduleMonoInviteBg(true); } catch (err) {} } });
+  window.addEventListener('yanio-state-write', function (e) { if (e && e.detail && e.detail.key === KEY) { try { scheduleMonoInviteBg(); } catch (err) {} } });
+  window.addEventListener('yanio:panel-close', function () { setTimeout(function () { try { scheduleMonoInviteBg(true); } catch (e) {} }, 0); });
 
   H.register('monopoly', { title: '大富翁', build: build });
 })();
