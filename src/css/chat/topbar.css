@@ -91,7 +91,7 @@
    补上中间这颗，顶栏正好三颗同形。 */
 .peer{
   justify-self:center;display:flex;align-items:center;gap:9px;min-width:0;position:relative;
-  height:40px;padding:0 13px 0 7px;border-radius:20px;
+  min-height:40px;height:auto;padding:2px 13px 2px 7px;border-radius:20px;
   /* 两侧 84(yanio) + 46(⋯) + 20(间距) + 32(内距) ≈ 182。
      胶囊是页面正中，所以上限按「正中两边各留 110」算：100vw - 220。
      这样名字再长也只自己收窄，320 窄屏不会把两侧 pill 顶到叠在一起。 */
@@ -153,13 +153,14 @@ html.night .topbar .peer .avatar svg{color:rgba(38,36,31,.5)}
   70%{transform:scale(.99)}
 }
 .peer-status{
-  display:flex;align-items:center;gap:5px;
+  display:block;
   margin-top:2px;font-size:9px;letter-spacing:.08em;
   color:rgba(255,255,255,.62);
-  white-space:nowrap;
+  white-space:normal;line-height:1.3;
   transition:color .3s ease;
 }
 .peer-status i{
+  display:inline-block;vertical-align:middle;
   width:5px;height:5px;border-radius:50%;
   background:#aee3b4;box-shadow:0 0 7px rgba(174,227,180,.9);
   transition:background .3s ease, box-shadow .3s ease;
@@ -168,13 +169,15 @@ html.night .topbar .peer .avatar svg{color:rgba(38,36,31,.5)}
 
 /* ---------------- 联系人状态（聊天状态 + 心情） ---------------- */
 /* 不在这里 overflow:hidden：状态点自带 7px 柔光，裁到左沿会被切出硬边缺角。
-   长文字交给 .st-chat / .st-mood-text 自己省略。 */
+   胶囊宽度受两侧按钮限制，状态行放不下时在胶囊内换行显示全文，
+   不再把在线状态和心情一起省略成「请勿… / 没…」。 */
 .peer-status{cursor:pointer;max-width:100%;font-size:10px;letter-spacing:.04em}
 .peer-status:focus-visible{outline:1px solid rgba(255,255,255,.5);outline-offset:3px;border-radius:6px}
-.peer-status .st-chat{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.peer-status .st-mood{display:inline-flex;align-items:center;gap:3px;min-width:0}
-.peer-status .st-emoji{font-size:10px;line-height:1}
-.peer-status .st-mood-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.peer-status i.st-dot{margin-right:5px}
+.peer-status .st-chat{white-space:normal;overflow-wrap:anywhere}
+.peer-status .st-mood{display:inline-block;vertical-align:middle;max-width:100%}
+.peer-status .st-emoji{font-size:10px;line-height:1;margin-right:2px}
+.peer-status .st-mood-text{white-space:normal;overflow-wrap:anywhere}
 i.st-dot{width:6px;height:6px;flex:none;border-radius:50%;background:#aee3b4;box-shadow:0 0 7px rgba(174,227,180,.9)}
 i.st-dot.tone-online{background:#aee3b4;box-shadow:0 0 7px rgba(174,227,180,.9)}
 i.st-dot.tone-justnow{background:transparent;box-shadow:inset 0 0 0 1.5px #aee3b4}

@@ -57,6 +57,8 @@
   const CARD_MAX = 180;
   const MAX_ACTIONS = 5;
   const MAX_PENDING_IN = 8;
+  /* 聊天页快捷触碰创建的申请：到点由聊天框取回结果并回消息，避免再弹一遍触碰通知 */
+  const quickRecordIds = Object.create(null);
 
   const TOUCH_ACT_PATH = 'import.触碰动作';
   const TOUCH_MSG_PATH = 'import.触碰留言';
@@ -1372,7 +1374,10 @@
     });
     if (!changed) return false;
     save();
-    notifyList.forEach(function (r) { notifyDecision(r); });
+    notifyList.forEach(function (r) {
+      if (quickRecordIds[r.id]) { delete quickRecordIds[r.id]; return; }
+      notifyDecision(r);
+    });
     updateBadge();
     if (!notifyList.length) schedulePendingTimers();
     return true;
@@ -3469,6 +3474,7 @@
     quickRecord: function (cid, actIds, note) {
       if (appOff('touch')) return false;
       const cidArg = String(cid || activeCid() || 'ta');
+      let out = null;
       const ok = withContactData(cidArg, function () {
         const list = (Array.isArray(actIds) ? actIds : []).slice(0, MAX_ACTIONS).map(function (id) {
           return actionOf(canonicalActionId(id) || id);
@@ -3476,24 +3482,102 @@
         if (!list.length) return false;
         const snaps = actionSnapshots(list);
         const now = Date.now();
+        const due = now + rint(3500, 7000);
         const rec = {
-          id: uid('tc'), kind: 'touch', from: 'user',
+          id: uid('tc'), kind: 'request', from: 'user',
           action: list[0].id, actions: list.map(function (a) { return a.id; }),
           card: String(note == null ? '' : note).trim().slice(0, 180),
-          cardSource: 'preset', status: 'done', at: now, decidedAt: now, due: 0,
+          cardSource: 'preset', status: 'pending', at: now, decidedAt: 0, due: due,
           read: true, reply: ''
+        };
+        if (snaps) rec.actionSnaps = snaps;
+        quickRecordIds[rec.id] = 1;
+        DATA.records.unshift(rec);
+        trimRecords();
+        save();
+        out = { id: rec.id, cid: cidArg, due: due };
+        return true;
+      });
+      if (!ok || !out) return false;
+      updateBadge();
+      try { if (dataCid === activeCid() && appRoot && appRoot.isConnected) renderApp({ keepScroll: true }); } catch (e) {}
+      const waitCid = cidArg;
+      const wait = Math.max(200, Math.min(30000, out.due - Date.now() + 120));
+      setTimeout(function () { processDecisionsFor(waitCid); }, wait);
+      return out;
+    },
+    /* 取回聊天页快捷触碰的结果；到点仍未判定则在这里直接判定（同意 / 婉拒按触碰设置的概率） */
+    quickResolve: function (cid, id) {
+      if (appOff('touch')) return null;
+      const cidArg = String(cid || activeCid() || 'ta');
+      const recId = String(id || '');
+      let out = null;
+      const changed = withContactData(cidArg, function () {
+        const rec = DATA.records.filter(function (r) { return r.id === recId; })[0];
+        if (!rec) return false;
+        let ch = false;
+        if (rec.kind === 'request' && rec.from === 'user' && rec.status === 'pending') {
+          const now = Date.now();
+          let due = Number(rec.due) || 0;
+          if (!due) {
+            rec.due = now + rint(2500, 5500);
+            due = rec.due;
+            ch = true;
+          }
+          if (now >= due - 80) {
+            const ok = Math.random() * 100 < clampNum(DATA.settings.acceptPct, 75, 0, 100);
+            rec.status = ok ? 'accepted' : 'rejected';
+            rec.decidedAt = now;
+            rec.reply = pick(ok ? ACCEPT_REPLIES : REJECT_REPLIES);
+            ch = true;
+          }
+        }
+        if (ch) {
+          save();
+          if (rec.status !== 'pending') delete quickRecordIds[rec.id];
+        }
+        out = { id: rec.id, status: rec.status, reply: rec.reply || '', accepted: rec.status === 'accepted' };
+        return ch;
+      });
+      if (changed) {
+        updateBadge();
+        refreshIfVisible();
+      }
+      return out;
+    },
+    /* TA 同意后反撩：用当前开启的动作生成一条联系人触碰记录，并把动作标签返回给聊天框 */
+    quickBackTouch: function (cid, note) {
+      if (appOff('touch')) return null;
+      const cidArg = String(cid || activeCid() || 'ta');
+      let out = null;
+      const ok = withContactData(cidArg, function () {
+        const actions = enabledActions();
+        if (!actions.length) return false;
+        const chosen = pickActionSet(actions, DATA.settings.touchMin, DATA.settings.touchMax);
+        if (!chosen.length) return false;
+        const snaps = actionSnapshots(chosen);
+        const now = Date.now();
+        const rec = {
+          id: uid('tc'), kind: 'touch', from: 'contact',
+          action: chosen[0].id, actions: chosen.map(function (a) { return a.id; }),
+          card: String(note == null ? '' : note).trim().slice(0, 180),
+          cardSource: 'preset', status: 'done', at: now, decidedAt: now, due: 0,
+          read: false, reply: ''
         };
         if (snaps) rec.actionSnaps = snaps;
         DATA.records.unshift(rec);
         trimRecords();
         save();
+        out = {
+          id: rec.id,
+          labels: chosen.map(function (a) { return String((a && a.label) || '').trim(); }).filter(Boolean)
+        };
         return true;
       });
-      if (ok) {
-        updateBadge();
-        try { if (dataCid === activeCid() && appRoot && appRoot.isConnected) renderApp({ keepScroll: true }); } catch (e) {}
-      }
-      return ok;
+      if (!ok || !out) return null;
+      updateBadge();
+      try { if (dataCid === activeCid() && appRoot && appRoot.isConnected) renderApp({ keepScroll: true }); } catch (e) {}
+      return out;
     },
     checkActive: function () {
       ensureData();

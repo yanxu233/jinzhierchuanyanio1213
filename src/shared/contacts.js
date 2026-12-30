@@ -1265,7 +1265,8 @@
           for (let i = 0; i < msgs.length; i++) {
             const m = msgs[i];
             if (!m) continue;
-            last = m;
+            /* 居中系统行（如通话记录）不改变未读口径的「最后一条真实消息」 */
+            if (m.from === 'me' || m.from === 'them') last = m;
             if (m.from !== 'them' || m.viaPhone) continue;
             const at = numAt(m.at);
             if (!at) continue;

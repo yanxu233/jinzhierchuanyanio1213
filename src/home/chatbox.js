@@ -72,6 +72,35 @@
     } catch (e) {}
     return '';
   }
+  /* 落库用：图片引用必须是能跨刷新存活的 mref / dataURL / http(s)。
+     以前这里直接写 resolveImg 的结果，会把 mref 换成临时的 blob: 地址存进聊天记录，
+     刷新后 blob 失效，联系人发来的表情包 / 图片就变成裂图。 */
+  function persistImg(ref, prefix) {
+    const s = String(ref || '').trim();
+    if (!s) return '';
+    if (s.indexOf('mref:') === 0 || /^(https?:\/\/)/i.test(s)) return s;
+    if (/^data:image\//i.test(s)) {
+      try {
+        const M = Y.store && Y.store.media;
+        if (M && typeof M.hold === 'function') {
+          const held = M.hold(s, prefix || 'cb');
+          if (held) return held;
+        }
+      } catch (e) {}
+      return s;
+    }
+    if (/^blob:/i.test(s)) {
+      try {
+        const M = Y.store && Y.store.media;
+        if (M && typeof M.refFromSrc === 'function') {
+          const back = M.refFromSrc(s);
+          if (back) return back;
+        }
+      } catch (e) {}
+      return s;
+    }
+    return s;
+  }
   function retryImgWithRaw(ref, deliverFn) {
     try {
       const M = Y.store && Y.store.media;
@@ -183,6 +212,7 @@
     if (!m.text && !m.img) return false;
     if (item.fwd) m.fwd = String(item.fwd);
     if (item.snow) m.snow = 1;
+    if (item.extra && typeof item.extra === 'object') Object.assign(m, item.extra);
     thread.msgs.push(m);
     H.save();
     if (m.from === 'them') emitContact(thread, m, !!item.fwd);
@@ -233,7 +263,7 @@
     if (!Array.isArray(out.chats[cid])) out.chats[cid] = [];
     if (!out.unread || typeof out.unread !== 'object') out.unread = {};
     const at = Number(item.at) || Date.now();
-    let imgSrc = item.img ? resolveImg(item.img) : '';
+    let imgSrc = item.img ? persistImg(item.img, 'box') : '';
     if (item.img && !imgSrc) {
       if (!item._imgRetry) {
         return retryImgWithRaw(item.img, function (data) {
@@ -273,7 +303,7 @@
     if (!d || typeof d !== 'object') d = out.chats[id] = { messages: [] };
     if (!Array.isArray(d.messages)) d.messages = [];
     const at = Number(item.at) || Date.now();
-    let imgSrc = item.img ? resolveImg(item.img) : '';
+    let imgSrc = item.img ? persistImg(item.img, 'box') : '';
     if (item.img && !imgSrc) {
       if (!item._imgRetry) {
         return retryImgWithRaw(item.img, function (data) {
@@ -290,6 +320,7 @@
       at: at
     };
     if (item.img) m.img = imgSrc;
+    if (item.img && item.sticker) m.sticker = 1;
     if (item.fwd) m.fwd = String(item.fwd);
     if (item.snow) m.snow = 1;
     if (!m.text && !m.img) return false;
@@ -300,7 +331,7 @@
     const ok = writeJSON('yanio.tchat.v1', out);
     if (ok && m.from === 'ta' && !item.silent && !item.fwd) {
       emitBoxMessage('tchat', id, {
-        at: at, kind: m.kind || 'text', text: m.text || '', img: m.img || '', sticker: 0
+        at: at, kind: m.kind || 'text', text: m.text || '', img: m.img || '', sticker: m.sticker ? 1 : 0
       }, item);
     }
     return ok;
@@ -315,7 +346,7 @@
     if (!th || typeof th !== 'object') th = out.dms[cid] = { messages: [], unread: 0, draft: '', pending: [], lastAt: 0 };
     if (!Array.isArray(th.messages)) th.messages = [];
     const at = Number(item.at) || Date.now();
-    let imgSrc = item.img ? resolveImg(item.img) : '';
+    let imgSrc = item.img ? persistImg(item.img, 'box') : '';
     if (item.img && !imgSrc) {
       if (!item._imgRetry) {
         return retryImgWithRaw(item.img, function (data) {
@@ -336,6 +367,7 @@
     }
     if (!m.text && !m.img) return false;
     if (item.extra && typeof item.extra === 'object') Object.assign(m, item.extra);
+    if (m.gift || m.kind === 'gift') m.type = 'gift';
     th.messages.push(m);
     if (th.messages.length > 200) th.messages = th.messages.slice(-200);
     th.lastAt = Math.max(Number(th.lastAt) || 0, at);
@@ -366,6 +398,13 @@
         if (['chat', 'sms', 'music', 'moments', 'vchat', 'qchat', 'tchat'].indexOf(accKey) >= 0 && !CR.accountOn(id, accKey)) return false;
       }
     } catch (e) {}
+    /* 结构化消息（礼物 / 音乐 / 问心 / 触碰 / 红包等）可直接写在 payload 顶层，也可放 extra 里 */
+    const extra = Object.assign({}, (p.extra && typeof p.extra === 'object') ? p.extra : {});
+    if (p.kind && p.kind !== 'image' && p.kind !== 'text') extra.kind = String(p.kind);
+    if (p.gift && typeof p.gift === 'object') extra.gift = p.gift;
+    if (p.music && typeof p.music === 'object') extra.music = p.music;
+    if (p.wenxin && typeof p.wenxin === 'object') extra.wenxin = p.wenxin;
+    if (p.touch && typeof p.touch === 'object') extra.touch = p.touch;
     const item = {
       from: opts.from === 'me' ? 'me' : 'ta',
       text: p.text != null ? String(p.text) : '',
@@ -373,9 +412,10 @@
       caption: p.caption != null ? String(p.caption) : (p.text != null ? String(p.text) : ''),
       fwd: p.fwd != null ? String(p.fwd) : (opts.fwd != null ? String(opts.fwd) : ''),
       snow: p.snow != null ? !!p.snow : !!opts.snow,
+      sticker: !!(p.sticker || (p.extra && p.extra.sticker)),
       at: Number(p.at) || Date.now(),
       silent: !!opts.silent,
-      extra: p.extra
+      extra: Object.keys(extra).length ? extra : null
     };
     let ok = false;
     if (box === 'chat') ok = deliverChat(id, item);
@@ -398,12 +438,245 @@
     return sent;
   }
 
+  /* ---------------- 音乐卡片 / 一起听：七个聊天框共用 ---------------- */
+  var MUSIC_KEY = 'yanio.music.v1';
+  function escMusic(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function readMusicDoc() {
+    try {
+      var raw = localStorage.getItem(MUSIC_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  function findInvite(inviteId) {
+    if (!inviteId) return null;
+    try {
+      var d = readMusicDoc();
+      var arr = d && Array.isArray(d.invites) ? d.invites : [];
+      for (var i = 0; i < arr.length; i++) {
+        if (arr[i] && String(arr[i].id) === String(inviteId)) return arr[i];
+      }
+    } catch (e) {}
+    return null;
+  }
+  function inviteView(mu) {
+    if (!mu || typeof mu !== 'object' || !(mu.invite || mu.inviteId)) return null;
+    var inv = findInvite(mu.inviteId);
+    var state = inv ? String(inv.state || 'pending') : String(mu.inviteState || 'pending');
+    if (['pending', 'accepted', 'later', 'rejected'].indexOf(state) < 0) state = 'pending';
+    var by = inv ? (inv.by === 'ta' ? 'ta' : 'me') : (mu.inviteBy === 'ta' ? 'ta' : 'me');
+    return {
+      id: String(mu.inviteId || (inv && inv.id) || ''),
+      state: state,
+      by: by,
+      trackId: String((inv && inv.trackId) || mu.id || ''),
+      trackTitle: String((inv && inv.trackTitle) || mu.title || ''),
+      trackArtist: String((inv && inv.trackArtist) || mu.artist || '')
+    };
+  }
+  function inviteStatus(view) {
+    if (!view) return '';
+    if (view.state === 'accepted') return '已答应，正在一起听';
+    if (view.state === 'later') return view.by === 'me' ? 'TA 说等会儿再听' : '你说等会儿';
+    if (view.state === 'rejected') return view.by === 'me' ? 'TA 婉拒了' : '已婉拒';
+    return view.by === 'me' ? '已邀请 TA 一起听' : 'TA 邀你一起听';
+  }
+  /* opts: { cls, tag, defaultTitle, canAnswer } —— 各聊天框直接塞进消息气泡即可 */
+  function musicCardHtml(m, opts) {
+    opts = opts || {};
+    var mu = (m && m.music && typeof m.music === 'object') ? m.music : {};
+    var title = String(mu.title == null ? '' : mu.title).trim() || (opts.defaultTitle || '分享音乐');
+    var artist = String(mu.artist == null ? '' : mu.artist).trim();
+    var id = String(mu.id || mu.trackId || '').trim();
+    var view = inviteView(mu);
+    if (!view) {
+      return '<button type="button" class="mc-card mc-song' + (opts.cls ? ' ' + opts.cls : '') + '" data-music-play="' + escMusic(id) + '"' + (id ? '' : ' disabled') + ' aria-label="播放 ' + escMusic(title) + '">' +
+        '<span class="mc-ic" aria-hidden="true">♪</span>' +
+        '<span class="mc-main"><b>' + escMusic(title) + '</b>' + (artist ? '<em>' + escMusic(artist) + '</em>' : '') + '</span>' +
+        '<span class="mc-tag">' + escMusic(opts.tag || '音乐') + '</span>' +
+      '</button>';
+    }
+    var status = inviteStatus(view);
+    var canAnswer = view.by === 'ta' && view.state === 'pending' && opts.canAnswer !== false;
+    var acts = canAnswer
+      ? '<button type="button" data-music-inv-answer="accepted" data-invite-id="' + escMusic(view.id) + '">答应</button>' +
+        '<button type="button" data-music-inv-answer="later" data-invite-id="' + escMusic(view.id) + '">等会儿</button>' +
+        '<button type="button" data-music-inv-answer="rejected" data-invite-id="' + escMusic(view.id) + '">婉拒</button>'
+      : '';
+    return '<div class="mc-card mc-invite' + (opts.cls ? ' ' + opts.cls : '') + '" data-invite-id="' + escMusic(view.id) + '" data-invite-state="' + escMusic(view.state) + '">' +
+      '<button type="button" class="mc-hit" data-music-play="' + escMusic(id || view.trackId) + '"' + ((id || view.trackId) ? '' : ' disabled') + ' aria-label="播放 ' + escMusic(title) + '">' +
+        '<span class="mc-ic mc-ic-inv" aria-hidden="true">♫</span>' +
+        '<span class="mc-main"><b>' + escMusic(title) + '</b>' + (artist ? '<em>' + escMusic(artist) + '</em>' : '') + '</span>' +
+        '<span class="mc-tag">一起听</span>' +
+      '</button>' +
+      '<div class="mc-state' + (view.state === 'accepted' ? ' live' : '') + '"><i></i><span data-mc-state>' + escMusic(status) + '</span></div>' +
+      '<div class="mc-acts"' + (canAnswer ? '' : ' hidden') + '>' + acts + '</div>' +
+    '</div>';
+  }
+  function refreshMusicCards(root) {
+    root = root || document;
+    if (!root || !root.querySelectorAll) return;
+    var nodes = root.querySelectorAll('.mc-invite[data-invite-id]');
+    Array.prototype.forEach.call(nodes, function (el) {
+      var id = el.getAttribute('data-invite-id');
+      var inv = findInvite(id);
+      if (!inv) return;
+      var state = ['pending', 'accepted', 'later', 'rejected'].indexOf(inv.state) >= 0 ? inv.state : 'pending';
+      var view = { id: id, state: state, by: inv.by === 'ta' ? 'ta' : 'me' };
+      el.setAttribute('data-invite-state', state);
+      var txt = el.querySelector('[data-mc-state]');
+      if (txt) txt.textContent = inviteStatus(view);
+      var st = el.querySelector('.mc-state');
+      if (st) st.classList.toggle('live', state === 'accepted');
+      var acts = el.querySelector('.mc-acts');
+      if (acts) {
+        var canAnswer = view.by === 'ta' && state === 'pending';
+        acts.hidden = !canAnswer;
+        acts.innerHTML = canAnswer
+          ? '<button type="button" data-music-inv-answer="accepted" data-invite-id="' + escMusic(id) + '">答应</button>' +
+            '<button type="button" data-music-inv-answer="later" data-invite-id="' + escMusic(id) + '">等会儿</button>' +
+            '<button type="button" data-music-inv-answer="rejected" data-invite-id="' + escMusic(id) + '">婉拒</button>'
+          : '';
+      }
+    });
+  }
+  function ensureMusicReady() {
+    if (window.YanioMusic && typeof window.YanioMusic.quickInvite === 'function') return Promise.resolve(true);
+    return new Promise(function (resolve) {
+      var L = window.YanioLazy;
+      if (!L || typeof L.load !== 'function') { resolve(false); return; }
+      try {
+        Promise.resolve(L.load('music')).then(function () {
+          resolve(!!(window.YanioMusic && typeof window.YanioMusic.quickInvite === 'function'));
+        }, function () { resolve(false); });
+      } catch (e) { resolve(false); }
+    });
+  }
+  function playMusicById(id) {
+    if (!id) return;
+    function run() {
+      var M = window.YanioMusic;
+      if (M && typeof M.playById === 'function') {
+        var ok = M.playById(id);
+        if (ok === false && H && typeof H.toast === 'function') H.toast('这首歌已经不在曲库了');
+      } else if (H && typeof H.toast === 'function') H.toast('音乐还没准备好，刷新后再试');
+    }
+    if (window.YanioMusic && typeof window.YanioMusic.playById === 'function') { run(); return; }
+    ensureMusicReady().then(function (ok) { if (ok) run(); else if (H && typeof H.toast === 'function') H.toast('音乐还没准备好，刷新后再试'); });
+  }
+  function inviteMusic(cid, trackId, cb) {
+    ensureMusicReady().then(function (ok) {
+      if (!ok) { if (cb) cb({ ok: false, error: '音乐还没准备好，请刷新后再试' }); return; }
+      var res;
+      try { res = window.YanioMusic.quickInvite(String(cid || ''), String(trackId || '')); } catch (e) { res = { ok: false, error: '邀请失败，请重试' }; }
+      if (cb) cb(res || { ok: false, error: '邀请失败，请重试' });
+    });
+  }
+  function answerInvite(inviteId, answer) {
+    if (!inviteId) return;
+    function run() {
+      var M = window.YanioMusic;
+      if (M && typeof M.answerInvite === 'function') {
+        var res = M.answerInvite(inviteId, answer);
+        if (res && res.ok === false && H && typeof H.toast === 'function' && res.error) H.toast(res.error);
+        refreshMusicCards(document);
+      }
+    }
+    if (window.YanioMusic && typeof window.YanioMusic.answerInvite === 'function') { run(); return; }
+    ensureMusicReady().then(function (ok) { if (ok) run(); });
+  }
+  function inviteMusicPayload(track, inv) {
+    return {
+      kind: 'music',
+      text: '邀请你一起听《' + String((track && track.title) || '一首歌') + '》',
+      music: {
+        id: String((track && track.id) || ''),
+        title: String((track && track.title) || ''),
+        artist: String((track && track.artist) || ''),
+        dur: Math.max(0, Number(track && track.dur) || 0),
+        invite: 1,
+        inviteId: String((inv && inv.id) || ''),
+        inviteState: String((inv && inv.state) || 'pending'),
+        inviteBy: 'me'
+      }
+    };
+  }
+  function songMusicPayload(track) {
+    return {
+      kind: 'music',
+      text: '分享音乐：《' + String((track && track.title) || '一首歌') + '》',
+      music: {
+        id: String((track && track.id) || ''),
+        title: String((track && track.title) || ''),
+        artist: String((track && track.artist) || ''),
+        dur: Math.max(0, Number(track && track.dur) || 0)
+      }
+    };
+  }
+
+  try {
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var ans = t.closest('[data-music-inv-answer]');
+      if (ans) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (ans.disabled) return;
+        var card = ans.closest('[data-invite-id]');
+        var id = ans.getAttribute('data-invite-id') || (card && card.getAttribute('data-invite-id')) || '';
+        answerInvite(id, ans.getAttribute('data-music-inv-answer') || '');
+        return;
+      }
+      var play = t.closest('[data-music-play]');
+      if (play) {
+        if (play.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        playMusicById(play.getAttribute('data-music-play') || '');
+      }
+    }, true);
+  } catch (e) {}
+  try {
+    window.addEventListener('yanio:music-invite', function () {
+      refreshMusicCards(document);
+      var f = document.getElementById('chat-frame');
+      if (f && f.contentWindow) {
+        try { f.contentWindow.postMessage({ type: 'yanio:music-invite' }, '*'); } catch (e) {}
+      }
+    });
+    window.addEventListener('message', function (e) {
+      var d = e && e.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'yanio:music-play') playMusicById(String(d.id || ''));
+      else if (d.type === 'yanio:music-inv-answer') answerInvite(String(d.inviteId || d.id || ''), String(d.answer || d.v || ''));
+      else if (d.type === 'yanio:music-open') {
+        if (H && typeof H.openApp === 'function') H.openApp('music');
+      }
+    });
+  } catch (e) {}
+
   if (H) {
     H.chatBox = {
       LABEL: clone(BOX_LABEL),
       deliver: deliver,
       deliverAny: deliverAny,
-      resolveImg: resolveImg
+      resolveImg: resolveImg,
+      music: {
+        inviteView: inviteView,
+        inviteStatus: inviteStatus,
+        cardHtml: musicCardHtml,
+        refreshCards: refreshMusicCards,
+        playById: playMusicById,
+        invite: inviteMusic,
+        answerInvite: answerInvite,
+        invitePayload: inviteMusicPayload,
+        songPayload: songMusicPayload,
+        ensureReady: ensureMusicReady
+      }
     };
   }
 })();

@@ -2486,7 +2486,7 @@
     }
     return true;
   }
-  function workImageDataUrl(w, cb) {
+  function workImageDataUrl(w, cb, opts) {
     let done = false;
     const finish = function (data) {
       if (done) return;
@@ -2494,14 +2494,14 @@
       cb(data || '');
     };
     const fallback = function () {
-      try { finish('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(workSvgString(w))); }
+      try { finish('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(workSvgString(w, opts))); }
       catch (e) { finish(''); }
     };
     try {
       workPngDataUrl(w, function (data) {
         if (data) finish(data);
         else fallback();
-      });
+      }, opts);
     } catch (e) { fallback(); }
     setTimeout(function () { if (!done) fallback(); }, 2600);
   }
@@ -4605,7 +4605,7 @@
     opts = opts || {};
     const lite = !!opts.lite;
     const defs = globalDefsMarkup().replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
-    const themeNow = curTheme();
+    const themeNow = normTheme(opts.theme || curTheme());
     const inkRef = themeNow === 'paper' ? 'url(#xjInkPaper)' : (themeNow === 'kraft' ? 'url(#xjInkKraft)' : (themeNow === 'night' ? 'url(#xjInkNight)' : 'url(#xjInk)'));
     const style = '<style>' +
       '.xj-line{fill:none;stroke:' + inkRef + ';stroke-width:3;stroke-linecap:round;stroke-linejoin:round}' +
@@ -4614,14 +4614,14 @@
       '.xj-txt{font-family:' + HAND_FONT + ';font-weight:400}' +
       '.xj-obj{overflow:visible}' +
       '</style>';
-    const inner = (w.objects || []).map(function (o) { return renderObject(o, { animate: false, lite: lite }); }).join('');
+    const inner = (w.objects || []).map(function (o) { return renderObject(o, { animate: false, lite: lite, theme: themeNow }); }).join('');
     const ox = Number(w && w.ox) || 0, oy = Number(w && w.oy) || 0;
     const objs = (ox || oy) ? '<g transform="translate(' + (-ox).toFixed(1) + ' ' + (-oy).toFixed(1) + ')">' + inner + '</g>' : inner;
     const d = workDims(w);
-    const px = workPixelSize(w);
+    const px = opts.px || workPixelSize(w);
     return '<?xml version="1.0" encoding="UTF-8"?>' +
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + d.w + ' ' + d.h + '" width="' + px.w + '" height="' + px.h + '">' +
-      defs + style + sceneMarkup(lite, {}, d) + objs + '</svg>';
+      defs + style + sceneMarkup(lite, {}, d, themeNow) + objs + '</svg>';
   }
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
@@ -4643,17 +4643,18 @@
     downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), 'yanio-snow-' + w.id + '.svg');
     H.toast('已导出 SVG');
   }
-  function workPngDataUrl(w, cb) {
+  function workPngDataUrl(w, cb, opts) {
+    opts = opts || {};
     /* 旧 iOS / 低配 + 流畅模式：生成 PNG（聊天发送 / 存相册 / 导出）也用轻量场景，
        跳过逐对象滤镜与重模糊，避免光栅化卡住主线程 */
-    const svg = workSvgString(w, { lite: perfLite() });
+    const svg = workSvgString(w, { lite: perfLite(), theme: opts.theme, px: opts.px });
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = function () {
       try {
         const c = document.createElement('canvas');
-        const px = workPixelSize(w);
+        const px = opts.px || workPixelSize(w);
         c.width = px.w;
         c.height = px.h;
         const ctx = c.getContext('2d');
@@ -5285,48 +5286,270 @@
   H.register('xueji', { title: '雪迹', build: build });
   try { syncThemeChrome(); } catch (e) {}
 
-  /* 聊天页快捷雪迹：把一句话写成雪地上的文字作品并存进记录，返回图片消息内容 */
-  function quickPayload(text, cid, cb) {
-    text = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 30);
-    if (!text) { if (cb) cb(null); return; }
-    const cidArg = String(cid || activeCid() || 'ta');
-    let work = null;
-    withContactData(cidArg, function () {
-      if (!Array.isArray(DATA.canvases) || !DATA.canvases.length) {
-        DATA.canvases = [{ id: 'c1', createdAt: Date.now(), ratio: '9:13', size: 'medium' }];
-      }
-      let canvasId = DATA.currentCanvasId;
-      if (!canvasOf(canvasId)) { canvasId = DATA.canvases[0].id; DATA.currentCanvasId = canvasId; }
-      const d = canvasDims(canvasId);
-      const o = {
-        id: uid('o'), kind: 'text', text: text, source: 'user_input', cardId: '',
-        x: d.w / 2, y: d.h / 2, size: 'medium', scale: 1,
-        rotation: rnd(-4, 4), style: 'snow', color: colorVal('snow'), decorations: []
-      };
-      const m = textMetrics(o);
-      const maxW = Math.max(48, d.w - 36);
-      if (m.w > maxW) o.scale = Math.max(0.45, maxW / m.w);
-      const now = Date.now();
-      work = {
-        id: uid('w'), creator: 'user', type: 'text', createdAt: now,
-        sent: true, read: true, canvasId: canvasId, cw: d.w, ch: d.h,
-        objects: [o], fav: false, trigger: ''
-      };
-      DATA.works.push(work);
-      trimSnowWorks();
-      DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: now, read: true });
-      save();
+  /* 聊天页快捷雪迹：聊天里的小画板（写字 / 涂鸦 / 选画板与字号）保存成雪迹作品并返回图片消息内容 */
+  function workPixelSizeFor(dims, bsize) {
+    const cs = sizeCfg(bsize);
+    const k = Math.min(cs.px / Math.max(1, dims.w), 1600 / Math.max(1, dims.h));
+    return { w: Math.max(1, Math.round(dims.w * k)), h: Math.max(1, Math.round(dims.h * k)) };
+  }
+  function quickColors(theme) {
+    const th = normTheme(theme);
+    return COLORS.map(function (c) {
+      return { id: c.id, label: colorLabel(c, th), value: c.value, css: colorCss(c, th) };
     });
+  }
+  function quickPaintColor(color, theme) {
+    return paintColor(color, theme);
+  }
+  function quickInfo(cid) {
+    const cidArg = String(cid || activeCid() || 'ta');
+    return withContactData(cidArg, function () {
+      const c = canvasOf(DATA.currentCanvasId) || (DATA.canvases && DATA.canvases[0]) || { ratio: '9:13', size: 'medium' };
+      return {
+        theme: curTheme(),
+        ratio: normRatio(c.ratio),
+        boardSize: normSize(c.size),
+        themes: BOARD_THEMES.map(function (t) { return { id: t.id, name: t.name, note: t.note }; }),
+        ratios: BOARD_RATIOS.map(function (r) { return { id: r.id, label: r.label, w: r.w, h: r.h }; }),
+        sizes: BOARD_SIZES.map(function (sz) { return { id: sz.id, label: sz.label }; })
+      };
+    });
+  }
+  function normDraftObjects(draft) {
+    const dims = dimsFromRatio(normRatio(draft && draft.ratio));
+    const rawList = Array.isArray(draft && draft.objects) ? draft.objects : [];
+    const out = [];
+    rawList.forEach(function (raw) {
+      if (!raw || typeof raw !== 'object') return;
+      const o = clone(raw);
+      if (o.kind === 'text') {
+        const text = String(o.text == null ? '' : o.text).replace(/\r/g, '').trim();
+        if (!text) return;
+        o.id = o.id ? String(o.id) : uid('o');
+        o.kind = 'text';
+        o.text = text.slice(0, 120);
+        o.source = o.source || 'user_input';
+        o.cardId = o.cardId || '';
+        o.size = (o.size === 'small' || o.size === 'large') ? o.size : 'medium';
+        o.scale = clampNum(o.scale, 1, 0.4, 4);
+        o.rotation = isFinite(Number(o.rotation)) ? Number(o.rotation) : 0;
+        o.x = isFinite(Number(o.x)) ? Number(o.x) : dims.w / 2;
+        o.y = isFinite(Number(o.y)) ? Number(o.y) : dims.h / 2;
+        o.style = o.style || 'snow';
+        o.color = o.color || LINE;
+        o.decorations = Array.isArray(o.decorations) ? o.decorations : [];
+        fitObject(o, dims);
+        out.push(o);
+      } else if (o.kind === 'stroke') {
+        const pts = Array.isArray(o.points) ? o.points.filter(function (pt) {
+          return Array.isArray(pt) && isFinite(Number(pt[0])) && isFinite(Number(pt[1]));
+        }).map(function (pt) {
+          return [clamp(Number(pt[0]), 0, dims.w), clamp(Number(pt[1]), 0, dims.h)];
+        }) : [];
+        if (!pts.length) return;
+        o.id = o.id ? String(o.id) : uid('o');
+        o.kind = 'stroke';
+        o.points = pts;
+        o.strokeWidth = clampNum(o.strokeWidth, 4.8, 1, 18);
+        o.color = o.color || LINE;
+        o.decorations = Array.isArray(o.decorations) ? o.decorations : [];
+        finalizeStroke(o);
+        out.push(o);
+      } else if (o.kind === 'pattern') {
+        o.id = o.id ? String(o.id) : uid('o');
+        o.width = clampNum(o.width, 60, 20, 240);
+        o.height = clampNum(o.height, 60, 20, 240);
+        o.rotation = isFinite(Number(o.rotation)) ? Number(o.rotation) : 0;
+        o.x = isFinite(Number(o.x)) ? Number(o.x) : dims.w / 2;
+        o.y = isFinite(Number(o.y)) ? Number(o.y) : dims.h / 2;
+        o.aux = Array.isArray(o.aux) ? o.aux : [];
+        o.decorations = Array.isArray(o.decorations) ? o.decorations : [];
+        fitObject(o, dims);
+        out.push(o);
+      }
+    });
+    return out;
+  }
+  function quickAddText(draft, opts) {
+    opts = opts || {};
+    draft = draft || {};
+    const text = String(opts.text == null ? '' : opts.text).replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, 120);
+    if (!text) return null;
+    const dims = dimsFromRatio(normRatio(draft.ratio));
+    const size = (opts.size === 'small' || opts.size === 'large') ? opts.size : 'medium';
+    const color = opts.color || colorVal('snow');
+    const prevTexts = (Array.isArray(draft.objects) ? draft.objects : []).filter(function (x) { return x && x.kind === 'text'; });
+    const o = {
+      id: uid('o'), kind: 'text', text: text, source: 'user_input', cardId: '',
+      x: dims.w / 2, y: dims.h / 2, size: size, scale: 1,
+      rotation: rnd(-4, 4), style: 'snow', color: color, decorations: []
+    };
+    const m = textMetrics(o);
+    const maxW = Math.max(48, dims.w - 36);
+    if (m.w > maxW) o.scale = Math.max(0.45, maxW / m.w);
+    if (prevTexts.length) {
+      const step = Math.min(Math.max(40, dims.h * 0.14), 86);
+      const k = prevTexts.length;
+      o.y = clamp(dims.h / 2 + ((k % 2) ? 1 : -1) * Math.ceil(k / 2) * step, 24, dims.h - 24);
+    }
+    if (opts.at && isFinite(Number(opts.at.x)) && isFinite(Number(opts.at.y))) {
+      o.x = Number(opts.at.x);
+      o.y = Number(opts.at.y);
+    }
+    fitObject(o, dims);
+    return o;
+  }
+  function quickHitText(draft, x, y) {
+    const list = Array.isArray(draft && draft.objects) ? draft.objects : [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const o = list[i];
+      if (!o || o.kind !== 'text') continue;
+      const r = objRect(o);
+      if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return i;
+    }
+    return -1;
+  }
+  function quickPreviewSvg(draft) {
+    draft = draft || {};
+    const dims = dimsFromRatio(normRatio(draft.ratio));
+    const th = normTheme(draft.theme);
+    const lite = perfLite();
+    const objs = normDraftObjects(draft);
+    const defs = globalDefsMarkup().replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+    const inkRef = th === 'paper' ? 'url(#xjInkPaper)' : (th === 'kraft' ? 'url(#xjInkKraft)' : (th === 'night' ? 'url(#xjInkNight)' : 'url(#xjInk)'));
+    const style = '<style>' +
+      '.xj-line{fill:none;stroke:' + inkRef + ';stroke-width:3;stroke-linecap:round;stroke-linejoin:round}' +
+      '.xj-strk{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:.96}' +
+      '.xj-deco .xj-line{stroke-width:3.1}' +
+      '.xj-txt{font-family:' + HAND_FONT + ';font-weight:400}' +
+      '.xj-obj{overflow:visible}' +
+      '</style>';
+    const selId = draft.selectedId ? String(draft.selectedId) : '';
+    const body = objs.map(function (o) {
+      let html = '<g data-cq-oid="' + esc(o.id) + '">' + renderObject(o, { animate: false, lite: lite, theme: th }) + '</g>';
+      if (selId && o.id === selId && o.kind === 'text') {
+        const r = objRect(o);
+        if (r) {
+          html += '<rect class="cq-xj-selbox" x="' + (r.x - 4).toFixed(1) + '" y="' + (r.y - 4).toFixed(1) +
+            '" width="' + (r.w + 8).toFixed(1) + '" height="' + (r.h + 8).toFixed(1) + '" rx="7"/>';
+        }
+      }
+      return html;
+    }).join('');
+    return '<svg class="cq-xj-svg xj-theme-' + th + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + dims.w + ' ' + dims.h + '" width="' + dims.w + '" height="' + dims.h + '" preserveAspectRatio="xMidYMid meet" aria-label="雪迹画板">' +
+      defs + style + sceneMarkup(lite, {}, dims, th) + body + '</svg>';
+  }
+  function quickPayload(input, cid, cb) {
+    const isDraft = !!(input && typeof input === 'object');
+    const cidArg = String(cid || activeCid() || 'ta');
+    let work = null, cap = '', outOpts = null;
+    if (isDraft) {
+      const theme = normTheme(input.theme);
+      withContactData(cidArg, function () {
+        if (!Array.isArray(DATA.canvases) || !DATA.canvases.length) {
+          DATA.canvases = [{ id: 'c1', createdAt: Date.now(), ratio: '9:13', size: 'medium' }];
+        }
+        const ratio = normRatio(input.ratio);
+        const bsize = normSize(input.boardSize);
+        const objs = normDraftObjects(input);
+        if (!objs.length) return;
+        if (DATA.settings) DATA.settings.theme = theme;
+        let cur = canvasOf(DATA.currentCanvasId);
+        if (!cur) { cur = DATA.canvases[0]; DATA.currentCanvasId = cur.id; }
+        let canvasId = cur.id;
+        if (normRatio(cur.ratio) !== ratio || normSize(cur.size) !== bsize) {
+          let match = null;
+          for (let i = DATA.canvases.length - 1; i >= 0; i--) {
+            const c = DATA.canvases[i];
+            if (normRatio(c.ratio) === ratio && normSize(c.size) === bsize) { match = c; break; }
+          }
+          if (!match) {
+            match = { id: newCanvasId(), createdAt: Date.now(), ratio: ratio, size: bsize };
+            DATA.canvases.push(match);
+          }
+          canvasId = match.id;
+          DATA.currentCanvasId = canvasId;
+        }
+        const d = dimsFromRatio(ratio);
+        const hasText = objs.some(function (o) { return o.kind === 'text'; });
+        const hasDrawing = objs.some(function (o) { return o.kind === 'stroke' || o.kind === 'pattern'; });
+        const type = hasText && hasDrawing ? 'mixed' : (hasText ? 'text' : 'drawing');
+        const now = Date.now();
+        work = {
+          id: uid('w'), creator: 'user', type: type, createdAt: now,
+          sent: true, read: true, canvasId: canvasId, cw: d.w, ch: d.h,
+          objects: objs.map(function (o) {
+            return {
+              id: o.id, kind: o.kind,
+              text: o.text, source: o.source || 'user_input', cardId: o.cardId || '',
+              x: o.x, y: o.y, size: o.size, scale: o.scale, rotation: o.rotation, style: o.style || 'snow', color: o.color || LINE,
+              points: o.points, pathData: o.pathData, strokeWidth: o.strokeWidth,
+              assetId: o.assetId, width: o.width, height: o.height,
+              decorations: o.decorations || [], aux: o.aux || []
+            };
+          }),
+          fav: false, trigger: ''
+        };
+        DATA.works.push(work);
+        trimSnowWorks();
+        DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: now, read: true });
+        const texts = [];
+        objs.forEach(function (o) {
+          if (o.kind !== 'text') return;
+          const t = String(o.text || '').replace(/\s+/g, ' ').trim();
+          if (t && texts.indexOf(t) < 0) texts.push(t);
+        });
+        cap = texts.join(' / ').slice(0, 60) || ('在' + T().board + '上留了一份' + T().work);
+        outOpts = { theme: theme, px: workPixelSizeFor(d, bsize) };
+        save(['works', 'messages', 'canvases', 'settings']);
+      });
+    } else {
+      const text = String(input == null ? '' : input).replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!text) { if (cb) cb(null); return; }
+      cap = text;
+      withContactData(cidArg, function () {
+        if (!Array.isArray(DATA.canvases) || !DATA.canvases.length) {
+          DATA.canvases = [{ id: 'c1', createdAt: Date.now(), ratio: '9:13', size: 'medium' }];
+        }
+        let canvasId = DATA.currentCanvasId;
+        if (!canvasOf(canvasId)) { canvasId = DATA.canvases[0].id; DATA.currentCanvasId = canvasId; }
+        const d = canvasDims(canvasId);
+        const o = {
+          id: uid('o'), kind: 'text', text: text, source: 'user_input', cardId: '',
+          x: d.w / 2, y: d.h / 2, size: 'medium', scale: 1,
+          rotation: rnd(-4, 4), style: 'snow', color: colorVal('snow'), decorations: []
+        };
+        const m = textMetrics(o);
+        const maxW = Math.max(48, d.w - 36);
+        if (m.w > maxW) o.scale = Math.max(0.45, maxW / m.w);
+        const now = Date.now();
+        work = {
+          id: uid('w'), creator: 'user', type: 'text', createdAt: now,
+          sent: true, read: true, canvasId: canvasId, cw: d.w, ch: d.h,
+          objects: [o], fav: false, trigger: ''
+        };
+        DATA.works.push(work);
+        trimSnowWorks();
+        DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: now, read: true });
+        save();
+      });
+    }
     if (!work) { if (cb) cb(null); return; }
     workImageDataUrl(work, function (dataUrl) {
-      if (cb) cb(dataUrl ? { kind: 'image', src: dataUrl, text: text, snow: 1 } : null);
-    });
+      if (cb) cb(dataUrl ? { kind: 'image', src: dataUrl, text: cap, snow: 1 } : null);
+    }, outOpts);
   }
 
   window.YanioSnow = {
     openWork: function (id) { ensureData(); openWork(id); },
     openCanvas: function (id, opts) { H.openApp('xueji'); if (id) openCanvas(id, opts || {}); },
     quickPayload: quickPayload,
+    quickInfo: quickInfo,
+    quickPreview: quickPreviewSvg,
+    quickAddText: quickAddText,
+    quickHitText: quickHitText,
+    quickColors: quickColors,
+    quickPaintColor: quickPaintColor,
     data: function () { return ensureData(); },
     pool: function () { ensureData(); return poolCards(); },
     checkActive: function () { ensureData(); return activeTick(); },

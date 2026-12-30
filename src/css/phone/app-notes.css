@@ -1,0 +1,88 @@
+/* ---------------- 备忘录：没发出去的话（TA 手机里的草稿与今日备忘） ---------------- */
+.tile[data-app="notes"] .tile-ico{color:#b8892e}
+
+.pnote{display:flex;flex-direction:column;gap:12px}
+
+.pnote-hero{
+  position:relative;overflow:hidden;
+  display:flex;align-items:center;gap:12px;
+  padding:15px 15px 14px;border-radius:22px;
+  background:
+    radial-gradient(120% 110% at 100% 0%,rgba(201,154,46,.17),transparent 62%),
+    var(--p-card);
+  border:1px solid var(--p-line);
+  box-shadow:0 1px 2px rgba(38,36,31,.03),0 14px 34px -28px rgba(38,36,31,.42);
+}
+.pnote-hero-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.pnote-kicker{
+  font-size:9px;letter-spacing:.14em;color:#a87c22;
+  text-transform:uppercase;
+}
+.pnote-hero-title{
+  font-family:var(--font-serif);
+  font-size:16px;font-weight:600;line-height:1.45;letter-spacing:.02em;
+  color:var(--p-ink);
+}
+.pnote-hero-sub{font-size:9.5px;letter-spacing:.04em;color:var(--p-ink-3)}
+.pnote-hero-ic{
+  width:44px;height:44px;flex:none;border-radius:14px;
+  display:grid;place-items:center;
+  background:rgba(201,154,46,.13);
+  color:#b8892e;
+}
+.pnote-hero-ic svg{width:22px;height:22px}
+
+.pnote .app-tabs{margin:0}
+
+.pnote-list{display:flex;flex-direction:column;gap:8px}
+.pnote-item{
+  display:flex;flex-direction:column;gap:6px;width:100%;
+  padding:12px 14px 11px;border-radius:16px;text-align:left;
+  background:var(--p-card-solid);
+  border:1px solid var(--p-line);
+  box-shadow:0 8px 22px -20px rgba(38,36,31,.4);
+  transition:transform .14s ease,background .16s ease;
+}
+.pnote-item:active{transform:scale(.985);background:var(--p-tint)}
+.pnote-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pnote-tag{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
+  background:rgba(201,154,46,.14);color:#a87c22;
+  font-size:9px;font-weight:600;letter-spacing:.04em;white-space:nowrap;
+}
+.pnote-item time,.pnote-sheet time{
+  flex:none;font-size:9px;color:var(--p-ink-3);
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.pnote-text{
+  margin:0;font-size:12.5px;line-height:1.65;color:var(--p-ink);
+  white-space:pre-wrap;word-break:break-word;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+}
+.pnote-from{font-size:9px;letter-spacing:.04em;color:var(--p-ink-3)}
+
+/* 详情：整张纸面展开全文 */
+.pnote-detail{gap:10px}
+.pnote-sheet{
+  padding:17px 16px 15px;border-radius:22px;
+  background:var(--p-card-solid);
+  border:1px solid var(--p-line);
+  box-shadow:0 10px 28px -24px rgba(38,36,31,.45);
+}
+.pnote-sheet-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pnote-sheet-text{
+  margin:14px 0 16px;font-size:14px;line-height:1.95;letter-spacing:.01em;
+  color:var(--p-ink);white-space:pre-wrap;word-break:break-word;
+}
+.pnote-sheet-foot{
+  padding-top:11px;border-top:1px dashed var(--p-line);
+  font-size:9.5px;letter-spacing:.05em;color:var(--p-ink-3);
+}
+
+/* 深色手机主题 / 全站夜间：暖金色压暗一点，保证可读 */
+.phone-screen[data-theme=dark] .pnote-kicker,
+.phone-screen[data-theme=dark] .pnote-tag,
+.phone-screen[data-theme=dark] .pnote-hero-ic{color:#d9bb7a}
+html.night .pnote-kicker,
+html.night .pnote-tag,
+html.night .pnote-hero-ic{color:#d9bb7a}

@@ -3,7 +3,7 @@
    点输入栏右侧加号，在输入框上方弹出功能网格：
    - 添加图片 / 拍一拍 / 红包 / 礼物（表情包走底栏表情键，不在这里重复）
    - 礼物 / 音乐 / 雪迹 / 问心 / 触碰（由桌面父页在当前聊天上弹出快捷面板，直接挑礼物 / 分享歌 / 写雪迹 / 发题卡 / 选触碰动作并发送）
-   - 通话：装饰挂机通话（只发请求给顶层浮条，不接底栏「通话」那套）
+   - 通话：七聊天框统一模拟通话（只发请求给顶层通话层，不接底栏「通话」那套）
    梦角视角保留基础功能；真实预览（?preview=1）不接管加号。
    ============================================================ */
 (function () {
@@ -148,20 +148,6 @@
     var el = document.querySelector('.peer-name');
     return (el && String(el.textContent || '').trim()) || '联系人';
   }
-  function startDecoCall() {
-    var cid = chatCid() || 'ta';
-    var info = { type: 'yanio:deco-call', action: 'start', ctx: 'chat', cid: cid, name: chatPeerName(cid) };
-    try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage(info, '*');
-        return;
-      }
-    } catch (e) {}
-    if (window.YanioDecoCall && typeof window.YanioDecoCall.start === 'function') {
-      window.YanioDecoCall.start(info);
-    }
-  }
-
   function openCallChoice() {
     closeCallChoice();
     var layer = document.createElement('div');
@@ -169,9 +155,8 @@
     layer.innerHTML =
       '<div class="plus-call-mask" data-call-close></div>' +
       '<div class="plus-call-panel" role="dialog" aria-modal="true" aria-label="选择通话方式">' +
-        '<button type="button" class="plus-call-btn" data-call-mode="video">视频通话</button>' +
         '<button type="button" class="plus-call-btn" data-call-mode="voice">语音通话</button>' +
-        '<button type="button" class="plus-call-btn" data-call-deco="1">装饰挂机</button>' +
+        '<button type="button" class="plus-call-btn" data-call-mode="video">视频通话</button>' +
       '</div>' +
       '<button type="button" class="plus-call-cancel" data-call-close>取消</button>';
     app.appendChild(layer);
@@ -185,13 +170,17 @@
         var mode = modeBtn.getAttribute('data-call-mode') === 'video' ? 'video' : 'voice';
         closeCallChoice();
         if (POV) { toast('梦角视角不能发起通话'); return; }
-        var posted = postParent({ type: 'yanio:start-call', mode: mode, cid: chatCid() });
-        if (!posted && window.Home && typeof window.Home.startCall === 'function') {
-          window.Home.startCall(mode, chatCid());
-        } else if (!posted) toast('通话功能还没准备好');
+        var cid = chatCid();
+        var posted = postParent({ type: 'yanio:start-call', mode: mode, cid: cid, name: chatPeerName(cid) });
+        if (!posted) {
+          if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
+            window.YanioChatCall.start({ app: 'chat', cid: cid, name: chatPeerName(cid), mode: mode });
+          } else {
+            toast('通话功能还没准备好');
+          }
+        }
         return;
       }
-      if (t.closest('[data-call-deco]')) { closeCallChoice(); startDecoCall(); }
     });
   }
   function closeCallChoice() {

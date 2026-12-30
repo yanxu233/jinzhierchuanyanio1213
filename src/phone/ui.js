@@ -25,7 +25,7 @@
     try { return C.list() || []; } catch (e) { return []; }
   }
 
-  /* 手机上的应用：聊天（七个聊天框）/ 小应用（7 个原生小应用） */
+  /* 手机上的应用：聊天（七个聊天框）/ 小应用（8 个原生小应用） */
   const HOME_SECTIONS = [
     { key: 'chat', title: '聊天', rows: [
       ['chat', 'sms', 'moments'],
@@ -35,7 +35,7 @@
     { key: 'tools', title: '小应用', rows: [
       ['calls', 'album', 'camera'],
       ['browser', 'weather', 'favs'],
-      ['health']
+      ['health', 'notes']
     ] }
   ];
   const ACCOUNT_KEYS = { chat: 'chat', sms: 'sms', moments: 'moments', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: 'music' };
@@ -99,7 +99,8 @@
     browser: { label: '浏览器', ico: 'browser' },
     weather: { label: '天气', ico: 'sun' },
     favs: { label: '收藏', ico: 'fav' },
-    health: { label: '健康', ico: 'heart' }
+    health: { label: '健康', ico: 'heart' },
+    notes: { label: '备忘录', ico: 'note' }
   };
 
   function data() { return PD.get(); }
@@ -427,7 +428,7 @@
     const secs = HOME_SECTIONS.map((sec) =>
       '<section class="home-sec" data-sec="' + sec.key + '">' +
         '<h3 class="home-sec-title">' + U.esc(sec.title) + '</h3>' +
-        sec.rows.map((row) => '<div class="grid' + (row.length < 3 ? ' grid-solo' : '') + '">' + row.map((k) => tile(k, false)).join('') + '</div>').join('') +
+        sec.rows.map((row) => '<div class="grid' + (row.length < 3 ? (row.length === 2 ? ' grid-pair' : ' grid-solo') : '') + '">' + row.map((k) => tile(k, false)).join('') + '</div>').join('') +
       '</section>'
     ).join('');
     $('#phone-body').innerHTML =
@@ -709,10 +710,16 @@
     window.addEventListener('storage', (e) => {
       if (!UIX.open || !UIX.unlocked) return;
       const k = e && e.key ? String(e.key) : '';
-      if (k !== 'yanio.chat.v1') return;
-      if (UIX.app === 'chat') { markChatSeen(); UIX.chatUnread = false; return; }
-      UIX.chatUnread = hasChatUnread();
-      if (!UIX.app) renderHome();
+      if (k === 'yanio.chat.v1') {
+        if (UIX.app === 'chat') { markChatSeen(); UIX.chatUnread = false; return; }
+        UIX.chatUnread = hasChatUnread();
+        if (!UIX.app) renderHome();
+        return;
+      }
+      /* 短信 / 私信 / 新四聊天框有新动静时，手机桌面未读角标跟着更新 */
+      if (k === 'yanio.glass.home.v1' || k === 'yanio.qchat.v1' || k === 'yanio.vchat.v1' || k === 'yanio.tchat.v1' || k === 'yanio.music.v1') {
+        if (!UIX.app) renderHome();
+      }
     });
     /* 父页面收起 / 重新掀开手机视图：收起时把状态归零（哪怕是从硬隐藏回来的），
        再打开就走一遍干净的开机锁屏，不会停在旧应用或旧角标上 */

@@ -351,6 +351,9 @@ body[data-shell=home] .phone-home-bar::before{
   gap:clamp(16px,3.2vh,28px);
 }
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px}
+/* 只有两枚图标的行：图标尺寸与上面三列一致、整行居中（健康 / 备忘录） */
+.grid.grid-pair{display:flex;justify-content:center;gap:10px 8px}
+.grid-pair .tile{width:calc((100% - 16px) / 3);flex:none}
 .tile{
   position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;
   border-radius:18px;padding:0 2px;

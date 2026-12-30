@@ -1923,6 +1923,10 @@
 
   function startCall(mode, cidArg) {
     if (call) return false;
+    if (window.YanioChatCall && typeof window.YanioChatCall.busy === 'function' && window.YanioChatCall.busy()) {
+      H.toast('通话中，请先点击挂断');
+      return false;
+    }
     const cid = cidArg ? String(cidArg) : creditCid();
     const cred = readCredit(cid);
     if (cred.me <= 0) {

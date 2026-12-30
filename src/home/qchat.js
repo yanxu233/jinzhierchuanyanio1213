@@ -1134,6 +1134,22 @@
       updateNavBadge();
     }
   }
+  function scheduleQchatWenxinAnswer(cid, th, wq) {
+    const W = window.YanioWenxinAnswer;
+    if (!W || !wq) return;
+    if (!chatPermCan('reply', 'qchat', cid)) return;
+    const ans = W.pick(wq, cid, 'qchat');
+    if (!ans) return;
+    th.pending.push({ id: uid('qp'), kind: 'reply', due: Math.round(W.dueOf(wq)), items: [{ kind: 'text', text: ans }] });
+    sortPending(th);
+    saveSoon();
+    if (alive()) {
+      if (UI.activeCid === cid && UI.chatEl) renderChatHeader();
+      renderChatMessages({});
+      renderPane();
+      updateNavBadge();
+    }
+  }
   function schedulePokeBack(cid) {
     if (appOff('qchat')) return;
     if (!DB.prefs.autoReply) return;
@@ -1371,20 +1387,11 @@
   function startCall(cid, mode) {
     if (!cid || !contactExists(cid)) return;
     closeSheet(); closePanels();
-    UI.call = { cid: cid, mode: mode === 'video' ? 'video' : 'voice', state: 'ringing', muted: false, speaker: false, activeAt: 0 };
-    renderCall();
-    startCallRing();
-    if (UI.callTimer) clearInterval(UI.callTimer);
-    UI.callTimer = setInterval(updateCallTimer, 500);
-    if (UI.callAnswerTimer) clearTimeout(UI.callAnswerTimer);
-    UI.callAnswerTimer = setTimeout(function () {
-      if (!UI.call || UI.call.state !== 'ringing') return;
-      stopCallRing();
-      UI.call.state = 'active';
-      UI.call.activeAt = Date.now();
-      renderCall();
-      playBlipTone();
-    }, 1500 + Math.round(Math.random() * 1600));
+    if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
+      window.YanioChatCall.start({ app: 'qchat', cid: cid, name: contactName(cid), mode: mode === 'video' ? 'video' : 'voice' });
+      return;
+    }
+    toast('通话功能还没准备好');
   }
   function endCall() {
     if (!UI.call) return;
@@ -2192,7 +2199,22 @@
         '<span class="qc-transfer-foot"><span>转账</span><i>' + (t.accepted ? '已收款' : '待收款') + '</i></span>' +
       '</button>';
     }
+    if (m.kind === 'gift') {
+      const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
+      const name = String(g.name || '').trim() || String(m.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
+      const note = String(g.note || g.wish || '').trim();
+      const img = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
+      const art = img ? '<img src="' + esc(img) + '" alt="">' : esc(String(g.emoji || '🎁').trim() || '🎁');
+      return '<div class="qc-qk-card qc-qk-gift">' +
+        '<span class="qc-qk-ic qc-qk-gift-art' + (img ? ' has-img' : '') + '">' + art + '</span>' +
+        '<span class="qc-qk-main"><b>' + esc(name) + '</b>' + (note ? '<em>' + esc(note) + '</em>' : '') + '</span>' +
+        '<span class="qc-qk-tag">礼物</span>' +
+      '</div>';
+    }
     if (m.kind === 'music') {
+      if (H && H.chatBox && H.chatBox.music && typeof H.chatBox.music.cardHtml === 'function') {
+        return H.chatBox.music.cardHtml(m);
+      }
       const mu = m.music && typeof m.music === 'object' ? m.music : {};
       return '<div class="qc-qk-card qc-qk-music">' +
         '<span class="qc-qk-ic">♪</span>' +
@@ -2218,7 +2240,7 @@
       const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
       const note = String(tc.note || '').trim();
       return '<div class="qc-qk-card qc-qk-touch">' +
-        '<span class="qc-qk-top"><span class="qc-qk-ic">✦</span><b>触碰</b></span>' +
+        '<span class="qc-qk-top"><span class="qc-qk-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></span><b>触碰</b></span>' +
         (acts.length ? '<span class="qc-qk-acts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
         (note ? '<span class="qc-qk-note">「' + esc(note) + '」</span>' : '') +
       '</div>';
@@ -5686,6 +5708,7 @@
     const cid = String(d.cid || UI.activeCid || '');
     if (!cid || !contactExists(cid)) return;
     const from = d.from === 'ta' ? 'ta' : 'me';
+    const wq = (d.payload && d.payload.wenxin) || null;
     const payload = Object.assign({}, d.payload, { from: from });
     const m = appendMsg(cid, payload);
     if (!m) return;
@@ -5699,7 +5722,9 @@
         renderChatMessages({ force: true });
         renderPane();
         updateNavBadge();
-        if (DB.prefs.autoReply) scheduleReply(cid, '', {});
+        if (payload.kind === 'wenxin' && wq) scheduleQchatWenxinAnswer(cid, th, wq);
+        else if (payload.kind === 'music' && payload.music && (payload.music.invite || payload.music.inviteId)) { /* 一起听邀请由音乐模块答复 */ }
+        else if (payload.kind !== 'touch' && DB.prefs.autoReply) scheduleReply(cid, '', {});
       } else {
         saveSoon();
         renderPane();
@@ -5754,6 +5779,21 @@
     window.addEventListener('yanio:qchat-changed', function () {
       if (alive()) return;
       try { loadDb(); tick(); } catch (e) {}
+    });
+  }
+  /* 七聊天框通话结束：往对应 QQ 会话补一条居中系统行 */
+  function appendCallLine(cid, text, at) {
+    if (!cid) return;
+    const ts = Number(at) || Date.now();
+    const m = appendMsg(cid, { from: 'sys', kind: 'text', text: String(text || ''), at: ts });
+    if (!m) return;
+    saveSoon();
+    if (UI.activeCid === cid && UI.chatEl) renderChatMessages({});
+    renderPane();
+  }
+  if (window.YanioChatCall && typeof window.YanioChatCall.registerLogger === 'function' && !H.pov) {
+    window.YanioChatCall.registerLogger('qchat', function (info) {
+      if (info && info.cid) appendCallLine(info.cid, info.text, info.at);
     });
   }
   H.register('qchat', { title: 'qchat', build: build });

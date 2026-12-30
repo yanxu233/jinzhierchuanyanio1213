@@ -278,3 +278,13 @@ html.night body.tl-plain .cs-pv-chip,
 html.night body.tl-line .cs-pv-chip{background:none;color:rgba(236,233,225,.55)}
 html.night body.tl-line .cs-pv-chip::before,
 html.night body.tl-line .cs-pv-chip::after{background:rgba(255,255,255,.12)}
+
+/* 触碰卡片夜间：压低亮度保留玫瑰强调 */
+html.night .bubble.qk-card.qk-touch{
+  background:linear-gradient(158deg,rgba(60,43,48,.96),rgba(36,29,33,.94));
+  border-color:rgba(240,161,173,.2);color:#ece9e1;
+}
+html.night .qk-touch .qk-ic{color:#f0a1ad;background:rgba(240,161,173,.16)}
+html.night .qk-touch .qk-top b{color:rgba(240,200,205,.68)}
+html.night .qk-touch .qk-acts span{color:#f0a1ad;background:rgba(240,161,173,.14)}
+html.night .qk-touch .qk-note{color:rgba(236,220,222,.66)}

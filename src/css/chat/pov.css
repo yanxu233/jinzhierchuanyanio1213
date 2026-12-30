@@ -10,12 +10,13 @@ body.pov-ta #status{display:none !important}
 body.pov-ta .peer .avatar.avatar-xu{background:radial-gradient(130% 130% at 70% 15%, #e3e1da, #8f908a 44%, #3c3d39 100%)}
 body.pov-ta .peer-name{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.pov-ta .pov-status{
-  display:flex;align-items:center;gap:5px;
+  display:block;
   margin-top:2px;font-size:10px;letter-spacing:.05em;
-  color:rgba(255,255,255,.62);white-space:nowrap;
+  color:rgba(255,255,255,.62);white-space:normal;line-height:1.3;
 }
 body.pov-ta .pov-status i.st-dot{
-  width:6px;height:6px;flex:none;border-radius:50%;
+  display:inline-block;vertical-align:middle;
+  width:6px;height:6px;border-radius:50%;
   background:#aee3b4;box-shadow:0 0 7px rgba(174,227,180,.9);
 }
 
@@ -71,12 +72,14 @@ body.pov-ta .pov-status i.st-dot{
 .pov-draft p{margin-top:4px;font-size:13px;line-height:1.6;color:rgba(38,36,31,.86);word-break:break-word}
 .pov-drafts-empty{padding:18px 2px;font-size:11px;line-height:1.7;color:rgba(38,36,31,.45)}
 
-/* 顶栏下方：我的在线状态 + 心情（和聊天状态同一套点/字卡样式） */
+/* 顶栏下方：我的在线状态 + 心情（和聊天状态同一套点/字卡样式）
+   放不下时在胶囊内换行显示全文，不把在线状态和心情一起省略成「… / …」 */
 body.pov-ta .pov-status{cursor:pointer;max-width:100%;font-size:10px;letter-spacing:.04em}
-body.pov-ta .pov-status .st-chat{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-body.pov-ta .pov-status .st-mood{display:inline-flex;align-items:center;gap:3px;min-width:0}
-body.pov-ta .pov-status .st-emoji{font-size:10px;line-height:1}
-body.pov-ta .pov-status .st-mood-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.pov-ta .pov-status i.st-dot{margin-right:5px}
+body.pov-ta .pov-status .st-chat{white-space:normal;overflow-wrap:anywhere}
+body.pov-ta .pov-status .st-mood{display:inline-block;vertical-align:middle;max-width:100%}
+body.pov-ta .pov-status .st-emoji{font-size:10px;line-height:1;margin-right:2px}
+body.pov-ta .pov-status .st-mood-text{white-space:normal;overflow-wrap:anywhere}
 
 /* POV 状态用纸面深墨色（聊天页是浅色纸面） */
 body.pov-ta .pov-status{color:rgba(38,36,31,.56)}

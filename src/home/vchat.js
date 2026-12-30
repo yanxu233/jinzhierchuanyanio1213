@@ -498,14 +498,21 @@
     }
     if (kind === 'music') {
       const mu = (m.music && typeof m.music === 'object') ? m.music : {};
+      const music = {
+        id: String(mu.id == null ? '' : mu.id).slice(0, 60),
+        title: String(mu.title == null ? '' : mu.title).slice(0, 120),
+        artist: String(mu.artist == null ? '' : mu.artist).slice(0, 80),
+        dur: Math.max(0, Math.round(Number(mu.dur) || 0))
+      };
+      if (mu.invite || mu.inviteId) {
+        music.invite = 1;
+        music.inviteId = String(mu.inviteId == null ? '' : mu.inviteId).slice(0, 60);
+        music.inviteState = String(mu.inviteState == null ? '' : mu.inviteState).slice(0, 20) || 'pending';
+        music.inviteBy = mu.inviteBy === 'ta' ? 'ta' : 'me';
+      }
       return {
         id: id, from: from, kind: 'music', text: String(m.text == null ? '' : m.text).slice(0, 200), img: '', at: at,
-        music: {
-          id: String(mu.id == null ? '' : mu.id).slice(0, 60),
-          title: String(mu.title == null ? '' : mu.title).slice(0, 120),
-          artist: String(mu.artist == null ? '' : mu.artist).slice(0, 80),
-          dur: Math.max(0, Math.round(Number(mu.dur) || 0))
-        }
+        music: music
       };
     }
     if (kind === 'wenxin') {
@@ -2811,6 +2818,9 @@
       '</button>';
     }
     if (m.kind === 'music') {
+      if (H && H.chatBox && H.chatBox.music && typeof H.chatBox.music.cardHtml === 'function') {
+        return H.chatBox.music.cardHtml(m);
+      }
       const mu = m.music || {};
       return '<div class="vc-qk-card vc-qk-music">' +
         '<span class="vc-qk-ic">♪</span>' +
@@ -2836,7 +2846,7 @@
       const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
       const note = String(tc.note || '').trim();
       return '<div class="vc-qk-card vc-qk-touch">' +
-        '<span class="vc-qk-top"><span class="vc-qk-ic">✦</span><b>触碰</b></span>' +
+        '<span class="vc-qk-top"><span class="vc-qk-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></span><b>触碰</b></span>' +
         (acts.length ? '<span class="vc-qk-acts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
         (note ? '<span class="vc-qk-note">「' + esc(note) + '」</span>' : '') +
       '</div>';
@@ -4541,6 +4551,22 @@
       }
     } catch (e) {}
     return null;
+  }
+  function scheduleVcWenxinAnswer(cid, wq) {
+    if (appOff('vchat')) return;
+    if (!cid || !findContact(cid)) return;
+    if (!chatPermCan('reply', 'vchat', cid)) return;
+    const W = window.YanioWenxinAnswer;
+    if (!W || !wq) return;
+    const ans = W.pick(wq, cid, 'vchat');
+    if (!ans) return;
+    pushPending(cid, [{
+      id: uid('vp'), type: 'reply', due: Math.round(W.dueOf(wq)),
+      msg: { from: 'them', kind: 'text', text: ans }
+    }]);
+    showTyping(cid, true);
+    saveNow();
+    scheduleVcBg();
   }
   function scheduleReply(cid) {
     if (appOff('vchat')) return;
@@ -6365,9 +6391,9 @@
         UI.panel = '';
         UI.sheet = '';
         paint();
-        if (H && typeof H.isInCall === 'function' && H.isInCall()) { safeToast('通话中，请先点击挂断'); return; }
-        if (H && typeof H.startCall === 'function') H.startCall(mode, callCid);
-        else safeToast('通话功能还没准备好');
+        if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
+          window.YanioChatCall.start({ app: 'vchat', cid: callCid, name: contactName(callCid), mode: mode });
+        } else safeToast('通话功能还没准备好');
         return;
       }
       case 'fav-send': {
@@ -7363,7 +7389,11 @@
         saveSoon();
         paint();
       }
-      if (from === 'me') scheduleReply(cid);
+      if (from === 'me') {
+        if (raw.kind === 'wenxin' && raw.wenxin) scheduleVcWenxinAnswer(cid, raw.wenxin);
+        else if (raw.kind === 'music' && raw.music && (raw.music.invite || raw.music.inviteId)) { /* 一起听邀请由音乐模块答复 */ }
+        else if (raw.kind !== 'touch') scheduleReply(cid);
+      }
     });
   }
 
@@ -7431,5 +7461,20 @@
       if (DB.unread && DB.unread[cid]) { delete DB.unread[cid]; saveSoon(); }
     };
     H.register('vchat', { title: 'vchat', build: build });
+  }
+  /* 七聊天框通话结束：往对应 vchat 会话补一条居中系统行 */
+  function appendCallSysLine(cid, text, at) {
+    if (!cid) return;
+    if (!DB) { try { loadDb(); } catch (e) {} }
+    if (!DB) return;
+    const m = appendMsg(cid, { kind: 'sys', text: String(text || ''), at: Number(at) || Date.now() });
+    if (m && UI.view === 'chat' && UI.cid === cid) {
+      try { paint({ scrollBottom: true }); } catch (e) {}
+    }
+  }
+  if (H && !H.pov && window.YanioChatCall && typeof window.YanioChatCall.registerLogger === 'function') {
+    window.YanioChatCall.registerLogger('vchat', function (info) {
+      if (info && info.cid) appendCallSysLine(info.cid, info.text, info.at);
+    });
   }
 })();

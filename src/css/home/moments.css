@@ -2091,9 +2091,58 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
 }
 
 .x-dm-bubble.x-dm-wenxin{display:flex;flex-direction:column;gap:4px;min-width:150px;max-width:min(290px,78%)}
+/* 礼物卡片：两边都走暖色卡面，不随 me/them 蓝色气泡底 */
+.x-dm-bubble.x-dm-gift,
+.x-dm-bubble.x-dm-gift.me,
+.x-dm-bubble.x-dm-gift.them{
+  display:flex;align-items:center;gap:10px;
+  min-width:176px;max-width:min(292px,80%);
+  padding:11px 13px;border-radius:18px;white-space:normal;
+  background:linear-gradient(135deg,#fff8f0 0%,#ffe8db 100%);
+  color:#4a2a20;border:1px solid rgba(190,84,66,.18);
+  box-shadow:0 10px 22px -18px rgba(150,70,50,.45);
+}
+.x-dm-gift-art{
+  flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
+  overflow:hidden;font-size:21px;line-height:1;background:#fff;
+  border:1px solid rgba(190,84,66,.14);
+}
+.x-dm-gift-art.has-img{padding:0}
+.x-dm-gift-art img{display:block;width:100%;height:100%;object-fit:cover}
+.x-dm-gift-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.x-dm-gift-main b{font-size:13.5px;font-weight:600;line-height:1.35;color:#4a2a20;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-dm-gift-main em{font-style:normal;font-size:11px;line-height:1.4;color:rgba(74,42,32,.62);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-dm-gift-tag{flex:none;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px;color:#a9463a;background:rgba(169,70,58,.12)}
+body.night .x-dm-bubble.x-dm-gift,
+body.night .x-dm-bubble.x-dm-gift.me,
+body.night .x-dm-bubble.x-dm-gift.them{
+  background:linear-gradient(135deg,#2a2220 0%,#231b19 100%);
+  color:#f2dfd2;border-color:rgba(226,163,155,.16);box-shadow:none;
+}
+body.night .x-dm-gift-art{background:rgba(255,255,255,.06);border-color:rgba(226,163,155,.16)}
+body.night .x-dm-gift-main b{color:#f2dfd2}
+body.night .x-dm-gift-main em{color:rgba(242,223,210,.62)}
+body.night .x-dm-gift-tag{color:#f2c7b4;background:rgba(226,163,155,.14)}
 .x-dm-wx-top{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.72}
 .x-dm-wx-top i{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;background:var(--x-blue,#1d9bf0);color:#fff;font-size:11px}
 .x-dm-wx-q{font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
 .x-dm-wx-opts{display:flex;flex-wrap:wrap;gap:4px}
 .x-dm-wx-opts span{font-size:11px;padding:2px 7px;border-radius:99px;background:rgba(0,0,0,.06)}
 body.night .x-dm-wx-opts span{background:rgba(255,255,255,.1)}
+
+/* 触碰卡片：黑 X 风格 */
+.x-dm-bubble.x-dm-touch,
+.x-dm-bubble.x-dm-touch.me,
+.x-dm-bubble.x-dm-touch.them{
+  display:flex;flex-direction:column;gap:6px;
+  min-width:188px;max-width:min(270px,80%);white-space:normal;
+  padding:11px 13px;border-radius:16px;
+  background:var(--x-bubble);color:var(--x-bubble-fg);
+  border:1px solid var(--x-line);
+}
+.x-dm-touch-top{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--x-dim)}
+.x-dm-touch-ic{flex:none;width:25px;height:25px;border-radius:50%;display:grid;place-items:center;background:var(--x-blue);color:#fff;font-style:normal}
+.x-dm-touch-ic svg{width:13px;height:13px;display:block;fill:currentColor}
+.x-dm-touch-acts{display:flex;flex-wrap:wrap;gap:5px}
+.x-dm-touch-acts span{font-size:11.5px;line-height:1.4;padding:3px 9px;border-radius:999px;background:var(--x-chip);color:var(--x-text);font-weight:600}
+.x-dm-touch-note{font-size:12.5px;line-height:1.45;color:var(--x-dim)}

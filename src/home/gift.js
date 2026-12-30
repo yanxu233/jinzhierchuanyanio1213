@@ -1002,8 +1002,8 @@
         : '<div class="gfs-empty"><b>礼物册还是空的</b><span>去商城挑一件礼物送给联系人，送出的与收到的都会留在这里。</span></div>');
   }
 
-  const BOX_LABEL = { chat: '聊天', vchat: 'vchat', qchat: 'qchat', sms: '短信' };
-  const BOX_KEYS = ['chat', 'vchat', 'qchat', 'sms'];
+  const BOX_LABEL = { chat: '聊天', sms: '短信', dm: '动态私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' };
+  const BOX_KEYS = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
   function normalizeBox(box) {
     const b = String(box || '');
     return BOX_KEYS.indexOf(b) >= 0 ? b : 'chat';
@@ -1019,19 +1019,16 @@
   function deliverGift(box, cid, rec, g, note) {
     box = normalizeBox(box);
     if (box === 'vchat') return appendVchatGift(rec);
-    if (box === 'chat') {
-      const gf = {
-        gid: g.id, name: g.name, emoji: g.emoji || '🎁', fen: g.fen || 0,
-        cat: g.cat || '', wish: g.wish || '', note: String(note || '').trim() || g.wish || '一份小礼物',
-        recordId: rec.id
-      };
-      if (typeof rec.img === 'string' && /^data:image\//i.test(rec.img) && rec.img.length <= 400000) gf.img = rec.img;
-      return deliverViaChatBox('chat', cid, {
-        text: '[礼物] ' + g.name, at: rec.at,
-        extra: { kind: 'gift', gift: gf }
-      });
-    }
-    return deliverViaChatBox(box, cid, { text: giftMsgText(g, note), at: rec.at });
+    const gf = {
+      gid: g.id, name: g.name, emoji: g.emoji || '🎁', fen: g.fen || 0,
+      cat: g.cat || '', wish: g.wish || '', note: String(note || '').trim() || g.wish || '一份小礼物',
+      recordId: rec.id
+    };
+    if (typeof rec.img === 'string' && /^data:image\//i.test(rec.img) && rec.img.length <= 400000) gf.img = rec.img;
+    /* 7 个聊天框统一发结构化礼物消息，由各聊天页渲染礼物卡片 */
+    return deliverViaChatBox(box, cid, {
+      kind: 'gift', text: '[礼物] ' + g.name, at: rec.at, gift: gf
+    });
   }
   function returnToBox(box, cid) {
     const b = normalizeBox(box);

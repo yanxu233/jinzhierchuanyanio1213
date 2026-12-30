@@ -1,0 +1,328 @@
+/* 七聊天框通话（本地模拟 · 参考言字卡 / 序字卡的通话设计）
+   纸白底 + 当前应用淡色光晕，全屏呼叫 / 接通 / 小胶囊 / 通话方式小气泡。
+   和桌面底栏「通话」无关：不扣费、不占麦、不采摄像头。 */
+.cc-layer,
+.cc-choose{
+  --cc-paper-1:#fbfaf6;
+  --cc-paper-2:#f1efe9;
+  --cc-ink:#26241f;
+  --cc-sub:rgba(38,36,31,.6);
+  --cc-card:rgba(255,255,255,.78);
+  --cc-hair:rgba(38,36,31,.1);
+  --cc-avatar-bg:#ece8df;
+  --cc-accent:#5b7fa6;
+  --cc-accent-ink:#fbfaf6;
+  --cc-glow:rgba(160,184,214,.42);
+  --cc-tint:rgba(91,127,166,.1);
+  --cc-ring:rgba(91,127,166,.28);
+  --cc-hang:#e14b3d;
+  --cc-hang-ink:#fff;
+}
+.cc-layer{
+  position:fixed;left:0;top:0;width:0;height:0;z-index:520;
+  overflow:hidden;pointer-events:none;
+  font-family:var(--sans,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif);
+  -webkit-tap-highlight-color:transparent;
+}
+.cc-layer[hidden]{display:none!important}
+
+/* 按聊天框取淡色：只染光晕 / 计时 / 接听，不改纸白底 */
+.cc-layer[data-cc-app="sms"], .cc-choose[data-cc-app="sms"]{ --cc-accent:#3d8bff; --cc-glow:rgba(157,196,255,.44); --cc-tint:rgba(61,139,255,.1); --cc-ring:rgba(61,139,255,.24); }
+.cc-layer[data-cc-app="dm"], .cc-choose[data-cc-app="dm"]{ --cc-accent:#6b6258; --cc-glow:rgba(196,188,176,.38); --cc-tint:rgba(107,98,88,.1); --cc-ring:rgba(107,98,88,.22); }
+.cc-layer[data-cc-app="qchat"], .cc-choose[data-cc-app="qchat"]{ --cc-accent:#3c7cff; --cc-glow:rgba(148,183,255,.46); --cc-tint:rgba(60,124,255,.1); --cc-ring:rgba(60,124,255,.24); }
+.cc-layer[data-cc-app="vchat"], .cc-choose[data-cc-app="vchat"]{ --cc-accent:#2c9e68; --cc-glow:rgba(157,221,184,.42); --cc-tint:rgba(44,158,104,.1); --cc-ring:rgba(44,158,104,.22); }
+.cc-layer[data-cc-app="tchat"], .cc-choose[data-cc-app="tchat"]{ --cc-accent:#5f7fae; --cc-glow:rgba(172,190,220,.44); --cc-tint:rgba(95,127,174,.1); --cc-ring:rgba(95,127,174,.24); }
+.cc-layer[data-cc-app="music"], .cc-choose[data-cc-app="music"]{ --cc-accent:#a3654e; --cc-glow:rgba(224,190,171,.42); --cc-tint:rgba(163,101,78,.1); --cc-ring:rgba(163,101,78,.22); }
+
+/* 夜间 / xchat 暗黑：换深色纸面，仍保留应用淡色光晕 */
+body.night .cc-layer, html.night .cc-layer, body.night .cc-choose, html.night .cc-choose,
+.cc-layer[data-cc-dark="1"], .cc-choose[data-cc-dark="1"]{
+  --cc-paper-1:#17181c;
+  --cc-paper-2:#0d0e11;
+  --cc-ink:#f3f0e8;
+  --cc-sub:rgba(238,235,228,.58);
+  --cc-card:rgba(35,37,43,.88);
+  --cc-hair:rgba(255,255,255,.1);
+  --cc-avatar-bg:#262830;
+  --cc-accent-ink:#101114;
+  --cc-tint:rgba(255,255,255,.08);
+  --cc-ring:rgba(255,255,255,.16);
+}
+
+/* ---------------- 全屏呼叫页 ---------------- */
+.cc-screen{
+  position:absolute;inset:0;pointer-events:auto;
+  display:flex;flex-direction:column;overflow:hidden;
+  color:var(--cc-ink);
+  background:
+    radial-gradient(120% 68% at 50% 0%, var(--cc-glow) 0%, transparent 60%),
+    linear-gradient(180deg, var(--cc-paper-1) 0%, var(--cc-paper-2) 100%);
+  animation:ccIn .26s cubic-bezier(.22,.82,.3,1) both;
+}
+@keyframes ccIn{from{opacity:0;transform:scale(1.015)}to{opacity:1;transform:none}}
+.cc-bg{
+  position:absolute;inset:0;pointer-events:none;opacity:.75;
+  background:radial-gradient(48% 32% at 50% 16%, rgba(255,255,255,.5), transparent 72%);
+}
+body.night .cc-bg, html.night .cc-bg, .cc-layer[data-cc-dark="1"] .cc-bg{opacity:.18}
+
+.cc-head{
+  position:relative;z-index:3;flex:none;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:38px;
+  padding:calc(14px + env(safe-area-inset-top, 0px)) 16px 0;
+}
+.cc-kind{
+  font-size:11.5px;font-weight:600;letter-spacing:.14em;
+  color:var(--cc-sub);padding:5px 11px;border-radius:999px;
+  background:var(--cc-card);border:1px solid var(--cc-hair);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+}
+.cc-min{
+  width:38px;height:38px;border-radius:50%;flex:none;
+  display:grid;place-items:center;
+  background:var(--cc-card);border:1px solid var(--cc-hair);
+  color:var(--cc-ink);font-family:var(--sans);font-size:19px;line-height:1;
+  box-shadow:0 6px 16px -12px rgba(20,24,30,.45);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  transition:transform .12s ease,background .15s ease;
+}
+.cc-min:active{transform:scale(.92)}
+.cc-min-pad{width:38px;height:38px;flex:none}
+
+.cc-stage{
+  position:relative;z-index:2;flex:1 1 auto;min-height:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:8px 24px 4px;text-align:center;
+}
+.cc-avatar-wrap{
+  position:relative;width:132px;height:132px;flex:none;display:grid;place-items:center;
+}
+.cc-ring{
+  position:absolute;inset:-2px;border-radius:50%;
+  border:1px solid var(--cc-ring);opacity:0;pointer-events:none;
+}
+.cc-ring.r1{animation:ccPulse 2.9s ease-out infinite}
+.cc-ring.r2{animation:ccPulse 2.9s ease-out infinite;animation-delay:1.45s}
+.cc-screen[data-state="connected"] .cc-ring{animation-duration:4.2s}
+.cc-screen[data-state="bad"] .cc-ring{display:none}
+@keyframes ccPulse{
+  0%{opacity:.7;transform:scale(1)}
+  72%{opacity:0;transform:scale(1.34)}
+  100%{opacity:0;transform:scale(1.34)}
+}
+.cc-avatar{
+  position:relative;z-index:1;width:128px;height:128px;border-radius:50%;overflow:hidden;
+  display:grid;place-items:center;flex:none;
+  background:var(--cc-avatar-bg);color:var(--cc-ink);
+  border:1px solid rgba(255,255,255,.82);
+  box-shadow:0 24px 52px -28px rgba(20,24,30,.55), inset 0 1px 0 rgba(255,255,255,.75);
+  font-family:var(--serif,"Songti SC","STSong",serif);
+  font-size:46px;font-weight:600;letter-spacing:.02em;
+}
+.cc-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+body.night .cc-avatar, html.night .cc-avatar, .cc-layer[data-cc-dark="1"] .cc-avatar{border-color:rgba(255,255,255,.12)}
+.cc-expr{
+  position:absolute;z-index:2;right:0;bottom:6px;width:38px;height:38px;border-radius:50%;
+  display:none;place-items:center;font-size:21px;line-height:1;
+  background:var(--cc-card);border:1px solid var(--cc-hair);
+  box-shadow:0 8px 18px -12px rgba(20,24,30,.5);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+}
+.cc-expr.on{display:grid}
+.cc-expr.pop{animation:ccPop .32s cubic-bezier(.22,.82,.3,1)}
+@keyframes ccPop{0%{transform:scale(.72)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+
+.cc-name{
+  margin-top:20px;max-width:100%;
+  font-family:var(--serif,"Songti SC","STSong",serif);
+  font-size:26px;font-weight:600;letter-spacing:.04em;line-height:1.3;
+  color:var(--cc-ink);word-break:break-word;
+}
+.cc-status{margin-top:7px;min-height:20px;font-size:13px;letter-spacing:.03em;color:var(--cc-sub)}
+.cc-timer{
+  margin-top:4px;font-size:15px;font-weight:600;letter-spacing:.08em;
+  color:var(--cc-accent);font-variant-numeric:tabular-nums;
+}
+.cc-timer[hidden]{display:none}
+.cc-wave{
+  display:none;align-items:flex-end;gap:3px;height:14px;margin-top:10px;
+}
+.cc-wave i{width:3px;height:5px;border-radius:2px;background:var(--cc-accent);opacity:.6}
+.cc-wave i:nth-child(2){height:9px}
+.cc-wave i:nth-child(3){height:13px}
+.cc-wave i:nth-child(4){height:8px}
+.cc-wave i:nth-child(5){height:5px}
+.cc-screen[data-state="connected"][data-mode="voice"] .cc-wave{display:flex}
+.cc-screen[data-state="connected"][data-mode="voice"] .cc-wave i{animation:ccWave .9s ease-in-out infinite}
+.cc-wave i:nth-child(2){animation-delay:.12s}
+.cc-wave i:nth-child(3){animation-delay:.24s}
+.cc-wave i:nth-child(4){animation-delay:.36s}
+.cc-wave i:nth-child(5){animation-delay:.48s}
+@keyframes ccWave{0%,100%{height:4px}50%{height:14px}}
+
+/* 视频档：头像变相纸框，右上叠一张「我」的小相片（本机无摄像头，不假装有画面） */
+.cc-screen[data-mode="video"] .cc-avatar-wrap{width:min(60vw,216px);height:auto;margin-top:4px}
+.cc-screen[data-mode="video"] .cc-ring{display:none}
+.cc-screen[data-mode="video"] .cc-avatar{
+  width:100%;height:min(36vh,236px);border-radius:10px;padding:0;
+  border:7px solid var(--cc-card);
+  box-shadow:0 26px 56px -30px rgba(20,24,30,.58), 0 0 0 1px var(--cc-hair);
+  background:linear-gradient(160deg, var(--cc-avatar-bg), var(--cc-paper-2));
+  font-size:62px;
+}
+.cc-screen[data-mode="video"] .cc-expr{right:-8px;bottom:-8px;width:44px;height:44px;font-size:24px}
+.cc-screen[data-mode="video"] .cc-name{margin-top:18px;font-size:22px}
+.cc-me{
+  position:absolute;z-index:3;right:16px;top:calc(58px + env(safe-area-inset-top, 0px));
+  width:76px;height:102px;border-radius:10px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  background:var(--cc-card);border:1px solid var(--cc-hair);
+  box-shadow:0 16px 34px -22px rgba(20,24,30,.55);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+}
+.cc-me-face{
+  width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+  background:var(--cc-avatar-bg);color:var(--cc-ink);
+  font-family:var(--serif,"Songti SC","STSong",serif);font-size:18px;font-weight:600;
+  border:1px solid var(--cc-hair);
+}
+.cc-me em{font-style:normal;font-size:10px;letter-spacing:.08em;color:var(--cc-sub)}
+
+/* 屏底动作排 */
+.cc-actions{
+  position:relative;z-index:3;flex:none;
+  display:flex;align-items:flex-start;justify-content:center;gap:44px;
+  padding:6px 24px 18px;min-height:104px;
+}
+.cc-btn{
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  width:72px;background:none;border:0;padding:0;cursor:pointer;
+  font-family:var(--sans);color:var(--cc-ink);
+}
+.cc-btn-ic{
+  width:60px;height:60px;border-radius:50%;display:grid;place-items:center;flex:none;
+  background:var(--cc-card);border:1px solid var(--cc-hair);color:var(--cc-ink);
+  box-shadow:0 10px 24px -16px rgba(20,24,30,.5), inset 0 1px 0 rgba(255,255,255,.6);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  transition:transform .12s ease,background .15s ease;
+}
+.cc-btn-ic svg{width:26px;height:26px;display:block}
+.cc-btn em{font-style:normal;font-size:11.5px;letter-spacing:.04em;color:var(--cc-sub);white-space:nowrap}
+.cc-btn:active .cc-btn-ic{transform:scale(.93)}
+.cc-btn-hang .cc-btn-ic, .cc-btn-reject .cc-btn-ic{
+  background:var(--cc-hang);color:var(--cc-hang-ink);border-color:transparent;
+  box-shadow:0 16px 28px -14px rgba(225,75,61,.62);
+}
+.cc-btn-answer .cc-btn-ic{
+  background:var(--cc-accent);color:var(--cc-accent-ink);border-color:transparent;
+  box-shadow:0 16px 28px -14px var(--cc-ring);
+}
+.cc-screen[data-state="ringing"] .cc-actions{gap:56px}
+.cc-tip{
+  position:relative;z-index:3;flex:none;text-align:center;
+  padding:0 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  font-size:10px;letter-spacing:.04em;color:var(--cc-sub);opacity:.65;
+}
+
+/* ---------------- 悬浮小胶囊（可拖动 / 点开还原 / 跨页挂着） ---------------- */
+.cc-mini{
+  position:absolute;left:0;top:0;z-index:5;pointer-events:auto;
+  display:flex;align-items:center;gap:9px;
+  min-width:168px;max-width:calc(100% - 16px);
+  padding:8px 9px 8px 9px;border-radius:999px;
+  background:var(--cc-card);border:1px solid var(--cc-hair);
+  box-shadow:0 18px 40px -24px rgba(20,24,30,.55), inset 0 1px 0 rgba(255,255,255,.62);
+  -webkit-backdrop-filter:blur(16px) saturate(1.15);backdrop-filter:blur(16px) saturate(1.15);
+  color:var(--cc-ink);cursor:grab;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  animation:ccMiniIn .22s cubic-bezier(.22,.82,.3,1) both;
+}
+@keyframes ccMiniIn{from{opacity:0;transform:translateY(-8px) scale(.96)}to{opacity:1;transform:none}}
+.cc-mini:active{cursor:grabbing}
+.cc-mini-ava{
+  width:36px;height:36px;border-radius:50%;flex:none;overflow:hidden;
+  display:grid;place-items:center;
+  background:var(--cc-avatar-bg);color:var(--cc-ink);
+  border:1px solid var(--cc-hair);
+  font-family:var(--serif,"Songti SC","STSong",serif);font-size:16px;font-weight:600;
+}
+.cc-mini-ava img{width:100%;height:100%;object-fit:cover;display:block}
+.cc-mini-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;line-height:1.25;text-align:left}
+.cc-mini-main b{
+  font-family:var(--serif,"Songti SC","STSong",serif);
+  font-size:13px;font-weight:600;letter-spacing:.03em;color:var(--cc-ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.cc-mini-main em{
+  display:flex;align-items:center;gap:5px;
+  font-style:normal;font-size:10.5px;color:var(--cc-sub);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-variant-numeric:tabular-nums;
+}
+.cc-mini-dot{
+  width:6px;height:6px;border-radius:50%;flex:none;background:var(--cc-accent);
+  animation:ccDot 1.8s ease-in-out infinite;
+}
+.cc-mini[data-state="connected"] .cc-mini-dot{background:#2aa86a}
+@keyframes ccDot{50%{opacity:.4;transform:scale(.82)}}
+.cc-mini-hang{
+  width:32px;height:32px;border-radius:50%;flex:none;
+  display:grid;place-items:center;
+  background:var(--cc-hang);color:var(--cc-hang-ink);
+  box-shadow:0 8px 18px -10px rgba(225,75,61,.8);
+  transition:transform .12s ease;
+}
+.cc-mini-hang:active{transform:scale(.9)}
+.cc-mini-hang svg{width:15px;height:15px;display:block}
+
+/* ---------------- 通话方式小气泡（短信 / 动态私信顶栏话筒） ---------------- */
+.cc-choose{
+  position:fixed;z-index:530;
+  display:flex;flex-direction:column;gap:2px;
+  min-width:212px;max-width:calc(100vw - 24px);
+  padding:6px;border-radius:18px;
+  background:var(--cc-card);border:1px solid var(--cc-hair);
+  box-shadow:0 22px 54px -26px rgba(20,24,30,.55), inset 0 1px 0 rgba(255,255,255,.65);
+  -webkit-backdrop-filter:blur(18px) saturate(1.15);backdrop-filter:blur(18px) saturate(1.15);
+  color:var(--cc-ink);
+  font-family:var(--sans,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif);
+  animation:ccChooseIn .16s ease both;
+}
+@keyframes ccChooseIn{from{opacity:0;transform:translateY(-5px) scale(.98)}to{opacity:1;transform:none}}
+.cc-choose-btn{
+  display:flex;align-items:center;gap:10px;width:100%;
+  padding:8px 10px;border-radius:13px;text-align:left;
+  transition:background .14s ease;
+}
+.cc-choose-btn:active{background:var(--cc-tint)}
+.cc-choose-ic{
+  width:36px;height:36px;border-radius:50%;flex:none;
+  display:grid;place-items:center;
+  background:var(--cc-paper-2);border:1px solid var(--cc-hair);
+  color:var(--cc-accent);
+}
+.cc-choose-ic svg{width:18px;height:18px;display:block}
+.cc-choose-tx{display:flex;flex-direction:column;gap:1px;min-width:0}
+.cc-choose-tx b{font-size:13px;font-weight:600;color:var(--cc-ink)}
+.cc-choose-tx em{font-style:normal;font-size:10.5px;color:var(--cc-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 矮屏与窄屏 */
+@media (max-height:640px){
+  .cc-avatar-wrap{width:104px;height:104px}
+  .cc-avatar{width:100px;height:100px;font-size:38px}
+  .cc-name{margin-top:14px;font-size:22px}
+  .cc-screen[data-mode="video"] .cc-avatar{height:min(30vh,180px)}
+  .cc-actions{padding:4px 20px 12px;min-height:88px}
+  .cc-btn-ic{width:52px;height:52px}
+  .cc-btn-ic svg{width:23px;height:23px}
+  .cc-tip{padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
+}
+@media (max-width:350px){
+  .cc-actions{gap:30px}
+  .cc-screen[data-state="ringing"] .cc-actions{gap:40px}
+  .cc-name{font-size:23px}
+}
+@media (prefers-reduced-motion:reduce){
+  .cc-screen,.cc-mini,.cc-choose,.cc-ring,.cc-wave i,.cc-mini-dot,.cc-expr.pop{animation:none!important}
+}

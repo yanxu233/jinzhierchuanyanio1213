@@ -1788,6 +1788,9 @@ html.night .sms-decor-toggle.on i{background:#0a84ff}
   background:rgba(255,255,255,.34);font-size:18px;line-height:1;
 }
 .sms-bubble.them .sms-qc-ic{background:rgba(0,0,0,.06)}
+.sms-qc-gift-art{overflow:hidden}
+.sms-qc-gift-art.has-img{padding:0;background:#fff}
+.sms-qc-gift-art img{display:block;width:100%;height:100%;object-fit:cover}
 .sms-qc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .sms-qc-main b{font-size:13.5px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sms-qc-main em{font-style:normal;font-size:11.5px;line-height:1.3;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1920,3 +1923,15 @@ html.night .sms-dlg-infosub{color:rgba(235,235,245,.55)}
   display:grid;place-items:center;cursor:pointer;-webkit-appearance:none;appearance:none;
 }
 .sms-media-x:active{background:rgba(255,255,255,.26)}
+
+/* 触碰卡片：iMessage 蓝 */
+.sms-bubble.sms-qcard.sms-touch{border-radius:20px}
+.sms-touch .sms-qc-top b{font-weight:600;letter-spacing:.04em}
+.sms-touch .sms-qc-touch-ic svg{width:12px;height:12px;display:block;fill:currentColor}
+.sms-bubble.sms-touch .sms-qc-opts > span{font-weight:500}
+.sms-bubble.them.sms-touch{background:#eaf4ff;color:#1c1c1e;box-shadow:inset 0 0 0 1px rgba(10,132,255,.1)}
+.sms-bubble.them.sms-touch .sms-qc-badge{background:rgba(10,132,255,.14);color:#0a84ff}
+.sms-bubble.them.sms-touch .sms-qc-top b{color:#0a84ff}
+.sms-bubble.them.sms-touch .sms-qc-opts > span{background:rgba(10,132,255,.1);color:#0a6fdc}
+.sms-bubble.them.sms-touch .sms-qc-note{color:rgba(28,28,30,.68)}
+.sms-bubble.me.sms-touch .sms-qc-note{color:rgba(255,255,255,.88)}

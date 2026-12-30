@@ -900,6 +900,21 @@
     return true;
   };
 
+  /* 问心题卡：到约定的回答时间由 TA 选答案回一句（存进私信的待发队列，刷新后仍补发） */
+  H.dmWenxinAnswer = function (thread, wq, cid) {
+    const W = window.YanioWenxinAnswer;
+    if (!W || !wq) return false;
+    const c = String(cid || activeCid() || 'ta');
+    if (chatPermDenied('reply', 'dm', c)) return false;
+    const ans = W.pick(wq, c, 'dm');
+    if (!ans) return false;
+    const live = resolveThread(thread) || thread;
+    if (!live || !live.id) return false;
+    return dmAppendPending(live, [{
+      id: dmPendingId(), type: 'msg', due: Math.round(W.dueOf(wq)), msg: { text: ans }
+    }]);
+  };
+
   /* 已读不回（私信同款）：上一轮没回，这一轮必回；按联系人各自记，互不串 */
   const dmLastSilentBy = Object.create(null);
   H.contactReply = function (thread, text, hooks) {

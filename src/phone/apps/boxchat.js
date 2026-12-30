@@ -163,8 +163,13 @@
     }
     if (k === 'gift') {
       const g = vm.gift || {};
-      const nm = g.name || g.note || vm.text || '一份礼物';
-      return '<span class="pbox-card-line"><b>🎁 ' + esc(nm) + '</b>' + (g.note && g.name ? '<em>' + esc(g.note) + '</em>' : '') + '</span>';
+      const nm = g.name || g.note || String(vm.text || '').replace(/^\[礼物\]\s*/, '') || '一份礼物';
+      const gi = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
+      const art = gi ? '<img src="' + esc(gi) + '" alt="">' : esc(String(g.emoji || '🎁').slice(0, 8));
+      return '<span class="pbox-gift"><span class="pbox-gift-art' + (gi ? ' has-img' : '') + '">' + art + '</span>' +
+        '<span class="pbox-gift-main"><b>' + esc(nm) + '</b>' +
+          (g.note && g.name ? '<em>' + esc(g.note) + '</em>' : '') + '</span>' +
+        '<span class="pbox-gift-tag">礼物</span></span>';
     }
     if (k === 'file') {
       const f = vm.file || {};
@@ -181,7 +186,7 @@
       const mu = vm.music || {};
       const title = mu.title || vm.trackTitle || vm.text || '分享音乐';
       const artist = mu.artist || vm.trackArtist || '';
-      const tag = k === 'invite' ? '一起听' : '分享歌曲';
+      const tag = (k === 'invite' || mu.invite || mu.inviteId) ? '一起听' : '分享歌曲';
       return '<span class="pbox-card-line"><b>🎵 ' + esc(title) + '</b><em>' + esc(tag + (artist ? ' · ' + artist : '')) + '</em></span>';
     }
     if (k === 'wenxin') {
@@ -380,6 +385,15 @@
       render: function (ctx) {
         ctx = ctx || {};
         const info = contactInfo();
+        if (ctx._cid !== info.id) {
+          ctx._cid = info.id;
+          ctx.draft = undefined;
+          ctx.quote = null;
+          ctx.panel = '';
+          ctx.limit = PAGE;
+          ctx.keepScroll = null;
+          ctx._vms = {};
+        }
         if (ctx.draft === undefined) {
           let d0 = '';
           try { if (def.readDraft) d0 = String(def.readDraft(info.id) || ''); } catch (e) {}
@@ -704,7 +718,11 @@
         window.addEventListener('yanio:contacts-changed', onContacts);
         window.addEventListener('yanio:contact-switched', onContacts);
         cleanups[def.key] = function () {
-          if (draftTimer) { clearTimeout(draftTimer); draftTimer = 0; }
+          if (draftTimer) {
+            clearTimeout(draftTimer);
+            draftTimer = 0;
+            try { if (def.writeDraft) def.writeDraft(contactInfo().id, String(ctx.draft || '')); } catch (e) {}
+          }
           if (lpTimer) clearTimeout(lpTimer);
           window.removeEventListener('storage', onStorage);
           window.removeEventListener('yanio:contacts-changed', onContacts);

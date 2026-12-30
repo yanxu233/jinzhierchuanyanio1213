@@ -1557,3 +1557,15 @@ body.night .vc-post-vis{background:var(--wx-bar);color:var(--wx-text3)}
 
 .vc-msg-hit-flash .vc-bubble,.vc-msg-hit-flash .vc-card,.vc-msg-hit-flash .vc-bubble-img{animation:vcHitFlash 1.6s ease}
 @keyframes vcHitFlash{0%{box-shadow:0 0 0 0 rgba(7,193,96,.55)}35%{box-shadow:0 0 0 7px rgba(7,193,96,.18)}100%{box-shadow:0 0 0 0 rgba(7,193,96,0)}}
+
+/* 触碰卡片：微信绿 */
+.vc-qk-card.vc-qk-touch{
+  width:auto;min-width:190px;max-width:min(250px,100%);
+  background:var(--wx-card,#fff);border-color:var(--wx-border,#e5e5e5);
+  border-radius:10px;box-shadow:0 2px 8px -6px rgba(0,0,0,.16);
+}
+.vc-qk-touch .vc-qk-ic{width:30px;height:30px;border-radius:8px;color:var(--wx-green,#07c160);background:rgba(7,193,96,.12)}
+.vc-qk-touch .vc-qk-ic svg{width:15px;height:15px;display:block;fill:currentColor}
+.vc-qk-touch .vc-qk-top b{color:var(--wx-text2,#6b6b6b);letter-spacing:.06em}
+.vc-qk-touch .vc-qk-acts span{color:var(--wx-green,#07c160);background:rgba(7,193,96,.11)}
+.vc-qk-touch .vc-qk-note{color:var(--wx-text2,#6b6b6b)}

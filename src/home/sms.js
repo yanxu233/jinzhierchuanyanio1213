@@ -175,13 +175,17 @@
     const k = m && m.kind;
     if (k === 'gift') {
       const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
+      const gimg = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
+      const gart = gimg ? '<img src="' + esc(gimg) + '" alt="">' : esc(String(g.emoji || '🎁').slice(0, 8));
       return '<span class="sms-qc-row">' +
-        '<span class="sms-qc-ic">' + esc(String(g.emoji || '🎁').slice(0, 8)) + '</span>' +
+        '<span class="sms-qc-ic sms-qc-gift-art' + (gimg ? ' has-img' : '') + '">' + gart + '</span>' +
         '<span class="sms-qc-main"><b>' + esc(g.name || '礼物') + '</b>' +
           (g.note ? '<em>' + esc(String(g.note).slice(0, 80)) + '</em>' : '') + '</span>' +
         '<span class="sms-qc-tag">礼物</span></span>';
     }
     if (k === 'music') {
+      const CB = H && H.chatBox && H.chatBox.music;
+      if (CB && typeof CB.cardHtml === 'function') return CB.cardHtml(m);
       const mu = m.music && typeof m.music === 'object' ? m.music : {};
       return '<span class="sms-qc-row">' +
         '<span class="sms-qc-ic">♪</span>' +
@@ -203,7 +207,7 @@
       const tc = m.touch && typeof m.touch === 'object' ? m.touch : {};
       const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
       const note = String(tc.note || '').trim();
-      return '<span class="sms-qc-top"><span class="sms-qc-badge">✦</span><b>触碰</b></span>' +
+      return '<span class="sms-qc-top"><span class="sms-qc-badge sms-qc-touch-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></span><b>触碰</b></span>' +
         (acts.length ? '<span class="sms-qc-opts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
         (note ? '<span class="sms-qc-note">「' + esc(note) + '」</span>' : '');
     }
@@ -213,16 +217,6 @@
   function contact() {
     if (H.contact) return H.contact('sms');
     return { id: 'ta', name: '联系人', me: '用户', digits: '520', number: '520' };
-  }
-  /* 装饰挂机通话：和底栏「通话」分开，只挂一条不扣费不占麦的装饰通话 */
-  function startDecoCall() {
-    const c = contact();
-    const api = window.YanioDecoCall;
-    if (!api || typeof api.start !== 'function') {
-      if (H.toast) H.toast('通话功能还没准备好');
-      return;
-    }
-    api.start({ ctx: 'sms', cid: (c && c.id) || 'ta', name: (c && c.name) || '联系人' });
   }
   function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
   /* 回复设置「跟随当前聊天框」：我在短信里说话 / 打开会话时记一下 */
@@ -1061,6 +1055,11 @@
         html += '<div class="sms-time" data-day="' + esc(smsDayKey(r.at)) + '"' + (r.dayChange ? ' data-day-change="1"' : '') + '>' +
           esc((r.dayChange || i === 0) ? day + ' ' + hm(r.at) : hm(r.at)) + '</div>';
       }
+      /* 通话记录：居中一行系统话，不套气泡 */
+      if (r.m.kind === 'call') {
+        html += '<div class="sms-poke-line sms-call-line' + isNew + '" data-i="' + ai + '">' + esc(r.m.text || '') + '</div>';
+        return;
+      }
       /* 撤回：居中一行系统话，不套气泡；引用它的消息点开会找不到原消息 */
       if (r.m.recalled) {
         const who = r.mine ? '你' : (POV ? (a.c.me || '用户') : (a.c.name || '联系人'));
@@ -1126,7 +1125,7 @@
       /* 礼物 / 音乐 / 问心 / 触碰：和 qchat 同款快捷卡片，落在短信气泡里 */
       if (r.m.kind === 'gift' || r.m.kind === 'music' || r.m.kind === 'wenxin' || r.m.kind === 'touch') {
         html += msgOpen(r, ai, '', isNew) +
-          bubOpen(r, 'sms-bubble sms-qcard' + (r.tail ? ' tail' : '')) +
+          bubOpen(r, 'sms-bubble sms-qcard' + (r.m.kind === 'touch' ? ' sms-touch' : '') + (r.tail ? ' tail' : '')) +
             smsQcardBody(r.m) +
           bubClose(r) + msgClose() + receiptFor(ai);
         html += viaMark(r.m);
@@ -1642,55 +1641,6 @@
           switchBtnHTML +
         '</span>' +
       '</span>';
-    let callMenu = null;
-    function closeCallMenu() {
-      if (callMenu) { callMenu.remove(); callMenu = null; }
-      document.removeEventListener('pointerdown', onCallMenuDown, true);
-    }
-    function onCallMenuDown(e) {
-      if (callMenu && !callMenu.contains(e.target)) closeCallMenu();
-    }
-    function openCallMenu(anchor) {
-      closeCallMenu();
-      if (sheet && !sheet.hidden) hideEmoji();
-      callMenu = document.createElement('div');
-      callMenu.className = 'sms-call-menu';
-      const add = function (label, fn, soft) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        if (soft) b.className = 'soft';
-        b.textContent = label;
-        b.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          closeCallMenu();
-          fn();
-        });
-        callMenu.appendChild(b);
-      };
-      add('语音通话', function () { startRealCall('voice'); });
-      add('视频通话', function () { startRealCall('video'); });
-      add('装饰挂机', function () { startDecoCall(); }, true);
-      document.body.appendChild(callMenu);
-      const ar = anchor.getBoundingClientRect();
-      const w = callMenu.offsetWidth, h = callMenu.offsetHeight;
-      let left = Math.max(8, Math.min(window.innerWidth - w - 8, ar.right - w));
-      let top = ar.bottom + 6;
-      if (top + h > window.innerHeight - 8) top = Math.max(8, ar.top - h - 6);
-      callMenu.style.left = left + 'px';
-      callMenu.style.top = top + 'px';
-      setTimeout(function () { document.addEventListener('pointerdown', onCallMenuDown, true); }, 0);
-    }
-    function startRealCall(mode) {
-      if (H.isInCall && H.isInCall()) {
-        if (H.toast) H.toast('通话中，请先点击挂断');
-        return;
-      }
-      if (H && typeof H.startCall === 'function') {
-        H.startCall(mode, c.id);
-        return;
-      }
-      if (H.toast) H.toast('通话功能还没准备好');
-    }
     let profileCard = null;
     function closeProfileCard() {
       if (profileCard) { profileCard.remove(); profileCard = null; }
@@ -1705,7 +1655,6 @@
     }
     function openProfileCard(anchor) {
       closeProfileCard();
-      closeCallMenu();
       if (sheet && !sheet.hidden) hideEmoji();
       const av = contactAvatar(c);
       const num = c.digits || c.number || '520';
@@ -1756,7 +1705,10 @@
       const callBtn = root.querySelector('[data-sms-call]');
       if (callBtn) callBtn.addEventListener('click', function (e) {
         e.preventDefault(); e.stopPropagation();
-        openCallMenu(callBtn);
+        if (sheet && !sheet.hidden) hideEmoji();
+        if (window.YanioChatCall && typeof window.YanioChatCall.choose === 'function') {
+          window.YanioChatCall.choose(callBtn, { app: 'sms', cid: c.id, name: c.name });
+        } else if (H.toast) H.toast('通话功能还没准备好');
       });
       const avaBtn = root.querySelector('.sms-nav-ava');
       if (avaBtn) {
@@ -4375,6 +4327,19 @@
     for (let i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
     return null;
   }
+  function scheduleSmsWenxinAnswer(thread, wq, cid) {
+    const W = window.YanioWenxinAnswer;
+    if (!W || !wq) return;
+    try {
+      const P = window.YanioChatPerm || (window.Y && Y.chatPerm);
+      if (P && typeof P.can === 'function' && !P.can('reply', 'sms', cid)) return;
+    } catch (e) {}
+    const ans = W.pick(wq, cid, 'sms');
+    if (!ans) return;
+    const due = W.dueOf(wq);
+    pushThreadPending(thread, [{ id: smsPendingId(), type: 'msg', due: Math.round(due), msg: { text: ans } }]);
+    if (active && active.thread && active.thread.id === thread.id) showTyping(thread, true);
+  }
   function appendSmsQuick(detail) {
     if (!detail || !detail.payload) return false;
     const cid = String(detail.cid || (contact() || {}).id || 'ta');
@@ -4435,8 +4400,14 @@
       try {
         if (H.social && H.social.onUserMessage) H.social.onUserMessage('sms', msg, thread.msgs, cid);
       } catch (e) {}
-      const replyKey = msg.kind === 'image' ? '表情' : (msg.kind === 'text' ? msg.text : (msg.kind === 'packet' ? '红包' : (msg.kind === 'transfer' ? '转账' : kind)));
-      replyTo(replyKey || '消息', thread);
+      if (msg.kind === 'wenxin') {
+        scheduleSmsWenxinAnswer(thread, msg.wenxin, cid);
+      } else if (msg.kind === 'music' && msg.music && (msg.music.invite || msg.music.inviteId)) {
+        /* 一起听邀请由音乐模块按概率答复并更新卡片状态 */
+      } else if (msg.kind !== 'touch') {
+        const replyKey = msg.kind === 'image' ? '表情' : (msg.kind === 'text' ? msg.text : (msg.kind === 'packet' ? '红包' : (msg.kind === 'transfer' ? '转账' : kind)));
+        replyTo(replyKey || '消息', thread);
+      }
       if (H.relay && H.relay.autoSms) {
         try {
           H.relay.autoSms('短信', msg.kind === 'image' ? { kind: 'image', img: msg.img, text: msg.text } : { kind: msg.kind || 'text', text: msg.text }, cid);
@@ -4469,6 +4440,35 @@
     });
     window.addEventListener('yanio-state-write', function (e) {
       if (e && e.detail && e.detail.key === 'yanio.glass.home.v1') { try { scheduleSmsBg(true); } catch (err) {} }
+    });
+  }
+  /* 七聊天框通话结束：往对应短信会话补一条居中系统行（当前开着就顺手重画） */
+  function appendCallSysLine(cid, text, at) {
+    if (!cid || !H.S) return;
+    const ts = Number(at) || Date.now();
+    if (!Array.isArray(H.S.sms)) H.S.sms = [];
+    const id = 'sms-' + String(cid);
+    let t = H.S.sms.find(function (x) { return x && x.id === id && !isDmThread(x); });
+    if (!t) {
+      const C = contactsApi();
+      const nm = (C && typeof C.name === 'function' && C.name(cid, 'sms')) || contact().name || '联系人';
+      t = { id: id, ch: 'sms', name: nm, msgs: [] };
+      H.S.sms.unshift(t);
+    }
+    if (!Array.isArray(t.msgs)) t.msgs = [];
+    t.msgs.push({
+      id: 'call-' + ts.toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+      from: 'sys', kind: 'call', text: String(text || ''), at: ts
+    });
+    H.saveFields(['sms']);
+    if (active && active.thread && active.thread.id === t.id) {
+      active.forceBottom = true;
+      try { paintActive(); } catch (e) {}
+    }
+  }
+  if (!POV && window.YanioChatCall && typeof window.YanioChatCall.registerLogger === 'function') {
+    window.YanioChatCall.registerLogger('sms', function (info) {
+      if (info && info.cid) appendCallSysLine(info.cid, info.text, info.at);
     });
   }
   H.register('sms', { title: '短信', build: buildSms });

@@ -20,7 +20,14 @@
       vm.transfer = { amount: B.num(m.transfer && m.transfer.amount, 0), note: String(m.transfer && m.transfer.note || ''), accepted: !!(m.transfer && m.transfer.accepted) };
       vm.cents = true;
     } else if (vm.kind === 'music') {
-      vm.music = { title: String(m.music && m.music.title || ''), artist: String(m.music && m.music.artist || '') };
+      const mu = m.music && typeof m.music === 'object' ? m.music : {};
+      vm.music = { title: String(mu.title || ''), artist: String(mu.artist || '') };
+      if (mu.invite || mu.inviteId) {
+        vm.music.invite = 1;
+        vm.music.inviteId = String(mu.inviteId || '');
+        vm.music.inviteState = String(mu.inviteState || 'pending');
+        vm.music.inviteBy = mu.inviteBy === 'ta' ? 'ta' : 'me';
+      }
     } else if (vm.kind === 'wenxin') {
       vm.wenxin = { qtext: String(m.wenxin && m.wenxin.qtext || '') };
     } else if (vm.kind === 'poke') {

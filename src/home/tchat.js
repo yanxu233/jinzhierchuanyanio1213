@@ -212,6 +212,11 @@
     const at = Number(fields && fields.at) || Date.now();
     const m = Object.assign({ id: uid(), from: from, kind: 'text', text: '', at: at }, fields || {});
     m.at = at;
+    /* 图片一律存可跨刷新存活的引用（mref / dataURL / http），别把临时 blob 地址写进记录 */
+    if (m.kind === 'image' || m.kind === 'sticker') {
+      if (m.img) m.img = tcHoldMedia(m.img);
+      if (m.src) m.src = tcHoldMedia(m.src);
+    }
     d.messages.push(m);
     const silent = !!(fields && (fields.silent || fields.fwd));
     const viewing = from === 'ta' && !silent && viewingChat(cid);
@@ -248,7 +253,10 @@
       return card.quote || card.label || m.text || '[字卡]';
     }
     if (kind === 'gift') return '[礼物] ' + ((m.gift && m.gift.name) || '');
-    if (kind === 'music') return '[音乐] ' + ((m.music && m.music.title) || '');
+    if (kind === 'music') {
+      const mu = m.music && typeof m.music === 'object' ? m.music : {};
+      return ((mu.invite || mu.inviteId) ? '[一起听] ' : '[音乐] ') + (mu.title || '');
+    }
     if (kind === 'wenxin') return '[问心] ' + ((m.wenxin && m.wenxin.qtext) || m.text || '');
     if (kind === 'touch') return '[触碰] ' + (m.text || '');
     if (kind === 'poke') return m.text || '拍了拍';
@@ -501,6 +509,24 @@
     if (typeof window === 'undefined' || !H) return;
     try { tchatBgRun(); } catch (e) { try { scheduleTchatBg(); } catch (e2) {} }
   }
+  function scheduleTchatWenxinAnswer(cid, wq) {
+    if (!cid || !appInstalled()) return;
+    if (!permCan('reply', cid)) return;
+    const W = window.YanioWenxinAnswer;
+    if (!W || !wq) return;
+    const ans = W.pick(wq, cid, 'tchat');
+    if (!ans) return;
+    const st = readStore();
+    if (!st.pending || typeof st.pending !== 'object' || Array.isArray(st.pending)) st.pending = {};
+    const old = Array.isArray(st.pending[cid]) ? st.pending[cid] : [];
+    const items = old.concat([{ id: uid(), due: Math.round(W.dueOf(wq)), msg: { kind: 'text', text: ans } }]);
+    items.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+    st.pending[cid] = items.slice(0, 30);
+    writeStore(st);
+    UI.typing[cid] = true;
+    if (alive() && UI.cid === cid) renderMessages(false);
+    scheduleTchatBg();
+  }
   function scheduleReply(cid, text) {
     if (!cid) return;
     if (!appInstalled()) return;
@@ -595,7 +621,16 @@
   }
   function tcHoldMedia(dataUrl) {
     const s = String(dataUrl || '');
-    if (!s || s.indexOf('data:') !== 0) return s;
+    if (!s) return s;
+    if (s.indexOf('blob:') === 0) {
+      try {
+        const m = window.Y && Y.store && Y.store.media;
+        const back = m && typeof m.refFromSrc === 'function' ? m.refFromSrc(s) : '';
+        if (back) return back;
+      } catch (e) {}
+      return s;
+    }
+    if (s.indexOf('data:') !== 0) return s;
     try {
       const m = window.Y && Y.store && Y.store.media;
       if (m && typeof m.hold === 'function') {
@@ -681,9 +716,9 @@
     const cid = UI.cid;
     closeCallSheet();
     if (!cid) return;
-    if (H && typeof H.isInCall === 'function' && H.isInCall()) { toast('通话中，请先点击挂断'); return; }
-    if (H && typeof H.startCall === 'function') H.startCall(mode === 'video' ? 'video' : 'voice', cid);
-    else toast('通话功能还没准备好');
+    if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
+      window.YanioChatCall.start({ app: 'tchat', cid: cid, name: contactName(cid), mode: mode === 'video' ? 'video' : 'voice' });
+    } else toast('通话功能还没准备好');
   }
   function openTchatQuick(tool) {
     const cid = UI.cid;
@@ -772,15 +807,26 @@
     const kind = m.kind || 'text';
     let body = '';
     if (kind === 'image') {
-      const src = mediaSrc(m.img || m.src || '');
-      body = src
-        ? '<figure class="tc-pic' + (m.sticker ? ' tc-sticker' : '') + '"><img src="' + esc(src) + '" alt="图片" loading="lazy" decoding="async"></figure>'
-        : '<figure class="tc-pic"><span class="tc-pic-wait">图片还没取回来…</span></figure>';
+      const ref = String(m.img || m.src || '').trim();
+      const src = mediaSrc(ref);
+      const cls = 'tc-pic' + (m.sticker ? ' tc-sticker' : '');
+      if (src) {
+        body = '<figure class="' + cls + '"><img src="' + esc(src) + '"' + (ref.indexOf('mref:') === 0 ? ' data-tc-mref="' + esc(ref) + '"' : '') + ' alt="图片" loading="lazy" decoding="async"></figure>';
+      } else if (ref) {
+        body = '<figure class="' + cls + '" data-tc-mref-box="' + esc(ref) + '" data-tc-sticker="' + (m.sticker ? '1' : '0') + '" data-tc-alt="图片"><span class="tc-pic-wait">图片还没取回来…</span></figure>';
+      } else {
+        body = '<figure class="tc-pic"><span class="tc-pic-wait">图片还没取回来…</span></figure>';
+      }
     } else if (kind === 'sticker') {
-      const src = mediaSrc(m.img || m.src || '');
-      body = src
-        ? '<figure class="tc-pic tc-sticker"><img src="' + esc(src) + '" alt="表情包" loading="lazy" decoding="async"></figure>'
-        : '<span class="tc-sticker-text">' + esc(m.text || '') + '</span>';
+      const ref = String(m.img || m.src || '').trim();
+      const src = mediaSrc(ref);
+      if (src) {
+        body = '<figure class="tc-pic tc-sticker"><img src="' + esc(src) + '"' + (ref.indexOf('mref:') === 0 ? ' data-tc-mref="' + esc(ref) + '"' : '') + ' alt="表情包" loading="lazy" decoding="async"></figure>';
+      } else if (ref) {
+        body = '<span class="tc-sticker-text" data-tc-mref-box="' + esc(ref) + '" data-tc-sticker="1" data-tc-alt="表情包">' + esc(m.text || '') + '</span>';
+      } else {
+        body = '<span class="tc-sticker-text">' + esc(m.text || '') + '</span>';
+      }
     } else if (kind === 'voice') {
       const dur = Math.max(1, Math.round(Number(m.dur || (m.voice && m.voice.dur)) || 1));
       const audio = String(m.audio || (m.voice && m.voice.audio) || '').trim();
@@ -795,6 +841,25 @@
     } else if (kind === 'card') {
       const card = m.card || {};
       body = '<span class="tc-card"><em>' + esc(card.label || '随机字卡') + '</em><b>' + esc(card.quote || m.text || '') + '</b></span>';
+    } else if (kind === 'gift') {
+      const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
+      const gname = String(g.name || '').trim() || String(m.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
+      const gnote = String(g.note || g.wish || '').trim();
+      const gimg = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
+      const gart = gimg ? '<img src="' + esc(gimg) + '" alt="">' : esc(String(g.emoji || '🎁').trim() || '🎁');
+      body = '<span class="tc-card tc-gift">' +
+        '<span class="tc-gift-art' + (gimg ? ' has-img' : '') + '" aria-hidden="true">' + gart + '</span>' +
+        '<span class="tc-gift-main"><b>' + esc(gname) + '</b>' + (gnote ? '<em>' + esc(gnote) + '</em>' : '') + '</span>' +
+        '<span class="tc-gift-tag">礼物</span>' +
+      '</span>';
+    } else if (kind === 'music') {
+      if (H && H.chatBox && H.chatBox.music && typeof H.chatBox.music.cardHtml === 'function') {
+        body = H.chatBox.music.cardHtml(m);
+      } else {
+        const mu = m.music && typeof m.music === 'object' ? m.music : {};
+        body = '<span class="tc-card"><em>' + esc((mu.invite || mu.inviteId) ? '一起听' : '音乐') + '</em><b>' +
+          esc(String(mu.title || m.text || '分享音乐')) + '</b></span>';
+      }
     } else if (kind === 'wenxin') {
       const wq = (m.wenxin && typeof m.wenxin === 'object') ? m.wenxin : {};
       const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
@@ -804,11 +869,18 @@
       body = '<span class="tc-card tc-wenxin"><em>问心 · ' + esc(qlabel) + '</em><b>' + esc(qtext) + '</b>' +
         (opts.length ? '<span class="tc-wx-opts">' + opts.map(function (o) { return '<i>' + esc(o) + '</i>'; }).join('') + '</span>' : '') +
       '</span>';
+    } else if (kind === 'touch') {
+      const tc = m.touch && typeof m.touch === 'object' ? m.touch : {};
+      const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
+      const note = String(tc.note || '').trim();
+      body = '<span class="tc-card tc-touch">' +
+        '<span class="tc-touch-top"><i class="tc-touch-ic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></i><em>触碰</em></span>' +
+        (acts.length ? '<span class="tc-touch-acts">' + acts.map(function (a) { return '<i>' + esc(a) + '</i>'; }).join('') + '</span>' : '') +
+        (note ? '<span class="tc-touch-note">「' + esc(note) + '」</span>' : '') +
+      '</span>';
     } else {
       let txt = m.text || m.kao || '';
-      if (kind === 'gift') txt = '🎁 ' + ((m.gift && m.gift.name) || txt || '一份礼物');
-      else if (kind === 'music') txt = '♪ ' + ((m.music && m.music.title) || txt || '分享音乐');
-      else if (kind === 'wenxin') txt = '[问心] ' + ((m.wenxin && m.wenxin.qtext) || txt || '');
+      if (kind === 'wenxin') txt = '[问心] ' + ((m.wenxin && m.wenxin.qtext) || txt || '');
       else if (kind === 'touch') txt = '[触碰] ' + (txt || '');
       body = esc(txt);
     }
@@ -825,6 +897,56 @@
       return !!(m.img || m.src) || k === 'sticker';
     }
     return false;
+  }
+
+  /* 消息里的表情包 / 图片：mref 还没加载到先前置占位，媒体库就绪后再补成真图 */
+  function tcFillMsgMedia() {
+    const root = UI.root;
+    if (!root) return;
+    const body = root.querySelector('.tc-body');
+    if (!body) return;
+    Array.prototype.forEach.call(body.querySelectorAll('[data-tc-mref-box]'), function (el) {
+      const ref = el.getAttribute('data-tc-mref-box') || '';
+      const src = mediaSrc(ref);
+      if (!src) return;
+      const sticker = el.getAttribute('data-tc-sticker') === '1';
+      const alt = el.getAttribute('data-tc-alt') || (sticker ? '表情包' : '图片');
+      const fig = document.createElement('figure');
+      fig.className = 'tc-pic' + (sticker ? ' tc-sticker' : '');
+      const img = document.createElement('img');
+      img.setAttribute('src', src);
+      if (ref.indexOf('mref:') === 0) img.setAttribute('data-tc-mref', ref);
+      img.setAttribute('alt', alt);
+      img.setAttribute('loading', 'lazy');
+      img.setAttribute('decoding', 'async');
+      fig.appendChild(img);
+      if (el.parentNode) el.parentNode.replaceChild(fig, el);
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('img[data-tc-mref]'), function (img) {
+      const ref = img.getAttribute('data-tc-mref') || '';
+      const src = mediaSrc(ref);
+      if (src && src !== img.getAttribute('src')) img.setAttribute('src', src);
+    });
+    tcBindMsgImgs(body);
+  }
+  function tcMarkBrokenImg(img) {
+    if (!img || !img.parentNode) return;
+    const fig = img.closest ? img.closest('figure.tc-pic') : null;
+    const text = img.getAttribute('alt') === '表情包' ? '表情包没能显示' : '图片没能显示';
+    if (fig) {
+      fig.className = 'tc-pic';
+      fig.removeAttribute('data-tc-mref');
+      fig.innerHTML = '<span class="tc-pic-wait">' + esc(text) + '</span>';
+    }
+  }
+  function tcBindMsgImgs(body) {
+    if (!body) return;
+    Array.prototype.forEach.call(body.querySelectorAll('figure.tc-pic img'), function (img) {
+      if (img.getAttribute('data-tc-bind') === '1') return;
+      img.setAttribute('data-tc-bind', '1');
+      if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) { tcMarkBrokenImg(img); return; }
+      img.addEventListener('error', function () { tcMarkBrokenImg(img); }, { once: true });
+    });
   }
 
   function renderMessages(forceBottom) {
@@ -887,6 +1009,7 @@
     if (!html) html = '<div class="tc-empty">还没有消息，发一句试试吧。</div>';
     const near = body.scrollHeight - body.scrollTop - body.clientHeight < 90;
     body.innerHTML = html;
+    tcBindMsgImgs(body);
     if (forceBottom || near) {
       body.scrollTop = body.scrollHeight;
       requestAnimationFrame(function () {
@@ -1560,7 +1683,10 @@
   }
   /* 字卡图片延后加载到就绪时补上 */
   ['yanio-media-loaded', 'yanio-media-updated', 'yanio-media-ready'].forEach(function (ev) {
-    window.addEventListener(ev, function () { stkFillPendingImgs(); });
+    window.addEventListener(ev, function () {
+      stkFillPendingImgs();
+      try { tcFillMsgMedia(); } catch (e) {}
+    });
   });
 
   /* ---------------- 动作 ---------------- */
@@ -2352,7 +2478,9 @@
         relayOutgoing(cid, sent);
         try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
       }
-      scheduleReply(cid, String(fields.text || ''));
+      if (fields.kind === 'wenxin' && fields.wenxin) scheduleTchatWenxinAnswer(cid, fields.wenxin);
+      else if (fields.kind === 'music' && fields.music && (fields.music.invite || fields.music.inviteId)) { /* 一起听邀请由音乐模块答复 */ }
+      else if (fields.kind !== 'touch') scheduleReply(cid, String(fields.text || ''));
     }
   });
 
@@ -2406,6 +2534,20 @@
   H.chatboxView.tchat = function (cid) { return viewingChat(cid); };
   H.chatboxMarkRead = H.chatboxMarkRead || {};
   H.chatboxMarkRead.tchat = function (cid, at) { markTchatRead(cid, at); };
+
+  /* 七聊天框通话结束：往对应 tchat 会话补一条居中系统行 */
+  function appendCallSysLine(cid, text, at) {
+    if (!cid) return;
+    const m = pushMsg(cid, 'sys', { kind: 'text', text: String(text || ''), at: Number(at) || Date.now() });
+    if (m && UI.cid === cid && alive()) {
+      try { renderMessages(true); } catch (e) {}
+    }
+  }
+  if (!H.pov && window.YanioChatCall && typeof window.YanioChatCall.registerLogger === 'function') {
+    window.YanioChatCall.registerLogger('tchat', function (info) {
+      if (info && info.cid) appendCallSysLine(info.cid, info.text, info.at);
+    });
+  }
 
   H.register('tchat', { title: 'tchat', build: bind });
 })();

@@ -129,6 +129,30 @@
 .tc-packet em,.tc-card em{font-style:normal;font-size:11px;opacity:.58}
 .tc-card b{font-size:14px;font-weight:400;line-height:1.55}
 .tc-bubble .tc-card{white-space:pre-wrap}
+/* 礼物卡片：暖色卡面 + 图标 + 名称/留言 + 标签 */
+.tc-card.tc-gift{
+  flex-direction:row;align-items:center;gap:9px;
+  min-width:176px;max-width:236px;padding:7px 9px;border-radius:11px;
+  background:linear-gradient(135deg,#fffaf3,#ffe9dc);
+  border:1px solid rgba(190,84,66,.16);
+}
+.tc-bubble .tc-card.tc-gift{white-space:normal}
+.tc-gift-art{
+  flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;
+  overflow:hidden;font-size:19px;line-height:1;background:#fff;
+  border:1px solid rgba(190,84,66,.14);
+}
+.tc-gift-art.has-img{padding:0}
+.tc-gift-art img{display:block;width:100%;height:100%;object-fit:cover}
+.tc-gift-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left}
+.tc-gift-main b{font-size:13.5px;font-weight:600;line-height:1.35;color:#4a2a20;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tc-gift-main em{font-style:normal;font-size:11px;line-height:1.4;color:rgba(74,42,32,.62);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tc-gift-tag{flex:none;font-size:10px;font-weight:600;padding:3px 7px;border-radius:999px;color:#a9463a;background:rgba(169,70,58,.12)}
+body.night .tc-card.tc-gift{background:linear-gradient(135deg,#2a2220,#231b19);border-color:rgba(226,163,155,.16)}
+body.night .tc-gift-art{background:rgba(255,255,255,.06)}
+body.night .tc-gift-main b{color:#f2dfd2}
+body.night .tc-gift-main em{color:rgba(242,223,210,.62)}
+body.night .tc-gift-tag{color:#f2c7b4;background:rgba(226,163,155,.14)}
 
 /* 引用块 */
 .tc-quote{
@@ -675,3 +699,25 @@
 .tc-wx-opts{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
 .tc-wx-opts i{font-style:normal;font-size:11px;padding:2px 7px;border-radius:99px;background:rgba(0,0,0,.06)}
 body.night .tc-wx-opts i{background:rgba(255,255,255,.1)}
+
+/* 触碰卡片：tchat 蓝灰 + 奶油黄 */
+.tc-card.tc-touch{
+  display:flex;flex-direction:column;gap:6px;
+  min-width:182px;max-width:236px;padding:8px 10px 9px;border-radius:13px;
+  white-space:normal;text-align:left;
+  background:linear-gradient(150deg,#ffffff,#eef5f9);
+  border:1px solid #c9d9e3;color:#22303e;
+}
+.tc-touch-top{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.06em;color:#337b87}
+.tc-touch-ic{flex:none;width:25px;height:25px;border-radius:8px;display:grid;place-items:center;background:#fcec5c;color:#22303e;font-style:normal}
+.tc-touch-ic svg{width:13px;height:13px;display:block;fill:currentColor}
+.tc-touch-acts{display:flex;flex-wrap:wrap;gap:5px}
+.tc-touch-acts i{font-style:normal;font-size:11.5px;line-height:1.4;padding:3px 9px;border-radius:999px;background:#fcec5c;color:#3f3606;font-weight:600}
+.tc-touch-note{font-size:12px;line-height:1.45;color:#5f7486}
+.tc-me .tc-touch-acts i{background:#fff3a8}
+body.night .tc-card.tc-touch{background:linear-gradient(150deg,#1d2630,#182029);border-color:#2c3a47;color:#e3ebf2}
+body.night .tc-touch-top{color:#8ab5c2}
+body.night .tc-touch-ic{background:#fcec5c;color:#22303e}
+body.night .tc-touch-acts i{background:rgba(252,236,92,.16);color:#fcec5c}
+body.night .tc-me .tc-touch-acts i{background:rgba(252,236,92,.2)}
+body.night .tc-touch-note{color:rgba(227,235,242,.65)}

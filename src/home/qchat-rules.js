@@ -242,7 +242,7 @@
   function normMsg(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'me' ? 'me' : (raw.from === 'sys' ? 'sys' : 'ta');
-    const kinds = ['text', 'emoji', 'image', 'voice', 'poke', 'packet', 'transfer', 'music', 'wenxin', 'touch'];
+    const kinds = ['text', 'emoji', 'image', 'voice', 'poke', 'packet', 'transfer', 'gift', 'music', 'wenxin', 'touch'];
     let kind = kinds.indexOf(raw.kind) >= 0 ? raw.kind : 'text';
     let text = str(raw.text, 2000);
     let src = '';
@@ -256,6 +256,9 @@
       text = '';
     } else if (kind === 'poke') {
       text = str(raw.text, 60);
+    } else if (kind === 'gift') {
+      const gf = (raw.gift && typeof raw.gift === 'object') ? raw.gift : {};
+      text = text || ('[礼物] ' + (str(gf.name, 20) || str(gf.note, 120) || '一份礼物'));
     } else if (kind === 'music') {
       const mu = (raw.music && typeof raw.music === 'object') ? raw.music : {};
       text = text || ('[音乐] ' + (str(mu.title, 120) || '分享音乐'));
@@ -294,6 +297,21 @@
     }
     if (kind === 'packet') msg.packet = normPacket(raw.packet);
     if (kind === 'transfer') msg.transfer = normTransfer(raw.transfer);
+    if (kind === 'gift') {
+      const gf = (raw.gift && typeof raw.gift === 'object') ? raw.gift : {};
+      msg.gift = {
+        gid: str(gf.gid, 40),
+        name: str(gf.name, 20),
+        emoji: str(gf.emoji, 8) || '🎁',
+        fen: Math.max(0, Math.round(Number(gf.fen) || 0)),
+        cat: str(gf.cat, 12),
+        wish: str(gf.wish, 60),
+        note: str(gf.note, 120),
+        recordId: str(gf.recordId, 40)
+      };
+      const rawImg = typeof gf.img === 'string' ? gf.img : '';
+      if (/^data:image\//i.test(rawImg) && rawImg.length <= 400000) msg.gift.img = rawImg;
+    }
     if (kind === 'music') {
       const mu = (raw.music && typeof raw.music === 'object') ? raw.music : {};
       msg.music = {
@@ -302,6 +320,12 @@
         artist: str(mu.artist, 80),
         dur: Math.max(0, Math.round(Number(mu.dur) || 0))
       };
+      if (mu.invite || mu.inviteId) {
+        msg.music.invite = 1;
+        msg.music.inviteId = str(mu.inviteId, 60);
+        msg.music.inviteState = str(mu.inviteState, 20) || 'pending';
+        msg.music.inviteBy = mu.inviteBy === 'ta' ? 'ta' : 'me';
+      }
     }
     if (kind === 'wenxin') {
       const wq = (raw.wenxin && typeof raw.wenxin === 'object') ? raw.wenxin : {};
@@ -714,8 +738,13 @@
     if (msg.kind === 'image') return msg.sticker ? '[表情]' : (msg.snow ? '[雪迹]' : '[图片]');
     if (msg.kind === 'voice') return '[语音]';
     if (msg.kind === 'emoji') return msg.text || '[表情]';
+    if (msg.kind === 'gift') {
+      const g = msg.gift || {};
+      return '[礼物] ' + (g.name || String(msg.text || '').replace(/^\[礼物\]\s*/, '') || '一份礼物');
+    }
     if (msg.kind === 'music') {
       const mu = msg.music || {};
+      if (mu.invite || mu.inviteId) return '[一起听] ' + (mu.title || '一首歌');
       return '[音乐] ' + [mu.title || '分享音乐', mu.artist || ''].filter(Boolean).join(' - ');
     }
     if (msg.kind === 'wenxin') {

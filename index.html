@@ -10,7 +10,7 @@
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <!-- 这份文档自称的构建号：与 version.json 的 build、三份入口的 ?v= 同源，由 check-site 强制一致。
      发版只改这三处；页面据此自证「我是不是一份旧缓存」，见下面的自检脚本。 -->
-<meta name="yanio-build" content="20261231b">
+<meta name="yanio-build" content="20261231c">
 <!-- 真机：加到主屏幕后全屏运行；号码不做自动识别（消息里的数字别变蓝链） -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,8 +26,8 @@
 <link rel="stylesheet" href="src/css/home/shell.css?v=e6edc40af7">
 <link rel="stylesheet" href="src/css/home/dock.css?v=0969f06ae7">
 <link rel="stylesheet" href="src/css/home/panel.css?v=4aed2f0e6c">
-<link rel="stylesheet" href="src/css/home/chat-quick.css?v=c3be1ddd65">
-<link rel="stylesheet" href="src/css/home/moments.css?v=26cd0fce2e">
+<link rel="stylesheet" href="src/css/home/chat-quick.css?v=6538c1eb3d">
+<link rel="stylesheet" href="src/css/home/moments.css?v=f75607f060">
 <link rel="stylesheet" href="src/css/home/cards.css?v=8cc55a8dea">
 <link rel="stylesheet" href="src/css/home/album.css?v=bd59fc6fc0">
 <link rel="stylesheet" href="src/css/home/favorites.css?v=d6dff38dba">
@@ -37,7 +37,7 @@
 <link rel="stylesheet" href="src/css/home/checkin.css?v=71c96e13e2">
 <link rel="stylesheet" href="src/css/home/calls.css?v=da3b5b0310">
 <link rel="stylesheet" href="src/css/home/contacts-hub.css?v=4879082bd4">
-<link rel="stylesheet" href="src/css/home/sms.css?v=4f19da581c">
+<link rel="stylesheet" href="src/css/home/sms.css?v=d01ee7e81b">
 <link rel="stylesheet" href="src/css/home/poke.css?v=8d7a9bcd39">
 <link rel="stylesheet" href="src/css/home/wenxin.css?v=93c0c0754b">
 <link rel="stylesheet" href="src/css/home/xueji.css?v=e09efc266d">
@@ -46,7 +46,7 @@
 <link rel="stylesheet" href="src/css/home/browser.css?v=6811a57406">
 <link rel="stylesheet" href="src/css/home/camera.css?v=30583a9046">
 <link rel="stylesheet" href="src/css/home/calls-overlay.css?v=6c40c78948">
-<link rel="stylesheet" href="src/css/home/deco-call.css?v=a0d9dd0012">
+<link rel="stylesheet" href="src/css/home/chat-call.css?v=0c80cc954f">
 <link rel="stylesheet" href="src/css/home/toast.css?v=e13e1a59de">
 <link rel="stylesheet" href="src/css/home/shell-light.css?v=670be8c5f3">
 <link rel="stylesheet" href="src/css/home/widgets.css?v=5460f3a538">
@@ -58,10 +58,10 @@
 <link rel="stylesheet" href="src/css/home/flychess.css?v=48f941efd3">
 <link rel="stylesheet" href="src/css/home/compass.css?v=17510aa5e6">
 <link rel="stylesheet" href="src/css/home/reading.css?v=c6eb44f1c7">
-<link rel="stylesheet" href="src/css/home/music.css?v=111064a9e4">
-<link rel="stylesheet" href="src/css/home/vchat.css?v=774d0abd67">
-<link rel="stylesheet" href="src/css/home/qchat.css?v=125c5dfa3e">
-<link rel="stylesheet" href="src/css/home/tchat.css?v=2d5dc2e54c">
+<link rel="stylesheet" href="src/css/home/music.css?v=7dd82e9c47">
+<link rel="stylesheet" href="src/css/home/vchat.css?v=f6ee8ead70">
+<link rel="stylesheet" href="src/css/home/qchat.css?v=e7e5787ce8">
+<link rel="stylesheet" href="src/css/home/tchat.css?v=e560ca55fb">
 <link rel="stylesheet" href="src/css/home/calendar.css?v=ebb28a8352">
 <link rel="stylesheet" href="src/css/home/maze.css?v=e747429b40">
 <link rel="stylesheet" href="src/css/home/mailbox.css?v=575124e3a8">
@@ -923,7 +923,7 @@
 <script type="text/plain" data-idb-defer src="src/shared/linkcard.js?v=e39766031e"></script>
 <script type="text/plain" data-idb-defer src="src/shared/store.js?v=f2cd812659"></script>
 <script type="text/plain" data-idb-defer src="src/shared/global-font.js?v=ed8475b1d0"></script>
-<script type="text/plain" data-idb-defer src="src/shared/contacts.js?v=01f5c3d4ca"></script>
+<script type="text/plain" data-idb-defer src="src/shared/contacts.js?v=e1f6b199ec"></script>
 <script type="text/plain" data-idb-defer src="src/shared/status-state.js?v=9ba5cdede6"></script>
 <script type="text/plain" data-idb-defer src="src/shared/materials.js?v=65877e3e04"></script>
 <script type="text/plain" data-idb-defer src="src/shared/reply.js?v=e34db04659"></script>
@@ -933,9 +933,10 @@
 <script type="text/plain" data-idb-defer src="src/shared/status-config.js?v=bf70c48a86"></script>
 <script type="text/plain" data-idb-defer src="src/shared/vchat-status.js?v=bff7609ba0"></script>
 <script type="text/plain" data-idb-defer src="src/home/core.js?v=c61fa7ef46"></script>
+<script type="text/plain" data-idb-defer src="src/shared/chat-call.js?v=c35902e687"></script>
 <script type="text/plain" data-idb-defer src="src/home/appcenter.js?v=a0ebfc691f"></script>
-<script type="text/plain" data-idb-defer src="src/home/contacts.js?v=8530eb5aaa"></script>
-<script type="text/plain" data-idb-defer src="src/home/chatbox.js?v=1c0143acd6"></script>
+<script type="text/plain" data-idb-defer src="src/home/contacts.js?v=61f9e31992"></script>
+<script type="text/plain" data-idb-defer src="src/home/chatbox.js?v=058fc19c0a"></script>
 <script type="text/plain" data-idb-defer src="src/home/msg-actions.js?v=3e8aaf84c4"></script>
 <script type="text/plain" data-idb-defer src="src/home/social.js?v=05de6c8ad6"></script>
 <script type="text/plain" data-idb-defer src="src/home/relay.js?v=52baa3b76e"></script>
@@ -945,17 +946,16 @@
 <script type="text/plain" data-idb-defer src="src/home/decor.js?v=01a334d12f"></script>
 <script type="text/plain" data-idb-defer src="src/home/control.js?v=bcaeba2dfc"></script>
 <script type="text/plain" data-idb-defer src="src/home/lockscreen.js?v=e45f041893"></script>
-<script type="text/plain" data-idb-defer src="src/home/moments.js?v=b318cc7e96"></script>
+<script type="text/plain" data-idb-defer src="src/home/moments.js?v=184e5e2164"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="cards" src="src/home/cards.js?v=79ff8cd98d"></script>
 <script type="text/plain" data-idb-defer src="src/home/favorites.js?v=cb26fa39dd"></script>
 <script type="text/plain" data-idb-defer src="src/home/album.js?v=a84617ba45"></script>
 <script type="text/plain" data-idb-defer src="src/home/data.js?v=fdd0d0f6a7"></script>
 <script type="text/plain" data-idb-defer src="src/home/storage.js?v=4fe3bcd63f"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="settings" src="src/home/settings.js?v=436ef35589"></script>
-<script type="text/plain" data-idb-defer src="src/home/calls.js?v=d08e80b04a"></script>
-<script type="text/plain" data-idb-defer src="src/home/sms.js?v=cbe4255ce2"></script>
+<script type="text/plain" data-idb-defer src="src/home/calls.js?v=6d54cd4ddf"></script>
+<script type="text/plain" data-idb-defer src="src/home/sms.js?v=ddeee0c774"></script>
 <script type="text/plain" data-idb-defer src="src/home/contacts-hub.js?v=75f12a1850"></script>
-<script type="text/plain" data-idb-defer src="src/shared/deco-call.js?v=d369fd34b1"></script>
 <script type="text/plain" data-idb-defer src="src/home/poke.js?v=a1b8edcbdd"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="browser" src="src/home/browser.js?v=3e4e5e7529"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="camera" src="src/home/camera.js?v=9ab7a93d12"></script>
@@ -977,28 +977,28 @@
 <script type="text/plain" data-idb-defer data-idb-lazy="reading" src="src/home/reading-rules.js?v=d3e5163568"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="reading" src="src/home/reading.js?v=e5692240ed"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="music" src="src/home/music-rules.js?v=162be88294"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="music" src="src/home/music.js?v=341c177aa2"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="vchat" src="src/home/vchat.js?v=c047b1c383"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="qchat" src="src/home/qchat-rules.js?v=518d2011cd"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="qchat" src="src/home/qchat.js?v=7ffa672761"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="tchat" src="src/home/tchat.js?v=e54f961896"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="music" src="src/home/music.js?v=b6641a4455"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="vchat" src="src/home/vchat.js?v=0df5d6f39d"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="qchat" src="src/home/qchat-rules.js?v=8b8062de1f"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="qchat" src="src/home/qchat.js?v=c0ab6d23c2"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="tchat" src="src/home/tchat.js?v=a28385bb26"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="wenxin" src="src/home/wenxin.js?v=dc447d6f01"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="calendar" src="src/home/calendar.js?v=4b1c4004fb"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="maze" src="src/home/maze.js?v=24af90ad13"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="mailbox" src="src/home/mailbox.js?v=942dd2b725"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="divine" src="src/home/divine-data.js?v=2f05a92e60"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="divine" src="src/home/divine.js?v=13ad4af451"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="gift" src="src/home/gift.js?v=1fc8a7d396"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="gift" src="src/home/gift.js?v=e7b732f08f"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="weather" src="src/home/weather.js?v=9b75ff8032"></script>
-<script type="text/plain" data-idb-defer src="src/home/xueji.js?v=a47d784aeb"></script>
+<script type="text/plain" data-idb-defer src="src/home/xueji.js?v=f75d3f1725"></script>
 <script type="text/plain" data-idb-defer src="src/home/checkin-ui.js?v=c5dd1b350e"></script>
-<script type="text/plain" data-idb-defer src="src/home/touch.js?v=903acb6248"></script>
-<script type="text/plain" data-idb-defer src="src/home/chat-quick.js?v=c3ffba718e"></script>
+<script type="text/plain" data-idb-defer src="src/home/touch.js?v=5cf2841288"></script>
+<script type="text/plain" data-idb-defer src="src/home/chat-quick.js?v=15a1baa310"></script>
 <script type="text/plain" data-idb-defer src="src/home/heartbeat.js?v=d4582aed9f"></script>
 <script type="text/plain" data-idb-defer src="src/home/page34.js?v=91b4b5a752"></script>
 <script type="text/plain" data-idb-defer src="src/home/badges.js?v=a56ae086e2"></script>
 <script type="text/plain" data-idb-defer src="src/home/toast.js?v=2cf1574bae"></script>
-<script type="text/plain" data-idb-defer src="src/home/notice.js?v=2847a3aa3c"></script>
+<script type="text/plain" data-idb-defer src="src/home/notice.js?v=5437c75365"></script>
 <script type="text/plain" data-idb-defer src="src/home/back.js?v=f8507d6165"></script>
 <script type="text/plain" data-idb-defer src="src/shared/mobile.js?v=cf4ce70e7c"></script>
 <script type="text/plain" data-idb-defer src="src/shared/img-source.js?v=6deae1117e"></script>
@@ -1053,8 +1053,8 @@
   var vp = document.getElementById('view-phone');
   var cf = document.getElementById('chat-frame');
   var pf = document.getElementById('phone-frame');
-  var CHAT_SRC = 'views/chat/index.html?v=393c749a65';
-  var PHONE_SRC = 'views/phone/index.html?v=84ab438cc9';
+  var CHAT_SRC = 'views/chat/index.html?v=bdf13fefd1';
+  var PHONE_SRC = 'views/phone/index.html?v=9fb062a52b';
   var loaded = {};   // src 是否已经设置过
   var ready = {};    // iframe 是否已经真正初始化完成（不能只看 load：脚本没下完也会 load）
   var want = null;   // 当前想显示的视图；加载完成时据此决定要不要掀开

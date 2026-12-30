@@ -2356,7 +2356,7 @@ body.night .qc-call-opt span{background:rgba(255,255,255,.1);color:#eee;box-shad
 }
 .qc-zp-shots .x-shot:only-child{width:min(100%,268px)}
 
-/* 聊天页快捷功能卡片：音乐 / 问心 / 触碰 */
+/* 聊天页快捷功能卡片：礼物 / 音乐 / 问心 / 触碰 */
 .qc-qk-card{
   display:flex;flex-direction:column;gap:6px;
   width:236px;max-width:100%;box-sizing:border-box;
@@ -2371,8 +2371,18 @@ body.night .qc-call-opt span{background:rgba(255,255,255,.1);color:#eee;box-shad
   flex:none;width:27px;height:27px;border-radius:9px;display:grid;place-items:center;
   font-size:13px;line-height:1;color:#8f4a43;background:rgba(143,74,67,.1);
 }
-.qc-qk-music{flex-direction:row;align-items:center;gap:10px}
+.qc-qk-music,.qc-qk-gift{flex-direction:row;align-items:center;gap:10px}
 .qc-qk-music .qc-qk-ic{width:36px;height:36px;border-radius:11px;font-size:16px;color:#7d54a6;background:rgba(125,84,166,.12)}
+.qc-qk-gift{
+  background:linear-gradient(135deg,rgba(255,246,238,.98),rgba(255,231,224,.94));
+  border-color:rgba(190,84,66,.18);
+}
+.qc-qk-gift .qc-qk-ic{width:40px;height:40px;border-radius:12px;font-size:20px;color:#a9463a;background:linear-gradient(145deg,#fff3e4,#ffd9cc)}
+.qc-qk-gift-art{overflow:hidden}
+.qc-qk-gift-art.has-img{padding:0;background:#fff}
+.qc-qk-gift-art img{display:block;width:100%;height:100%;object-fit:cover}
+.qc-qk-gift .qc-qk-main b{font-size:13.5px}
+.qc-qk-gift .qc-qk-tag{color:#a9463a;background:rgba(169,70,58,.12)}
 .qc-qk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .qc-qk-main b{font-size:13px;font-weight:600;line-height:1.35;color:var(--qc-text,#1f2329);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qc-qk-main em{font-style:normal;font-size:10.5px;color:var(--qc-sub,#6b7280);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2390,6 +2400,9 @@ body.night .qc-qk-main b,
 body.night .qc-qk-q{color:#f0eee8}
 body.night .qc-qk-ic{color:#e2a39b;background:rgba(226,163,155,.14)}
 body.night .qc-qk-music .qc-qk-ic{color:#cda2ef;background:rgba(205,162,239,.14)}
+body.night .qc-qk-gift{background:linear-gradient(135deg,#2a2220,#211b1a);border-color:rgba(226,163,155,.16)}
+body.night .qc-qk-gift .qc-qk-ic{color:#f2c7b4;background:rgba(226,163,155,.16)}
+body.night .qc-qk-gift .qc-qk-tag{color:#f2c7b4;background:rgba(226,163,155,.14)}
 body.night .qc-qk-tag{color:#cda2ef;background:rgba(205,162,239,.12)}
 body.night .qc-qk-opts span{color:rgba(232,230,225,.62);background:rgba(255,255,255,.07)}
 body.night .qc-qk-acts span{color:#e2a39b;background:rgba(226,163,155,.13)}
@@ -2803,3 +2816,20 @@ body.night .qc-react-badge{background:#2b2d33;border-color:rgba(255,255,255,.18)
   .qc-qmm-emo,.qc-react-cell{width:38px;height:38px}
   .qc-qmm-emo-em{font-size:25px}
 }
+
+/* 触碰卡片：QQ 蓝 */
+.qc-qk-card.qc-qk-touch{
+  width:auto;min-width:190px;max-width:min(250px,100%);
+  background:linear-gradient(135deg,#f7faff,#eef4ff);border-color:#dbe8ff;
+  box-shadow:0 4px 14px -10px rgba(43,108,246,.22);
+}
+.qc-qk-touch .qc-qk-ic{width:30px;height:30px;border-radius:10px;color:#2b6cf6;background:#e4efff}
+.qc-qk-touch .qc-qk-ic svg{width:15px;height:15px;display:block;fill:currentColor}
+.qc-qk-touch .qc-qk-top b{color:#5a6f8f;letter-spacing:.08em}
+.qc-qk-touch .qc-qk-acts span{color:#1d5fe0;background:rgba(43,108,246,.1)}
+.qc-qk-touch .qc-qk-note{color:#4a5f7e}
+body.night .qc-qk-card.qc-qk-touch{background:linear-gradient(135deg,#1a2234,#1b2438);border-color:rgba(93,145,245,.24);box-shadow:none}
+body.night .qc-qk-touch .qc-qk-ic{color:#8fb8ff;background:rgba(76,141,255,.18)}
+body.night .qc-qk-touch .qc-qk-top b{color:rgba(210,225,250,.62)}
+body.night .qc-qk-touch .qc-qk-acts span{color:#9dc0ff;background:rgba(76,141,255,.16)}
+body.night .qc-qk-touch .qc-qk-note{color:rgba(226,232,244,.66)}

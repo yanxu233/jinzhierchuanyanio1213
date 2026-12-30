@@ -1126,6 +1126,14 @@
     if(k === 'sticker') return '[表情] ' + (m.text || '');
     if(k === 'voice') return '[语音 ' + (m.dur || 4) + '″]';
     if(k === 'poke') return m.text || '[拍一拍]';
+    if(k === 'gift') {
+      const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
+      return '[礼物] ' + (g.name || String(m.text || '').replace(/^\[礼物\]\s*/, '') || '一份礼物');
+    }
+    if(k === 'music') {
+      const mu = m.music && typeof m.music === 'object' ? m.music : {};
+      return (mu.invite || mu.inviteId ? '[一起听] ' : '[音乐] ') + (mu.title || String(m.text || '').trim() || '分享音乐');
+    }
     return String(m.text || '').trim();
   }
   /* 引用里的图片 / 表情包：保留原图引用，引用条与气泡都显示缩略图 */
@@ -2595,6 +2603,14 @@
   function dmMsgsOf(t) { return (t && Array.isArray(t.msgs)) ? t.msgs : []; }
   function dmMsgPreview(m) {
     const k = String(m && m.kind || '');
+    if (k === 'gift') {
+      const g = m && m.gift && typeof m.gift === 'object' ? m.gift : {};
+      return '[礼物] ' + (g.name || String(m.text || '').replace(/^\[礼物\]\s*/, '') || '一份礼物');
+    }
+    if (k === 'music') {
+      const mu = m && m.music && typeof m.music === 'object' ? m.music : {};
+      return (mu.invite || mu.inviteId ? '[一起听] ' : '[音乐] ') + (mu.title || String(m.text || '').trim() || '分享音乐');
+    }
     const pre = k === 'poke' ? '[拍一拍] ' : /^(image|pic|gif)$/.test(k) ? '[图片] ' : k === 'sticker' ? '[表情] ' : k === 'voice' ? '[语音] ' : k === 'card' ? '[字卡] ' : k === 'link' ? '[网页] ' : '';
     let txt = String(m && m.text || '');
     if (m && m.quote && m.quote.text) txt += ' 引用：' + String(m.quote.text);
@@ -2807,6 +2823,10 @@
       if (d !== day) { day = d; html += '<div class="x-dm-day">' + esc(d) + '</div>'; }
       const me = POV ? m.from === 'them' : m.from === 'me';
       const side = me ? 'me' : 'them';
+      if (m.kind === 'call') {
+        html += '<div class="x-dm-line"><div class="x-dm-poke-line x-dm-call-line" data-mi="' + mi + '">' + esc(m.text || '') + '</div></div>';
+        return;
+      }
       if (m.recalled) {
         const who = me ? '你' : (POV ? dataUserName() : dataContactName(t));
         html += '<div class="x-dm-line"><div class="x-dm-poke-line x-dm-recalled" data-mi="' + mi + '">' + esc(who + '撤回了一条消息') + '</div></div>';
@@ -2816,6 +2836,34 @@
         const fcHtml = window.Y && Y.util && Y.util.fwdCardHtml ? Y.util.fwdCardHtml(m.fwdCard, m.fwd) : '';
         html += lineOpen(side, m, mi) +
           '<div class="x-dm-bubble x-dm-fwd-card ' + side + '">' + fcHtml + '</div>' + dmFavMark(m) + '</div>';
+        html += viaMark(m);
+        return;
+      }
+      if (m.kind === 'gift') {
+        const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
+        const name = String(g.name || '').trim() || String(m.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
+        const note = String(g.note || g.wish || '').trim();
+        const img = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
+        const art = img ? '<img src="' + esc(img) + '" alt="">' : esc(String(g.emoji || '🎁').trim() || '🎁');
+        html += lineOpen(side, m, mi) +
+          '<div class="x-dm-bubble x-dm-gift ' + side + '">' +
+            '<span class="x-dm-gift-art' + (img ? ' has-img' : '') + '" aria-hidden="true">' + art + '</span>' +
+            '<span class="x-dm-gift-main"><b>' + esc(name) + '</b>' + (note ? '<em>' + esc(note) + '</em>' : '') + '</span>' +
+            '<span class="x-dm-gift-tag">礼物</span>' +
+          '</div>' + dmFavMark(m) + '</div>';
+        html += viaMark(m);
+        return;
+      }
+      if (m.kind === 'music') {
+        if (H && H.chatBox && H.chatBox.music && typeof H.chatBox.music.cardHtml === 'function') {
+          html += lineOpen(side, m, mi) +
+            '<div class="x-dm-bubble x-dm-music ' + side + '">' + H.chatBox.music.cardHtml(m) + '</div>' + dmFavMark(m) + '</div>';
+          html += viaMark(m);
+          return;
+        }
+        const mu = m.music && typeof m.music === 'object' ? m.music : {};
+        html += lineOpen(side, m, mi) +
+          '<div class="x-dm-bubble ' + side + '">' + esc((mu.invite || mu.inviteId ? '[一起听] ' : '[音乐] ') + (mu.title || m.text || '')) + '</div>' + dmFavMark(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -2830,6 +2878,19 @@
             '<span class="x-dm-wx-top"><i>?</i><b>问心 · ' + esc(qlabel) + '</b></span>' +
             '<span class="x-dm-wx-q">' + esc(qtext) + '</span>' +
             (opts.length ? '<span class="x-dm-wx-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+          '</div>' + dmFavMark(m) + '</div>';
+        html += viaMark(m);
+        return;
+      }
+      if (m.kind === 'touch' || m.type === 'touch') {
+        const tc = (m.touch && typeof m.touch === 'object') ? m.touch : {};
+        const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
+        const note = String(tc.note || '').trim();
+        html += lineOpen(side, m, mi) +
+          '<div class="x-dm-bubble x-dm-touch ' + side + '">' +
+            '<span class="x-dm-touch-top"><i class="x-dm-touch-ic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></i><b>触碰</b></span>' +
+            (acts.length ? '<span class="x-dm-touch-acts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
+            (note ? '<span class="x-dm-touch-note">「' + esc(note) + '」</span>' : '') +
           '</div>' + dmFavMark(m) + '</div>';
         html += viaMark(m);
         return;
@@ -4808,14 +4869,48 @@
   function onDmQuickDown(e) {
     if (dmQuickEl && !dmQuickEl.contains(e.target)) closeDmQuick();
   }
+  function toggleDmVoice() {
+    if (dmRec) dmFinishRec(false);
+    if (stkOpen) closeStk();
+    if (gifOpen) gifOpen = false;
+    const oldInp = $('#x-dm-input', bodyEl);
+    const keep = oldInp ? oldInp.value : '';
+    dmVoiceOn = !dmVoiceOn;
+    render();
+    const nextInp = $('#x-dm-input', bodyEl);
+    if (nextInp) {
+      nextInp.value = keep;
+      if (!dmVoiceOn) { try { nextInp.focus(); } catch (err) {} }
+    }
+  }
+  function openDmPoke() {
+    if (H.openPoke) {
+      if (stkOpen) closeStk();
+      const t = threadOf(dmId);
+      let myLabel = '';
+      try {
+        const cd = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+        myLabel = (cd && cd.profile && cd.profile.me) || '';
+      } catch (e) {}
+      if (!myLabel || myLabel === '序' || myLabel === '我') myLabel = '用户';
+      H.openPoke({
+        skin: 'dm',
+        dark: pokeDark(),
+        cid: t ? String(t.id || '').replace(/^dm-/, '') : '',
+        me: POV ? meName() : myLabel,
+        peer: t ? dmPeerName(t) : '联系人',
+        send: function (action, fmt, tpl) { sendDmPoke(action, fmt, tpl, t); }
+      });
+    } else if (H.toast) H.toast('拍一拍还没准备好');
+  }
   function openDmQuick(anchor) {
-    if (POV || !bodyEl) return;
+    if (!bodyEl) return;
     closeDmQuick();
     const t = threadOf(dmId);
     if (!t) return;
     const cid = threadCid(t) || contactId() || 'ta';
     const name = dmPeerName(t) || '联系人';
-    const items = [
+    const items = POV ? [] : [
       ['gift', '礼物'], ['music', '音乐'], ['fav', '收藏'], ['snow', '雪迹'], ['wenxin', '问心'], ['touch', '触碰']
     ];
     const menu = document.createElement('div');
@@ -4823,8 +4918,10 @@
     menu.innerHTML = items.map(function (x) {
       return '<button type="button" data-dm-quick="' + x[0] + '">' + x[1] + '</button>';
     }).join('') +
-      '<button type="button" data-dm-call="voice">语音通话</button>' +
-      '<button type="button" data-dm-call="video">视频通话</button>';
+      '<button type="button" data-dm-quick="poke">拍一拍</button>' +
+      '<button type="button" data-dm-quick="voice">' + (dmVoiceOn ? '切换到键盘' : '语音') + '</button>' +
+      (POV ? '' : '<button type="button" data-dm-call="voice">语音通话</button>' +
+        '<button type="button" data-dm-call="video">视频通话</button>');
     menu.addEventListener('click', function (ev) {
       const b = ev.target.closest('button');
       if (!b) return;
@@ -4832,6 +4929,8 @@
       const tool = b.getAttribute('data-dm-quick');
       const mode = b.getAttribute('data-dm-call');
       closeDmQuick();
+      if (tool === 'poke') { openDmPoke(); return; }
+      if (tool === 'voice') { toggleDmVoice(); return; }
       if (tool === 'fav') {
         if (H && typeof H.openFavPicker === 'function') H.openFavPicker({ box: 'dm', cid: cid, name: name });
         else if (H.toast) H.toast('收藏功能还没准备好');
@@ -4844,9 +4943,9 @@
         return;
       }
       if (mode) {
-        if (H && typeof H.isInCall === 'function' && H.isInCall()) { if (H.toast) H.toast('通话中，请先点击挂断'); return; }
-        if (H && typeof H.startCall === 'function') H.startCall(mode === 'video' ? 'video' : 'voice', cid);
-        else if (H.toast) H.toast('通话功能还没准备好');
+        if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
+          window.YanioChatCall.start({ app: 'dm', cid: cid, name: name, mode: mode === 'video' ? 'video' : 'voice' });
+        } else if (H.toast) H.toast('通话功能还没准备好');
       }
     });
     bodyEl.appendChild(menu);
@@ -4886,10 +4985,8 @@
       '<span class="x-dm-tools">' +
         '<button class="x-dm-tool" type="button" data-xdm-image aria-label="发送图片">' + IC.image + '</button>' +
         '<button class="x-dm-tool" type="button" data-xdm-gif aria-label="发送 GIF">' + IC.gif + '</button>' +
-        '<button class="x-dm-tool" type="button" data-xdm-poke aria-label="拍一拍" title="拍一拍">' + IC.poke + '</button>' +
         '<button class="x-dm-tool" type="button" data-xdm-emoji aria-label="表情" aria-haspopup="dialog" aria-expanded="' + (stkOpen ? 'true' : 'false') + '">' + IC.emoji + '</button>' +
-        '<button class="x-dm-tool' + (dmVoiceOn ? ' on' : '') + '" type="button" data-xdm-voice aria-label="' + (dmVoiceOn ? '切换到键盘' : '语音输入') + '" aria-pressed="' + (dmVoiceOn ? 'true' : 'false') + '" title="' + (dmVoiceOn ? '切换到键盘' : '按住说话') + '">' + IC.voice + '</button>' +
-        '<button class="x-dm-tool" type="button" data-xdm-quick aria-label="更多功能" title="更多功能">' + IC.plus + '</button>' +
+        '<button class="x-dm-tool' + (dmVoiceOn ? ' on' : '') + '" type="button" data-xdm-quick aria-label="更多功能" title="更多功能">' + IC.plus + '</button>' +
       '</span>' +
       '<input id="x-dm-input" type="search" maxlength="300" value="' + esc((t && t.xDraft) || '') + '" placeholder="' + esc(ph) + '">' +
       '<button class="x-dm-hold" type="button" data-xdm-hold aria-label="按住说话">按住 说话</button>' +
@@ -5529,14 +5626,14 @@
       if (POV) return;
       const dt = threadOf(dmId);
       if (!dt) return;
+      const btn = e.target.closest('[data-xdm-call]');
       const dcid = threadCid(dt) || contactId() || 'ta';
-      if (H && typeof H.isInCall === 'function' && H.isInCall()) { if (H.toast) H.toast('通话中，请先点击挂断'); return; }
-      if (H && typeof H.startCall === 'function') H.startCall('voice', dcid);
-      else if (H.toast) H.toast('通话功能还没准备好');
+      if (window.YanioChatCall && typeof window.YanioChatCall.choose === 'function') {
+        window.YanioChatCall.choose(btn, { app: 'dm', cid: dcid, name: dmPeerName(dt) });
+      } else if (H.toast) H.toast('通话功能还没准备好');
       return;
     }
     if (e.target.closest('[data-xdm-quick]')) {
-      if (POV) return;
       openDmQuick(e.target.closest('[data-xdm-quick]'));
       return;
     }
@@ -5650,18 +5747,7 @@
     }
     if (e.target.closest('[data-xdm-qclear]')) { dmQuote = null; renderKeepScroll(); return; }
     if (e.target.closest('[data-xdm-voice]')) {
-      if (dmRec) dmFinishRec(false);
-      if (stkOpen) closeStk();
-      if (gifOpen) gifOpen = false;
-      const oldInp = $('#x-dm-input', bodyEl);
-      const keep = oldInp ? oldInp.value : '';
-      dmVoiceOn = !dmVoiceOn;
-      render();
-      const nextInp = $('#x-dm-input', bodyEl);
-      if (nextInp) {
-        nextInp.value = keep;
-        if (!dmVoiceOn) { try { nextInp.focus(); } catch (err) {} }
-      }
+      toggleDmVoice();
       return;
     }
     if (e.target.closest('[data-xdm-emoji]')) {
@@ -5670,24 +5756,7 @@
       return;
     }
     if (e.target.closest('[data-xdm-poke]')) {
-      if (H.openPoke) {
-        if (stkOpen) closeStk();
-        const t = threadOf(dmId);
-        let myLabel = '';
-        try {
-          const cd = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
-          myLabel = (cd && cd.profile && cd.profile.me) || '';
-        } catch (e) {}
-        if (!myLabel || myLabel === '序' || myLabel === '我') myLabel = '用户';
-        H.openPoke({
-          skin: 'dm',
-          dark: pokeDark(),
-          cid: t ? String(t.id || '').replace(/^dm-/, '') : '',
-          me: POV ? meName() : myLabel,
-          peer: t ? dmPeerName(t) : '联系人',
-          send: function (action, fmt, tpl) { sendDmPoke(action, fmt, tpl, t); }
-        });
-      } else if (H.toast) H.toast('拍一拍还没准备好');
+      openDmPoke();
       return;
     }
     if (e.target.closest('[data-xdm-image]')) {
@@ -6196,6 +6265,103 @@
       return;
     }
     const text = String(p.text || '').trim().slice(0, 300);
+    if (p.kind === 'touch') {
+      const tc = (p.touch && typeof p.touch === 'object') ? p.touch : {};
+      const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
+      const note = String(tc.note || '').trim().slice(0, 120);
+      const tm = {
+        from: 'me', kind: 'touch',
+        text: text || ('[触碰] ' + acts.join('、') + (note ? '：' + note : '')),
+        touch: { actions: acts, note: note },
+        at: Date.now()
+      };
+      markDmActive(t.id);
+      t.msgs.push(tm);
+      t.xDraft = '';
+      H.saveFields(['sms']);
+      if (H.social && typeof H.social.onUserMessage === 'function') {
+        try { H.social.onUserMessage('dm', tm, t.msgs, cid); } catch (err) {}
+      }
+      if (page === 'dm' && dmId === t.id) refreshDmBody(t, false, true);
+      scheduleDmRead(t, tm.at);
+      if (H.relay && H.relay.autoSms) {
+        try { H.relay.autoSms('私信', tm.text, cid); } catch (err) {}
+      }
+      return;
+    }
+    if (p.kind === 'gift') {
+      const gf = p.gift && typeof p.gift === 'object' ? p.gift : {};
+      markDmActive(t.id);
+      const wm = {
+        from: 'me', kind: 'gift',
+        text: text || ('[礼物] ' + String(gf.name || '')),
+        gift: {
+          gid: String(gf.gid || '').slice(0, 40),
+          name: String(gf.name || '').slice(0, 20),
+          emoji: String(gf.emoji || '🎁').slice(0, 8) || '🎁',
+          fen: Math.max(0, Math.round(Number(gf.fen) || 0)),
+          cat: String(gf.cat || '').slice(0, 12),
+          wish: String(gf.wish || '').slice(0, 60),
+          note: String(gf.note || '').slice(0, 120),
+          recordId: String(gf.recordId || '').slice(0, 40)
+        },
+        at: Date.now()
+      };
+      if (typeof gf.img === 'string' && /^data:image\//i.test(gf.img) && gf.img.length <= 400000) wm.gift.img = gf.img;
+      t.msgs.push(wm);
+      t.xDraft = '';
+      H.saveFields(['sms']);
+      if (H.social && typeof H.social.onUserMessage === 'function') {
+        try { H.social.onUserMessage('dm', wm, t.msgs, cid); } catch (err) {}
+      }
+      if (page === 'dm' && dmId === t.id) refreshDmBody(t, false, true);
+      scheduleDmRead(t, wm.at);
+      if (H.relay && H.relay.autoSms) {
+        try { H.relay.autoSms('私信', wm.text, cid); } catch (err) {}
+      }
+      if (isPrimaryThread(t) && typeof H.contactReply === 'function') {
+        H.contactReply(t, wm.text || '礼物', { onTyping: function (on) { setDmTyping(t.id, on); } });
+      }
+      return;
+    }
+    if (p.kind === 'music' && p.music && typeof p.music === 'object') {
+      const mu = p.music;
+      const isInv = !!(mu.invite || mu.inviteId);
+      const title = String(mu.title || '').trim().slice(0, 120);
+      const mm = {
+        from: 'me', kind: 'music',
+        text: text || ((isInv ? '邀请你一起听《' : '分享音乐：《') + (title || '一首歌') + '》'),
+        music: {
+          id: String(mu.id || '').slice(0, 60),
+          title: title,
+          artist: String(mu.artist || '').trim().slice(0, 80),
+          dur: Math.max(0, Math.round(Number(mu.dur) || 0))
+        },
+        at: Date.now()
+      };
+      if (isInv) {
+        mm.music.invite = 1;
+        mm.music.inviteId = String(mu.inviteId || '').slice(0, 60);
+        mm.music.inviteState = String(mu.inviteState || 'pending').slice(0, 20);
+        mm.music.inviteBy = mu.inviteBy === 'ta' ? 'ta' : 'me';
+      }
+      markDmActive(t.id);
+      t.msgs.push(mm);
+      t.xDraft = '';
+      H.saveFields(['sms']);
+      if (H.social && typeof H.social.onUserMessage === 'function') {
+        try { H.social.onUserMessage('dm', mm, t.msgs, cid); } catch (err) {}
+      }
+      if (page === 'dm' && dmId === t.id) refreshDmBody(t, false, true);
+      scheduleDmRead(t, mm.at);
+      if (H.relay && H.relay.autoSms) {
+        try { H.relay.autoSms('私信', mm.text, cid); } catch (err) {}
+      }
+      if (!isInv && isPrimaryThread(t) && typeof H.contactReply === 'function') {
+        H.contactReply(t, mm.text, { onTyping: function (on) { setDmTyping(t.id, on); } });
+      }
+      return;
+    }
     if (p.kind === 'wenxin') {
       const wq = (p.wenxin && typeof p.wenxin === 'object') ? p.wenxin : {};
       if (!text && !wq.qtext) return;
@@ -6222,8 +6388,9 @@
       if (H.relay && H.relay.autoSms) {
         try { H.relay.autoSms('私信', wm.text, cid); } catch (err) {}
       }
-      if (isPrimaryThread(t) && typeof H.contactReply === 'function') {
-        H.contactReply(t, wm.text, { onTyping: function (on) { setDmTyping(t.id, on); } });
+      if (isPrimaryThread(t)) {
+        if (typeof H.dmWenxinAnswer === 'function') H.dmWenxinAnswer(t, wm.wenxin, cid);
+        else if (typeof H.contactReply === 'function') H.contactReply(t, wm.text, { onTyping: function (on) { setDmTyping(t.id, on); } });
       }
       return;
     }
@@ -6483,6 +6650,36 @@
     resetLists();
     render();
   };
+
+  /* 七聊天框通话结束：往对应私信会话补一条居中系统行（当前开着就顺手重画） */
+  function appendDmCallLine(cid, text, at) {
+    if (!cid || !H.S) return;
+    const ts = Number(at) || Date.now();
+    let t = typeof H.ensureDmThread === 'function' ? H.ensureDmThread(cid) : null;
+    if (!t) {
+      if (!Array.isArray(H.S.sms)) H.S.sms = [];
+      const id = 'dm-' + String(cid);
+      t = H.S.sms.find(function (x) { return x && x.id === id; });
+      if (!t) {
+        const C = contactsApi();
+        const nm = (C && typeof C.name === 'function' && C.name(cid, 'moments')) || '联系人';
+        t = { id: id, ch: 'dm', name: nm, msgs: [] };
+        H.S.sms.unshift(t);
+      }
+    }
+    if (!Array.isArray(t.msgs)) t.msgs = [];
+    t.msgs.push({
+      id: 'call-' + ts.toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+      from: 'sys', kind: 'call', text: String(text || ''), at: ts
+    });
+    H.saveFields(['sms']);
+    if (typeof H.refreshDmThread === 'function') { try { H.refreshDmThread(t); } catch (e) {} }
+  }
+  if (!POV && window.YanioChatCall && typeof window.YanioChatCall.registerLogger === 'function') {
+    window.YanioChatCall.registerLogger('dm', function (info) {
+      if (info && info.cid) appendDmCallLine(info.cid, info.text, info.at);
+    });
+  }
 
   H.register('moments', { title: 'xchat', theme: 'x', build: buildMoments });
   window.addEventListener('yanio:panel-close', function () { if (dmRec) dmFinishRec(false); dmVoiceOn = false; try { closeXOverlay(); } catch (e) {} });

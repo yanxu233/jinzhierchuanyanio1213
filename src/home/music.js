@@ -378,6 +378,7 @@
     if (!th || !th.messages || !th.messages.length) return '还没聊过 · 打个招呼吧';
     const m = th.messages[th.messages.length - 1];
     if (m.type === 'img') return (m.from === 'me' ? '我：' : '') + '[图片]';
+    if (m.type === 'gift') return (m.from === 'me' ? '我：' : '') + '[礼物] ' + ((m.gift && m.gift.name) || '一份礼物');
     if (m.type === 'invite') return (m.from === 'me' ? '我邀请一起听' : '邀请你一起听') + (m.trackTitle ? '《' + m.trackTitle + '》' : '');
     if (m.type === 'track') return (m.from === 'me' ? '我分享了《' : '分享了《') + (m.trackTitle || '一首歌') + '》';
     if (m.type === 'sys' || m.from === 'sys') return m.text || '';
@@ -574,7 +575,7 @@
   function normDmMsgBase(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'ta' ? 'ta' : (raw.from === 'sys' ? 'sys' : 'me');
-    const types = ['text', 'invite', 'track', 'sys', 'img', 'wenxin'];
+    const types = ['text', 'invite', 'track', 'sys', 'img', 'wenxin', 'gift'];
     let type = types.indexOf(raw.type) >= 0 ? raw.type : 'text';
     if (from === 'sys') type = 'sys';
     const msg = {
@@ -604,6 +605,26 @@
         qtext: qtext,
         options: (Array.isArray(wq.options) ? wq.options : []).slice(0, 8).map(function (x) { return String(x == null ? '' : x).trim().slice(0, 60); }).filter(Boolean)
       };
+      return msg;
+    }
+    if (type === 'gift') {
+      const gf = (raw.gift && typeof raw.gift === 'object') ? raw.gift : {};
+      const name = String(gf.name || '').trim().slice(0, 20);
+      const note = String(gf.note || gf.wish || '').trim().slice(0, 120);
+      if (!msg.text && !name) return null;
+      msg.text = msg.text || ('[礼物] ' + (name || '一份礼物'));
+      msg.gift = {
+        gid: String(gf.gid || '').slice(0, 40),
+        name: name,
+        emoji: String(gf.emoji || '🎁').slice(0, 8) || '🎁',
+        fen: Math.max(0, Math.round(Number(gf.fen) || 0)),
+        cat: String(gf.cat || '').slice(0, 12),
+        wish: String(gf.wish || '').slice(0, 60),
+        note: note,
+        recordId: String(gf.recordId || '').slice(0, 40)
+      };
+      const gi = String(gf.img || '');
+      if (/^data:image\//i.test(gi)) msg.gift.img = gi;
       return msg;
     }
     if (!msg.text && type !== 'track' && type !== 'invite') return null;
@@ -720,6 +741,7 @@
       by: raw.by === 'ta' ? 'ta' : 'me',
       trackId: String(raw.trackId || ''),
       trackTitle: String(raw.trackTitle || '').slice(0, 120),
+      trackArtist: String(raw.trackArtist || '').slice(0, 120),
       at: Number(raw.at) || Date.now(),
       due: Number(raw.due) || 0,
       state: states.indexOf(raw.state) >= 0 ? raw.state : 'pending',
@@ -2381,23 +2403,49 @@
     }
     return null;
   }
-  function pushInvite(cid, by, track) {
+  function notifyMusicInviteChanged() {
+    try { if (DB) saveDb(); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('yanio:music-invite')); } catch (e) {}
+    try {
+      const f = document.getElementById('chat-frame');
+      if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'yanio:music-invite' }, '*');
+    } catch (e) {}
+  }
+  function pushInvite(cid, by, track, opts) {
+    opts = opts || {};
     const inv = {
       id: uid('mi'), cid: String(cid), by: by === 'ta' ? 'ta' : 'me',
       trackId: track ? track.id : '', trackTitle: track ? track.title : '',
+      trackArtist: track ? (track.artist || '') : '',
       at: Date.now(), due: 0, state: 'pending', decidedAt: 0
     };
     DB.invites.unshift(inv);
     if (DB.invites.length > MAX_INVITES) DB.invites = DB.invites.slice(0, MAX_INVITES);
-    dmPush(cid, {
-      from: by === 'ta' ? 'ta' : 'me', type: 'invite', inviteId: inv.id,
-      trackId: track ? track.id : '', trackTitle: track ? track.title : '',
-      trackArtist: track ? (track.artist || '') : '', at: inv.at
-    }, { silent: by !== 'ta' });
+    if (!opts.noDm) {
+      dmPush(cid, {
+        from: by === 'ta' ? 'ta' : 'me', type: 'invite', inviteId: inv.id,
+        trackId: track ? track.id : '', trackTitle: track ? track.title : '',
+        trackArtist: track ? (track.artist || '') : '', at: inv.at
+      }, { silent: by !== 'ta' });
+    }
+    notifyMusicInviteChanged();
     return inv;
   }
   function startTogether(cid, inviteId, silent) {
     if (!DB) return;
+    const inv = (DB.invites || []).filter(function (x) { return x && x.id === inviteId; })[0] || null;
+    if (inv && inv.trackId) {
+      const t0 = trackById(inv.trackId);
+      if (t0 && DB.currentId !== t0.id) {
+        if (!Array.isArray(DB.queue)) DB.queue = [];
+        if (DB.queue.indexOf(t0.id) < 0) {
+          if (!DB.queue.length && DB.tracks.length) DB.queue = DB.tracks.map(function (x) { return x.id; });
+          else DB.queue.push(t0.id);
+        }
+        DB.currentId = t0.id;
+        DB.qi = Math.max(0, DB.queue.indexOf(t0.id));
+      }
+    }
     DB.together = { cid: String(cid), at: Date.now(), inviteId: inviteId || '' };
     const t = currentTrack();
     dmPush(cid, { from: 'sys', type: 'sys', text: '你们开始一起听' + (t ? '《' + t.title + '》' : '了'), at: Date.now() }, { silent: true });
@@ -2406,6 +2454,7 @@
       toast(contactName(cid) + ' 开始陪你听歌了', 2400);
       if (t) pushAction(cid, 'together', '开始一起听《' + t.title + '》', t, { chat: false, toast: false });
     }
+    notifyMusicInviteChanged();
     if (alive()) render();
   }
   function endTogether(silent) {
@@ -2418,12 +2467,21 @@
     dmPush(cid, { from: 'sys', type: 'sys', text: '这次一起听到这里', at: Date.now() }, { silent: true });
     saveSoon();
     if (!silent) toast('已结束一起听', 1600);
+    notifyMusicInviteChanged();
     if (alive()) render();
   }
   function userInviteContact(cidArg) {
     const cid = cidArg && contactExists(String(cidArg)) ? String(cidArg) : selectedCid();
     const t = currentTrack();
-    if (!t) { toast('先点一首歌再邀请 TA'); return; }
+    if (!t) {
+      /* 没在放歌时也能邀请：打开选歌面板挑一首再邀 */
+      const Q = window.YanioChatQuick;
+      if (Q && typeof Q.open === 'function') {
+        Q.open('music', { box: 'music', cid: cid, name: contactName(cid), mode: 'invite' });
+        return;
+      }
+      toast('先点一首歌再邀请 TA'); return;
+    }
     if (DB.together && DB.together.cid === cid) { toast(contactName(cid) + ' 已经在陪你听歌'); return; }
     if (DB.together && DB.together.cid !== cid) { toast('先结束和 ' + contactName(DB.together.cid) + ' 的一起听'); return; }
     const cur = latestInvite(cid);
@@ -2436,7 +2494,7 @@
     DB.lastInviteAt[cid] = Date.now();
     saveSoon();
     if (alive()) render();
-    toast('已邀请 ' + contactName(cid) + ' 一起听《' + t.title + '》，去私信里等 TA 吧');
+    toast('已邀请 ' + contactName(cid) + ' 一起听《' + t.title + '》');
     const cfg = cfgOf(cid);
     if (cfg.autoChat) postChat(cid, 'me', '要不要一起听《' + t.title + '》？', { musicInvite: 1 });
   }
@@ -2466,6 +2524,7 @@
       if (alive()) render();
       toast('这次先不一起听了', 1800);
     }
+    notifyMusicInviteChanged();
   }
   function resolveMeInvite(inv, now) {
     const cid = inv.cid;
@@ -2476,12 +2535,14 @@
       if (DB.together && DB.together.cid && DB.together.cid !== cid) {
         inv.state = 'rejected';
         saveSoon();
+        notifyMusicInviteChanged();
         return;
       }
       startTogether(cid, inv.id, true);
       const t = currentTrack();
       toast(contactName(cid) + ' 想好了，一起听吧', 2200);
       if (t) pushAction(cid, 'together', '开始一起听《' + t.title + '》', t, { chat: false, toast: false });
+      notifyMusicInviteChanged();
       if (alive()) render();
       return;
     }
@@ -2492,20 +2553,24 @@
         /* 已经在和别的联系人一起听：这条邀请不能再把一起听对象顶掉 */
         inv.state = 'rejected';
         saveSoon();
+        notifyMusicInviteChanged();
         return;
       }
       startTogether(cid, inv.id, true);
       toast(contactName(cid) + ' 答应了，一起听《' + (inv.trackTitle || (currentTrack() && currentTrack().title) || '') + '》', 2400);
       if (cfg.autoChat) postChat(cid, 'ta', '好呀，一起听。', { musicInviteAnswer: 1 });
+      notifyMusicInviteChanged();
       if (alive()) render();
     } else if (outcome === 'later') {
       inv.state = 'later'; inv.decidedAt = now; inv.due = now + randInt(14000, 26000);
       toast(contactName(cid) + ' 说等一会儿再听', 2000);
+      notifyMusicInviteChanged();
       if (alive()) render();
     } else {
       inv.state = 'rejected'; inv.decidedAt = now;
       toast(contactName(cid) + ' 这次婉拒了，过会儿再问', 2000);
       if (cfg.autoChat) postChat(cid, 'ta', '现在不太方便，等会儿再一起听吧。', { musicInviteAnswer: 1 });
+      notifyMusicInviteChanged();
       if (alive()) render();
     }
   }
@@ -2531,8 +2596,51 @@
     });
     if (changed) {
       saveSoon();
+      notifyMusicInviteChanged();
       if (alive()) render();
     }
+  }
+  /* 从任意聊天框发起：只建一起听邀请记录（不往音乐私信重复写消息，消息由对应聊天框投递） */
+  function quickInvite(cidArg, trackIdArg) {
+    if (!DB) { try { loadDb(); } catch (e) {} }
+    if (!DB) return { ok: false, error: '音乐还没准备好' };
+    const cid = String(cidArg || '');
+    if (!cid || !contactExists(cid)) return { ok: false, error: '联系人不存在' };
+    const track = trackById(String(trackIdArg || '')) || currentTrack();
+    if (!track) return { ok: false, error: '曲库里还没有这首歌' };
+    if (DB.together && DB.together.cid === cid) return { ok: false, error: contactName(cid) + ' 已经在陪你听歌' };
+    if (DB.together && DB.together.cid !== cid) return { ok: false, error: '先结束和 ' + contactName(DB.together.cid) + ' 的一起听' };
+    const cur = latestInvite(cid);
+    if (cur && cur.cid === cid && (cur.state === 'pending' || cur.state === 'later')) {
+      return { ok: false, error: cur.by === 'me' ? '已经邀请过 ' + contactName(cid) + ' 了' : contactName(cid) + ' 正在等你回答' };
+    }
+    const inv = pushInvite(cid, 'me', track, { noDm: true });
+    inv.due = Date.now() + randInt(1400, 2800);
+    DB.lastInviteAt[cid] = Date.now();
+    saveNow();
+    try { if (!alive()) scheduleMusicBg(true); } catch (e) {}
+    return { ok: true, invite: inv };
+  }
+  function answerInvite(inviteId, answer) {
+    if (!DB) { try { loadDb(); } catch (e) {} }
+    if (!DB) return { ok: false, error: '音乐还没准备好' };
+    const inv = (DB.invites || []).filter(function (x) { return x && x.id === inviteId; })[0];
+    if (!inv) return { ok: false, error: '这条邀请已经结束了' };
+    if (inv.state !== 'pending') return { ok: false, error: '这条邀请已经处理过了' };
+    if (inv.by !== 'ta') return { ok: false, error: '等 TA 回答吧' };
+    respondInvite(inviteId, answer === 'accepted' ? 'accepted' : (answer === 'later' ? 'later' : 'rejected'));
+    return { ok: true };
+  }
+  function playById(id) {
+    if (!DB) { try { loadDb(); } catch (e) {} }
+    if (!DB) return false;
+    const t = trackById(String(id || ''));
+    if (!t) return false;
+    const ids = DB.tracks.map(function (x) { return x.id; });
+    if (ids.indexOf(t.id) < 0) ids.unshift(t.id);
+    try { playTrack(t.id, { queueIds: ids }); } catch (e) { return false; }
+    toast('正在播放《' + t.title + '》', 1800);
+    return true;
   }
   function maybeInvite(cid, silent) {
     if (!DB) return;
@@ -2636,6 +2744,19 @@
       if (reply.img) item.img = reply.img;
       th.pending.push(item);
     }
+    saveSoon();
+  }
+  function dmQueueWenxinAnswer(cid, wq) {
+    if (!chatPermCan('reply', 'music', cid)) return;
+    const W = window.YanioWenxinAnswer;
+    if (!W || !wq) return;
+    const ans = W.pick(wq, cid, 'music');
+    if (!ans) return;
+    const th = dmOf(cid, true);
+    if (!th) return;
+    if (!Array.isArray(th.pending)) th.pending = [];
+    if (th.pending.length >= MAX_DM_PENDING) th.pending.shift();
+    th.pending.push({ text: ans, at: Math.round(W.dueOf(wq)) });
     saveSoon();
   }
   function dmMarkRead(cid) {
@@ -4129,6 +4250,17 @@
         '<div class="mu-dm-card-state' + (live ? ' live' : '') + '"><i></i><span>' + esc(stateTxt) + '</span></div>' +
         acts +
       '</div>';
+    } else if (m.type === 'gift') {
+      const g = (m.gift && typeof m.gift === 'object') ? m.gift : {};
+      const name = String(g.name || '').trim() || String(m.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
+      const note = String(g.note || g.wish || '').trim();
+      const gi = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
+      const art = gi ? '<img src="' + esc(gi) + '" alt="">' : esc(String(g.emoji || '🎁').trim() || '🎁');
+      inner = '<div class="mu-dm-card mu-dm-gift">' +
+        '<span class="mu-dm-gift-art' + (gi ? ' has-img' : '') + '" aria-hidden="true">' + art + '</span>' +
+        '<span class="mu-dm-gift-main"><em class="mu-dm-card-tag">礼物</em><b>' + esc(name) + '</b>' +
+          (note ? '<span>' + esc(note) + '</span>' : '') + '</span>' +
+      '</div>';
     } else if (m.type === 'wenxin') {
       const wq = (m.wenxin && typeof m.wenxin === 'object') ? m.wenxin : {};
       const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
@@ -4139,6 +4271,15 @@
         '<span class="mu-dm-wx-top"><i>?</i><b>问心 · ' + esc(qlabel) + '</b></span>' +
         '<span class="mu-dm-wx-q">' + esc(qtext) + '</span>' +
         (opts.length ? '<span class="mu-dm-wx-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+      '</div>';
+    } else if (m.kind === 'touch' || m.type === 'touch') {
+      const tc = (m.touch && typeof m.touch === 'object') ? m.touch : {};
+      const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
+      const note = String(tc.note || '').trim();
+      inner = '<div class="mu-dm-card mu-dm-touch">' +
+        '<span class="mu-dm-touch-top"><i class="mu-dm-touch-ic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></i><b>触碰</b></span>' +
+        (acts.length ? '<span class="mu-dm-touch-acts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
+        (note ? '<span class="mu-dm-touch-note">「' + esc(note) + '」</span>' : '') +
       '</div>';
     } else if (m.type === 'img') {
       let imgRef = String(m.img || '');
@@ -5135,9 +5276,9 @@
         const mode = el.getAttribute('data-mode') === 'video' ? 'video' : 'voice';
         const cid = UI.dmCid || selectedCid();
         if (UI.modal) { UI.modal = null; renderModal(); }
-        if (H && typeof H.isInCall === 'function' && H.isInCall()) { toast('通话中，请先点击挂断'); return; }
-        if (H && typeof H.startCall === 'function') H.startCall(mode, cid);
-        else toast('通话功能还没准备好');
+        if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
+          window.YanioChatCall.start({ app: 'music', cid: cid, name: contactName(cid), mode: mode });
+        } else toast('通话功能还没准备好');
         return;
       }
       case 'dm-share-track':
@@ -6044,16 +6185,64 @@
       if (p.snow) msg.snow = 1;
     } else if (p.kind === 'wenxin') {
       msg = { from: 'me', type: 'wenxin', text: String(p.text || '[问心]').slice(0, 300), wenxin: p.wenxin };
+    } else if (p.kind === 'gift') {
+      const gf = (p.gift && typeof p.gift === 'object') ? p.gift : {};
+      const gift = {
+        gid: String(gf.gid || '').slice(0, 40),
+        name: String(gf.name || '').slice(0, 20),
+        emoji: String(gf.emoji || '🎁').slice(0, 8) || '🎁',
+        fen: Math.max(0, Math.round(Number(gf.fen) || 0)),
+        cat: String(gf.cat || '').slice(0, 12),
+        wish: String(gf.wish || '').slice(0, 60),
+        note: String(gf.note || '').slice(0, 120),
+        recordId: String(gf.recordId || '').slice(0, 40)
+      };
+      if (typeof gf.img === 'string' && /^data:image\//i.test(gf.img) && gf.img.length <= 400000) gift.img = gf.img;
+      msg = { from: 'me', type: 'gift', text: String(p.text || ('[礼物] ' + (gift.name || '礼物'))).slice(0, 300), gift: gift };
+    } else if (p.kind === 'touch') {
+      const tc = (p.touch && typeof p.touch === 'object') ? p.touch : {};
+      const acts = Array.isArray(tc.actions) ? tc.actions.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
+      const note = String(tc.note || '').trim().slice(0, 120);
+      msg = {
+        from: 'me', type: 'text', kind: 'touch',
+        text: String(p.text || ('[触碰] ' + acts.join('、') + (note ? '：' + note : ''))).slice(0, 500),
+        touch: { actions: acts, note: note }
+      };
     } else if (p.kind === 'voice') {
       msg = { from: 'me', type: 'text', text: String(p.text || '[语音]').slice(0, 500) };
+    } else if (p.kind === 'music' && p.music && typeof p.music === 'object') {
+      const mu = p.music;
+      const title = String(mu.title || '').slice(0, 120);
+      if (mu.invite || mu.inviteId) {
+        let inv = (DB.invites || []).filter(function (x) { return x && x.id === mu.inviteId; })[0];
+        if (!inv) {
+          const tr = trackById(String(mu.id || '')) || { id: String(mu.id || ''), title: title, artist: String(mu.artist || '') };
+          inv = pushInvite(cid, 'me', tr, { noDm: true });
+          inv.due = Date.now() + randInt(1400, 2800);
+          DB.lastInviteAt[cid] = Date.now();
+          try { if (!alive()) scheduleMusicBg(true); } catch (err) {}
+        }
+        msg = {
+          from: 'me', type: 'invite', inviteId: inv.id,
+          trackId: String(inv.trackId || mu.id || ''), trackTitle: String(inv.trackTitle || title),
+          trackArtist: String(inv.trackArtist || mu.artist || ''), at: Date.now()
+        };
+      } else {
+        msg = {
+          from: 'me', type: 'track', trackId: String(mu.id || ''), trackTitle: title,
+          trackArtist: String(mu.artist || ''), text: '分享给你一首歌', at: Date.now()
+        };
+      }
     } else {
       msg = { from: 'me', type: 'text', text: String(p.text || '').trim().slice(0, 500) };
     }
-    if (!msg || (!msg.text && !msg.img)) return;
+    if (!msg || (!msg.text && !msg.img && msg.type !== 'track' && msg.type !== 'invite')) return;
     dmPush(cid, msg);
     if (alive() && UI.tab === 'dm' && UI.dmCid === cid) render();
     else if (alive()) render();
-    dmQueueReply(cid, msg.text || '[图片]', msg.type || 'text');
+    if (msg.type === 'wenxin' && p.wenxin) dmQueueWenxinAnswer(cid, p.wenxin);
+    else if (msg.type === 'invite') { try { if (!alive()) scheduleMusicBg(true); } catch (err) {} }
+    else if (p.kind !== 'touch') dmQueueReply(cid, msg.text || '[图片]', msg.type || 'text');
     saveNow();
   });
 
@@ -6171,7 +6360,10 @@
       if (!currentTrack() && DB.tracks.length) { togglePlay(); notifyWidget(true); return; }
       playPrev();
       notifyWidget(true);
-    }
+    },
+    playById: playById,
+    quickInvite: quickInvite,
+    answerInvite: answerInvite
   };
 
   /* 后台收私信 / 邀请：脚本预热后就开始跑，面板关掉也继续；回前台 / 切页面立即补算 */
@@ -6208,6 +6400,22 @@
       saveSoon();
       if (alive() && UI.tab === 'dm' && String(UI.dmCid) === String(cid)) paintDmThread();
     };
+  }
+  /* 七聊天框通话结束：往对应音乐私信补一条居中系统行 */
+  function appendCallSysLine(cid, text, at) {
+    if (!cid || !DB) return;
+    const ts = Number(at) || Date.now();
+    const m = dmPush(cid, { from: 'sys', type: 'sys', text: String(text || ''), at: ts }, { silent: true });
+    if (!m) return;
+    saveSoon();
+    if (alive() && UI.tab === 'dm' && String(UI.dmCid) === String(cid)) {
+      try { paintDmThread(); } catch (e) {}
+    }
+  }
+  if (H && !H.pov && window.YanioChatCall && typeof window.YanioChatCall.registerLogger === 'function') {
+    window.YanioChatCall.registerLogger('music', function (info) {
+      if (info && info.cid) appendCallSysLine(info.cid, info.text, info.at);
+    });
   }
   H.register('music', { title: '音乐', build: build });
 })();

@@ -345,6 +345,24 @@
 
   document.addEventListener('click', function(e){
     if(PREVIEW) return;
+    const mAns = e.target.closest('[data-music-inv-answer]');
+    if(mAns){
+      e.preventDefault();
+      e.stopPropagation();
+      if(mAns.disabled) return;
+      const mCard = mAns.closest('[data-invite-id]');
+      const mId = mAns.getAttribute('data-invite-id') || (mCard && mCard.getAttribute('data-invite-id')) || '';
+      postMusicHost({ type: 'yanio:music-inv-answer', inviteId: mId, answer: mAns.getAttribute('data-music-inv-answer') || '' });
+      return;
+    }
+    const mPlay = e.target.closest('[data-music-play]');
+    if(mPlay){
+      if(mPlay.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      postMusicHost({ type: 'yanio:music-play', id: mPlay.getAttribute('data-music-play') || '' });
+      return;
+    }
     const recall = e.target.closest('.sys-line.can-open');
     if(recall){
       openRecall(recall.__yanioItem, recall);
@@ -1211,6 +1229,103 @@
     if(img.complete && img.naturalWidth) apply();
   }
 
+  /* 音乐卡片 / 一起听邀请：和桌面其他聊天框共用一套结构（.mc-* 样式） */
+  function readMusicInviteList(){
+    try {
+      var d = JSON.parse(localStorage.getItem('yanio.music.v1') || 'null');
+      return d && Array.isArray(d.invites) ? d.invites : [];
+    } catch(e) { return []; }
+  }
+  function musicInviteView(mu){
+    if(!mu || typeof mu !== 'object' || !(mu.invite || mu.inviteId)) return null;
+    var inv = null;
+    if(mu.inviteId){
+      var arr = readMusicInviteList();
+      for(var i = 0; i < arr.length; i++){ if(arr[i] && String(arr[i].id) === String(mu.inviteId)){ inv = arr[i]; break; } }
+    }
+    var state = inv ? String(inv.state || 'pending') : String(mu.inviteState || 'pending');
+    if(['pending','accepted','later','rejected'].indexOf(state) < 0) state = 'pending';
+    var by = inv ? (inv.by === 'ta' ? 'ta' : 'me') : (mu.inviteBy === 'ta' ? 'ta' : 'me');
+    return {
+      id: String(mu.inviteId || (inv && inv.id) || ''),
+      state: state, by: by,
+      trackId: String((inv && inv.trackId) || mu.id || '')
+    };
+  }
+  function musicInviteStatus(v){
+    if(!v) return '';
+    if(v.state === 'accepted') return '已答应，正在一起听';
+    if(v.state === 'later') return v.by === 'me' ? 'TA 说等会儿再听' : '你说等会儿';
+    if(v.state === 'rejected') return v.by === 'me' ? 'TA 婉拒了' : '已婉拒';
+    return v.by === 'me' ? '已邀请 TA 一起听' : 'TA 邀你一起听';
+  }
+  function musicCardInner(item){
+    var mu = item && item.music && typeof item.music === 'object' ? item.music : {};
+    var title = String(mu.title || '').trim() || '分享音乐';
+    var artist = String(mu.artist || '').trim();
+    var id = String(mu.id || mu.trackId || '').trim();
+    var view = musicInviteView(mu);
+    if(!view){
+      return '<button type="button" class="mc-card mc-song" data-music-play="' + escHtml(id) + '"' + (id ? '' : ' disabled') + ' aria-label="播放 ' + escHtml(title) + '">' +
+        '<span class="mc-ic" aria-hidden="true">♪</span>' +
+        '<span class="mc-main"><b>' + escHtml(title) + '</b>' + (artist ? '<em>' + escHtml(artist) + '</em>' : '') + '</span>' +
+        '<span class="mc-tag">音乐</span>' +
+      '</button>';
+    }
+    var status = musicInviteStatus(view);
+    var canAnswer = view.by === 'ta' && view.state === 'pending';
+    var acts = canAnswer
+      ? '<button type="button" data-music-inv-answer="accepted" data-invite-id="' + escHtml(view.id) + '">答应</button>' +
+        '<button type="button" data-music-inv-answer="later" data-invite-id="' + escHtml(view.id) + '">等会儿</button>' +
+        '<button type="button" data-music-inv-answer="rejected" data-invite-id="' + escHtml(view.id) + '">婉拒</button>'
+      : '';
+    return '<div class="mc-card mc-invite" data-invite-id="' + escHtml(view.id) + '" data-invite-state="' + escHtml(view.state) + '">' +
+      '<button type="button" class="mc-hit" data-music-play="' + escHtml(id || view.trackId) + '"' + ((id || view.trackId) ? '' : ' disabled') + ' aria-label="播放 ' + escHtml(title) + '">' +
+        '<span class="mc-ic mc-ic-inv" aria-hidden="true">♫</span>' +
+        '<span class="mc-main"><b>' + escHtml(title) + '</b>' + (artist ? '<em>' + escHtml(artist) + '</em>' : '') + '</span>' +
+        '<span class="mc-tag">一起听</span>' +
+      '</button>' +
+      '<div class="mc-state' + (view.state === 'accepted' ? ' live' : '') + '"><i></i><span data-mc-state>' + escHtml(status) + '</span></div>' +
+      '<div class="mc-acts"' + (canAnswer ? '' : ' hidden') + '>' + acts + '</div>' +
+    '</div>';
+  }
+  function refreshMusicInviteCards(){
+    if(!chat) return;
+    var arr = readMusicInviteList();
+    var nodes = chat.querySelectorAll('.mc-invite[data-invite-id]');
+    for(var i = 0; i < nodes.length; i++){
+      var el = nodes[i];
+      var id = el.getAttribute('data-invite-id');
+      var inv = null;
+      for(var j = 0; j < arr.length; j++){ if(arr[j] && String(arr[j].id) === String(id)){ inv = arr[j]; break; } }
+      if(!inv) continue;
+      var state = ['pending','accepted','later','rejected'].indexOf(inv.state) >= 0 ? inv.state : 'pending';
+      var view = { id: id, state: state, by: inv.by === 'ta' ? 'ta' : 'me' };
+      el.setAttribute('data-invite-state', state);
+      var txt = el.querySelector('[data-mc-state]');
+      if(txt) txt.textContent = musicInviteStatus(view);
+      var st = el.querySelector('.mc-state');
+      if(st) st.classList.toggle('live', state === 'accepted');
+      var acts = el.querySelector('.mc-acts');
+      if(acts){
+        var canAnswer = view.by === 'ta' && state === 'pending';
+        acts.hidden = !canAnswer;
+        acts.innerHTML = canAnswer
+          ? '<button type="button" data-music-inv-answer="accepted" data-invite-id="' + escHtml(id) + '">答应</button>' +
+            '<button type="button" data-music-inv-answer="later" data-invite-id="' + escHtml(id) + '">等会儿</button>' +
+            '<button type="button" data-music-inv-answer="rejected" data-invite-id="' + escHtml(id) + '">婉拒</button>'
+          : '';
+      }
+    }
+  }
+  function postMusicHost(msg){
+    try {
+      var h = window.top || window.parent;
+      if(h && h !== window){ h.postMessage(msg, '*'); return true; }
+    } catch(e) {}
+    return false;
+  }
+
   function makeMsg(side, item, cid){
     const at = Number(item.at) || Date.now();
     const now = timeText(at);
@@ -1269,20 +1384,15 @@
       const gname = String(gf.name || '').trim() || String(item.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
       const gnote = String(gf.note || gf.wish || '').trim();
       const gemoji = String(gf.emoji || '🎁').trim() || '🎁';
+      const gimg = typeof gf.img === 'string' && /^data:image\//i.test(gf.img) ? gf.img : '';
+      const gart = gimg ? '<img src="' + escHtml(gimg) + '" alt="">' : escHtml(gemoji);
       inner = '<div class="bubble qk-card qk-gift">' +
-        '<span class="qk-ic" aria-hidden="true">' + escHtml(gemoji) + '</span>' +
+        '<span class="qk-ic qk-gift-art' + (gimg ? ' has-img' : '') + '" aria-hidden="true">' + gart + '</span>' +
         '<span class="qk-main"><b>' + escHtml(gname) + '</b>' + (gnote ? '<em>' + escHtml(gnote) + '</em>' : '') + '</span>' +
         '<span class="qk-tag">礼物</span>' +
       '</div>';
     } else if(item.kind === 'music'){
-      const mu = item.music && typeof item.music === 'object' ? item.music : {};
-      const title = String(mu.title || '').trim() || '分享音乐';
-      const artist = String(mu.artist || '').trim();
-      inner = '<div class="bubble qk-card qk-music">' +
-        '<span class="qk-ic" aria-hidden="true">♪</span>' +
-        '<span class="qk-main"><b>' + escHtml(title) + '</b>' + (artist ? '<em>' + escHtml(artist) + '</em>' : '') + '</span>' +
-        '<span class="qk-tag">音乐</span>' +
-      '</div>';
+      inner = musicCardInner(item);
     } else if(item.kind === 'wenxin'){
       const wq = item.wenxin && typeof item.wenxin === 'object' ? item.wenxin : {};
       const qtext = String(wq.qtext || item.text || '').trim().replace(/^\[问心\]\s*/, '');
@@ -1299,7 +1409,7 @@
       const acts = Array.isArray(tc.actions) ? tc.actions.filter(function(x){ return String(x || '').trim(); }).slice(0, 5) : [];
       const note = String(tc.note || '').trim();
       inner = '<div class="bubble qk-card qk-touch">' +
-        '<span class="qk-top"><span class="qk-ic" aria-hidden="true">✦</span><b>触碰</b></span>' +
+        '<span class="qk-top"><span class="qk-ic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></span><b>触碰</b></span>' +
         (acts.length ? '<span class="qk-acts">' + acts.map(function(a){ return '<span>' + escHtml(a) + '</span>'; }).join('') + '</span>' : '') +
         (note ? '<span class="qk-note">「' + escHtml(note) + '」</span>' : '') +
       '</div>';
@@ -1589,7 +1699,7 @@
     for(let i = idx - 1; i >= 0; i--){
       const m = list[i];
       if(!m || m.from !== 'ta') continue;
-      if(m.kind === 'poke' || m.kind === 'quiet' || m.sys) continue;
+      if(m.kind === 'poke' || m.kind === 'quiet' || m.kind === 'call' || m.sys) continue;
       if(m.recalled || m.blocked) return null;
       if(!recallHasBody(m)) return null;
       return m;
@@ -2051,6 +2161,51 @@
     hideTyping(s);
   }
 
+  /* 问心题卡：到约定的回答时间再由 TA 选答案回一句（不阻塞其他消息的回复队列） */
+  const wenxinTimers = Object.create(null);
+  function rootWenxinApi(){
+    try {
+      if(window.YanioWenxinAnswer) return window.YanioWenxinAnswer;
+      if(window.parent && window.parent !== window && window.parent.YanioWenxinAnswer) return window.parent.YanioWenxinAnswer;
+    } catch(e) {}
+    return null;
+  }
+  function armWenxinAnswer(job, sess){
+    if(!job || !job.id || !job.wenxin) return;
+    if(wenxinTimers[job.id]) return;
+    const s = sess && sess.cid ? sess : activeSession();
+    const cid = String(s.cid || activeCid());
+    const W = rootWenxinApi();
+    const wq = job.wenxin;
+    const due = W && W.dueOf ? W.dueOf(wq) : (Number(wq.dueAt) || (Date.now() + Math.max(0, Number(wq.delayMs) || 1200)));
+    const waitMs = Math.max(0, due - Date.now());
+    const fire = function(){
+      delete wenxinTimers[job.id];
+      if(appOffChat() || POV || PREVIEW){ removeReplyJob(cid, job.id); return; }
+      if(!chatReplyAllowed(cid)){ removeReplyJob(cid, job.id); return; }
+      const ss = sessionFor(cid);
+      const epoch = ss.epoch;
+      const ans = W && W.pick ? W.pick(wq, cid, 'chat') : ((Array.isArray(wq.options) && wq.options[0]) || '嗯，我想想。');
+      hideTyping(ss);
+      if(epoch !== ss.epoch) return;
+      markLastRead(cid);
+      ss.silentRun = 0;
+      deliverItem({ kind: 'text', text: ans, wenxinAnsFor: job.mid || job.id }, ss);
+      clearReplyStatus(ss);
+      removeReplyJob(cid, job.id);
+    };
+    if(waitMs <= 1500){
+      if(isActiveCid(cid)) showTyping(sessionFor(cid));
+      wenxinTimers[job.id] = setTimeout(fire, Math.max(250, waitMs));
+    } else {
+      wenxinTimers[job.id] = setTimeout(function(){
+        if(wenxinTimers[job.id] === undefined) return;
+        if(isActiveCid(cid)) showTyping(sessionFor(cid));
+        wenxinTimers[job.id] = setTimeout(fire, 900);
+      }, waitMs - 900);
+    }
+  }
+
   function enqueue(job, sess){
     const s = sess && sess.cid ? sess : activeSession();
     if(job && !job.id) job.id = 'rj' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -2069,6 +2224,7 @@
     s.draining = true;
     while(s.queue.length && token === s.drainToken){
       const job = s.queue.shift();
+      if(job && job.type === 'wenxin' && job.wenxin){ armWenxinAnswer(job, s); continue; }
       try { await respond(s, job); }
       catch(e){
         console.warn('[yanio] reply error', e);
@@ -2241,9 +2397,15 @@
       : payload.kind === 'card' ? '字卡' : '图片';
     sess.lastMineText = label;
     sess.lastMineQuote = payload.kind === 'text' ? label : '';
-    enqueue({ type: payload.kind, text: label, seq: sess.turnSeq, mid: rec && rec.id }, sess);
-    if(payload.kind === 'packet' && rec && rec.id) schedulePacketOpen(rec.id, sess);
-    maybeRecallAfterReply(replyCfg(cid), rec && rec.id, sess);
+    const qjob = { type: payload.kind, text: label, seq: sess.turnSeq, mid: rec && rec.id };
+    if(payload.kind === 'wenxin' && payload.wenxin && typeof payload.wenxin === 'object') qjob.wenxin = payload.wenxin;
+    /* 触碰的同意 / 婉拒 / 反撩由触碰模块按概率判定后投递；一起听邀请由音乐模块判定，都不重复走普通回复 */
+    const musicInvite = payload.kind === 'music' && payload.music && (payload.music.invite || payload.music.inviteId);
+    if(payload.kind !== 'touch' && !musicInvite){
+      enqueue(qjob, sess);
+      if(payload.kind === 'packet' && rec && rec.id) schedulePacketOpen(rec.id, sess);
+      maybeRecallAfterReply(replyCfg(cid), rec && rec.id, sess);
+    }
     return rec;
   }
 
@@ -2403,6 +2565,13 @@
     try {
       if(window.YanioChat && typeof window.YanioChat.sendQuick === 'function') window.YanioChat.sendQuick(d.payload, d.from);
     } catch(err) {}
+  });
+  window.addEventListener('message', function(e){
+    var d = e && e.data;
+    if(!d || typeof d !== 'object' || d.type !== 'yanio:music-invite') return;
+    try { refreshMusicInviteCards(); } catch(err) {}
+    /* 跨 iframe 的本地存储同步可能晚一拍，补刷一次 */
+    setTimeout(function(){ try { refreshMusicInviteCards(); } catch(err) {} }, 80);
   });
 
   /* ============================================================
@@ -3429,6 +3598,7 @@
     if(item.gift && typeof item.gift === 'object') m.gift = item.gift;
     if(item.music && typeof item.music === 'object') m.music = item.music;
     if(item.wenxin && typeof item.wenxin === 'object') m.wenxin = item.wenxin;
+    if(item.wenxinAnsFor) m.wenxinAnsFor = item.wenxinAnsFor;
     if(item.touch && typeof item.touch === 'object') m.touch = item.touch;
     if(item.url) m.url = item.url;
     if(item.snow) m.snow = 1;
@@ -3605,6 +3775,12 @@
         sys.setAttribute('title', '恢复信号');
         sys.setAttribute('aria-label', '恢复信号，让挡下的消息进来');
       }
+      return sys;
+    }
+    if(m.kind === 'call'){
+      const sys = sysEl(m.text || '通话', 'call');
+      sys.dataset.mid = m.id || '';
+      sys.dataset.at = String(ts);
       return sys;
     }
     if(m.kind === 'poke') return pokeLineEl(m, cid);
@@ -3880,6 +4056,9 @@
     if (Array.isArray(job.items) && job.items.length) {
       try { snap.items = JSON.parse(JSON.stringify(job.items)).slice(0, 12); snap.done = Math.max(0, Math.floor(Number(job.done) || 0)); } catch(e) {}
     }
+    if (job.wenxin && typeof job.wenxin === 'object') {
+      try { snap.wenxin = JSON.parse(JSON.stringify(job.wenxin)); } catch(e) {}
+    }
     updateReplyJobsMeta(cid, function(arr){
       const out = arr.filter(function(x){ return x && x.id !== snap.id; });
       out.push(snap);
@@ -3910,6 +4089,13 @@
       const done = Math.max(0, Math.min(hasPlan ? job.items.length : 0, Math.floor(Number(job.done) || 0)));
       if(hasPlan){
         if(done >= job.items.length) return;
+      } else if(job.type === 'wenxin' && job.mid){
+        let delivered = false;
+        for(let i = 0; i < msgs.length; i++){
+          const m = msgs[i];
+          if(m && m.from === 'ta' && m.wenxinAnsFor === job.mid){ delivered = true; break; }
+        }
+        if(delivered) return;
       } else {
         let delivered = false;
         if(enq > 0){
@@ -3929,6 +4115,7 @@
         at: Number(job.at) || Date.now(), enqueuedAt: enq || Date.now()
       };
       if(hasPlan){ qjob.items = job.items; qjob.done = done; }
+      if(job.wenxin && typeof job.wenxin === 'object') qjob.wenxin = job.wenxin;
       s.queue.push(qjob);
       queued = true;
     });
@@ -4104,7 +4291,7 @@
   }
   function isDrawn(mid){
     if(!mid) return true;
-    var items = chat.querySelectorAll('article.msg[data-mid], .sys-line.poke[data-mid], .sys-line.recall[data-mid], .sys-line.quiet[data-mid]');
+    var items = chat.querySelectorAll('article.msg[data-mid], .sys-line.poke[data-mid], .sys-line.recall[data-mid], .sys-line.quiet[data-mid], .sys-line.call[data-mid]');
     for(var i = 0; i < items.length; i++){
       if(items[i].dataset.mid === mid) return true;
     }
@@ -4112,7 +4299,7 @@
   }
   function insertByTime(el, ts){
     var at = Number(ts) || Date.now();
-    var items = chat.querySelectorAll('article.msg[data-at], .sys-line.status-note[data-at]');
+    var items = chat.querySelectorAll('article.msg[data-at], .sys-line.status-note[data-at], .sys-line.call[data-at]');
     for(var i = 0; i < items.length; i++){
       var t = Number(items[i].dataset.at);
       if(t && t > at){ chat.insertBefore(el, items[i]); return; }
@@ -4177,7 +4364,7 @@
     /* 先一次性收齐已画出的消息 id：以前每条消息都 isDrawn() 调一次 querySelectorAll，
        存档几百条时一次同步要扫几百遍整棵 DOM，后台来一条消息就能把其它页面卡住 */
     var drawnIds = Object.create(null);
-    Array.prototype.forEach.call(chat.querySelectorAll('article.msg[data-mid], .sys-line.poke[data-mid], .sys-line.recall[data-mid], .sys-line.quiet[data-mid]'), function(el){
+    Array.prototype.forEach.call(chat.querySelectorAll('article.msg[data-mid], .sys-line.poke[data-mid], .sys-line.recall[data-mid], .sys-line.quiet[data-mid], .sys-line.call[data-mid]'), function(el){
       var id = el.dataset.mid;
       if(id) drawnIds[id] = 1;
     });
@@ -4263,6 +4450,15 @@
   /* ---------- 初始定位 ---------- */
   /* 从桌面重新掀开聊天时回到底部，新分享的网页卡不会停在输入框后面 */
   window.addEventListener('message', function(e){
+    if(e && e.data && e.data.type === 'yanio:chat-sync'){
+      var doChatSync = function(){
+        if(parentViewHidden()) pendingSync = true;
+        else { try { syncNewMessages(); } catch(err) {} }
+      };
+      doChatSync();
+      setTimeout(doChatSync, 90);
+      return;
+    }
     if(e && e.data === 'yanio:shown'){
       if(pendingSync){
         pendingSync = false;
@@ -4522,6 +4718,8 @@
       e.stopPropagation();
       openSearch();
     });
+    /* 顶栏搜索键隐藏时，从聊天设置（⋯）里的「搜索聊天记录」直接打开搜索 */
+    document.addEventListener('yanio-chat-search', openSearch);
     document.addEventListener('keydown', function(e){
       if(e.key !== 'Escape') return;
       if(sheet && !sheet.hidden){
