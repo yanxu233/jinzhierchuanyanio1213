@@ -25,6 +25,76 @@
   }
   function uid(p) { return (p || 'qc') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
+  /* ---------------- QQ 贴表情（消息表情回应） ---------------- */
+  const REACT_DEFAULTS = [
+    '❤️', '👍', '👌', '🐶', '😏', '😭',
+    '😘', '💢', '😓', '🤦', '🌹', '😂',
+    '🥰', '😡', '😱', '🎉', '🙏', '👏',
+    '💔', '😎', '🤔', '🥹', '😅', '💪',
+    '😍', '😜', '🫡', '🤣', '😴', '💯'
+  ];
+  function reactKey(r) { return !r ? '' : (r.img ? 'i:' + r.img : (r.emoji ? 'e:' + r.emoji : '')); }
+  function reactRecentRaw() {
+    const a = (DB && DB.prefs && DB.prefs.reactRecent) || [];
+    return Array.isArray(a) ? a.filter(function (k) { return typeof k === 'string' && k && (k.indexOf('e:') === 0 || k.indexOf('i:') === 0); }) : [];
+  }
+  function reactRecentKeys(n) {
+    const out = reactRecentRaw().slice();
+    REACT_DEFAULTS.forEach(function (em) {
+      const k = 'e:' + em;
+      if (out.indexOf(k) < 0) out.push(k);
+    });
+    return out.slice(0, n || 24);
+  }
+  function pushReactRecent(key) {
+    if (!key || !DB || !DB.prefs) return;
+    const arr = reactRecentRaw().filter(function (k) { return k !== key; });
+    arr.unshift(key);
+    DB.prefs.reactRecent = arr.slice(0, 24);
+    saveSoon();
+  }
+  function reactButtonHtml(key, on, cls) {
+    if (!key) return '';
+    const isImg = key.indexOf('i:') === 0;
+    const val = key.slice(2);
+    if (!val) return '';
+    const label = isImg ? '贴纸' : val;
+    return '<button type="button" class="qc-react-cell' + (on ? ' on' : '') + (cls ? ' ' + cls : '') +
+      '" data-qc="msg-react-pick" data-key="' + esc(key) + '" aria-label="贴 ' + esc(label) + '" title="' + esc(label) + '">' +
+      (isImg ? imgTag(val, 'qc-react-cell-img', label) : '<span class="qc-react-cell-em">' + esc(val) + '</span>') +
+      '</button>';
+  }
+  function reactStickerLibrary() {
+    const M = Y.materials;
+    const out = [];
+    const seen = {};
+    if (!M || typeof M.pool !== 'function') return out;
+    try { if (M.invalidate) M.invalidate(); } catch (e) {}
+    ['import.短信贴纸', 'import.表情包'].forEach(function (path) {
+      try {
+        (M.pool(UI.activeCid || 'ta', path) || []).forEach(function (x) {
+          const ref = x && String(x.src || '').trim();
+          if (!ref || seen[ref] || out.length >= 30) return;
+          seen[ref] = 1;
+          out.push({ key: 'i:' + ref, name: String(x.text || x.title || '贴纸') });
+        });
+      } catch (e) {}
+    });
+    return out;
+  }
+  const QMM_ACTIONS = {
+    copy:   { label: '复制',     ic: 'qmCopy',   qc: 'msg-copy' },
+    forward:{ label: '转发',     ic: 'qmForward',qc: 'msg-forward' },
+    quote:  { label: '引用',     ic: 'qmQuote',  qc: 'msg-quote' },
+    fav:    { label: '收藏',     ic: 'qmStar',   qc: 'msg-fav' },
+    select: { label: '多选',     ic: 'qmMulti',  qc: 'msg-select' },
+    speak:  { label: '朗读',     ic: 'speaker',  qc: 'msg-speak' },
+    album:  { label: '存相册',   ic: 'plusImg',  qc: 'msg-album' },
+    info:   { label: '查看详情', ic: 'qmInfo',   qc: 'msg-info' },
+    recall: { label: '撤回',     ic: 'qmRecall', qc: 'msg-recall' },
+    delete: { label: '删除',     ic: 'qmDelete', qc: 'msg-delete' }
+  };
+
   const UI = {
     root: null, app: null,
     tab: 'msg',
@@ -72,7 +142,8 @@
     selectCtl: null,
     saveWarned: false,
     chatSeenCid: '',
-    chatSeenIds: null
+    chatSeenIds: null,
+    msgMenuMore: false
   };
   let DB = null;
 
@@ -164,7 +235,18 @@
     moon: '<svg viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8.2 8.2 0 1 0 10 10Z"/></svg>',
     shirt: '<svg viewBox="0 0 24 24"><path d="M8.5 4.5 4 7.5l2 4 2.5-1.2V20h7v-9.7L18 11.5l2-4-4.5-3a3.5 3.5 0 0 1-7 0Z"/></svg>', 
     speaker: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4V9.5Z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.7 7.7 0 0 1 0 11"/></svg>',
-    hang: '<svg viewBox="0 0 24 24"><path d="M12 9.2c-1.7 0-3.3.27-4.8.78v2.87c0 .37-.23.7-.57.83l-2.34.94a1.05 1.05 0 0 1-1.4-.54L1.6 11.8a1.05 1.05 0 0 1 .3-1.2C4.9 8.2 8.3 7 12 7s7.1 1.2 10.1 3.6a1.05 1.05 0 0 1 .3 1.2l-1.29 2.28a1.05 1.05 0 0 1-1.4.54l-2.34-.94a.88.88 0 0 1-.57-.83V9.98A16.7 16.7 0 0 0 12 9.2Z" fill="currentColor" stroke="none"/></svg>'
+    hang: '<svg viewBox="0 0 24 24"><path d="M12 9.2c-1.7 0-3.3.27-4.8.78v2.87c0 .37-.23.7-.57.83l-2.34.94a1.05 1.05 0 0 1-1.4-.54L1.6 11.8a1.05 1.05 0 0 1 .3-1.2C4.9 8.2 8.3 7 12 7s7.1 1.2 10.1 3.6a1.05 1.05 0 0 1 .3 1.2l-1.29 2.28a1.05 1.05 0 0 1-1.4.54l-2.34-.94a.88.88 0 0 1-.57-.83V9.98A16.7 16.7 0 0 0 12 9.2Z" fill="currentColor" stroke="none"/></svg>',
+    qmCopy: '<svg viewBox="0 0 24 24"><rect x="8.5" y="7.5" width="11" height="12.5" rx="2"/><path d="M16 7.5V5.8A1.8 1.8 0 0 0 14.2 4H6.3A1.8 1.8 0 0 0 4.5 5.8v9A1.8 1.8 0 0 0 6.3 16.6H8.5"/></svg>',
+    qmForward: '<svg viewBox="0 0 24 24"><path d="M4 12h13"/><path d="m12.5 7 5 5-5 5"/><path d="M4 6v12"/></svg>',
+    qmSelect: '<svg viewBox="0 0 24 24"><path d="M7 4.5h10a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 17V7A2.5 2.5 0 0 1 7 4.5Z" stroke-dasharray="3 2.6"/><circle cx="9" cy="9.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="14.5" r="1.4" fill="currentColor" stroke="none"/></svg>',
+    qmQuote: '<svg viewBox="0 0 24 24"><path d="M4.5 5.5h15v10H11l-4.5 3.2V15.5h-2v-10Z"/><path d="M8.5 9h7M8.5 12h4"/></svg>',
+    qmDelete: '<svg viewBox="0 0 24 24"><path d="M4.5 7h15M9.2 7V5.2h5.6V7M7 7l1 12h8l1-12M10.2 10.5v5.2M13.8 10.5v5.2"/></svg>',
+    qmMulti: '<svg viewBox="0 0 24 24"><rect x="3.8" y="3.8" width="12" height="12" rx="2"/><path d="M9 19.8h8.4a2.8 2.8 0 0 0 2.8-2.8V9"/><path d="m7.2 9.8 2 2 3.6-3.8"/></svg>',
+    qmStar: '<svg viewBox="0 0 24 24"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.4 7.2 18.9l.9-5.4L4.2 9.7l5.4-.8L12 4Z"/></svg>',
+    qmDown: '<svg viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></svg>',
+    qmUp: '<svg viewBox="0 0 24 24"><path d="m6 14.5 6-6 6 6"/></svg>',
+    qmInfo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8h.01"/></svg>',
+    qmRecall: '<svg viewBox="0 0 24 24"><path d="M4.5 9.5A7.8 7.8 0 1 1 6 16.2"/><path d="M4.5 5v4.5H9"/><path d="M12 8.5V12l2.5 1.8"/></svg>'
   };
 
   /* ---------------- 数据 ---------------- */
@@ -216,7 +298,13 @@
       const C = Y.contacts;
       if (C && typeof C.list === 'function') {
         const list = C.list();
-        if (Array.isArray(list) && list.length) return list;
+        if (Array.isArray(list)) {
+          const ok = list.filter(function (c) {
+            return c && c.id && (typeof C.accountOn !== 'function' || C.accountOn(c.id, 'qchat'));
+          });
+          if (typeof C.accountOn === 'function') return ok;
+          if (ok.length) return ok;
+        }
       }
     } catch (e) {}
     return [{ id: 'ta', name: '联系人' }];
@@ -1096,12 +1184,15 @@
     const name = contactName(cid);
     let incoming = false;
     let fresh = false;
+    /* 后台补算 / 重开时按原定到点时间落消息，不把补到的回复都标成点开那一刻 */
+    const due = Number(ev.due) || now;
+    const at = Math.max(0, Math.min(now, due));
     if (ev.kind === 'reply') {
       (ev.items || []).forEach(function (it, idx) {
         appendMsg(cid, {
           from: 'ta', kind: it.kind, text: it.text, src: it.src, audio: it.audio,
           dur: it.dur, big: it.big, sticker: it.sticker, quote: it.quote,
-          at: now + idx
+          at: at + idx
         });
         if (!visible) th.unread = Math.min(999, (th.unread || 0) + 1);
         incoming = true;
@@ -1112,7 +1203,7 @@
       fresh = now - ev.due < 5000;
     } else if (ev.kind === 'poke') {
       const act = pickPokeAction(cid);
-      appendMsg(cid, { from: 'ta', kind: 'poke', text: act, at: now });
+      appendMsg(cid, { from: 'ta', kind: 'poke', text: act, at: at });
       if (!visible) th.unread = Math.min(999, (th.unread || 0) + 1);
       markMyRead(cid, th);
       incoming = true;
@@ -1121,8 +1212,8 @@
       const m = findMsg(th, ev.mid);
       if (m && m.kind === 'packet' && m.packet && !m.packet.opened && !m.recalled) {
         m.packet.opened = true;
-        m.packet.openedAt = now;
-        appendMsg(cid, { from: 'sys', kind: 'text', text: name + ' 领取了你的红包', at: now + 1 });
+        m.packet.openedAt = at;
+        appendMsg(cid, { from: 'sys', kind: 'text', text: name + ' 领取了你的红包', at: at + 1 });
         markMyRead(cid, th);
         incoming = true;
         fresh = now - ev.due < 5000;
@@ -1134,8 +1225,8 @@
       const m = findMsg(th, ev.mid);
       if (m && m.kind === 'transfer' && m.transfer && !m.transfer.accepted && !m.recalled) {
         m.transfer.accepted = true;
-        m.transfer.acceptedAt = now;
-        appendMsg(cid, { from: 'sys', kind: 'text', text: name + ' 已收款', at: now + 1 });
+        m.transfer.acceptedAt = at;
+        appendMsg(cid, { from: 'sys', kind: 'text', text: name + ' 已收款', at: at + 1 });
         markMyRead(cid, th);
         incoming = true;
         fresh = now - ev.due < 5000;
@@ -1255,7 +1346,7 @@
     const c = UI.call;
     layer.hidden = false;
     layer.innerHTML = '<div class="qc-call">' +
-      '<div class="qc-call-kicker">QQ语音通话</div>' +
+      '<div class="qc-call-kicker">' + (c.mode === 'video' ? 'QQ视频通话' : 'QQ语音通话') + '</div>' +
       '<div class="qc-call-ava">' + avatarHtml('peer', c.cid, 'xxl') + '</div>' +
       '<b class="qc-call-name">' + esc(contactName(c.cid)) + '</b>' +
       '<span class="qc-call-state" id="qc-call-state">' + (c.state === 'ringing' ? '正在呼叫…' : '通话中') + '</span>' +
@@ -1265,7 +1356,7 @@
         '<button type="button" class="qc-call-opt' + (c.speaker ? ' on' : '') + '" data-qc="call-speaker"><span>' + IC.speaker + '</span><em>' + (c.speaker ? '免提中' : '免提') + '</em></button>' +
       '</div>' +
       '<button type="button" class="qc-call-hang" data-qc="call-hangup" aria-label="挂断">' + IC.hang + '</button>' +
-      '<div class="qc-call-tip">语音通话为本地模拟，不会采集麦克风</div>' +
+      '<div class="qc-call-tip">' + (c.mode === 'video' ? '视频通话为本地模拟，不会采集摄像头与麦克风' : '语音通话为本地模拟，不会采集麦克风') + '</div>' +
     '</div>';
     hydrateMedia(layer);
     updateCallTimer();
@@ -1276,10 +1367,10 @@
     if (!el) return;
     el.textContent = UI.call.state === 'active' ? callTimeText(Date.now() - UI.call.activeAt) : '00:00';
   }
-  function startCall(cid) {
+  function startCall(cid, mode) {
     if (!cid || !contactExists(cid)) return;
     closeSheet(); closePanels();
-    UI.call = { cid: cid, state: 'ringing', muted: false, speaker: false, activeAt: 0 };
+    UI.call = { cid: cid, mode: mode === 'video' ? 'video' : 'voice', state: 'ringing', muted: false, speaker: false, activeAt: 0 };
     renderCall();
     startCallRing();
     if (UI.callTimer) clearInterval(UI.callTimer);
@@ -1304,7 +1395,8 @@
     renderCall();
     const th = threadOf(c.cid, false);
     if (th) {
-      const line = c.state === 'active' ? ('语音通话 · ' + callTimeText(Date.now() - c.activeAt)) : '未接通的语音通话';
+      const label = c.mode === 'video' ? '视频通话' : '语音通话';
+      const line = c.state === 'active' ? (label + ' · ' + callTimeText(Date.now() - c.activeAt)) : ('未接通的' + label);
       appendMsg(c.cid, { from: 'sys', kind: 'text', text: line, at: Date.now() });
       saveSoon();
       if (UI.activeCid === c.cid && UI.chatEl) renderChatMessages({});
@@ -1691,21 +1783,8 @@
     }
     return names;
   }
-  function contactQchatPostOn(cid) {
-    try {
-      const C = Y && Y.momentsConfig;
-      if (C && typeof C.load === 'function') {
-        const c = C.load(cid);
-        return !c || c.qchatPostEnabled !== false;
-      }
-    } catch (e) {}
-    return true;
-  }
   function zoneAllPosts(now) {
     const allIds = contactIds();
-    const ids = allIds.slice().sort(function (a, b) {
-      return (specialOn(b) ? 1 : 0) - (specialOn(a) ? 1 : 0);
-    }).filter(contactQchatPostOn);
     const mine = (DB.zonePosts || []).map(function (p) {
       const imgs = Array.isArray(p.imgs) && p.imgs.length ? p.imgs : (p.img ? [p.img] : []);
       const out = {
@@ -1716,12 +1795,9 @@
       else if (p.shot && typeof p.shot === 'object') out.shot = p.shot;
       return out;
     });
-    const explicitRaw = (DB.zoneFeedPosts || []).filter(function (p) {
+    const explicit = (DB.zoneFeedPosts || []).filter(function (p) {
       return p && p.cid && allIds.indexOf(p.cid) >= 0;
-    });
-    const explicitCids = {};
-    explicitRaw.forEach(function (p) { explicitCids[p.cid] = 1; });
-    const explicit = explicitRaw.map(function (p) {
+    }).map(function (p) {
       const imgs = Array.isArray(p.imgs) && p.imgs.length ? p.imgs : (p.img ? [p.img] : []);
       const out = {
         id: p.id, cid: p.cid, mine: false, text: p.text || '', img: imgs[0] || '', imgs: imgs, at: p.at || 0,
@@ -1731,9 +1807,8 @@
       else if (p.shot && typeof p.shot === 'object') out.shot = p.shot;
       return out;
     });
-    const feedIds = ids.filter(function (cid) { return !explicitCids[cid]; });
-    const feed = Q.zoneFeed(feedIds, now || Date.now(), 14).map(function (p) { p.mine = false; return p; });
-    return mine.concat(explicit, feed).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    /* 不再生成任何预设 / 历史说说：只显示真实存下来的我的说说与联系人说说 */
+    return mine.concat(explicit).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
   }
   function zonePostById(pid) {
     if (!pid) return null;
@@ -2194,9 +2269,14 @@
       const readMark = (mine && DB.prefs.readReceipt && m.read && m.id === lastOwnId) ? '<span class="qc-read">已读</span>' : '';
       const fwdMark = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
       const favMark = m.fav ? '<span class="qc-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
+      const reactBadge = m.react
+        ? '<button type="button" class="qc-react-badge' + (m.react.from === 'ta' ? ' from-ta' : '') + '" data-qc="msg-react" data-mid="' + esc(m.id) + '" aria-label="表情回应，点击更换">' +
+            (m.react.img ? imgTag(m.react.img, 'qc-react-badge-img', '贴纸') : '<span class="qc-react-badge-em">' + esc(m.react.emoji) + '</span>') +
+          '</button>'
+        : '';
       html += '<div class="qc-msg ' + (mine ? 'me' : 'ta') + ' k-' + esc(m.kind) + (isNew ? ' qc-msg-new' : '') + '" data-mid="' + esc(m.id) + '">' +
         avaHit +
-        '<div class="qc-mcol">' + msgInnerHtml(m, cid) + fwdMark + favMark + readMark + '</div>' +
+        '<div class="qc-mcol">' + msgInnerHtml(m, cid) + reactBadge + fwdMark + favMark + readMark + '</div>' +
       '</div>';
     });
     if (hasTyping(th)) {
@@ -2387,12 +2467,8 @@
     if (UI.panel !== 'plus') { panel.hidden = true; panel.innerHTML = ''; return; }
     panel.hidden = false;
     const items = [
-      { act: 'image', label: '相册', ic: IC.album },
-      { act: 'camera', label: '拍摄', ic: IC.camera },
-      { act: 'packet', label: '红包', ic: IC.plusPacket },
       { act: 'transfer', label: '转账', ic: IC.plusTransfer },
       { act: 'poke', label: '拍一拍', ic: IC.plusPoke },
-      { act: 'sticker', label: '表情包', ic: IC.plusSticker },
       { act: 'gift', label: '礼物', ic: IC.plusGift },
       { act: 'music', label: '音乐', ic: IC.plusMusic },
       { act: 'snow', label: '雪迹', ic: IC.plusSnow },
@@ -2800,6 +2876,7 @@
     renderLayer();
   }
   function openSheet(type, data) {
+    if (type === 'msg-menu') UI.msgMenuMore = false;
     UI.sheet = Object.assign({ type: type }, data || {});
     renderLayer();
   }
@@ -2814,6 +2891,29 @@
         '<div class="qc-sheet-gap"></div>' +
         '<button type="button" class="qc-sheet-cancel" data-qc="sheet-close">取消</button>' +
       '</div>';
+  }
+  function applyReact(mid, key) {
+    if (!key || (key.indexOf('e:') !== 0 && key.indexOf('i:') !== 0)) return;
+    const th = threadOf(UI.activeCid, false);
+    const m = findMsg(th, mid);
+    if (!m) return;
+    const cur = reactKey(m.react);
+    if (cur === key) {
+      delete m.react;
+      toast('已取消贴表情');
+    } else {
+      const r = { from: 'me', at: Date.now() };
+      if (key.indexOf('i:') === 0) r.img = key.slice(2);
+      else r.emoji = key.slice(2);
+      if (!r.img && !r.emoji) return;
+      m.react = r;
+      pushReactRecent(key);
+      toast('已贴上表情');
+    }
+    saveNow();
+    closeSheet();
+    renderChatMessages({});
+    renderPane();
   }
   function renderLayer() {
     if (!UI.app) return;
@@ -2851,6 +2951,7 @@
       mode = 'sheet-mode';
       const c = UI.activeCid;
       html = sheetWrap(contactName(c), [
+        sheetAction('视频通话', 'chat-call-video'),
         sheetAction('语音通话', 'chat-call'),
         sheetAction('查看资料', 'chat-info'),
         sheetAction('修改账号昵称和头像', 'chat-edit-peer'),
@@ -3366,16 +3467,72 @@
       const canCopy = m.kind === 'text' || m.kind === 'emoji';
       const speakTxt = (m.kind === 'text' || m.kind === 'emoji') ? String(m.text || '') : '';
       const md = H.msgActions || {};
-      const items = [];
-      if (canQuote) items.push(sheetAction('引用', 'msg-quote'));
-      if (canCopy) items.push(sheetAction('复制', 'msg-copy'));
-      if (speakTxt && md.voiceAvailable && md.voiceAvailable(m.from === 'me', speakTxt)) items.push(sheetAction('朗读', 'msg-speak'));
-      if (m.kind === 'image' && m.src) items.push(sheetAction('存相册', 'msg-album'));
-      items.push(sheetAction('多选', 'msg-select'));
-      if (m.kind === 'packet' || m.kind === 'transfer') items.push(sheetAction('查看详情', 'msg-info'));
-      if (m.from === 'me') items.push(sheetAction('撤回', 'msg-recall'));
-      items.push(sheetAction('删除', 'msg-delete', '', 'danger'));
-      html = sheetWrap(Q.previewOf(m, { peerName: contactName(UI.activeCid) }).slice(0, 40), items.join(''));
+      const keys = [];
+      if (canCopy) keys.push('copy');
+      if (m.kind !== 'poke') keys.push('forward');
+      if (canQuote) keys.push('quote');
+      keys.push('fav');
+      keys.push('select');
+      if (speakTxt && md.voiceAvailable && md.voiceAvailable(m.from === 'me', speakTxt)) keys.push('speak');
+      if (m.kind === 'image' && m.src) keys.push('album');
+      if (m.kind === 'packet' || m.kind === 'transfer') keys.push('info');
+      if (m.from === 'me') keys.push('recall');
+      keys.push('delete');
+      const more = !!UI.msgMenuMore;
+      const shown = more ? keys : keys.slice(0, 9);
+      const hasMore = keys.length > 9;
+      const rows = [];
+      for (let i = 0; i < shown.length; i += 5) rows.push(shown.slice(i, i + 5));
+      if (hasMore) {
+        const lastRow = rows.length ? rows[rows.length - 1] : [];
+        if (lastRow.length < 5) lastRow.push('__more');
+        else rows.push(['__more']);
+      }
+      const gridHtml = rows.map(function (row, ri) {
+        const cells = row.map(function (k) {
+          if (k === '__more') {
+            return '<button type="button" class="qc-qmm-act qc-qmm-toggle" data-qc="msg-menu-more" aria-label="' + (more ? '收起' : '更多操作') + '">' +
+              '<span class="qc-qmm-ic">' + (more ? IC.qmUp : IC.qmDown) + '</span><span class="qc-qmm-tx">' + (more ? '收起' : '更多') + '</span></button>';
+          }
+          const a = QMM_ACTIONS[k];
+          return '<button type="button" class="qc-qmm-act' + (k === 'delete' ? ' danger' : '') + '" data-qc="' + a.qc + '" data-mid="' + esc(sh.mid) + '">' +
+            '<span class="qc-qmm-ic">' + IC[a.ic] + '</span><span class="qc-qmm-tx">' + a.label + '</span></button>';
+        }).join('');
+        return (ri > 0 ? '<div class="qc-qmm-line"></div>' : '') + '<div class="qc-qmm-row">' + cells + '</div>';
+      }).join('');
+      const curKey = reactKey(m.react);
+      const barKeys = reactRecentKeys(6);
+      if (curKey && barKeys.indexOf(curKey) < 0) barKeys[barKeys.length - 1] = curKey;
+      const emoBar = barKeys.map(function (k) { return reactButtonHtml(k, curKey === k, 'qc-qmm-emo'); }).join('');
+      html = '<div class="qc-mask" data-qc="sheet-close"></div>' +
+        '<div class="qc-qmm" role="dialog" aria-label="消息操作">' +
+          '<div class="qc-qmm-bar">' +
+            '<div class="qc-qmm-emos">' + emoBar + '</div>' +
+            '<button type="button" class="qc-qmm-emo-all" data-qc="msg-react-all" data-mid="' + esc(sh.mid) + '" aria-label="更多表情">' + IC.qmDown + '</button>' +
+          '</div>' +
+          '<div class="qc-qmm-grid">' + gridHtml + '</div>' +
+        '</div>';
+    } else if (sh.type === 'msg-react') {
+      mode = 'sheet-mode';
+      const th = threadOf(UI.activeCid, false);
+      const m = findMsg(th, sh.mid);
+      if (!m) { UI.sheet = null; layer.hidden = true; layer.innerHTML = ''; return; }
+      const curKey = reactKey(m.react);
+      const recent = reactRecentKeys(24);
+      const stickers = reactStickerLibrary();
+      const recentHtml = recent.map(function (k) { return reactButtonHtml(k, curKey === k); }).join('');
+      const stickerHtml = stickers.map(function (st) { return reactButtonHtml(st.key, curKey === st.key); }).join('');
+      html = '<div class="qc-mask" data-qc="sheet-close"></div>' +
+        '<div class="qc-react-sheet" role="dialog" aria-label="贴表情">' +
+          '<div class="qc-rs-head"><b>贴表情</b>' +
+            (curKey ? '<button type="button" class="qc-rs-del" data-qc="msg-react-clear">取消贴表情</button>' : '<button type="button" class="qc-rs-close" data-qc="sheet-close">' + IC.close + '</button>') +
+          '</div>' +
+          '<div class="qc-rs-scroll">' +
+            '<div class="qc-rs-title">最近使用</div>' +
+            '<div class="qc-rs-grid">' + recentHtml + '</div>' +
+            (stickerHtml ? '<div class="qc-rs-title">我的贴纸</div><div class="qc-rs-grid qc-rs-stk">' + stickerHtml + '</div>' : '') +
+          '</div>' +
+        '</div>';
     } else if (sh.type === 'packet') {
       mode = 'dialog-mode';
       const bless = Q.pickBlessing(Math.random);
@@ -3443,7 +3600,7 @@
               (meAva ? '<button type="button" class="qc-pe-btn" data-qc="avatar-reset">恢复默认</button>' : '') +
             '</div>' +
           '</div>' +
-          '<div class="qc-dlg-hint" style="margin-top:0;margin-bottom:9px">头像与昵称和回复设置 → 形象同步，六个聊天框共用。</div>' +
+          '<div class="qc-dlg-hint" style="margin-top:0;margin-bottom:9px">头像与昵称和回复设置 → 形象同步，七个聊天框共用。</div>' +
           '<label class="qc-field"><span>昵称</span><input id="qc-prof-nick" type="text" maxlength="16" value="' + esc(meName()) + '" placeholder="我的昵称"></label>' +
           '<label class="qc-field"><span>个性签名</span><input id="qc-prof-sign" type="text" maxlength="40" value="' + esc(pr.sign) + '" placeholder="这个人很懒，什么都没写"></label>' +
           '<div class="qc-field-read"><span>QQ号</span><b>' + esc(pr.qq) + '</b></div>' +
@@ -3544,14 +3701,14 @@
   function clearTick() {
     if (UI.tickTimer) { clearTimeout(UI.tickTimer); UI.tickTimer = 0; }
   }
-  /* 只在有到期待办或通话计时时才挂一次性定时器；空闲时不轮询 */
+  /* 只在有到期待办时才挂一次性定时器；面板没打开也照常跑（后台收回复 / 领红包） */
   function scheduleTick() {
     clearTick();
-    if (!alive()) return;
+    if (!DB && !alive()) { try { loadDb(); } catch (e) {} }
+    if (!DB) return;
     const now = Date.now();
-    let delay = 0;
     let due = 0;
-    if (DB && DB.threads) {
+    if (DB.threads) {
       Object.keys(DB.threads).forEach(function (cid) {
         const th = DB.threads[cid];
         const ev = th && th.pending && th.pending[0];
@@ -3561,25 +3718,27 @@
         if (!due || at < due) due = at;
       });
     }
-    if (due) {
-      const d = Math.max(40, due - now);
-      if (!delay || d < delay) delay = d;
-    }
-    if (!delay) return;
+    if (!due) return;
+    /* 最长 30 秒回一次表：页面隐藏 / 手机浏览器冻结定时器后也能尽快补算 */
+    let delay = Math.max(40, due - now);
+    if (delay > 30000) delay = 30000;
     UI.tickTimer = setTimeout(function () {
       UI.tickTimer = 0;
       tick();
     }, delay);
   }
   function tick() {
-    if (!alive()) return;
+    const uiAlive = alive();
+    if (!uiAlive && !DB) { try { loadDb(); } catch (e) {} }
+    if (!DB) { scheduleTick(); return; }
     if (appOff('qchat')) {
       let stale = false;
       Object.keys(DB.threads || {}).forEach(function (cid) {
         const th = DB.threads[cid];
         if (th && Array.isArray(th.pending) && th.pending.length) { th.pending = []; stale = true; }
       });
-      if (stale) saveSoon();
+      if (stale) { if (uiAlive) saveSoon(); else saveNow(); }
+      scheduleTick();
       return;
     }
     let changed = false;
@@ -3590,7 +3749,12 @@
     cids.forEach(function (cid) {
       const th = DB.threads[cid];
       if (!th || !th.pending || !th.pending.length) return;
-      if (!contactExists(cid)) { th.pending = []; changed = true; return; }
+      if (!contactExists(cid)) {
+        /* qchat 账号关闭时保留待发队列（暂停），联系人被删除才清掉 */
+        const rec = (Y.contacts && typeof Y.contacts.get === 'function') ? Y.contacts.get(cid) : null;
+        if (rec) return;
+        th.pending = []; changed = true; return;
+      }
       if (!chatPermCan('reply', 'qchat', cid)) { th.pending = []; changed = true; return; }
       const visible = activeChatVisible(cid);
       let guard = 0;
@@ -3603,8 +3767,8 @@
       }
     });
     if (changed) {
-      saveSoon();
-      if (alive()) {
+      if (uiAlive) saveSoon(); else saveNow();
+      if (uiAlive) {
         if (UI.activeCid && UI.chatEl && UI.chatEl.classList.contains('open')) {
           renderChatMessages({});
         }
@@ -3612,7 +3776,7 @@
         updateNavBadge();
         if (UI.sheet && UI.sheet.type === 'packet-info') renderLayer();
       }
-      if (anyIncoming && anyFresh) playBlip();
+      if (uiAlive && anyIncoming && anyFresh) playBlip();
     }
     scheduleTick();
   }
@@ -3809,8 +3973,11 @@
       return;
     }
     if (!UI.activeCid) return;
+    const targetCid = UI.activeCid;
     compressFile(file, 1280, 0.82).then(function (dataUrl) {
       if (!alive()) return;
+      /* 压缩期间切了聊天：别把这张图写进新联系人的会话 */
+      if (UI.activeCid !== targetCid) return;
       const ref = holdMedia(dataUrl, 'qchat-img');
       closeSheet();
       sendPayload({ kind: 'image', src: ref, text: '图片', sticker: 0 }, '', {});
@@ -4195,7 +4362,12 @@
         break;
       case 'chat-call': {
         const c = UI.activeCid;
-        if (c) startCall(c);
+        if (c) startCall(c, 'voice');
+        break;
+      }
+      case 'chat-call-video': {
+        const c = UI.activeCid;
+        if (c) startCall(c, 'video');
         break;
       }
       case 'call-mute':
@@ -4644,6 +4816,38 @@
         });
         break;
       }
+      case 'msg-react-pick': {
+        const midR = el.getAttribute('data-mid') || (UI.sheet && UI.sheet.mid);
+        applyReact(midR, el.getAttribute('data-key') || '');
+        break;
+      }
+      case 'msg-react-all': {
+        const midA = el.getAttribute('data-mid') || (UI.sheet && UI.sheet.mid);
+        openSheet('msg-react', { mid: midA });
+        break;
+      }
+      case 'msg-react': {
+        openSheet('msg-react', { mid: el.getAttribute('data-mid') });
+        break;
+      }
+      case 'msg-react-clear': {
+        const thC = threadOf(UI.activeCid, false);
+        const mC = findMsg(thC, UI.sheet && UI.sheet.mid);
+        if (mC && mC.react) {
+          delete mC.react;
+          saveNow();
+          toast('已取消贴表情');
+        }
+        closeSheet();
+        renderChatMessages({});
+        renderPane();
+        break;
+      }
+      case 'msg-menu-more': {
+        UI.msgMenuMore = !UI.msgMenuMore;
+        renderLayer();
+        break;
+      }
       case 'msg-quote': {
         const th = threadOf(UI.activeCid, false);
         const m = findMsg(th, UI.sheet && UI.sheet.mid);
@@ -4673,7 +4877,7 @@
         const th = threadOf(UI.activeCid, false);
         const m = findMsg(th, UI.sheet && UI.sheet.mid);
         closeSheet();
-        if (m && H.msgActions) H.msgActions.speak(m.text || '');
+        if (m && H.msgActions) H.msgActions.speak(m.text || '', UI.activeCid || '');
         break;
       }
       case 'msg-forward': {
@@ -4820,14 +5024,7 @@
         break;
       case 'plus-item': {
         const act = el.getAttribute('data-act') || '';
-        if (act === 'image' || act === 'camera') {
-          UI.fileMode = 'chat-img';
-          closePanels();
-          const inp = UI.app.querySelector('#qc-file');
-          if (inp) { inp.value = ''; inp.click(); }
-        } else if (act === 'packet') {
-          closePanels(); openSheet('packet');
-        } else if (act === 'transfer') {
+        if (act === 'transfer') {
           closePanels(); openSheet('transfer');
         } else if (act === 'poke') {
           closePanels();
@@ -4835,11 +5032,6 @@
             sendPoke(UI.activeCid, 'me');
             toast('你戳了戳 ' + contactName(UI.activeCid));
           }
-        } else if (act === 'sticker') {
-          UI.emojiTab = 'sticker';
-          UI.emojiGroup = '';
-          UI.emojiSrc = '';
-          setPanel('emoji');
         } else if (act === 'gift') {
           const cid = UI.activeCid;
           closePanels();
@@ -5323,6 +5515,8 @@
     UI.postText = '';
     UI.postImgs = [];
     UI.lastMeAvatarKey = '';
+    /* 面板关掉后把到点队列交给后台继续跑，不要停在「下次点开才补」 */
+    scheduleTick();
   }
   function build(root) {
     teardown();
@@ -5519,6 +5713,29 @@
       if (alive() && UI.activeCid === cid) renderChatMessages({});
       if (alive()) { renderPane(); updateNavBadge(); }
     };
+  }
+  /* 后台收消息：脚本预热加载后就开始跑，不依赖面板打开；回前台 / 切回来立即补算 */
+  if (typeof window !== 'undefined') {
+    try { if (!DB) loadDb(); } catch (e) {}
+    try { scheduleTick(); } catch (e) {}
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      try { if (!alive()) loadDb(); tick(); } catch (e) {}
+    });
+    window.addEventListener('focus', function () {
+      try { if (!alive()) loadDb(); tick(); } catch (e) {}
+    });
+    window.addEventListener('pageshow', function () {
+      try { if (!alive()) loadDb(); tick(); } catch (e) {}
+    });
+    window.addEventListener('storage', function (e) {
+      if (alive() || !e || e.key !== KEY) return;
+      try { loadDb(); tick(); } catch (err) {}
+    });
+    window.addEventListener('yanio:qchat-changed', function () {
+      if (alive()) return;
+      try { loadDb(); tick(); } catch (e) {}
+    });
   }
   H.register('qchat', { title: 'qchat', build: build });
 })();

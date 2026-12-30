@@ -99,7 +99,10 @@
     return s.length > 40 ? s.slice(0, 40) + '…' : s;
   }
 
-  /* 按段落切出不超过 max 字的小节，优先在空行 / 段尾断开 */
+  /* 按段落切出不超过 max 字的小节，优先在空行 / 段尾断开。
+     整本小说如果某个超长段落 / 整篇没有换行，单行长度可能上百万：以前整行直接塞进一节，
+     渲染时会一次造出巨型 DOM，手机直接卡到什么都点不了。这里把超长行再按标点或硬切分成
+     不超过 limit 的小段，保证任何输入下每节都有上限。 */
   function splitLongText(text, max) {
     const limit = Math.max(800, Number(max) || 6200);
     const lines = normText(text).split('\n');
@@ -113,7 +116,29 @@
       buf = [];
       count = 0;
     }
+    function splitHugeLine(line) {
+      let rest = line;
+      while (rest.length > limit) {
+        if (buf.length) flush();
+        const min = Math.floor(limit * 0.5);
+        let cut = rest.lastIndexOf('。', limit - 1);
+        if (cut < min) cut = rest.lastIndexOf('！', limit - 1);
+        if (cut < min) cut = rest.lastIndexOf('？', limit - 1);
+        if (cut < min) cut = rest.lastIndexOf('，', limit - 1);
+        if (cut < min) cut = rest.lastIndexOf(' ', limit - 1);
+        if (cut < min) cut = limit - 1;
+        out.push(rest.slice(0, cut + 1).trim());
+        rest = rest.slice(cut + 1);
+      }
+      return rest;
+    }
     lines.forEach(function (line) {
+      if (line.length > limit) {
+        if (buf.length) flush();
+        const rest = splitHugeLine(line);
+        if (rest) { buf.push(rest); count = rest.length + 1; }
+        return;
+      }
       const add = line.length + 1;
       if (count > 0 && count + add > limit) flush();
       buf.push(line);

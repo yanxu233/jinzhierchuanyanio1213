@@ -64,11 +64,17 @@
         if (hit) return hit.id;
       }
       if (nm) {
-        const hit = list.filter(function (x) {
+        const hits = list.filter(function (x) {
           if (!x) return false;
           return x.name === nm || C.name(x.id, 'moments') === nm || C.name(x.id, 'sms') === nm || C.name(x.id, 'chat') === nm;
-        })[0];
-        if (hit) return hit.id;
+        });
+        /* 同名多联系人时默认归属默认联系人（列表首位），否则无法确定就返回空，别随手拿第一位 */
+        if (hits.length === 1) return hits[0].id;
+        if (hits.length > 1) {
+          const def = list[0] && list[0].id;
+          if (def && hits.some(function (x) { return x.id === def; })) return def;
+          return '';
+        }
       }
     } catch (e) {}
     return '';
@@ -475,7 +481,7 @@
      联系人手机里是联系人视角：不套用用户自己的私密账号设置，也不改用户配置。 */
   function mconf() {
     if (POV) return { privateAccount: false, defaultVisibility: 'all' };
-    try { if (window.Y && window.Y.momentsConfig) return window.Y.momentsConfig.load(); } catch (e) {}
+    try { if (window.Y && window.Y.momentsConfig) return window.Y.momentsConfig.load(contactId()); } catch (e) {}
     return { privateAccount: false, defaultVisibility: 'all' };
   }
   function profilePhotos() {
@@ -784,6 +790,7 @@
   /* ---------------- 会话状态 ---------------- */
   let page = 'home', homeTab = 'foryou', meTab = 'posts', notifFilter = 'all';
   let dmId = null, searchQ = '', sheetOpen = false, lightbox = null, dmQuote = null;
+  let dmQuickEl = null, dmDraftTimer = 0;
   let settingsFrom = 'home', confirmClear = false;
   /* 联系人主页：userName / userId / 来处（返回时回到这一页） */
   let userName = '', userId = '', userFrom = 'home';
@@ -1217,7 +1224,11 @@
     const C = contactsApi();
     const ids = [];
     if (!POV && C && C.list) {
-      C.list().forEach(function (x) { if (x && x.id) ids.push(x.id); });
+      C.list().forEach(function (x) {
+        if (!x || !x.id) return;
+        if (typeof C.accountOn === 'function' && !C.accountOn(x.id, 'moments')) return;
+        ids.push(x.id);
+      });
     } else {
       const c = typeof H.contact === 'function' ? H.contact('moments') : null;
       if (c && c.id) ids.push(c.id);
@@ -1262,9 +1273,13 @@
   }
   function scheduleDmRead(t, at) {
     if (!t) return;
+    /* 定时器绑定当前联系人：若期间切换了手机视角联系人，别把 A 的已读写进 B 的桶 */
+    const ownerCid = POV ? (contactId() || '') : '';
+    const tid = t.id;
     setTimeout(function () {
-      markDmRead(t.id, at);
-      if (page === 'dm' && dmId === t.id) refreshDmBody(t);
+      if (ownerCid && (contactId() || '') !== ownerCid) return;
+      markDmRead(tid, at);
+      if (page === 'dm' && dmId === tid) refreshDmBody(t);
     }, 1200 + Math.random() * 1300);
   }
   /* 切到后台 / 离开页面时把当前打开的私信水位推到最新，避免已读消息稍后被当成新消息弹通知 */
@@ -2197,8 +2212,8 @@
     const pid = String(m.id || '');
     const imgTag = function (x, i) {
       const ref = ' data-xpostphoto="' + esc(pid + '|' + i) + '"';
-      if (x.u) return '<img src="' + esc(x.u) + '"' + ref + ' alt="" loading="lazy" decoding="async">';
-      return '<img data-mref="' + esc(x.ref) + '"' + ref + ' alt="" loading="lazy" decoding="async">';
+      if (x.u) return '<img src="' + esc(x.u) + '"' + ref + ' alt="" loading="lazy" decoding="async" draggable="false">';
+      return '<img data-mref="' + esc(x.ref) + '"' + ref + ' alt="" loading="lazy" decoding="async" draggable="false">';
     };
     if (urls.length === 1) {
       return '<div class="x-post-photo' + (m.snow ? ' snow' : '') + '">' + imgTag(urls[0], 0) + '</div>';
@@ -2734,8 +2749,9 @@
     };
     let legacyPokeMap = null;
     let renderConf = null;
+    let dmCid = '';
     try {
-      const dmCid = (contactsApi() && contactsApi().contactFromThreadId ? (contactsApi().contactFromThreadId(t.id) || {}).id : '') || contactId();
+      dmCid = (contactsApi() && contactsApi().contactFromThreadId ? (contactsApi().contactFromThreadId(t.id) || {}).id : '') || contactId();
       if (typeof H.smsLegacyPokeMap === 'function') legacyPokeMap = H.smsLegacyPokeMap(dmCid);
       const R = window.Y && window.Y.reply;
       if (R && R.load) {
@@ -2774,8 +2790,8 @@
           src = window.Y.store.media.raw(ref) || '';
         }
         html += lineOpen(side, m, mi) +
-          '<div class="x-dm-bubble media ' + side + (m.kind === 'gif' ? ' gif' : '') + (m.snow ? ' snow' : '') + '">' +
-            (src ? '<img src="' + esc(src) + '" alt="" decoding="async">' : '<span class="x-dm-media-ph">图片</span>') +
+          '<div class="x-dm-bubble media ' + side + (m.kind === 'gif' ? ' gif' : '') + (m.snow ? ' snow' : '') + '" data-xdm-img="' + esc(src || '') + '">' +
+            (src ? '<img src="' + esc(src) + '" alt="" decoding="async" draggable="false">' : '<span class="x-dm-media-ph">图片</span>') +
           '</div>' + dmFavMark(m) + '</div>';
         html += viaMark(m);
         return;
@@ -2838,7 +2854,7 @@
         const shown = rest || m.text || '';
         const V = window.YanioVoiceUI;
         const speak = (V && typeof V.btnHTML === 'function' && (side === 'them' || (V.allowMine && V.allowMine())))
-          ? V.btnHTML(shown, side !== 'them') : '';
+          ? V.btnHTML(shown, side !== 'them', dmCid) : '';
         html += lineOpen(side, m, mi) +
           '<div class="x-dm-bubble ' + side + '">' + dmQuoteHtml(m, t) + esc(shown) + speak + '</div>' + dmFavMark(m) + '</div>';
       }
@@ -3005,7 +3021,9 @@
     if (!m) return;
     const t = threadOf(dmId);
     if (!t || !Array.isArray(t.msgs)) return;
+    const ctxCid = contactId();
     const go = function () {
+      if (contactId() !== ctxCid) return;
       let idx = t.msgs.indexOf(m);
       if (idx < 0) {
         idx = t.msgs.findIndex(function (x) {
@@ -3107,7 +3125,7 @@
         window.YanioVoiceUI && YanioVoiceUI.enabled() &&
         YanioVoiceUI.speakable((m && m.text) || '') &&
         !(YanioVoiceUI.btnOn && YanioVoiceUI.btnOn())) {
-      addBtn('朗读', function () { YanioVoiceUI.speak((m && m.text) || ''); });
+      addBtn('朗读', function () { YanioVoiceUI.speak((m && m.text) || '', threadCid(t)); });
     }
     addBtn('引用', function () {
       if (m && t) setDmQuote(m, t);
@@ -3442,6 +3460,14 @@
     '今天也在认真生活。',
     '喜欢安静，也喜欢热闹。'
   ];
+  function legacyOwnerCid() {
+    try {
+      const C = contactsApi();
+      const list = C && C.list ? (C.list() || []) : [];
+      if (list[0] && list[0].id) return String(list[0].id);
+    } catch (e) {}
+    return 'ta';
+  }
   function userPosts(name, id) {
     if (POV) {
       const nm = String(name || '').trim();
@@ -3452,7 +3478,9 @@
     }
     return momentsSorted().filter(m => {
       if (!m || !m.by) return false;
-      if (id && m.byId && String(m.byId) === String(id)) return true;
+      if (m.byId) return !id || String(m.byId) === String(id);
+      /* 无 byId 的旧动态只属默认联系人；按名字匹配也仅限默认联系人 */
+      if (id) return String(id) === legacyOwnerCid() && String(m.by) === String(name);
       return String(m.by) === String(name);
     });
   }
@@ -3468,8 +3496,19 @@
         const byId = threadOf('dm-' + bareId);
         if (byId) return byId;
       }
-      const hit = dmThreads().filter(t => String(t.name || '') === nm)[0];
-      if (hit) return hit;
+      /* 没有 id 时仅在名字唯一确定联系人（或默认联系人）后再按名字找会话 */
+      const resolved = contactIdByNameOrId(nm, '');
+      if (resolved) {
+        const byCid = threadOf('dm-' + resolved);
+        if (byCid) return byCid;
+      }
+      const hits = dmThreads().filter(t => String(t.name || '') === nm);
+      if (hits.length === 1) {
+        const tc = threadCid(hits[0]);
+        let known = false;
+        try { const C = contactsApi(); known = !!(tc && C && C.get && C.get(tc)); } catch (e) {}
+        if (!known || tc === legacyOwnerCid()) return hits[0];
+      }
     }
     /* 通讯录昵称和联系人昵称可能不同，指向同一个人 */
     if (IDENT.peerAlias.indexOf(String(name)) >= 0) return threadOf(primaryThreadId()) || null;
@@ -3575,7 +3614,7 @@
      头像、昵称写进 yanio.chat.style.v1 + yanio.chat.v1（和聊天 / 桌面设置共用）；
      @用户名、背景图、简介只存在 yanio.x.ui.v1 的 peer 字段，不改聊天。 */
   function editCid() {
-    return contactIdByNameOrId(userName, userId) || activeContactId();
+    return contactIdByNameOrId(userName, userId) || contactId() || activeContactId();
   }
   function editUserHtml() {
     const nm = userName || IDENT.peer || '联系人';
@@ -3657,7 +3696,7 @@
   function applyMyAvatar(src) {
     const ID = identApi();
     if (ID) {
-      if (!ID.setAvatar('moments', POV ? 'peer' : 'me', src || '', { silent: true })) {
+      if (!ID.setAvatar('moments', POV ? 'peer' : 'me', src || '', Object.assign({ silent: true }, POV ? { contactId: contactId() } : {}))) {
         H.toast('图片没保存上，换一张小一点的试试');
         return false;
       }
@@ -3689,10 +3728,21 @@
   }
   function renameContactPosts(oldName, newName, contactId) {
     if (!oldName || !newName || oldName === newName) return;
+    const legacyOwner = legacyOwnerCid();
+    let sameNameCount = 0;
+    try {
+      const C = contactsApi();
+      (C && C.list ? C.list() : []).forEach(function (c) {
+        if (!c) return;
+        if (String(c.name || '') === oldName || (C.name && String(C.name(c.id, 'sms') || '') === oldName)) sameNameCount++;
+      });
+    } catch (e) {}
+    const legacyRename = String(contactId || '') === legacyOwner || sameNameCount <= 1;
     const same = function (item) {
       if (!item) return false;
-      if (contactId && item.byId) return String(item.byId) === String(contactId);
-      return String(item.by || '') === oldName;
+      if (item.byId) return String(item.byId) === String(contactId);
+      /* 无 byId 的旧记录：只有默认联系人 / 名字唯一时才跟着改名，避免同名互改 */
+      return legacyRename && String(item.by || '') === oldName;
     };
     let dirty = false;
     H.S.moments.forEach(function (m) {
@@ -3704,7 +3754,7 @@
       (Array.isArray(m.comments) ? m.comments : []).forEach(function (c) {
         if (!c || c.me) return;
         if (c.by && same(c)) { c.by = newName; dirty = true; }
-        if (c.to === oldName) { c.to = newName; dirty = true; }
+        if (c.to === oldName && legacyRename) { c.to = newName; dirty = true; }
       });
     });
     if (dirty) H.save();
@@ -4695,6 +4745,63 @@
     }
   }
 
+  function closeDmQuick() {
+    if (dmQuickEl && dmQuickEl.parentNode) dmQuickEl.parentNode.removeChild(dmQuickEl);
+    dmQuickEl = null;
+    document.removeEventListener('pointerdown', onDmQuickDown, true);
+  }
+  function onDmQuickDown(e) {
+    if (dmQuickEl && !dmQuickEl.contains(e.target)) closeDmQuick();
+  }
+  function openDmQuick(anchor) {
+    if (POV || !bodyEl) return;
+    closeDmQuick();
+    const t = threadOf(dmId);
+    if (!t) return;
+    const cid = threadCid(t) || contactId() || 'ta';
+    const name = dmPeerName(t) || '联系人';
+    const items = [
+      ['gift', '礼物'], ['music', '音乐'], ['snow', '雪迹'], ['wenxin', '问心'], ['touch', '触碰']
+    ];
+    const menu = document.createElement('div');
+    menu.className = 'x-dm-quick-menu';
+    menu.innerHTML = items.map(function (x) {
+      return '<button type="button" data-dm-quick="' + x[0] + '">' + x[1] + '</button>';
+    }).join('') +
+      '<button type="button" data-dm-call="voice">语音通话</button>' +
+      '<button type="button" data-dm-call="video">视频通话</button>';
+    menu.addEventListener('click', function (ev) {
+      const b = ev.target.closest('button');
+      if (!b) return;
+      ev.stopPropagation();
+      const tool = b.getAttribute('data-dm-quick');
+      const mode = b.getAttribute('data-dm-call');
+      closeDmQuick();
+      if (tool) {
+        const Q = window.YanioChatQuick;
+        if (Q && typeof Q.open === 'function') Q.open(tool, { box: 'dm', cid: cid, name: name });
+        else if (H.toast) H.toast('快捷功能还没准备好');
+        return;
+      }
+      if (mode) {
+        if (H && typeof H.isInCall === 'function' && H.isInCall()) { if (H.toast) H.toast('通话中，请先点击挂断'); return; }
+        if (H && typeof H.startCall === 'function') H.startCall(mode === 'video' ? 'video' : 'voice', cid);
+        else if (H.toast) H.toast('通话功能还没准备好');
+      }
+    });
+    bodyEl.appendChild(menu);
+    dmQuickEl = menu;
+    const ar = anchor.getBoundingClientRect();
+    const br = bodyEl.getBoundingClientRect();
+    const w = menu.offsetWidth || 150, h = menu.offsetHeight || 240;
+    let left = ar.left - br.left + ar.width / 2 - w / 2;
+    left = Math.max(8, Math.min(br.width - w - 8, left));
+    let top = ar.top - br.top - h - 8;
+    if (top < 8) top = ar.bottom - br.top + 8;
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    setTimeout(function () { document.addEventListener('pointerdown', onDmQuickDown, true); }, 0);
+  }
   function dmFormHtml() {
     const t = threadOf(dmId);
     const ph = t ? '发消息给 ' + dmPeerName(t) : '开始一条新消息';
@@ -4722,8 +4829,9 @@
         '<button class="x-dm-tool" type="button" data-xdm-poke aria-label="拍一拍" title="拍一拍">' + IC.poke + '</button>' +
         '<button class="x-dm-tool" type="button" data-xdm-emoji aria-label="表情" aria-haspopup="dialog" aria-expanded="' + (stkOpen ? 'true' : 'false') + '">' + IC.emoji + '</button>' +
         '<button class="x-dm-tool' + (dmVoiceOn ? ' on' : '') + '" type="button" data-xdm-voice aria-label="' + (dmVoiceOn ? '切换到键盘' : '语音输入') + '" aria-pressed="' + (dmVoiceOn ? 'true' : 'false') + '" title="' + (dmVoiceOn ? '切换到键盘' : '按住说话') + '">' + IC.voice + '</button>' +
+        '<button class="x-dm-tool" type="button" data-xdm-quick aria-label="更多功能" title="更多功能">' + IC.plus + '</button>' +
       '</span>' +
-      '<input id="x-dm-input" type="search" maxlength="300" placeholder="' + esc(ph) + '">' +
+      '<input id="x-dm-input" type="search" maxlength="300" value="' + esc((t && t.xDraft) || '') + '" placeholder="' + esc(ph) + '">' +
       '<button class="x-dm-hold" type="button" data-xdm-hold aria-label="按住说话">按住 说话</button>' +
       '<input type="file" id="x-dm-file" accept="image/*" class="x-file-off" tabindex="-1" aria-hidden="true">' +
       '<button class="x-dm-send" type="submit" aria-label="发送">' + IC.send + '</button></form>';
@@ -4780,6 +4888,14 @@
       '</div></div>';
   }
   function lightboxHtml() {
+    /* 私信图片：点开看大图 */
+    if (typeof lightbox === 'string' && lightbox.indexOf('dmimg:') === 0) {
+      const src = lightbox.slice(6);
+      return '<div class="x-lightbox x-photoview">' +
+        '<div class="x-lightbox-top"><button class="x-lightbox-x" type="button" data-xlb-close aria-label="关闭">' + IC.close + '</button></div>' +
+        '<img src="' + esc(src) + '" alt="">' +
+      '</div>';
+    }
     /* 动态配图：点开看大图，多张可左右翻 */
     if (typeof lightbox === 'string' && lightbox.indexOf('postphoto:') === 0) {
       const rest = lightbox.slice(10);
@@ -5334,13 +5450,14 @@
       if (POV) return;
       const mc = window.Y && window.Y.momentsConfig;
       if (!mc) return;
-      const o = mc.load();
+      const confCid = contactId();
+      const o = mc.load(confCid);
       if (e.target.closest('[data-xprivate]')) o.privateAccount = !o.privateAccount;
       else {
         if (o.privateAccount) { H.toast('私密账号下固定仅联系人可见'); return; }
         o.defaultVisibility = o.defaultVisibility === 'contacts' ? 'all' : 'contacts';
       }
-      mc.save(o);
+      mc.save(o, confCid);
       renderKeepScroll();
       return;
     }
@@ -5353,10 +5470,14 @@
       const dt = threadOf(dmId);
       if (!dt) return;
       const dcid = threadCid(dt) || contactId() || 'ta';
-      const dname = dmPeerName(dt) || '联系人';
-      const api = window.YanioDecoCall;
-      if (api && typeof api.start === 'function') api.start({ ctx: 'dm', cid: dcid, name: dname });
+      if (H && typeof H.isInCall === 'function' && H.isInCall()) { if (H.toast) H.toast('通话中，请先点击挂断'); return; }
+      if (H && typeof H.startCall === 'function') H.startCall('voice', dcid);
       else if (H.toast) H.toast('通话功能还没准备好');
+      return;
+    }
+    if (e.target.closest('[data-xdm-quick]')) {
+      if (POV) return;
+      openDmQuick(e.target.closest('[data-xdm-quick]'));
       return;
     }
     if (e.target.closest('[data-xdm-back]')) { if (dmRec) dmFinishRec(false); dmVoiceOn = false; if (stkOpen) saveStkPos(); dmId = null; dmQuote = null; stkOpen = false; gifOpen = false; render(); return; }
@@ -5364,8 +5485,10 @@
       const C = contactsApi();
       if (!C) return;
       const t0 = threadOf(dmId);
-      const cur = t0 && C.contactFromThreadId ? (C.contactFromThreadId(t0.id) || {}).id : C.activeId();
-      const items = C.list().map(function (x) {
+      const cur = (t0 && C.contactFromThreadId ? (C.contactFromThreadId(t0.id) || {}).id : '') || contactId() || C.contextId && C.contextId('dm') || C.activeId();
+      const items = C.list().filter(function (x) {
+        return x && x.id && (typeof C.accountOn !== 'function' || C.accountOn(x.id, 'moments'));
+      }).map(function (x) {
         let n = 0;
         try { n = C.unreadDm ? Math.max(0, Math.floor(Number(C.unreadDm(x.id)) || 0)) : 0; } catch (err) {}
         return { value: x.id, label: C.name(x.id, 'moments') || x.name || '联系人', badge: n };
@@ -5499,6 +5622,7 @@
         H.openPoke({
           skin: 'dm',
           dark: pokeDark(),
+          cid: t ? String(t.id || '').replace(/^dm-/, '') : '',
           me: POV ? meName() : myLabel,
           peer: t ? dmPeerName(t) : '联系人',
           send: function (action, fmt, tpl) { sendDmPoke(action, fmt, tpl, t); }
@@ -5546,6 +5670,12 @@
       const list = post ? postPhotoList(post) : [];
       const next = cur + (Number(photoStep.dataset.xphotostep) || 0);
       if (list[next]) { lightbox = 'postphoto:' + pid + '|' + next; renderKeepScroll(); }
+      return;
+    }
+    const dmImg = e.target.closest('[data-xdm-img]');
+    if (dmImg) {
+      const src = dmImg.dataset.xdmImg || (dmImg.querySelector('img') && (dmImg.querySelector('img').currentSrc || dmImg.querySelector('img').src)) || '';
+      if (src) { lightbox = 'dmimg:' + src; renderKeepScroll(); }
       return;
     }
     const postPhoto = e.target.closest('[data-xpostphoto]');
@@ -5715,6 +5845,16 @@
         q.addEventListener('input', function () { clr.hidden = !q.value; });
       }
     }
+    const dmInpEl = $('#x-dm-input', bodyEl);
+    if (dmInpEl) {
+      dmInpEl.addEventListener('input', function () {
+        const t0 = threadOf(dmId);
+        if (!t0) return;
+        t0.xDraft = dmInpEl.value;
+        if (dmDraftTimer) clearTimeout(dmDraftTimer);
+        dmDraftTimer = setTimeout(function () { dmDraftTimer = 0; try { H.saveFields(['sms']); } catch (e) {} }, 500);
+      });
+    }
     const df = $('#x-dm-form', bodyEl);
     if (df) {
       df.addEventListener('submit', function (e) {
@@ -5737,6 +5877,7 @@
           if (dmQuote.fwdVia) nm.quote.fwdVia = dmQuote.fwdVia;
         }
         t.msgs.push(nm);
+        t.xDraft = '';
         dmQuote = null;
         const at = t.msgs[t.msgs.length - 1].at;
         H.save();
@@ -5966,6 +6107,41 @@
       render();
     }
   }, true);
+
+  /* 加号快捷功能（礼物 / 音乐 / 雪迹 / 问心 / 触碰）发到动态私信 */
+  window.addEventListener('yanio:dm-quick-send', function (e) {
+    const d = e && e.detail;
+    if (!d || !d.payload) return;
+    const cid = String(d.cid || '');
+    if (!cid) return;
+    const t = threadOf('dm-' + cid);
+    if (!t) return;
+    const p = d.payload || {};
+    if (p.kind === 'image') {
+      const img = String(p.src || p.img || '');
+      if (!img) return;
+      sendDmMedia(t, 'image', img, p.text || '[图片]');
+      return;
+    }
+    const text = String(p.text || '').trim().slice(0, 300);
+    if (!text) return;
+    markDmActive(t.id);
+    const m = { from: 'me', kind: 'text', text: text, at: Date.now() };
+    t.msgs.push(m);
+    t.xDraft = '';
+    H.saveFields(['sms']);
+    if (H.social && typeof H.social.onUserMessage === 'function') {
+      try { H.social.onUserMessage('dm', m, t.msgs, cid); } catch (err) {}
+    }
+    if (page === 'dm' && dmId === t.id) refreshDmBody(t, false, true);
+    scheduleDmRead(t, m.at);
+    if (H.relay && H.relay.autoSms) {
+      try { H.relay.autoSms('私信', text, cid); } catch (err) {}
+    }
+    if (isPrimaryThread(t) && typeof H.contactReply === 'function') {
+      H.contactReply(t, text, { onTyping: function (on) { setDmTyping(t.id, on); } });
+    }
+  });
 
   /* 联系人账号 / 新消息：动态开着就实时更新；没在看这条会话就重新标成未读 */
   window.addEventListener('yanio:contact-message', function (e) {
@@ -6205,6 +6381,6 @@
     render();
   };
 
-  H.register('moments', { title: '动态', theme: 'x', build: buildMoments });
+  H.register('moments', { title: 'xchat', theme: 'x', build: buildMoments });
   window.addEventListener('yanio:panel-close', function () { if (dmRec) dmFinishRec(false); dmVoiceOn = false; try { closeXOverlay(); } catch (e) {} });
 })();

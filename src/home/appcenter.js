@@ -13,13 +13,13 @@
   /* 应用目录：与桌面 icon / 底栏 / 小组件里出现的功能一一对应 */
   const CATALOG = [
     { id: 'chat', name: '聊天', icon: 'i-chat', sec: 'p1', desc: '和联系人发消息、红包、语音与收藏' },
-    { id: 'moments', name: '动态', icon: 'i-moments', sec: 'p1', desc: '黑X 风格动态、私信与通知' },
+    { id: 'moments', name: 'xchat', icon: 'i-moments', sec: 'p1', desc: '黑X 风格动态、私信与通知' },
     { id: 'qchat', name: 'qchat', icon: 'i-qchat', sec: 'p1', desc: 'QQ 风格聊天、空间动态与红包' },
     { id: 'vchat', name: 'vchat', icon: 'i-vchat', sec: 'p1', desc: '微信风格聊天、朋友圈、红包礼物' },
-    { id: 'album', name: '相册', icon: 'i-album', sec: 'p1', desc: '照片分类、合影与收藏' },
     { id: 'camera', name: '相机', icon: 'i-camera', sec: 'p1', desc: '拍照与合照贴纸' },
-    { id: 'cards', name: '字卡库', icon: 'i-cards', sec: 'p1', desc: '字卡、素材与回复语料' },
-    { id: 'settings', name: '回复设置', icon: 'i-settings', sec: 'p1', desc: '回复、主动、动态与聊天框权限' },
+    { id: 'browser', name: '浏览器', icon: 'i-browser', sec: 'p1', desc: '站内浏览器与一起看视频' },
+    { id: 'music', name: '音乐', icon: 'i-music', sec: 'p1', desc: '网易云曲库、一起听与私信' },
+    { id: 'tchat', name: 'tchat', icon: 'i-tchat', sec: 'p1', desc: '字卡聊天的浅蓝灰气泡样式，共用联系人和消息' },
 
     { id: 'appcenter', name: '应用中心', icon: 'i-appcenter', sec: 'p2', desc: '卸载与重新下载桌面功能', lock: true },
     { id: 'contacts', name: '联系人', icon: 'i-contacts', sec: 'p2', desc: '通讯录、名片与话费管理' },
@@ -48,10 +48,11 @@
     { id: 'pop', name: '消灭星星', icon: 'i-pop', sec: 'p4', desc: '连片消除，闯关得分' },
     { id: 'link', name: '连连看', icon: 'i-link', sec: 'p4', desc: '同牌两折内连线配对' },
 
+
     { id: 'calls', name: '通话', icon: 'i-call', sec: 'dock', desc: '语音视频通话与模拟话费' },
     { id: 'sms', name: '短信', icon: 'i-sms', sec: 'dock', desc: 'iMessage 风格短信与贴纸' },
-    { id: 'browser', name: '浏览器', icon: 'i-browser', sec: 'dock', desc: '站内浏览器与一起看视频' },
-    { id: 'music', name: '音乐', icon: 'i-music', sec: 'dock', desc: '网易云曲库、一起听与私信' },
+    { id: 'cards', name: '字卡库', icon: 'i-cards', sec: 'dock', desc: '字卡、素材与回复语料' },
+    { id: 'settings', name: '回复设置', icon: 'i-settings', sec: 'dock', desc: '回复、主动、动态与聊天框权限' },
 
     { id: 'heartbeat', name: '心跳', icon: 'i-heartbeat', sec: 'extra', desc: 'TA 的实时心率、峰值与曲线' }
   ];

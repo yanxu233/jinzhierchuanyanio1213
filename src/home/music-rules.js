@@ -29,7 +29,9 @@
   };
 
   /* 公开 meting 接口用于搜索 / 歌单 / 歌词等元数据与会员歌字节探测；qijieya 会把部分会员歌解析成完整版，不用于播放与探测。
-     播放统一走网易云官方免费外链（会员 / 付费歌曲 302 到错误页，不绕过付费）。
+     播放：未登录或未填自建接口时走网易云官方免费外链（会员 / 付费歌曲 302 到错误页）；
+     填了自己的 NeteaseCloudMusicApi 与 MUSIC_U 后，先经 /song/url/v1 取账号权益内的完整地址，
+     无权益（freeTrialInfo / 非 200 / 空 url）或接口失败时回退官方免费外链，不绕过会员付费。
      会员探测只用 injahow：它对会员歌只给 30/45 秒试听（约 480~721KB），整曲远大于该阈值 */
   const METING_BASES = ['https://api.qijieya.cn/meting/', 'https://api.injahow.cn/meting/'];
   const NCM_PROBE_BASE = 'https://api.injahow.cn/meting/';
@@ -139,6 +141,64 @@
     }
     const lines = plain.filter(Boolean).slice(0, 500).map(function (t) { return { time: 0, text: t.slice(0, 200) }; });
     return { synced: false, lines: lines, offset: offset };
+  }
+
+  /* 接口返回的限流 JSON / 错误页 / 转义乱码不能当歌词显示（不同网络 / 设备上 meting 会返回这些） */
+  const LYRIC_ERR_RE = /(?:请求次数已达上限|请明天再试|请求过于频繁|访问过于频繁|接口繁忙|系统运行错误|rate\s*limit|too\s+many\s+requests|service\s+unavailable|bad\s+gateway|internal\s+server\s+error|gateway\s+timeout|(?:400|401|403|404|429|500|502|503|504)\s*[:：-]?\s*(?:bad\s+request|unauthorized|forbidden|not\s+found|too\s+many\s+requests|internal\s+server\s+error|bad\s+gateway|service\s+unavailable|gateway\s+timeout))/i;
+  const LYRIC_ERR_LINE_RE = /^(?:bad\s+request|unauthorized|forbidden|not\s+found|rate\s*limit|too\s+many\s+requests|service\s+unavailable|bad\s+gateway|gateway\s+timeout|internal\s+server\s+error)$/i;
+
+  function lyricJsonInner(j) {
+    if (!j || typeof j !== 'object') return '';
+    if (typeof j.lrc === 'string') return j.lrc;
+    if (j.lrc && typeof j.lrc === 'object' && typeof j.lrc.lyric === 'string') return j.lrc.lyric;
+    if (typeof j.lyric === 'string') return j.lyric;
+    if (j.data && typeof j.data === 'object') {
+      if (typeof j.data.lyric === 'string') return j.data.lyric;
+      if (j.data.lrc && typeof j.data.lrc.lyric === 'string') return j.data.lrc.lyric;
+    }
+    return '';
+  }
+
+  /* 判断一段文本是不是错误 / 非歌词内容：JSON 错误体、HTML 错误页、网关 / 限流提示、转义 unicode 堆叠、大量解码失败字符 */
+  function isBadLyricPayload(text) {
+    const raw = String(text == null ? '' : text).replace(/^\uFEFF/, '').trim();
+    if (!raw) return true;
+    const head = raw.charAt(0);
+    if (head === '{' || head === '[') {
+      let j = null;
+      try { j = JSON.parse(raw); } catch (e) { j = null; }
+      if (j && typeof j === 'object') return !lyricJsonInner(j);
+      if (head === '{') return true;
+    }
+    if (/^<(?:!doctype|html|head|body|script|title|div|p|pre)\b/i.test(raw)) return true;
+    if (raw.length <= 400 && LYRIC_ERR_RE.test(raw)) return true;
+    if (raw.length <= 120 && !/\n/.test(raw) && LYRIC_ERR_LINE_RE.test(raw)) return true;
+    if ((raw.match(/\\u[0-9a-fA-F]{4}/g) || []).length >= 3) return true;
+    const bad = (raw.match(/\uFFFD/g) || []).length;
+    if (bad >= 3 && bad / raw.length > 0.05) return true;
+    return false;
+  }
+
+  /* 解析歌词接口响应：先剔除非歌词错误体，再交给 parseLrc；支持 {lrc:{lyric}} / {lrc:"..."} 包装 */
+  function parseLyricResponse(text) {
+    const raw = String(text == null ? '' : text).replace(/^\uFEFF/, '').trim();
+    if (!raw) return null;
+    const head = raw.charAt(0);
+    if (head === '{' || head === '[') {
+      let j = null;
+      try { j = JSON.parse(raw); } catch (e) { j = null; }
+      if (j && typeof j === 'object') {
+        const inner = lyricJsonInner(j);
+        if (!inner) return null;
+        return parseLyricResponse(inner);
+      }
+      if (head === '{') return null;
+    }
+    if (isBadLyricPayload(raw)) return null;
+    const parsed = parseLrc(raw);
+    if (!parsed.lines || !parsed.lines.length) return null;
+    if (!parsed.synced && (/[<>]/.test(raw) || raw.length >= 4000)) return null;
+    return parsed;
   }
 
   function lyricAt(lines, t) {
@@ -260,6 +320,53 @@
     const id = String(nid == null ? '' : nid).trim();
     if (!/^\d+$/.test(id)) return '';
     return NCM_OUTER + id + '.mp3';
+  }
+
+  /* 自建接口取播放地址（带 MUSIC_U 时由网易云按账号权益返回；VIP 给完整音频，非 VIP 只给试听 / 空） */
+  function ncmSongUrlPath(nid, level) {
+    const id = String(nid == null ? '' : nid).trim();
+    if (!/^\d+$/.test(id)) return '';
+    const lv = String(level == null ? '' : level).trim() || 'exhigh';
+    return '/song/url/v1?id=' + id + '&level=' + encodeURIComponent(lv);
+  }
+  function ncmSongUrlLegacyPath(nid) {
+    const id = String(nid == null ? '' : nid).trim();
+    if (!/^\d+$/.test(id)) return '';
+    return '/song/url?id=' + id + '&br=320000';
+  }
+  function audioHttpsUrl(raw) {
+    let s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    if (s.indexOf('//') === 0) s = 'https:' + s;
+    if (!/^https?:\/\//i.test(s)) return '';
+    return s.replace(/^http:\/\//i, 'https://');
+  }
+  /* /song/url/v1 回包：data[0] 或 data 单对象；只接受完整音源，
+     freeTrialInfo 非空（试听片段）/ code 非 200 / 空 url 都归为不可用，交给官方外链兜底 */
+  function parseNcmSongUrl(text) {
+    const empty = { url: '', trial: false, code: 0, expi: 0, br: 0, size: 0 };
+    let j = null;
+    try { j = JSON.parse(String(text == null ? '' : text)); } catch (e) { return empty; }
+    if (!j || typeof j !== 'object') return empty;
+    let row = null;
+    if (Array.isArray(j.data)) row = j.data[0] || null;
+    else if (j.data && typeof j.data === 'object') row = j.data;
+    else if (Array.isArray(j.songs)) row = j.songs[0] || null;
+    else if (j.url || j.freeTrialInfo) row = j;
+    if (!row || typeof row !== 'object') return empty;
+    const trial = !!row.freeTrialInfo;
+    const code = Number(row.code);
+    const hasCode = isFinite(code) && code !== 0;
+    let url = audioHttpsUrl(row.url);
+    if (trial || (hasCode && code !== 200)) url = '';
+    return {
+      url: url,
+      trial: trial,
+      code: isFinite(code) ? code : 0,
+      expi: Math.max(0, Number(row.expi) || 0),
+      br: Math.max(0, Number(row.br) || 0),
+      size: Math.max(0, Number(row.size) || 0)
+    };
   }
 
   /* 会员歌探测地址（浏览器 HEAD 跟 302 后读 content-length，只有 injahow 不绕过会员） */
@@ -553,6 +660,8 @@
     modeLabel: modeLabel,
     formatTime: formatTime,
     parseLrc: parseLrc,
+    parseLyricResponse: parseLyricResponse,
+    isBadLyricPayload: isBadLyricPayload,
     lyricAt: lyricAt,
     pickExcerpt: pickExcerpt,
     nextIndex: nextIndex,
@@ -565,6 +674,10 @@
     rollTrackEnd: rollTrackEnd,
     metingUrl: metingUrl,
     ncmOuterUrl: ncmOuterUrl,
+    ncmSongUrlPath: ncmSongUrlPath,
+    ncmSongUrlLegacyPath: ncmSongUrlLegacyPath,
+    audioHttpsUrl: audioHttpsUrl,
+    parseNcmSongUrl: parseNcmSongUrl,
     ncmProbeUrl: ncmProbeUrl,
     classifyNcmHead: classifyNcmHead,
     NCM_FULL_MIN: NCM_FULL_MIN,

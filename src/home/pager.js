@@ -11,8 +11,32 @@
   const dots = document.getElementById('home-dots');
   if (!pager || !track || !dots) return;
 
-  const MAX = Math.max(0, track.querySelectorAll('.apps-page').length - 1);
+  const pageNodes = Array.prototype.slice.call(track.querySelectorAll('.apps-page'));
+  const MAX = Math.max(0, pageNodes.length - 1);
   let page = 0;
+  /* 流畅模式（默认开，控制中心 信息诊断 可关）：只让当前页与相邻页参与绘制，
+     离屏页保留布局但 visibility:hidden，旧设备翻页 / 点击时少画两页卡片与阴影 */
+  function perfModeOn() {
+    try {
+      if (typeof window.__yanioPerfOn === 'boolean') return window.__yanioPerfOn;
+      const ctl = window.YanioControl;
+      if (ctl && typeof ctl.perfOn === 'function') return ctl.perfOn();
+      const raw = localStorage.getItem('yanio.system.v1') || '';
+      if (raw) {
+        const o = JSON.parse(raw);
+        return !(o && o.perf && o.perf.on === false);
+      }
+    } catch (e) {}
+    return true;
+  }
+  function syncPagePaint() {
+    const on = perfModeOn();
+    for (let i = 0; i < pageNodes.length; i++) {
+      const park = on && Math.abs(i - page) > 1;
+      const p = pageNodes[i];
+      if (p.classList.contains('is-parked') !== park) p.classList.toggle('is-parked', park);
+    }
+  }
   let sx = 0, sy = 0, tracking = false, pid = null;
   let axis = 0;           // 0 未判定，1 横向拖动，-1 纵向滚动
   let dragging = false;
@@ -20,6 +44,10 @@
   let lastX = 0, lastT = 0, vel = 0;
   let supTimer = null, clickGuardOff = null;
   const legacyTouch = !window.PointerEvent;
+  /* 拖动期间只在起手时量一次宽度 / 间距，pointermove 里不再读布局或 getComputedStyle */
+  let geoW = 0, geoGap = 0;
+  let dragRaf = 0, dragX = 0;
+  let snapTimer = 0;
 
   function now() {
     return (window.performance && performance.now) ? performance.now() : Date.now();
@@ -44,6 +72,7 @@
   }
 
   function emitPage() {
+    syncPagePaint();
     try { window.dispatchEvent(new CustomEvent('yanio:home-page', { detail: { page: page } })); } catch (e) {}
     dots.querySelectorAll('[data-home-page]').forEach(function (b) {
       const on = Number(b.dataset.homePage) === page;
@@ -53,8 +82,9 @@
   }
 
   function clearInline() {
+    if (snapTimer) { clearTimeout(snapTimer); snapTimer = 0; }
     pager.classList.remove('is-dragging');
-    track.classList.remove('is-dragging');
+    track.classList.remove('is-dragging', 'is-snapping');
     track.style.transition = '';
     track.style.transform = '';
   }
@@ -101,9 +131,10 @@
 
   /* 拖动中：按当前页基准位移跟随手指，越界时加阻尼 */
   function applyDrag(x) {
-    const w = width();
+    const w = geoW || width();
     if (!w) return;
-    const step = w + gap();
+    const g = geoGap || gap();
+    const step = w + g;
     const base = -page * step;
     const min = -MAX * step;
     let px = base + (x - sx);
@@ -114,17 +145,27 @@
     track.style.transition = 'none';
     track.style.transform = 'translate3d(' + px.toFixed(2) + 'px,0,0)';
   }
+  function flushDragRaf() {
+    if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
+  }
 
   /* 松手：从当前位置过渡到目标页；目标与当前页相同时就是回弹 */
   function snapTo(target) {
+    flushDragRaf();
     target = clampPage(target);
     page = target;
     pager.classList.remove('is-dragging');
     track.classList.remove('is-dragging');
+    track.classList.add('is-snapping');
     track.style.transition = '';
     void track.offsetWidth;
     track.dataset.page = String(page);
     track.style.transform = '';
+    if (snapTimer) clearTimeout(snapTimer);
+    snapTimer = setTimeout(function () {
+      snapTimer = 0;
+      track.classList.remove('is-snapping');
+    }, 380);
     emitPage();
   }
 
@@ -144,6 +185,8 @@
     lastX = x;
     lastT = now();
     vel = 0;
+    geoW = width();
+    geoGap = gap();
   }
 
   function move(x, y) {
@@ -176,7 +219,14 @@
     lastX = x;
     lastT = t;
     if (Math.abs(x - sx) > 10) movedFar = true;
-    applyDrag(x);
+    /* 指针事件可能一帧来多次：合并到 rAF 里只写一次 transform */
+    dragX = x;
+    if (!dragRaf) {
+      dragRaf = requestAnimationFrame(function () {
+        dragRaf = 0;
+        if (tracking && axis === 1) applyDrag(dragX);
+      });
+    }
     return true;
   }
 
@@ -187,9 +237,10 @@
     tracking = false;
     axis = 0;
     dragging = false;
+    flushDragRaf();
     if (!wasDrag) return;
 
-    const w = width();
+    const w = geoW || width();
     const dx = x - sx;
     const t = now();
     const v = (t - lastT > 90) ? 0 : vel;
@@ -211,6 +262,7 @@
     axis = 0;
     dragging = false;
     pid = null;
+    flushDragRaf();
     if (wasDrag) snapTo(page);
     else clearInline();
   }
@@ -294,7 +346,10 @@
     if (!el) return false;
     if (el.getAttribute && el.getAttribute('data-uninstalled') === '1') return false;
     const cs = getComputedStyle(el);
-    return cs.display !== 'none' && cs.visibility !== 'hidden';
+    if (cs.display === 'none') return false;
+    /* 离屏页被流畅模式临时藏起来（.is-parked）只是不绘制，布局仍参与测量，不能当成卸载隐藏 */
+    if (cs.visibility === 'hidden' && !(el.closest && el.closest('.apps-page.is-parked'))) return false;
+    return true;
   }
   /* 第二 / 四页：两个方格保持正方形，上方通栏卡补足剩余高度（两页第一张卡统一到同一高度） */
   function alignTopWithSquares(topEl, squaresEl, target, gap) {
@@ -383,5 +438,13 @@
 
   H.homePage = setPage;
   H.setHomePage = setPage;
+  /* 流畅模式开关 / 其他标签页改了设置：立即重算哪些页需要绘制 */
+  window.addEventListener('yanio:perf-changed', syncPagePaint);
+  window.addEventListener('yanio-state-write', function (e) {
+    if (e && e.detail && e.detail.key === 'yanio.system.v1') syncPagePaint();
+  });
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === 'yanio.system.v1') syncPagePaint();
+  });
   setPage(0, true);
 })();

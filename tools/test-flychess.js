@@ -95,6 +95,14 @@ console.log('胜利与 AI');
   const a2 = newGame();
   a2.turn = 1; a2.players[1].planes = [10, 20, -1, -1];
   ok('AI 优先飞得更远的飞机', R.pickAiMove(a2, R.legalMoves(a2, 1, 3), seq([0.5])) === 1);
+  const a3 = newGame();
+  a3.turn = 1; a3.players[1].planes = [5, 10, -1, -1];
+  a3.players[0].planes = [23, -1, -1, -1];
+  ok('AI 避开会被反撞的落点', R.pickAiMove(a3, R.legalMoves(a3, 1, 3), seq([0.5])) === 0);
+  const a4 = newGame();
+  a4.turn = 1; a4.players[1].planes = [5, 6, -1, -1];
+  a4.players[0].planes = [19, -1, -1, -1];
+  ok('AI 优先撞回对手飞机', R.pickAiMove(a4, R.legalMoves(a4, 1, 1), seq([0.5])) === 0);
 }
 
 console.log('序列化');
@@ -107,6 +115,20 @@ console.log('序列化');
   const nc = R.normalizeGame(JSON.parse(JSON.stringify(gc)));
   ok('联系人 id 随对局保留', nc && nc.players[1].contactId === 'c1' && nc.players[3].contactId === 'c2' && nc.players[2].contactId === '');
   ok('坏数据返回 null', R.normalizeGame({ players: [] }) === null);
+}
+
+console.log('随机玩法');
+{
+  const lucky = newGame();
+  lucky.rand = { modeId: 'lucky6', eventId: '' };
+  const rl = R.roll(lucky, function () { return 0.1; });
+  ok('幸运六把掷出 6 的概率提高到 1/4', !!(rl && rl.dice === 6));
+  const boost = newGame();
+  boost.rand = { modeId: '', eventId: 'rollBonus' };
+  const rb = R.roll(boost, function () { return 0.01; });
+  ok('骰子加成把 1 点变成 2 点', !!(rb && rb.dice === 2));
+  const nm = R.normalizeGame(JSON.parse(JSON.stringify(lucky)));
+  ok('normalize 保留随机玩法', !!(nm && nm.rand && nm.rand.modeId === 'lucky6'));
 }
 
 if (failed) { console.log('\n失败 ' + failed + ' 项'); process.exit(1); }

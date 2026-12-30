@@ -464,6 +464,28 @@ body.night .mg-progress i{background:linear-gradient(90deg,rgba(236,233,225,.32)
 body.night .mg-float{color:#e2b784;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 body.night .mg-link-tile.sel{box-shadow:0 0 0 2px #ece9e1,0 8px 14px -8px rgba(0,0,0,.6)}
 body.night .mg-link-line{stroke:#ece9e1}
+
+/* ---------------- 随机玩法：模式 + 随机事件 ---------------- */
+.yrand-bar{
+  --yr-bg:rgba(255,255,255,.62);--yr-line:rgba(38,36,31,.08);--yr-soft:rgba(38,36,31,.045);
+  --yr-ink:#2b2925;--yr-sub:#8a857c;--yr-gold:#a8792f;
+  display:flex;flex-direction:column;gap:6px;padding:9px 11px;border-radius:15px;
+  background:var(--yr-bg);border:1px solid var(--yr-line);color:var(--yr-ink);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55);
+}
+body.night .yrand-bar{
+  --yr-bg:rgba(255,255,255,.055);--yr-line:rgba(236,233,225,.1);--yr-soft:rgba(236,233,225,.06);
+  --yr-ink:#ece9e1;--yr-sub:#a5a29a;--yr-gold:#e2b784;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+}
+.yrand-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.yrand-head span{font-size:9px;letter-spacing:.14em;color:var(--yr-sub);text-transform:uppercase}
+.yrand-head em{font-style:normal;font-size:9px;line-height:1.35;color:var(--yr-sub);text-align:right}
+.yrand-items{display:flex;gap:7px;flex-wrap:wrap}
+.yrand-item{flex:1 1 140px;min-width:0;padding:6px 8px;border-radius:11px;background:var(--yr-soft);border:1px solid var(--yr-line)}
+.yrand-item b{display:block;font-size:10.5px;font-weight:600;line-height:1.35;color:var(--yr-ink)}
+.yrand-item em{display:block;margin-top:1px;font-style:normal;font-size:9.5px;line-height:1.45;color:var(--yr-sub)}
+@media (max-width:360px){.yrand-item{flex-basis:100%}}
 @media (prefers-reduced-motion:reduce){
   .mg-2048-tile,.mg-pop-tile,.mg-link-tile,.mg-duo-card{transition:none!important}
   .mg-2048-tile.is-new,.mg-2048-tile.is-merge,.mg-float,.mg-link-line,.mg-pop-tile.no,.mg-link-tile.no,.mg-sheet,.mg-mask{animation:none!important}

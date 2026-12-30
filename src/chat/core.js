@@ -309,6 +309,40 @@
     }
   }
 
+  /* 点聊天里的图片 / 表情包看大图（预览层挂在 body 上，Esc / 点空白关闭） */
+  function closeImageView(){
+    const box = document.getElementById('chat-img-view');
+    if(!box) return;
+    box.hidden = true;
+    const img = box.querySelector('img');
+    if(img) img.removeAttribute('src');
+  }
+  function openImageView(src){
+    if(!src) return;
+    let box = document.getElementById('chat-img-view');
+    if(!box){
+      box = document.createElement('div');
+      box.id = 'chat-img-view';
+      box.className = 'chat-img-view';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      box.setAttribute('aria-label', '图片预览');
+      box.innerHTML = '<img alt="图片预览"><button type="button" class="chat-img-x" aria-label="关闭">×</button>';
+      box.addEventListener('click', function(ev){
+        if(ev.target === box || ev.target.closest('.chat-img-x') || ev.target.tagName === 'IMG') closeImageView();
+      });
+      document.body.appendChild(box);
+    }
+    const img = box.querySelector('img');
+    if(img) img.src = src;
+    box.hidden = false;
+  }
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    const box = document.getElementById('chat-img-view');
+    if(box && !box.hidden){ e.preventDefault(); e.stopImmediatePropagation(); closeImageView(); }
+  }, true);
+
   document.addEventListener('click', function(e){
     if(PREVIEW) return;
     const recall = e.target.closest('.sys-line.can-open');
@@ -320,6 +354,12 @@
     if(ghost){
       openBlocked(ghost.__yanioItem, ghost);
       return;
+    }
+    const picFig = e.target.closest('.msg-pic');
+    if(picFig){
+      const img = picFig.querySelector('img');
+      const src = img ? (img.currentSrc || img.getAttribute('src') || '') : '';
+      if(src){ openImageView(src); return; }
     }
     const play = e.target.closest('.voice .play');
     if(play){
@@ -1265,8 +1305,10 @@
     } else {
       inner = textInner(item, cid);
     }
-    const fwdTag = (item.fwd && !item.fwdCard && !/^【转发 · /.test(String(item.text || '')))
-      ? '<span class="fwd-badge">转发 · ' + escHtml(item.fwd) + '</span>' : '';
+    /* 查岗 / 旧雪迹消息也带 fwd 当内部标记（拦未读 / 通知 / 回复匹配），不是转发来源，不显示小标 */
+    const _fwdSource = !item.fwdCard && (item.fwd === '查岗' || item.fwd === '雪迹') ? '' : item.fwd;
+    const fwdTag = (_fwdSource && !item.fwdCard && !/^【转发 · /.test(String(item.text || '')))
+      ? '<span class="fwd-badge">转发 · ' + escHtml(_fwdSource) + '</span>' : '';
     const meta = '<div class="meta">' + fwdTag + '<span class="mtime">' + now + '</span>' +
       (side === 'me' ? '<span class="receipt">已送达</span>' : '<span class="receipt">已读</span>') + '</div>';
     article.innerHTML = (side === 'me' ? AVA_ME : AVA_TA) +
@@ -1716,7 +1758,7 @@
     }
     var quote = '';
     if(item.quote){
-      quote = '<div class="rc-quote">' + quoteHead(item.quote) + quotePicHtml(item.quote) +
+      quote = '<div class="rc-quote">' + quoteHead(item.quote, renderedCid) + quotePicHtml(item.quote) +
         (item.quote.text ? '<span class="mq-text">' + escHtml(item.quote.text) + '</span>' : '') +
         '</div>';
     }
@@ -2098,7 +2140,11 @@
       const line = sysEl('梦角好像发现了你在用他的手机', 'pov-caught');
       if(line) chat.insertBefore(line, typing);
     } catch(e) {}
-    try { window.parent.postMessage({ type: 'yanio:phone-caught', text: '有人用你的手机发了消息' }, '*'); } catch(e) {}
+    try {
+      var pv = null;
+      try { pv = (window.Y && Y.chat && Y.chat.profile) ? Y.chat.profile() : (readChatDoc() && readChatDoc().profile); } catch (e0) {}
+      window.parent.postMessage({ type: 'yanio:phone-caught', text: '有人用你的手机发了消息', contactId: String((pv && pv.id) || '') }, '*');
+    } catch(e) {}
     scrollBottom(false);
   }
 
@@ -2833,7 +2879,8 @@
     chat.scrollTop = 0;
   }
   function clearChat(){
-    const sess = activeSession();
+    const cid = renderedCid || activeCid();
+    const sess = sessionFor(cid);
     sess.epoch++;
     sess.turnSeq++;
     sess.drainToken++;
@@ -2849,13 +2896,13 @@
     if(draftTimer){ clearTimeout(draftTimer); draftTimer = 0; }
     if(input) input.value = '';
     localStorage.setItem('yanio.chat.cleared.v1', '1');
-    /* 会话本身清空（含相机照片 / 这个联系人的输入草稿） */
+    /* 会话本身清空（含相机照片 / 这个联系人的输入草稿）；只清当前渲染的那位，避免切换中清到另一位 */
     try {
-      var d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+      var d = readChatDocFor(cid) || readChatDoc();
       if(d && Array.isArray(d.messages)){
         d.messages = [];
         if(d.meta){ delete d.meta.block; delete d.meta.draft; }
-        localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
+        writeChatDocFor(cid, d);
       }
     } catch(e) {}
     try { document.dispatchEvent(new CustomEvent('yanio-chat-cleared')); } catch(e) {}
@@ -3111,8 +3158,11 @@
   function saveDraftNow(){
     if(draftTimer){ clearTimeout(draftTimer); draftTimer = 0; }
     if(POV || PREVIEW || !input) return;
+    /* 绑定到「当前渲染出来的联系人」：若在打字后、落盘前主键已切到另一位，
+       草稿仍写回刚才那位联系人的档案，不会串进新联系人 */
+    const cid = renderedCid || String((readChatDoc() && readChatDoc().profile && readChatDoc().profile.id) || '') || activeCid();
     const val = String(input.value || '');
-    const handled = patchChatMetaFast('', function(meta){
+    const handled = patchChatMetaFast(cid, function(meta){
       if(val){
         if(meta.draft === val) return false;
         meta.draft = val.slice(0, 4000);
@@ -3123,7 +3173,7 @@
       return true;
     }, { quiet: true });
     if(handled) return;
-    const doc = readChatDoc();
+    const doc = readChatDocFor(cid) || readChatDoc();
     if(!doc) return;
     if(!doc.meta || typeof doc.meta !== 'object') doc.meta = {};
     if(val){
@@ -3134,7 +3184,7 @@
       delete doc.meta.draft;
     }
     /* 草稿只影响本聊天输入框，安静写入：不广播整份聊天，也不触发其它页面整份解析 / 重画 */
-    writeChatDoc(doc, { quiet: true });
+    writeChatDocFor(cid, doc, { quiet: true });
   }
   function scheduleDraftSave(){
     if(POV || PREVIEW) return;
@@ -3932,7 +3982,7 @@
   }
   function insertByTime(el, ts){
     var at = Number(ts) || Date.now();
-    var items = chat.querySelectorAll('article.msg[data-at]');
+    var items = chat.querySelectorAll('article.msg[data-at], .sys-line.status-note[data-at]');
     for(var i = 0; i < items.length; i++){
       var t = Number(items[i].dataset.at);
       if(t && t > at){ chat.insertBefore(el, items[i]); return; }

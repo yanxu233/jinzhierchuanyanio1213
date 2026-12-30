@@ -20,6 +20,21 @@
   var myName = String((profile && profile.me) || '').trim();
   if (!myName || myName === '我' || myName === '序') myName = '用户';
   var phoneId = (profile && profile.id) ? String(profile.id) : 'ta';
+  /* 切换联系人时重读当前聊天档案的「我」和联系人 id，草稿 / 顶栏别停在上一位 */
+  function refreshPovProfile() {
+    try {
+      var p = window.Y && window.Y.chat && window.Y.chat.profile ? window.Y.chat.profile() : null;
+      if (!p) {
+        var doc = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+        if (doc && doc.profile) p = doc.profile;
+      }
+      if (p) {
+        var n = String(p.me || '').trim();
+        myName = (!n || n === '我' || n === '序') ? '用户' : n;
+        phoneId = p.id ? String(p.id) : 'ta';
+      }
+    } catch (e) {}
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -238,6 +253,12 @@
     flipAll();
     refreshCount();
   });
+  window.addEventListener('yanio:contact-switched', function () {
+    refreshPovProfile();
+    applyTopbar();
+    refreshCount();
+    setTimeout(function () { flipAll(); renderPovStatus(); }, 60);
+  });
   window.addEventListener('storage', function (e) {
     if (!e.key) return;
     if (e.key === 'yanio.status.state.v1') { renderPovStatus(); return; }
@@ -247,9 +268,11 @@
       if (sheet && !sheet.hidden) renderSheet();
       return;
     }
-    if (e.key === 'yanio.chat.v1' || e.key === 'yanio.chat.style.v1') {
+    if (e.key === 'yanio.chat.v1' || e.key === 'yanio.chat.style.v1' || e.key === 'yanio.contacts.v1') {
+      refreshPovProfile();
       applyTopbar();
-      setTimeout(flipAll, 60);
+      refreshCount();
+      setTimeout(function () { flipAll(); renderPovStatus(); }, 60);
     }
   });
 })();

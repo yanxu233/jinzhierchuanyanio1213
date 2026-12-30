@@ -694,7 +694,12 @@
     return data;
   }
   let dataCid = activeCid();
-  let DATA = loadDataFor(dataCid);
+  /* 低配 + 流畅模式时，启动阶段先不解析触碰存档，首屏出来后的空闲时段再加载 */
+  let DATA = null;
+  function ensureData() {
+    if (!DATA) DATA = loadDataFor(dataCid);
+    return DATA;
+  }
   function allContactIds() {
     try {
       const C = window.Y && window.Y.contacts;
@@ -708,7 +713,7 @@
   /* 暂时切到某位联系人的数据里跑同步逻辑，结束后恢复当前正在看的联系人 */
   function withContactData(cid, fn) {
     const prevCid = dataCid, prevData = DATA;
-    if (cid !== dataCid) { dataCid = cid; DATA = loadDataFor(cid); }
+    if (!DATA || cid !== dataCid) { dataCid = cid; DATA = loadDataFor(cid); }
     try { return fn(); }
     finally { dataCid = prevCid; DATA = prevData; }
   }
@@ -1043,7 +1048,7 @@
         badgeHost.appendChild(badgeEl);
       }
     }
-    const activeData = (dataCid === activeCid()) ? DATA : loadDataFor(activeCid());
+    const activeData = (dataCid === activeCid() && DATA) ? DATA : loadDataFor(activeCid());
     const n = badgeCount(activeData);
     const hide = n === 0;
     const text = hide ? '' : (n > 99 ? '99+' : String(n));
@@ -1135,11 +1140,19 @@
     const ctl = window.YanioControl;
     if (!ctl || typeof ctl.routeNotify !== 'function' || ctl.routeNotify.__tcTouch) return;
     const orig = ctl.routeNotify;
-    const wrapped = function (route, dmId) {
+    const wrapped = function (route, dmId, action, cid) {
       if (route === 'touch') {
         try { if (ctl.clearNotify) ctl.clearNotify(route, dmId, Date.now()); } catch (e) {}
         try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
-        try { openRecord(dmId); } catch (e) {}
+        try {
+          /* 系统通知来自别的联系人：先切到那位联系人的触碰数据再找记录 */
+          if (cid && window.Y && Y.contacts && Y.contacts.switchTo && String(Y.contacts.activeId() || '') !== String(cid)) {
+            Y.contacts.switchTo(cid);
+            dataCid = activeCid();
+            DATA = loadDataFor(dataCid);
+          }
+          openRecord(dmId);
+        } catch (e) {}
         return;
       }
       return orig.apply(this, arguments);
@@ -1622,6 +1635,18 @@
   let overlayReturnFocus = null;
   let replyDrafts = {};
   let replyComposing = false;
+  let replyActiveAt = 0;
+  /* iOS Safari 上中文输入法每次上屏都会走 compositionend，紧接着整页重绘 +
+     focus 会把滚动容器拽一下，输入框一跳一跳。打字窗口内一律不重建整页。 */
+  function isReplyTyping() {
+    const ae = document.activeElement;
+    return !!(ae && ae.matches && ae.matches('[data-tc-reply-input]') &&
+      (replyComposing || Date.now() - replyActiveAt < 1800));
+  }
+  function focusNoScroll(el) {
+    if (!el || typeof el.focus !== 'function') return;
+    try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) {} }
+  }
   let liveTimers = [];
   function freshUI() {
     return {
@@ -1686,7 +1711,7 @@
       let el = rec.el;
       if (!el || !el.isConnected) el = rec.selector && appRoot ? appRoot.querySelector(rec.selector) : null;
       if ((!el || !el.isConnected) && appRoot) el = appRoot.querySelector('.tc-live-entry[data-tc-live-open], .tc-live[data-tc-live-open], [data-tc-touchnow]');
-      if (el && typeof el.focus === 'function') { try { el.focus(); } catch (e) {} }
+      focusNoScroll(el);
     }, 0);
   }
   function forgetOverlayFocus() { overlayReturnFocus = null; }
@@ -1708,10 +1733,11 @@
     const editRec = editId ? DATA.records.filter(function (r) {
       return r.id === String(editId) && r.kind === 'request' && r.from === 'user' && r.status === 'pending';
     })[0] : null;
-    const firstGroup = actionGroupOrder(actions)[0] || '常用';
-    const firstGroupActs = actions.filter(function (a) { return (a.group || '常用') === firstGroup; });
+    const groupList0 = actionGroupOrder(actions);
     const common = actions.filter(function (a) { return (a.group || '常用') === '常用'; });
-    const first = pick(firstGroupActs.length ? firstGroupActs : (common.length ? common : actions));
+    const firstGroup = (groupList0.indexOf('常用') >= 0 ? '常用' : (groupList0[0] || '常用'));
+    const firstGroupActs = actions.filter(function (a) { return (a.group || '常用') === firstGroup; });
+    const first = pick(common.length ? common : (firstGroupActs.length ? firstGroupActs : actions));
     ui.sheetActGroup = firstGroupActs.length ? firstGroup : (common.length ? '常用' : (first ? (first.group || 'all') : '常用'));
     ui.sheetActions = first ? [first.id] : [];
     const cs = DATA.settings.cards || { preset: true, custom: true };
@@ -1909,9 +1935,11 @@
   }
   function autosizeReplyInput(el) {
     if (!el || !el.style) return;
+    const prev = el.style.height;
     el.style.height = 'auto';
-    const h = Math.min(96, Math.max(32, el.scrollHeight || 32));
-    el.style.height = h + 'px';
+    const h = Math.min(96, Math.max(32, Math.ceil(el.scrollHeight || 32))) + 'px';
+    /* 高度没变就写回原值，避免逐字输入时反复触发无谓重排 */
+    el.style.height = (prev === h) ? prev : h;
   }
   function resizeReplyInputs() {
     if (!appRoot) return;
@@ -1925,8 +1953,8 @@
       const list = appRoot.querySelectorAll('[data-tc-reply-input]');
       for (let i = 0; i < list.length; i++) {
         if (list[i].dataset.tcReplyInput === String(id)) {
-          try { list[i].focus(); } catch (e) {}
           autosizeReplyInput(list[i]);
+          focusNoScroll(list[i]);
           break;
         }
       }
@@ -1974,7 +2002,7 @@
     const text = validReplyText(input ? input.value : (replyDrafts[id] || ''));
     if (!text) {
       if (H.toast) H.toast('先写一句回复吧');
-      if (input && typeof input.focus === 'function') { try { input.focus(); } catch (e) {} }
+      focusNoScroll(input);
       return;
     }
     if (!Array.isArray(rec.cardThread)) rec.cardThread = [];
@@ -2041,16 +2069,6 @@
       resizeReplyInputs();
       const cnt = appRoot.querySelector('.tc-records [data-rk-count]');
       if (cnt) cnt.textContent = RK.countText(list.length, DATA.records.length, RK.stateHasFilter(ui.recState) || ui.filter !== 'all');
-    } else if (ui.screen === 'home') {
-      const touches = contactTouchList();
-      let cur = null;
-      if (ui.stageId) cur = touches.filter(function (r) { return r.id === ui.stageId; })[0];
-      if (!cur) cur = touches[0] || null;
-      const list = timelineFiltered(touches);
-      const box = appRoot.querySelector('#tc-tl-list');
-      if (box) box.innerHTML = timelineListHtml(touches, cur);
-      const cnt = appRoot.querySelector('.tc-main [data-rk-count]');
-      if (cnt) cnt.textContent = timelineCountText(touches, list);
     }
   }
 
@@ -2071,7 +2089,7 @@
       '<span class="tc-stage-deck-cards">' + acts.map(function (a) {
         return '<span class="tc-stage-card"><i>动作字卡</i><b>' + esc(a.label) + '</b></span>';
       }).join('') + '</span>' +
-      '<span class="tc-stage-deck-more">全部动作字卡 →</span>' +
+      '<span class="tc-stage-deck-more">查看全部动作 →</span>' +
     '</button>';
   }
   function stageVisualHtml(idn, acts) {
@@ -2090,8 +2108,8 @@
     const latest = list[0] || null;
     const isLatest = !!latest && latest.id === r.id;
     const kicker = isLatest
-      ? '最近一次 TA 怎么碰我'
-      : 'TA 碰我 · 第 ' + (idx + 1) + ' / ' + list.length + ' 次';
+      ? '最近一次触碰'
+      : '第 ' + (idx + 1) + ' / ' + list.length + ' 次触碰';
     const backBar = !isLatest && latest
       ? '<div class="tc-stage-back"><span>正在看较早的一次</span>' +
         '<button type="button" data-tc-current-go>回到当前 →</button></div>'
@@ -2111,13 +2129,13 @@
       (r.card ? '<div class="tc-stage-quote"><span>TA 选的留言卡</span><p>“' + esc(r.card) + '”</p></div>' : '') +
       cardReplyHtml(r) +
       (r.reply ? replyHtml(r) : '') +
-      '<div class="tc-stage-foot"><span>' + acts.length + ' 张动作字卡混合</span>' +
-        '<span class="tc-stage-arrows">' +
-          '<button type="button" data-tc-stage="older"' + (idx >= list.length - 1 ? ' disabled' : '') + '>← 更早</button>' +
-          '<em>' + (idx + 1) + ' / ' + list.length + '</em>' +
-          '<button type="button" data-tc-stage="newer"' + (idx <= 0 ? ' disabled' : '') + '>更近 →</button>' +
-        '</span>' +
-      '</div>' +
+      (list.length > 1
+        ? '<div class="tc-stage-foot"><span class="tc-stage-arrows">' +
+            '<button type="button" data-tc-stage="older"' + (idx >= list.length - 1 ? ' disabled' : '') + '>← 更早</button>' +
+            '<em>' + (idx + 1) + ' / ' + list.length + '</em>' +
+            '<button type="button" data-tc-stage="newer"' + (idx <= 0 ? ' disabled' : '') + '>更近 →</button>' +
+          '</span></div>'
+        : '') +
     '</section>';
   }
   /* ---------------- 「TA 正在碰我」实时现场 ----------------
@@ -2180,8 +2198,8 @@
           head +
           '<div class="tc-live-empty">' +
             '<span>动作字卡都关掉了</span>' +
-            '<em>到「字卡」页开启至少一张动作字卡，就能实时看 TA 此刻怎么碰你。</em>' +
-            '<button type="button" class="tc-btn pri" data-tc-live-tocards>去字卡页</button>' +
+            '<em>到字卡库开启至少一张动作字卡，就能实时看 TA 此刻怎么碰你。</em>' +
+            '<button type="button" class="tc-btn pri" data-tc-live-tocards>去动作页</button>' +
           '</div>' +
           '<div class="tc-live-btns single"><button type="button" class="tc-btn ghost" data-tc-live-close>关闭</button></div>' +
         '</section>' +
@@ -2318,81 +2336,17 @@
       touchLine(acts, 'touchToUser'), touchLine(acts, 'touchToPeer', 'TA')
     ].concat(acts.map(function (a) { return a.label + ' ' + (a.touchToUser || ''); }));
   }
-  function timelineFiltered(touches) {
-    const res = RK.filter(touches, { state: ui.tlState, ts: function (r) { return r.at; }, fields: touchFields });
-    return res.list.slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-  }
-  function timelineCountText(touches, filtered) {
-    const list = filtered || timelineFiltered(touches);
-    return RK.countText(list.length, touches.length, RK.stateHasFilter(ui.tlState));
-  }
-  function timelineListHtml(touches, current) {
-    const list = timelineFiltered(touches);
-    if (!list.length) {
-      return '<div class="tc-empty">' + (RK.stateHasFilter(ui.tlState) ? '没有找到匹配的触碰记录。' : '还没有触碰记录。') + '</div>';
-    }
-    const TL_CAP = 120;
-    let limit = Math.min(TL_CAP, Math.max(8, Number(ui.tlLimit) || 8));
-    const curIdx = current ? list.indexOf(current) : -1;
-    if (curIdx >= limit) limit = curIdx + 1;
-    const shown = list.slice(0, limit);
-    const parsed = RK.parseQuery(ui.tlState.query);
-    const groups = RK.groups(shown, { ts: function (r) { return r.at; }, state: ui.tlState, sort: false });
-    let html = RK.groupsHtml(groups, {
-      state: ui.tlState,
-      dayItemsClass: 'tc-tl-items',
-      renderItem: function (r) {
-        const acts = recActions(r);
-        const active = current && r.id === current.id;
-        const labels = RK.highlight(acts.map(function (a) { return a.label; }).join(' + '), parsed);
-        const line = RK.highlight(touchLine(acts, 'touchToUser'), parsed);
-        return '<button type="button" class="tc-tl-item' + (active ? ' on' : '') + '" data-tc-stage-pick="' + esc(r.id) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
-          '<span class="tc-tl-dot" aria-hidden="true"></span>' +
-          '<span class="tc-tl-main">' +
-            '<span class="tc-tl-top"><em>' + esc(hmLabel(r.at)) + '</em>' + (touches.length && r.id === touches[0].id ? '<i>当前</i>' : '') + (r.backfill ? '<i class="bf">离线补算</i>' : '') + '</span>' +
-            '<b>' + labels + '</b>' +
-            '<p>' + line + '</p>' +
-          '</span>' +
-          '<span class="tc-tl-go" aria-hidden="true">›</span>' +
-        '</button>';
-      }
-    });
-    const rest = list.length - shown.length;
-    if (rest > 0) {
-      if (limit >= TL_CAP && curIdx < limit) {
-        html += '<button type="button" class="tc-tl-more" data-tc-goto="records">更多更早的记录（还有 ' + rest + ' 次）→ 记录页</button>';
-      } else {
-        html += '<button type="button" class="tc-tl-more" data-tc-tl-more>显示更早的 ' + Math.min(8, rest) + ' 次 · 还有 ' + rest + ' 次</button>';
-      }
-    }
-    return html;
-  }
-  function timelineHtml(touches, current) {
-    if (!touches.length) return '';
-    const list = timelineFiltered(touches);
-    return '<div class="tc-sec-head"><h4>TA 碰我的全部记录</h4></div>' +
-      RK.barHtml({
-        id: 'tc-tl-q',
-        state: ui.tlState,
-        total: touches.length,
-        shown: list.length,
-        placeholder: '搜动作、留言或日期… 多词/“短语”/-排除',
-        countText: timelineCountText(touches, list)
-      }) +
-      '<div id="tc-tl-list" class="tc-timeline">' + timelineListHtml(touches, current) + '</div>';
-  }
   function liveEntryHtml() {
     const idn = identity();
     const pool = livePool();
     const n = pool.length;
     const preview = n
-      ? '已开启 ' + n + ' 张动作字卡' + (n > 2 ? ' · 点开随机抽一组' : '')
-      : '动作字卡都关掉了，先去字卡页开启';
+      ? '实时现场 · 随机抽一组，不计入记录'
+      : '动作字卡都关掉了，先去动作页开启';
     return '<button type="button" class="tc-live-entry" data-tc-live-open aria-label="实时看 ' + esc(idn.peer || '联系人') + ' 此刻怎么碰我">' +
-      '<span class="tc-live-entry-art" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-touch"/></svg></span>' +
+      '<span class="tc-live-entry-art" aria-hidden="true"><i class="tc-live-pulse"></i><svg viewBox="0 0 24 24"><use href="#i-touch"/></svg></span>' +
       '<span class="tc-live-entry-main">' +
-        '<span class="tc-live-entry-k"><i class="tc-live-pulse" aria-hidden="true"></i>LIVE · 此刻实时</span>' +
-        '<b>TA 正在怎么碰我</b>' +
+        '<b>看 TA 此刻怎么碰我</b>' +
         '<em>' + esc(preview) + '</em>' +
       '</span>' +
       '<span class="tc-live-entry-go" aria-hidden="true">看现场 ▶</span>' +
@@ -2414,8 +2368,6 @@
       ui.stageId = current ? current.id : '';
     }
     const idx = current ? touches.indexOf(current) : -1;
-    const actCatalog = actionCatalog();
-    const enabledN = actCatalog.filter(function (a) { return a.enabled !== false; }).length;
     let pendingHtml = '';
     if (incomingList.length) {
       incomingList.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
@@ -2496,43 +2448,28 @@
       : '<div class="tc-stage tc-stage-empty">' +
           stageVisualHtml(idn, []) +
           '<span class="tc-stage-empty-k">TA 还没碰过你</span>' +
-          '<em>点下面的按钮让 TA 来碰碰你，或者先向 TA 申请一次触碰；TA 每次碰你的动作、留言和手感都会留在这里。</em>' +
+          '<em>用上面的「让 TA 碰碰我」叫 TA 来碰你，或向 TA 申请一次触碰；每次的动作和留言都会留在这里。</em>' +
         '</div>';
-    const pendingTip = incomingList.length
-      ? '<button type="button" class="tc-pend-tip" data-tc-pend-jump><i class="tc-pend-dot" aria-hidden="true"></i><span>有 ' + incomingList.length + ' 份触碰申请等你回应</span><b>去回应 →</b></button>'
-      : '';
     return '<div class="tc-home tc-me">' +
-      headHtml('TA TOUCHES', 'TA 怎么碰我', '查看联系人每次是怎么碰你的：用到的动作字卡、留言和当时的手感都留在这里；顶部的「TA 正在怎么碰我」是独立的实时现场，只演示此刻的触碰。') +
-      liveEntryHtml() +
-      pendingTip +
-      stage +
-      '<button type="button" class="tc-apply tc-now-cta' + (manualCooldownLeft(Date.now()) > 0 ? ' cooling' : '') + '" data-tc-touchnow aria-disabled="' + (manualCooldownLeft(Date.now()) > 0 ? 'true' : 'false') + '">' +
-        '<span><b>让 TA 碰碰我</b><em>' + esc(manualHintText()) + '</em></span><i>→</i>' +
-      '</button>' +
-      pendingHtml +
-      (touches.length ? timelineHtml(touches, current) : '') +
-      waitingHtml +
-      '<div class="tc-quick">' +
-        '<button type="button" class="tc-libb pri" data-tcreq>' +
+      headHtml('TOUCH', '触碰', '看看 TA 最近怎么碰你，也可以主动碰 TA 一次。') +
+      '<div class="tc-home-actions">' +
+        '<button type="button" class="tc-apply tc-home-touch' + (manualCooldownLeft(Date.now()) > 0 ? ' cooling' : '') + '" data-tc-touchnow aria-disabled="' + (manualCooldownLeft(Date.now()) > 0 ? 'true' : 'false') + '">' +
+          '<span><b>让 TA 碰碰我</b><em>' + esc(manualHintText()) + '</em></span><i>→</i>' +
+        '</button>' +
+        '<button type="button" class="tc-libb pri tc-home-req" data-tcreq>' +
           '<span><b>向 TA 申请触碰</b><em>挑动作和一张留言字卡</em></span><i>→</i>' +
         '</button>' +
-        '<button type="button" class="tc-libb" data-tc-goto="cards">' +
-          '<span><b>动作字卡</b><em>共 ' + actCatalog.length + ' 张 · 已开启 ' + enabledN + ' 张</em></span><i>→</i>' +
-        '</button>' +
       '</div>' +
+      pendingHtml +
+      stage +
+      liveEntryHtml() +
+      waitingHtml +
+      (DATA.records.length
+        ? '<button type="button" class="tc-all-link" data-tc-goto="records"><span>查看全部触碰记录</span><em>共 ' + DATA.records.length + ' 条</em><i>→</i></button>'
+        : '') +
     '</div>';
   }
 
-  /* 非主页顶部的实时现场入口：独立于记录，点开直接看 TA 此刻怎么碰我 */
-  function liveStripHtml() {
-    if (!ui || ui.screen === 'home') return '';
-    const idn = identity();
-    return '<button type="button" class="tc-live" data-tc-live-open aria-label="实时看 ' + esc(idn.peer || '联系人') + ' 此刻怎么碰我">' +
-      '<span class="tc-live-dot tc-live-pulse" aria-hidden="true"></span>' +
-      '<span class="tc-live-main"><span class="tc-live-k">LIVE · TA 正在碰我</span><b>看 TA 此刻在怎么碰你</b></span>' +
-      '<span class="tc-live-go" aria-hidden="true">看现场 ▶</span>' +
-    '</button>';
-  }
   function recordSearchFields(r) {
     const acts = recActions(r);
     return [
@@ -2564,6 +2501,7 @@
     const groups = RK.groups(shown, { ts: function (r) { return r.at; }, state: ui.recState });
     let html = RK.groupsHtml(groups, {
       state: ui.recState,
+      forceOpen: true,
       dayItemsClass: 'tc-list',
       renderItem: function (r) {
         let h = recordHtml(r, { idn: idn, parsed: parsed });
@@ -2581,8 +2519,7 @@
     const list = recordsFilteredList();
     const total = DATA.records.length;
     return '<div class="tc-records">' +
-      headHtml('RECORDS', '触碰记录', '每一次触碰、每一份申请和回应，都按时间留在这里。') +
-      liveStripHtml() +
+      headHtml('RECORDS', '触碰记录', '每一次触碰和申请都按时间留在这里。') +
       '<div class="tc-seg tc-filter">' + tabs.map(function (t) {
         return '<button type="button" data-tc-filter="' + t[0] + '"' + (ui.filter === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>';
       }).join('') + '</div>' +
@@ -2592,7 +2529,8 @@
         total: total,
         shown: list.length,
         extraActive: ui.filter !== 'all',
-        placeholder: '搜动作、留言、回复或状态… 多词/“短语”/-排除'
+        dateRange: false,
+        placeholder: '搜动作、留言或状态…'
       }) +
       '<div id="tc-rec-list">' + recordsListHtml(list, idn) + '</div>' +
     '</div>';
@@ -2646,7 +2584,6 @@
     }).join('') + '</div>';
   }
   function cardsHtml() {
-    const idn = identity();
     const catalog = actionCatalog();
     const enabledN = catalog.filter(function (a) { return a.enabled !== false; }).length;
     const usage = actionUsageMap();
@@ -2663,46 +2600,26 @@
       if (filter === 'off') return a.enabled === false;
       return true;
     });
-    const latest = contactTouchList()[0];
-    let pickHtml;
-    if (latest) {
-      const v = viewRecord(latest, idn);
-      pickHtml = '<div class="tc-picked">' +
-        '<div class="tc-picked-k"><span>联系人最近怎么碰你</span><em>' + esc(dayLabel(latest.at)) + '</em></div>' +
-        '<button type="button" class="tc-picked-main" data-tc-actview="' + esc(latest.id) + '">' +
-          '<span class="tc-picked-act">' + esc(v.title) + '</span>' +
-          '<b>' + esc(recActions(latest).map(function (a) { return a.label; }).join(' + ')) + '</b>' +
-          '<i>查看全部动作字卡 →</i>' +
-        '</button>' +
-      '</div>';
-    } else {
-      pickHtml = '<div class="tc-picked empty"><span>联系人还没有碰过你</span>' +
-        '<em>等 TA 主动来碰你，或者你先申请一次；这里会显示 TA 用过的动作字卡。</em></div>';
-    }
-    const groupTabs = '<div class="tc-lib-tabs tc-card-groups">' +
-      '<button type="button" data-tc-card-group="all"' + (gFilter === 'all' ? ' class="on"' : '') + '>全部分组 <em>' + catalog.length + '</em></button>' +
+    const groupTabs = '<div class="tc-lib-tabs tc-card-groups" role="tablist" aria-label="动作分组">' +
+      '<button type="button" data-tc-card-group="all"' + (gFilter === 'all' ? ' class="on"' : '') + '>全部 <em>' + catalog.length + '</em></button>' +
       groupList.map(function (g) {
         const n = catalog.filter(function (a) { return (a.group || '常用') === g; }).length;
         return '<button type="button" data-tc-card-group="' + esc(g) + '"' + (gFilter === g ? ' class="on"' : '') + '>' + esc(g) + ' <em>' + n + '</em></button>';
       }).join('') +
     '</div>';
     return '<div class="tc-cards">' +
-      headHtml('ACTION CARDS', '动作字卡', '触碰会用到的全部动作字卡都在这里：它们在字卡库里是独立的「触碰动作」分类，可多个混合使用；这一页只用于查看。') +
-      liveStripHtml() +
-      pickHtml +
-      '<div class="tc-lib-tabs tc-card-filters">' +
-        '<button type="button" data-tc-card-filter="all"' + (filter === 'all' ? ' class="on"' : '') + '>全部 <em>' + catalog.length + '</em></button>' +
+      headHtml('ACTIONS', '动作库', '共 ' + catalog.length + ' 张动作字卡 · 已开启 ' + enabledN + ' 张；在字卡库「触碰动作」里开关或添加。') +
+      groupTabs +
+      '<div class="tc-lib-tabs tc-card-filters" role="tablist" aria-label="按使用情况筛选">' +
+        '<button type="button" data-tc-card-filter="all"' + (filter === 'all' ? ' class="on"' : '') + '>全部</button>' +
         '<button type="button" data-tc-card-filter="ta"' + (filter === 'ta' ? ' class="on"' : '') + '>TA 用过 <em>' + contactUsed + '</em></button>' +
         '<button type="button" data-tc-card-filter="me"' + (filter === 'me' ? ' class="on"' : '') + '>我选过 <em>' + meUsed + '</em></button>' +
         (offN ? '<button type="button" data-tc-card-filter="off"' + (filter === 'off' ? ' class="on"' : '') + '>已关闭 <em>' + offN + '</em></button>' : '') +
       '</div>' +
-      groupTabs +
-      '<div class="tc-lib-count"><span>共 ' + catalog.length + ' 张 · 已开启 ' + enabledN + ' 张</span>' +
-        '<em>TA 用过 ' + contactUsed + ' 张</em></div>' +
       (shown.length ? actionGridHtml(shown, usage, [])
         : '<div class="tc-empty">没有符合条件的动作字卡。<br>' +
           '<button type="button" class="tc-link-btn" data-tc-card-reset>看全部动作字卡</button></div>') +
-      '<p class="tc-lib-off tc-act-note">在字卡库 → 系统预设字卡 → 聊天 → 触碰动作 里可以单独开关；也可以在「自行添加字卡」里往「触碰动作」分类添加自己的动作卡（同名会覆盖系统预设模板）。</p>' +
+      '<p class="tc-lib-off tc-act-note">字卡库 → 系统预设字卡 → 聊天 → 触碰动作 可单独开关；自行添加字卡里也能新增动作卡。</p>' +
     '</div>';
   }
   function actionViewerHtml() {
@@ -2771,37 +2688,47 @@
       return '<button type="button" class="rp-switch' + (on ? ' on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + esc(label || key) + '" data-tc-switch="' + key + '"><i></i></button>';
     };
     return '<div class="tc-settings">' +
-      headHtml('SETTINGS', '触碰设置', '联系人的主动触碰只从字卡库里开启的动作字卡与留言字卡里抽取，动作可以混合多个；不调用 AI，也不生成库外内容。') +
-      liveStripHtml() +
+      headHtml('SETTINGS', '触碰设置', '调整 TA 主动碰你的节奏、概率和留言来源。') +
       '<div class="tc-group"><h4 class="rp-gt"><span>01</span>联系人的主动</h4>' +
         '<div class="rp-card tc-set">' +
-          '<div class="tc-set-row"><span><b>允许联系人主动</b><em>联系人会随机来碰你，或向你申请一次触碰</em></span>' + sw('activeOn', st.activeOn, '允许联系人主动') + '</div>' +
+          '<div class="tc-set-row"><span><b>允许联系人主动</b><em>到点后随机来碰你，或向你申请一次触碰</em></span>' + sw('activeOn', st.activeOn, '允许联系人主动') + '</div>' +
           '<div class="tc-set-grid">' +
-            '<label class="tc-field"><span>主动间隔</span><span class="tc-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-tcnum="activeCool" value="' + st.activeCool + '">' + touchUnitSeg('data-tcunit', 'activeCoolUnit', st.activeCoolUnit) + '</span></label>' +
+            '<label class="tc-field tc-field-wide"><span>主动间隔</span><span class="tc-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-tcnum="activeCool" value="' + st.activeCool + '">' + touchUnitSeg('data-tcunit', 'activeCoolUnit', st.activeCoolUnit) + '</span></label>' +
             '<label class="tc-field"><span>主动触发概率（%）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="activePct" value="' + st.activePct + '"></label>' +
-            '<label class="tc-field"><span>同意我的申请（%）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="acceptPct" value="' + st.acceptPct + '"></label>' +
             '<label class="tc-field"><span>先申请再碰（%）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="requestPct" value="' + st.requestPct + '"></label>' +
-            '<label class="tc-field"><span>按钮间隔</span><span class="tc-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-tcnum="manualCool" value="' + st.manualCool + '">' + touchUnitSeg('data-tcunit', 'manualCoolUnit', st.manualCoolUnit) + '</span></label>' +
+            '<label class="tc-field"><span>同意我的申请（%）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="acceptPct" value="' + st.acceptPct + '"></label>' +
+          '</div>' +
+          '<p class="tc-note">到点按「主动触发概率」掷一次；命中后约 <span data-tcbind="requestPct">' + st.requestPct + '</span>% 先向你申请，其余直接碰你。你的申请约 <span data-tcbind="acceptPct">' + st.acceptPct + '</span>% 会被同意。</p>' +
+        '</div></div>' +
+      '<div class="tc-group"><h4 class="rp-gt"><span>02</span>动作数量</h4>' +
+        '<div class="rp-card tc-set">' +
+          '<div class="tc-range-row"><span>直接触碰</span><span class="tc-range">最少 <input class="id-input" type="search" inputmode="numeric" data-tcnum="touchMin" value="' + st.touchMin + '" aria-label="直接触碰最少动作数"> 个 <em>～</em> 最多 <input class="id-input" type="search" inputmode="numeric" data-tcnum="touchMax" value="' + st.touchMax + '" aria-label="直接触碰最多动作数"> 个</span></div>' +
+          '<div class="tc-range-row"><span>向你申请</span><span class="tc-range">最少 <input class="id-input" type="search" inputmode="numeric" data-tcnum="reqMin" value="' + st.reqMin + '" aria-label="申请最少动作数"> 个 <em>～</em> 最多 <input class="id-input" type="search" inputmode="numeric" data-tcnum="reqMax" value="' + st.reqMax + '" aria-label="申请最多动作数"> 个</span></div>' +
+          '<p class="tc-note">每次从开启的动作字卡里随机抽 <span data-tcbind="touchMin">' + st.touchMin + '</span>～<span data-tcbind="touchMax">' + st.touchMax + '</span> 个混合；范围 1～' + MAX_ACTIONS + '，最少和最多都设 1 就是单个动作。</p>' +
+        '</div></div>' +
+      '<div class="tc-group"><h4 class="rp-gt"><span>03</span>我来触碰</h4>' +
+        '<div class="rp-card tc-set">' +
+          '<div class="tc-set-grid">' +
+            '<label class="tc-field tc-field-wide"><span>按钮间隔</span><span class="tc-time"><input class="id-input" type="number" inputmode="decimal" step="any" data-tcnum="manualCool" value="' + st.manualCool + '">' + touchUnitSeg('data-tcunit', 'manualCoolUnit', st.manualCoolUnit) + '</span></label>' +
             '<label class="tc-field"><span>按钮成功概率（%）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="manualPct" value="' + st.manualPct + '"></label>' +
             '<label class="tc-field"><span>回复留言概率（%）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="replyPct" value="' + st.replyPct + '"></label>' +
-            '<label class="tc-field"><span>申请动作最少（个）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="reqMin" value="' + st.reqMin + '"></label>' +
-            '<label class="tc-field"><span>申请动作最多（个）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="reqMax" value="' + st.reqMax + '"></label>' +
-            '<label class="tc-field"><span>触碰动作最少（个）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="touchMin" value="' + st.touchMin + '"></label>' +
-            '<label class="tc-field"><span>触碰动作最多（个）</span><input class="id-input" type="search" inputmode="numeric" data-tcnum="touchMax" value="' + st.touchMax + '"></label>' +
           '</div>' +
-          '<p class="tc-note">冷却到点后先按「主动触发概率」掷一次，概率未命中则等待下一个冷却；命中后联系人主动时有 <span data-tcbind="requestPct">' + st.requestPct + '</span>% 会先向你申请，其余时候会直接轻轻碰你。直接触碰会从开启的动作字卡里随机抽 <span data-tcbind="touchMin">' + st.touchMin + '</span>～<span data-tcbind="touchMax">' + st.touchMax + '</span> 个动作混合，向你申请会随机抽 <span data-tcbind="reqMin">' + st.reqMin + '</span>～<span data-tcbind="reqMax">' + st.reqMax + '</span> 个动作混合（范围均为 1～' + MAX_ACTIONS + '，最少 / 最多都设为 1 即只 1 个动作）。你向联系人申请后，联系人约 <span data-tcbind="acceptPct">' + st.acceptPct + '</span>% 会同意。主页面「让 TA 碰碰我」按「按钮间隔 / 按钮成功概率」触发：间隔 0 为不限冷却，概率未命中会提示这次没过来并进入间隔；成功后同时刷新主动冷却。联系人的待回应申请最多同时保留 ' + MAX_PENDING_IN + ' 份，达到上限后联系人的新主动会暂停，回应后恢复；你提交的申请可以同时有多份等回应，也能在主页或记录里随时修改 / 撤回，双方的多份申请都会列出并逐条回应。回复联系人的留言卡可连续回复多次，每条回复约 <span data-tcbind="replyPct">' + st.replyPct + '</span>% 会得到联系人回应，其余时候会显示未回复提示；联系人回复从「触碰留言」和字卡库「聊天」的主字卡 / 颜文字 / emoji 里随机抽取当前开启的字卡。</p>' +
-          '<p class="tc-note tc-prob-note">联系人回复留言概率 <span data-tcbind="replyPct">' + st.replyPct + '</span>% · 联系人未回复留言概率 <span data-tcbind="replyPctRest">' + (100 - st.replyPct) + '</span>%（概率未命中时明确显示「TA 这次没回复」）</p>' +
+          '<p class="tc-note">「让 TA 碰碰我」按按钮间隔和成功概率触发，间隔 0 为不限；回复留言卡约 <span data-tcbind="replyPct">' + st.replyPct + '</span>% 会得到 TA 回应。</p>' +
         '</div></div>' +
-      '<div class="tc-group"><h4 class="rp-gt"><span>02</span>字卡来源</h4>' +
+      '<div class="tc-group"><h4 class="rp-gt"><span>04</span>留言字卡来源</h4>' +
         '<div class="rp-card tc-set">' +
-          '<div class="tc-set-row"><span><b>系统预设留言字卡</b><em>字卡库 ·「触碰留言」分类（系统预设）· ' + presetCount + ' 张</em></span>' + sw('cards.preset', cs.preset !== false, '系统预设留言字卡') + '</div>' +
-          '<div class="tc-set-row"><span><b>自行添加留言字卡</b><em>字卡库 ·「触碰留言」分类（自行添加）· ' + customCount + ' 张</em></span>' + sw('cards.custom', cs.custom !== false, '自行添加留言字卡') + '</div>' +
-          (legacyMsgs.length ? '<div class="tc-set-row"><span><b>旧留言字卡迁移</b><em>其它分类里还有 ' + legacyMsgs.length + ' 张自行添加文字卡，可复制到「触碰留言」</em></span><button type="button" class="id-btn" data-tc-mig-msg>导入 ' + legacyMsgs.length + ' 张</button></div>' : '') +
-          '<p class="tc-note">当前可用留言字卡 <span data-tcbind="cardTotal">' + total + '</span> 张；留言字卡独立放在字卡库「触碰留言」分类里，全部关闭或为空时仍会生成不带留言的动作触碰 / 申请。动作字卡独立放在「触碰动作」分类里（当前开启 ' + actOn + ' / ' + actCatalog.length + ' 张），一次触碰最多混合 ' + MAX_ACTIONS + ' 个动作。</p>' +
+          '<div class="tc-set-row"><span><b>系统预设留言字卡</b><em>「触碰留言」· ' + presetCount + ' 张</em></span>' + sw('cards.preset', cs.preset !== false, '系统预设留言字卡') + '</div>' +
+          '<div class="tc-set-row"><span><b>自行添加留言字卡</b><em>「触碰留言」· ' + customCount + ' 张</em></span>' + sw('cards.custom', cs.custom !== false, '自行添加留言字卡') + '</div>' +
+          (legacyMsgs.length ? '<div class="tc-set-row"><span><b>旧留言字卡迁移</b><em>其它分类还有 ' + legacyMsgs.length + ' 张自行添加文字卡</em></span><button type="button" class="id-btn" data-tc-mig-msg>导入 ' + legacyMsgs.length + ' 张</button></div>' : '') +
+          '<p class="tc-note">当前可用留言字卡 <span data-tcbind="cardTotal">' + total + '</span> 张；全部关闭或为空时仍会生成不带留言的触碰。动作字卡当前开启 ' + actOn + ' / ' + actCatalog.length + ' 张。</p>' +
         '</div></div>' +
-      '<div class="tc-group"><h4 class="rp-gt"><span>03</span>记录</h4>' +
+      '<details class="tc-more"><summary>完整规则说明</summary>' +
+        '<p class="tc-note">冷却到点后先按「主动触发概率」掷一次，概率未命中则等待下一个冷却；命中后联系人主动时有 <span data-tcbind="requestPct">' + st.requestPct + '</span>% 会先向你申请，其余时候会直接轻轻碰你。向你申请会随机抽 <span data-tcbind="reqMin">' + st.reqMin + '</span>～<span data-tcbind="reqMax">' + st.reqMax + '</span> 个动作混合。主页面「让 TA 碰碰我」按「按钮间隔 / 按钮成功概率」触发：间隔 0 为不限冷却，概率未命中会提示这次没过来并进入间隔；成功后同时刷新主动冷却。联系人的待回应申请最多同时保留 ' + MAX_PENDING_IN + ' 份，达到上限后联系人的新主动会暂停，回应后恢复；你提交的申请可以同时有多份等回应，也能在主页或记录里随时修改 / 撤回。回复联系人的留言卡可连续回复多次，每条回复约 <span data-tcbind="replyPct">' + st.replyPct + '</span>% 会得到联系人回应，其余时候会显示未回复提示；联系人回复从「触碰留言」和字卡库「聊天」的主字卡 / 颜文字 / emoji 里随机抽取当前开启的字卡。</p>' +
+        '<p class="tc-note tc-prob-note">联系人未回复留言概率 <span data-tcbind="replyPctRest">' + (100 - st.replyPct) + '</span>%（概率未命中时明确显示「TA 这次没回复」）</p>' +
+      '</details>' +
+      '<div class="tc-group"><h4 class="rp-gt"><span>05</span>记录</h4>' +
         '<div class="rp-card tc-set">' +
-          '<p class="tc-note">共 ' + DATA.records.length + ' 条触碰与申请记录，存在浏览器本地；清理浏览器数据可能丢失，重要内容可在控制中心「数据」里导出备份。</p>' +
+          '<p class="tc-note">共 ' + DATA.records.length + ' 条触碰与申请记录，存在浏览器本地；可在控制中心「数据」里导出备份。</p>' +
           '<div class="tc-acts"><button type="button" class="id-btn danger" data-tc-clear>清空触碰记录</button></div>' +
         '</div></div>' +
     '</div>';
@@ -2875,24 +2802,24 @@
     return '<div class="tc-sheet-top"><div><span>' + (editRec ? 'EDIT REQUEST' : 'TOUCH REQUEST') + '</span><h3>' + (editRec ? '修改申请' : '申请一次触碰') + '</h3></div>' +
         '<button type="button" class="tc-sheet-x" data-tc-sheet-close aria-label="关闭">×</button></div>' +
       '<div class="tc-sheet-preview">' +
-        '<span class="tc-prev-k">想问问联系人</span>' +
+        '<span class="tc-prev-k">这次想对 TA 说</span>' +
         '<b>' + esc(ask) + '</b>' +
         '<p>' + (ui.sheetCard ? '“' + esc(ui.sheetCard) + '”' : (anyCards ? '还没有选留言字卡' : '这次不加留言卡')) + '</p>' +
       '</div>' +
-      '<div class="tc-sheet-sec"><span class="tc-sheet-label">01 · 触碰动作 · 已选 ' + chosenIds.length + ' / ' + MAX_ACTIONS + ' 个（可多选混合）</span>' +
+      '<div class="tc-sheet-sec"><span class="tc-sheet-label">1 · 选动作（已选 ' + chosenIds.length + ' / ' + MAX_ACTIONS + '，可多选）</span>' +
         '<div class="tc-chosen-row">' + chosenActs.map(function (a) {
           return '<button type="button" class="tc-chosen-chip" data-tc-actremove="' + esc(a.id) + '">' + esc(a.label) + '<i aria-hidden="true">×</i></button>';
         }).join('') + '</div>' +
         actionGroups +
         '<div class="tc-act-grid">' + actionChips + '</div></div>' +
-      '<div class="tc-sheet-sec"><span class="tc-sheet-label">02 · 选一张留言字卡</span>' +
+      '<div class="tc-sheet-sec"><span class="tc-sheet-label">2 · 选留言字卡</span>' +
         '<div class="tc-src-tabs">' +
-          '<button type="button" data-tc-source="preset"' + (ui.sheetSource === 'preset' ? ' class="on"' : '') + '>触碰留言 · 预设 <em>' + libraryPresetCards().length + '</em></button>' +
-          '<button type="button" data-tc-source="custom"' + (ui.sheetSource === 'custom' ? ' class="on"' : '') + '>触碰留言 · 自建 <em>' + libraryCustomCards().length + '</em></button>' +
+          '<button type="button" data-tc-source="preset"' + (ui.sheetSource === 'preset' ? ' class="on"' : '') + ' aria-label="触碰留言预设 ' + libraryPresetCards().length + ' 张">预设 <em>' + libraryPresetCards().length + '</em></button>' +
+          '<button type="button" data-tc-source="custom"' + (ui.sheetSource === 'custom' ? ' class="on"' : '') + ' aria-label="触碰留言自建 ' + libraryCustomCards().length + ' 张">自建 <em>' + libraryCustomCards().length + '</em></button>' +
         '</div>' + cardArea +
       '</div>' +
       '<div class="tc-sheet-foot">' +
-        '<span>' + (editRec ? '保存后会按新内容重新等联系人回应' + (otherPendingOutN ? '（另有 ' + otherPendingOutN + ' 份在等回应）' : '') : (otherPendingOutN ? '已有 ' + otherPendingOutN + ' 份申请在等回应，仍可继续提交' : '联系人收到后会决定同意或婉拒，可同时提交多份')) + '</span>' +
+        '<span>' + (editRec ? '保存后按新内容重新等 TA 回应' + (otherPendingOutN ? '（另有 ' + otherPendingOutN + ' 份等回应）' : '') : (otherPendingOutN ? '已有 ' + otherPendingOutN + ' 份在等回应，仍可继续提交' : '提交后 TA 会在稍后同意或婉拒')) + '</span>' +
         '<div class="tc-sheet-btns">' +
           '<button type="button" class="tc-btn ghost" data-tc-sheet-close>取消</button>' +
           '<button type="button" class="tc-btn pri" data-tc-submit>' + (editRec ? '保存修改' : '提交申请') + '</button>' +
@@ -2935,10 +2862,10 @@
     const un = badgeCount();
     return '<nav class="tc-nav" aria-label="触碰导航">' +
       '<button type="button" data-tcnav="home"' + (ui.screen === 'home' ? ' class="on"' : '') + '>' +
-        '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-touch"/></svg><span>TA碰我</span>' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-touch"/></svg><span>触碰</span>' +
         (un ? '<b class="tc-nav-dot"></b>' : '') + '</button>' +
       '<button type="button" data-tcnav="cards"' + (ui.screen === 'cards' ? ' class="on"' : '') + '>' +
-        '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cards"/></svg><span>字卡</span></button>' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cards"/></svg><span>动作</span></button>' +
       '<button type="button" data-tcnav="records"' + (ui.screen === 'records' ? ' class="on"' : '') + '>' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"/></svg><span>记录</span></button>' +
       '<button type="button" data-tcnav="settings"' + (ui.screen === 'settings' ? ' class="on"' : '') + '>' +
@@ -2963,9 +2890,9 @@
     else body = homeHtml();
     appRoot.innerHTML = '<div class="tc-main">' + contactBarHtml('tc-cid') + body + '</div>' + navHtml() + '<div id="tc-overlay"></div>';
     lastOverlayHtml = null;
-    if (ui && (ui.screen === 'home' || ui.screen === 'records') && RK.bind) {
+    if (ui && ui.screen === 'records' && RK.bind) {
       RK.bind(appRoot, {
-        state: ui.screen === 'records' ? ui.recState : ui.tlState,
+        state: ui.recState,
         onChange: refreshTouchLists
       });
     }
@@ -2979,12 +2906,12 @@
       for (let i = 0; i < list.length; i++) {
         if (list[i].dataset.tcReplyInput !== replyFocus.id) continue;
         const el = list[i];
+        autosizeReplyInput(el);
+        focusNoScroll(el);
         try {
-          el.focus();
           const len = el.value.length;
           el.setSelectionRange(Math.min(replyFocus.start, len), Math.min(replyFocus.end, len));
         } catch (e) {}
-        autosizeReplyInput(el);
         break;
       }
     }
@@ -2998,7 +2925,7 @@
     const ae = document.activeElement;
     if (ae && appRoot.contains(ae) && /INPUT|TEXTAREA/.test(ae.tagName)) {
       if (!(ae.matches && ae.matches('[data-tc-reply-input]'))) return;
-      if (replyComposing) return;
+      if (isReplyTyping()) return;
     }
     renderApp({ keepScroll: true, keepReplyFocus: true });
   }
@@ -3053,7 +2980,20 @@
     }
   }
   function clearRecords() {
+    const targetCid = dataCid || activeCid();
     const go = function () {
+      /* 选着确认弹窗时切了联系人：只清弹窗打开那一刻的那位联系人 */
+      if (dataCid !== targetCid) {
+        withContactData(targetCid, function () {
+          DATA.records = [];
+          DATA.state.lastActiveAt = Date.now();
+          DATA.state.lastManualAt = 0;
+          save();
+          updateBadge();
+        });
+        if (H.toast) H.toast('触碰记录已清空');
+        return;
+      }
       DATA.records = [];
       DATA.state.lastActiveAt = Date.now();
       DATA.state.lastManualAt = 0;
@@ -3324,11 +3264,12 @@
       if ((el = t.closest('[data-tc-mig-msg]'))) {
         const list = legacyMsgCards();
         if (!list.length) { if (H.toast) H.toast('没有可迁移的旧留言字卡'); return; }
+        const migCid = materialId();
         const doMig = function () {
           const M = Y.materials;
           if (!M || typeof M.addTextBatch !== 'function') return;
           const batch = list.map(function (x) { return { path: TOUCH_MSG_PATH, item: x.item }; });
-          const wr = M.addTextBatch(materialId(), batch);
+          const wr = M.addTextBatch(migCid, batch);
           invalidateLibCache();
           if (wr && !wr.saved) {
             if (H.toast) H.toast('导入没有保存，请稍后再试');
@@ -3348,6 +3289,7 @@
       if (!e.target) return;
       if (e.target.matches && e.target.matches('[data-tc-reply-input]')) {
         const rid = e.target.dataset.tcReplyInput;
+        replyActiveAt = Date.now();
         if (rid) replyDrafts[rid] = e.target.value;
         autosizeReplyInput(e.target);
         return;
@@ -3394,15 +3336,23 @@
       syncSettingsUi();
     });
     root.addEventListener('compositionstart', function (e) {
-      if (e.target && e.target.matches && e.target.matches('[data-tc-reply-input]')) replyComposing = true;
+      if (e.target && e.target.matches && e.target.matches('[data-tc-reply-input]')) {
+        replyComposing = true;
+        replyActiveAt = Date.now();
+      }
     });
     root.addEventListener('compositionend', function (e) {
       if (!(e.target && e.target.matches && e.target.matches('[data-tc-reply-input]'))) return;
       replyComposing = false;
-      setTimeout(function () { refreshIfVisible(); }, 0);
+      replyActiveAt = Date.now();
+      /* 留言卡回复框绝不因上屏重绘整页：只留草稿与自适应高度，
+         否则 iOS Safari 上每上一个字页面就跳一下 */
     });
     root.addEventListener('focusout', function (e) {
-      if (e.target && e.target.matches && e.target.matches('[data-tc-reply-input]')) replyComposing = false;
+      if (e.target && e.target.matches && e.target.matches('[data-tc-reply-input]')) {
+        replyComposing = false;
+        replyActiveAt = 0;
+      }
     });
     root.addEventListener('keydown', function (e) {
       if (!ui) return;
@@ -3436,6 +3386,7 @@
 
   /* ---------------- 打开 / 记录跳转 ---------------- */
   function openRecord(id) {
+    ensureData();
     if (H.current !== 'touch' || !H.panel || H.panel.hidden) H.openApp('touch');
     if (!ui) ui = freshUI();
     forgetOverlayFocus();
@@ -3489,7 +3440,7 @@
     DATA = loadDataFor(dataCid);
     invalidateIdentity();
     invalidateLibCache();
-    el.innerHTML = '<div class="pg-touch tc-app" id="tc-root"></div>';
+    el.innerHTML = '<div class="pg-touch tc-touch-app" id="tc-root"></div>';
     appRoot = el.querySelector('#tc-root');
     ui = freshUI();
     bindRoot(appRoot);
@@ -3503,8 +3454,8 @@
     open: function () { H.openApp('touch'); },
     openRecord: openRecord,
     openFromNotice: function (id) { openRecord(id); },
-    data: function () { return DATA; },
-    pool: function (source) { return poolCards(source || 'all'); },
+    data: function () { return ensureData(); },
+    pool: function (source) { ensureData(); return poolCards(source || 'all'); },
     quickActions: function (cid) {
       if (appOff('touch')) return [];
       const cidArg = String(cid || activeCid() || 'ta');
@@ -3544,6 +3495,7 @@
       return ok;
     },
     checkActive: function () {
+      ensureData();
       const changed = activeTick();
       if (changed) refreshIfVisible();
       return changed;
@@ -3658,5 +3610,11 @@
       tickAllContacts();
     });
   }
-  boot();
+  /* 低配 + 流畅模式：先让首屏出来，触碰存档解析 / 角标 / 后台补算推迟到空闲时段；
+     期间点开触碰或外部接口会立即按需解析。高配 / 关闭流畅模式保持原启动节奏。 */
+  try {
+    if (document.documentElement.classList.contains('perf-lite') || window.__yanioPerfLite === true) {
+      setTimeout(function () { try { boot(); } catch (e) {} }, 1500);
+    } else boot();
+  } catch (e) { boot(); }
 })();

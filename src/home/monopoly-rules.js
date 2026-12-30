@@ -317,6 +317,14 @@
     if (!n) return 0;
     return STATION_RENTS[Math.min(n, STATION_RENTS.length - 1)];
   }
+  function rentScaleRand(game, rent) {
+    const rnd = game && game.rand;
+    if (!rnd || !(rent > 0)) return Math.round(rent / 10) * 10;
+    let mul = 1;
+    if (rnd.modeId === 'rentUp') mul *= 1.5;
+    if (rnd.eventId === 'rentDown') mul *= 0.7;
+    return Math.round(rent * mul / 10) * 10;
+  }
   function rentForLevel(game, tileIdx, level) {
     const tile = tileAt(tileIdx, game);
     if (!tile || !isBuyable(tile)) return 0;
@@ -324,13 +332,13 @@
       const owner = game && game.owners ? game.owners[tileIdx] : undefined;
       if (owner == null) return 0;
       const count = stationTiles(game).filter(function (t) { return game.owners[t.i] === owner; }).length;
-      return stationRent(count);
+      return rentScaleRand(game, stationRent(count));
     }
     const lvl = clampNum(level, 0, MAX_LEVEL, 0);
     let rent = tile.baseRent * LEVEL_MULT[lvl] * RENT_SCALE;
     const owner = game && game.owners ? game.owners[tileIdx] : undefined;
     if (owner != null && ownsGroup(game, owner, tile.group)) rent *= 1.5;
-    return Math.round(rent / 10) * 10;
+    return rentScaleRand(game, rent);
   }
   function rentOf(game, tileIdx) {
     const tile = tileAt(tileIdx, game);
@@ -648,11 +656,13 @@
   }
 
   /* 联系人操作：只掷随机数，不做任何策略判断 */
-  function botWantsBuy(rng) {
-    return rngValue(rng) < BOT.buyPct;
+  function botWantsBuy(rng, game) {
+    const p = game && game.rand && game.rand.modeId === 'greedy' ? 0.9 : BOT.buyPct;
+    return rngValue(rng) < p;
   }
-  function botWantsUpgrade(rng) {
-    return rngValue(rng) < BOT.upgradePct;
+  function botWantsUpgrade(rng, game) {
+    const p = game && game.rand && game.rand.modeId === 'greedy' ? 0.8 : BOT.upgradePct;
+    return rngValue(rng) < p;
   }
 
   function finishByWorth(game) {

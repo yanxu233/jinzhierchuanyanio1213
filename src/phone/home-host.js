@@ -63,18 +63,34 @@
   let snap = threadSnap(S);
 
   /* 手机里切换了要查看的联系人：清掉相册 / 通话缓存，重载当前联系人的手机数据 */
+  let hostPhoneCid = '';
+  function activePhoneCid() {
+    try { const p = PHS.chatProfile() || {}; return String(p.id || 'ta'); } catch (e) { return 'ta'; }
+  }
+  hostPhoneCid = activePhoneCid();
   function onContactSwitch() {
     albumState = null;
     callsState = null;
     try { if (Y.chat && Y.chat.reload) Y.chat.reload(); } catch (e) {}
     try { if (Y.phoneData && Y.phoneData.reload) Y.phoneData.reload(PHS.chatProfile()); } catch (e) {}
+    hostPhoneCid = activePhoneCid();
     try { window.dispatchEvent(new CustomEvent('yanio:social', { detail: { at: Date.now() } })); } catch (e) {}
     try { window.dispatchEvent(new CustomEvent('yanio:contacts-changed', {})); } catch (e) {}
   }
   window.addEventListener('yanio:contact-switched', onContactSwitch);
+  /* 父页 / 聊天 iframe 切换当前联系人时，本 iframe 只收到存储同步事件：
+     这里也要识别联系人变了并先清缓存 / 换 phoneData，否则旧相册 / 旧通话会被写进新联系人的手机 */
+  function syncHostPhoneOnStorage(e) {
+    if (!e || (e.key !== 'yanio.chat.v1' && e.key !== 'yanio.contacts.v1')) return;
+    const next = activePhoneCid();
+    if (!next) return;
+    if (hostPhoneCid && next !== hostPhoneCid) onContactSwitch();
+    else hostPhoneCid = next;
+  }
 
   /* 桌面 / 聊天 iframe 改盘：同步 S，并通知动态 / 短信 / 拍一拍就地刷新 */
   window.addEventListener('storage', function (e) {
+    syncHostPhoneOnStorage(e);
     if (e && e.key === HOME_KEY) albumState = null;
     if (e && typeof e.key === 'string' && (e.key.indexOf('yanio.phone.v1.') === 0 || e.key.indexOf('yanio.phone.shots.v1.') === 0)) {
       if (e.key.indexOf('yanio.phone.v1.') === 0) {
@@ -694,6 +710,19 @@
   function povAlbumRefresh() {
     albumState = null;
   }
+  /* 联系人手机里打给用户的电话：同步写进用户桌面的通话记录（呼入）。
+     使用同一个通话 id，联系人手机并表时按 id 去重，不会变成两条。 */
+  function povAddHomeCall(rec) {
+    if (!rec || !rec.id) return false;
+    try {
+      S = readHome();
+      if (!Array.isArray(S.calls)) S.calls = [];
+      if (S.calls.some(function (x) { return x && String(x.id) === String(rec.id); })) return false;
+      S.calls.unshift(rec);
+      if (S.calls.length > 200) S.calls.length = 200;
+      return saveHome();
+    } catch (e) { return false; }
+  }
   function povSaveCalls() {
     const st = callsState;
     if (!st) return;
@@ -837,6 +866,7 @@
     povCalls: povCalls,
     povCallsRefresh: povCallsRefresh,
     povSaveCalls: povSaveCalls,
+    povAddHomeCall: povAddHomeCall,
     forwardToChat: forwardToChat,
     forwardNative: forwardNative,
     forwardNativeMany: forwardNativeMany,

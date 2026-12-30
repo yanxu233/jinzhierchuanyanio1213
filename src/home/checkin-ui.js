@@ -24,7 +24,8 @@
   const CHECK_DEFAULT = {
     mode: 'text', on: true, auto: true, every: 30, everyUnit: 'min', pct: 30,
     twoPct: 20, threePct: 5, nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: false,
-    contactWeights: {}, multiPending: true, chatPct: 100, smsPct: 100, dmPct: 100,
+    contactWeights: {}, multiPending: true, chatPct: 100, smsPct: 100, dmPct: 100, qchatPct: 100, vchatPct: 100, tchatPct: 100, musicPct: 100,
+    cardPct: 10,
     linkStealPct: 100, linkStatusPct: 100,
     probeOn: true, probePct: 20, probeCool: 20, probeCoolUnit: 'min', lastProbeAt: 0, lastProbeSeen: 0
   };
@@ -34,7 +35,7 @@
     } catch (e) {}
     return clone(CHECK_DEFAULT);
   }
-  const CH_LABEL = { chat: '聊天', sms: '短信', dm: '私信' };
+  const CH_LABEL = { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' };
   const STEAL_NAME = { chat: '聊天偷发', sms: '短信偷发', dm: '私信偷发', like: '偷赞', comment: '偷评', repost: '偷转', post: '偷发动态' };
   const STATUS_NAME = { 'direct': '直接更换', 'request': '提出申请', 'request-direct': '申请已同意', 'request-declined': '申请被拒' };
   const TABS = [
@@ -357,7 +358,7 @@
     if (!window.YanioCheck || typeof window.YanioCheck.builtinPools !== 'function') return '';
     const P = window.YanioCheck.builtinPools();
     function lis(arr) { return (arr || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join(''); }
-    return '<details class="ck-presets"><summary>查看字卡库里的查岗预设文案</summary>' +
+    return '<details class="ck-presets"><summary>查看字卡库里的查岗专属预设文案（小概率命中）</summary>' +
       '<div class="ck-preset-col"><b>开场查岗</b><ul>' + lis(P.open) + '</ul></div>' +
       '<div class="ck-preset-col"><b>未回追问</b><ul>' + lis(P.nudge) + '</ul></div>' +
       '<div class="ck-preset-col"><b>收网反馈</b><ul>' + lis(P.close) + '</ul></div>' +
@@ -619,6 +620,7 @@
     const nudgeCool = commonVal(cid, 'nudgeCool');
     const nudgeUnit = commonUnit(cid, 'nudgeCoolUnit');
     const syncReply = !!commonVal(cid, 'syncReply');
+    const cardPct = ck.cardPct == null ? 10 : Number(ck.cardPct) || 0;
     const linkStealPct = ck.linkStealPct == null ? 100 : Number(ck.linkStealPct) || 0;
     const linkStatusPct = ck.linkStatusPct == null ? 100 : Number(ck.linkStatusPct) || 0;
     const linkStealOn = linkStealPct > 0;
@@ -644,7 +646,7 @@
       '<div class="ck-master-act">' +
         '<button type="button" class="ck-primary" data-ck-act="check-now"' + (on ? '' : ' disabled') + '>让 TA 查一次岗</button>' +
         '<span class="ck-act-hint">' + (on
-          ? '手动发起立即生效，不等自动间隔 / 概率；开场从字卡库「查岗文案」抽一句，发到几个框按下面的概率与权重决定。'
+          ? '手动发起立即生效，不等自动间隔 / 概率；开场按「查岗专属文案概率」抽，没命中就从聊天字卡库完全随机抽一句，发到几个框按下面的概率与权重决定。'
           : '先打开右上角「查岗总开关」才能手动发起。') + '</span>' +
       '</div>' +
     '</div>';
@@ -682,9 +684,14 @@
         probRow('聊天', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.chatPct', ck.chatPct == null ? 100 : ck.chatPct)) +
         probRow('短信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.smsPct', ck.smsPct == null ? 100 : ck.smsPct)) +
         probRow('私信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.dmPct', ck.dmPct == null ? 100 : ck.dmPct)) +
+        probRow('qchat', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.qchatPct', ck.qchatPct == null ? 100 : ck.qchatPct)) +
+        probRow('vchat', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.vchatPct', ck.vchatPct == null ? 100 : ck.vchatPct)) +
+        probRow('tchat', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.tchatPct', ck.tchatPct == null ? 100 : ck.tchatPct)) +
+        probRow('音乐私信', '0 = 不往这里发', pctCtrl('data-ck-relay-num', 'check.musicPct', ck.musicPct == null ? 100 : ck.musicPct)) +
       '</div>' +
-      '<p class="ck-hint">权重越高越容易被先选中；全部填 0 时按三个框等概率兜底。文字查岗与雪迹作品外发共用这份 2 / 3 框概率与渠道权重：发到 2 个以上聊天框即进入查岗，第一个框是主框，其余标为查岗转发。桌面「回复设置 → 聊天框」里关闭了主动 / 雪迹权限的框不会收到查岗或雪迹作品。</p>' +
-      '<div class="ck-note-box"><b>查岗文案</b><p>文字查岗的开场、未回追问与收网反馈读字卡库「查手机 → 查岗 → 查岗文案」里启用的文案，系统预设和自行添加都能单张开关；雪迹触发的查岗用雪迹作品开场，共用未回追问与收网反馈。</p>' +
+      '<p class="ck-hint">权重越高越容易被先选中；全部填 0 时按已勾选的框等概率兜底。文字查岗与雪迹作品外发共用这份 2 / 3 框概率与渠道权重：发到 2 个以上聊天框即进入查岗，第一个框是主框，其余标为查岗转发。桌面「回复设置 → 聊天框」里关闭了主动 / 雪迹权限的框不会收到查岗或雪迹作品。</p>' +
+      '<div class="ck-note-box"><b>查岗文案</b><p>查岗开场、未回追问与收网反馈只有「查岗专属文案概率」命中时，才从字卡库「查手机 → 查岗 → 查岗文案」里启用的文案抽；没命中时从聊天字卡库（主字卡 / 回复字卡，系统预设 + 自行添加）完全随机抽一句，因为正常聊天里你没回消息联系人也会问。雪迹触发的查岗用雪迹作品开场，共用未回追问与收网反馈。</p>' +
+        '<div class="ck-grid">' + probRow('查岗专属文案概率', '默认 10%；0 = 不用专属文案（完全随机），100 = 总是用专属文案', pctCtrl('data-ck-relay-num', 'check.cardPct', cardPct)) + '</div>' +
         '<div class="ck-actions"><button type="button" class="ck-btn" data-ck-act="manage-cards">管理查岗文案</button></div>' +
         presetsHtml() + '</div>' +
       '<div class="ck-note-box"><b>雪迹作品外发与提醒</b>' +
@@ -1109,16 +1116,16 @@
       paint();
     } else if (res && res.reason === 'pending') H.toast('上一次查岗还在等回复');
     else if (res && res.reason === 'dnd') H.toast('免打扰中，稍后再试');
-    else if (res && res.reason === 'empty') H.toast('字卡库「查岗文案」里没有启用的开场文案，请添加或启用');
+    else if (res && res.reason === 'empty') H.toast('字卡库没有可用的查岗文案或聊天字卡，请添加或启用');
     else if (res && res.reason === 'perm') H.toast('聊天框权限里没有允许发送查岗的框，请到 回复设置 → 聊天框 勾选');
     else H.toast('这次没发出去，请稍后再试');
   }
 
   function chatDocForCid(cid) {
-    const id = cid || curCid();
+    const id = String(cid || curCid());
     let d = null;
     try { if (Y && Y.contacts && Y.contacts.chatDoc) d = Y.contacts.chatDoc(id); } catch (e) {}
-    if (!d || typeof d !== 'object') d = readJSON('yanio.chat.v1');
+    /* 取不到该联系人档案就新建一份空的，绝不回落到当前 active 联系人的档案 */
     if (!d || typeof d !== 'object') d = {};
     if (!Array.isArray(d.messages)) d.messages = [];
     if (!d.profile) d.profile = { id: id, name: contactName(id), me: '用户', status: 'yanio · 在线' };
@@ -1128,10 +1135,13 @@
   }
   function saveChatDocCid(d, cid) {
     try {
-      const id = cid || curCid();
-      if (Y && Y.contacts && Y.contacts.saveChatDoc) return Y.contacts.saveChatDoc(id, d) !== false;
-      if (Y && Y.store && Y.store.saveChat) return Y.store.saveChat(d) !== false;
-      localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
+      const id = String(cid || curCid());
+      const C = Y && Y.contacts;
+      if (C && C.saveChatDoc) return C.saveChatDoc(id, d) !== false;
+      let active = '';
+      try { active = C && C.activeId ? String(C.activeId() || '') : ''; } catch (e) {}
+      const key = (active && id !== active && C && C.ARCHIVE_PREFIX) ? (C.ARCHIVE_PREFIX + id) : 'yanio.chat.v1';
+      localStorage.setItem(key, JSON.stringify(d));
       return true;
     } catch (e) { return false; }
   }
@@ -1190,7 +1200,7 @@
       const names = { like: '偷点赞', comment: '偷评论', repost: '偷转推', post: '偷发动态' };
       const action = map[act];
       if (r.steal[action] === false) { H.toast('先打开「' + names[action] + '」'); return; }
-      if (typeof H.stealMomentReady !== 'function' || !H.stealMomentReady()) { H.toast('动态里还没有可操作的内容'); return; }
+      if (typeof H.stealMomentReady !== 'function' || !H.stealMomentReady(id)) { H.toast('动态里还没有可操作的内容'); return; }
       const done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone({ action: action, force: true, contactId: id }) : '';
       const msg = done === 'like' ? 'TA 偷偷用你的手机点了个赞'
         : done === 'comment' ? 'TA 偷偷用你的手机评了一句'
@@ -1399,7 +1409,6 @@
     if ((el = t.closest('[data-ck-cid]'))) { state.cid = el.dataset.ckCid || ''; paint(); return; }
     if ((el = t.closest('[data-ck-rec-cid]'))) {
       state.recCid = el.dataset.ckRecCid || '';
-      if (state.recCid) state.cid = state.recCid;
       if (rootEl) rootEl.scrollTop = 0;
       paint();
       return;
@@ -1486,7 +1495,8 @@
   /* ---------------- 面板注册 ---------------- */
   function build(root) {
     rootEl = root;
-    if (!state.cid) state.cid = activeCid();
+    /* 每次重新打开被查岗，设置目标跟随当前联系人；记录筛选另存 recCid */
+    state.cid = activeCid();
     root.onclick = onRootClick;
     root.oninput = onRootInput;
     root.onchange = onRootChange;

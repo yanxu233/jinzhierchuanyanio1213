@@ -1320,6 +1320,69 @@
     }
   }
 
+  /* ---------------- 后台自动换位：不打开指南针也按 nextAt 更新 ----------------
+     原来 autoTimer 只在面板打开时挂，关掉面板自动换位就停，下次打开才按旧 nextAt 补一次。
+     这里给已开启自动换位的联系人挂常驻调度，面板关闭 / 页面隐藏冻结后回来都会按时间线补算。 */
+  let cmdBgTimer = 0;
+  function cmpBgCids() {
+    const ids = [];
+    contactList().forEach(function (c) { if (c && c.id && ids.indexOf(String(c.id)) < 0) ids.push(String(c.id)); });
+    if (!ids.length) { try { ids.push(activeCid()); } catch (e) {} }
+    return ids;
+  }
+  function cmpNextDue() {
+    const root = loadRoot();
+    let due = 0;
+    cmpBgCids().forEach(function (cid) {
+      const s = root.byContact && root.byContact[cid];
+      if (!s || !s.auto || !s.nextAt) return;
+      const t = Number(s.nextAt) || 0;
+      if (t > 0 && (!due || t < due)) due = t;
+    });
+    return due;
+  }
+  function cmpPanelVisible() { return !!(state.root && typeof document !== 'undefined' && !document.hidden); }
+  function cmpAppOff() { try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('compass')); } catch (e) { return false; } }
+  function scheduleCmpBg(soon) {
+    if (cmdBgTimer) { clearTimeout(cmdBgTimer); cmdBgTimer = 0; }
+    if (cmpAppOff() || cmpPanelVisible()) return; // 面板可见时由 scheduleAuto 负责
+    const due = cmpNextDue();
+    if (!due) return;
+    const now = nowMs();
+    let wait = Math.max(1000, due - now);
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 150);
+    cmdBgTimer = setTimeout(function () {
+      cmdBgTimer = 0;
+      cmpBgRun();
+    }, wait);
+  }
+  function cmpBgRun() {
+    if (!H) return;
+    if (cmpAppOff() || cmpPanelVisible()) { scheduleCmpBg(); return; }
+    const root = loadRoot();
+    let changed = false;
+    const now = nowMs();
+    cmpBgCids().forEach(function (cid) {
+      const s = ensureContactState(root, cid);
+      if (!s.auto) return;
+      if (!s.nextAt) { s.nextAt = now + delayFromCfg(s); changed = true; return; }
+      if (now < s.nextAt) return;
+      const pct = s.cfg && s.cfg.autoPct;
+      if (!(pct > 0) || Math.random() * 100 >= pct) {
+        s.nextAt = now + delayFromCfg(s);
+        changed = true;
+        return;
+      }
+      const p = makePerception(s.cur, 'auto', true, s.cfg);
+      p.ts = now;
+      recordPerception(root, cid, p, now + delayFromCfg(s));
+      changed = true;
+    });
+    if (changed) saveRoot(root);
+    scheduleCmpBg();
+  }
+
   /* ---------------- 面板生命周期 ---------------- */
   function stop() {
     stopListeners();
@@ -1337,6 +1400,7 @@
     state.root = null;
     state.app = state.face = state.rose = state.dir = state.deg = state.sub = null;
     state.live = state.liveText = state.enable = state.manual = state.range = null;
+    try { scheduleCmpBg(); } catch (e) {}
   }
 
   function build(root) {
@@ -1358,7 +1422,8 @@
     state.tlExpanded = {};
     state.prevAngleByCid = {};
     state.drag = null;
-    if (!contactExists(state.cid)) state.cid = activeCid();
+    /* 每次重新打开指南针都跟随当前联系人，不沿用上次在页内切过的那一位 */
+    state.cid = activeCid();
     root.innerHTML = template();
     state.app = root.querySelector('.cmp-app');
     state.live = root.querySelector('#cmp-live');
@@ -1377,6 +1442,29 @@
     renderTa();
     scheduleAuto();
   }
+
+  /* 后台自动换位：脚本预热后就开始跑，不依赖面板打开；回前台 / 切页面 / 刷新后补算 */
+  try { scheduleCmpBg(); } catch (e) {}
+  setTimeout(function () { try { cmpBgRun(); } catch (e) {} }, 1200);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || cmpPanelVisible()) return;
+    try { cmpBgRun(); } catch (e) {}
+  });
+  window.addEventListener('focus', function () {
+    if (cmpPanelVisible()) return;
+    try { cmpBgRun(); } catch (e) {}
+  });
+  window.addEventListener('pageshow', function () {
+    if (cmpPanelVisible()) return;
+    try { cmpBgRun(); } catch (e) {}
+  });
+  window.addEventListener('storage', function (e) {
+    if (!e || e.key !== COMPASS_KEY || cmpPanelVisible()) return;
+    try { scheduleCmpBg(true); } catch (err) {}
+  });
+  window.addEventListener('yanio:panel-close', function () {
+    try { scheduleCmpBg(true); } catch (err) {}
+  });
 
   H.register('compass', { title: '指南针', build: build });
 

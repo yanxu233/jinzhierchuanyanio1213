@@ -34,7 +34,7 @@
   }
   function favDataSig() {
     const parts = [favKeyRev(HOME_KEY), favKeyRev(CHAT_KEY), favKeyRev('yanio.contacts.v1'),
-      favKeyRev('yanio.qchat.v1'), favKeyRev('yanio.vchat.v1'), favKeyRev('yanio.music.v1')];
+      favKeyRev('yanio.qchat.v1'), favKeyRev('yanio.vchat.v1'), favKeyRev('yanio.tchat.v1'), favKeyRev('yanio.music.v1')];
     try {
       if (window.Y && Y.contacts && Y.contacts.list) {
         (Y.contacts.list() || []).forEach(function (c) {
@@ -151,6 +151,23 @@
       if (POV && window.Y && Y.contacts) activeCid = String(Y.contacts.activeId() || '');
       else if (POV && chat && chat.profile) activeCid = String(chat.profile.id || '');
     } catch (e) {}
+    function legacyOwnerForName(name) {
+      const nm = String(name || '').trim();
+      try {
+        const C = window.Y && Y.contacts;
+        const list = C && C.list ? (C.list() || []) : [];
+        if (!list.length) return activeCid;
+        const defaultId = String((list[0] && list[0].id) || '');
+        const hits = list.filter(function (c) {
+          return c && c.id && (String(c.name || '') === nm || (C.name && (String(C.name(c.id, 'moments') || '') === nm || String(C.name(c.id, 'sms') || '') === nm || String(C.name(c.id, 'chat') || '') === nm)));
+        });
+        if (hits.length === 1) return String(hits[0].id);
+        if (hits.length > 1) {
+          return hits.some(function (c) { return String(c.id) === defaultId; }) ? defaultId : '';
+        }
+        return defaultId;
+      } catch (e) { return activeCid; }
+    }
     function threadOwned(t) {
       if (!POV || !activeCid) return true;
       const m = /^(?:sms|dm)-(.+)$/.exec(String(t && t.id || ''));
@@ -195,7 +212,8 @@
     (home.moments || []).forEach(function(m){
       if(!m) return;
       if(POV && activeCid && m.by){
-        const okOwn = String(m.byId || '') === activeCid || String(m.by || '') === n.taName;
+        /* 有 byId 就只认 byId；旧动态没有 byId 才按默认/唯一名字归属，避免同名联系人互相串收藏 */
+        const okOwn = m.byId ? String(m.byId) === String(activeCid) : legacyOwnerForName(m.by) === String(activeCid);
         if(!okOwn) return;
       }
       const contactOwn = !!m.by;
@@ -272,6 +290,16 @@
   /* 清掉一条收藏；返回是否成功 */
   function clearFav(it, mode){
     if(!it) return false;
+    if(it.store === 'tchat'){
+      const doc = readJsonKey('yanio.tchat.v1');
+      const arr = doc && doc.chats && doc.chats[it.cid] && doc.chats[it.cid].messages;
+      if(!Array.isArray(arr)) return false;
+      const m = arr.filter(function(x){ return x && x.id === it.ref.id; })[0];
+      if(!m) return false;
+      if(mode === 'user') delete m.fav;
+      else { delete m.taFav; delete m.taFavBy; delete m.taSelfFav; delete m.taSelfFavBy; }
+      return writeJsonKey('yanio.tchat.v1', doc);
+    }
     if(it.store === 'qchat' || it.store === 'vchat' || it.store === 'music'){
       const key = it.store === 'qchat' ? 'yanio.qchat.v1' : (it.store === 'vchat' ? 'yanio.vchat.v1' : 'yanio.music.v1');
       const doc = readJsonKey(key);
@@ -351,6 +379,19 @@
     if(m.kind === 'file') return '[文件] ' + ((m.file && m.file.name) || '');
     return String(m.text || '').trim() || '[消息]';
   }
+  function tchatText(m){
+    if(!m || m.recalled || m.from === 'sys') return '';
+    if(m.kind === 'image') return m.text ? '[图片] ' + m.text : '[图片]';
+    if(m.kind === 'sticker') return m.text ? '[表情] ' + m.text : '[表情包]';
+    if(m.kind === 'voice') return '[语音 ' + ((m.dur) || (m.voice && m.voice.dur) || 1) + '″]';
+    if(m.kind === 'emoji') return '[表情] ' + (m.text || '');
+    if(m.kind === 'packet') return '[红包] ' + ((m.packet && m.packet.bless) || '');
+    if(m.kind === 'gift') return '[礼物] ' + ((m.gift && m.gift.name) || m.text || '');
+    if(m.kind === 'music') return '[音乐] ' + ((m.music && m.music.title) || m.text || '');
+    if(m.kind === 'wenxin') return '[问心] ' + ((m.wenxin && m.wenxin.qtext) || m.text || '');
+    if(m.kind === 'touch') return '[触碰] ' + (m.text || '');
+    return String(m.text || '').trim() || '[消息]';
+  }
   function musicDmText(m){
     if(!m || m.from === 'sys' || m.type === 'sys') return '';
     if(m.type === 'track') return '[分享歌曲] ' + (m.trackTitle || m.text || '');
@@ -383,6 +424,18 @@
         th.msgs.forEach(function(m){
           if(!m || !m.fav || m.recalled) return;
           add('qchat', 'qchat', m, cid, qchatText(m), remark);
+        });
+      });
+    } catch(e) {}
+    try {
+      const t = readJsonKey('yanio.tchat.v1');
+      const chats = t && t.chats && typeof t.chats === 'object' ? t.chats : {};
+      Object.keys(chats).forEach(function(cid){
+        const th = chats[cid];
+        if(!th || !Array.isArray(th.messages)) return;
+        th.messages.forEach(function(m){
+          if(!m || !m.fav || m.recalled || m.from === 'sys') return;
+          add('tchat', 'tchat', m, cid, tchatText(m));
         });
       });
     } catch(e) {}
@@ -569,9 +622,10 @@
         else location.href = 'index.html';
         return;
       }
-      if(it.store === 'qchat' || it.store === 'vchat' || it.store === 'music'){
+      if(it.store === 'qchat' || it.store === 'vchat' || it.store === 'tchat' || it.store === 'music'){
         try {
-          H._hubAccountTarget = { app: it.store, cid: it.cid, at: Date.now() };
+          if (it.store === 'tchat') H._chatboxTarget = { box: 'tchat', cid: it.cid, at: Date.now(), view: 'chat' };
+          else H._hubAccountTarget = { app: it.store, cid: it.cid, at: Date.now() };
         } catch (e) {}
         if(H.closePanel) H.closePanel();
         if(H.openApp) H.openApp(it.store);
@@ -628,6 +682,52 @@
       }
     };
   }
+  /* 给聊天加号「收藏」用：把「我收藏的」摊平成轻量列表（来源 / 发言人 / 文本 / 图片） */
+  H.favPickItems = function(){
+    let data = null;
+    try {
+      if (window.Y && Y.fav && Y.fav.scan) Y.fav.scan();
+      data = favGroupsData();
+    } catch(e){ return []; }
+    if (!data || !Array.isArray(data.groups)) return [];
+    const safeImg = function(v){ const s = String(v || ''); return /^(?:data:image\/|mref:|https?:\/\/)/i.test(s) ? s : ''; };
+    const out = [], seen = {};
+    data.groups.forEach(function(g){
+      if (g.mode !== 'user') return;
+      (g.list || []).forEach(function(it){
+        if (!it) return;
+        const ref = it.ref || {};
+        const st = it.store || '';
+        let img = '';
+        if (it.type === 'msg') {
+          if (st === 'vchat' && ref.kind === 'img') img = safeImg(ref.img);
+          else if (st === 'qchat' && ref.kind === 'image') img = safeImg(ref.src || ref.img);
+          else if (st === 'chat' && (ref.kind === 'image' || ref.kind === 'pic' || ref.kind === 'sticker')) img = safeImg(ref.img || ref.src);
+          else if ((st === 'sms' || st === 'dm') && ref.kind === 'image') img = safeImg(ref.img);
+          else if (st === 'tchat' && (ref.kind === 'image' || ref.kind === 'sticker')) img = safeImg(ref.img || ref.src);
+          else if (st === 'music' && ref.type === 'img') img = safeImg(ref.img || ref.src);
+        }
+        let text = String(it.text || '').trim();
+        if (it.type === 'msg' && (ref.kind === 'text' || ref.kind === 'emoji' || !ref.kind)) {
+          const t = String(ref.text == null ? '' : ref.text).trim();
+          if (t) text = t;
+        }
+        if (!img && !text) return;
+        const at = Number(it.favAtUser) > 100000 ? Number(it.favAtUser) : (Number(it.at) || 0);
+        const key = [it.type, st, it.source, it.contactName, img, text, at].join('|');
+        if (seen[key]) return;
+        seen[key] = 1;
+        out.push({
+          source: it.source || '', who: it.contactName || '', at: at,
+          preview: String(it.text || text || '[图片]').slice(0, 160),
+          text: text, img: img,
+          sticker: (st === 'chat' || st === 'qchat' || st === 'sms' || st === 'dm' || st === 'vchat' || st === 'tchat') && (ref.sticker || ref.kind === 'sticker') ? 1 : 0
+        });
+      });
+    });
+    out.sort(function(a, b){ return (Number(b.at) || 0) - (Number(a.at) || 0); });
+    return out;
+  };
   H.register('favorites', { title: '收藏', build: buildFavs });
   /* 联系人的自动标星到点时，正开着收藏页就刷新一下 */
   window.addEventListener('yanio:fav-updated', function(){

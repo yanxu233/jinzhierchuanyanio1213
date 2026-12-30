@@ -52,6 +52,7 @@
 .home-apps.is-dragging{user-select:none;-webkit-user-select:none}
 .apps-track{display:flex;align-items:stretch;gap:var(--page-gap);width:calc(400% + var(--page-gap) * 3);height:100%;transition:transform .32s cubic-bezier(.22,.82,.3,1)}
 .apps-track.is-dragging{transition:none;will-change:transform}
+.apps-track.is-snapping{will-change:transform}
 .apps-track[data-page="1"]{transform:translateX(calc((-100% - var(--page-gap)) / 4))}
 .apps-track[data-page="2"]{transform:translateX(calc((-200% - var(--page-gap) * 2) / 4))}
 .apps-track[data-page="3"]{transform:translateX(calc((-300% - var(--page-gap) * 3) / 4))}
@@ -65,6 +66,9 @@
   overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
 }
 .apps-page::-webkit-scrollbar{width:0;height:0;display:none}
+/* 流畅模式：离屏页保留布局但不绘制；装修模式下全部显示，跨页拖图标不受影响 */
+.apps-page.is-parked{visibility:hidden}
+.home.decor-on .apps-page.is-parked{visibility:visible}
 .p1-apps{
   flex:none;margin-top:clamp(20px,3.8vh,36px);
   display:grid;grid-template-columns:repeat(4,minmax(0,1fr));

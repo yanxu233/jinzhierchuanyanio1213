@@ -89,6 +89,7 @@
       winner: Number(raw.winner),
       over: !!raw.over,
       settled: !!raw.settled,
+      rand: raw.rand && typeof raw.rand === 'object' ? raw.rand : null,
       players: [],
       log: []
     };
@@ -156,7 +157,15 @@
   function roll(game, rng) {
     if (!game || game.over || game.rolled) return null;
     const p = game.turn;
-    const dice = rngInt(rng, 1, 6);
+    const fn = typeof rng === 'function' ? rng : Math.random;
+    let dice;
+    if (game.rand && game.rand.modeId === 'lucky6') {
+      const rv = Math.max(0, Math.min(0.999999, Number(fn())));
+      dice = rv < 0.25 ? 6 : (1 + Math.floor((rv - 0.25) / 0.75 * 5));
+    } else {
+      dice = rngInt(fn, 1, 6);
+    }
+    if (game.rand && game.rand.eventId === 'rollBonus' && (dice === 1 || dice === 2)) dice += 1;
     game.lastDice = dice;
     game.now = nowOf({ now: Date.now() }); /* 仅日志时间；测试可忽略 */
     const moves = legalMoves(game, p, dice);
@@ -239,7 +248,7 @@
       return { move: move, captured: captured, win: true, extra: false, nextTurn: p };
     }
 
-    const extra = dice === 6 || captured.length > 0 || move.to === GOAL;
+    const extra = dice === 6 || (game.rand && game.rand.modeId === 'swift' && dice === 5) || (game.rand && game.rand.eventId === 'extraRoll' && dice === 3) || captured.length > 0 || move.to === GOAL;
     if (extra) {
       game.rolled = false;
       game.extra = true;
@@ -255,7 +264,40 @@
     return { move: move, captured: captured, win: false, extra: extra, nextTurn: game.turn };
   }
 
-  /* 电脑 / 联系人选择：撞人 > 到家 > 进归航道 > 起飞 > 走得最远，随机打乱同分 */
+  function trackThreats(game, playerIndex, to) {
+    if (to < 0 || to > TRACK - 1) return 0;
+    const cell = trackCell(playerIndex, to);
+    let n = 0;
+    for (let op = 0; op < 4; op++) {
+      if (op === playerIndex) continue;
+      const pl = game.players[op];
+      if (!pl) continue;
+      for (let i = 0; i < PLANES; i++) {
+        const q = Number(pl.planes[i]);
+        if (!(q >= 0 && q <= TRACK - 1)) continue;
+        let danger = false;
+        for (let d = 1; d <= 6; d++) {
+          if (q + d <= TRACK - 1 && trackCell(op, q + d) === cell) { danger = true; break; }
+        }
+        if (danger) n++;
+      }
+    }
+    return n;
+  }
+  function ownStackAt(game, playerIndex, to, movingPlane) {
+    if (to < 0 || to > TRACK - 1) return 0;
+    const pl = game.players[playerIndex];
+    if (!pl) return 0;
+    const cell = trackCell(playerIndex, to);
+    let n = 0;
+    for (let i = 0; i < PLANES; i++) {
+      if (i === movingPlane) continue;
+      const q = Number(pl.planes[i]);
+      if (q >= 0 && q <= TRACK - 1 && trackCell(playerIndex, q) === cell) n++;
+    }
+    return n;
+  }
+  /* 电脑 / 联系人选择：撞人（优先撞快到家的人）> 到家 > 进归航道 > 起飞 > 走得最远；规避落点被反撞与叠子 */
   function pickAiMove(game, moves, rng) {
     if (!Array.isArray(moves) || !moves.length) return null;
     const fn = typeof rng === 'function' ? rng : Math.random;
@@ -264,9 +306,23 @@
     moves.forEach(function (m) {
       let score = m.to * 0.5;
       if (m.launch) score += 16;
-      if (!m.launch && m.to <= TRACK - 1 && capturedBy(game, p, m.to).length) score += 70 + (capturedBy(game, p, m.to).length * 8);
+      const caps = (!m.launch && m.to <= TRACK - 1) ? capturedBy(game, p, m.to) : [];
+      if (caps.length) {
+        let gain = 70 + caps.length * 8;
+        caps.forEach(function (c) {
+          const victim = game.players[c.player];
+          const fin = victim ? Number(victim.finished) || 0 : 0;
+          gain += fin * 14;
+          if (fin >= PLANES - 1) gain += 55;
+        });
+        score += gain;
+      }
       if (m.to >= LANE_START && m.to < GOAL) score += 22;
       if (m.to === GOAL) score += 48;
+      const threats = trackThreats(game, p, m.to);
+      if (threats) score -= threats * 12;
+      const stack = ownStackAt(game, p, m.to, m.plane);
+      if (stack) score -= stack * 5;
       score += Number(fn()) * 8;
       if (score > bestScore) { bestScore = score; best = m; }
     });

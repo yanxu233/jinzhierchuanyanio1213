@@ -39,6 +39,7 @@
   let dirty = false;
   let last = Date.now();
   let lastEmit = 0;
+  let lastSaveAt = 0;
   let emitSec = -1;
 
   function rollDay(ts) {
@@ -52,6 +53,7 @@
   function save() {
     if (!dirty) return;
     dirty = false;
+    lastSaveAt = Date.now();
     prune();
     try { localStorage.setItem(KEY, JSON.stringify(doc)); } catch (e) { dirty = true; }
   }
@@ -116,9 +118,11 @@
     }
     last = now;
     if (dirty) {
-      const nowSec = Math.floor((Number(doc.days[curDay]) || 0) / 60);
-      if (nowSec !== emitSec || now - lastEmit >= 5000) {
-        save();
+      const sec = Math.floor(Number(doc.days[curDay]) || 0);
+      if (sec !== emitSec || now - lastEmit >= 5000) {
+        /* 桌面小组件直接读内存里的 todaySec()；不必为 5 秒一次的界面刷新反复写盘，
+           每 30 秒（以及切后台 / 离页 flush）落一次即可，避免频繁写触发整屏刷新 */
+        if (!lastSaveAt || now - lastSaveAt >= 30000) save();
         emit(false);
       }
     }

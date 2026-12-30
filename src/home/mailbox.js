@@ -209,28 +209,21 @@
   }
   function seedBox(doc, cid) {
     const b = boxOf(doc, cid);
-    if (b.seeded) return false;
-    b.seeded = true;
-    if (!b.letters.length) {
-      const name = contactName(cid);
-      b.letters.push({
-        id: uid('ml'),
-        kind: 'proactive',
-        seed: true,
-        from: 'contact',
-        title: '见字如面',
-        body: '第一次把话写进信里。\n\n这里没有已读，也不催你回。想到了就写一封，我会慢慢回。\n\n——' + name,
-        at: Date.now() - 2 * 60000,
-        paper: 'ivory',
-        read: false,
-        fav: false,
-        replyTo: ''
-      });
-      saveDoc(doc);
-      return true;
+    /* 不再预置欢迎信：首次打开就是空信箱，只保留真实寄出 / 随机主动来信与回信；
+       旧版 seed:true 的种子信一并清掉 */
+    let removed = false;
+    if (b.letters.length) {
+      const before = b.letters.length;
+      b.letters = b.letters.filter(function (l) { return !(l && l.seed); });
+      if (b.letters.length !== before) removed = true;
     }
+    if (b.seeded) {
+      if (removed) saveDoc(doc);
+      return removed;
+    }
+    b.seeded = true;
     saveDoc(doc);
-    return false;
+    return removed;
   }
   function replyPaths(keyword) {
     const paths = [];
@@ -553,6 +546,107 @@
   if (typeof module === 'object' && module.exports) module.exports = MailboxCore;
   if (typeof window !== 'undefined') window.MailboxCore = MailboxCore;
 
+  /* ---------------- 后台调度：不打开信箱也按到期时间收信 / 回信 ----------------
+     面板只在打开时挂 dueTimer；以前一关面板就不再排下一次来信 / 回信，
+     再点开时所有到期信才一起补出来。这里给信箱挂一个常驻调度器：
+     按 nextTickAt 挂到点定时器，页面切后台 / 手机浏览器冻结定时器后回前台立即补算。 */
+  let bgTimer = 0;
+  let bgReady = false;
+  function bgAppOff() {
+    try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('mailbox')); } catch (e) { return false; }
+  }
+  function bgContactIds() {
+    const ids = [];
+    contactList().forEach(function (c) {
+      if (c && c.id && ids.indexOf(String(c.id)) < 0) ids.push(String(c.id));
+    });
+    if (!ids.length) {
+      try { ids.push(activeCid()); } catch (e) {}
+    }
+    return ids;
+  }
+  function bgUnread(doc) {
+    let n = 0;
+    Object.keys((doc && doc.byContact) || {}).forEach(function (k) {
+      const b = doc.byContact[k];
+      if (!b || !Array.isArray(b.letters)) return;
+      b.letters.forEach(function (l) { if (l && l.from === 'contact' && !l.read) n++; });
+    });
+    return n;
+  }
+  /* 所有联系人都在后台先建好信箱盒（不铺欢迎信），这样没点开过的联系人也能按时来信 */
+  function bgEnsureBoxes(doc) {
+    bgContactIds().forEach(function (cid) {
+      const b = boxOf(doc, cid);
+      if (!b.seeded) seedBox(doc, cid);
+    });
+  }
+  function bgSchedule() {
+    if (bgTimer) { clearTimeout(bgTimer); bgTimer = 0; }
+    if (!H || bgAppOff()) return;
+    let due = 0;
+    try { due = nextTickAt(readDoc()); } catch (e) { due = 0; }
+    if (!due) return;
+    const now = Date.now();
+    let wait = Math.max(200, due - now);
+    /* 最长 30 秒回一次表：手机休眠 / 系统改时间 / 别处改了设置后也能很快补算 */
+    if (wait > 30000) wait = 30000;
+    bgTimer = setTimeout(function () {
+      bgTimer = 0;
+      try { bgRun(false); } catch (e) {}
+    }, wait);
+  }
+  function bgRun(silentToast) {
+    if (!H) return 0;
+    if (bgAppOff()) { bgSchedule(); return 0; }
+    const doc = readDoc();
+    bgEnsureBoxes(doc);
+    const before = bgUnread(doc);
+    processDue(doc);
+    const added = processActive(doc);
+    const after = bgUnread(doc);
+    const fresh = !!(added.length || after > before);
+    if (fresh) {
+      try {
+        window.dispatchEvent(new CustomEvent('yanio:mailbox-changed', {
+          detail: { added: added.length, unread: after, at: Date.now() }
+        }));
+      } catch (e) {}
+      if (!silentToast && H.current !== 'mailbox' && typeof H.toast === 'function') {
+        try { H.toast('信箱里有新的来信'); } catch (e) {}
+      }
+    }
+    bgSchedule();
+    return added.length + Math.max(0, after - before);
+  }
+  function bgKick(immediate) {
+    if (immediate) { try { bgRun(true); } catch (e) {} }
+    else { try { bgSchedule(); } catch (e) {} }
+  }
+  function bgBoot() {
+    if (bgReady || !H || typeof window === 'undefined') return;
+    bgReady = true;
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) { try { bgRun(false); } catch (e) {} }
+    });
+    window.addEventListener('focus', function () { try { bgRun(false); } catch (e) {} });
+    window.addEventListener('pageshow', function () { try { bgRun(false); } catch (e) {} });
+    window.addEventListener('storage', function (e) {
+      if (!e || e.key !== KEY) return;
+      try { bgRun(false); } catch (err) {}
+    });
+    window.addEventListener('yanio-state-write', function (e) {
+      if (!e || !e.detail || e.detail.key !== KEY) return;
+      try { bgSchedule(); } catch (err) {}
+    });
+    window.addEventListener('yanio:contacts-changed', function () { bgKick(false); });
+    window.addEventListener('yanio:contact-switched', function () { bgKick(false); });
+    /* 面板关闭后也继续按到期时间跑，不要因为关面板停掉 */
+    window.addEventListener('yanio:panel-close', function () { bgKick(false); });
+    /* 首屏后等小会儿再跑一次，避免和脚本预热抢主线程 */
+    setTimeout(function () { try { bgRun(false); } catch (e) {} }, 1200);
+  }
+
   /* ---------------- 视图 ---------------- */
   function build(root) {
     let cid = activeCid();
@@ -707,7 +801,9 @@
       const b = boxOf(doc, cid);
       const l = b.letters.filter(function (x) { return x.id === id; })[0];
       if (!l) return;
+      const ctxCid = cid;
       const run = function () {
+        if (cid !== ctxCid) return;
         const idx = b.letters.indexOf(l);
         if (idx >= 0) b.letters.splice(idx, 1);
         b.letters.forEach(function (x) {
@@ -1220,8 +1316,34 @@
       if (!rootEl.isConnected) { window.removeEventListener('storage', onStorage); return; }
       if (e && e.key === KEY) onStateChange();
     }
+    function onContactSwitch() {
+      if (!rootEl.isConnected || H.current !== 'mailbox') return;
+      const list = contactList();
+      const live = activeCid();
+      if (!list.some(function (c) { return c && c.id === cid; }) || live !== cid) {
+        flushDraft();
+        cid = live;
+        state.openId = '';
+        if (state.view === 'compose') state.view = 'list';
+        const doc = readDoc();
+        seedBox(doc, cid);
+        paint(true);
+      }
+      scheduleDue();
+    }
+    function onMailboxChanged(e) {
+      if (!rootEl.isConnected || H.current !== 'mailbox') return;
+      const d = e && e.detail;
+      if (d && (d.added || d.unread)) {
+        if (state.view !== 'compose') paint(false);
+        if (typeof H.toast === 'function') { try { H.toast('信箱里有新的来信'); } catch (err) {} }
+      }
+      scheduleDue();
+    }
     window.addEventListener('storage', onStorage);
     window.addEventListener('yanio:contacts-changed', onStateChange);
+    window.addEventListener('yanio:contact-switched', onContactSwitch);
+    window.addEventListener('yanio:mailbox-changed', onMailboxChanged);
     const onClose = function () {
       flushDraft();
       clearTimeout(draftTimer);
@@ -1230,6 +1352,9 @@
       if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('yanio:contacts-changed', onStateChange);
+      window.removeEventListener('yanio:contact-switched', onContactSwitch);
+      window.removeEventListener('yanio:mailbox-changed', onMailboxChanged);
+      bgKick(false);
     };
     window.addEventListener('yanio:panel-close', onClose, { once: true });
 
@@ -1268,7 +1393,7 @@
       scheduleDue();
     }
 
-    /* 初始化：补种子信、补到点回信、排主动来信，并挂上顶栏设置按钮 */
+    /* 初始化：清旧种子信、补到点回信、排主动来信，并挂上顶栏设置按钮 */
     mountHeadAct();
     const doc0 = readDoc();
     seedBox(doc0, cid);
@@ -1278,5 +1403,8 @@
     scheduleDue();
   }
 
-  if (H && typeof window !== 'undefined') H.register('mailbox', { title: '信箱', build: build });
+  if (H && typeof window !== 'undefined') {
+    bgBoot();
+    H.register('mailbox', { title: '信箱', build: build });
+  }
 })();

@@ -79,3 +79,9 @@
 @media (display-mode:standalone),(display-mode:fullscreen){
   .phone-home-bar{display:none}
 }
+
+/* 键盘动画第一帧：根底 / 机身 / 屏幕保持当前主题底，不露 WebView 黑底 */
+html,body,html.kb-open,html.kb-open body{background-color:#f0f0f0}
+.phone-screen{background-color:#f3f2ee}
+html.night,html.night body,html.night.kb-open,html.night.kb-open body{background-color:#07080a}
+html.night .phone-screen{background-color:#101111}

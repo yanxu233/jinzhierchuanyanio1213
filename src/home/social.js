@@ -137,6 +137,7 @@
     useKaomojiInComment: 15, useEmojiInComment: 15,
     privateAccount: false, defaultVisibility: 'all',
     shotEnabled: false, shotChatProb: 10, shotSmsProb: 8, shotDmProb: 8,
+    shotVchatChatProb: 8, shotQchatChatProb: 8, shotTchatChatProb: 8, shotMusicChatProb: 8,
     shotCooldownMin: 45, shotCooldownUnit: 'min', shotDailyMax: 3, shotMinSec: 5, shotMaxSec: 60, shotUnit: 's',
     shotAlbumEnabled: true, shotAlbumProb: 60
   };
@@ -149,7 +150,15 @@
   ];
 
   function activeCid() {
-    try { if (window.Y && window.Y.contacts && window.Y.contacts.activeId) return String(window.Y.contacts.activeId() || 'ta'); } catch (e) {}
+    try {
+      const C = window.Y && window.Y.contacts;
+      /* 动态 / 私信的后台事件默认按动态私信页自己的联系人，不跟聊天页 activeId 跑偏 */
+      if (C && typeof C.contextId === 'function') {
+        const dm = String(C.contextId('dm') || '');
+        if (dm) return dm;
+      }
+      if (C && C.activeId) return String(C.activeId() || 'ta');
+    } catch (e) {}
     return 'ta';
   }
   function contactListSafe() {
@@ -1248,6 +1257,8 @@
     if (source === 'dm') return Number(c.shotDmProb) || 0;
     if (source === 'vchat') return Number(c.shotVchatChatProb) || 0;
     if (source === 'qchat') return Number(c.shotQchatChatProb) || 0;
+    if (source === 'tchat') return Number(c.shotTchatChatProb != null ? c.shotTchatChatProb : c.shotChatProb) || 0;
+    if (source === 'music') return Number(c.shotMusicChatProb != null ? c.shotMusicChatProb : c.shotChatProb) || 0;
     return Number(c.shotChatProb) || 0;
   }
   function shotCountToday(cid) {
@@ -2774,14 +2785,16 @@
       if (!text) {
         return { ok: false, msg: '没有可用的截图配文，请到字卡库添加或启用字卡' };
       }
-      const thread = [
-        { from: 'me', kind: 'text', text: '今天路过那家店，想起你说想吃。', at: now - 240000 },
-        { from: 'ta', kind: 'text', text: '哪家？是街角那家吗。', at: now - 180000 },
-        { from: 'me', kind: 'text', text: '嗯，还开着，人不多。', at: now - 120000 },
-        { from: 'ta', kind: 'text', text: '那下次一起去。', at: now - 60000 }
-      ];
+      /* 试发截图必须用真实聊天记录，不能塞示例对话 */
+      let thread = [];
+      try {
+        const C = window.Y && window.Y.contacts;
+        const cd = C && typeof C.chatDoc === 'function' ? C.chatDoc(p.id) : null;
+        if (cd && Array.isArray(cd.messages)) thread = cd.messages.slice(-12);
+      } catch (e) { thread = []; }
+      if (!thread.length) return { ok: false, msg: '先在聊天里和 ' + p.name + ' 发几条消息，再试发截图' };
       const shots = buildShots('chat', thread[thread.length - 1], thread, c, p.id);
-      if (!shots.length) return { ok: false, msg: '试发失败，请稍后再试' };
+      if (!shots.length) return { ok: false, msg: '聊天里还没有可截图的文字消息' };
       const targets = kind === 'shot-vchat' ? { vchat: 1 } : kind === 'shot-qchat' ? { qchat: 1 } : { moment: 1 };
       const ev = { kind: 'shot', by: p.name, byId: p.id, text: text, shots: shots, targets: targets, due: now, test: 1 };
       const photos = pickCardPhotos(p.id, c.shotImageProb, c.shotImageMax);
@@ -2855,57 +2868,65 @@
     const store = window.Y && window.Y.store;
     const media = store && store.media;
     if (!M || !media || !media.put || !media.isRef) return;
-    const p = contact();
-    if (!p) return;
-    const owner = p.id;
-    const pid = String(owner || '');
-    if (!pid || migratingImageOwners[pid] || migratedImageOwners[pid]) return;
     if (Date.now() < imageMigrateRetryAt) return;
-    migratingImageOwners[pid] = 1;
-    let failed = 0;
-    try {
-      const paths = ['import.表情包', 'import.图片'];
-      /* 公用池与当前联系人专属库分开读写：不能把合并后的列表写回单个库，
-         否则公用池里的大图字卡会一直写错池子、迁移失败并反复重试。 */
-      const scopes = [M.PUBLIC_ID || 'public'];
-      if (owner && scopes.indexOf(owner) < 0) scopes.push(owner);
-      for (let si = 0; si < scopes.length; si++) {
-        const sid = scopes[si];
-        for (let pi = 0; pi < paths.length; pi++) {
-          const path = paths[pi];
-          let list = [];
-          try {
-            list = (typeof M.importedRaw === 'function' ? M.importedRaw(sid, path) : []) || [];
-            list = list.slice();
-          } catch (e) { list = []; }
-          for (let i = 0; i < list.length; i++) {
-            const it = list[i];
-            const src = it && it.src ? String(it.src) : '';
-            if (!/^data:image\//i.test(src) || src.length <= 2000) continue;
+    const owners = contactListSafe().map(function (c) { return c && c.id; }).filter(Boolean);
+    const cur = activeCid();
+    if (cur && owners.indexOf(cur) < 0) owners.push(cur);
+    if (!owners.length) owners.push('ta');
+    let anyFailed = false;
+    for (let oi = 0; oi < owners.length; oi++) {
+      const owner = String(owners[oi] || '');
+      if (!owner || migratingImageOwners[owner] || migratedImageOwners[owner]) continue;
+      migratingImageOwners[owner] = 1;
+      let failed = 0;
+      try {
+        const paths = ['import.表情包', 'import.图片'];
+        /* 公用池与当前联系人专属库分开读写：不能把合并后的列表写回单个库，
+           否则公用池里的大图字卡会一直写错池子、迁移失败并反复重试。 */
+        const scopes = [M.PUBLIC_ID || 'public'];
+        if (owner && scopes.indexOf(owner) < 0) scopes.push(owner);
+        for (let si = 0; si < scopes.length; si++) {
+          const sid = scopes[si];
+          for (let pi = 0; pi < paths.length; pi++) {
+            const path = paths[pi];
+            let list = [];
             try {
-              const name = 'card-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-              const ref = await media.put(name, src, true);
-              if (!ref || !media.isRef(ref)) throw new Error('media put failed');
-              const ok = M.updateText(sid, path, it.id || '', (it.text || it.title || it.name || ''), { src: ref });
-              if (!ok) {
-                /* 字卡没写回成功：删掉刚建的图，避免留孤儿，下次重试重新生成 */
-                try {
-                  if (media.remove) media.remove(media.nameFrom ? media.nameFrom(ref) : String(ref).replace(/^mref:/, ''));
-                } catch (e) {}
-                failed++;
-              }
-            } catch (e) { failed++; }
+              list = (typeof M.importedRaw === 'function' ? M.importedRaw(sid, path) : []) || [];
+              list = list.slice();
+            } catch (e) { list = []; }
+            for (let i = 0; i < list.length; i++) {
+              const it = list[i];
+              const src = it && it.src ? String(it.src) : '';
+              if (!/^data:image\//i.test(src) || src.length <= 2000) continue;
+              try {
+                const name = 'card-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+                const ref = await media.put(name, src, true);
+                if (!ref || !media.isRef(ref)) throw new Error('media put failed');
+                const ok = M.updateText(sid, path, it.id || '', (it.text || it.title || it.name || ''), { src: ref });
+                if (!ok) {
+                  /* 字卡没写回成功：删掉刚建的图，避免留孤儿，下次重试重新生成 */
+                  try {
+                    if (media.remove) media.remove(media.nameFrom ? media.nameFrom(ref) : String(ref).replace(/^mref:/, ''));
+                  } catch (e) {}
+                  failed++;
+                }
+              } catch (e) { failed++; }
+            }
           }
         }
+      } finally {
+        delete migratingImageOwners[owner];
       }
-    } finally {
-      delete migratingImageOwners[pid];
+      if (!failed) {
+        migratedImageOwners[owner] = 1;
+        imageMigrateRetryAt = 0;
+        imageMigrateRetryDelay = 30000;
+      } else {
+        anyFailed = true;
+        break;
+      }
     }
-    if (!failed) {
-      migratedImageOwners[pid] = 1;
-      imageMigrateRetryAt = 0;
-      imageMigrateRetryDelay = 30000;
-    } else {
+    if (anyFailed) {
       /* 单次失败不标已迁移：稍后自动重试（30s 起，指数退避最多 5 分钟），不用刷新页面 */
       const wait = imageMigrateRetryDelay;
       imageMigrateRetryAt = Date.now() + wait;

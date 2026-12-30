@@ -1104,6 +1104,17 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
   text-align:left;font-size:14px;color:var(--x-text);
 }
 .x-dm-menu button:hover{background:var(--x-press)}
+.x-dm-quick-menu{
+  position:absolute;z-index:26;min-width:132px;padding:4px;
+  background:var(--x-menu);border:1px solid var(--x-line);
+  border-radius:14px;box-shadow:var(--x-shadow);
+  display:flex;flex-direction:column;
+}
+.x-dm-quick-menu button{
+  display:block;width:100%;padding:9px 12px;border-radius:10px;
+  text-align:left;font-size:13.5px;color:var(--x-text);
+}
+.x-dm-quick-menu button:hover{background:var(--x-press)}
 .x-dm-form{
   flex:none;display:flex;align-items:center;gap:8px;
   padding:8px 12px calc(8px + var(--safe-b));

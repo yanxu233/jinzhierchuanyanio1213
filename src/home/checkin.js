@@ -1,6 +1,7 @@
 /* yanio · 桌面：独立查岗
    查岗本身有开关、自动节奏（间隔 + 概率）、TA 主动查岗与手动「让 TA 查一次岗」，
-   文字查岗从字卡库「查岗文案」挑开场；联系人的雪迹作品多框外发也会进入同一查岗流程（由 xueji.js 执行），
+   开场 / 追问 / 收网默认从聊天字卡库完全随机抽，只有 check.cardPct 命中时才用字卡库「查岗文案」；
+   联系人的雪迹作品多框外发也会进入同一查岗流程（由 xueji.js 执行），
    没有「查岗模式」二选一。开场 / 追问 / 收网全是 1v1 自然口吻，不报「在聊天 / 短信」。
    配置与最近 50 条查岗记录存在 yanio.relay.v1 的 check / checks，不新增存储键。 */
 (function () {
@@ -8,17 +9,20 @@
   const H = window.Home;
   if (!H) return;
   const uid = H.uid;
-  const CHANNELS = ['chat', 'sms', 'dm'];
-  const LABEL = { chat: '聊天', sms: '短信', dm: '私信' };
+  const CHANNELS = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
+  const LABEL = { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' };
   function appOff(id) {
     try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
   }
   function channelApp(ch) { return ch === 'dm' ? 'moments' : ch; }
 
   /* 查岗文案不再写死在模块里：统一读字卡库「查岗 · 查岗文案」分类（系统预设 + 自行添加），
-     分组决定用在哪：开场查岗 / 未回追问 / 收网反馈；自行添加未选分组时默认算开场。 */
+     分组决定用在哪：开场查岗 / 未回追问 / 收网反馈；自行添加未选分组时默认算开场。
+     但这套专属文案只是小概率事件（check.cardPct，默认 10%）；没命中时从聊天字卡库完全随机抽，
+     因为正常聊天里我没回消息联系人也会问，不硬套系统查岗卡。 */
   const CHECK_PATH = 'check.查岗文案';
   const GROUPS = { open: '开场查岗', nudge: '未回追问', close: '收网反馈' };
+  const CARD_PCT_DEFAULT = 10;
 
   function contactsApi() {
     try { return window.Y && window.Y.contacts ? window.Y.contacts : null; } catch (e) { return null; }
@@ -83,6 +87,52 @@
   function pickGroup(group, cid) {
     const list = readPool(group, false, cid);
     return list.length ? pick(list) : '';
+  }
+  /* 完全随机：从正常聊天字卡池（主字卡 + reply.* 全部启用的文字卡）里抽一句；
+     系统预设 / 自行添加都走字卡库停用开关，图片 / 语音 / 表情包不当纯文字发。 */
+  function chatTextPool(cid) {
+    try {
+      const M = window.Y && window.Y.materials;
+      if (!M || typeof M.pool !== 'function') return [];
+      if (M.invalidate) M.invalidate();
+      const id = materialId(cid);
+      const paths = ['import.主字卡'];
+      try {
+        (M.categories ? M.categories('chat') : []).forEach(function (c) {
+          if (c && c.path && paths.indexOf(c.path) < 0) paths.push(c.path);
+        });
+      } catch (e) {}
+      const out = [];
+      const seen = {};
+      paths.forEach(function (p) {
+        let list = [];
+        try { list = M.pool(id, p) || []; } catch (e) { list = []; }
+        list.forEach(function (it) {
+          if (!it || it.src || it.audio || it.kind === 'voice' || it.media === '语音') return;
+          const text = String(typeof it === 'string' ? it : (it.text || it.title || it.name || '')).replace(/\s+/g, ' ').trim();
+          if (!text || seen[text]) return;
+          seen[text] = 1;
+          out.push(text);
+        });
+      });
+      return out;
+    } catch (e) { return []; }
+  }
+  function cardPctOf(cfg) {
+    const v = Number(cfg && cfg.cardPct);
+    return isFinite(v) ? Math.max(0, Math.min(100, v)) : CARD_PCT_DEFAULT;
+  }
+  /* 查岗开场 / 追问 / 收网：按「查岗专属文案概率」决定是否抽字卡库「查岗文案」；
+     没命中就从聊天字卡库完全随机抽一句。 */
+  function pickLine(group, cid, cfg) {
+    const g = GROUPS[group] || group;
+    const special = pickGroup(g, cid);
+    const pct = cardPctOf(cfg);
+    const useSpecial = pct > 0 && Math.random() * 100 < pct;
+    if (useSpecial) return special || pick(chatTextPool(cid)) || '';
+    const rand = pick(chatTextPool(cid));
+    if (rand) return rand;
+    return pct > 0 ? (special || '') : '';
   }
 
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -213,17 +263,27 @@
     if (hasSnowPending(cid)) return true;
     return false;
   }
+  /* 12s 查岗补扫会反复读雪迹 ext：按原始串缓存，整份雪迹（作品多时 200KB+）只解析一次 */
+  let snowExtCache = null;
   function snowExtFor(cid) {
     try {
-      const raw = JSON.parse(localStorage.getItem('yanio.snow.v1') || 'null');
-      const id = cid || activeCid();
-      let doc = raw;
-      if (raw && id !== 'ta') {
-        const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
-        doc = map && map[id] ? map[id] : null;
+      const raw = localStorage.getItem('yanio.snow.v1') || '';
+      if (!snowExtCache || snowExtCache.raw !== raw) snowExtCache = { raw: raw, byCid: Object.create(null) };
+      const id = String(cid || activeCid());
+      if (Object.prototype.hasOwnProperty.call(snowExtCache.byCid, id)) return snowExtCache.byCid[id];
+      let ext = {};
+      if (raw) {
+        const docAll = JSON.parse(raw);
+        let doc = docAll;
+        if (docAll && id !== 'ta') {
+          const map = docAll.byContact && typeof docAll.byContact === 'object' ? docAll.byContact : null;
+          doc = map && map[id] ? map[id] : null;
+        }
+        const e = doc && doc.settings && doc.settings.ext;
+        if (e && typeof e === 'object') ext = e;
       }
-      const ext = doc && doc.settings && doc.settings.ext;
-      return (ext && typeof ext === 'object') ? ext : {};
+      snowExtCache.byCid[id] = ext;
+      return ext;
     } catch (e) { return {}; }
   }
   /* 无模式统一查岗：2/3 框概率、追问冷却、回复同步以雪迹 ext 为准，旧档没有时回退 check 配置 */
@@ -248,15 +308,13 @@
 
   /* ---------------- 聊天 / 短信 / 私信写入（按联系人） ---------------- */
   function chatForDeliver(cid) {
-    const id = cid || activeCid();
+    const id = String(cid || activeCid());
     const C = contactsApi();
     let d = null;
     if (C && C.chatDoc) {
       try { d = C.chatDoc(id); } catch (e) { d = null; }
     }
-    if (!d || typeof d !== 'object') {
-      try { if (window.Y && window.Y.store && window.Y.store.chat) d = window.Y.store.chat(); } catch (e) {}
-    }
+    /* 取不到该联系人档案就新建一份空的，绝不回落到当前 active 联系人的档案 */
     if (!d || typeof d !== 'object') d = {};
     if (!Array.isArray(d.messages)) d.messages = [];
     if (!d.profile) d.profile = { id: id, name: contactNameOf(id), me: '用户', status: 'yanio · 在线' };
@@ -267,11 +325,12 @@
   }
   function saveChatForDeliver(d, cid) {
     try {
-      const id = cid || activeCid();
+      const id = String(cid || activeCid());
       const C = contactsApi();
       if (C && C.saveChatDoc) return C.saveChatDoc(id, d) !== false;
-      if (window.Y && window.Y.store && window.Y.store.saveChat) return window.Y.store.saveChat(d) !== false;
-      localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
+      const active = C && C.activeId ? String(C.activeId() || '') : '';
+      const key = (active && id !== active && C && C.ARCHIVE_PREFIX) ? (C.ARCHIVE_PREFIX + id) : 'yanio.chat.v1';
+      localStorage.setItem(key, JSON.stringify(d));
       return true;
     } catch (e) { return false; }
   }
@@ -306,15 +365,28 @@
     return H.S.sms.filter(function (x) { return x && x.id === wantId; })[0] || null;
   }
   function channelMessages(ch, cid) {
+    const id = cid || activeCid();
     if (ch === 'chat') {
       try {
         const C = contactsApi();
-        const d = (C && C.chatDoc) ? C.chatDoc(cid || activeCid())
+        const d = (C && C.chatDoc) ? C.chatDoc(id)
           : (window.Y && window.Y.store && window.Y.store.chat ? window.Y.store.chat() : null);
         return d && Array.isArray(d.messages) ? d.messages : [];
       } catch (e) { return []; }
     }
-    const t = rawThread(ch, cid);
+    if (ch === 'qchat' || ch === 'vchat' || ch === 'tchat' || ch === 'music') {
+      try {
+        const key = ch === 'music' ? 'yanio.music.v1' : (ch === 'tchat' ? 'yanio.tchat.v1' : (ch === 'vchat' ? 'yanio.vchat.v1' : 'yanio.qchat.v1'));
+        const raw = localStorage.getItem(key);
+        const doc = raw ? JSON.parse(raw) : null;
+        if (!doc) return [];
+        if (ch === 'qchat') return (doc.threads && doc.threads[id] && Array.isArray(doc.threads[id].msgs)) ? doc.threads[id].msgs : [];
+        if (ch === 'vchat') return (doc.chats && Array.isArray(doc.chats[id])) ? doc.chats[id] : [];
+        if (ch === 'tchat') return (doc.chats && doc.chats[id] && Array.isArray(doc.chats[id].messages)) ? doc.chats[id].messages : [];
+        return (doc.dms && doc.dms[id] && Array.isArray(doc.dms[id].messages)) ? doc.dms[id].messages : [];
+      } catch (e) { return []; }
+    }
+    const t = rawThread(ch, id);
     return t && Array.isArray(t.msgs) ? t.msgs : [];
   }
   function emitContactMessage(t, m, fwd) {
@@ -354,6 +426,17 @@
       const ok = saveChatForDeliver(d, cid);
       if (ok) fireChatStorage(JSON.stringify(d), cid);
       return ok;
+    }
+    if (ch === 'qchat' || ch === 'vchat' || ch === 'tchat' || ch === 'music') {
+      if (appOff(channelApp(ch))) return false;
+      if (!H.chatBox || typeof H.chatBox.deliver !== 'function') return false;
+      const extra = {};
+      if (opts.fwd) extra.fwd = String(opts.fwd);
+      if (opts.checkId) extra.checkId = String(opts.checkId);
+      if (opts.checkReply) extra.checkReply = 1;
+      if (opts.checkNudge) extra.checkNudge = 1;
+      if (opts.checkFeedback) extra.checkFeedback = 1;
+      return !!H.chatBox.deliver(ch, cid, { text: String(text == null ? '' : text), at: at, fwd: opts.fwd || '', extra: extra }, { from: fromUser ? 'me' : 'ta' });
     }
     const t = ensureThread(ch, cid);
     if (!t || !Array.isArray(t.msgs)) return false;
@@ -397,6 +480,12 @@
       if (ok) fireChatStorage(JSON.stringify(d), cid);
       return ok;
     }
+    if (ch === 'qchat' || ch === 'vchat' || ch === 'tchat' || ch === 'music') {
+      if (appOff(channelApp(ch))) return false;
+      if (!H.chatBox || typeof H.chatBox.deliver !== 'function') return false;
+      const extra = { fwd: '查岗', checkId: rec.id, checkReply: 1 };
+      return !!H.chatBox.deliver(ch, cid, { text: String((item && item.text) || ''), img: String((item && (item.img || item.src)) || ''), at: at, fwd: '查岗', extra: extra }, { from: 'me' });
+    }
     const t = ensureThread(ch, cid);
     if (!t || !Array.isArray(t.msgs)) return false;
     const m = messageFlags(Object.assign({ from: 'me' }, base, item), {});
@@ -438,7 +527,7 @@
         try { pushSynced(ch, item, rec, now); } catch (e) {}
       });
     }
-    const line = pickGroup(GROUPS.close, rec.contactId || activeCid());
+    const line = pickLine(GROUPS.close, rec.contactId || activeCid(), cfg);
     if (line) {
       targets.forEach(function (ch) {
         try {
@@ -498,7 +587,7 @@
       if (now - (Number(rec.at) || 0) < coolMs) return;
       /* 免打扰期间先不追问；字卡库没启用任何追问文案就直接收尾 */
       if (dndOn()) return;
-      const text = pickGroup(GROUPS.nudge, rec.contactId || activeCid());
+      const text = pickLine(GROUPS.nudge, rec.contactId || activeCid(), cfg);
       if (!text) {
         rec.state = 'closed';
         changed = true;
@@ -766,7 +855,11 @@
     const w = {
       chat: isFinite(Number(c && c.chatPct)) ? Number(c.chatPct) : 100,
       sms: isFinite(Number(c && c.smsPct)) ? Number(c.smsPct) : 100,
-      dm: isFinite(Number(c && c.dmPct)) ? Number(c.dmPct) : 100
+      dm: isFinite(Number(c && c.dmPct)) ? Number(c.dmPct) : 100,
+      qchat: isFinite(Number(c && c.qchatPct)) ? Number(c.qchatPct) : 100,
+      vchat: isFinite(Number(c && c.vchatPct)) ? Number(c.vchatPct) : 100,
+      tchat: isFinite(Number(c && c.tchatPct)) ? Number(c.tchatPct) : 100,
+      music: isFinite(Number(c && c.musicPct)) ? Number(c.musicPct) : 100
     };
     const allowed = checkAllowedBoxes(cid);
     const alive = function (ch) { return !appOff(channelApp(ch)); };
@@ -796,18 +889,22 @@
     opts = opts || {};
     if (appOff('checkin')) return { ok: false, reason: 'off' };
     const target = opts.contactId ? String(opts.contactId) : '';
-    const o = relayDoc(target || undefined);
-    if (!o || !o.check) return { ok: false, reason: 'store' };
-    const c = o.check;
-    if (!c.on) return { ok: false, reason: 'off' };
+    const o0 = relayDoc(target || undefined);
+    if (!o0 || !o0.check) return { ok: false, reason: 'store' };
+    const c0 = o0.check;
+    if (!c0.on) return { ok: false, reason: 'off' };
     const proactive = opts.source === 'proactive';
-    if (!proactive && !opts.manual && !c.auto) return { ok: false, reason: 'auto-off' };
-    const cid = target || pickCheckContact(c, opts);
+    if (!proactive && !opts.manual && !c0.auto) return { ok: false, reason: 'auto-off' };
+    const cid = target || pickCheckContact(c0, opts);
+    /* 没指定目标时按权重选出的联系人可能与 active 不同：后续读配置 / 写冷却都落到那位联系人自己的配置 */
+    const o = (target || cid === activeCid()) ? o0 : relayDoc(cid);
+    const c = (o && o.check) || c0;
+    if (!c.on) return { ok: false, reason: 'off' };
     if (pendingAny(o, cid)) return { ok: false, reason: 'pending' };
     if (!opts.manual && !proactive && dndOn()) return { ok: false, reason: 'dnd' };
     const source = proactive ? 'proactive' : (opts.manual ? 'manual' : 'auto');
     const probe = normProbe(opts.probe);
-    const text = pickGroup(GROUPS.open, cid);
+    const text = pickLine(GROUPS.open, cid, c);
     if (!text) return { ok: false, reason: 'empty' };
     const plan = pickChannels(c, cid, !!opts.manual);
     if (!plan.length) return { ok: false, reason: 'perm' };
@@ -830,9 +927,10 @@
     };
     o.checks = [rec].concat(Array.isArray(o.checks) ? o.checks : []);
     if (o.checks.length > 50) o.checks = o.checks.slice(0, 50);
+    if (!o.check) o.check = c;
     o.check.lastAt = at;
     if (opts.manual) o.check.lastRollAt = at;
-    saveRelay(o, target || undefined);
+    saveRelay(o, cid);
     rollLinkage(id);
     emitUpdated();
     return { ok: true, record: rec };
@@ -899,7 +997,8 @@
         const pct = isFinite(Number(c.probePct)) ? Number(c.probePct) : 20;
         /* 刚回完一条查岗不算「新动静」，别紧接着又主动查一次 */
         const nearCheck = (Array.isArray(o.checks) ? o.checks : []).some(function (r) {
-          const at = Number(r && r.at) || 0;
+          if (!r || String(r.contactId || '') !== String(cid)) return false;
+          const at = Number(r.at) || 0;
           return at && probe.lastAt >= at - 2000 && probe.lastAt <= at + 60e3;
         });
         const hit = fresh && coolOk && !nearCheck && !pendingAny(o, cid) && Math.random() * 100 < pct;
@@ -953,6 +1052,9 @@
     LABELS: LABEL,
     pools: pools,
     builtinPools: builtinPools,
+    chatTextPool: chatTextPool,
+    pickLine: pickLine,
+    cardPctOf: cardPctOf,
     config: function () { const o = relayDoc(); return (o && o.check) || null; },
     start: startCheck,
     scan: scanChecks,

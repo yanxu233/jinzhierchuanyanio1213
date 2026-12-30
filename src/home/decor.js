@@ -25,6 +25,11 @@
   const PRESET_NAME = {};
   PRESETS.forEach(function (p) { PRESET_NAME[p.id] = p.name; });
 
+  /* 桌面四页所有固定小组件卡片（key 与 CARD_INFO / D.card / CSS --dc-op-<key> 对应）：
+     post 留言卡、weather 天气、cal 日历、music 音乐、checkrec 查岗记录、favs 联系人收藏、
+     xprof 动态主页、heart TA 心跳、snow 雪迹、sun 向日葵、usage 今日使用、mail 信箱未读。 */
+  const CARD_ORDER = ['post', 'weather', 'cal', 'music', 'checkrec', 'favs', 'xprof', 'heart', 'snow', 'sun', 'usage', 'mail'];
+
   const DEF = {
     wall: { src: '', preset: '', op: 100, blur: 0, dim: 0, scale: 100, y: 50 },
     glass: { tint: '', op: '', blur: '' },
@@ -33,7 +38,7 @@
     text: { color: '' },
     /* post＝情侣头像 / 留言卡的背景图，postOp＝背景图本身的不透明度（1 原图、0 看不见）。
        op 是旧的全局卡片不透明度（保留兼容），ops 是每张卡各自的整卡不透明度；空串表示沿用 op。 */
-    card: { weather: '', cal: '', post: '', xprof: '', sun: '', favs: '', postOp: 100, scrim: 44, op: '', ops: { post: '', weather: '', cal: '', xprof: '', sun: '', favs: '' } },
+    card: { post: '', weather: '', cal: '', music: '', checkrec: '', favs: '', xprof: '', heart: '', snow: '', sun: '', usage: '', mail: '', postOp: 100, scrim: 44, op: '', ops: { post: '', weather: '', cal: '', music: '', checkrec: '', favs: '', xprof: '', heart: '', snow: '', sun: '', usage: '', mail: '' } },
     /* 底栏三件套：外框长条 / 白方块 / 图标名字，各自能单独关；外框默认打开（长圆角玻璃条，把四枚图标框成一个导航栏）。
        size 为空＝与上方宫格同款 58px，有值＝按百分比缩放（走 --dock-scale）。 */
     dock: { label: false, frame: true, tile: true, size: '', v2: false, v3: false },
@@ -43,14 +48,16 @@
     font: { id: '', list: [] },
     /* 图标排列：p1 / p2 / p3 / p4 为四页宫格顺序，dock 为底栏四枚；旧档为空时沿用 HTML 默认顺序。
        只存 app key（data-app），图标图片与桌面数据不动。
-       layoutRev=5 是 2026-12-27 第三页删除红包应用、占卜插在统计左侧：旧版（rev≤4）保存的旧顺序
-       一次性回到新默认，之后再拖动/排序才照常保存，避免老装修档把新页面排列还原成旧顺序。 */
-    layoutRev: 5,
+       layoutRev=6 是 2026-12-30 第一页改为 聊天/xchat/qchat/vchat/相机/浏览器/音乐/tchat，
+       底栏改为 通话/短信/字卡库/回复设置：旧版（rev≤5）保存的旧顺序一次性回到新默认，之后再拖动才保存。 */
+    layoutRev: 6,
     layout: { p1: [], p2: [], p3: [], p4: [], dock: [] },
     /* 自选小组件：用户从装修「小组件」库自己添加，可多个；只存轻量内容，图片走 mref。
        { id, type: clock/countdown/anniv/note/photo/quote/compass/heart/reading/memory, page:1..4, span:1半宽|2通栏,
          title, text, date:'YYYY-MM-DD', src, n:每日一句换句次数, at } */
-    widgets: []
+    widgets: [],
+    /* 保存的装修方案：每项 { id, name, at, data:{wall,glass,icon,text,card,dock,icons,layout,widgets,fontId} } */
+    presets: []
   };
 
   /* ---------------- 布局：应用清单与默认排列 ----------------
@@ -194,6 +201,14 @@
     return s.trim().slice(0, max);
   }
   function cwDateOk(v) { return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v); }
+  /* 自选小组件的图片引用：正常是 mref:…，极小图会以内联 dataURL 返回
+     （媒体库 1.5KB 以下不落库），不能按 400 字符截断，否则内联图会坏掉。 */
+  function cwMediaRef(v) {
+    const s = typeof v === 'string' ? v : '';
+    if (!s) return '';
+    if (s.indexOf('data:') === 0) return s.length <= 600000 ? s : '';
+    return s.slice(0, 400);
+  }
   function normalizeWidgets(raw) {
     const out = [];
     if (!Array.isArray(raw)) return out;
@@ -218,7 +233,8 @@
         title: cwCleanText(x.title, 20, false),
         text: cwCleanText(x.text, 260, true),
         date: cwDateOk(x.date) ? x.date : '',
-        src: typeof x.src === 'string' ? x.src.slice(0, 400) : '',
+        src: cwMediaRef(x.src),
+        bg: cwMediaRef(x.bg),
         n: Math.max(0, Math.min(9999, Math.floor(Number(x.n) || 0))),
         at: Number(x.at) || Date.now()
       });
@@ -280,8 +296,32 @@
     return M.put(name, dataUrl);
   }
   /* 只回收装修自己造的图，相册 / 聊天头像的 mref 是共用的 */
+  function collectDecorRefs(src, set) {
+    if (!src || typeof src !== 'object') return;
+    if (src.wall && src.wall.src) set[src.wall.src] = 1;
+    if (src.card && typeof src.card === 'object') {
+      CARD_ORDER.forEach(function (k) { if (src.card[k]) set[src.card[k]] = 1; });
+    }
+    if (src.icons && typeof src.icons === 'object') {
+      Object.keys(src.icons).forEach(function (k) { if (src.icons[k]) set[src.icons[k]] = 1; });
+    }
+    (Array.isArray(src.widgets) ? src.widgets : []).forEach(function (w) {
+      if (!w) return;
+      if (w.src) set[w.src] = 1;
+      if (w.bg) set[w.bg] = 1;
+    });
+    (Array.isArray(src.presets) ? src.presets : []).forEach(function (p) {
+      if (p && p.data) collectDecorRefs(p.data, set);
+    });
+  }
+  function liveDecorRefs() {
+    const set = {};
+    try { if (typeof D !== 'undefined' && D) collectDecorRefs(D, set); } catch (e) {}
+    return set;
+  }
   function dropMedia(ref) {
     if (!ref || String(ref).indexOf('mref:decor-') !== 0) return;
+    if (liveDecorRefs()[ref]) return;
     const M = media();
     if (M) M.remove(M.nameFrom(ref));
   }
@@ -316,19 +356,16 @@
     const t = src.text || {};
     d.text.color = hexOk(t.color) ? t.color : '';
     const c = src.card || {};
-    d.card.weather = typeof c.weather === 'string' ? c.weather : '';
-    d.card.cal = typeof c.cal === 'string' ? c.cal : '';
-    d.card.post = typeof c.post === 'string' ? c.post : '';
-    d.card.xprof = typeof c.xprof === 'string' ? c.xprof : '';
-    d.card.sun = typeof c.sun === 'string' ? c.sun : '';
-    d.card.favs = typeof c.favs === 'string' ? c.favs : '';
+    CARD_ORDER.forEach(function (k) {
+      d.card[k] = typeof c[k] === 'string' ? c[k] : '';
+    });
     d.card.postOp = num(c.postOp, 100, 0, 100);
     d.card.scrim = num(c.scrim, 44, 0, 90);
     d.card.op = (c.op === '' || c.op == null) ? '' : num(c.op, 100, 0, 100);
     const legacyOp = d.card.op;
     const co = (c.ops && typeof c.ops === 'object') ? c.ops : {};
-    d.card.ops = { post: '', weather: '', cal: '', xprof: '', sun: '', favs: '' };
-    ['post', 'weather', 'cal', 'xprof', 'sun', 'favs'].forEach(function (k) {
+    d.card.ops = {};
+    CARD_ORDER.forEach(function (k) {
       const v = co[k];
       d.card.ops[k] = (v === '' || v == null) ? legacyOp : num(v, 100, 0, 100);
     });
@@ -367,9 +404,35 @@
       });
     });
     if (sf.id && seenFont[String(sf.id)]) d.font.id = String(sf.id);
-    d.layoutRev = 5;
-    d.layout = normalizeLayout(Number(src.layoutRev) >= 5 && src.layout && typeof src.layout === 'object' ? src.layout : null);
+    d.layoutRev = 6;
+    d.layout = normalizeLayout(Number(src.layoutRev) >= 6 && src.layout && typeof src.layout === 'object' ? src.layout : null);
     d.widgets = normalizeWidgets(src.widgets);
+    d.presets = [];
+    if (Array.isArray(src.presets)) {
+      const seenP = {};
+      src.presets.slice(0, 8).forEach(function (x, i) {
+        if (!x || typeof x !== 'object' || !x.data || typeof x.data !== 'object') return;
+        let data = x.data;
+        try { data = JSON.parse(JSON.stringify(data)); } catch (e) { return; }
+        /* 用 normalization 洗一遍，避免坏数据把桌面样式带崩 */
+        let snap = null;
+        try { snap = normalize({ wall: data.wall, glass: data.glass, icon: data.icon, text: data.text, card: data.card, dock: data.dock, icons: data.icons, layoutRev: 6, layout: data.layout, widgets: data.widgets }); } catch (e) { snap = null; }
+        if (!snap) return;
+        let id = String(x.id || ('pr_' + Date.now().toString(36) + i)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+        if (!id || seenP[id]) id = 'pr_' + i + '_' + Date.now().toString(36);
+        seenP[id] = 1;
+        d.presets.push({
+          id: id,
+          name: String(x.name || ('方案 ' + (d.presets.length + 1))).slice(0, 20) || ('方案 ' + (d.presets.length + 1)),
+          at: Number(x.at) || Date.now(),
+          data: {
+            wall: snap.wall, glass: snap.glass, icon: snap.icon, text: snap.text, card: snap.card,
+            dock: snap.dock, icons: snap.icons, layout: snap.layout, widgets: snap.widgets,
+            fontId: String(data.fontId || snap.font.id || '').slice(0, 40)
+          }
+        });
+      });
+    }
     return d;
   }
   function load() {
@@ -539,12 +602,11 @@
     home.style.setProperty('--dc-scrim', String(D.card.scrim / 100));
     /* 不用全局 --dc-op：每张卡各有 --dc-op-<key>，占位父级变量，克隆预览也会自动跟随 */
     if (home.style.getPropertyValue('--dc-op')) home.style.removeProperty('--dc-op');
-    [['post', '#home-wall'], ['weather', '#w-weather'], ['cal', '#w-cal'], ['xprof', '#p2-xprof'], ['sun', '#p2-sun']].forEach(function (row) {
-      const key = row[0];
+    CARD_ORDER.forEach(function (key) {
       const ratio = String(cardOpacityOf(key));
       const varName = '--dc-op-' + key;
       if (home.style.getPropertyValue(varName) !== ratio) home.style.setProperty(varName, ratio);
-      const el = $(row[1]);
+      const el = CARD_INFO[key] ? $(CARD_INFO[key].sel) : null;
       if (!el) return;
       const ref = D.card[key];
       const src = ref ? mediaSrc(ref) : '';
@@ -726,7 +788,7 @@
   }
 
   /* ---------------- 面板 ---------------- */
-  const TABS = [['wall', '壁纸'], ['widgets', '小组件'], ['icons', '图标'], ['layout', '布局'], ['style', '风格']];
+  const TABS = [['wall', '壁纸'], ['widgets', '小组件'], ['icons', '图标'], ['layout', '布局'], ['style', '风格'], ['plans', '方案']];
   const PANES = {};
 
   /* 自制取色层：色板 + 色号输入，代替浏览器原生取色面板 */
@@ -827,18 +889,28 @@
       (src ? '<img src="' + esc(src) + '" alt="">' : '') + '</span>';
   }
 
-  /* 桌面小组件：卡片 key ↔ 桌面上的真实元素 / 中文名 */
+  /* 桌面小组件：卡片 key ↔ 桌面上的真实元素 / 中文名（四页所有固定卡片都走同一套背景与透明度） */
   const CARD_INFO = {
     post: { sel: '#home-wall', name: '情侣头像卡' },
     weather: { sel: '#w-weather', name: '天气卡' },
     cal: { sel: '#w-cal', name: '日历卡' },
+    music: { sel: '#p2-music', name: '音乐卡' },
+    checkrec: { sel: '#p2-checkrec', name: '查岗记录卡' },
+    favs: { sel: '#p2-favs', name: '联系人收藏卡' },
     xprof: { sel: '#p2-xprof', name: '动态主页卡' },
-    sun: { sel: '#p2-sun', name: '向日葵卡' }
+    heart: { sel: '#p3-heart', name: 'TA 心跳卡' },
+    snow: { sel: '#p3-snow', name: '雪迹卡' },
+    sun: { sel: '#p2-sun', name: '向日葵卡' },
+    usage: { sel: '#p4-usage', name: '今日使用卡' },
+    mail: { sel: '#p4-mail', name: '信箱未读卡' }
   };
   const CARD_BY_ID = {
     'home-wall': 'post', 'w-weather': 'weather', 'w-cal': 'cal',
-    'p2-xprof': 'xprof', 'p2-sun': 'sun'
+    'p2-music': 'music', 'p2-checkrec': 'checkrec', 'p2-favs': 'favs',
+    'p2-xprof': 'xprof', 'p3-heart': 'heart', 'p3-snow': 'snow',
+    'p2-sun': 'sun', 'p4-usage': 'usage', 'p4-mail': 'mail'
   };
+  const CARD_SELECTOR = CARD_ORDER.map(function (k) { return CARD_INFO[k].sel; }).join(',');
   function cardKeyOf(el) {
     return el && el.id ? (CARD_BY_ID[el.id] || '') : '';
   }
@@ -854,6 +926,10 @@
       const srcEl = info ? $(info.sel) : null;
       slot.innerHTML = '';
       if (!srcEl) { slot.innerHTML = '<span class="dc-pv-empty">暂无预览</span>'; return; }
+      if (srcEl.getAttribute && srcEl.getAttribute('data-uninstalled') === '1') {
+        slot.innerHTML = '<span class="dc-pv-empty">应用已卸载，桌面暂不显示</span>';
+        return;
+      }
       const clone = srcEl.cloneNode(true);
       if (clone.id) clone.removeAttribute('id');
       clone.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });
@@ -900,6 +976,8 @@
   let cwTargetPage = 1;
   let cwDayKey = '';
   let cwMinuteKey = '';
+  let cwHasClock = false;
+  const cwHostSig = { 1: '', 2: '', 3: '', 4: '' };
   function cwPad2(n) { return n < 10 ? '0' + n : String(n); }
   function cwYmd(d) { return d.getFullYear() + '-' + cwPad2(d.getMonth() + 1) + '-' + cwPad2(d.getDate()); }
   function cwParseYmd(s) {
@@ -1015,7 +1093,8 @@
     if (!root || typeof root !== 'object') return null;
     const cid = cwActiveContact();
     const s = root.byContact && root.byContact[cid];
-    let cur = s && s.cur ? s.cur : (root.cur || null);
+    /* 旧版根级 cur 只属于默认联系人；其他联系人没有自己的感知时不能借来显示 */
+    let cur = s && s.cur ? s.cur : (cid === 'ta' ? (root.cur || null) : null);
     if (!cur || typeof cur !== 'object') return null;
     return {
       dir: String(cur.dir || '无法判断'),
@@ -1166,7 +1245,9 @@
     return '';
   }
   function cwCardHtml(w, now) {
-    const cls = 'cw-card cw-type-' + w.type + ' cw-span-' + (w.span === 2 ? 2 : 1);
+    const bgSrc = w.bg ? mediaSrc(w.bg) : '';
+    const cls = 'cw-card cw-type-' + w.type + ' cw-span-' + (w.span === 2 ? 2 : 1) + (bgSrc ? ' has-bg' : '');
+    const bgStyle = bgSrc ? ' style="--dc-img:url(&quot;' + esc(bgSrc.replace(/"/g, '%22')) + '&quot;)"' : '';
     const kicker = esc(w.title || CW_TYPES[w.type]);
     let inner = '';
     if (w.type === 'clock') {
@@ -1277,7 +1358,7 @@
           '<b>相册里还没有照片</b><em>点一下打开相册</em></span>';
       }
     }
-    return '<button type="button" class="' + cls + '" data-cw-id="' + esc(w.id) + '" aria-label="' +
+    return '<button type="button" class="' + cls + '"' + bgStyle + ' data-cw-id="' + esc(w.id) + '" aria-label="' +
       esc(CW_TYPES[w.type] + (w.title ? '：' + w.title : '')) + '">' + inner + '</button>';
   }
   function cwEnsureHost(pageNo) {
@@ -1312,6 +1393,7 @@
   let cwRefreshTimer = null;
   function cwScheduleRefresh() {
     if (cwRefreshTimer) return;
+    if (!(D.widgets || []).length) return;
     cwRefreshTimer = setTimeout(function () {
       cwRefreshTimer = null;
       cwHeartCache.key = '';
@@ -1324,6 +1406,7 @@
     cwDayKey = cwYmd(now);
     cwMinuteKey = cwMinuteOf(now);
     const list = D.widgets || [];
+    cwHasClock = list.some(function (w) { return w && w.type === 'clock'; });
     for (let p = 1; p <= 4; p++) {
       const host = cwEnsureHost(p);
       if (!host) continue;
@@ -1331,10 +1414,16 @@
       const page = document.querySelector('.p' + p + '-page');
       if (page) page.classList.toggle('has-cw', items.length > 0);
       host.classList.toggle('on', items.length > 0);
-      host.innerHTML = items.map(function (w) { return cwCardHtml(w, now); }).join('');
+      /* 内容没变就不重写 DOM：跨页写入 / 定时补刷时不再把整组组件反复重建 */
+      const html = items.map(function (w) { return cwCardHtml(w, now); }).join('');
+      if (cwHostSig[p] !== html) {
+        host.innerHTML = html;
+        cwHostSig[p] = html;
+      }
     }
   }
   function cwTick() {
+    if (document.hidden) return;
     const now = new Date();
     const dk = cwYmd(now);
     if (dk !== cwDayKey) {
@@ -1352,6 +1441,7 @@
       cwMinuteKey = mk;
       if (cwHasLiveWidgets()) { cwHeartCache.key = ''; cwScheduleRefresh(); }
     }
+    if (!cwHasClock) return;
     const t = cwClockTime(now);
     const dt = cwClockDate(now);
     document.querySelectorAll('[data-cw-clock-time]').forEach(function (el) { if (el.textContent !== t) el.textContent = t; });
@@ -1446,6 +1536,7 @@
       if (i >= 0) list.splice(i, 1);
       save();
       dropMedia(w.src);
+      if (w.bg && w.bg !== w.src) dropMedia(w.bg);
       renderCustomWidgets();
       closeMini();
       if (sheet) paintPane();
@@ -1492,6 +1583,14 @@
           '<button class="dc-mini-btn" type="button" data-cw-photo-up>' + (src ? '更换图片' : '上传图片') + '</button>' +
           (src ? '<button class="dc-mini-btn ghost" type="button" data-cw-photo-clear>清除图片</button>' : '') +
         '</div>';
+    } else {
+      const bgSrc = w.bg ? mediaSrc(w.bg) : '';
+      html += '<div class="cw-field"><label>卡片背景图</label>' +
+        '<div class="cw-bg-edit">' + (bgSrc ? '<img src="' + esc(bgSrc) + '" alt="">' : '<span>还没有背景图</span>') + '</div>' +
+        '<div class="dc-mini-actrow">' +
+          '<button class="dc-mini-btn" type="button" data-cw-bg-up>' + (bgSrc ? '更换背景图' : '上传背景图') + '</button>' +
+          (bgSrc ? '<button class="dc-mini-btn ghost" type="button" data-cw-bg-clear>清除背景</button>' : '') +
+        '</div></div>';
     }
     html += '<div class="cw-opts">' +
         '<div class="cw-opt"><span>宽度</span>' + cwSeg('data-cw-span', [[1, '半宽'], [2, '通栏']], w.span) + '</div>' +
@@ -1565,6 +1664,22 @@
         closeMini();
         openWidgetEditor(id);
         H.toast('已清除图片');
+      });
+      const bgUp = el.querySelector('[data-cw-bg-up]');
+      if (bgUp) bgUp.addEventListener('click', function () { closeMini(); askFile('cwbg', id); });
+      const bgClear = el.querySelector('[data-cw-bg-clear]');
+      if (bgClear) bgClear.addEventListener('click', function () {
+        const cur = cwFind(id);
+        if (!cur || !cur.bg) return;
+        const old = cur.bg;
+        cur.bg = '';
+        save();
+        dropMedia(old);
+        renderCustomWidgets();
+        if (sheet) paintPane();
+        closeMini();
+        openWidgetEditor(id);
+        H.toast('已清除背景图');
       });
       const del = el.querySelector('[data-cw-del]');
       if (del) del.addEventListener('click', function () { removeCustomWidget(id); });
@@ -1684,23 +1799,17 @@
       '</div>' +
       '<div class="dc-kicker">卡片预览与背景</div>' +
       '<div class="dc-group">' +
-        cardBlock('post', '情侣头像卡') +
-        cardBlock('weather', '天气卡') +
-        cardBlock('cal', '日历卡') +
-        cardBlock('xprof', '动态主页卡') +
-        cardBlock('sun', '向日葵卡') +
+        CARD_ORDER.map(function (k) { return cardBlock(k, CARD_INFO[k].name); }).join('') +
       '</div>' +
       '<div class="dc-kicker">透明度与蒙版</div>' +
       '<div class="dc-group">' +
-        slider('card.ops.post', '情侣头像卡不透明度', 0, 100, '%', 100) +
-        slider('card.ops.weather', '天气卡不透明度', 0, 100, '%', 100) +
-        slider('card.ops.cal', '日历卡不透明度', 0, 100, '%', 100) +
-        slider('card.ops.xprof', '动态主页卡不透明度', 0, 100, '%', 100) +
-        slider('card.ops.sun', '向日葵卡不透明度', 0, 100, '%', 100) +
+        CARD_ORDER.map(function (k) {
+          return slider('card.ops.' + k, CARD_INFO[k].name + '不透明度', 0, 100, '%', 100);
+        }).join('') +
         slider('card.postOp', '留言卡背景图不透明度', 0, 100, '%', 100) +
         slider('card.scrim', '白色蒙版', 0, 90, '%', 44) +
       '</div>' +
-      '<p class="dc-note">上面是两页桌面卡片的真实预览，拖滑杆、换图、桌面内容更新都会实时同步；点桌面上的任意小组件（第二页的动态主页卡、向日葵卡也一样）都能直接设背景图、调不透明度。不透明度调低后整张卡（含背景图）都会透出壁纸，字一直不受影响。「白色蒙版」越大图越洗白；留言卡还能单独用「背景图不透明度」控制图片浓度。</p>';
+      '<p class="dc-note">上面是四页桌面小组件的真实预览，拖滑杆、换图、桌面内容更新都会实时同步；点桌面上的任意小组件（第二页的音乐卡 / 查岗 / 收藏，第三页的动态主页 / 心跳 / 雪迹，第四页的向日葵 / 今日使用 / 信箱未读）都能直接设背景图、调不透明度。不透明度调低后整张卡（含背景图）都会透出壁纸，字一直不受影响。「白色蒙版」越大图越洗白；留言卡还能单独用「背景图不透明度」控制图片浓度。</p>';
   };
 
   PANES.icons = function () {
@@ -1793,6 +1902,35 @@
         '<button class="dc-btn ghost" type="button" data-dc-layout-reset>恢复默认排列</button>' +
       '</div>' +
       '<p class="dc-note">排列存在 yanio.decor.v1 的布局字段里，只改图标顺序与所在栏；图标图片、透明度、桌面小组件与聊天数据都不受影响。</p>';
+  };
+
+  PANES.plans = function () {
+    const list = Array.isArray(D.presets) ? D.presets : [];
+    const rows = list.map(function (p) {
+      return '<div class="dc-row static">' +
+        '<span class="dc-txt"><b>' + esc(p.name || '方案') + '</b><em>' + esc(presetTimeText(p.at)) + '</em></span>' +
+        '<span class="dc-inline">' +
+          '<button class="dc-btn mini" type="button" data-dc-preset-use="' + esc(p.id) + '">套用</button>' +
+          '<button class="dc-btn mini ghost" type="button" data-dc-preset-del="' + esc(p.id) + '">删除</button>' +
+        '</span>' +
+      '</div>';
+    }).join('');
+    return '<div class="dc-kicker">保存方案</div>' +
+      '<div class="dc-group">' +
+        '<div class="dc-row static">' +
+          '<span class="dc-txt">当前装修存为方案<em>壁纸、卡片背景、透明度、图标、布局、自选小组件和配色一起保存，最多 8 个</em></span>' +
+          '<button class="dc-btn mini" type="button" data-dc-preset-save>保存当前</button>' +
+        '</div>' +
+        (rows || '<div class="dc-row static"><span class="dc-txt">还没有保存的方案<em>先调好装修，再点上面的「保存当前」</em></span></div>') +
+      '</div>' +
+      '<div class="dc-kicker">恢复默认</div>' +
+      '<div class="dc-group">' +
+        '<div class="dc-row static">' +
+          '<span class="dc-txt">恢复默认装修<em>清除壁纸、背景图、自定义图标、布局、颜色和自选小组件；聊天 / 字卡 / 相册等数据不受影响</em></span>' +
+          '<button class="dc-btn mini ghost" type="button" data-dc-reset>恢复默认</button>' +
+        '</div>' +
+      '</div>' +
+      '<p class="dc-note">方案只存在本机装修数据里；套用方案不会删除当前数据，也不会动桌面聊天记录与相册。</p>';
   };
 
   PANES.style = function () {
@@ -2203,6 +2341,24 @@
         H.toast('图片小组件已更新');
         return;
       }
+      if (job.kind === 'cwbg') {
+        const cur = cwFind(job.key);
+        if (!cur) return;
+        H.toast('正在处理图片…');
+        const data = await Y.util.compressImage(file, 1100, .8);
+        if (!(await canDecode(data))) { H.toast('这张图读不出来'); return; }
+        const ref = await mediaPut('decor-cwb-' + job.key + '-' + Date.now(), data);
+        if (!ref) { H.toast('这张图读不出来'); return; }
+        const old = cur.bg;
+        cur.bg = ref;
+        save();
+        if (old && old !== ref) dropMedia(old);
+        renderCustomWidgets();
+        if (sheet) paintPane();
+        if (decorOn) openWidgetEditor(cur.id);
+        H.toast('小组件背景已更新');
+        return;
+      }
       if (job.kind === 'icon') {
         H.toast('正在处理图标…');
         const data = await squareDataUrl(file, 256, .9);
@@ -2422,6 +2578,12 @@
         return;
       }
 
+      if (e.target.closest('[data-dc-preset-save]')) { savePreset(); return; }
+      const presetUse = e.target.closest('[data-dc-preset-use]');
+      if (presetUse) { usePreset(presetUse.dataset.dcPresetUse || ''); return; }
+      const presetDel = e.target.closest('[data-dc-preset-del]');
+      if (presetDel) { delPreset(presetDel.dataset.dcPresetDel || ''); return; }
+
       if (e.target.closest('[data-dc-reset]')) {
         resetDecor(false);
       }
@@ -2466,6 +2628,52 @@
     return true;
   }
 
+  /* ---------------- 触屏滑杆防误触 ----------------
+     原先每项设置就是一根原生 range：上下滑面板时手指擦过滑轨，range 会直接吃掉手势并改值。
+     触屏下把原生 range 设为 pointer-events:none，改由 .dc-slider-ctl 识别「明显横向拖动」才调值；
+     纵向滑动完全不拦截，交给面板滚动，拖动也支持按住后继续横向移动。 */
+  let touchRange = null;
+  function setRangeFromX(range, clientX) {
+    if (!range) return;
+    const rc = range.getBoundingClientRect();
+    if (!rc || rc.width <= 0) return;
+    const min = Number(range.min) || 0;
+    const max = Number(range.max) || 100;
+    const ratio = Math.max(0, Math.min(1, (clientX - rc.left) / rc.width));
+    const next = Math.round(min + ratio * (max - min));
+    if (String(next) === String(range.value)) return;
+    range.value = String(next);
+    onRangeInput({ target: range });
+  }
+  document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'mouse' || e.button) return;
+    const ctl = e.target && e.target.closest ? e.target.closest('.dc-slider-ctl') : null;
+    if (!ctl || (e.target.closest && e.target.closest('.dc-step'))) return;
+    const range = ctl.querySelector('input[type=range]');
+    if (!range) return;
+    touchRange = { range: range, ctl: ctl, id: e.pointerId, x: e.clientX, y: e.clientY, active: false };
+  }, { passive: true });
+  document.addEventListener('pointermove', function (e) {
+    if (!touchRange || e.pointerId !== touchRange.id) return;
+    const dx = e.clientX - touchRange.x;
+    const dy = e.clientY - touchRange.y;
+    if (!touchRange.active) {
+      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 6) { touchRange = null; return; }
+      if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+        touchRange.active = true;
+        try { if (touchRange.ctl.setPointerCapture) touchRange.ctl.setPointerCapture(e.pointerId); } catch (err) {}
+        setRangeFromX(touchRange.range, e.clientX);
+      }
+      return;
+    }
+    setRangeFromX(touchRange.range, e.clientX);
+  }, { passive: true });
+  function endTouchRange(e) {
+    if (touchRange && (!e || e.pointerId === touchRange.id)) touchRange = null;
+  }
+  document.addEventListener('pointerup', endTouchRange, { passive: true });
+  document.addEventListener('pointercancel', endTouchRange, { passive: true });
+
   function setPreset(id) {
     if (!PRESET_NAME[id]) return;
     const old = D.wall.src;
@@ -2502,26 +2710,115 @@
     H.toast('壁纸已换成相册照片');
   }
 
+  /* ---------------- 装修方案：保存 / 套用 / 删除 ---------------- */
+  function presetSnapshot() {
+    let data = null;
+    try {
+      data = JSON.parse(JSON.stringify({
+        wall: D.wall, glass: D.glass, icon: D.icon, text: D.text, card: D.card, dock: D.dock,
+        icons: D.icons, layout: D.layout, widgets: D.widgets, fontId: D.font.id || ''
+      }));
+    } catch (e) { data = null; }
+    return data || {};
+  }
+  function presetTimeText(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    const p = function (n) { return n < 10 ? '0' + n : '' + n; };
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function savePreset() {
+    if (!Array.isArray(D.presets)) D.presets = [];
+    const names = {};
+    D.presets.forEach(function (p) { if (p && p.name) names[p.name] = 1; });
+    let n = 1;
+    while (names['方案 ' + n]) n++;
+    const item = {
+      id: 'pr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      name: '方案 ' + n,
+      at: Date.now(),
+      data: presetSnapshot()
+    };
+    D.presets.unshift(item);
+    while (D.presets.length > 8) {
+      const oldP = D.presets.pop();
+      if (oldP && oldP.data) {
+        const set = {};
+        collectDecorRefs(oldP.data, set);
+        try { delete oldP.data; } catch (e) {}
+        Object.keys(set).forEach(dropMedia);
+      }
+    }
+    save();
+    if (sheet) paintPane();
+    H.toast('已保存 ' + item.name);
+  }
+  function usePreset(id) {
+    const item = (D.presets || []).filter(function (p) { return p && p.id === id; })[0];
+    if (!item || !item.data) { H.toast('这个方案不存在了'); return; }
+    let data = {};
+    try { data = JSON.parse(JSON.stringify(item.data)); } catch (e) { data = {}; }
+    const keepPresets = D.presets;
+    const keepFont = D.font && Array.isArray(D.font.list) ? D.font.list : [];
+    let snap = null;
+    try {
+      snap = normalize({ wall: data.wall, glass: data.glass, icon: data.icon, text: data.text, card: data.card, dock: data.dock, icons: data.icons, layoutRev: 6, layout: data.layout, widgets: data.widgets });
+    } catch (e) { snap = null; }
+    if (!snap) { H.toast('这个方案读不出来'); return; }
+    D.wall = snap.wall;
+    D.glass = snap.glass;
+    D.icon = snap.icon;
+    D.text = snap.text;
+    D.card = snap.card;
+    D.dock = snap.dock;
+    D.icons = snap.icons;
+    D.layout = snap.layout;
+    D.layoutRev = 6;
+    D.widgets = snap.widgets;
+    D.font = {
+      id: (data.fontId && keepFont.some(function (f) { return f && f.id === data.fontId; })) ? data.fontId : ((D.font && D.font.id) || ''),
+      list: keepFont
+    };
+    D.presets = keepPresets;
+    save();
+    refreshGlobalFont();
+    applyAll();
+    applyLayout(true);
+    renderCustomWidgets();
+    closeMini();
+    if (sheet) paintAllPanes();
+    H.toast('已套用 ' + item.name);
+  }
+  function delPreset(id) {
+    if (!Array.isArray(D.presets)) return;
+    const i = D.presets.findIndex(function (p) { return p && p.id === id; });
+    if (i < 0) return;
+    const removed = D.presets.splice(i, 1)[0];
+    save();
+    if (removed && removed.data) {
+      const set = {};
+      collectDecorRefs(removed.data, set);
+      Object.keys(set).forEach(dropMedia);
+    }
+    if (sheet) paintPane();
+    H.toast('已删除方案');
+  }
+
   /* 重置：装饰图片一起回收；桌面数据（字卡 / 相册 / 短信）不动 */
   function resetDecor(quiet) {
     const run = function () {
       const refs = [];
-      if (D.wall.src) refs.push(D.wall.src);
-      if (D.card.weather) refs.push(D.card.weather);
-      if (D.card.cal) refs.push(D.card.cal);
-      if (D.card.post) refs.push(D.card.post);
-      if (D.card.xprof) refs.push(D.card.xprof);
-      if (D.card.sun) refs.push(D.card.sun);
-      if (D.card.favs) refs.push(D.card.favs);
-      (D.widgets || []).forEach(function (w) { if (w && w.src) refs.push(w.src); });
-      Object.keys(D.icons).forEach(function (k) { refs.push(D.icons[k]); });
-      refs.forEach(dropMedia);
+      const set = {};
+      collectDecorRefs(D, set);
+      Object.keys(set).forEach(function (r) { refs.push(r); });
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
       if (window.YanioGlobalFont) { try { window.YanioGlobalFont.clearAll(); } catch (e) {} }
       try { localStorage.removeItem(HOME_KEY); } catch (e) {}
       D = normalize(null);
+      /* 方案也一起清掉；重置后再回收旧图，否则 dropMedia 会被旧方案里的引用拦住 */
+      refs.forEach(dropMedia);
       refreshGlobalFont();
       applyAll();
+      applyLayout(true);
       renderCustomWidgets();
       closeMini();
       if (sheet) { paintAllPanes(); setTab('wall', ''); }
@@ -2548,7 +2845,7 @@
   function locateLayoutKey(L, key) {
     if (!L) return null;
     for (let i = 0; i < 4; i++) {
-      const c = i === 0 ? 'p1' : (i === 1 ? 'p2' : (i === 2 ? 'p3' : 'p4'));
+      const c = 'p' + (i + 1);
       const arr = Array.isArray(L[c]) ? L[c] : null;
       if (!arr) continue;
       const idx = arr.indexOf(key);
@@ -2603,7 +2900,10 @@
     }
     const grid = el.closest && el.closest('.p1-apps,.p2-apps,.p3-apps,.p4-apps,#dock');
     if (grid) {
-      const c = grid.id === 'dock' ? 'dock' : (grid.classList.contains('p1-apps') ? 'p1' : (grid.classList.contains('p2-apps') ? 'p2' : (grid.classList.contains('p3-apps') ? 'p3' : 'p4')));
+      const c = grid.id === 'dock' ? 'dock'
+        : grid.classList.contains('p1-apps') ? 'p1'
+        : grid.classList.contains('p2-apps') ? 'p2'
+        : grid.classList.contains('p3-apps') ? 'p3' : 'p4';
       const near = nearestLayoutApp(grid, x, y, dragKey);
       if (near) {
         const r = near.getBoundingClientRect();
@@ -2903,7 +3203,7 @@
     if (decorOn || e.button === 2 || e.isPrimary === false) return;
     if (!home || skipTarget(e.target)) return;
     const appBtn = desktopIconTarget(e.target);
-    const widgetBtn = e.target.closest ? e.target.closest('[data-wall],#w-weather,#w-cal,#home-wall,#home-widgets,.p2-card,.cw-card') : null;
+    const widgetBtn = e.target.closest ? e.target.closest('[data-wall],#home-widgets,.p2-card,.p3-mini,.cw-card,' + CARD_SELECTOR) : null;
     if (press) clearTimeout(press.timer);
     press = {
       x: e.clientX,
@@ -2971,7 +3271,7 @@
       openWidgetEditor(cwCard.dataset.cwId || '');
       return;
     }
-    const card = e.target.closest('#w-weather,#w-cal,#home-wall,#p2-xprof,#p2-sun');
+    const card = e.target.closest(CARD_SELECTOR);
     if (card) {
       e.preventDefault();
       e.stopPropagation();
@@ -3001,7 +3301,7 @@
     }
     /* 键盘操作时第二页主页卡是 div[role=button]，别让它的 Enter/Space 直接跳动态页 */
     if (e.key === 'Enter' || e.key === ' ') {
-      const card = e.target && e.target.closest ? e.target.closest('#w-weather,#w-cal,#home-wall,#p2-xprof,#p2-sun') : null;
+      const card = e.target && e.target.closest ? e.target.closest(CARD_SELECTOR) : null;
       if (card && !(e.target.closest('[data-wall],.dc-layer,.dc-mini-layer,.decor-bar'))) {
         e.preventDefault();
         e.stopPropagation();
@@ -3079,11 +3379,21 @@
   /* 只读动态组件：新消息 / 动态 / 读读写完 / 离开面板 / 媒体就绪时补刷 */
   ['yanio:contact-message', 'yanio:social', 'yanio:identity', 'yanio:panel-close',
     'yanio:reading-message', 'yanio-media-ready', 'yanio-media-updated', 'yanio-media-loaded',
-    'yanio-state-write', 'yanio-chat-persisted', 'yanio-chat-hydrated'].forEach(function (name) {
+    'yanio-chat-persisted', 'yanio-chat-hydrated'].forEach(function (name) {
     window.addEventListener(name, function () {
       cwQuoteCache.key = '';
       cwScheduleRefresh();
     });
+  });
+  /* 本地写入只认和自选小组件相关的键（保活计时 / 使用时长等高频写入不再触发重画） */
+  window.addEventListener('yanio-state-write', function (e) {
+    const k = e && e.detail ? String(e.detail.key || '') : '';
+    if (!k) return;
+    if (!(k === 'yanio.glass.home.v1' || k === 'yanio.reading.v1' || k === 'yanio.compass.v1' ||
+      k === 'yanio.chat.v1' || k.indexOf('yanio.chat.v1.archive.') === 0)) return;
+    if (!(D.widgets || []).length) return;
+    cwQuoteCache.key = '';
+    cwScheduleRefresh();
   });
   window.addEventListener('storage', function (e) {
     const k = e && e.key ? String(e.key) : '';
@@ -3122,8 +3432,8 @@
   try {
     if (typeof MutationObserver === 'function') {
       const pvMo = new MutationObserver(schedulePreviewRefresh);
-      ['home-wall', 'w-weather', 'w-cal', 'p2-xprof', 'p2-sun'].forEach(function (id) {
-        const el = document.getElementById(id);
+      CARD_ORDER.forEach(function (key) {
+        const el = CARD_INFO[key] ? $(CARD_INFO[key].sel) : null;
         if (el) pvMo.observe(el, {
           childList: true, subtree: true, characterData: true,
           attributes: true, attributeFilter: ['class', 'style', 'src', 'hidden']

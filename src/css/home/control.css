@@ -427,3 +427,88 @@ body.night .home-notify-check{background:rgba(255,255,255,.1);border-color:rgba(
   font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums;
 }
 html.night .mm-slider input[type=range],body.night .mm-slider input[type=range]{accent-color:#ece9e1}
+
+/* 后台保活真实时段：24 小时时间轴 + 后台/前台分段 + 30 天柱状图 */
+.keep-tl-wrap{
+  margin-top:9px;padding:10px 11px 11px;border-radius:13px;
+  background:#f7f7f6;border:1px solid rgba(38,36,31,.05);
+}
+.keep-tl-now{
+  margin-bottom:9px;padding:7px 9px;border-radius:9px;
+  font-size:10px;line-height:1.5;color:var(--ink-2);
+  background:rgba(38,36,31,.04);font-variant-numeric:tabular-nums;
+}
+.keep-tl-now.on{color:var(--ink);background:rgba(38,36,31,.075);font-weight:600}
+.keep-tl-dayhead{display:flex;align-items:baseline;gap:6px;margin-bottom:7px}
+.keep-tl-dayhead b{font-size:11px;font-weight:600;color:var(--ink)}
+.keep-tl-dayhead span{font-size:9px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.keep-tl-dayhead em{margin-left:auto;font-style:normal;font-size:9px;color:var(--ink-3)}
+.keep-tl-bar{
+  position:relative;height:11px;border-radius:999px;overflow:hidden;
+  background-color:rgba(38,36,31,.07);
+  background-image:linear-gradient(to right, rgba(38,36,31,.11) 1px, transparent 1px);
+  background-size:calc(100% / 24) 100%;
+}
+.keep-tl-seg{
+  position:absolute;top:2px;bottom:2px;min-width:2px;border-radius:999px;
+  background:#2b2a25;
+}
+.keep-tl-seg.fg{background:#9a968b}
+.keep-tl-seg.live{background:linear-gradient(90deg,#2b2a25,#5a574d)}
+.keep-tl-seg.fg.live{background:linear-gradient(90deg,#9a968b,#c0bdb5)}
+.keep-tl-seg.live{animation:keepTlPulse 1.8s ease-in-out infinite}
+@keyframes keepTlPulse{0%,100%{opacity:1}50%{opacity:.55}}
+@media (prefers-reduced-motion: reduce){.keep-tl-seg.live{animation:none}}
+.keep-tl-nowline{
+  position:absolute;top:0;bottom:0;width:1px;z-index:2;
+  background:rgba(38,36,31,.5);pointer-events:none;
+}
+.keep-tl-ticks{
+  display:flex;justify-content:space-between;margin-top:4px;
+  font-size:8px;color:var(--ink-3);font-variant-numeric:tabular-nums;
+}
+.keep-tl-sum{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:9px;
+}
+.keep-tl-sum span{
+  display:flex;flex-direction:column;gap:1px;min-width:0;
+  padding:5px 7px;border-radius:8px;background:rgba(38,36,31,.035);
+}
+.keep-tl-sum em{font-style:normal;font-size:8.5px;color:var(--ink-3);letter-spacing:.02em}
+.keep-tl-sum b{
+  font-weight:600;font-size:10px;color:var(--ink);
+  font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.keep-tl-modes{
+  margin-top:6px;font-size:9px;line-height:1.6;color:var(--ink-3);
+  font-variant-numeric:tabular-nums;
+}
+.keep-tl-meta{
+  display:flex;flex-wrap:wrap;gap:3px 10px;margin-top:5px;
+  font-size:9px;line-height:1.55;color:var(--ink-3);font-variant-numeric:tabular-nums;
+}
+.keep-tl-meta b{font-weight:600;color:var(--ink-2)}
+.keep-tl-rows{margin-top:8px;display:flex;flex-direction:column;gap:5px}
+.keep-tl-row{
+  display:flex;align-items:center;gap:6px;min-width:0;
+  padding:3px 5px;margin:0 -5px;border-radius:7px;
+  font-size:9.5px;line-height:1.45;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+}
+.keep-tl-row.live{background:rgba(38,36,31,.055)}
+.keep-tl-dot{width:5px;height:5px;border-radius:50%;flex:none;background:rgba(38,36,31,.35)}
+.keep-tl-dot.fg{background:#9a968b}
+.keep-tl-dot.live{background:var(--rp-accent,#26241f);box-shadow:0 0 0 3px rgba(38,36,31,.08)}
+.keep-tl-tag{
+  flex:none;padding:1px 5px;border-radius:5px;font-size:8px;line-height:1.4;
+  color:var(--ink-2);background:rgba(38,36,31,.065);
+}
+.keep-tl-tag.fg{color:var(--ink-3);background:rgba(38,36,31,.03)}
+.keep-tl-mode{flex:none;font-size:8.5px;color:var(--ink-3)}
+.keep-tl-time{
+  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--ink);font-variant-numeric:tabular-nums;
+}
+.keep-tl-dur{flex:none;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.keep-tl-empty{margin:0;font-size:10px;color:var(--ink-3)}
+

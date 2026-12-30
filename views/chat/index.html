@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="../../src/shared/idb-storage.js?v=00f0581916"></script>
-<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
 <meta name="theme-color" content="#f0f0f0">
 <meta name="description" content="yanio · 蓝黑夜里的极光与字卡。">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
@@ -39,7 +39,7 @@ window.addEventListener('error', function(e){
 <link rel="stylesheet" href="../../src/css/chat/shell.css?v=25fa7dab4e">
 <link rel="stylesheet" href="../../src/css/chat/topbar.css?v=8bea122716">
 <link rel="stylesheet" href="../../src/css/chat/poke.css?v=f0582a1c91">
-<link rel="stylesheet" href="../../src/css/chat/messages.css?v=495d4084b2">
+<link rel="stylesheet" href="../../src/css/chat/messages.css?v=e53cb73080">
 <link rel="stylesheet" href="../../src/css/chat/composer.css?v=2e00fe7ae8">
 <link rel="stylesheet" href="../../src/css/chat/menus.css?v=3c4633e7a2">
 <link rel="stylesheet" href="../../src/css/chat/settings.css?v=4c04ce06e2">
@@ -47,10 +47,10 @@ window.addEventListener('error', function(e){
 <link rel="stylesheet" href="../../src/css/chat/actions.css?v=a053c39ece">
 <link rel="stylesheet" href="../../src/css/chat/voice.css?v=4b41d0cb31">
 <link rel="stylesheet" href="../../src/css/chat/stickers.css?v=6467a53323">
-<link rel="stylesheet" href="../../src/css/chat/plus.css?v=eadcf70784">
+<link rel="stylesheet" href="../../src/css/chat/plus.css?v=e4a3c92bf6">
 <link rel="stylesheet" href="../../src/css/chat/pov.css?v=8466ac9a3b">
 <link rel="stylesheet" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
-<link rel="stylesheet" href="../../src/css/chat/mobile.css?v=9d5b339cc4">
+<link rel="stylesheet" href="../../src/css/chat/mobile.css?v=5e2a367a53">
 <link rel="stylesheet" href="../../src/css/chat/night.css?v=df9f12274d">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night；父页切开关走 storage / postMessage */
@@ -572,30 +572,30 @@ window.addEventListener('error', function(e){
 
 <script type="text/plain" data-idb-defer src="../../src/shared/bg-timer.js?v=66de9d8b8d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=4e2bbc6575"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=12c729ee0a"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=c2894edecb"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=bd01f429f1"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=9e90adb1ea"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/linkcard.js?v=e39766031e"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/store.js?v=f2cd812659"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/global-font.js?v=ed8475b1d0"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/contacts.js?v=2c13d68fbb"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/contacts.js?v=06a181c51f"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-state.js?v=9ba5cdede6"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/reply.js?v=5699e86500"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=61867729ac"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/status-config.js?v=edaa06053c"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/reply.js?v=e34db04659"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=55586c4d3b"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/status-config.js?v=bf70c48a86"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/materials.js?v=65877e3e04"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=456c41588e"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/contact-switch.js?v=3cdcfcfaee"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/status.js?v=ef4da08c3e"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/poke.js?v=f318bd8cc2"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/favorites.js?v=aa39111a1d"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/actions.js?v=172aa44e68"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/voice.js?v=4657df5ae2"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/settings.js?v=c8faf78253"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=9d7b66e941"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/contact-switch.js?v=9f82ab29bf"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/status.js?v=441e6f1ea2"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/poke.js?v=02b433f16e"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/favorites.js?v=c5b8b948af"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/actions.js?v=4a40f9ee04"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/voice.js?v=e3a55ef141"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/settings.js?v=34b19241b0"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/stickers.js?v=dcd96327bd"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/plus.js?v=d1d6e73b59"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/pov.js?v=67cf6d3f05"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/plus.js?v=0cb7b864f9"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/pov.js?v=13041b18d5"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/mobile.js?v=cf4ce70e7c"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/img-source.js?v=6deae1117e"></script>
 <script type="text/plain" data-idb-defer>

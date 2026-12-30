@@ -39,28 +39,16 @@
   }
 
   const SEED = {
-    profile: { name: '', status: '像一条没有发出的消息。' },
+    profile: { name: '', status: '' },
     cards: [],
     favs: [],
-    /* 动态不再预置样例帖：用户没发过就是空的（旧种子走下面的迁移清理） */
+    /* 不再预置任何样例内容：动态 / 相册 / 短信 / 搜索都从空白开始，只来自真实使用 */
     moments: [],
-    photos: [
-      { id: 'p3', src: scenePhoto('#e7e4dc', '#b9b4a9', '#6d665a', '#fff8e9'), cap: '远处的山', at: now - 3 * DAY },
-      { id: 'p4', src: scenePhoto('#dde4e5', '#a5b0b2', '#5f696b', '#ffffff'), cap: '一条小路', at: now - 4 * DAY }
-    ],
+    photos: [],
     photoCats: [],
-    sms: [
-      { id: 's1', name: '妈妈', msgs: [
-        { from: 'them', text: '降温了，出门加衣服。', at: now - 3 * 3600e3 },
-        { from: 'me', text: '知道啦，你也是。', at: now - 2.8 * 3600e3 }
-      ]},
-      { id: 's2', name: '小林', msgs: [
-        { from: 'them', text: '那家店周六还开着吗？', at: now - DAY },
-        { from: 'me', text: '我路过看看。', at: now - DAY + 600e3 }
-      ]}
-    ],
+    sms: [],
     calls: [],
-    searches: ['附近有什么好吃的', '周末电影上映时间', '简单家常菜做法'],
+    searches: [],
     /* 桌面小组件：照片墙两侧照片、纪念日；都为空时回落到聊天头像 */
     widgets: { wall: { me: '', peer: '' }, anniv: { start: '' }, weather: { name: '', lat: null, lon: null } }
   };
@@ -72,10 +60,10 @@
   ['cards','favs','moments','photos','sms','calls','searches'].forEach(k => { if(!Array.isArray(S[k])) S[k] = []; });
   if(!Array.isArray(S.photoCats)) S.photoCats = [];
 
-  /* 相册里两张默认雪景：用户要求删除，老数据一并清掉 */
+  /* 相册默认样例图（旧版雪景 p1/p2 与后来的 p3/p4）：用户要求删除，老数据一并清掉 */
   (function cleanSeedPhotos(){
     const before = S.photos.length;
-    S.photos = S.photos.filter(p => !(p && (String(p.id || '') === 'p1' || String(p.id || '') === 'p2' || /^assets\/chat-snow/i.test(String(p.src || '')))));
+    S.photos = S.photos.filter(p => !(p && (/^p[1-4]$/.test(String(p.id || '')) || /^assets\/chat-snow/i.test(String(p.src || '')))));
     if(before !== S.photos.length){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){} }
   })();
 
@@ -106,6 +94,41 @@
     const before = S.moments.length;
     S.moments = S.moments.filter(m => !(m && !m.by && /^m[1-3]$/.test(String(m.id || ''))));
     if(before !== S.moments.length){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){} }
+  })();
+
+  /* 旧版默认短信会话 s1/s2 里的预设对话：清掉（用户后来继续聊的真实消息保留） */
+  (function cleanSeedSms(){
+    const dropMap = {
+      s1: ['降温了，出门加衣服。', '知道啦，你也是。'],
+      s2: ['那家店周六还开着吗？', '我路过看看。']
+    };
+    let changed = false;
+    const beforeLen = S.sms.length;
+    S.sms = S.sms.filter(function (t) {
+      if (!t || (t.id !== 's1' && t.id !== 's2')) return true;
+      const drop = dropMap[t.id];
+      if (!Array.isArray(t.msgs)) return false;
+      const before = t.msgs.length;
+      t.msgs = t.msgs.filter(function (m) { return !(m && !m.id && drop.indexOf(String(m.text || '')) >= 0); });
+      if (t.msgs.length !== before) changed = true;
+      return t.msgs.length > 0;
+    });
+    if (changed || S.sms.length !== beforeLen) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){} }
+  })();
+
+  /* 旧版默认搜索记录与默认个性签名：没有真实使用痕迹就清空 */
+  (function cleanSeedMisc(){
+    let changed = false;
+    const seedSearches = ['附近有什么好吃的', '周末电影上映时间', '简单家常菜做法'];
+    if (S.searches.length === seedSearches.length && seedSearches.every((q, i) => S.searches[i] === q)) {
+      S.searches = [];
+      changed = true;
+    }
+    if (S.profile && S.profile.status === '像一条没有发出的消息。') {
+      S.profile.status = '';
+      changed = true;
+    }
+    if (changed) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){} }
   })();
 
   function save(){
@@ -208,9 +231,9 @@
   }
 
   const apps = {};
-  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'vchat', qchat: 'qchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', divine: '占卜', gift: '商城', weather: '天气', cards: '字卡库', settings: '回复设置', camera: '相机', merge: '合成', g2048: '2048', pop: '消灭星星', link: '连连看' };
+  const LAZY_TITLES = { wenxin: '问心', browser: '浏览器', ddz: '斗地主', monopoly: '大富翁', compass: '指南针', reading: '阅读', music: '音乐', vchat: 'vchat', qchat: 'qchat', tchat: 'tchat', calendar: '日历', maze: '迷宫', mailbox: '信箱', divine: '占卜', gift: '商城', weather: '天气', cards: '字卡库', settings: '回复设置', camera: '相机', merge: '合成', g2048: '2048', pop: '消灭星星', link: '连连看' };
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
-  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], music: [], vchat: [], qchat: [], calendar: [], maze: [], mailbox: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [], merge: [], g2048: [], pop: [], link: [] };
+  const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], music: [], vchat: [], qchat: [], tchat: [], calendar: [], maze: [], mailbox: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [], merge: [], g2048: [], pop: [], link: [] };
   let lazyOpening = '';
   function lazyPlan(id){
     const L = window.YanioLazy;
@@ -273,14 +296,14 @@
     return true;
   }
 
-  /* 从通知等外部入口直达 qchat / vchat / 音乐私信 的指定会话或页签：
+  /* 从通知等外部入口直达 qchat / vchat / tchat / 音乐私信 的指定会话或页签：
      懒加载脚本未加载时先记到 Home._chatboxTarget，由对应应用首次 build 消费；
      已经打开时发事件即时切换。opts.view 可带 moments / author / zone / chat 等。 */
   function openChatBoxTarget(box, cid, opts){
     const H = window.Home;
     if(!H) return false;
     const b = String(box || '');
-    if(['qchat', 'vchat', 'music'].indexOf(b) < 0) return false;
+    if(['qchat', 'vchat', 'tchat', 'music'].indexOf(b) < 0) return false;
     const t = Object.assign({ box: b, cid: String(cid || ''), at: Date.now() }, opts || {});
     if(!Number(t.at)) t.at = Date.now();
     H._chatboxTarget = t;

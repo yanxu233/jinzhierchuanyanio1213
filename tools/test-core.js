@@ -295,6 +295,16 @@ function loadWenxin(env) {
   ok('切换聊天不动短信 / 私信选择', C.contextId('sms') === a.id && C.contextId('dm') === 'ta');
   ok('切回默认联系人', C.switchTo('ta') === true && C.activeId() === 'ta');
 
+  section('联系人逐个改名与账号昵称清除');
+  ok('改某位联系人的通讯录昵称只影响这一位',
+    C.setName(a.id, '小满满', 'chat') === true && C.name(a.id, 'sms') === '小满满' && C.name('ta', 'sms') === '联系人');
+  ok('账号昵称可单独写入',
+    C.setAccountNick(a.id, 'vchat', '小号') === true && C.accountNick(a.id, 'vchat') === '小号');
+  ok('清空账号昵称不动通讯录昵称',
+    C.clearAccountNicks(a.id) === true && C.accountNick(a.id, 'vchat') === '' && C.name(a.id, 'sms') === '小满满');
+  ok('清除通讯录昵称恢复为「联系人」',
+    C.setName(a.id, '', 'chat') === true && C.name(a.id, 'sms') === '联系人');
+
   section('未读按联系人独立 / 聊天时间缓存');
   C.saveChatDoc('ta', {
     profile: { id: 'ta', name: '默认' },
@@ -320,6 +330,15 @@ function loadWenxin(env) {
   });
   ok('非当前联系人归档未读单独计算', C.unreadChat(a.id) === 1 && C.lastChatAt(a.id) === 7000);
   ok('全部未读汇总两位联系人', C.unreadChatAll() === 2, 'n=' + C.unreadChatAll());
+
+  section('联系人账号自由开关（7 个应用独立）');
+  ok('旧式联系人默认 7 个账号都开启', C.accountOn(a.id, 'chat') && C.accountOn(a.id, 'sms') && C.accountOn(a.id, 'vchat') && C.accountOn(a.id, 'tchat') && C.accountOn(a.id, 'music') && C.accountOn(a.id, 'qchat') && C.accountOn(a.id, 'moments'));
+  const b = C.add({ name: '小号', accounts: { vchat: true } });
+  ok('新建联系人只开指定账号', !!b && C.accountOn(b.id, 'vchat') === true && C.accountOn(b.id, 'chat') === false && C.accountOn(b.id, 'sms') === false);
+  ok('新联系人未开聊天的当前不可强切', C.switchTo(b.id) === false && C.activeId() === 'ta');
+  ok('关闭某账号后仍保留其他账号', C.setAccount(b.id, 'qchat', true) === true && C.accountOn(b.id, 'qchat') === true && C.accountOn(b.id, 'vchat') === true);
+  ok('可单独关闭指定账号', C.setAccount(b.id, 'vchat', false) === true && C.accountOn(b.id, 'vchat') === false && C.accountOn(b.id, 'qchat') === true);
+  ok('手动开启聊天后可切为当前联系人', C.setAccount(b.id, 'chat', true) === true && C.switchTo(b.id) === true && C.activeId() === b.id);
 })();
 
 

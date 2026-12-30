@@ -28,7 +28,8 @@
     sound: true,
     special: [],
     pinned: [],
-    muted: []
+    muted: [],
+    reactRecent: []
   };
 
   const REPLY_FALLBACK = [
@@ -96,14 +97,6 @@
     });
   });
   const MOOD_CUSTOM_EMOJIS = ['💬', '✨', '😴', '🎧', '🍚', '🚀', '🐱', '🌙', '🎮', '🍓', '🌧️', '💤'];
-  const ZONE_POOL = [
-    '今天的风很舒服，适合出去走走。', '随手拍了一张天空，云像棉花糖。', '忙完这一阵，想去吃顿好的。',
-    '耳机里单曲循环的一首歌，分享给看到这里的你。', '新的一天，继续加油。', '路过街角的小店，闻到了面包香。',
-    '有点困，但还想再聊一会儿。', '发现了一家很好喝的奶茶店。', '下雨了，突然很想听雨声。',
-    '把今天的小确幸记下来：按时吃饭，早点睡觉。', '晚霞很好看，可惜只能拍出一半。', '最近在追的剧更新了，开心。',
-    '整理房间的时候翻到了以前的旧照片。', '周末计划：睡到自然醒，然后什么也不做。', '希望明天也是好天气。',
-    '有点想吃火锅了，有人一起吗？', '今晚月色真美。', '完成了一件拖了很久的小事，奖励自己一颗糖。'
-  ];
 
   /* 关键词 → 字卡库回复分类（没命中就走主字卡 / 通用池） */
   const KEYWORD_RULES = [
@@ -235,6 +228,17 @@
       acceptedAt: Number(raw.acceptedAt) || 0
     };
   }
+  /* 消息上的表情回应（QQ「贴表情」）：一条消息一枚，emoji 或透明底图片二选一 */
+  function normReact(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const emoji = str(raw.emoji, 12);
+    const img = str(raw.img, 300000);
+    if (!emoji && !img) return null;
+    const out = { from: raw.from === 'ta' ? 'ta' : 'me', at: Number(raw.at) || Date.now() };
+    if (emoji) out.emoji = emoji;
+    else out.img = img;
+    return out;
+  }
   function normMsg(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'me' ? 'me' : (raw.from === 'sys' ? 'sys' : 'ta');
@@ -264,6 +268,8 @@
     } else if (!text) {
       return null;
     }
+    /* 旧版开通联系人时写入的欢迎系统提示：不再保留 */
+    if (from === 'sys' && /已添加为好友，现在可以开始聊天了。\s*$/.test(text)) return null;
     const msg = {
       id: str(raw.id, 60) || ('qm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)),
       from: from,
@@ -274,6 +280,8 @@
       recalled: !!raw.recalled
     };
     if (kind === 'image') msg.src = src;
+    const react = normReact(raw.react);
+    if (react) msg.react = react;
     if (raw.big) msg.big = 1;
     if (raw.sticker) msg.sticker = 1;
     if (raw.snow) msg.snow = 1;
@@ -414,6 +422,11 @@
       const id = str(x, 60);
       if (id && muted.indexOf(id) < 0) muted.push(id);
     });
+    const reactRecent = [];
+    (Array.isArray(src.reactRecent) ? src.reactRecent : []).forEach(function (x) {
+      const k = str(x, 300020);
+      if (k && (k.indexOf('e:') === 0 || k.indexOf('i:') === 0) && reactRecent.indexOf(k) < 0 && reactRecent.length < 24) reactRecent.push(k);
+    });
     const on = function (v) { return !(v === false || v === 0 || v === '0'); };
     return {
       autoReply: on(src.autoReply),
@@ -423,7 +436,8 @@
       sound: on(src.sound),
       special: special.slice(0, 80),
       pinned: pinned.slice(0, 80),
-      muted: muted.slice(0, 80)
+      muted: muted.slice(0, 80),
+      reactRecent: reactRecent
     };
   }
   const PRESENCE_VALUES = ['online', 'away', 'busy', 'offline', 'dnd'];
@@ -899,41 +913,6 @@
     if (d.getFullYear() === new Date(now).getFullYear()) return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
     return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
   }
-  function zoneFeed(cids, now, max) {
-    now = Number(now) || Date.now();
-    const list = Array.isArray(cids) ? cids : [];
-    const out = [];
-    const nowD = new Date(now);
-    list.forEach(function (cid) {
-      cid = String(cid || '');
-      if (!cid) return;
-      for (let d = 0; d < 3; d++) {
-        /* 按本地日期逐天回退 / 定小时：不用减 86400000、加固定毫秒，夏令时切换日也落在当天 */
-        const dayTs = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - d).getTime();
-        const key = cid + ':' + dayKeyOf(dayTs);
-        const h = hashStr('qchat-zone:' + key);
-        if (h % 4 === 0) continue;
-        const text = ZONE_POOL[(h >>> 4) % ZONE_POOL.length];
-        const hour = 8 + ((h >>> 8) % 13);
-        const minute = (h >>> 12) % 60;
-        let at = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - d, hour, minute).getTime();
-        if (at > now - 60000) at = now - ((h >>> 16) % 3600000) - 60000;
-        if (at < dayTs) at = dayTs;
-        const post = {
-          id: 'zone:' + key,
-          cid: cid,
-          text: text,
-          at: at,
-          likes: 1 + (hashStr('ql:' + key) % 96),
-          comments: hashStr('qc:' + key) % 14
-        };
-        out.push(post);
-      }
-    });
-    out.sort(function (a, b) { return b.at - a.at; });
-    return out.slice(0, max || 12);
-  }
-
   /* 空间消息提醒：从我的说说里汇总联系人的赞与评论（只读推导，不改数据结构） */
   function zoneExcerptOf(post) {
     const t = String((post && post.text) || '').replace(/\s+/g, ' ').trim();
@@ -1037,10 +1016,8 @@
     pickBlessing: pickBlessing,
     cycleSpeed: cycleSpeed,
     speedLabel: speedLabel,
-    ZONE_POOL: ZONE_POOL,
     dayKeyOf: dayKeyOf,
     fmtZoneTime: fmtZoneTime,
-    zoneFeed: zoneFeed,
     zoneNotices: zoneNotices,
     zoneNoticeUnread: zoneNoticeUnread
   };

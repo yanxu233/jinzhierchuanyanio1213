@@ -191,6 +191,22 @@ ok('配置了 21 种不同地貌', M.STYLE_ORDER.length === 21 && M.STYLE_ORDER.
 })();
 (function () {
   ['small', 'medium', 'large'].forEach(function (id) {
+    const info = M.MAPS[id];
+    const lv = M.makeLevel(id, { seed: 7919 });
+    const scale = Math.max(0.75, Math.min(1.45, lv.grid.length / info.n));
+    const target = info.timeLimit * scale;
+    ok(id + ' 限时接入地图 timeLimit 且在区间内',
+      lv.limitMs >= Math.round(target * 0.62) && lv.limitMs <= Math.round(target * 1.45));
+  });
+  const lv = M.makeLevel('large', { seed: 20261228 });
+  const all = lv.keys.map(function (k) { return { x: k.x, y: k.y, taken: false }; });
+  const none = all.map(function (k) { return { x: k.x, y: k.y, taken: true }; });
+  const withKeys = M.estimateLimitMs(lv.grid, lv.spots, all);
+  const noKeys = M.estimateLimitMs(lv.grid, lv.spots, none);
+  ok('合作路线限时随剩余钥匙增加', withKeys >= noKeys && lv.keys.every(function (k) { return all.length === lv.keys.length; }));
+})();
+(function () {
+  ['small', 'medium', 'large'].forEach(function (id) {
     const styles = {}, grids = {}, sizes = {};
     for (let seed = 1; seed <= 40; seed++) {
       const lv = M.makeLevel(id, { seed: seed * 7919 });

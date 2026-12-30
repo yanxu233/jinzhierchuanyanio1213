@@ -545,6 +545,36 @@ body.night .cb-chip{background:#23252c;border-color:rgba(255,255,255,.08);color:
 body.night .cb-chip.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
 body.night .cb-mini{border-color:rgba(255,255,255,.14);color:#b9b7b0}
 
+/* 聊天框：多联系人批量权限矩阵 */
+.cb-m-caps{flex-wrap:wrap;margin:10px 0 8px}
+.cb-m-caps button{flex:1 0 auto;min-width:72px}
+.cb-m-wrap{overflow-x:auto;margin-top:8px;-webkit-overflow-scrolling:touch}
+.cb-m-grid{min-width:356px}
+.cb-m-row{display:grid;grid-template-columns:minmax(54px,1fr) repeat(6,34px) 68px;gap:4px;align-items:center;padding:4px 0}
+.cb-m-head{padding-bottom:4px;border-bottom:1px dashed rgba(38,36,31,.12)}
+.cb-m-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600;color:var(--ink)}
+.cb-m-boxh{height:24px;padding:0 2px;border-radius:7px;border:1px solid transparent;background:transparent;font-size:9.5px;color:var(--ink-3);cursor:pointer}
+.cb-m-boxh.on{background:#2b2a25;color:#fbfaf6;border-color:#2b2a25}
+.cb-m-boxh.mix{border-color:rgba(38,36,31,.25);color:var(--ink)}
+.cb-m-cell{height:28px;padding:0;border-radius:8px;border:1px solid rgba(38,36,31,.14);background:rgba(38,36,31,.03);font-size:10px;color:var(--ink-3);cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.cb-m-cell.on{background:#2b2a25;color:#fbfaf6;border-color:#2b2a25}
+.cb-m-cell.inh{border-style:dashed}
+.cb-m-cell:active{transform:scale(.95)}
+.cb-m-act{display:flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:0}
+.cb-m-ov{font-size:9px;color:rgba(38,36,31,.48);white-space:nowrap}
+.cb-m-ov.on{color:var(--ink);font-weight:600}
+.cb-m-follow{height:22px;padding:0 7px;font-size:9px}
+.cb-m-follow[hidden]{display:none}
+body.night .cb-m-head{border-bottom-color:rgba(255,255,255,.14)}
+body.night .cb-m-name{color:#ece9e1}
+body.night .cb-m-boxh{color:#b9b7b0}
+body.night .cb-m-boxh.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
+body.night .cb-m-boxh.mix{border-color:rgba(255,255,255,.28);color:#ece9e1}
+body.night .cb-m-cell{border-color:rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:#b9b7b0}
+body.night .cb-m-cell.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
+body.night .cb-m-ov{color:rgba(236,233,225,.5)}
+body.night .cb-m-ov.on{color:#ece9e1}
+
 /* ---------------- 回复设置：跟随当前聊天框 ---------------- */
 .rp-follow-manual{margin-top:12px;padding-top:12px;border-top:1px dashed rgba(38,36,31,.12)}
 .rp-follow-manual[hidden]{display:none!important}

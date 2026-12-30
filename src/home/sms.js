@@ -226,7 +226,11 @@
   function contactList() {
     const C = contactsApi();
     if (!C) return [];
-    try { return C.list() || []; } catch (e) { return []; }
+    try {
+      const list = C.list() || [];
+      if (typeof C.accountOn !== 'function') return list;
+      return list.filter(function (x) { return x && x.id && C.accountOn(x.id, 'sms'); });
+    } catch (e) { return []; }
   }
   /* 顶栏头像：桌面读通讯录（短信）联系人头像；联系人手机视角看的是对面（用户），读身份头像 */
   const PERSON_IC = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
@@ -606,6 +610,8 @@
     return t;
   }
   function threadOf(c) {
+    const accApi = contactsApi();
+    if (accApi && typeof accApi.accountOn === 'function' && c && c.id && !accApi.accountOn(c.id, 'sms')) return null;
     const id = 'sms-' + c.id;
     if (!Array.isArray(H.S.sms)) H.S.sms = [];
     let t = H.S.sms.find(function (x) { return x && x.id === id && !isDmThread(x); });
@@ -620,6 +626,12 @@
     }
     if (t) {
       if (!Array.isArray(t.msgs)) t.msgs = [];
+      else {
+        /* 旧版新会话会预塞一条「在的，怎么了？」，清掉；真实消息都有 id */
+        const before = t.msgs.length;
+        t.msgs = t.msgs.filter(function (m) { return !(m && !m.id && m.from === 'them' && m.text === '在的，怎么了？'); });
+        if (t.msgs.length !== before) H.save();
+      }
       if (t.name !== c.name) t.name = c.name;
       if (t.ch !== 'sms') t.ch = 'sms';
       return t;
@@ -628,7 +640,7 @@
       id: id,
       ch: 'sms',
       name: c.name,
-      msgs: [{ from: 'them', text: '在的，怎么了？', at: Date.now() - 60000 }]
+      msgs: []
     };
     H.S.sms.unshift(t);
     H.save();
@@ -1181,7 +1193,7 @@
         const shown = rest || r.m.text || '';
         const V = window.YanioVoiceUI;
         const speak = (V && typeof V.btnHTML === 'function' && (!r.mine || (V.allowMine && V.allowMine())))
-          ? V.btnHTML(shown, r.mine) : '';
+          ? V.btnHTML(shown, r.mine, a.c && a.c.id) : '';
         html += msgOpen(r, ai, '', isNew) +
           bubOpen(r, 'sms-bubble' + (r.tail ? ' tail' : '')) +
             esc(shown) + speak +
@@ -1364,8 +1376,8 @@
     }, i === 0 ? 280 : 650 + Math.random() * 700);
   }
 
-  /* 已读不回（短信同款）：上一轮没回，这一轮必回 */
-  let smsLastSilent = false;
+  /* 已读不回（短信同款）：上一轮没回，这一轮必回；按联系人各自记，互不串 */
+  const smsLastSilentBy = Object.create(null);
   function replyTo(text, thread) {
     let t = resolveThread(thread || (active && active.thread));
     if (!t) return;
@@ -1381,8 +1393,9 @@
       try { scheduleAutoReact(t, 'sms', cid, conf); } catch (e) {}
     }
     const rn = conf.rn || { on: true, pct: 0 };
-    const silent = rn.on && !smsLastSilent && Math.random() * 100 < (rn.pct || 0);
-    smsLastSilent = silent;
+    const silentKey = String(cid || 'ta');
+    const silent = rn.on && !smsLastSilentBy[silentKey] && Math.random() * 100 < (rn.pct || 0);
+    smsLastSilentBy[silentKey] = silent;
     if (silent) return;
     const poke = !!(conf.poke && conf.poke.on && Math.random() * 100 < Number(conf.poke.pct || 0));
     const pace = (window.Y && window.Y.reply && window.Y.reply.paceFor) ? window.Y.reply.paceFor('sms', conf) : conf.pace;
@@ -1451,6 +1464,15 @@
   /* ---------------- 页面 ---------------- */
   function buildSms(el) {
     const c = contact();
+    const accApi = contactsApi();
+    if (accApi && typeof accApi.accountOn === 'function' && c && c.id && !accApi.accountOn(c.id, 'sms')) {
+      el.innerHTML = '<div class="sms-app"><div class="sms-empty" style="margin:auto">' +
+        '<span class="sms-empty-ic">' + ENV_IC + '</span>' +
+        '<b>还没有开通短信</b>' +
+        '<span>「' + esc(c.name || '联系人') + '」没有开启短信账号，去联系人详情里可以随时开启。</span>' +
+        '</div></div>';
+      return;
+    }
     let t = threadOf(c);
     const liveT = function () {
       const cur = resolveThread(t);
@@ -1719,7 +1741,7 @@
           '<button class="sms-plus" id="sms-plus" type="button" aria-label="更多功能" aria-expanded="false">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>' +
           '</button>' +
-          '<input class="sms-input" id="sms-text" type="search" maxlength="200" enterkeyhint="send" placeholder="iMessage">' +
+          '<input class="sms-input" id="sms-text" type="search" maxlength="200" enterkeyhint="send" placeholder="iMessage" value="' + esc((t && t.xDraft) || '') + '">' +
           '<button class="sms-hold" id="sms-hold" type="button" aria-label="按住说话">按住 说话</button>' +
           '<button class="sms-kb" id="sms-kb" type="button" aria-label="切换键盘">键盘</button>' +
           '<button class="sms-send" type="submit" aria-label="发送" disabled>' +
@@ -2076,6 +2098,16 @@
     const typing = $('#sms-typing', el);
     const form = $('#sms-form', el);
     const input = $('#sms-text', el);
+    let smsDraftTimer = 0;
+    if (input) {
+      input.addEventListener('input', function () {
+        const cur = resolveThread(active && active.thread ? active.thread : t) || t;
+        if (!cur) return;
+        cur.xDraft = input.value;
+        if (smsDraftTimer) clearTimeout(smsDraftTimer);
+        smsDraftTimer = setTimeout(function () { smsDraftTimer = 0; try { H.saveFields(['sms']); } catch (e) {} }, 500);
+      });
+    }
     const voiceHold = $('#sms-hold', el);
     const voiceKb = $('#sms-kb', el);
     const send = form.querySelector('.sms-send');
@@ -3186,7 +3218,7 @@
       if ((!row || !row.classList.contains('me') || (window.YanioVoiceUI && YanioVoiceUI.allowMine && YanioVoiceUI.allowMine())) &&
           window.YanioVoiceUI && YanioVoiceUI.enabled() && YanioVoiceUI.speakable(m.text || '') &&
           !(YanioVoiceUI.btnOn && YanioVoiceUI.btnOn())) {
-        addBtn('朗读', function () { YanioVoiceUI.speak(m.text || ''); });
+        addBtn('朗读', function () { YanioVoiceUI.speak(m.text || '', active && active.c && active.c.id); });
       }
       addBtn(getReacts(m).length ? '换个贴纸' : '贴表情', function () { openReactPicker(bub, m); });
       addBtn('引用', function () { setQuote(m); });
@@ -3214,6 +3246,31 @@
     }
 
     let fwdPress = null;
+    let fwdOpenedAt = 0;
+    function openSmsMediaView(src) {
+      if (!src) return;
+      const host = (log && log.closest && log.closest('.sms-app')) || document.body;
+      let box = host.querySelector('.sms-media-view');
+      if (!box) {
+        box = document.createElement('div');
+        box.className = 'sms-media-view';
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
+        box.setAttribute('aria-label', '图片预览');
+        box.innerHTML = '<img alt="图片预览"><button type="button" class="sms-media-x" aria-label="关闭">×</button>';
+        box.addEventListener('click', function (ev) {
+          if (ev.target === box || ev.target.closest('.sms-media-x') || ev.target.tagName === 'IMG') {
+            box.hidden = true;
+            const im = box.querySelector('img');
+            if (im) im.removeAttribute('src');
+          }
+        });
+        host.appendChild(box);
+      }
+      const im = box.querySelector('img');
+      if (im) im.src = src;
+      box.hidden = false;
+    }
     function fwdCancel() {
       if (fwdPress) { clearTimeout(fwdPress.timer); fwdPress = null; }
       window.removeEventListener('pointermove', fwdMove);
@@ -3234,6 +3291,7 @@
         timer: setTimeout(function () {
           const p = fwdPress;
           fwdPress = null;
+          fwdOpenedAt = Date.now();
           if (p) openFwdMenu(bub, p.x, p.y);
         }, 480)
       };
@@ -3288,6 +3346,13 @@
     }, { passive: true });
     log.addEventListener('click', function (e) {
       if (e.target.closest('[data-sms-more]')) { loadOlderSms(active); return; }
+      const mediaImg = e.target.closest('.sms-bubble.sms-media img');
+      if (mediaImg && !(active && active.selectCtl && active.selectCtl.active())) {
+        if (Date.now() - fwdOpenedAt > 450) {
+          const src = mediaImg.currentSrc || mediaImg.src || '';
+          if (src) { e.preventDefault(); openSmsMediaView(src); return; }
+        }
+      }
       const qHit = e.target.closest('.sms-quote-out');
       if (qHit) {
         e.preventDefault();
@@ -3556,6 +3621,7 @@
       const cc = contact();
       H.openPoke({
         skin: 'sms',
+        cid: cc.id || '',
         me: POV ? (cc.name || '联系人') : (cc.me || '用户'),
         peer: POV ? (cc.me || '用户') : (cc.name || '联系人'),
         send: function (action, fmt, tpl) { sendPokeMsg(action, fmt, tpl, liveT()); }
@@ -4085,6 +4151,7 @@
       }
       const th = liveT();
       th.msgs.push(msg);
+      th.xDraft = '';
       clearQuote();
       H.saveFields(['sms']);
       if (!POV) playSmsSendSound();
@@ -4128,8 +4195,28 @@
     paintActive();
   });
 
+  /* 短信页自己的联系人变了（通知点击 / 删联系人回落 / 多窗口切换）：
+     短信面板渲染时会把联系人对象捕获在 active 里，必须重建面板才能让
+     显示、发送、截图、转发归属全部换成新联系人，别继续停在旧会话里。 */
+  function reloadSmsForContext() {
+    if (POV) return;
+    if (!H || H.current !== 'sms' || !H.panel || H.panel.hidden) return;
+    if (!document.querySelector('.sms-app')) return;
+    try { if (typeof H.openApp === 'function') H.openApp('sms'); } catch (e) {}
+  }
+  window.addEventListener('yanio:context-switched', function (e) {
+    if (!e || !e.detail || e.detail.ctx !== 'sms') return;
+    setTimeout(reloadSmsForContext, 30);
+  });
+  window.addEventListener('yanio:contacts-changed', function (e) {
+    const r = e && e.detail && e.detail.reason;
+    if (r === 'remove' || r === 'sync') setTimeout(reloadSmsForContext, 30);
+  });
+
   /* 聊天快捷面板（礼物 / 音乐 / 雪迹 / 问心 / 触碰）发到短信框 */
   function smsThreadForCid(cid) {
+    const accApi = contactsApi();
+    if (accApi && typeof accApi.accountOn === 'function' && cid && !accApi.accountOn(cid, 'sms')) return null;
     try {
       if (H.ensureContactThread) return H.ensureContactThread(cid);
     } catch (e) {}

@@ -722,6 +722,50 @@
     return changed;
   }
 
+  /* ---------------- 后台送达：不打开商城也按时签收并回一句 ----------------
+     原来 reconcile 只在商城面板的 1.2s interval / 打开绘制时跑，不点开商城礼物会一直停在「正在送出…」。
+     这里按 openDue 挂常驻定时器，页面隐藏冻结后回前台 / 切回页面立即补算。 */
+  let giftBgTimer = 0;
+  function giftAppOff() { try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('gift')); } catch (e) { return false; } }
+  function giftUiVisible() {
+    return !!(H.current === 'gift' && H.panel && !H.panel.hidden && !document.hidden && rootEl && rootEl.isConnected);
+  }
+  function giftNextDue() {
+    let due = 0;
+    try {
+      const doc = normalize(readJSON(KEY));
+      (doc.records || []).forEach(function (r) {
+        if (!r || r.from !== 'me' || r.status !== 'pending' || !r.openDue) return;
+        if (!due || r.openDue < due) due = r.openDue;
+      });
+    } catch (e) { due = 0; }
+    return due;
+  }
+  function scheduleGiftBg(soon) {
+    if (giftBgTimer) { clearTimeout(giftBgTimer); giftBgTimer = 0; }
+    if (giftAppOff() || giftUiVisible()) return;
+    const due = giftNextDue();
+    if (!due) return;
+    const now = Date.now();
+    let wait = Math.max(200, due - now);
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 100);
+    giftBgTimer = setTimeout(function () {
+      giftBgTimer = 0;
+      giftBgRun();
+    }, wait);
+  }
+  function giftBgRun() {
+    if (!H) return;
+    if (giftAppOff() || giftUiVisible()) { scheduleGiftBg(); return; }
+    DB = normalize(readJSON(KEY));
+    if (reconcile()) {
+      save();
+      try { if (typeof H.page2Refresh === 'function') H.page2Refresh(); } catch (e) {}
+    }
+    scheduleGiftBg();
+  }
+
   /* ---------------- UI 状态 ---------------- */
   let rootEl = null;
   let state = {
@@ -999,6 +1043,11 @@
       try { if (typeof H.openApp === 'function') H.openApp('chat'); } catch (e) {}
       return;
     }
+    if (b === 'sms') {
+      try { if (window.Y && Y.contacts && Y.contacts.setContextId) Y.contacts.setContextId('sms', id); } catch (e) {}
+    } else if (b === 'dm') {
+      try { if (typeof H.openMomentsDm === 'function') H.openMomentsDm('dm-' + id); } catch (e) {}
+    }
     H._hubAccountTarget = { app: b, cid: id, at: Date.now() };
     if (typeof H.openApp === 'function') H.openApp(b);
   }
@@ -1219,6 +1268,7 @@
     DB.records.unshift(rec);
     if (DB.records.length > 240) DB.records.length = 240;
     save();
+    try { scheduleGiftBg(); } catch (e) {}
     const targetCid = String(state.cid);
     const nm = contactName(targetCid);
     const box = normalizeBox(state.box || state.fromBox || 'chat');
@@ -1438,13 +1488,19 @@
   window.addEventListener('yanio-state-write', function (e) {
     const k = e && e.detail && e.detail.key;
     if (!k || k === KEY || k === VCHAT_KEY) schedule();
+    if (k === KEY) { try { scheduleGiftBg(); } catch (err) {} }
   });
   window.addEventListener('storage', function (e) {
     const k = e && e.key ? String(e.key) : '';
     if (!k || k === KEY || k === VCHAT_KEY) schedule();
+    if (k === KEY) { try { scheduleGiftBg(); } catch (err) {} }
   });
   ['yanio:contacts-changed', 'yanio:contact-switched'].forEach(function (ev) { window.addEventListener(ev, schedule); });
   window.addEventListener('yanio:panel-close', function () { closeTopup(); closeCatSheet(); });
+  window.addEventListener('focus', function () { try { giftBgRun(); } catch (e) {} });
+  window.addEventListener('pageshow', function () { try { giftBgRun(); } catch (e) {} });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { giftBgRun(); } catch (e) {} } });
+  setTimeout(function () { try { giftBgRun(); } catch (e) {} }, 1200);
   window.addEventListener('yanio:quick-app-close', function (e) {
     if (e && e.detail && e.detail.app === 'gift') { closeTopup(); closeCatSheet(); }
   });
@@ -1495,6 +1551,7 @@
     DB.records.unshift(rec);
     if (DB.records.length > 240) DB.records.length = 240;
     save();
+    try { scheduleGiftBg(); } catch (e) {}
     let delivered = false;
     if (String(box || '') === 'vchat') delivered = appendVchatGift(rec);
     return {

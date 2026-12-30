@@ -13,7 +13,7 @@
     if (box === 'chat') return 'chat';
     if (box === 'sms') return 'sms';
     if (box === 'dm') return 'moments';
-    if (box === 'qchat' || box === 'vchat' || box === 'music') return box;
+    if (box === 'qchat' || box === 'vchat' || box === 'tchat' || box === 'music') return box;
     return '';
   }
 
@@ -33,9 +33,11 @@
     check: {
       on: true, auto: true, every: 30, everyUnit: 'min', pct: 30, twoPct: 20, threePct: 5,
       nudgeCool: 15, nudgeCoolUnit: 'min', syncReply: false, lastRollAt: 0, lastAt: 0,
+      /* 查岗专属文案（字卡库「查岗文案」）只按这个小概率命中；没命中就从聊天字卡库完全随机抽 */
+      cardPct: 10,
       probeOn: true, probePct: 20, probeCool: 20, probeCoolUnit: 'min', lastProbeAt: 0, lastProbeSeen: 0,
       contactWeights: {}, multiPending: true,
-      chatPct: 100, smsPct: 100, dmPct: 100, linkStealPct: 100, linkStatusPct: 100
+      chatPct: 100, smsPct: 100, dmPct: 100, qchatPct: 100, vchatPct: 100, tchatPct: 100, musicPct: 100, linkStealPct: 100, linkStatusPct: 100
     },
     last: 0
   };
@@ -47,7 +49,7 @@
     return Math.max(lo, Math.min(hi, Math.round(v)));
   }
   function bool(v, def) { return v == null ? !!def : !!v; }
-  const CHECK_CHANNELS = ['chat', 'sms', 'dm'];
+  const CHECK_CHANNELS = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
 
   function normalizeCheck(raw) {
     const d = DEFAULTS.check;
@@ -76,6 +78,7 @@
       migratedCheckV2: true,
       lastRollAt: num(c.lastRollAt, d.lastRollAt, 0, 9e15),
       lastAt: num(c.lastAt, d.lastAt, 0, 9e15),
+      cardPct: num(c.cardPct, d.cardPct, 0, 100),
       probeOn: bool(c.probeOn, d.probeOn),
       probePct: num(c.probePct, d.probePct, 0, 100),
       probeCool: U.timeNorm(c.probeCool, probeCoolUnit, d.probeCool, d.probeCoolUnit),
@@ -87,6 +90,10 @@
       chatPct: num(c.chatPct, d.chatPct, 0, 100),
       smsPct: num(c.smsPct, d.smsPct, 0, 100),
       dmPct: num(c.dmPct, d.dmPct, 0, 100),
+      qchatPct: num(c.qchatPct, d.qchatPct, 0, 100),
+      vchatPct: num(c.vchatPct, d.vchatPct, 0, 100),
+      tchatPct: num(c.tchatPct, d.tchatPct, 0, 100),
+      musicPct: num(c.musicPct, d.musicPct, 0, 100),
       linkStealPct: num(c.linkStealPct, d.linkStealPct, 0, 100),
       linkStatusPct: num(c.linkStatusPct, d.linkStatusPct, 0, 100)
     };
@@ -285,9 +292,12 @@
       const hit = C.chatDoc(cid);
       if (hit && Array.isArray(hit.messages)) return hit;
     }
-    let d = null;
-    try { d = window.Y && window.Y.store ? window.Y.store.chat() : null; } catch (e) {}
-    if (d && Array.isArray(d.messages)) return d;
+    /* 指定了联系人却拿不到档案：新建空档案，绝不回落到当前 active 联系人的聊天 */
+    if (!cid) {
+      let d = null;
+      try { d = window.Y && window.Y.store ? window.Y.store.chat() : null; } catch (e) {}
+      if (d && Array.isArray(d.messages)) return d;
+    }
     const c = H.contact ? H.contact('chat', cid) : { id: cid || 'ta', name: '联系人', me: '用户' };
     return {
       v: 1,
@@ -300,7 +310,8 @@
     try {
       const C = window.Y && window.Y.contacts;
       if (cid && C && C.saveChatDoc) { C.saveChatDoc(cid, d); return; }
-      if (window.Y && window.Y.store) window.Y.store.saveChat(d);
+      if (!cid && window.Y && window.Y.store) window.Y.store.saveChat(d);
+      else if (cid && C && C.ARCHIVE_PREFIX) localStorage.setItem(C.ARCHIVE_PREFIX + cid, JSON.stringify(d));
       else localStorage.setItem('yanio.chat.v1', JSON.stringify(d));
     } catch (e) {}
   }
@@ -333,7 +344,7 @@
     if (!m) return true;
     const id = String(m.id || '');
     const text = String(m.text || '');
-    return id.indexOf('fwd-') === 0 || !!m.fwd || text.indexOf('【转发 · ') === 0;
+    return id.indexOf('fwd-') === 0 || !!m.fwd || !!m.snow || text.indexOf('【转发 · ') === 0;
   }
 
   /* 监视转发消耗冷却的自动写盘，不是用户改设置：静音，别触发「已保存」 */
@@ -365,7 +376,7 @@
     return ['chat', 'sms', 'dm'];
   }
   function sourceLabelOf(box) {
-    return { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', music: '音乐私信' }[box] || '消息';
+    return { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' }[box] || '消息';
   }
   function threadLastAt(channel, cid) {
     try {
@@ -412,6 +423,7 @@
     if (target === 'sms' || target === 'dm') return toThread(item, label, who, { channel: target, cid: cid });
     if (target === 'qchat') return toQchat(item, label, who, cid);
     if (target === 'vchat') return toVchat(item, label, who, cid);
+    if (target === 'tchat') return toTchat(item, label, who, cid);
     if (target === 'music') return toMusic(item, label, who, cid);
     return false;
   }
@@ -839,6 +851,81 @@
     return saveBoxDoc('yanio.vchat.v1', doc) ? msgs.length : 0;
   }
 
+  function tchatThreadOf(doc, id) {
+    if (!doc.v) doc.v = 1;
+    if (!doc.chats || typeof doc.chats !== 'object') doc.chats = {};
+    if (typeof doc.active !== 'string') doc.active = '';
+    let th = doc.chats[id];
+    if (!th || typeof th !== 'object') th = doc.chats[id] = { messages: [] };
+    if (!Array.isArray(th.messages)) th.messages = [];
+    return th;
+  }
+  function buildTchatMsg(p, source, who, opts) {
+    const m = { id: uidOf('fwd-tc-'), from: who === 'me' ? 'me' : 'ta', at: Date.now(), fwd: source || '消息' };
+    if (opts && opts.viaPhone) m.viaPhone = 1;
+    if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
+    let kind = p.kind;
+    if (kind === 'pic' || kind === 'gif') kind = 'image';
+    if (kind === 'image' || (kind === 'sticker' && p.img)) {
+      const sticker = kind === 'sticker' || p.sticker;
+      m.kind = sticker ? 'sticker' : 'image';
+      m.img = p.img;
+      m.src = p.img;
+      m.text = p.text || (sticker ? '表情包' : '图片');
+    } else if (kind === 'sticker') {
+      m.kind = 'sticker';
+      m.text = p.text || '表情包';
+    } else if (kind === 'voice') {
+      m.kind = 'voice';
+      m.dur = Math.max(1, Math.min(60, Math.round(p.dur || 3)));
+      if (p.audio) m.audio = p.audio;
+      m.text = '语音';
+    } else if (kind === 'emoji') {
+      m.kind = 'emoji';
+      m.text = p.text;
+      if (p.big) m.big = 1;
+    } else if (kind === 'card') {
+      m.kind = 'text';
+      m.text = p.text || (p.card && p.card.quote) || p.url || '';
+    } else {
+      m.kind = 'text';
+      m.text = p.text || (kind === 'sticker' ? '[表情]' : '');
+    }
+    if (!m.text && !m.img && !m.audio) return null;
+    return m;
+  }
+  function toTchat(item, source, who, cid, opts) {
+    if (appOff('tchat')) return false;
+    const p = payload(item);
+    if (!hasContent(p)) return false;
+    const m = buildTchatMsg(p, source, who, opts);
+    if (!m) return false;
+    const id = targetCid(cid);
+    const doc = rawBoxDoc('yanio.tchat.v1', null) || { v: 1, chats: {}, active: '' };
+    const th = tchatThreadOf(doc, id);
+    th.messages.push(m);
+    if (th.messages.length > 400) th.messages = th.messages.slice(-400);
+    return saveBoxDoc('yanio.tchat.v1', doc);
+  }
+  function toTchatMany(items, source, who, cid, opts) {
+    if (appOff('tchat')) return 0;
+    const msgs = [];
+    (items || []).forEach(function (item) {
+      const p = payload(item);
+      if (!hasContent(p)) return;
+      const m = buildTchatMsg(p, source, who, opts);
+      if (m) msgs.push(m);
+    });
+    if (!msgs.length) return 0;
+    const id = targetCid(cid);
+    const doc = rawBoxDoc('yanio.tchat.v1', null) || { v: 1, chats: {}, active: '' };
+    const th = tchatThreadOf(doc, id);
+    msgs.forEach(function (m) { th.messages.push(m); });
+    if (th.messages.length > 400) th.messages = th.messages.slice(-400);
+    return saveBoxDoc('yanio.tchat.v1', doc) ? msgs.length : 0;
+  }
+
   function musicThreadOf(doc, id) {
     if (!doc.v) doc.v = 1;
     if (!doc.dms || typeof doc.dms !== 'object') doc.dms = {};
@@ -892,6 +979,7 @@
     if (ch === 'sms' || ch === 'dm') return toThreadMany(items, source, who, { channel: ch, cid: cid }, mopts);
     if (ch === 'qchat') return toQchatMany(items, source, who, cid, mopts);
     if (ch === 'vchat') return toVchatMany(items, source, who, cid, mopts);
+    if (ch === 'tchat') return toTchatMany(items, source, who, cid, mopts);
     if (ch === 'music') return toMusicMany(items, source, who, cid, mopts);
     return 0;
   }
@@ -911,7 +999,7 @@
   H.forwardNativeMany = function (items, source, opts) {
     return forwardNativeCount(Array.isArray(items) ? items : [items], source, opts);
   };
-  H.forwardNative.channels = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'];
+  H.forwardNative.channels = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
 
   /* 短信 / 私信里我发的消息 → 按权限转到目标框 */
   function autoFromThread(source, item, cid) {
@@ -929,7 +1017,7 @@
   /* qchat / vchat / 音乐私信等新聊天框里我发的消息：统一走这里 */
   function outgoing(box, cid, item) {
     const srcBox = String(box || '');
-    if (['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'].indexOf(srcBox) < 0) return false;
+    if (['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'].indexOf(srcBox) < 0) return false;
     if (appOff(boxApp(srcBox))) return false;
     if (!permCan('fwdOut', srcBox, cid)) return false;
     const id = cidOf(cid);

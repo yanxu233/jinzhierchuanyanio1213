@@ -118,7 +118,7 @@
 }
 
 /* ---------------- 夜间 ---------------- */
-body.night .p3-mini,body.night .p4-games{
+body.night .p3-mini,body.night .home.has-glass-tint .p3-mini,body.night .p4-games{
   background:linear-gradient(152deg,rgba(38,40,48,calc(.84 * var(--dc-op,1))),rgba(23,25,31,calc(.7 * var(--dc-op,1))));
   border-color:rgba(255,255,255,.07);color:var(--ink);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);

@@ -1896,3 +1896,26 @@ html.night .sms-dlg-transfer{background:#2c2c2e}
 html.night .sms-dlg-primary{background:#0a84ff}
 html.night .sms-dlg-hint,
 html.night .sms-dlg-infosub{color:rgba(235,235,245,.55)}
+
+/* 点短信里的图片看大图（挂在 .sms-app 内，随面板重建清理） */
+.sms-media-view{
+  position:fixed;inset:0;z-index:210;
+  display:flex;align-items:center;justify-content:center;
+  padding:18px;box-sizing:border-box;
+  background:rgba(0,0,0,.94);
+  touch-action:manipulation;
+}
+.sms-media-view[hidden]{display:none!important}
+.sms-media-view img{
+  display:block;max-width:100%;max-height:100%;width:auto;height:auto;
+  object-fit:contain;border-radius:10px;
+  box-shadow:0 18px 50px rgba(0,0,0,.5);
+  -webkit-user-select:none;user-select:none;
+}
+.sms-media-x{
+  position:absolute;top:calc(10px + var(--safe-t, env(safe-area-inset-top, 0px)));right:12px;
+  width:40px;height:40px;border-radius:50%;border:0;
+  background:rgba(255,255,255,.16);color:#fff;font-size:26px;line-height:1;
+  display:grid;place-items:center;cursor:pointer;-webkit-appearance:none;appearance:none;
+}
+.sms-media-x:active{background:rgba(255,255,255,.26)}

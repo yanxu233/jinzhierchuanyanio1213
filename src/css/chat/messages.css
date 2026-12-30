@@ -946,3 +946,26 @@ html.night .chat-search-note{color:rgba(236,233,225,.46)}
   }
   @keyframes chatSearchDeskIn{from{opacity:0;transform:translate(-50%,-50%) translateY(10px)}to{opacity:1;transform:translate(-50%,-50%)}}
 }
+
+/* 点消息图片看大图 */
+.chat-img-view{
+  position:fixed;inset:0;z-index:190;
+  display:flex;align-items:center;justify-content:center;
+  padding:18px;box-sizing:border-box;
+  background:rgba(0,0,0,.94);
+  touch-action:manipulation;
+}
+.chat-img-view[hidden]{display:none!important}
+.chat-img-view img{
+  display:block;max-width:100%;max-height:100%;width:auto;height:auto;
+  object-fit:contain;border-radius:10px;
+  box-shadow:0 18px 50px rgba(0,0,0,.5);
+  -webkit-user-select:none;user-select:none;
+}
+.chat-img-x{
+  position:absolute;top:calc(10px + var(--safe-t, env(safe-area-inset-top, 0px)));right:12px;
+  width:40px;height:40px;border-radius:50%;border:0;
+  background:rgba(255,255,255,.16);color:#fff;font-size:26px;line-height:1;
+  display:grid;place-items:center;cursor:pointer;-webkit-appearance:none;appearance:none;
+}
+.chat-img-x:active{background:rgba(255,255,255,.26)}

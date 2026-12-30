@@ -45,6 +45,7 @@
     'yanio.music.v1': '音乐（网易云曲库 / 歌单 / 一起听记录 / 账号）',
     'yanio.vchat.v1': 'vchat（会话 / 动态 / 资料，联系人读桌面通讯录）',
     'yanio.qchat.v1': 'qchat（会话 / 资料 / 动态，联系人读桌面通讯录）',
+    'yanio.tchat.v1': 'tchat（会话，联系人读桌面通讯录）',
     'yanio.mailbox.v1': '信箱（往来信件 / 草稿 / 星标）',
     'yanio.ddz.v1': '斗地主（战绩 / 房间 / 设置）',
     'yanio.monopoly.v1': '大富翁（战绩 / 房间 / 设置）',
@@ -1303,7 +1304,7 @@
     } catch (e) {}
     /* 其它入口的用户内容：雪迹 / 触碰 / 问心 / 相机 / 装修 / TA 的手机与截图 */
     try {
-      const extra = ['yanio.snow.v1', 'yanio.touch.v1', 'yanio.wenxin.v1', 'yanio.camera.v1', 'yanio.decor.v1', 'yanio.music.v1', 'yanio.mailbox.v1', 'yanio.vchat.v1', 'yanio.qchat.v1', 'yanio.reading.v1', 'yanio.compass.v1', 'yanio.ddz.v1', 'yanio.monopoly.v1', 'yanio.flychess.v1', 'yanio.maze.v1', 'yanio.gift.v1'];
+      const extra = ['yanio.snow.v1', 'yanio.touch.v1', 'yanio.wenxin.v1', 'yanio.camera.v1', 'yanio.decor.v1', 'yanio.music.v1', 'yanio.mailbox.v1', 'yanio.vchat.v1', 'yanio.qchat.v1', 'yanio.tchat.v1', 'yanio.reading.v1', 'yanio.compass.v1', 'yanio.ddz.v1', 'yanio.monopoly.v1', 'yanio.flychess.v1', 'yanio.maze.v1', 'yanio.gift.v1'];
       for (let i = 0; i < extra.length; i++) {
         if (localStorage.getItem(extra[i])) return true;
       }

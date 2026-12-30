@@ -25,6 +25,7 @@
     smile: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.2c.8 1.4 2 2.1 3.5 2.1s2.7-.7 3.5-2.1"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.4"/></svg>',
     image: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.8" y="5" width="16.4" height="14" rx="2.6"/><circle cx="8.7" cy="9.7" r="1.3"/><path d="M5.2 17l4.6-4.5 3.1 3 2.4-2.3 4 3.8"/></svg>',
     camera: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.8h3.6L9 5.5h6l1.4 2.3H20v11.2H4z"/><circle cx="12" cy="13.2" r="3.2"/></svg>',
+    video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="6.5" width="12.2" height="11" rx="3"/><path d="M15.4 10.6 20.8 7.6v8.8l-5.4-3z"/></svg>',
     moments: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.4v4.8l3.1 1.8"/></svg>',
     star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/></svg>',
     starFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/></svg>',
@@ -306,7 +307,9 @@
       const C = window.Y && window.Y.contacts;
       if (!C || typeof C.list !== 'function') return;
       const list = C.list() || [];
-      CONTACTS = list.filter(function (c) { return c && c.id; }).map(function (c) {
+      CONTACTS = list.filter(function (c) {
+        return c && c.id && (typeof C.accountOn !== 'function' || C.accountOn(c.id, 'vchat'));
+      }).map(function (c) {
         let src = '';
         try { if (typeof C.avatarSrc === 'function') src = C.avatarSrc(c.id) || ''; } catch (e) {}
         if (!src) {
@@ -437,11 +440,13 @@
       posts: [],
       statusLog: [],
       cards: {},
+      peerCovers: {},
       paySlips: [],
       payUnread: 0,
       settings: { enterSend: true, days3: true },
       look: { dark: 'auto', fontScale: 1, chatBg: '', chatBgBy: {} },
       postDraft: null,
+      pending: {},
       seededAt: Date.now()
     };
   }
@@ -480,6 +485,8 @@
     if (kind === 'sys') {
       const t = String(m.text == null ? '' : m.text).trim();
       if (!t) return null;
+      /* 旧版开通联系人时写入的欢迎系统提示：不再保留 */
+      if (/^你已添加了.+，现在可以开始聊天了。$/.test(t)) return null;
       return { id: id, from: 'them', kind: 'sys', text: t.slice(0, 200), img: '', at: at };
     }
     if (kind === 'img') {
@@ -692,6 +699,11 @@
     function known(id) {
       if (Array.isArray(contacts)) return contacts.indexOf(String(id)) >= 0;
       if (contacts && typeof contacts === 'object') return !!contacts[String(id)];
+      /* 数据保留按通讯录真实存在判断；vchat 账号关闭只是不显示，不能把聊天 / 动态删掉 */
+      try {
+        const CA = window.Y && window.Y.contacts;
+        if (CA && typeof CA.get === 'function') return !!CA.get(id);
+      } catch (e) {}
       return !!findContact(id);
     }
     out.v = VERSION;
@@ -705,6 +717,12 @@
     out.profile.statusId = out.profile.status ? String(out.profile.statusId == null ? '' : out.profile.statusId).slice(0, 24) : '';
     out.profile.cover = (typeof out.profile.cover === 'string' && /^(data:image\/|blob:|https?:\/\/|mref:)/i.test(out.profile.cover)) ? out.profile.cover : '';
     out.profile.avatar = (typeof out.profile.avatar === 'string' && /^(data:image\/|mref:)/i.test(out.profile.avatar)) ? out.profile.avatar : '';
+    /* 每位联系人自己的朋友圈封面（只属于 vchat，不动通讯录结构） */
+    if (!out.peerCovers || typeof out.peerCovers !== 'object' || Array.isArray(out.peerCovers)) out.peerCovers = {};
+    Object.keys(out.peerCovers).forEach(function (k) {
+      const v = out.peerCovers[k];
+      if (!known(k) || typeof v !== 'string' || !/^(data:image\/|mref:)/i.test(v)) delete out.peerCovers[k];
+    });
     delete out.profile.tone;
 
     /* 联系人状态记录：只保留当前通讯录联系人 / 我的记录，每条 24 小时可见，过期仍留档 */
@@ -749,6 +767,40 @@
       const n = Number(out.unread[k]);
       if (isFinite(n) && n > 0) out.unread[k] = Math.floor(n);
       else delete out.unread[k];
+    });
+    /* 每个联系人的输入草稿：跟对话一起存，刷新/重开不丢 */
+    if (!out.drafts || typeof out.drafts !== 'object' || Array.isArray(out.drafts)) out.drafts = {};
+    Object.keys(out.drafts).forEach(function (k) {
+      if (!known(k) || typeof out.drafts[k] !== 'string' || !out.drafts[k].trim()) delete out.drafts[k];
+      else out.drafts[k] = String(out.drafts[k]).slice(0, 2000);
+    });
+
+    /* 待发回复 / 红包领取 / 转账收款 / 亲属卡领取持久队列：面板关掉或刷新后仍能到点落消息 */
+    if (!out.pending || typeof out.pending !== 'object' || Array.isArray(out.pending)) out.pending = {};
+    Object.keys(out.pending).forEach(function (cid) {
+      if (!known(cid)) { delete out.pending[cid]; return; }
+      const arr = Array.isArray(out.pending[cid]) ? out.pending[cid] : [];
+      const clean = [];
+      arr.forEach(function (p) {
+        if (!p || typeof p !== 'object') return;
+        const type = p.type === 'ack' ? 'ack' : (p.type === 'cardPacket' ? 'cardPacket' : 'reply');
+        const due = Number(p.due) || 0;
+        if (!(due > 0)) return;
+        const item = { id: String(p.id || uid('vp')).slice(0, 60), type: type, due: due };
+        if (type === 'reply') {
+          if (!p.msg || typeof p.msg !== 'object') return;
+          const m = normMessage(p.msg);
+          if (!m) return;
+          item.msg = m;
+        } else if (type === 'ack') {
+          item.mid = String(p.mid || '').slice(0, 80);
+          if (!item.mid) return;
+        }
+        clean.push(item);
+      });
+      clean.sort(function (a, b) { return a.due - b.due; });
+      if (clean.length) out.pending[cid] = clean.slice(0, 20);
+      else delete out.pending[cid];
     });
 
     if (!Array.isArray(out.posts)) out.posts = [];
@@ -943,6 +995,35 @@
     saveTimer = setTimeout(function () { saveTimer = 0; saveNow(); }, 140);
   }
 
+  /* 待发回复 / 领取状态持久队列的读写 */
+  function pendingMap() {
+    if (!DB) return null;
+    if (!DB.pending || typeof DB.pending !== 'object' || Array.isArray(DB.pending)) DB.pending = {};
+    return DB.pending;
+  }
+  function pendingOf(cid) {
+    const map = pendingMap();
+    if (!map || !cid) return [];
+    const arr = map[String(cid)];
+    return Array.isArray(arr) ? arr : [];
+  }
+  function hasPendingReply(cid) {
+    return pendingOf(cid).some(function (p) { return p && p.type === 'reply'; });
+  }
+  function hasPendingTyping(cid) {
+    return pendingOf(cid).some(function (p) { return p && (p.type === 'reply' || p.type === 'cardPacket'); });
+  }
+  function pushPending(cid, items) {
+    const map = pendingMap();
+    if (!map || !cid || !items || !items.length) return;
+    const key = String(cid);
+    const arr = Array.isArray(map[key]) ? map[key] : [];
+    items.forEach(function (x) { if (x && x.id) arr.push(x); });
+    arr.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+    if (arr.length > 20) arr.length = 20;
+    map[key] = arr;
+  }
+
   /* ---------------- 工具 ---------------- */
   function meName() {
     const v = identityMe();
@@ -973,7 +1054,10 @@
   }
   function unreadTotalOf(doc) {
     let n = 0;
-    Object.keys((doc && doc.unread) || {}).forEach(function (k) { n += Math.max(0, Math.floor(Number(doc.unread[k]) || 0)); });
+    Object.keys((doc && doc.unread) || {}).forEach(function (k) {
+      if (typeof window !== 'undefined' && window.Y && window.Y.contacts && window.Y.contacts.list && !findContact(k)) return;
+      n += Math.max(0, Math.floor(Number(doc.unread[k]) || 0));
+    });
     n += Math.max(0, Math.floor(Number(doc && doc.payUnread) || 0));
     return n;
   }
@@ -1111,10 +1195,19 @@
     return best ? Object.assign({}, best) : null;
   }
 
+  /* 加号面板按 2 行 × 4 列分页（微信式）；纯逻辑，供单测 */
+  function paginate(list, size) {
+    const arr = Array.isArray(list) ? list : [];
+    const n = Math.max(1, Math.floor(Number(size) || 1));
+    const pages = [];
+    for (let i = 0; i < arr.length; i += n) pages.push(arr.slice(i, i + n));
+    return pages.length ? pages : [[]];
+  }
+
   const VChatCore = {
     KEY: KEY, VERSION: VERSION, blankState: blankState, normalize: normalize,
     unreadTotalOf: unreadTotalOf, previewOf: previewOf, normMessage: normMessage,
-    planCardReply: planCardReply, activeStatusOf: activeStatusOfDoc,
+    planCardReply: planCardReply, activeStatusOf: activeStatusOfDoc, paginate: paginate,
     uid: uid, pad2: pad2, timeLabel: timeLabel, msgTimeLabel: msgTimeLabel,
     round2: round2, formatMoney: formatMoney, formatSize: formatSize, parseYuan: parseYuan,
     pinyinLetter: pinyinLetter, cardRemaining: cardRemaining,
@@ -1133,6 +1226,8 @@
     stack: [],
     subTitle: '',
     search: '', draft: {}, panel: '',
+    msgSearch: '',
+    plusPage: 0, favQuery: '', favItems: [], favShown: [],
     chatSearch: false,
     voiceMode: false, holdStart: 0, holdEl: null, expandStack: '',
     authorCid: '', authorTab: 'posts',
@@ -1148,7 +1243,7 @@
     recentEmojis: [], lastAvaTap: null,
     ep: { tab: 'emoji', src: 'all', group: 'all', flat: [], scroll: {}, cats: null, _cid: '' },
     camOpen: false, camShot: '', camFacing: 'environment', camError: '', camMode: 'chat',
-    bgScope: 'global',
+    bgScope: 'global', fileHost: null, peerCoverCid: '',
     modal: null,
     pending: {}, timers: []
   };
@@ -1170,7 +1265,7 @@
               return '<button type="button" class="vc-top-status' + (vis ? '' : ' vc-top-status-text') + '" data-vc="open-status" data-cid="' + esc(UI.cid) + '" aria-label="查看状态：' + esc(st.text) + '">' + (vis || esc(st.text)) + '</button>';
             })() : '') +
             '</span>' +
-          '<span class="vc-top-sub" data-vc-typing' + (UI.pending[UI.cid] ? '' : ' hidden') + '>对方正在输入…</span>' +
+          '<span class="vc-top-sub" data-vc-typing' + (hasPendingTyping(UI.cid) ? '' : ' hidden') + '>对方正在输入…</span>' +
         '</div>' +
         '<button type="button" class="vc-top-btn vc-top-more" data-vc="chat-more" aria-label="聊天设置">' + ICO.dots + '</button>' +
       '</header>';
@@ -1264,11 +1359,11 @@
   }
 
   function previewText(cid, last) {
-    if (UI.pending[cid]) return '对方正在输入…';
+    if (hasPendingTyping(cid)) return '对方正在输入…';
     return previewOf(last) || '';
   }
   function previewRowHtml(cid, last) {
-    if (UI.pending[cid]) {
+    if (hasPendingTyping(cid)) {
       return '<span class="vc-preview typing"><span class="vc-prev-txt">对方正在输入</span><span class="vc-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></span>';
     }
     const raw = previewOf(last) || '';
@@ -1843,12 +1938,20 @@
     (epOn ? '<div class="vc-panel vc-emoji-panel vc-comment-emoji-panel" data-vc-panel="emoji">' + epPanelHtml() + '</div>' : '');
   }
   function visiblePosts(list) {
-    const arr = (list || []).slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    const arr = (list || []).filter(function (p) {
+      if (!p || !p.cid || p.cid === 'me') return !!p;
+      return !!findContact(p.cid);
+    }).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
     if (DB.settings.days3) {
       const cutoff = Date.now() - 3 * 86400000;
       return arr.filter(function (p) { return (Number(p.at) || 0) >= cutoff; });
     }
     return arr;
+  }
+  function peerCoverOf(cid) {
+    if (!cid || !DB || !DB.peerCovers) return '';
+    const v = DB.peerCovers[cid];
+    return (typeof v === 'string' && /^(data:image\/|mref:)/i.test(v)) ? v : '';
   }
   function coverHtml() {
     const src = DB.profile.cover || '';
@@ -1889,7 +1992,7 @@
       draftHtml +
       (posts.length ? posts.map(postHtml).join('')
         : '<div class="vc-empty vc-empty-tall"><b>还没有动态</b><span>点右上角相机写一条。</span></div>') +
-      (DB.settings.days3 ? '<div class="vc-foot-note">仅展示最近三天的朋友圈</div>' : '') +
+      (DB.settings.days3 && posts.length ? '<div class="vc-foot-note">仅展示最近三天的朋友圈</div>' : '') +
     '</div>';
   }
 
@@ -1901,9 +2004,15 @@
     const tab = UI.authorTab === 'status' ? 'status' : 'posts';
     const stNow = contactStatusOf(cid);
     const hist = statusHistoryOf(cid);
+    const peerCover = isMe ? '' : peerCoverOf(cid);
     const cover = isMe
       ? coverHtml()
-      : '<div class="vc-moment-cover is-default" aria-hidden="true"></div>';
+      : '<button type="button" class="vc-moment-cover' + (peerCover ? ' has-img' : '') + '" data-vc="pick-peer-cover" data-cid="' + esc(cid) + '" aria-label="更换' + esc(who.name || '联系人') + '的朋友圈封面">' +
+          (peerCover ? (postImgTag(peerCover) || '<img src="' + esc(peerCover) + '" alt="">') : '') +
+        '</button>';
+    const peerCoverClear = (!isMe && peerCover)
+      ? '<button type="button" class="vc-cover-clear" data-vc="clear-peer-cover" data-cid="' + esc(cid) + '" aria-label="恢复默认封面">恢复默认封面</button>'
+      : '';
     const sign = isMe
       ? (DB.profile.sign
           ? '<button type="button" class="vc-moment-sign" data-vc="go" data-go="profile">' + esc(DB.profile.sign) + '</button>'
@@ -1949,7 +2058,7 @@
     }
     return '<div class="vc-body vc-moments vc-author-moments" data-author="' + esc(cid) + '">' +
       '<div class="vc-moment-head">' +
-        cover +
+        cover + peerCoverClear +
         '<div class="vc-moment-me">' +
           avatarHtml(who, 'moment-ava') +
           '<span>' + esc(who.name || '联系人') + '</span>' +
@@ -1957,8 +2066,270 @@
       '</div>' +
       (sign ? '<div class="vc-moment-signrow">' + sign + '</div>' : '') +
       tabs + body +
-      (DB.settings.days3 && tab === 'posts' ? '<div class="vc-foot-note">仅展示最近三天的朋友圈</div>' : '') +
+      (DB.settings.days3 && tab === 'posts' && posts.length ? '<div class="vc-foot-note">仅展示最近三天的朋友圈</div>' : '') +
     '</div>';
+  }
+
+  /* ---------------- 加号「收藏」：收集各聊天框收藏的内容，选中后发到当前聊天 ---------------- */
+  function vcFavReadJson(key) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function vcFavSafeImg(v) {
+    const s = String(v == null ? '' : v);
+    return /^(?:data:image\/|mref:|https?:\/\/)/i.test(s) ? s : '';
+  }
+  function vcFavText(m, store) {
+    if (!m) return '';
+    if (store === 'vchat') return vcMsgPreview(m) || String(m.text || '');
+    if (store === 'qchat') {
+      if (m.kind === 'image') return m.text ? '[图片] ' + m.text : '[图片]';
+      if (m.kind === 'voice') return '[语音 ' + (m.dur || 4) + '″]';
+      if (m.kind === 'poke') return '[拍一拍] ' + (m.text || '');
+      if (m.kind === 'packet') return '[红包] ' + ((m.packet && (m.packet.bless || m.packet.amount)) || m.text || '');
+      if (m.kind === 'transfer') return '[转账] ' + ((m.transfer && m.transfer.amount) || m.text || '');
+      return String(m.text || '').trim() || '[消息]';
+    }
+    if (store === 'music') {
+      if (m.type === 'track') return '[分享歌曲] ' + (m.trackTitle || m.text || '');
+      if (m.type === 'invite') return '[一起听] ' + (m.trackTitle || m.text || '');
+      if (m.type === 'img') return m.text ? '[图片] ' + m.text : '[图片]';
+      return String(m.text || '').trim() || '[消息]';
+    }
+    /* 站内聊天 / 短信 / 私信 / 动态 */
+    if (m.kind === 'poke') return '[拍一拍] ' + (m.text || '');
+    if (m.kind === 'image' || m.kind === 'pic') return m.text ? '[图片] ' + m.text : '[图片]';
+    if (m.kind === 'gif') return '[GIF]' + (m.text && m.text !== '[GIF]' ? ' ' + m.text : '');
+    if (m.kind === 'voice') return '[语音 ' + (m.dur || 4) + '″]' + (m.text && m.text !== '（语音）' ? ' ' + m.text : '');
+    if (m.kind === 'sticker') return '[表情] ' + (m.text || '');
+    if (m.kind === 'card') return String((m.card && m.card.quote) || m.text || '').replace(/\n/g, ' ').trim() || '[字卡]';
+    const t = String(m.text == null ? '' : m.text).replace(/\s+/g, ' ').trim();
+    return t || '[消息]';
+  }
+  function vcFavImg(m, store) {
+    if (!m) return '';
+    if (store === 'vchat') return (m.kind === 'img' && m.img) ? vcFavSafeImg(m.img) : '';
+    if (store === 'qchat') return (m.kind === 'image') ? vcFavSafeImg(m.src || m.img) : '';
+    if (store === 'music') return (m.type === 'img') ? vcFavSafeImg(m.img || m.src) : '';
+    if (m.kind === 'image' || m.kind === 'pic' || m.kind === 'gif' || m.kind === 'sticker') return vcFavSafeImg(m.img || m.src);
+    return '';
+  }
+  function vcFavContactName(cid, fallback) {
+    try {
+      if (cid && window.Y && Y.contacts && typeof Y.contacts.name === 'function') {
+        const n = Y.contacts.name(cid, 'sms') || Y.contacts.name(cid, 'chat');
+        if (n) return String(n);
+      }
+    } catch (e) {}
+    return String(fallback || '联系人');
+  }
+  function vcCollectFavorites() {
+    const out = [];
+    const push = function (item) {
+      if (!item || (!item.img && !item.sendText && !item.preview)) return;
+      out.push(item);
+    };
+    const favAtOf = function (m) {
+      const f = Number(m && m.fav) || 0;
+      return f > 100000 ? f : (Number(m && m.at) || 0);
+    };
+    /* vchat 里收藏的消息 */
+    Object.keys((DB && DB.chats) || {}).forEach(function (cid) {
+      const arr = DB.chats[cid];
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (m) {
+        if (!m || m.kind === 'sys' || m.recalled || !m.fav) return;
+        const preview = m.kind === 'emoji' ? String(m.text || '😊') : (vcMsgPreview(m) || String(m.text || '[消息]'));
+        const isText = m.kind === 'text' || m.kind === 'emoji';
+        const img = vcFavImg(m, 'vchat');
+        push({
+          group: 'vchat', groupLabel: 'vchat 收藏', sourceLabel: 'vchat', who: contactName(cid),
+          cid: cid, at: favAtOf(m), preview: preview,
+          sendText: isText ? String(m.text || '') : preview,
+          kindSend: m.kind === 'emoji' ? 'emoji' : (img ? 'img' : 'text'),
+          emojiBig: !!m.big, img: img, sticker: m.sticker ? 1 : 0
+        });
+      });
+    });
+    /* vchat 朋友圈里点过赞的（vchat 收藏页同款） */
+    (DB && Array.isArray(DB.posts) ? DB.posts : []).forEach(function (p) {
+      if (!p || !p.liked) return;
+      const postText = String(p.text || '').trim();
+      const firstImg = Array.isArray(p.imgs) && p.imgs.length ? vcFavSafeImg(p.imgs[0]) : (p.img ? vcFavSafeImg(p.img) : '');
+      const author = p.cid === 'me' ? meName() : contactName(p.cid);
+      const preview = (postText || (firstImg ? '[图片]' : '[动态]')).slice(0, 120);
+      push({
+        group: 'vchat', groupLabel: 'vchat 收藏', sourceLabel: '朋友圈', who: author,
+        cid: p.cid, at: Number(p.at) || 0, preview: preview,
+        sendText: postText || preview, kindSend: !postText && firstImg ? 'img' : 'text',
+        emojiBig: false, img: !postText ? firstImg : '', sticker: 0
+      });
+    });
+    /* 其他聊天框：聊天 / 短信 / 私信 / qchat / 音乐私信 / 动态 */
+    try {
+      const keys = [];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k === 'yanio.chat.v1' || (k && k.indexOf('yanio.chat.v1.archive.') === 0)) keys.push(k);
+        }
+      } catch (e) {}
+      keys.forEach(function (key) {
+        const doc = vcFavReadJson(key);
+        if (!doc || !Array.isArray(doc.messages)) return;
+        const cid = key === 'yanio.chat.v1'
+          ? String((doc.profile && doc.profile.id) || '')
+          : key.slice('yanio.chat.v1.archive.'.length);
+        const who = vcFavContactName(cid, doc.profile && doc.profile.name);
+        doc.messages.forEach(function (m) {
+          if (!m || !m.fav || m.kind === 'sys' || m.recalled) return;
+          const preview = vcFavText(m, 'chat');
+          const img = vcFavImg(m, 'chat');
+          const isText = m.kind === 'text' || m.kind === 'emoji' || m.kind === 'sticker' || !m.kind;
+          push({
+            group: 'other', groupLabel: '其他收藏', sourceLabel: '聊天', who: who, cid: cid,
+            at: favAtOf(m), preview: preview,
+            sendText: isText ? String(m.text || preview) : preview,
+            kindSend: img ? 'img' : 'text', emojiBig: false, img: img,
+            sticker: (m.sticker || m.kind === 'sticker') ? 1 : 0
+          });
+        });
+      });
+    } catch (e) {}
+    const home = vcFavReadJson('yanio.glass.home.v1');
+    if (home) {
+      (Array.isArray(home.sms) ? home.sms : []).forEach(function (t) {
+        if (!t || !Array.isArray(t.msgs)) return;
+        const m2 = /^(sms|dm)-(.+)$/.exec(String(t.id || ''));
+        if (!m2) return;
+        const isDm = m2[1] === 'dm' || t.ch === 'dm';
+        const who = vcFavContactName(m2[2], t.name);
+        t.msgs.forEach(function (m) {
+          if (!m || !m.fav) return;
+          const preview = vcFavText(m, isDm ? 'dm' : 'sms');
+          const img = vcFavImg(m, isDm ? 'dm' : 'sms');
+          const isText = m.kind === 'text' || m.kind === 'emoji' || m.kind === 'sticker' || !m.kind;
+          push({
+            group: 'other', groupLabel: '其他收藏', sourceLabel: isDm ? '私信' : '短信', who: who, cid: m2[2],
+            at: favAtOf(m), preview: preview,
+            sendText: isText ? String(m.text || preview) : preview,
+            kindSend: img ? 'img' : 'text', emojiBig: false, img: img,
+            sticker: (m.sticker || m.kind === 'sticker') ? 1 : 0
+          });
+        });
+      });
+      (Array.isArray(home.moments) ? home.moments : []).forEach(function (m) {
+        if (!m || !m.fav) return;
+        const preview = vcFavText(m, 'moment');
+        push({
+          group: 'other', groupLabel: '其他收藏', sourceLabel: '动态',
+          who: m.by ? vcFavContactName(m.byId, m.by) : meName(),
+          cid: m.byId || '', at: favAtOf(m), preview: preview, sendText: preview,
+          kindSend: 'text', emojiBig: false, img: '', sticker: 0
+        });
+      });
+    }
+    const q = vcFavReadJson('yanio.qchat.v1');
+    const qThreads = q && q.threads && typeof q.threads === 'object' ? q.threads : {};
+    Object.keys(qThreads).forEach(function (cid) {
+      const th = qThreads[cid];
+      if (!th || !Array.isArray(th.msgs)) return;
+      const remark = q.contacts && q.contacts[cid] && q.contacts[cid].remark;
+      th.msgs.forEach(function (m) {
+        if (!m || !m.fav || m.recalled) return;
+        const preview = vcFavText(m, 'qchat');
+        const img = vcFavImg(m, 'qchat');
+        const isText = m.kind === 'text' || m.kind === 'emoji';
+        push({
+          group: 'other', groupLabel: '其他收藏', sourceLabel: 'qchat', who: vcFavContactName(cid, remark), cid: cid,
+          at: favAtOf(m), preview: preview,
+          sendText: isText ? String(m.text || preview) : preview,
+          kindSend: img ? 'img' : 'text', emojiBig: false, img: img, sticker: m.sticker ? 1 : 0
+        });
+      });
+    });
+    const u = vcFavReadJson('yanio.music.v1');
+    const dms = u && u.dms && typeof u.dms === 'object' ? u.dms : {};
+    Object.keys(dms).forEach(function (cid) {
+      const th = dms[cid];
+      if (!th || !Array.isArray(th.messages)) return;
+      th.messages.forEach(function (m) {
+        if (!m || !m.fav || m.from === 'sys' || m.type === 'sys' || m.recalled) return;
+        const preview = vcFavText(m, 'music');
+        const img = vcFavImg(m, 'music');
+        const isText = !m.type || m.type === 'text';
+        push({
+          group: 'other', groupLabel: '其他收藏', sourceLabel: '音乐私信', who: vcFavContactName(cid), cid: cid,
+          at: favAtOf(m), preview: preview,
+          sendText: isText ? String(m.text || preview) : preview,
+          kindSend: img ? 'img' : 'text', emojiBig: false, img: img, sticker: 0
+        });
+      });
+    });
+    out.sort(function (a, b) {
+      if (a.group !== b.group) return a.group === 'vchat' ? -1 : 1;
+      return (Number(b.at) || 0) - (Number(a.at) || 0);
+    });
+    return out;
+  }
+  function vcFavListHtml() {
+    const q = String(UI.favQuery || '').trim().toLowerCase();
+    const all = Array.isArray(UI.favItems) ? UI.favItems : [];
+    const shown = all.filter(function (it) {
+      if (!q) return true;
+      return ((it.preview || '') + ' ' + (it.who || '') + ' ' + (it.sourceLabel || '') + ' ' + (it.sendText || '')).toLowerCase().indexOf(q) >= 0;
+    });
+    UI.favShown = shown;
+    if (!shown.length) {
+      if (all.length && q) return '<div class="vc-picker-empty">没有匹配的收藏内容</div>';
+      return '<div class="vc-picker-empty">还没有收藏的内容<br><small>长按消息 → 多选 → 收藏，或给朋友圈点赞后也会出现在这里。</small></div>';
+    }
+    let out = '';
+    let group = '';
+    shown.forEach(function (it, i) {
+      if (it.group !== group) {
+        group = it.group;
+        out += '<div class="vc-fav-group">' + esc(it.groupLabel || '收藏') + '</div>';
+      }
+      const thumb = it.img
+        ? '<span class="vc-fav-thumb">' + (postImgTag(it.img) || '<img src="' + esc(it.img) + '" alt="">') + '</span>'
+        : (it.kindSend === 'emoji'
+          ? '<span class="vc-fav-thumb is-emoji">' + esc(it.preview) + '</span>'
+          : '');
+      out += '<button type="button" class="vc-fav-item" data-vc="fav-send" data-i="' + i + '">' +
+        thumb +
+        '<span class="vc-fav-main">' +
+          '<span class="vc-fav-meta"><em>' + esc(it.sourceLabel || '') + ' · ' + esc(it.who || '') + '</em>' +
+            (it.at ? '<time>' + esc(timeLabel(it.at)) + '</time>' : '') + '</span>' +
+          '<b class="vc-fav-preview">' + esc(String(it.preview || '').slice(0, 160)) + '</b>' +
+        '</span>' +
+        '<span class="vc-fav-go">发送</span>' +
+      '</button>';
+    });
+    return out;
+  }
+  function vcSendFavorite(it) {
+    if (!it || !UI.cid) return;
+    const cid = UI.cid;
+    let payload = null;
+    if (it.img) payload = { from: 'me', kind: 'img', img: it.img, sticker: it.sticker ? 1 : 0 };
+    else if (it.kindSend === 'emoji') payload = { from: 'me', kind: 'emoji', text: String(it.sendText || it.preview || '😊'), big: it.emojiBig ? 1 : 0 };
+    else {
+      const text = String(it.sendText || it.preview || '').trim();
+      if (!text) { safeToast('这条收藏没有可发送的内容'); return; }
+      payload = { from: 'me', kind: 'text', text: text.slice(0, 1000) };
+    }
+    const sent = appendMsg(cid, payload);
+    if (!sent) { safeToast('发送失败'); return; }
+    try {
+      if (H && H.social && typeof H.social.onUserMessage === 'function') {
+        H.social.onUserMessage('vchat', sent, (DB.chats[cid] || []).slice(), cid);
+      }
+    } catch (e) {}
+    UI.sheet = '';
+    UI.panel = '';
+    paint({ scrollBottom: true });
+    scheduleReply(cid);
+    safeToast('已发送收藏内容');
   }
 
   function collectionTemplate() {
@@ -2192,7 +2563,7 @@
           '<span class="vc-chev">' + ICO.chev + '</span>' +
         '</button>' +
       '</div>' +
-      '<div class="vc-foot-note">头像和名字与「回复设置 → 形象」同步，六个聊天框共用；其余资料只影响 vchat 里的「我」</div>' +
+      '<div class="vc-foot-note">头像和名字与「回复设置 → 形象」同步，七个聊天框共用；其余资料只影响 vchat 里的「我」</div>' +
     '</div>';
   }
 
@@ -2495,6 +2866,28 @@
     }
     return String(m.text == null ? '' : m.text);
   }
+  function vcMsgSearchHtml() {
+    const q = String(UI.msgSearch || '').trim().toLowerCase();
+    if (!q) return '<div class="vc-picker-empty">输入关键词搜索当前聊天的文字消息</div>';
+    const arr = (DB && DB.chats && DB.chats[UI.cid]) || [];
+    const hits = [];
+    arr.forEach(function (m) {
+      if (!m || m.kind === 'sys' || m.recalled) return;
+      const txt = vcMsgPreview(m) || '';
+      if (String(txt).toLowerCase().indexOf(q) < 0) return;
+      hits.push(m);
+    });
+    if (!hits.length) return '<div class="vc-picker-empty">没有找到匹配的消息</div>';
+    return hits.slice(-100).reverse().map(function (m) {
+      const mine = m.from === 'me';
+      return '<button type="button" class="vc-fav-item vc-msg-hit" data-vc="msg-jump" data-mid="' + esc(m.id || '') + '">' +
+        '<span class="vc-fav-main">' +
+          '<span class="vc-fav-meta"><em>' + esc(mine ? '我' : contactName(UI.cid)) + ' · ' + esc(timeLabel(m.at)) + '</em></span>' +
+          '<b class="vc-fav-preview">' + esc(String(vcMsgPreview(m) || '[消息]').slice(0, 140)) + '</b>' +
+        '</span>' +
+      '</button>';
+    }).join('');
+  }
   function vcQuoteHtml(m, c) {
     if (!m || !m.quote) return '';
     const q = m.quote;
@@ -2571,7 +2964,7 @@
       const text = String(m.text == null ? '' : m.text);
       const V = window.YanioVoiceUI;
       const speak = (V && typeof V.btnHTML === 'function' && (!mine || (V.allowMine && V.allowMine())))
-        ? V.btnHTML(text, mine) : '';
+        ? V.btnHTML(text, mine, UI.cid || (c && c.id) || '') : '';
       content = '<div class="vc-bubble">' + esc(text) + speak + '</div>';
     }
     const fwdMark = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
@@ -2601,28 +2994,43 @@
     '</div>';
   }
 
+  /* 加号面板：2 行 × 4 列一页，可左右滑或点圆点翻页（微信式）。
+     底部栏已有的表情包（表情面板）和语音输入（左侧语音键）不再重复放进加号。 */
+  const PLUS_PAGE_SIZE = 8;
   function plusPanelHtml() {
     const items = [
       { act: 'pick-img', label: '相册', ic: ICO.image },
       { act: 'pick-camera', label: '拍摄', ic: ICO.camera },
+      { act: 'open-call', label: '视频通话', ic: ICO.video },
+      { act: 'open-fav', label: '收藏', ic: ICO.star },
       { act: 'pick-file', label: '文件', ic: ICO.file },
-      { act: 'open-sticker', label: '表情包', ic: ICO.face },
-      { act: 'send-dice', label: '骰子', ic: ICO.dice },
-      { act: 'poke-contact', label: '拍一拍', ic: ICO.poke },
       { act: 'open-packet', label: '红包', ic: ICO.packet },
       { act: 'open-transfer', label: '转账', ic: ICO.transfer },
+      { act: 'open-music', label: '音乐', ic: ICO.music },
+      { act: 'send-dice', label: '骰子', ic: ICO.dice },
+      { act: 'poke-contact', label: '拍一拍', ic: ICO.poke },
       { act: 'open-family', label: '亲属卡', ic: ICO.familyCard },
       { act: 'open-gift', label: '礼物', ic: ICO.gift },
-      { act: 'open-music', label: '音乐', ic: ICO.music },
       { act: 'open-snow', label: '雪迹', ic: ICO.snow },
       { act: 'open-wenxin', label: '问心', ic: ICO.wenxin },
-      { act: 'open-touch', label: '触碰', ic: ICO.touch },
-      { act: 'panel-voice', label: '语音输入', ic: ICO.voice }
+      { act: 'open-touch', label: '触碰', ic: ICO.touch }
     ];
-    return items.map(function (it) {
-      return '<button type="button" class="vc-plus-item" data-vc="' + it.act + '">' +
-        '<span class="vc-plus-ic">' + it.ic + '</span><span>' + it.label + '</span></button>';
+    const pages = paginate(items, PLUS_PAGE_SIZE);
+    const cur = Math.max(0, Math.min(pages.length - 1, Number(UI.plusPage) || 0));
+    const pageHtml = pages.map(function (list, pi) {
+      return '<div class="vc-plus-page" data-page="' + pi + '">' +
+        '<div class="vc-plus-grid">' + list.map(function (it) {
+          return '<button type="button" class="vc-plus-item" data-vc="' + it.act + '">' +
+            '<span class="vc-plus-ic">' + it.ic + '</span><span>' + it.label + '</span></button>';
+        }).join('') + '</div>' +
+      '</div>';
     }).join('');
+    const dots = pages.length > 1
+      ? '<div class="vc-plus-dots" aria-label="加号功能分页">' + pages.map(function (_, pi) {
+          return '<button type="button" class="vc-plus-dot' + (pi === cur ? ' on' : '') + '" data-vc="plus-page" data-page="' + pi + '" aria-label="第 ' + (pi + 1) + ' 页" aria-pressed="' + (pi === cur ? 'true' : 'false') + '"></button>';
+        }).join('') + '</div>'
+      : '';
+    return '<div class="vc-plus-pager" data-vc-plus-pager>' + pageHtml + '</div>' + dots;
   }
 
   /* 拍一拍动作（取字卡库「拍一拍」） */
@@ -3250,10 +3658,46 @@
         '<button type="button" class="vc-sheet-cancel" data-vc="compose-vis-back">返回</button>' +
       '</div>';
     }
+    if (UI.sheet === 'call') {
+      const c = findContact(UI.cid);
+      return '<div class="vc-sheet" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel">' +
+          '<div class="vc-call-head"><b>' + esc(c ? c.name : '联系人') + '</b><span>选择通话方式</span></div>' +
+          '<button type="button" class="vc-sheet-btn" data-vc="start-call" data-mode="video">视频通话</button>' +
+          '<button type="button" class="vc-sheet-btn" data-vc="start-call" data-mode="voice">语音通话</button>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
+      '</div>';
+    }
+    if (UI.sheet === 'fav') {
+      return '<div class="vc-sheet vc-sheet-over vc-picker-sheet" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel vc-picker-panel vc-fav-panel">' +
+          '<div class="vc-picker-head"><b>收藏</b><span>选一条发送到当前聊天</span></div>' +
+          '<div class="vc-picker-search">' + ICO.search +
+            '<input type="search" data-vc-fav-q value="' + esc(UI.favQuery || '') + '" placeholder="搜索收藏内容" maxlength="60" autocomplete="off" enterkeyhint="search" aria-label="搜索收藏内容">' +
+          '</div>' +
+          '<div class="vc-picker-list vc-fav-list" data-vc-fav-list>' + vcFavListHtml() + '</div>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
+      '</div>';
+    }
+    if (UI.sheet === 'msg-search') {
+      return '<div class="vc-sheet vc-sheet-over vc-picker-sheet" data-vc="sheet-mask">' +
+        '<div class="vc-sheet-panel vc-picker-panel">' +
+          '<div class="vc-picker-head"><b>搜索聊天记录</b><span>' + esc(contactName(UI.cid)) + '</span></div>' +
+          '<div class="vc-picker-search">' + ICO.search +
+            '<input type="search" data-vc-msg-q value="' + esc(UI.msgSearch || '') + '" placeholder="搜索当前聊天的消息" maxlength="60" autocomplete="off" enterkeyhint="search" aria-label="搜索聊天记录">' +
+          '</div>' +
+          '<div class="vc-picker-list" data-vc-msg-list>' + vcMsgSearchHtml() + '</div>' +
+        '</div>' +
+        '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
+      '</div>';
+    }
     if (UI.sheet === 'chat') {
       const card = DB.cards && DB.cards[UI.cid];
       return '<div class="vc-sheet" data-vc="sheet-mask">' +
         '<div class="vc-sheet-panel">' +
+          '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="msg-search">搜索聊天记录</button>' +
           '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="open-author">查看 TA 的朋友圈与状态</button>' +
           '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="edit-contact">修改账号昵称和头像</button>' +
           '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="family">' + (card ? '重新设置亲属卡' : '赠送亲属卡') + '</button>' +
@@ -3403,14 +3847,6 @@
     return '<div class="' + cls + '" data-vc-app style="--vc-scale:' + fontScaleValue() + '">' +
       topTemplate() + content + commentBarHtml() + (isRoot ? tabsTemplate() + homebar : '') +
       plusMenuHtml() + modalHtml() + sheetHtml() + previewHtml() + cameraHtml() +
-      '<input type="file" accept="image/*" data-vc-file hidden>' +
-      '<input type="file" accept="image/*" capture="environment" data-vc-camera hidden>' +
-      '<input type="file" data-vc-file-doc hidden>' +
-      '<input type="file" accept="image/*" multiple data-vc-post-imgs hidden>' +
-      '<input type="file" accept="image/*" data-vc-cover hidden>' +
-      '<input type="file" accept="image/*" data-vc-peer-avatar hidden>' +
-      '<input type="file" accept="image/*" data-vc-profile-avatar hidden>' +
-      '<input type="file" accept="image/*" data-vc-chatbg hidden>' +
     '</div>';
   }
 
@@ -3503,6 +3939,21 @@
       epS().scroll[epSc.getAttribute('data-tab') || 'emoji'] = Math.max(0, Math.round(epSc.scrollTop || 0));
       return;
     }
+    const pager = tgt && tgt.closest && tgt.closest('.vc-plus-pager');
+    if (pager) {
+      const w = pager.clientWidth || 1;
+      const pages = pager.querySelectorAll('.vc-plus-page').length || 1;
+      const page = Math.max(0, Math.min(pages - 1, Math.round((pager.scrollLeft || 0) / w)));
+      if (page !== UI.plusPage) {
+        UI.plusPage = page;
+        UI.root.querySelectorAll('.vc-plus-dot').forEach(function (d) {
+          const on = Number(d.getAttribute('data-page')) === page;
+          d.classList.toggle('on', on);
+          d.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      return;
+    }
     syncMomentTopbar();
   }
   function onFocusIn(e) {
@@ -3541,6 +3992,8 @@
       if (active.matches('[data-vc-input]')) focusSel = '[data-vc-input]';
       else if (active.matches('[data-vc-search]')) focusSel = '[data-vc-search]';
       else if (active.matches('[data-vc-comment]')) focusSel = '[data-vc-comment]';
+      else if (active.matches('[data-vc-fav-q]')) focusSel = '[data-vc-fav-q]';
+      else if (active.matches('[data-vc-msg-q]')) focusSel = '[data-vc-msg-q]';
       else if (active.matches('#vc-status-text')) focusSel = '#vc-status-text';
       if (focusSel) {
         try { selStart = active.selectionStart; selEnd = active.selectionEnd; } catch (e) {}
@@ -3575,6 +4028,17 @@
       H.panel.classList.toggle('vchat-light', lookDark === 'off');
     }
     if (UI.search) filterRows();
+    const pagerEl = UI.root.querySelector('.vc-plus-pager');
+    if (pagerEl) {
+      const pgCount = pagerEl.querySelectorAll('.vc-plus-page').length || 1;
+      const pg = Math.max(0, Math.min(pgCount - 1, Number(UI.plusPage) || 0));
+      UI.plusPage = pg;
+      const pinPager = function () {
+        if (pagerEl.isConnected) pagerEl.scrollLeft = pg * (pagerEl.clientWidth || 1);
+      };
+      pinPager();
+      try { requestAnimationFrame(pinPager); } catch (e) {}
+    }
 
     if (focusSel) {
       const el = UI.root.querySelector(focusSel);
@@ -3738,32 +4202,13 @@
   function scheduleSpecialAck(cid, msgId) {
     if (appOff('vchat')) return;
     if (!chatPermCan('reply', 'vchat', cid)) return;
-    const timer = setTimeout(function () {
-      if (appOff('vchat') || !UI.root || !DB) return;
-      const arr = DB.chats[cid] || [];
-      let m = null;
-      for (let i = 0; i < arr.length; i++) if (arr[i].id === msgId) { m = arr[i]; break; }
-      if (!m) return;
-      let changed = false;
-      if (m.kind === 'packet' && m.packet && !m.packet.opened) {
-        m.packet.opened = true; m.packet.openedAt = Date.now(); m.packet.openedBy = 'them'; changed = true;
-      } else if (m.kind === 'transfer' && m.transfer && !m.transfer.accepted) {
-        m.transfer.accepted = true; m.transfer.acceptedAt = Date.now(); changed = true;
-      } else if (m.kind === 'family' && m.family && !m.family.claimed) {
-        m.family.claimed = true; m.family.claimedAt = Date.now(); changed = true;
-        const card = DB.cards && DB.cards[cid];
-        if (card && card.id === m.family.cardId) {
-          card.state = 'active';
-          if (!card.acceptedAt) card.acceptedAt = Date.now();
-        }
-      }
-      if (!changed) return;
-      saveSoon();
-      if (UI.modal) return;
-      if (UI.view === 'chat' && UI.cid === cid) paint();
-      else paint();
-    }, 900 + Math.floor(Math.random() * 800));
-    UI.timers.push(timer);
+    if (pendingOf(cid).some(function (p) { return p && p.type === 'ack' && p.mid === msgId; })) return;
+    pushPending(cid, [{
+      id: uid('vp'), type: 'ack', mid: String(msgId || ''),
+      due: Date.now() + 900 + Math.floor(Math.random() * 800)
+    }]);
+    saveSoon();
+    scheduleVcBg();
   }
 
   function maybeTriggerCardPacket(cid, text) {
@@ -3775,30 +4220,14 @@
   function scheduleCardPacket(cid) {
     if (appOff('vchat')) return false;
     if (!chatPermCan('reply', 'vchat', cid)) return false;
-    if (UI.pending[cid]) return false;
-    UI.pending[cid] = true;
+    if (pendingOf(cid).some(function (p) { return p && p.type === 'cardPacket'; })) return false;
+    pushPending(cid, [{
+      id: uid('vp'), type: 'cardPacket',
+      due: Date.now() + 1000 + Math.floor(Math.random() * 700)
+    }]);
     showTyping(cid, true);
-    const timer = setTimeout(function () {
-      if (appOff('vchat')) { delete UI.pending[cid]; return; }
-      delete UI.pending[cid];
-      if (!UI.root || !DB) return;
-      const card = DB.cards && DB.cards[cid];
-      let m = null;
-      if (card && card.state === 'active') {
-        const remain = cardRemaining(card);
-        const pool = [5.20, 8.88, 12.00, 20.00, 52.00];
-        let amt = pick(pool);
-        if (amt > remain) amt = remain;
-        if (amt >= 0.01) m = sendContactCardPacket(cid, amt, pick(BLESSINGS));
-      }
-      showTyping(cid, false);
-      if (UI.modal) return;
-      if (m) {
-        if (UI.view === 'chat' && UI.cid === cid) paint({ scrollBottom: true });
-        else paint();
-      } else if (UI.view === 'chat' && UI.cid === cid) paint();
-    }, 1000 + Math.floor(Math.random() * 700));
-    UI.timers.push(timer);
+    saveSoon();
+    scheduleVcBg();
     return true;
   }
 
@@ -4111,10 +4540,9 @@
   }
   function scheduleReply(cid) {
     if (appOff('vchat')) return;
-    if (!cid || !findContact(cid) || UI.pending[cid]) return;
+    if (!cid || !findContact(cid)) return;
+    if (hasPendingReply(cid)) return;
     if (!chatPermCan('reply', 'vchat', cid)) return;
-    UI.pending[cid] = true;
-    showTyping(cid, true);
     const pace = replyPace(cid);
     let baseWait = 900 + Math.floor(Math.random() * 1100);
     let maxB = 1;
@@ -4124,12 +4552,12 @@
       baseWait = Math.max(300, Math.round((mn + Math.random() * (mx - mn)) * 1000));
       maxB = Math.max(1, Math.min(5, Number(pace.bubbles) || 1));
     }
-    let left = 1 + Math.floor(Math.random() * maxB);
+    const total = 1 + Math.floor(Math.random() * maxB);
     let planned = null;
     const cannedKind = function (last) {
       return !!(last && (last.kind === 'packet' || last.kind === 'transfer' || last.kind === 'family' || last.kind === 'gift' || last.kind === 'file'));
     };
-    function nextReply(last) {
+    function nextReply(last, left) {
       /* 红包 / 转账等卡片、骰子与表情先按消息内容回应；其余再从字卡库抽卡 */
       if (cannedKind(last)) return { from: 'them', kind: 'text', text: makeReply(last) };
       if (last && (last.kind === 'dice' || last.kind === 'emoji')) {
@@ -4139,30 +4567,159 @@
       if (planned && planned.length) return planned.shift();
       return { from: 'them', kind: 'text', text: makeReply(last) };
     }
-    function deliver() {
-      if (appOff('vchat')) { delete UI.pending[cid]; return; }
-      if (!UI.root || !DB) { delete UI.pending[cid]; showTyping(cid, false); return; }
-      if (!chatPermCan('reply', 'vchat', cid)) { delete UI.pending[cid]; showTyping(cid, false); return; }
-      const arr = DB.chats[cid] || [];
-      const last = arr[arr.length - 1];
-      const reply = nextReply(last);
-      appendMsg(cid, reply);
-      if (!(UI.view === 'chat' && UI.cid === cid)) {
-        DB.unread[cid] = (Number(DB.unread[cid]) || 0) + 1;
-      }
-      saveSoon();
-      left -= 1;
-      if (left <= 0) { delete UI.pending[cid]; showTyping(cid, false); }
-      if (left > 0) {
-        const next = setTimeout(deliver, 350 + Math.floor(Math.random() * 550));
-        UI.timers.push(next);
-      }
-      if (UI.modal) return;
-      if (UI.view === 'chat' && UI.cid === cid) paint({ scrollBottom: true });
-      else paint();
+    const arr = DB.chats[cid] || [];
+    let last = arr.length ? arr[arr.length - 1] : null;
+    let due = Date.now() + baseWait;
+    const items = [];
+    for (let i = 0; i < total; i++) {
+      const reply = nextReply(last, total - i);
+      items.push({ id: uid('vp'), type: 'reply', due: Math.round(due), msg: reply });
+      last = reply;
+      due += 350 + Math.floor(Math.random() * 550);
     }
-    const timer = setTimeout(deliver, baseWait);
-    UI.timers.push(timer);
+    pushPending(cid, items);
+    showTyping(cid, true);
+    /* 立刻落盘：发完消息马上关 app / 刷新也能继续等回复 */
+    saveNow();
+    scheduleVcBg();
+  }
+
+  /* ---------------- 后台收回复 / 卡片领取：不依赖面板打开 ----------------
+     以前回复用内存 setTimeout，teardown 一关就把定时器与 pending 清掉，
+     消息只能在面板里等到；现在队列存进 yanio.vchat.v1 的 pending，
+     面板关闭、切后台、刷新或手机浏览器冻结定时器后回来都会按原定到点时间补上。 */
+  let vcBgTimer = 0;
+  function vcNextDue() {
+    if (!DB || !DB.pending) return 0;
+    let due = 0;
+    Object.keys(DB.pending).forEach(function (cid) {
+      const arr = DB.pending[cid];
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (p) {
+        const t = p && Number(p.due);
+        if (t > 0 && (!due || t < due)) due = t;
+      });
+    });
+    return due;
+  }
+  function scheduleVcBg(soon) {
+    if (vcBgTimer) { clearTimeout(vcBgTimer); vcBgTimer = 0; }
+    if (!DB && typeof window !== 'undefined') { try { loadDb(); } catch (e) {} }
+    if (!DB) return;
+    const due = vcNextDue();
+    if (!due) return;
+    const now = Date.now();
+    let wait = Math.max(40, due - now);
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 60);
+    vcBgTimer = setTimeout(function () {
+      vcBgTimer = 0;
+      vcFlushPending();
+    }, wait);
+  }
+  function vcApplyAck(cid, p, now) {
+    const arr = DB.chats[cid] || [];
+    let m = null;
+    for (let i = 0; i < arr.length; i++) if (arr[i] && arr[i].id === p.mid) { m = arr[i]; break; }
+    if (!m) return false;
+    const at = Math.max(0, Math.min(now, Number(p.due) || now));
+    if (m.kind === 'packet' && m.packet && !m.packet.opened) {
+      m.packet.opened = true; m.packet.openedAt = at; m.packet.openedBy = 'them';
+      return true;
+    }
+    if (m.kind === 'transfer' && m.transfer && !m.transfer.accepted) {
+      m.transfer.accepted = true; m.transfer.acceptedAt = at;
+      return true;
+    }
+    if (m.kind === 'family' && m.family && !m.family.claimed) {
+      m.family.claimed = true; m.family.claimedAt = at;
+      const card = DB.cards && DB.cards[cid];
+      if (card && card.id === m.family.cardId) {
+        card.state = 'active';
+        if (!card.acceptedAt) card.acceptedAt = at;
+      }
+      return true;
+    }
+    return false;
+  }
+  function vcFlushPending() {
+    if (!DB && typeof window !== 'undefined') { try { loadDb(); } catch (e) {} }
+    if (!DB) return;
+    const uiAlive = !!(UI.root && UI.root.isConnected && H.current === 'vchat' && (!H.panel || !H.panel.hidden));
+    if (appOff('vchat')) {
+      if (DB.pending && Object.keys(DB.pending).length) {
+        DB.pending = {};
+        if (uiAlive) saveSoon(); else saveNow();
+      }
+      return;
+    }
+    const now = Date.now();
+    let changed = false;
+    let incomingAny = false;
+    let painted = false;
+    const map = pendingMap() || {};
+    Object.keys(map).forEach(function (cid) {
+      if (!findContact(cid)) {
+        /* 账号暂时关闭：待发队列留到重新开启；联系人真被删除才清掉 */
+        if (!contactRecordExists(cid)) { delete map[cid]; changed = true; }
+        return;
+      }
+      const arr = Array.isArray(map[cid]) ? map[cid] : [];
+      const due = [];
+      const rest = [];
+      arr.forEach(function (p) {
+        if (!p) return;
+        if ((Number(p.due) || 0) <= now) due.push(p);
+        else rest.push(p);
+      });
+      if (!due.length) return;
+      due.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+      due.forEach(function (p) {
+        if (p.type === 'reply') {
+          if (!chatPermCan('reply', 'vchat', cid)) return;
+          const baseAt = Math.max(0, Math.min(now, Number(p.due) || now));
+          const m = appendMsg(cid, Object.assign({}, p.msg || {}, { at: baseAt }));
+          if (!m) return;
+          if (!(uiAlive && UI.view === 'chat' && UI.cid === cid)) {
+            DB.unread[cid] = Math.min(999, (Number(DB.unread[cid]) || 0) + 1);
+          }
+          changed = true; incomingAny = true; painted = true;
+        } else if (p.type === 'ack') {
+          if (vcApplyAck(cid, p, now)) { changed = true; painted = true; }
+        } else if (p.type === 'cardPacket') {
+          const card = DB.cards && DB.cards[cid];
+          let m = null;
+          if (card && card.state === 'active') {
+            const remain = cardRemaining(card);
+            const pool = [5.20, 8.88, 12.00, 20.00, 52.00];
+            let amt = pick(pool);
+            if (amt > remain) amt = remain;
+            if (amt >= 0.01) m = sendContactCardPacket(cid, amt, pick(BLESSINGS));
+          }
+          if (m) { changed = true; painted = true; incomingAny = true; }
+        }
+      });
+      changed = true;
+      if (rest.length) map[cid] = rest; else delete map[cid];
+    });
+    if (changed) {
+      if (uiAlive) saveSoon(); else saveNow();
+      if (uiAlive) {
+        Object.keys(map).forEach(function (cid) {
+          if (UI.view === 'chat' && UI.cid === cid) showTyping(cid, hasPendingTyping(cid));
+        });
+        if (!UI.modal && painted) {
+          if (UI.view === 'chat' && UI.cid) paint({ scrollBottom: incomingAny });
+          else paint();
+        }
+      }
+    }
+    scheduleVcBg();
+  }
+  function vcBgKick() {
+    if (typeof window === 'undefined' || !H) return;
+    if (!DB) { try { loadDb(); } catch (e) {} }
+    try { vcFlushPending(); } catch (e) { try { scheduleVcBg(); } catch (e2) {} }
   }
 
   function sendPoke(cid) {
@@ -4356,7 +4913,7 @@
         }
       } catch (e) {}
     }
-    UI.draft[cid] = '';
+    setDraft(cid, '');
     if (inp) inp.value = '';
     UI.panel = '';
     paint({ scrollBottom: true, focusInput: true });
@@ -4376,9 +4933,118 @@
     });
   }
 
+  /* 文件选择器常驻在面板外层：paint() 会整块替换 UI.root.innerHTML，
+     选图 / 选文件期间只要后台回复到点或别的事件触发一次重绘，放在里面的 input
+     就会被移出文档，change 事件不再冒泡，用户点了也发不出去。
+     另外部分手机浏览器对 display:none 的 file input 不弹选择器，改成移出屏幕的
+     1px 透明 input（与全站 .x-file-off 同一做法）。 */
+  function mountFileHost() {
+    unmountFileHost();
+    const host = document.createElement('div');
+    host.className = 'vc-file-host';
+    host.setAttribute('data-vc-file-host', '');
+    host.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0';
+    host.innerHTML =
+      '<input type="file" accept="image/*" data-vc-file tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="image/*" capture="environment" data-vc-camera tabindex="-1" aria-hidden="true">' +
+      '<input type="file" data-vc-file-doc tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="image/*" multiple data-vc-post-imgs tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="image/*" data-vc-cover tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="image/*" data-vc-peer-cover tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="image/*" data-vc-peer-avatar tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="image/*" data-vc-profile-avatar tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="image/*" data-vc-chatbg tabindex="-1" aria-hidden="true">';
+    host.addEventListener('change', onFileChange);
+    (document.body || document.documentElement).appendChild(host);
+    UI.fileHost = host;
+  }
+  function unmountFileHost() {
+    const host = UI.fileHost;
+    UI.fileHost = null;
+    if (!host) return;
+    try { host.removeEventListener('change', onFileChange); } catch (e) {}
+    try { host.remove(); } catch (e) {}
+  }
+  function fileInput(sel) {
+    if (UI.fileHost) { const el = UI.fileHost.querySelector(sel); if (el) return el; }
+    return UI.root ? UI.root.querySelector(sel) : null;
+  }
+  function pickFile(sel) {
+    const f = fileInput(sel);
+    if (!f) return;
+    try { f.value = ''; } catch (e) {}
+    try { f.click(); } catch (e) {}
+  }
+  function isImageFile(file) {
+    const t = String((file && file.type) || '').toLowerCase();
+    const n = String((file && file.name) || '');
+    if (/^image\//.test(t)) return true;
+    if (/\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(n)) return true;
+    /* 部分安卓文件选择器 / 内容提供方不给 MIME 也不给扩展名，交给读图结果判断 */
+    return !t;
+  }
+  /* 有的安卓机读出来是 data:application/octet-stream 或 data:;base64，按文件头补回图片 MIME */
+  function normalizeImageSrc(src) {
+    const s = String(src || '');
+    if (s.indexOf('data:image/') === 0) return s;
+    const m = /^data:([^;,]*)(;[^,]*)?,(.*)$/i.exec(s);
+    if (!m) return '';
+    const body = m[3] || '';
+    let mime = '';
+    if (/^\/9j\//.test(body)) mime = 'image/jpeg';
+    else if (/^iVBOR/.test(body)) mime = 'image/png';
+    else if (/^R0lGOD/.test(body)) mime = 'image/gif';
+    else if (/^UklGR/.test(body)) mime = 'image/webp';
+    else if (/^Qk/.test(body)) mime = 'image/bmp';
+    if (!mime) return '';
+    return 'data:' + mime + (m[2] || ';base64') + ',' + body;
+  }
+  /* 压缩图片加兜底超时：个别手机浏览器解码大图 / HEIC 会卡住不回调，超时改读原文件 */
+  function vcCompress(file, max, quality) {
+    const p = (window.Y && Y.util && typeof Y.util.compressImage === 'function')
+      ? Y.util.compressImage(file, max, quality) : readFileDataUrl(file);
+    return new Promise(function (resolve, reject) {
+      let done = false;
+      let soft = 0, hard = 0;
+      const finish = function (v, err) {
+        if (done) return;
+        done = true;
+        clearTimeout(soft);
+        clearTimeout(hard);
+        if (err) reject(err); else resolve(v);
+      };
+      soft = setTimeout(function () {
+        readFileDataUrl(file).then(function (v) { finish(v); }, function (e) { finish(null, e || new Error('read-timeout')); });
+      }, 12000);
+      hard = setTimeout(function () { finish(null, new Error('read-timeout')); }, 30000);
+      Promise.resolve(p).then(function (v) { finish(v); }, function (e) { finish(null, e); });
+    });
+  }
+
+  /* 兼容安卓相册：压缩失败 / 超时 / HEIC 原样返回时再降一档重试；
+     个别文件选择器返回的 MIME 不可靠，用文件头补回 data:image/… */
+  function prepareImageFile(file, max, quality, maxChars) {
+    const limit = Math.max(600000, Number(maxChars) || 2600000);
+    const attempt = function (mx, q) {
+      return vcCompress(file, mx, q).then(function (src) {
+        const norm = normalizeImageSrc(src);
+        if (!norm) throw new Error('bad-image');
+        if (norm.length <= limit) return norm;
+        if (mx > 520) return attempt(Math.round(mx * 0.62), Math.max(0.42, q - 0.14));
+        if (q > 0.46) return attempt(mx, Math.max(0.4, q - 0.14));
+        return norm;
+      });
+    };
+    return attempt(max, quality).then(function (norm) {
+      if (norm.length > limit) throw new Error('too-large');
+      return norm;
+    });
+  }
+
   function onFileChange(e) {
     const input = e.target;
     const isCover = input.matches && input.matches('[data-vc-cover]');
+    const isPeerCover = input.matches && input.matches('[data-vc-peer-cover]');
     const isDoc = input.matches && input.matches('[data-vc-file-doc]');
     const isPostImgs = input.matches && input.matches('[data-vc-post-imgs]');
     const isPeerAvatar = input.matches && input.matches('[data-vc-peer-avatar]');
@@ -4391,18 +5057,14 @@
       const comp = UI.compose || (UI.compose = blankCompose());
       if (!Array.isArray(comp.imgs)) comp.imgs = [];
       const remain = 9 - comp.imgs.length;
-      const take = files.slice(0, Math.max(0, remain)).filter(function (f) {
-        return /^image\//i.test(String(f.type || '')) ||
-          /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(String(f.name || ''));
-      });
+      const take = files.slice(0, Math.max(0, remain)).filter(isImageFile);
       if (!take.length) { safeToast(remain <= 0 ? '最多只能添加 9 张图片' : '请选择图片文件'); return; }
       if (files.length > take.length) safeToast('最多 9 张图片，已保留前面的');
       safeToast('正在处理图片…', 800);
       const tasks = take.map(function (f) {
-        const p = (window.Y && Y.util && typeof Y.util.compressImage === 'function')
-          ? Y.util.compressImage(f, 1000, 0.72) : readFileDataUrl(f);
-        return Promise.resolve(p).then(function (src) {
-          if (typeof src === 'string' && src.indexOf('data:image/') === 0 && src.length <= 1800000) return src;
+        return vcCompress(f, 1000, 0.72).then(function (src) {
+          const norm = normalizeImageSrc(src);
+          if (norm && norm.length <= 1800000) return norm;
           return null;
         }).catch(function () { return null; });
       });
@@ -4418,26 +5080,24 @@
     if (!file) return;
     try { input.value = ''; } catch (err) {}
     if (isChatBg) {
-      const okBg = /^image\//i.test(String(file.type || '')) ||
-        /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(String(file.name || ''));
-      if (!okBg) { safeToast('请选择图片文件'); return; }
+      if (!isImageFile(file)) { safeToast('请选择图片文件'); return; }
       const scope = UI.bgScope === 'chat' ? 'chat' : 'global';
       const targetCid = UI.cid;
       if (scope === 'chat' && (!targetCid || !findContact(targetCid))) { safeToast('联系人信息不可用'); return; }
       safeToast('正在处理图片…', 800);
-      const compBg = (window.Y && Y.util && typeof Y.util.compressImage === 'function')
-        ? Y.util.compressImage(file, 1400, 0.78) : readFileDataUrl(file);
+      const compBg = vcCompress(file, 1400, 0.78);
       Promise.resolve(compBg).then(function (src) {
-        if (!src || String(src).indexOf('data:image/') !== 0) throw new Error('bad image');
-        if (String(src).length > 3600000) throw new Error('too large');
+        const norm = normalizeImageSrc(src);
+        if (!norm) throw new Error('bad image');
+        if (norm.length > 3600000) throw new Error('too large');
         if (!UI.root || !DB) return;
         if (!DB.look) DB.look = {};
         if (scope === 'chat') {
           if (!DB.look.chatBgBy) DB.look.chatBgBy = {};
           if (!targetCid || !findContact(targetCid)) return;
-          DB.look.chatBgBy[targetCid] = vcHoldMedia(String(src), 'chat-bg');
+          DB.look.chatBgBy[targetCid] = vcHoldMedia(norm, 'chat-bg');
         } else {
-          DB.look.chatBg = vcHoldMedia(String(src), 'chat-bg');
+          DB.look.chatBg = vcHoldMedia(norm, 'chat-bg');
         }
         saveNow();
         paint();
@@ -4448,21 +5108,19 @@
       return;
     }
     if (isProfileAvatar) {
-      const okImg = /^image\//i.test(String(file.type || '')) ||
-        /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(String(file.name || ''));
-      if (!okImg) { safeToast('请选择图片文件'); return; }
+      if (!isImageFile(file)) { safeToast('请选择图片文件'); return; }
       safeToast('正在处理图片…', 800);
-      const compAva = (window.Y && Y.util && typeof Y.util.compressImage === 'function')
-        ? Y.util.compressImage(file, 320, 0.86) : readFileDataUrl(file);
+      const compAva = vcCompress(file, 320, 0.86);
       Promise.resolve(compAva).then(function (src) {
-        if (!src || String(src).indexOf('data:image/') !== 0) throw new Error('bad image');
+        const norm = normalizeImageSrc(src);
+        if (!norm) throw new Error('bad image');
         if (!UI.root || !DB) return;
         const ID = identityApi();
         if (ID && typeof ID.setAvatar === 'function') {
-          if (!ID.setAvatar('chat', 'me', String(src), {})) throw new Error('save fail');
+          if (!ID.setAvatar('chat', 'me', norm, {})) throw new Error('save fail');
           DB.profile.avatar = '';
         } else {
-          DB.profile.avatar = vcHoldMedia(String(src), 'img');
+          DB.profile.avatar = vcHoldMedia(norm, 'img');
         }
         refreshContacts();
         saveNow();
@@ -4479,18 +5137,16 @@
       if (!cid || !findContact(cid) || !C || typeof C.setAvatar !== 'function') { safeToast('联系人信息不可用'); return; }
       const nameEl = UI.root.querySelector('#vc-peer-name');
       UI.modal.name = nameEl ? String(nameEl.value || '').slice(0, 16) : (UI.modal.name || '');
-      const okImg = /^image\//i.test(String(file.type || '')) ||
-        /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(String(file.name || ''));
-      if (!okImg) { safeToast('请选择图片文件'); return; }
+      if (!isImageFile(file)) { safeToast('请选择图片文件'); return; }
       safeToast('正在处理图片…', 800);
-      const comp = (window.Y && Y.util && typeof Y.util.compressImage === 'function')
-        ? Y.util.compressImage(file, 320, 0.86) : readFileDataUrl(file);
+      const comp = vcCompress(file, 320, 0.86);
       Promise.resolve(comp).then(function (src) {
-        if (!src || String(src).indexOf('data:image/') !== 0) throw new Error('bad image');
+        const norm = normalizeImageSrc(src);
+        if (!norm) throw new Error('bad image');
         if (!UI.root) return;
         const c2 = UI.modal && UI.modal.type === 'contact-edit' ? UI.modal.cid : '';
         if (!c2 || !findContact(c2)) return;
-        if (!C.setAvatar(c2, String(src))) throw new Error('save fail');
+        if (!C.setAvatar(c2, norm)) throw new Error('save fail');
         if (UI.modal && UI.modal.type === 'contact-edit') paint();
         safeToast('联系人头像已更新');
       }).catch(function () {
@@ -4507,28 +5163,39 @@
       safeToast('文件卡片已发送');
       return;
     }
-    const isImg = /^image\//i.test(String(file.type || '')) ||
-      /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(String(file.name || ''));
+    const isImg = isImageFile(file);
     if (!isImg) { safeToast('请选择图片文件'); return; }
     safeToast('正在处理图片…', 900);
-    const comp = (window.Y && Y.util && typeof Y.util.compressImage === 'function')
-      ? (isCover ? Y.util.compressImage(file, 1400, 0.78) : Y.util.compressImage(file, 1000, 0.72))
-      : readFileDataUrl(file);
-    Promise.resolve(comp).then(function (src) {
-      if (!src || String(src).indexOf('data:image/') !== 0) throw new Error('bad image');
-      if (String(src).length > (isCover ? 3600000 : 2600000)) throw new Error('too large');
+    const targetCid = UI.cid;
+    if (isPeerCover) {
+      const coverCid = UI.peerCoverCid || UI.authorCid || '';
+      if (!coverCid || !findContact(coverCid)) { safeToast('联系人信息不可用'); return; }
+      prepareImageFile(file, 1400, 0.78, 3600000).then(function (norm) {
+        if (!UI.root || !DB) return;
+        if (!DB.peerCovers || typeof DB.peerCovers !== 'object') DB.peerCovers = {};
+        DB.peerCovers[coverCid] = vcHoldMedia(norm, 'img');
+        saveNow();
+        paint();
+        safeToast('联系人朋友圈封面已更新');
+      }).catch(function () { safeToast('这张图片没读出来，换一张试试'); });
+      return;
+    }
+    const maxChars = isCover ? 3600000 : 4000000;
+    prepareImageFile(file, isCover ? 1400 : 1000, isCover ? 0.78 : 0.72, maxChars).then(function (norm) {
       if (!UI.root) return;
       if (isCover) {
-        DB.profile.cover = vcHoldMedia(String(src), 'img');
+        DB.profile.cover = vcHoldMedia(norm, 'img');
         saveNow();
         paint();
         safeToast('封面已更新');
         return;
       }
-      const cid = UI.cid;
+      /* 发送目标锁定在选图那一刻的联系人：压缩期间切聊天也不写到另一位会话里 */
+      const cid = targetCid;
       if (!cid || !findContact(cid)) return;
-      appendMsg(cid, { from: 'me', kind: 'img', img: src });
-      paint({ scrollBottom: true, focusInput: true });
+      appendMsg(cid, { from: 'me', kind: 'img', img: norm });
+      if (UI.cid === cid) paint({ scrollBottom: true, focusInput: true });
+      else paint();
       scheduleReply(cid);
     }).catch(function () {
       safeToast('这张图片没读出来，换一张试试');
@@ -4563,7 +5230,7 @@
     const v = ta.value;
     ta.value = v.slice(0, start) + text + v.slice(end);
     const pos = start + text.length;
-    if (UI.cid) UI.draft[UI.cid] = ta.value;
+    if (UI.cid) setDraft(UI.cid, ta.value);
     syncInputBar(ta);
     if (!isCoarse()) {
       try {
@@ -4892,11 +5559,26 @@
     if (typeof H.confirm === 'function') return H.confirm(title, text, okLabel);
     return Promise.resolve(window.confirm ? window.confirm(title + '\n\n' + text) : false);
   }
+  function setDraft(cid, val) {
+    if (!cid || !DB) return;
+    const v = String(val == null ? '' : val).slice(0, 2000);
+    if (v.trim()) {
+      UI.draft[cid] = v;
+      if (!DB.drafts || typeof DB.drafts !== 'object') DB.drafts = {};
+      DB.drafts[cid] = v;
+    } else {
+      delete UI.draft[cid];
+      if (DB.drafts && typeof DB.drafts === 'object') delete DB.drafts[cid];
+    }
+    saveSoon();
+  }
   function clearAllChats() {
     askConfirm('清空全部聊天记录', '所有联系人的聊天消息都会删掉，联系人仍跟随桌面通讯录。这个操作不能撤销。', '清空').then(function (yes) {
       if (!yes || !UI.root) return;
       DB.chats = {};
       DB.unread = {};
+      DB.pending = {};
+      DB.drafts = {};
       UI.draft = {};
       UI.pending = {};
       UI.timers.forEach(function (t) { clearTimeout(t); });
@@ -4910,6 +5592,8 @@
     askConfirm('重置 vchat', '会清空 vchat 里的聊天记录、动态、亲属卡、扣款凭证与个人资料，恢复默认设置；联系人和头像仍跟随桌面通讯录。', '重置').then(function (yes) {
       if (!yes || !UI.root) return;
       DB = blankState();
+      DB.pending = {};
+      DB.drafts = {};
       UI.draft = {};
       UI.pending = {};
       UI.timers.forEach(function (t) { clearTimeout(t); });
@@ -5094,8 +5778,15 @@
     safeToast(m ? '已用亲属卡发出红包' : '发送失败');
   }
 
+  function contactRecordExists(cid) {
+    try {
+      const C = window.Y && window.Y.contacts;
+      if (C && typeof C.get === 'function') return !!C.get(cid);
+    } catch (e) {}
+    return !!findContact(cid);
+  }
   function onContactsChanged() {
-    if (!UI.root) return;
+    if (!UI.root || H.current !== 'vchat') return;
     refreshContacts();
     if (UI.view === 'chat' && !findContact(UI.cid)) {
       UI.stack = [];
@@ -5112,22 +5803,22 @@
     if (DB) {
       let changed = false;
       Object.keys(DB.chats || {}).forEach(function (k) {
-        if (!findContact(k)) { delete DB.chats[k]; changed = true; }
+        if (!contactRecordExists(k)) { delete DB.chats[k]; changed = true; }
       });
       Object.keys(DB.unread || {}).forEach(function (k) {
-        if (!findContact(k)) { delete DB.unread[k]; changed = true; }
+        if (!contactRecordExists(k)) { delete DB.unread[k]; changed = true; }
       });
       Object.keys(DB.cards || {}).forEach(function (k) {
-        if (!findContact(k)) { delete DB.cards[k]; changed = true; }
+        if (!contactRecordExists(k)) { delete DB.cards[k]; changed = true; }
       });
       if (DB.look && DB.look.chatBgBy) {
         Object.keys(DB.look.chatBgBy).forEach(function (k) {
-          if (!findContact(k)) { delete DB.look.chatBgBy[k]; changed = true; }
+          if (!contactRecordExists(k)) { delete DB.look.chatBgBy[k]; changed = true; }
         });
       }
       if (Array.isArray(DB.paySlips)) {
         const before = DB.paySlips.length;
-        DB.paySlips = DB.paySlips.filter(function (s) { return findContact(s.cid); });
+        DB.paySlips = DB.paySlips.filter(function (s) { return contactRecordExists(s.cid); });
         if (DB.paySlips.length !== before) {
           changed = true;
           DB.payUnread = Math.min(Number(DB.payUnread) || 0, DB.paySlips.length);
@@ -5136,19 +5827,19 @@
       if (Array.isArray(DB.posts)) {
         const beforePosts = DB.posts.length;
         DB.posts = DB.posts.filter(function (p) {
-          return p && (p.cid === 'me' || findContact(p.cid));
+          return p && (p.cid === 'me' || contactRecordExists(p.cid));
         });
         if (DB.posts.length !== beforePosts) changed = true;
         DB.posts.forEach(function (p) {
           if (!p) return;
           if (Array.isArray(p.likes)) {
             const before = p.likes.length;
-            p.likes = p.likes.filter(function (x) { return x === 'me' || findContact(x); });
+            p.likes = p.likes.filter(function (x) { return x === 'me' || contactRecordExists(x); });
             if (p.likes.length !== before) changed = true;
           }
           if (Array.isArray(p.comments)) {
             const beforeC = p.comments.length;
-            p.comments = p.comments.filter(function (c) { return c && (c.cid === 'me' || findContact(c.cid)); });
+            p.comments = p.comments.filter(function (c) { return c && (c.cid === 'me' || contactRecordExists(c.cid)); });
             if (p.comments.length !== beforeC) changed = true;
           }
         });
@@ -5158,7 +5849,7 @@
     paint();
   }
   function onIdentityChanged() {
-    if (!UI.root) { refreshContacts(); return; }
+    if (!UI.root || H.current !== 'vchat') { refreshContacts(); return; }
     refreshContacts();
     if (syncIdentityProfile()) saveSoon();
     refreshContacts();
@@ -5268,7 +5959,7 @@
       });
     }
     if (m.kind === 'text' && md.voiceAvailable && md.voiceAvailable(mine, m.text || '')) {
-      items.push({ key: 'speak', icon: '♪', label: '朗读', onClick: function () { md.speak(m.text || ''); } });
+      items.push({ key: 'speak', icon: '♪', label: '朗读', onClick: function () { md.speak(m.text || '', UI.cid); } });
     }
     if (m.kind === 'img' && m.img) {
       items.push({ key: 'album', icon: '▣', label: '存相册', onClick: function () { md.saveToAlbum(m.img, m.text || '聊天图片'); } });
@@ -5450,6 +6141,23 @@
         UI.sheet = 'chat';
         paint();
         return;
+      case 'msg-jump': {
+        const mid = el.getAttribute('data-mid') || '';
+        UI.sheet = '';
+        paint({ scrollBottom: false });
+        setTimeout(function () {
+          if (!UI.root) return;
+          let target = null;
+          try { target = UI.root.querySelector('.vc-msg[data-mid="' + String(mid).replace(/"/g, '\\"') + '"]'); } catch (e) { target = null; }
+          if (!target) return;
+          try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { try { target.scrollIntoView(); } catch (e2) {} }
+          target.classList.remove('vc-msg-hit-flash');
+          void target.offsetWidth;
+          target.classList.add('vc-msg-hit-flash');
+          setTimeout(function () { if (target) target.classList.remove('vc-msg-hit-flash'); }, 1800);
+        }, 60);
+        return;
+      }
       case 'sheet-mask':
         if (t === el) { UI.sheet = ''; paint(); }
         return;
@@ -5458,6 +6166,12 @@
         paint();
         return;
       case 'sheet-act':
+        if (el.getAttribute('data-act') === 'msg-search') {
+          UI.sheet = 'msg-search';
+          UI.msgSearch = '';
+          paint();
+          return;
+        }
         if (el.getAttribute('data-act') === 'open-author') {
           UI.sheet = '';
           openAuthor(UI.cid);
@@ -5485,8 +6199,7 @@
           UI.sheet = '';
           UI.bgScope = 'chat';
           paint();
-          const bf = UI.root.querySelector('[data-vc-chatbg]');
-          if (bf) { try { bf.value = ''; } catch (err) {} bf.click(); }
+          pickFile('[data-vc-chatbg]');
           return;
         }
         if (el.getAttribute('data-act') === 'chat-bg-clear') {
@@ -5506,6 +6219,7 @@
             if (!yes || !UI.root) return;
             DB.chats[cid] = [];
             delete DB.unread[cid];
+            if (DB.drafts) delete DB.drafts[cid];
             UI.draft[cid] = '';
             saveNow();
             paint({ scrollBottom: true, scrollBody: 0 });
@@ -5580,6 +6294,7 @@
       }
       case 'toggle-plus': {
         UI.panel = UI.panel === 'plus' ? '' : 'plus';
+        if (UI.panel === 'plus') { UI.plusPage = 0; }
         UI.plusMenu = false;
         paint({ scrollBottom: true });
         if (UI.panel === 'plus' && isCoarse()) {
@@ -5597,14 +6312,57 @@
         epOpen('emoji');
         paint({ scrollBottom: true });
         return;
-      case 'pick-img': {
-        const f = UI.root.querySelector('[data-vc-file]');
-        if (f) { try { f.value = ''; } catch (err) {} f.click(); }
+      case 'pick-img':
+        pickFile('[data-vc-file]');
+        return;
+      case 'pick-file':
+        pickFile('[data-vc-file-doc]');
+        return;
+      case 'plus-page': {
+        const n = Math.max(0, Number(el.getAttribute('data-page')) || 0);
+        UI.plusPage = n;
+        const pager = UI.root.querySelector('.vc-plus-pager');
+        if (pager) {
+          const w = pager.clientWidth || 1;
+          try { pager.scrollTo({ left: n * w, behavior: 'smooth' }); }
+          catch (err) { pager.scrollLeft = n * w; }
+          UI.root.querySelectorAll('.vc-plus-dot').forEach(function (d) {
+            const on = Number(d.getAttribute('data-page')) === n;
+            d.classList.toggle('on', on);
+            d.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+        }
         return;
       }
-      case 'pick-file': {
-        const f = UI.root.querySelector('[data-vc-file-doc]');
-        if (f) { try { f.value = ''; } catch (err) {} f.click(); }
+      case 'open-call':
+        UI.panel = '';
+        UI.sheet = 'call';
+        paint();
+        return;
+      case 'open-fav':
+        UI.panel = '';
+        UI.favItems = vcCollectFavorites();
+        UI.favQuery = '';
+        UI.favShown = [];
+        UI.sheet = 'fav';
+        paint();
+        return;
+      case 'start-call': {
+        const mode = el.getAttribute('data-mode') === 'video' ? 'video' : 'voice';
+        const callCid = UI.cid;
+        UI.panel = '';
+        UI.sheet = '';
+        paint();
+        if (H && typeof H.isInCall === 'function' && H.isInCall()) { safeToast('通话中，请先点击挂断'); return; }
+        if (H && typeof H.startCall === 'function') H.startCall(mode, callCid);
+        else safeToast('通话功能还没准备好');
+        return;
+      }
+      case 'fav-send': {
+        const fi = Number(el.getAttribute('data-i'));
+        const item = (UI.favShown || [])[fi];
+        if (!item) return;
+        vcSendFavorite(item);
         return;
       }
       case 'toggle-voice':
@@ -5692,8 +6450,7 @@
         if (!UI.modal || UI.modal.type !== 'contact-edit') return;
         const pName = UI.root.querySelector('#vc-peer-name');
         if (pName) UI.modal.name = String(pName.value || '').slice(0, 16);
-        const pf = UI.root.querySelector('[data-vc-peer-avatar]');
-        if (pf) { pf.value = ''; pf.click(); }
+        pickFile('[data-vc-peer-avatar]');
         return;
       }
       case 'peer-avatar-reset': {
@@ -5804,8 +6561,7 @@
         syncComposeFromUi();
         UI.sheet = '';
         paint();
-        const f = UI.root && UI.root.querySelector('[data-vc-post-imgs]');
-        if (f) { try { f.value = ''; } catch (err) {} f.click(); }
+        pickFile('[data-vc-post-imgs]');
         return;
       }
       case 'compose-loc-use': {
@@ -5975,9 +6731,22 @@
       case 'status-clear':
         setStatusValue('', '');
         return;
-      case 'pick-cover': {
-        const f = UI.root.querySelector('[data-vc-cover]');
-        if (f) { try { f.value = ''; } catch (err) {} f.click(); }
+      case 'pick-cover':
+        pickFile('[data-vc-cover]');
+        return;
+      case 'pick-peer-cover': {
+        const coverCid = el.getAttribute('data-cid') || UI.authorCid || '';
+        if (!coverCid || !findContact(coverCid)) return;
+        UI.peerCoverCid = coverCid;
+        pickFile('[data-vc-peer-cover]');
+        return;
+      }
+      case 'clear-peer-cover': {
+        const coverCid = el.getAttribute('data-cid') || UI.authorCid || '';
+        if (coverCid && DB.peerCovers) delete DB.peerCovers[coverCid];
+        saveNow();
+        paint();
+        safeToast('已恢复默认封面');
         return;
       }
       case 'clear-cover':
@@ -6008,11 +6777,9 @@
       case 'edit-profile':
         editProfileField(el.getAttribute('data-field'));
         return;
-      case 'pick-profile-avatar': {
-        const pf = UI.root.querySelector('[data-vc-profile-avatar]');
-        if (pf) { try { pf.value = ''; } catch (err) {} pf.click(); }
+      case 'pick-profile-avatar':
+        pickFile('[data-vc-profile-avatar]');
         return;
-      }
       case 'open-myqr':
         openModal({ type: 'myqr' });
         return;
@@ -6028,8 +6795,7 @@
       }
       case 'pick-chat-bg': {
         UI.bgScope = el.getAttribute('data-scope') === 'chat' ? 'chat' : 'global';
-        const cf = UI.root.querySelector('[data-vc-chatbg]');
-        if (cf) { try { cf.value = ''; } catch (err) {} cf.click(); }
+        pickFile('[data-vc-chatbg]');
         return;
       }
       case 'clear-chat-bg': {
@@ -6068,8 +6834,7 @@
         UI.camMode = 'chat';
         vcStopCam();
         paint();
-        const inp = UI.root && UI.root.querySelector(momentCam ? '[data-vc-post-imgs]' : '[data-vc-camera]');
-        if (inp) { try { inp.value = ''; } catch (e) {} inp.click(); }
+        pickFile(momentCam ? '[data-vc-post-imgs]' : '[data-vc-camera]');
         return;
       }
       case 'cam-flip':
@@ -6171,13 +6936,28 @@
       if (UI.modal && UI.modal.type === 'contact-edit') UI.modal.name = t.value || '';
       return;
     }
+    if (t.matches('[data-vc-msg-q]')) {
+      UI.msgSearch = t.value || '';
+      const list = UI.root && UI.root.querySelector('[data-vc-msg-list]');
+      if (list) list.innerHTML = vcMsgSearchHtml();
+      return;
+    }
+    if (t.matches('[data-vc-fav-q]')) {
+      UI.favQuery = t.value || '';
+      const list = UI.root && UI.root.querySelector('[data-vc-fav-list]');
+      if (list) {
+        list.innerHTML = vcFavListHtml();
+        try { hydratePostMedia(list); } catch (e) {}
+      }
+      return;
+    }
     if (t.matches('[data-vc-search]')) {
       UI.search = t.value || '';
       filterRows();
       return;
     }
     if (t.matches('[data-vc-input]')) {
-      if (UI.cid) UI.draft[UI.cid] = t.value || '';
+      if (UI.cid) setDraft(UI.cid, t.value || '');
       syncInputBar(t);
       autoGrow(t);
     }
@@ -6186,7 +6966,7 @@
   function onChange(e) {
     const t = e.target;
     if (t && t.matches && t.matches('[data-vc-font-scale]')) { saveNow(); return; }
-    if (t && t.matches && (t.matches('[data-vc-file]') || t.matches('[data-vc-camera]') || t.matches('[data-vc-file-doc]') || t.matches('[data-vc-post-imgs]') || t.matches('[data-vc-cover]') || t.matches('[data-vc-peer-avatar]') || t.matches('[data-vc-profile-avatar]') || t.matches('[data-vc-chatbg]'))) onFileChange(e);
+    if (t && t.matches && (t.matches('[data-vc-file]') || t.matches('[data-vc-camera]') || t.matches('[data-vc-file-doc]') || t.matches('[data-vc-post-imgs]') || t.matches('[data-vc-cover]') || t.matches('[data-vc-peer-cover]') || t.matches('[data-vc-peer-avatar]') || t.matches('[data-vc-profile-avatar]') || t.matches('[data-vc-chatbg]'))) onFileChange(e);
   }
 
   function onPointerDown(e) {
@@ -6374,8 +7154,10 @@
     UI.compose = blankCompose();
     UI.composeDrag = null;
     UI.statusBusy = false;
+    unmountFileHost();
     UI.root = null;
     UI.app = null;
+    try { scheduleVcBg(); } catch (e) {}
     if (H.panel) {
       H.panel.classList.remove('vchat-moments');
       H.panel.classList.remove('vchat-me');
@@ -6396,6 +7178,8 @@
     UI.momentSeenAt = 0;
     UI.sheet = '';
     UI.panel = '';
+    UI.plusPage = 0;
+    UI.favQuery = ''; UI.favItems = []; UI.favShown = [];
     UI.modal = null;
     UI.plusMenu = false;
     UI.postMenu = '';
@@ -6436,6 +7220,7 @@
     loadDb();
     settlePendingCards();
     UI.root = root;
+    mountFileHost();
     UI.stack = [];
     UI.tab = 'chats';
     UI.view = 'chats';
@@ -6446,8 +7231,10 @@
     UI.statusSid = '';
     UI.subTitle = '';
     UI.search = '';
-    UI.draft = {};
+    UI.draft = Object.assign({}, (DB && DB.drafts) || {});
     UI.panel = '';
+    UI.plusPage = 0;
+    UI.favQuery = ''; UI.favItems = []; UI.favShown = [];
     UI.plusMenu = false;
     UI.postMenu = '';
     UI.sheet = '';
@@ -6528,6 +7315,7 @@
     paint({ scrollBody: 0 });
     if (routePostId) scrollVchatPost(routePostId);
     flushGiftReplies();
+    try { scheduleVcBg(true); } catch (e) {}
   }
 
   /* 聊天页快捷功能（音乐 / 雪迹 / 问心 / 触碰）投递消息 */
@@ -6596,7 +7384,8 @@
       else if (!vcCamStream) vcStartCam();
     });
     window.addEventListener('storage', function (e) {
-      if (!UI.root || !e || e.key !== KEY) return;
+      if (!e || e.key !== KEY) return;
+      if (!UI.root) { try { loadDb(); vcFlushPending(); } catch (err) {} return; }
       syncFromExternal();
     });
     window.addEventListener('yanio-media-updated', function () {
@@ -6605,6 +7394,19 @@
     window.addEventListener('yanio-media-loaded', function () {
       if (UI.root) { try { hydratePostMedia(UI.root); if (H && H.hydrateShotCards) H.hydrateShotCards(UI.root); } catch (e) {} }
     });
+
+    /* 后台收回复：脚本预热加载后就开始跑，不依赖面板打开；回前台 / 切页面 / 别的窗口写入立即补算 */
+    try { if (!DB) loadDb(); scheduleVcBg(); } catch (e) {}
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) vcBgKick();
+    });
+    window.addEventListener('focus', function () { vcBgKick(); });
+    window.addEventListener('pageshow', function () { vcBgKick(); });
+    window.addEventListener('yanio:vchat-changed', function () {
+      if (UI.root) return;
+      try { loadDb(); flushGiftReplies(); vcBgKick(); } catch (e) { try { vcBgKick(); } catch (e2) {} }
+    });
+    window.addEventListener('yanio:panel-close', function () { if (!UI.root) vcBgKick(); });
 
     H.chatboxView = H.chatboxView || {};
     H.chatboxView.vchat = function (cid) {

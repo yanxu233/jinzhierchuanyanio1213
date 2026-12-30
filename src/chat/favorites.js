@@ -377,6 +377,7 @@
 
   /* 事后翻聊天记录：开着聊天时偶尔翻回旧消息，隔一会儿补一颗星；
      同样遵守收藏总开关与概率设置，关掉 / 概率 0 时绝不补星 */
+  var reviewTimer = null;
   function reviewOld(){
     if(viewIdle()) return;
     if(Math.random() > 0.35) return;
@@ -392,7 +393,15 @@
     var bag = (mine.length && Math.random() < 0.8) ? mine : pool;
     var pick = bag[Math.floor(Math.random() * bag.length)];
     if(!pick || !pick.id) return;
-    setTimeout(function(){ starNow(pick.id, Date.now()); }, 4000 + Math.random() * 12000);
+    var docCid = String((data && data.profile && data.profile.id) || '');
+    if(reviewTimer) clearTimeout(reviewTimer);
+    reviewTimer = setTimeout(function(){
+      reviewTimer = null;
+      /* 定时期间切了联系人：别拿旧联系人的消息 id 去给新联系人补星 */
+      var curCid = String((data && data.profile && data.profile.id) || '');
+      if(docCid && curCid && docCid !== curCid) return;
+      starNow(pick.id, Date.now());
+    }, 4000 + Math.random() * 12000);
   }
   setInterval(reviewOld, 100000);
 
@@ -468,6 +477,7 @@
     if(String((s.profile && s.profile.id) || '') !== String((data && data.profile && data.profile.id) || '')){
       Object.keys(favTimers).forEach(function(id){ clearTimeout(favTimers[id]); });
       favTimers = {};
+      if(reviewTimer){ clearTimeout(reviewTimer); reviewTimer = null; }
       data = s;
       paintAll();
       scheduleFavs();

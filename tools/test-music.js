@@ -40,6 +40,17 @@ const plain = M.parseLrc('第一行\n\n第二行\n[某标签]第三行');
 ok('无时间标签退回纯文本', plain.synced === false && plain.lines.length === 3 && plain.lines[1].text === '第二行');
 ok('空文本返回空列表', M.parseLrc('').lines.length === 0 && M.parseLrc(null).lines.length === 0);
 
+console.log('歌词响应校验');
+const badJson = '{"message":"\\u8bf7\\u6c42\\u6b21\\u6570\\u5df2\\u8fbe\\u4e0a\\u9650\\uff0c\\u8bf7\\u660e\\u5929\\u518d\\u8bd5"}';
+ok('限流 JSON 不当歌词', M.parseLyricResponse(badJson) === null);
+ok('普通错误文本不当歌词', M.parseLyricResponse('请求次数已达上限，请明天再试') === null);
+ok('HTML 错误页不当歌词', M.parseLyricResponse('<!DOCTYPE html><html>502</html>') === null);
+ok('转义 unicode 乱码不当歌词', M.parseLyricResponse('\\u8bf7\\u6c42\\u6b21\\u6570\\u5df2\\u8fbe\\u4e0a\\u9650') === null);
+ok('正常同步歌词通过', M.parseLyricResponse('[00:01.00]第一句\n[00:02.00]第二句').synced === true);
+ok('正常纯文本歌词通过', M.parseLyricResponse('第一句\n第二句').lines.length === 2);
+ok('JSON 歌词包装也能取正文', M.parseLyricResponse('{"lrc":{"lyric":"[00:01.00]第一句"}}').lines[0].text === '第一句');
+ok('isBadLyricPayload 识别错误体', M.isBadLyricPayload(badJson) === true && M.isBadLyricPayload('[00:01.00]第一句') === false);
+
 console.log('歌词定位与摘句');
 const lines = parsed.lines;
 ok('lyricAt 命中当前行', M.lyricAt(lines, 2.1) >= 0 && lines[M.lyricAt(lines, 2.1)].text === '重复句');
@@ -77,6 +88,15 @@ ok('metingUrl 拼地址', M.metingUrl('https://api.injahow.cn/meting/', 'url', '
 ok('metingUrl 无尾斜杠', M.metingUrl('https://api.qijieya.cn/meting', 'lrc', 42) === 'https://api.qijieya.cn/meting/?server=netease&type=lrc&id=42');
 ok('官方免费外链拼地址', M.ncmOuterUrl('3472139655') === 'https://music.163.com/song/media/outer/url?id=3472139655.mp3');
 ok('官方外链只接受数字 id', M.ncmOuterUrl('abc') === '' && M.ncmOuterUrl(null) === '' && M.ncmOuterUrl(' 186016 ') === 'https://music.163.com/song/media/outer/url?id=186016.mp3');
+ok('自建接口取播放地址路径', M.ncmSongUrlPath('1901371647', 'exhigh') === '/song/url/v1?id=1901371647&level=exhigh' && M.ncmSongUrlPath(' 186016 ') === '/song/url/v1?id=186016&level=exhigh' && M.ncmSongUrlPath('abc') === '');
+ok('旧接口兜底路径', M.ncmSongUrlLegacyPath('1901371647') === '/song/url?id=1901371647&br=320000' && M.ncmSongUrlLegacyPath(null) === '');
+ok('播放地址升级 https 与协议相对', M.audioHttpsUrl('http://m701.music.126.net/a.mp3') === 'https://m701.music.126.net/a.mp3' && M.audioHttpsUrl('//m8.music.126.net/b.mp3') === 'https://m8.music.126.net/b.mp3' && M.audioHttpsUrl('javascript:alert(1)') === '');
+const urlVip = M.parseNcmSongUrl(JSON.stringify({ data: [{ id: 1901371647, url: 'http://m701.music.126.net/vip.mp3', br: 320000, code: 200, expi: 1200, freeTrialInfo: null }] }));
+ok('接口回包：VIP 完整地址可用并升级 https', urlVip.url === 'https://m701.music.126.net/vip.mp3' && urlVip.trial === false && urlVip.expi === 1200 && urlVip.br === 320000);
+const urlTrial = M.parseNcmSongUrl(JSON.stringify({ data: [{ id: 1, url: 'http://m701.music.126.net/trial.mp3', code: 200, freeTrialInfo: { start: 0, end: 30 } }] }));
+ok('接口回包：试听片段不当作完整播放', urlTrial.url === '' && urlTrial.trial === true);
+ok('接口回包：空 url / 非 200 / 坏数据都不可用', M.parseNcmSongUrl(JSON.stringify({ data: [{ url: null, code: 404 }] })).url === '' && M.parseNcmSongUrl(JSON.stringify({ data: [{ url: 'https://x/a.mp3', code: 404 }] })).url === '' && M.parseNcmSongUrl('not json').url === '' && M.parseNcmSongUrl('').url === '');
+ok('接口回包：data 单对象与 songs 兼容', M.parseNcmSongUrl(JSON.stringify({ data: { url: 'https://x/single.mp3', code: 200 } })).url === 'https://x/single.mp3' && M.parseNcmSongUrl(JSON.stringify({ songs: [{ url: 'https://x/song.mp3' }] })).url === 'https://x/song.mp3');
 ok('会员探测地址走 injahow', M.ncmProbeUrl('1901371647') === 'https://api.injahow.cn/meting/?server=netease&type=url&id=1901371647' && M.ncmProbeUrl('abc') === '');
 ok('字节判定：整曲=free', M.classifyNcmHead(200, 6802605) === 'free' && M.classifyNcmHead(206, 800000) === 'free');
 ok('字节判定：30/45 秒试听=会员', M.classifyNcmHead(200, 480813) === 'vip' && M.classifyNcmHead(200, 720813) === 'vip' && M.classifyNcmHead(200, 0) === 'vip');

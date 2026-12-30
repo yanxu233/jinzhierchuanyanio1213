@@ -38,7 +38,8 @@
     const c = contact();
     if (POV) return { id: id || c.id, name: c.name, number: c.number || '520', avatar: '' };
     if (!C) return { id: id || c.id, name: c.name, number: c.number || '520', avatar: '' };
-    const entry = C.get(id) || C.active() || {};
+    /* 指定了未知 / 已删除的 id 时不要静默回落成当前 active 联系人 */
+    const entry = (id && C.get(id)) || (id ? {} : (C.active() || {}));
     const rid = entry.id || id || c.id;
     return {
       id: rid,
@@ -1367,15 +1368,15 @@
         const C = contactsApi();
         if (!C) return;
         if (!nm) { H.toast('先写一个联系人昵称'); if (inp) inp.focus(); return; }
-        const created = C.add({ name: nm });
+        /* 通话这边新增联系人只默认开通聊天和动态私信，其余账号可在联系人详情里自由开关 */
+        const created = C.add({ name: nm, accounts: { chat: true, moments: true } });
         addingContact = false;
         selectedContactId = created.id;
         contactView = 'detail';
         drawContacts();
-        /* 新增联系人时默认创建聊天档案 + 动态私信会话，并弹窗告知 */
         try { if (window.Home && window.Home.ensureDmThread) window.Home.ensureDmThread(created.id); } catch (err) {}
         const msg = '已添加联系人「' + nm + '」。' + String.fromCharCode(10, 10) +
-          '已默认创建 TA 的聊天账号和动态私信账号，可在聊天 / 动态私信顶栏切换联系人。';
+          '已开通 TA 的聊天账号和动态私信账号；其他账号可到「联系人」详情里按需开关。';
         if (H.confirm) {
           H.confirm('联系人账号已创建', msg, '知道了').then(function () {
             H.toast('已添加联系人「' + nm + '」');
@@ -2242,10 +2243,10 @@
      经同一套电子滤镜变声，保留说话内容）；模拟发送和旧记录没有音频，继续用同样长度的
      合成声回放，开启后同样换成电子音（内容仍是模拟音节，不走 TTS / MiniMax）。 */
   let voicePlay = null;
-  function voiceElecCfg() {
+  function voiceElecCfg(cidArg) {
     if (POV) return null;
     try {
-      const v = readCallPrefs().voice;
+      const v = readCallPrefs(cidArg || undefined).voice;
       return v && v.on ? v : null;
     } catch (e) { return null; }
   }
@@ -2266,8 +2267,9 @@
     }
     voicePlay = null;
   }
-  function playVoice(el) {
+  function playVoice(el, cidArg) {
     if (!el) return;
+    const playCid = cidArg || el.dataset.voiceCid || '';
     const secs = Math.max(0.6, Number(el.dataset.voice) || 1);
     if (voicePlay && voicePlay.el === el) { stopVoice(); return; }
     stopVoice();
@@ -2294,7 +2296,7 @@
       if (voicePlay !== play || play.audio) return;
       const U = window.Y && window.Y.util;
       if (!U || !U.voiceNote) { play.audio = null; return; }
-      const ev = voiceElecCfg();
+      const ev = voiceElecCfg(playCid);
       play.audio = ev
         ? U.voiceNote(secs, { mode: 'elec', pitch: ev.pitch, speed: ev.speed, mod: ev.mod, crush: ev.crush, vib: ev.vib, vol: ev.vol })
         : U.voiceNote(secs);
@@ -2318,7 +2320,7 @@
           try { audio.onended = null; audio.onerror = null; audio.pause(); } catch (e) {}
           dropReal();
         };
-        const ev = voiceElecCfg();
+        const ev = voiceElecCfg(playCid);
         if (ev && window.Y && window.Y.util && window.Y.util.elecAudio) {
           try {
             const fx = window.Y.util.elecAudio(audio, {
@@ -2362,6 +2364,7 @@
           const secs = Math.max(1, Math.round(Number(x.dur) || 1));
           rows += '<div class="cl-row ' + side + '">' +
               '<button type="button" class="cl-bubble voice" data-voice="' + secs + '"' +
+                (logCid ? ' data-voice-cid="' + esc(logCid) + '"' : '') +
                 (x.audio ? ' data-audio="' + esc(x.audio) + '"' : '') +
                 ' aria-label="播放语音 0:' + pad(secs) + '">' +
                 '<span class="cl-vico">▶</span><b>语音</b><em>0:' + pad(secs) + '</em></button>' +
@@ -2475,6 +2478,24 @@
       rec.cost = costCents;
       callsList().unshift(rec);
       saveCalls();
+      /* 联系人手机（POV）打给用户：同时写进用户自己的通话记录，用户手机里显示为呼入。
+         两边共用同一个 id，联系人手机并表时不会重复。 */
+      if (POV && typeof H.povAddHomeCall === 'function') {
+        try {
+          const swapped = transcript.map(function (x) {
+            const y = Object.assign({}, x);
+            if (y.from === 'me') y.from = 'ta';
+            else if (y.from === 'ta') y.from = 'me';
+            return y;
+          });
+          const cname = myName() || '联系人';
+          H.povAddHomeCall({
+            id: rec.id, name: cname, contactId: rec.contactId || '', contactName: cname,
+            type: 'in', at: rec.at, sec: rec.sec, mode: rec.mode, cost: rec.cost,
+            transcript: swapped, viaPhoneCall: 1
+          });
+        } catch (e) {}
+      }
       H.toast(cutText || (sec ? '通话结束 · ' + durText(sec) : '通话结束'));
     } else {
       callEndCut = '';
@@ -2494,7 +2515,7 @@
   layer.addEventListener('click', function (e) {
     const vb = e.target.closest('[data-voice]');
     if (vb) {
-      playVoice(vb);
+      playVoice(vb, vb.dataset.voiceCid || '');
       return;
     }
     if (e.target.closest('#call-live-more')) {

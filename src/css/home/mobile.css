@@ -28,6 +28,11 @@
   /* 桌面横向翻页交给 pager.js：只让浏览器接管纵向滚动，
      横向手势不再被某些内核当成页面拖动而半路 pointercancel */
   .home-apps{touch-action:pan-y}
+  /* 纸面颗粒层原来用 mix-blend-mode 叠在卡片 / 面板上：触屏翻页或滚动时
+     每个混合层都要逐帧重新合成。真机改成普通半透明叠加（观感几乎一致），
+     桌面鼠标环境继续保留原来的混合质感。 */
+  .home-wall::before,.w-card::before,.p2-card::before,.cw-card::before,
+  .p3-mini::before,.p4-games::before,.panel::before{mix-blend-mode:normal!important;opacity:.025!important}
 }
 
 /* 键盘弹起：整块桌面收进可视区，并改成顶部对齐。
@@ -97,3 +102,24 @@ html.kb-open .view-frame{
 @media (hover:none),(pointer:coarse){
   .panel-body{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 }
+
+/* 键盘动画期间根底统一铺成当前主题纸色：部分安卓内核在布局视口缩小的第一帧
+   会先把新露出的区域涂成 WebView 默认黑底，等下一帧才画页面，看起来就是键盘上方
+   「闪一下黑块」。把 html / body / 视图底板都明确设成纸色（夜间仍是深色）堵住这帧。 */
+html,body{background-color:#f0f0f0}
+html.kb-open,html.kb-open body{background-color:#f0f0f0}
+.home{background-color:#f0f0f0}
+.view-frame{background-color:#f2f2f2}
+html.night,html.night body,html.night.kb-open,html.night.kb-open body{background-color:#07080a}
+html.night .home,body.night .home{background-color:#0b0c0e}
+html.night .view-frame,body.night .view-frame{background-color:#0b0c0e}
+
+/* 流畅模式 + 旧 iOS / 低配：纸面颗粒是 SVG feTurbulence 贴图，每张卡 / 面板都要光栅化一次；
+   真机上几乎看不出（原本透明度 0.025），直接不画，减少首屏与翻页绘制量 */
+html.perf-lite .home-wall::before,
+html.perf-lite .w-card::before,
+html.perf-lite .p2-card::before,
+html.perf-lite .cw-card::before,
+html.perf-lite .p3-mini::before,
+html.perf-lite .p4-games::before,
+html.perf-lite .panel::before{display:none!important}

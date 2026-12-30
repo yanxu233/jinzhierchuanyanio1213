@@ -1,7 +1,7 @@
 /* ============================================================
    yanio · 聊天：输入栏「+」功能面板
    点输入栏右侧加号，在输入框上方弹出功能网格：
-   - 添加图片 / 拍一拍 / 表情包 / 红包 / 礼物
+   - 添加图片 / 拍一拍 / 红包 / 礼物（表情包走底栏表情键，不在这里重复）
    - 礼物 / 音乐 / 雪迹 / 问心 / 触碰（由桌面父页在当前聊天上弹出快捷面板，直接挑礼物 / 分享歌 / 写雪迹 / 发题卡 / 选触碰动作并发送）
    - 通话：装饰挂机通话（只发请求给顶层浮条，不接底栏「通话」那套）
    梦角视角保留基础功能；真实预览（?preview=1）不接管加号。
@@ -22,6 +22,9 @@
     '<path d="M4.6 16.4 9.4 11.6l3 3 1.9-1.9 4.4 4.4"/></svg>';
   var ICON_PHONE = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
     '<path d="M6.8 4.1 9.3 6.6c.3.3.4.8.1 1.2L8.1 9.3c1.1 2 2.6 3.5 4.6 4.6l1.5-1.3c.4-.3.9-.2 1.2.1l2.5 2.5c.4.4.4 1 0 1.4l-1.2 1.1c-.5.4-1.1.5-1.7.4-5.2-.8-9-4.6-9.8-9.8-.1-.6 0-1.2.4-1.7l1.1-1.2c.4-.4 1-.4 1.4-.1Z"/></svg>';
+  var ICON_VIDEO = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<rect x="3.2" y="6.5" width="12.2" height="11" rx="3"/>' +
+    '<path d="M15.4 10.6 20.8 7.6v8.8l-5.4-3z"/></svg>';
   var ICON_PACKET = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
     '<rect x="6" y="3.5" width="12" height="17" rx="2.6"/>' +
     '<path d="M6.5 7.3c1.9 1.5 3.6 2.3 5.5 2.3s3.6-.8 5.5-2.3"/>' +
@@ -31,11 +34,6 @@
     '<path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/>' +
     '<path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/>' +
     '<path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-2 0-3.5-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>';
-  var ICON_STICKER = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    '<circle cx="12" cy="12" r="8.4"/>' +
-    '<circle cx="9.1" cy="10" r="1" fill="currentColor" stroke="none"/>' +
-    '<circle cx="14.9" cy="10" r="1" fill="currentColor" stroke="none"/>' +
-    '<path d="M8.6 14c.9 1.2 2 1.8 3.4 1.8s2.5-.6 3.4-1.8"/></svg>';
   var ICON_GIFT = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
     '<rect x="4.2" y="9.2" width="15.6" height="10.6" rx="1.8"/>' +
     '<path d="M3.4 9.2h17.2M12 9.2v10.6"/>' +
@@ -69,14 +67,13 @@
   sheet.innerHTML = '<div class="plus-row" role="group" aria-label="更多功能">' +
     actHtml('image', ICON_IMAGE, '添加图片') +
     actHtml('poke', ICON_POKE, '拍一拍') +
-    actHtml('sticker', ICON_STICKER, '表情包') +
     actHtml('packet', ICON_PACKET, '红包') +
     actHtml('gift', ICON_GIFT, '礼物') +
     actHtml('music', ICON_MUSIC, '音乐') +
     actHtml('snow', ICON_SNOW, '雪迹') +
     actHtml('wenxin', ICON_WENXIN, '问心') +
     actHtml('touch', ICON_TOUCH, '触碰') +
-    (POV ? '' : actHtml('call', ICON_PHONE, '通话')) +
+    (POV ? '' : actHtml('call', ICON_VIDEO, '视频通话')) +
   '</div>';
   app.appendChild(sheet);
 
@@ -161,6 +158,44 @@
       window.YanioDecoCall.start(info);
     }
   }
+
+  function openCallChoice() {
+    closeCallChoice();
+    var layer = document.createElement('div');
+    layer.className = 'plus-call-layer';
+    layer.innerHTML =
+      '<div class="plus-call-mask" data-call-close></div>' +
+      '<div class="plus-call-panel" role="dialog" aria-modal="true" aria-label="选择通话方式">' +
+        '<button type="button" class="plus-call-btn" data-call-mode="video">视频通话</button>' +
+        '<button type="button" class="plus-call-btn" data-call-mode="voice">语音通话</button>' +
+        '<button type="button" class="plus-call-btn" data-call-deco="1">装饰挂机</button>' +
+      '</div>' +
+      '<button type="button" class="plus-call-cancel" data-call-close>取消</button>';
+    app.appendChild(layer);
+    callChoice = layer;
+    layer.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      if (t.closest('[data-call-close]')) { closeCallChoice(); return; }
+      var modeBtn = t.closest('[data-call-mode]');
+      if (modeBtn) {
+        var mode = modeBtn.getAttribute('data-call-mode') === 'video' ? 'video' : 'voice';
+        closeCallChoice();
+        if (POV) { toast('梦角视角不能发起通话'); return; }
+        var posted = postParent({ type: 'yanio:start-call', mode: mode, cid: chatCid() });
+        if (!posted && window.Home && typeof window.Home.startCall === 'function') {
+          window.Home.startCall(mode, chatCid());
+        } else if (!posted) toast('通话功能还没准备好');
+        return;
+      }
+      if (t.closest('[data-call-deco]')) { closeCallChoice(); startDecoCall(); }
+    });
+  }
+  function closeCallChoice() {
+    if (callChoice && callChoice.parentNode) callChoice.parentNode.removeChild(callChoice);
+    callChoice = null;
+  }
+  var callChoice = null;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -407,10 +442,6 @@
       setTimeout(function () {
         if (window.YanioPokePanel && typeof window.YanioPokePanel.open === 'function') window.YanioPokePanel.open();
       }, 30);
-    } else if (act === 'sticker') {
-      setTimeout(function () {
-        if (window.YanioEmojiPanel && typeof window.YanioEmojiPanel.open === 'function') window.YanioEmojiPanel.open();
-      }, 30);
     } else if (act === 'packet') {
       openSendDialog();
     } else if (act === 'gift') {
@@ -418,7 +449,7 @@
     } else if (act === 'music' || act === 'snow' || act === 'wenxin' || act === 'touch') {
       postParent({ type: 'yanio:chat-quick', tool: act, cid: chatCid(), name: POV ? peerDisplay() : chatPeerName(chatCid()) });
     } else if (act === 'call') {
-      startDecoCall();
+      openCallChoice();
     }
   });
 
@@ -436,6 +467,7 @@
 
   /* 点面板外（聊天区、输入框、其它按钮）就收起；加号自己交给 toggle */
   document.addEventListener('pointerdown', function (e) {
+    if (callChoice && !callChoice.contains(e.target)) closeCallChoice();
     if (!isOpen()) return;
     if (sheet.contains(e.target) || plusBtn.contains(e.target)) return;
     close();
@@ -453,7 +485,7 @@
   document.addEventListener('yanio-voice-mode', function (e) {
     if (e && e.detail && e.detail.on) close();
   });
-  document.addEventListener('yanio:contact-switched', closePacketModal);
+  window.addEventListener('yanio:contact-switched', function () { try { close(); } catch (e) {} closePacketModal(); });
   window.addEventListener('message', function (e) {
     if (e && e.data === 'yanio:hidden') { close(); closePacketModal(); }
   });

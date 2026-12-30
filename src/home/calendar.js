@@ -123,9 +123,10 @@
       const C = window.Y && window.Y.contacts;
       if (C && typeof C.chatDoc === 'function') {
         const d = C.chatDoc(cid);
-        if (d && Array.isArray(d.messages)) return d.messages;
+        /* 有联系人档案接口就不回落 active 的根聊天，避免把当前联系人的消息画到别的名字下 */
+        return d && Array.isArray(d.messages) ? d.messages : [];
       }
-    } catch (e) {}
+    } catch (e) { return []; }
     try {
       if (window.Y && Y.store && typeof Y.store.chat === 'function') {
         const d = Y.store.chat();

@@ -120,14 +120,18 @@
   function commentByContact(c, p) {
     if (!c || !p) return false;
     if (c.byId) return String(c.byId) === String(p.id);
-    return String(c.by || '') === String(p.name || '');
+    /* 旧评论没有 byId：只归默认联系人，同名不互认 */
+    return String(p.id) === defaultContactId() && String(c.by || '') === String(p.name || '');
   }
   function taMoments(home, p) {
     const ta = p.name, tid = p.id;
+    const defId = defaultContactId();
     return (home.moments || []).filter(function (m) {
       if (!m || !m.text) return false;
       if (!m.by) return true;
-      return String(m.byId || '') === tid || String(m.by) === ta;
+      /* 有 byId 就只认 byId；旧动态没有 byId 只归默认联系人 */
+      if (m.byId) return String(m.byId) === String(tid);
+      return String(tid) === defId && String(m.by || '') === ta;
     }).sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
   }
   /* 感知模型只认联系人这一条短信 / 私信会话，不把种子里的其他会话算成 TA */
@@ -141,7 +145,12 @@
     if (ch === 'dm' && !isDm) return false;
     if (ch === 'sms' && isDm) return false;
     if (String(t.id || '') === (ch === 'dm' ? 'dm-' : 'sms-') + cid) return true;
-    return !!cname && String(t.name || '').trim() === cname;
+    /* 已经带了别的联系人 id 的会话绝不能按同名收编；只有旧版无 id 会话才按名字兜底，而且只归默认联系人 */
+    const tm = /^(?:sms|dm)-(.+)$/.exec(String(t.id || ''));
+    if (tm && tm[1]) {
+      try { if (window.Y && Y.contacts && Y.contacts.get && Y.contacts.get(tm[1])) return false; } catch (e) {}
+    }
+    return cid === defaultContactId() && !!cname && String(t.name || '').trim() === cname;
   }
 
   function defaultContactId() {

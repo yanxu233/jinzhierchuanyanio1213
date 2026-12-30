@@ -197,7 +197,7 @@
       id: profile.id,
       createdAt: now,
       lastGenDay: U.todayKey(),
-      lastOpen: now - 26 * 60000,
+      lastOpen: now,
       battery: U.randInt(20, 96),
       signal: U.randInt(1, 4),
       wall: 1,
@@ -217,42 +217,12 @@
       unlockedOnce: false,
       draftVer: 2,
       callsSeedVer: 2,
+      seedVer: 2,
       favorites: []
     };
 
-    /* 相册 */
-    const albums = [['日常', 3], ['风景', 3], ['食物', 2], ['有趣的东西', 2], ['人物', 2], ['截图', 1], ['隐藏', 1]];
-    albums.forEach(([al, n]) => {
-      for (let i = 0; i < n; i++) D.photos.push(takePhoto(al));
-    });
-
-    /* 搜索记录 */
-    ['日常', '日常', '兴趣', '兴趣', '好奇', '生活', '生活', '关于你', '关于你'].forEach((cat) => {
-      const s = takeSearch(cat);
-      if (s) D.search.push(s);
-    });
-
-    /* 通话：这里不编记录。真实通话只有桌面「通话」里打过的，
-       读数时由 homeCalls() 当「呼入」合并进来（见 apps/calls.js）。 */
-
-    D.photos.sort((a, b) => a.at - b.at);
-    D.search.sort((a, b) => a.at - b.at);
-    D.calls.sort((a, b) => b.at - a.at);
-
-    /* 收藏的真实聊天：和聊天里的「TA 收藏」共用一份星标 */
-    const msgs = Y.chat.messages();
-    if (!msgs.some((m) => m.taFav)) {
-      const mine = msgs.filter((m) => m.from === 'me' && m.kind === 'text');
-      const own = msgs.filter((m) => m.from === 'ta' && m.kind === 'text');
-      const picks = [];
-      if (mine.length) picks.push(mine[mine.length - 1]);
-      if (own.length) picks.push(own[own.length - 1]);
-      picks.forEach((m, i) => { m.taFav = (m.at || Date.now()) + 2600 + i * 1000; });
-      if (picks.length) Y.chat.save();
-    }
-
-    seedNotifications();
-    seedDrafts();
+    /* 不再预铺历史内容：相册 / 搜索 / 草稿 / 通知都从空白开始，
+       之后只来自真实操作与后续日期的随机生成；也不自动替联系人收藏聊天 */
     D.dailyLog = { day: U.todayKey(), counts: dailyCounts() };
     return D;
   }
@@ -413,7 +383,19 @@
 
   /* ---------------- 存取 ---------------- */
   function save() {
-    if (D) S.savePhone(D.id, D);
+    if (!D) return;
+    /* 手机数据永远写回当前加载的联系人，避免旧档缺/错 id 时覆盖到别的联系人 */
+    const want = String((curProfile && curProfile.id) || D.id || 'ta');
+    if (D.id !== want) D.id = want;
+    S.savePhone(want, D);
+  }
+  function chatIsPhone(profile) {
+    try {
+      const p = profile || curProfile || (Y.chat && Y.chat.profile ? Y.chat.profile() : null);
+      const doc = Y.chat && Y.chat.profile ? Y.chat.profile() : null;
+      if (!p || !doc) return false;
+      return String(doc.id || '') === String(p.id || '');
+    } catch (e) { return false; }
   }
 
   function parseDur(txt) {
@@ -437,16 +419,19 @@
       save();
     } else {
       D = raw;
+      if (String(D.id || '') !== String(profile.id || '')) D.id = profile.id;
       if (!D.flags) D.flags = { discover: {}, caughtNotice: '' };
       if (!D.flags.discover) D.flags.discover = {};
-      /* 旧版把 TA 收藏存成 msgId 列表，迁到消息的 taFav 上 */
+      /* 旧版把 TA 收藏存成 msgId 列表，迁到消息的 taFav 上；只在聊天属于这位联系人时迁移 */
       if (Array.isArray(D.favorites) && D.favorites.length) {
-        const msgs = Y.chat.messages();
-        D.favorites.forEach((f) => {
-          const m = f && f.msgId ? msgs.find((x) => x.id === f.msgId) : null;
-          if (m && !m.taFav) m.taFav = f.at || Date.now();
-        });
-        Y.chat.save();
+        if (chatIsPhone(profile)) {
+          const msgs = Y.chat.messages();
+          D.favorites.forEach((f) => {
+            const m = f && f.msgId ? msgs.find((x) => x.id === f.msgId) : null;
+            if (m && !m.taFav) m.taFav = f.at || Date.now();
+          });
+          Y.chat.save();
+        }
         D.favorites = [];
         save();
       }
@@ -476,10 +461,22 @@
         save();
       }
       if (!D.used) D.used = {};
-      /* 旧草稿没有 app 字段，默认算聊天；一条都没有时补一批 */
+      /* 旧版首次查看手机会预生成过去几天的相册 / 搜索 / 草稿 / 通知：一次性清掉早于手机创建时间的记录 */
+      if (D.seedVer !== 2) {
+        const born = Number(D.createdAt) || 0;
+        if (born) {
+          const keepAfterBorn = (x) => !x || !(Number(x.at) < born);
+          D.photos = D.photos.filter(keepAfterBorn);
+          D.search = D.search.filter(keepAfterBorn);
+          D.whispers = D.whispers.filter(keepAfterBorn);
+          D.notifications = D.notifications.filter(keepAfterBorn);
+        }
+        D.seedVer = 2;
+        save();
+      }
+      /* 旧草稿没有 app 字段，默认算聊天；草稿版本 2 改为真的从聊天字卡库抽取（不再为空自动补一批） */
       D.whispers.forEach((w) => { if (w && !w.app) w.app = 'chat'; });
-      /* 草稿版本 2：改为真的从聊天字卡库抽取，旧数据一次性重抽 */
-      if (D.draftVer !== 2 || !D.whispers.length) {
+      if (D.draftVer !== 2) {
         seedDrafts();
         D.draftVer = 2;
         save();

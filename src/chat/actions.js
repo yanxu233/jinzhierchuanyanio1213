@@ -493,7 +493,14 @@
           return;
         }
         fwdToast('正在合成语音…');
-        sys.speak(item.text).then(function(r){
+        var cidSpeak = '';
+        /* 优先当前渲染的聊天档案里的联系人，避免切换瞬间 activeId 与档案错位 */
+        try {
+          var cd = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+          if (cd && cd.profile && cd.profile.id) cidSpeak = String(cd.profile.id);
+        } catch(e) {}
+        if (!cidSpeak) try { if (window.Y && Y.contacts && typeof Y.contacts.activeId === 'function') cidSpeak = String(Y.contacts.activeId() || ''); } catch(e) {}
+        sys.speak(item.text, { contactId: cidSpeak }).then(function(r){
           if(r && r.ok) fwdToast('正在朗读…');
           else if(r && r.msg) fwdToast(r.msg);
         });

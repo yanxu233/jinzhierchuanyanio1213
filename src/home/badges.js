@@ -17,6 +17,11 @@
   function contactsApi() {
     try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; }
   }
+  function accountOn(cid, key) {
+    const C = contactsApi();
+    if (C && typeof C.accountOn === 'function') return !!C.accountOn(cid, key);
+    return true;
+  }
   /* IndexedDB 内存 shim 提供每键版本号；退回原生模式时用轻量指纹比较原始串。 */
   function storageRev(key) {
     try {
@@ -38,7 +43,8 @@
     key = String(key);
     return key === 'yanio.chat.v1' || key.indexOf('yanio.chat.v1.archive.') === 0 ||
       key === UI_KEY || key === HOME_KEY || key === CONTACTS_KEY || key === 'yanio.chat.style.v1' ||
-      key === 'yanio.mailbox.v1' || key === 'yanio.vchat.v1' || key === 'yanio.qchat.v1' || key === 'yanio.music.v1';
+      key === 'yanio.mailbox.v1' || key === 'yanio.vchat.v1' || key === 'yanio.qchat.v1' ||
+      key === 'yanio.tchat.v1' || key === 'yanio.music.v1';
   }
   let writingUI = false;
   let uiCache = { rev: null, sig: '', val: null };
@@ -130,11 +136,25 @@
     try { if (C && typeof C.unreadSmsAll === 'function') return Number(C.unreadSmsAll()) || 0; } catch (e) {}
     return 0;
   }
+  /* 角标刷新很频繁（每条消息 / 每次已读）：按存储版本号缓存解析结果，内容没变不重复 JSON.parse */
+  const docCache = Object.create(null);
+  function readDoc(key) {
+    const rev = storageRev(key);
+    const hit = docCache[key];
+    if (hit && rev != null && hit.rev === rev) return hit.val;
+    let raw = '';
+    try { raw = localStorage.getItem(key) || ''; } catch (e) { raw = ''; }
+    if (hit && rev == null && hit.sig === rawSig(raw)) return hit.val;
+    let val = null;
+    try { val = raw ? JSON.parse(raw) : null; } catch (e) { val = null; }
+    docCache[key] = { rev: rev != null ? rev : null, sig: rev == null ? rawSig(raw) : '', val: val };
+    return val;
+  }
   /* 信箱未读：按联系人分开存，但桌面图标显示所有联系人的未读总和 */
   function mailboxUnread() {
     let n = 0;
     try {
-      const doc = JSON.parse(localStorage.getItem('yanio.mailbox.v1') || 'null');
+      const doc = readDoc('yanio.mailbox.v1');
       const by = doc && doc.byContact;
       if (by && typeof by === 'object') {
         Object.keys(by).forEach(function (cid) {
@@ -152,10 +172,10 @@
   function vchatUnread() {
     let n = 0;
     try {
-      const doc = JSON.parse(localStorage.getItem('yanio.vchat.v1') || 'null');
+      const doc = readDoc('yanio.vchat.v1');
       const un = doc && doc.unread;
       if (un && typeof un === 'object') {
-        Object.keys(un).forEach(function (cid) { n += Math.max(0, Math.floor(Number(un[cid]) || 0)); });
+        Object.keys(un).forEach(function (cid) { if (accountOn(cid, 'vchat')) n += Math.max(0, Math.floor(Number(un[cid]) || 0)); });
       }
       if (doc) n += Math.max(0, Math.floor(Number(doc.payUnread) || 0));
     } catch (e) {}
@@ -164,7 +184,7 @@
   function qchatUnread() {
     let n = 0;
     try {
-      const doc = JSON.parse(localStorage.getItem('yanio.qchat.v1') || 'null');
+      const doc = readDoc('yanio.qchat.v1');
       const th = doc && doc.threads;
       if (th && typeof th === 'object') {
         const C = contactsApi();
@@ -172,7 +192,7 @@
         try {
           if (C && typeof C.list === 'function') {
             known = Object.create(null);
-            (C.list() || []).forEach(function (c) { if (c && c.id) known[String(c.id)] = 1; });
+            (C.list() || []).forEach(function (c) { if (c && c.id && accountOn(c.id, 'qchat')) known[String(c.id)] = 1; });
           }
         } catch (e) { known = null; }
         Object.keys(th).forEach(function (cid) {
@@ -185,13 +205,38 @@
     return n;
   }
 
+  function tchatUnread() {
+    let n = 0;
+    try {
+      const doc = readDoc('yanio.tchat.v1');
+      const chats = doc && doc.chats;
+      if (chats && typeof chats === 'object') {
+        const C = contactsApi();
+        let known = null;
+        try {
+          if (C && typeof C.list === 'function') {
+            known = Object.create(null);
+            (C.list() || []).forEach(function (c) { if (c && c.id && accountOn(c.id, 'tchat')) known[String(c.id)] = 1; });
+          }
+        } catch (e) { known = null; }
+        Object.keys(chats).forEach(function (cid) {
+          if (known && !known[cid]) return;
+          const d = chats[cid];
+          if (d) n += Math.max(0, Math.floor(Number(d.unread) || 0));
+        });
+      }
+    } catch (e) {}
+    return n;
+  }
+
   function musicUnread() {
     let n = 0;
     try {
-      const doc = JSON.parse(localStorage.getItem('yanio.music.v1') || 'null');
+      const doc = readDoc('yanio.music.v1');
       const dms = doc && doc.dms;
       if (dms && typeof dms === 'object') {
         Object.keys(dms).forEach(function (cid) {
+          if (!accountOn(cid, 'music')) return;
           const th = dms[cid];
           if (th) n += Math.max(0, Math.floor(Number(th.unread) || 0));
         });
@@ -278,6 +323,7 @@
     const mailN = mailboxUnread();
     const vchatN = vchatUnread();
     const qchatN = qchatUnread();
+    const tchatN = tchatUnread();
     const musicN = musicUnread();
     paint('chat', chatN);
     paint('sms', smsN);
@@ -285,9 +331,10 @@
     paint('mailbox', mailN);
     paint('vchat', vchatN);
     paint('qchat', qchatN);
+    paint('tchat', tchatN);
     paint('music', musicN);
     /* 安装为 PWA 时同步系统应用图标角标；浏览器不支持时静默失败 */
-    syncAppBadge(chatN + smsN + momN + mailN + vchatN + qchatN + musicN);
+    syncAppBadge(chatN + smsN + momN + mailN + vchatN + qchatN + tchatN + musicN);
   }
 
   /* 切到后台 / 离开页面的一瞬，把当前正打开的会话水位同步推进：

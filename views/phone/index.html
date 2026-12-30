@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="../../src/shared/idb-storage.js?v=00f0581916"></script>
-<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
 <meta name="theme-color" content="#f0f0f0">
 <meta name="description" content="yanio · 梦角的手机">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
@@ -26,11 +26,11 @@ window.addEventListener('error', function(e){
 </script>
 <link rel="stylesheet" href="../../src/css/phone/base.css?v=e7afb3d205">
 <link rel="stylesheet" href="../../src/css/phone/shell.css?v=be9e947a00">
-<link rel="stylesheet" href="../../src/css/home/moments.css?v=83b5fd95d8">
-<link rel="stylesheet" href="../../src/css/home/sms.css?v=4feca89a69">
+<link rel="stylesheet" href="../../src/css/home/moments.css?v=01a115f0e0">
+<link rel="stylesheet" href="../../src/css/home/sms.css?v=1fbf4167d4">
 <link rel="stylesheet" href="../../src/css/home/msg-actions.css?v=bfd60e5793">
 <link rel="stylesheet" href="../../src/css/home/poke.css?v=8d7a9bcd39">
-<link rel="stylesheet" href="../../src/css/home/settings.css?v=5c942d9778">
+<link rel="stylesheet" href="../../src/css/home/settings.css?v=8f5e6eeb16">
 <link rel="stylesheet" href="../../src/css/home/favorites.css?v=9f50c6fb62">
 <link rel="stylesheet" href="../../src/css/home/album.css?v=bd59fc6fc0">
 <link rel="stylesheet" href="../../src/css/home/browser.css?v=6811a57406">
@@ -44,9 +44,9 @@ window.addEventListener('error', function(e){
 <link rel="stylesheet" href="../../src/css/phone/app-health.css?v=d695c31ed6">
 <link rel="stylesheet" href="../../src/css/phone/shell-tail.css?v=4101e7003e">
 <link rel="stylesheet" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
-<link rel="stylesheet" href="../../src/css/phone/mobile.css?v=ede3f550ff">
+<link rel="stylesheet" href="../../src/css/phone/mobile.css?v=82e9f97dbb">
 <link rel="stylesheet" href="../../src/css/phone/night.css?v=05b4138538">
-<link rel="stylesheet" href="../../src/css/home/night.css?v=96995c942b">
+<link rel="stylesheet" href="../../src/css/home/night.css?v=fc0fb15967">
 <link rel="stylesheet" href="../../src/css/phone/native-night.css?v=ac71fa2144">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night + body.night；父页切开关走 storage / postMessage */
@@ -109,35 +109,35 @@ window.addEventListener('error', function(e){
 
 <script type="text/plain" data-idb-defer src="../../src/shared/bg-timer.js?v=66de9d8b8d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=4e2bbc6575"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=12c729ee0a"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=c2894edecb"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=bd01f429f1"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=9e90adb1ea"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/linkcard.js?v=e39766031e"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/store.js?v=f2cd812659"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/global-font.js?v=ed8475b1d0"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/contacts.js?v=2c13d68fbb"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/contacts.js?v=06a181c51f"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-state.js?v=9ba5cdede6"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/reply.js?v=5699e86500"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=61867729ac"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/voice-ui.js?v=d24d3344e5"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/moments-config.js?v=7ae5ca35f7"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/reply.js?v=e34db04659"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=55586c4d3b"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/voice-ui.js?v=8dbbfc7d50"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/moments-config.js?v=c461711444"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/art.js?v=604bad0cbd"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/materials.js?v=65877e3e04"></script>
-<script type="text/plain" data-idb-defer src="../../src/phone/chat-data.js?v=9c69e1640b"></script>
-<script type="text/plain" data-idb-defer src="../../src/phone/data.js?v=5a02910769"></script>
+<script type="text/plain" data-idb-defer src="../../src/phone/chat-data.js?v=75010c0a4d"></script>
+<script type="text/plain" data-idb-defer src="../../src/phone/data.js?v=6c5cde9e49"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/registry.js?v=138ec3ad5b"></script>
-<script type="text/plain" data-idb-defer src="../../src/phone/apps/shared.js?v=1ea1affcec"></script>
-<script type="text/plain" data-idb-defer src="../../src/phone/home-host.js?v=c8a00ace42"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/poke.js?v=aa5ea5a319"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/msg-actions.js?v=125956e18a"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/moments.js?v=ca712e6462"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/sms.js?v=5f799f5c22"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/favorites.js?v=b935eb511f"></script>
+<script type="text/plain" data-idb-defer src="../../src/phone/apps/shared.js?v=94aa5c0df6"></script>
+<script type="text/plain" data-idb-defer src="../../src/phone/home-host.js?v=f1df2db82f"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/poke.js?v=a1b8edcbdd"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/msg-actions.js?v=3e8aaf84c4"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/moments.js?v=4f60bc05ee"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/sms.js?v=65df153beb"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/favorites.js?v=bd304d145c"></script>
 <script type="text/plain" data-idb-defer src="../../src/home/album.js?v=a84617ba45"></script>
 <script type="text/plain" data-idb-defer src="../../src/home/browser.js?v=3e4e5e7529"></script>
-<script type="text/plain" data-idb-defer src="../../src/home/calls.js?v=de58c71dd1"></script>
-<script type="text/plain" data-idb-defer src="../../src/phone/apps/chat.js?v=9d0afa03f8"></script>
+<script type="text/plain" data-idb-defer src="../../src/home/calls.js?v=303c1f827f"></script>
+<script type="text/plain" data-idb-defer src="../../src/phone/apps/chat.js?v=52642ef53b"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/sms.js?v=e7a0534b88"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/moments.js?v=5301390825"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/calls.js?v=b62975441a"></script>
@@ -149,7 +149,7 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/browser.js?v=cf4da038ec"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/weather.js?v=a10981bb9a"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/favs.js?v=5485da83a9"></script>
-<script type="text/plain" data-idb-defer src="../../src/phone/apps/health.js?v=2df70d85e8"></script>
+<script type="text/plain" data-idb-defer src="../../src/phone/apps/health.js?v=5258963240"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/ui.js?v=d5846e3850"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/boot.js?v=8af1fa29f2"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/mobile.js?v=cf4ce70e7c"></script>

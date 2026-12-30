@@ -295,6 +295,18 @@ const gauc = newGame(1);
 ok('buyProperty 支持折扣价', R.buyProperty(gauc, 0, 1, 480) && gauc.players[0].cash === R.START_CASH - 480 && gauc.owners[1] === 0);
 ok('折扣价不够时买不了', (() => { const t = newGame(1); t.players[0].cash = 400; return !R.buyProperty(t, 0, 1, 480) && t.owners[1] === undefined; })());
 
+console.log('随机玩法');
+{
+  const gr = newGame(2);
+  gr.owners[1] = 1; gr.levels[1] = 0;
+  const baseRent = R.rentOf(gr, 1);
+  gr.rand = { modeId: 'rentUp', eventId: '' };
+  ok('租金高涨模式提升租金', R.rentOf(gr, 1) > baseRent && R.rentOf(gr, 1) === Math.round(baseRent * 1.5 / 10) * 10);
+  gr.rand = { modeId: '', eventId: 'rentDown' };
+  ok('租金降温事件降低租金', R.rentOf(gr, 1) < baseRent && R.rentOf(gr, 1) === Math.round(baseRent * 0.7 / 10) * 10);
+  ok('囤地热提高联系人买地意愿', R.botWantsBuy(function () { return 0.85; }, { rand: { modeId: 'greedy' } }) === true && R.botWantsBuy(function () { return 0.85; }, { rand: null }) === false);
+}
+
 console.log('布局回归');
 const fs = require('fs');
 const path = require('path');

@@ -34,8 +34,17 @@
             try { Y.phoneUI.goHome(); } catch (err) {}
           }
           if (e && e.data && e.data.type === 'yanio:phone-caught') {
-            try { Y.phoneData.catchUsingPhone(e.data.text); } catch (err) {}
+            try {
+              const want = String(e.data.contactId || '');
+              const pd = Y.phoneData && Y.phoneData.get ? Y.phoneData.get() : null;
+              /* 消息带了联系人 id 时只记到对应联系人的手机上，过期 iframe 的发包不串号 */
+              if (!want || !pd || !pd.id || String(pd.id) === want) Y.phoneData.catchUsingPhone(e.data.text);
+            } catch (err) {}
           }
+        });
+        window.addEventListener('yanio:contact-switched', function () {
+          const f = document.querySelector('.pov-chat-frame');
+          if (f) { try { f.src = chatSrc(); } catch (err) {} }
         });
       }
       const frame = root.querySelector('.pov-chat-frame');

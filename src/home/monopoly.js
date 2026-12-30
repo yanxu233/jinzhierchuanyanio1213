@@ -12,6 +12,7 @@
   const KEY = 'yanio.monopoly.v1';
   const R = window.MonopolyCore;
   if (!R) throw new Error('MonopolyCore 未加载');
+  const RAND = window.YanioMini || {};
 
   const ROOM_SEATS = 3;
   const DICE_FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
@@ -38,6 +39,28 @@
 
   function toast(msg) {
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
+  }
+  function ensureRand(g) {
+    if (!g) return null;
+    if (!g.rand && RAND.randomEnsure) g.rand = RAND.randomEnsure('monopoly');
+    return g.rand || null;
+  }
+  function randMode(g) { const r = ensureRand(g); return r ? r.modeId : ''; }
+  function randEvent(g) { const r = ensureRand(g); return r ? r.eventId : ''; }
+  function passGoBonus(g) { return R.PASS_GO + (randMode(g) === 'startUp' ? 200 : 0); }
+  function randSwap(idx, g) {
+    if (!g || !RAND.randomMaybe) return false;
+    const owner = g.players && g.players[idx];
+    if (!owner || !owner.contactId) return false;
+    const holder = { rand: ensureRand(g) };
+    const next = RAND.randomMaybe('monopoly', holder, { p: 0.24, minGap: 6000 });
+    if (!next) return false;
+    g.rand = holder.rand;
+    const p = g.players && g.players[idx];
+    const nm = p ? p.name : '联系人';
+    R.log(g, nm + ' 触发随机更换：' + RAND.randomSummary(next));
+    toast(nm + ' 随机更换：' + RAND.randomSummary(next));
+    return true;
   }
   function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -820,6 +843,7 @@
     load().map = mapId;
     load().turnLimit = limit;
     r.game = R.createGame(opponents, { userName: myName(), now: Date.now(), rng: Math.random, map: mapId, turnLimit: limit });
+    if (RAND.randomRoll) r.game.rand = RAND.randomRoll('monopoly', null);
     pushRoomLog(r, '新对局开始：你 + ' + ready.length + ' 位对手 · ' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）' + (limit ? ' · 限 ' + limit + ' 次行动' : '') + '。');
     clearAnimTimers();
     UI.animating = false;
@@ -984,7 +1008,7 @@
           return;
         }
         if (isBot) {
-          if (R.botWantsBuy(Math.random)) {
+          if (R.botWantsBuy(Math.random, g)) {
             R.buyProperty(g, pIdx, tile.i);
             sfx('buy');
           } else {
@@ -1001,7 +1025,7 @@
         const lvl = R.levelOf(g, tile.i);
         if (tile.type === 'prop' && lvl < R.MAX_LEVEL && p.cash >= tile.upgrade) {
           if (isBot) {
-            if (R.botWantsUpgrade(Math.random)) {
+            if (R.botWantsUpgrade(Math.random, g)) {
               R.upgradeProperty(g, pIdx, tile.i);
               sfx('upgrade');
             } else {
@@ -1049,6 +1073,11 @@
       return;
     }
     if (tile.type === 'tax') {
+      if (randEvent(g) === 'taxFree') {
+        R.log(g, who + ' 遇到免税日，本次所得税全免。');
+        sfx('click');
+        return;
+      }
       R.log(g, who + ' 交所得税 ' + R.TAX + ' 元。');
       if (p.cash < R.TAX) {
         if (isBot) {
@@ -1119,8 +1148,9 @@
     const moved = R.moveBy(p.pos, steps, g);
     p.pos = moved.pos;
     g.move = { seq: (g.move && g.move.seq ? g.move.seq : 0) + 1, player: 0, from: startPos, to: moved.pos, steps: steps };
-    R.log(g, '你 掷出 ' + dice[0] + ' + ' + dice[1] + ' = ' + steps + (moved.passedStart ? '，经过起点 +' + R.PASS_GO + ' 元。' : '。'));
-    if (moved.passedStart) p.cash += R.PASS_GO;
+    const pgBonus = passGoBonus(g);
+    R.log(g, '你 掷出 ' + dice[0] + ' + ' + dice[1] + ' = ' + steps + (moved.passedStart ? '，经过起点 +' + pgBonus + ' 元。' : '。'));
+    if (moved.passedStart) p.cash += pgBonus;
     sfx('dice');
     const landingStart = g.log.length;
     resolveLanding(g, 0, false);
@@ -1145,13 +1175,15 @@
     const moved = R.moveBy(p.pos, steps, g);
     p.pos = moved.pos;
     g.move = { seq: (g.move && g.move.seq ? g.move.seq : 0) + 1, player: idx, from: startPos, to: moved.pos, steps: steps };
-    R.log(g, p.name + ' 掷出 ' + dice[0] + ' + ' + dice[1] + ' = ' + steps + (moved.passedStart ? '，经过起点 +' + R.PASS_GO + ' 元。' : '。'));
-    if (moved.passedStart) p.cash += R.PASS_GO;
+    const pgBonus = passGoBonus(g);
+    R.log(g, p.name + ' 掷出 ' + dice[0] + ' + ' + dice[1] + ' = ' + steps + (moved.passedStart ? '，经过起点 +' + pgBonus + ' 元。' : '。'));
+    if (moved.passedStart) p.cash += pgBonus;
     sfx('dice');
     const landingStart = g.log.length;
     resolveLanding(g, idx, true);
     if (g.move && p.pos !== g.move.to) g.move.to = p.pos;
     finishLanding(g, landingStart, idx, p.pos);
+    if (g.phase !== 'over' && !g.pending) randSwap(idx, g);
     if (g.phase !== 'over' && !g.pending) R.endTurn(g);
     if (g.phase === 'over') sfx(g.userWin ? 'win' : 'lose');
   }
@@ -1206,7 +1238,7 @@
       for (let i = 1; i < g.players.length; i++) {
         const p = g.players[i];
         if (!p || p.bankrupt) continue;
-        if (p.cash >= price && R.botWantsBuy(Math.random)) buyers.push(i);
+        if (p.cash >= price && (randEvent(g) === 'auctionHeat' || R.botWantsBuy(Math.random, g))) buyers.push(i);
       }
       const buyer = buyers.length ? buyers[Math.floor(Math.random() * buyers.length)] : -1;
       if (buyer >= 0 && R.buyProperty(g, buyer, tile.i, price)) {
@@ -1232,7 +1264,7 @@
     if (!g || g.phase !== 'play' || !g.pending || g.pending.player !== 0) return false;
     const pd = g.pending;
     if (pd.type === 'buy' || pd.type === 'upgrade') {
-      const yes = pd.type === 'buy' ? R.botWantsBuy(Math.random) : R.botWantsUpgrade(Math.random);
+      const yes = pd.type === 'buy' ? R.botWantsBuy(Math.random, g) : R.botWantsUpgrade(Math.random, g);
       userDecide(yes);
       return true;
     }
@@ -2035,6 +2067,7 @@
           (g.phase === 'over' ? '' : '<button class="mp-op-btn mp-zoom-btn" type="button" data-mp-zoom aria-label="放大地图" title="放大地图">⤢<span class="mp-zoom-label">放大</span></button>') +
           '<button class="mp-op-btn" type="button" data-mp-end>结束本局</button></span>' +
       '</div>' +
+      (RAND.randomHtml ? '<div class="yrand-bar">' + RAND.randomHtml(ensureRand(g)) + '</div>' : '') +
       confirm +
       boardSlot +
       renderPlayers(g) +

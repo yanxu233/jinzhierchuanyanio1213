@@ -21,7 +21,7 @@
     } catch (e) {}
     return {
       v: 1,
-      profile: { id: id, name: name, me: '用户', status: 'yanio · 在线', avatarImg: '', signature: '今天风有点大。' },
+      profile: { id: id, name: name, me: '用户', status: 'yanio · 在线', avatarImg: '', signature: '' },
       messages: seedMessages(),
       meta: { seededAt: Date.now(), cardSeeded: true, taFavSeeded: true, used: {}, lastReplyAt: 0, statusAt: Date.now() }
     };

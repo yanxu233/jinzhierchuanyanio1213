@@ -55,6 +55,18 @@
   function canShow() {
     return !!config() && !!findSys();
   }
+  function activeCid() {
+    try {
+      var d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
+      if (d && d.profile && d.profile.id) return String(d.profile.id);
+    } catch (e) {}
+    try {
+      if (window.Y && Y.contacts && typeof Y.contacts.activeId === 'function') {
+        return String(Y.contacts.activeId() || '');
+      }
+    } catch (e) {}
+    return '';
+  }
   function speakable(text) {
     var sys = findSys();
     if (sys && typeof sys.speakable === 'function') {
@@ -134,11 +146,12 @@
     for (var i = arts.length - 1; i >= 0; i--) {
       var t = textOf(arts[i]);
       if (!t || !speakable(t)) continue;
-      if (t === lastPrefetch && Date.now() - lastPrefetchAt < 60000) return;
-      lastPrefetch = t;
+      var pk = activeCid() + '|' + t;
+      if (pk === lastPrefetch && Date.now() - lastPrefetchAt < 60000) return;
+      lastPrefetch = pk;
       lastPrefetchAt = Date.now();
       try {
-        var p = sys.prefetch(t);
+        var p = sys.prefetch(t, { contactId: activeCid() });
         if (p && typeof p.then === 'function') {
           p.then(function (ok) {
             if (!ok) { lastPrefetch = ''; lastPrefetchAt = 0; }
@@ -240,7 +253,7 @@
       var v = Math.max(0, Math.min(1, Number(p) || 0));
       btn.style.setProperty('--vp', String(v));
     };
-    sys.speak(text, { onEnd: onEnd, onProgress: onProgress }).then(function (r) {
+    sys.speak(text, { contactId: activeCid(), onEnd: onEnd, onProgress: onProgress }).then(function (r) {
       btn.classList.remove('busy');
       if (r && r.ok) {
         clearPlaying(btn);
@@ -253,7 +266,7 @@
           var nb = nextButton(btn);
           if (nb && typeof sys.prefetch === 'function') {
             var nt = textOf(nb.closest('article.msg'));
-            if (nt) { try { sys.prefetch(nt); } catch (e) {} }
+            if (nt) { try { sys.prefetch(nt, { contactId: activeCid() }); } catch (e) {} }
           }
         }
       } else if (!(r && r.cancelled)) {
@@ -277,6 +290,9 @@
       if (e.data.type === SYS_EV) { lastPrefetch = ''; lastPrefetchAt = 0; schedule(); }
       else if (e.data.type === 'yanio:stop-voice') stopAll();
     }
+  });
+  window.addEventListener('yanio:contacts-changed', function () {
+    lastPrefetch = ''; lastPrefetchAt = 0; schedule();
   });
   /* 切回桌面 / 关掉手机 / 聊天视图被收起：正在播的一句停掉，别在后台接着响 */
   function stopIfHidden() {

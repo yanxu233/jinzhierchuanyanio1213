@@ -136,7 +136,8 @@
     if (useCid) {
       try {
         const C = window.Y && window.Y.contacts;
-        if (C && C.get && !C.get(useCid)) useCid = '';
+        /* 指定了已删除 / 不存在的联系人：不回落到当前 active 联系人的头像 */
+        if (C && C.get && !C.get(useCid)) return '';
       } catch (e) {}
     }
     try {

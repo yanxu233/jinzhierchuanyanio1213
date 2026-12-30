@@ -89,6 +89,8 @@
   /* ---------------- 在短信 / 动态里开账号 ---------------- */
   function ensureThread(wantId) {
     const c = H.contact('sms', wantId);
+    const accC = contactsApi();
+    if (accC && typeof accC.accountOn === 'function' && c && c.id && !accC.accountOn(c.id, 'sms')) return null;
     if (!Array.isArray(H.S.sms)) H.S.sms = [];
     const cid = threadId(c);
     let t = H.S.sms.filter(function (x) { return x && x.id === cid && !isDmThread(x); })[0];
@@ -109,12 +111,18 @@
         id: cid,
         ch: 'sms',
         name: c.name,
-        msgs: [{ from: 'them', text: '在的，怎么了？', at: Date.now() - 60000 }]
+        msgs: []
       };
       H.S.sms.unshift(t);
       changed = true;
     } else {
       if (!Array.isArray(t.msgs)) { t.msgs = []; changed = true; }
+      else {
+        /* 旧版新会话会预塞一条「在的，怎么了？」，清掉；真实消息都有 id */
+        const before = t.msgs.length;
+        t.msgs = t.msgs.filter(function (m) { return !(m && !m.id && m.from === 'them' && m.text === '在的，怎么了？'); });
+        if (t.msgs.length !== before) changed = true;
+      }
       if (t.name !== c.name) { t.name = c.name; changed = true; }
       if (t.ch !== 'sms') { t.ch = 'sms'; changed = true; }
       if (t.id !== cid) {
@@ -136,6 +144,8 @@
      第一次需要时开一条空会话（不塞示例消息，免得多出一个未读）。 */
   function ensureDmThread(wantId) {
     const c = H.contact('moments', wantId);
+    const accC = contactsApi();
+    if (accC && typeof accC.accountOn === 'function' && c && c.id && !accC.accountOn(c.id, 'moments')) return null;
     if (!Array.isArray(H.S.sms)) H.S.sms = [];
     const cid = dmThreadId(c);
     let t = H.S.sms.filter(function (x) { return x && x.id === cid; })[0];
@@ -796,16 +806,17 @@
     return true;
   };
 
-  /* 已读不回（私信同款）：上一轮没回，这一轮必回 */
-  let dmLastSilent = false;
+  /* 已读不回（私信同款）：上一轮没回，这一轮必回；按联系人各自记，互不串 */
+  const dmLastSilentBy = Object.create(null);
   H.contactReply = function (thread, text, hooks) {
     hooks = hooks || {};
     const cid = (contactsApi() && contactsApi().contactFromThreadId && thread && thread.id ? (contactsApi().contactFromThreadId(thread.id) || {}).id : '') || activeCid();
     if (chatPermDenied('reply', 'dm', cid)) return;
     const conf = cfg(cid);
     const rn = conf.rn || { on: true, pct: 0 };
-    const silent = rn.on && !dmLastSilent && Math.random() * 100 < (rn.pct || 0);
-    dmLastSilent = silent;
+    const silentKey = String(cid || 'ta');
+    const silent = rn.on && !dmLastSilentBy[silentKey] && Math.random() * 100 < (rn.pct || 0);
+    dmLastSilentBy[silentKey] = silent;
     if (silent) return;
     const poke = !!(conf.poke && conf.poke.on && Math.random() * 100 < Number(conf.poke.pct || 0));
     /* 动态私信走自己的节奏（设置里切到分开时） */
@@ -919,7 +930,7 @@
     } catch (e) { return true; }
   }
   function chatPermDenied(cap, box, cid) { return !chatPermCan(cap, box, cid); }
-  const PRO_BOXES = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'];
+  const PRO_BOXES = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
   function boxApp(box) {
     if (box === 'sms') return 'sms';
     if (box === 'dm') return 'moments';
@@ -937,7 +948,15 @@
         list = list.filter(function (b) { return chatPermCan('proact', b, cid); });
       }
     } catch (e) {}
-    return list.filter(boxAlive);
+    list = list.filter(boxAlive);
+    const CR = window.Y && Y.contacts;
+    if (CR && typeof CR.accountOn === 'function') {
+      list = list.filter(function (b) {
+        const k = b === 'dm' ? 'moments' : b;
+        return CR.accountOn(cid, k);
+      });
+    }
+    return list;
   }
   function lastActiveOf(cid) {
     try {

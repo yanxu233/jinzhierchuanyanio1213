@@ -669,12 +669,14 @@
   let dataRev = 0;
   let roomOrderCache = { rev: -1, arr: [], idx: {} };
   let rqCache = { rev: -1, val: false };
-  let DATA = loadDataFor(activeCid());
+  let dataCid = activeCid();
+  let DATA = loadDataFor(dataCid);
   dataRev++;
   function saveData() {
     dataRev++;
     try {
-      const cid = activeCid();
+      /* 写回 DATA 所加载的那位联系人，不在切联系人过程中被 activeCid 带偏 */
+      const cid = dataCid;
       let doc = {};
       try {
         const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -1727,7 +1729,8 @@
       const cb = e.target && e.target.closest ? e.target.closest('[data-wx-cid]') : null;
       if (cb) {
         if (switchContact(cb.dataset.wxCid)) {
-          DATA = loadDataFor(activeCid());
+          dataCid = activeCid();
+          DATA = loadDataFor(dataCid);
           dataRev++;
           invalidateIdent();
           ensureSessions();
@@ -1914,8 +1917,10 @@
     const msg = qn
       ? '当前互动室里的 ' + qn + ' 条记录会收进互动室列表，然后新开一间空的互动室。'
       : '当前互动室会收进互动室列表，然后新开一间空的互动室。';
+    const startCid = dataCid;
     return Promise.resolve(H.confirm ? H.confirm('结束并新开互动室', msg, '结束并新开') : true).then(function (ok) {
       if (!ok) return;
+      if (dataCid !== startCid) return; /* 弹窗期间切了联系人：别把新互动室建到另一位身上 */
       room.status = 'done';
       room.completedAt = Date.now();
       room.savedAt = room.completedAt;
@@ -2056,8 +2061,10 @@
         const msg = qn
           ? ('这间互动室会从互动室列表移除，但里面的 ' + qn + ' 条互动记录会保留在「记录」里，不会丢失。')
           : ('删除 ' + roomLabel(s) + '。');
+        const delCid = dataCid;
         const ok = H.confirm ? await H.confirm('删除互动室', msg, '删除') : true;
         if (!ok) return;
+        if (dataCid !== delCid) return;
         if (qn > 0) {
           s.deleted = true;
           s.deletedAt = Date.now();
@@ -2450,7 +2457,9 @@
         const qid = del.dataset.wxDelq;
         const q = questions.filter(function (x) { return x.id === qid; })[0];
         if (!q) return;
+        const delRecCid = dataCid;
         const ok = H.confirm ? await H.confirm('删除这条记录', '这道题卡的问答记录会一起删除，无法恢复。', '删除') : true;
+        if (dataCid !== delRecCid) return;
         if (!ok) return;
         room.questions = room.questions.filter(function (x) { return x.id !== qid; });
         if (room.answers) delete room.answers[qid];
@@ -2642,8 +2651,9 @@
         return;
       }
       if (t.closest('[data-wx-clear]')) {
+        const clearCid = dataCid;
         const yes = H.confirm ? await H.confirm('清空当前互动室记录', '当前互动室里的全部题卡和回答会一起删除（历史记录里也会移除），无法恢复。', '清空') : false;
-        if (!yes) return;
+        if (!yes || dataCid !== clearCid) return;
         room.questions = [];
         room.answers = {};
         room.userAnswers = {};
@@ -4314,6 +4324,7 @@
     const cid = activeCid();
     if (cid === wenxinCid) return;
     wenxinCid = cid;
+    dataCid = cid;
     DATA = loadDataFor(cid);
     dataRev++;
     invalidateIdent();

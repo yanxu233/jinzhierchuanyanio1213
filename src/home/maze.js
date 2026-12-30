@@ -6,6 +6,7 @@
    - 房间 / 对局 / 战绩写 yanio.maze.v1；纯前端 classic script，不引依赖 */
 (function () {
   "use strict";
+  const RAND = (typeof window !== 'undefined' && window.YanioMini) || {};
 
   /* ================= 纯规则（浏览器挂 window.MazeCore，Node 单测直接 require） ================= */
   function core() {
@@ -705,10 +706,69 @@
       if (!isFinite(best)) best = g.length * g.length;
       return best;
     }
-    function estimateLimitMs(g, spots, keys) {
-      const a = routeLen(g, spots.me, spots.exit, keys);
-      const b = routeLen(g, spots.ta, spots.exit, keys);
-      const ms = Math.round(Math.max(a, b) * 1100 + 32000);
+    function coopRouteLen(g, spots, keys) {
+      const ks = Array.isArray(keys) ? keys.filter(function (k) { return k && !k.taken && typeof k.x === 'number' && typeof k.y === 'number'; }) : [];
+      const points = [spots.me, spots.ta].concat(ks).concat([spots.exit]);
+      const n = points.length;
+      const D = [];
+      for (let i = 0; i < n; i++) {
+        D.push(new Array(n).fill(Infinity));
+        D[i][i] = 0;
+      }
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const p = bfs(g, points[i].x, points[i].y, points[j].x, points[j].y);
+          const d = p.length > 1 ? p.length - 1 : Infinity;
+          D[i][j] = D[j][i] = d;
+        }
+      }
+      const k = ks.length;
+      if (!k) return Math.max(D[0][n - 1], D[1][n - 1]);
+      if (k > 8) return Math.max(routeLen(g, spots.me, spots.exit, keys), routeLen(g, spots.ta, spots.exit, keys));
+      const exitIdx = n - 1;
+      function minRoute(startIdx, list) {
+        if (!list.length) return D[startIdx][exitIdx];
+        let best = Infinity;
+        const used = {};
+        (function walk(cur, left, len) {
+          if (len >= best) return;
+          if (!left) { best = Math.min(best, len + D[cur][exitIdx]); return; }
+          for (let i = 0; i < list.length; i++) {
+            if (used[i]) continue;
+            const nd = D[cur][list[i]];
+            if (!isFinite(nd)) continue;
+            used[i] = true;
+            walk(list[i], left - 1, len + nd);
+            used[i] = false;
+          }
+        })(startIdx, list.length, 0);
+        return best;
+      }
+      let best = Infinity;
+      for (let mask = 0; mask < (1 << k); mask++) {
+        const me = [], ta = [];
+        for (let i = 0; i < k; i++) {
+          if (mask & (1 << i)) me.push(2 + i); else ta.push(2 + i);
+        }
+        const lm = minRoute(0, me), lt = minRoute(1, ta);
+        if (!isFinite(lm) || !isFinite(lt)) continue;
+        best = Math.min(best, Math.max(lm, lt));
+      }
+      if (!isFinite(best)) return Math.max(routeLen(g, spots.me, spots.exit, keys), routeLen(g, spots.ta, spots.exit, keys));
+      return best;
+    }
+    function estimateLimitMs(g, spots, keys, opts) {
+      const o = opts || {};
+      const coop = coopRouteLen(g, spots, keys);
+      let ms = Math.round(coop * 1150 + 28000);
+      const tl = Number(o.timeLimit) || 0;
+      if (tl > 0) {
+        const baseN = Number(o.baseN) || 0;
+        const n = g.length || baseN || 0;
+        const scale = (baseN && n) ? Math.max(0.75, Math.min(1.45, n / baseN)) : 1;
+        const target = tl * scale;
+        ms = Math.max(Math.round(target * 0.62), Math.min(Math.round(target * 1.45), ms));
+      }
       return Math.max(35000, Math.min(600000, ms));
     }
     function makeLevel(mapId, opts) {
@@ -741,7 +801,7 @@
       return {
         map: info.id, style: style, styleName: styleInfo(style).name, seed: seed, size: size,
         grid: grid, exit: spots.exit, spots: spots, keys: keys, seen: seen,
-        fog: info.fog, limitMs: estimateLimitMs(grid, spots, keys)
+        fog: info.fog, limitMs: estimateLimitMs(grid, spots, keys, { timeLimit: info.timeLimit, baseN: info.n })
       };
     }
 
@@ -769,7 +829,7 @@
       findExit: findExit, startSpots: startSpots, placeKeys: placeKeys,
       emptySeen: emptySeen, reveal: reveal, inSight: inSight,
       remainingKeys: remainingKeys, unlocked: unlocked, pickTarget: pickTarget,
-      routeLen: routeLen, estimateLimitMs: estimateLimitMs, autoStep: autoStep,
+      routeLen: routeLen, coopRouteLen: coopRouteLen, estimateLimitMs: estimateLimitMs, autoStep: autoStep,
       takeoverChance: takeoverChance, rollTakeover: rollTakeover,
       fmtTime: fmtTime
     };
@@ -1192,6 +1252,26 @@
     else if (g.control === 'ta' && taDone) g.control = 'me';
     return g;
   }
+  function ensureRand(g) {
+    if (!g) return null;
+    if (!g.rand && RAND.randomEnsure) g.rand = RAND.randomEnsure('maze');
+    return g.rand || null;
+  }
+  function randMode(g) { const r = ensureRand(g); return r ? r.modeId : ''; }
+  function randEvent(g) { const r = ensureRand(g); return r ? r.eventId : ''; }
+  function maybeRandSwap(r, g) {
+    if (!g || !RAND.randomMaybe) return false;
+    if (!r || !r.seat || r.seat.kind !== 'contact') return false;
+    const holder = { rand: ensureRand(g) };
+    const next = RAND.randomMaybe('maze', holder, { p: 0.24, minGap: 6000 });
+    if (!next) return false;
+    g.rand = holder.rand;
+    const nm = taName(r);
+    const txt = nm + ' 触发随机更换：' + RAND.randomSummary(next);
+    pushLog(r, txt);
+    try { toast(nm + ' 随机更换：' + RAND.randomSummary(next)); } catch (e) {}
+    return true;
+  }
   function normGame(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const mapId = MC.normalizeMap(raw.map);
@@ -1212,7 +1292,7 @@
     const ta = normActor(raw.ta, fixtures.ta, grid, exit, exitOpen);
     const style = (raw.style && MC.STYLES[raw.style]) ? raw.style : (raw.seed != null ? MC.pickStyle(raw.seed) : MC.DEFAULT_STYLE);
     const seed = raw.seed != null ? (Number(raw.seed) >>> 0) : 0;
-    const seen = normSeen(raw.seen, grid, me, ta, info.fog);
+    const seen = normSeen(raw.seen, grid, me, ta, info.fog + (raw.rand && raw.rand.modeId === 'wide' ? 1 : 0));
     const tRaw = raw.takeover && typeof raw.takeover === 'object' ? raw.takeover : {};
     let tState = ['none', 'pending', 'accepted', 'rejected'].indexOf(tRaw.state) >= 0 ? tRaw.state : 'none';
     const lRaw = raw.lend && typeof raw.lend === 'object' ? raw.lend : {};
@@ -1255,9 +1335,10 @@
     const endedAt = Number(raw.endedAt) || 0;
     const duration = over ? Math.max(0, Number(raw.duration) || ((endedAt || startedAt) - startedAt)) : 0;
     const limitRaw = Number(raw.limitMs);
-    const limitMs = limitRaw > 0 ? limitRaw : Math.max(35000, MC.estimateLimitMs(grid, { me: fixtures.me, ta: fixtures.ta, exit: exit }, keys));
+    const limitMs = limitRaw > 0 ? limitRaw : Math.max(35000, MC.estimateLimitMs(grid, { me: fixtures.me, ta: fixtures.ta, exit: exit }, keys, { timeLimit: mapInfo(mapId).timeLimit, baseN: mapInfo(mapId).n }));
     return sanitizeGameStates({
       map: mapId, style: style, seed: seed, n: n, grid: grid, exit: exit, keys: keys, seen: seen,
+      rand: raw.rand && typeof raw.rand === 'object' ? raw.rand : null,
       me: me, ta: ta, control: control, takeover: takeover, lend: lend,
       startedAt: startedAt, endedAt: over ? (endedAt || startedAt + duration) : 0,
       duration: duration, limitMs: limitMs,
@@ -1512,6 +1593,12 @@
       lastMoveAt: now, lastSeenAt: now,
       over: false, result: '', settled: false
     };
+    if (RAND.randomRoll) r.game.rand = RAND.randomRoll('maze', null);
+    ensureRand(r.game);
+    if (randEvent(r.game) === 'timePlus') r.game.limitMs = Math.round(r.game.limitMs * 1.25);
+    else if (randEvent(r.game) === 'timeTight') r.game.limitMs = Math.round(r.game.limitMs * 0.85);
+    if (randEvent(r.game) === 'keyGlow') (r.game.keys || []).forEach(function (k) { if (k) MC.reveal(r.game.seen, k.x, k.y, 1.5); });
+    pushLog(r, '本局随机玩法：' + RAND.randomSummary(r.game.rand));
     pushLog(r, '开始行动：进入「' + levelLabel(r.game) + '」（' + lv.size + ' × ' + lv.size + '），找齐 ' + info.keys + ' 把钥匙再一起到出口。');
     sfx('start');
     save();
@@ -1560,7 +1647,7 @@
   function revealActor(g, actor) {
     const info = MC.mapInfo(g.map);
     if (!g.seen) g.seen = MC.emptySeen(g.n);
-    MC.reveal(g.seen, actor.x, actor.y, info.fog);
+    MC.reveal(g.seen, actor.x, actor.y, info.fog + (randMode(g) === 'wide' ? 1 : 0));
   }
   function collectKeysAt(r, g, who, x, y, quiet) {
     if (!Array.isArray(g.keys)) return false;
@@ -1670,7 +1757,9 @@
     if (!g || g.over || g.ta.done || g.takeover.state === 'accepted') return;
     const old = { x: g.ta.x, y: g.ta.y };
     const target = MC.pickTarget(g.grid, old.x, old.y, g.keys, g.exit);
-    const next = MC.autoStep(g.grid, old, target, g.ta.prev, Math.random, { recent: g.ta.trail });
+    const autoOpts = { recent: g.ta.trail };
+    if (randMode(g) === 'steady') autoOpts.noWander = true;
+    const next = MC.autoStep(g.grid, old, target, g.ta.prev, Math.random, autoOpts);
     if (!next) return;
     const beforeSteps = g.ta.steps || 0;
     const moved = stepActor(d, r, g, 'ta', next.x, next.y, { quiet: false });
@@ -1680,6 +1769,7 @@
       pushLog(r, taName(r) + ' 先迈出了一步，开始自己找钥匙和路了。');
       toast(taName(r) + ' 走了一步，现在可以申请接管 TA，也可以请 TA 接管你');
     }
+    maybeRandSwap(r, g);
     save();
     render();
   }
@@ -2347,6 +2437,7 @@
         playerCardHtml('me', g.me, '我', myAvatar(), g) +
         playerCardHtml('ta', g.ta, ta, contactAvatar(r.seat.contactId), g) +
       '</div>' +
+      (RAND.randomHtml ? '<div class="yrand-bar">' + RAND.randomHtml(ensureRand(g)) + '</div>' : '') +
     '</section>';
   }
   function gameHtml(d) {
@@ -2718,7 +2809,7 @@
     clampPan();
     const cs = (size / n) * zoom;
     const info = MC.mapInfo(g.map);
-    const fogR = info.fog;
+    const fogR = info.fog + (randMode(g) === 'wide' ? 1 : 0);
     const seen = g.seen || MC.emptySeen(n);
     const pal = dark ? {
       bg: '#101216', floor: '#2c313a', wall: '#525a68', wallHi: 'rgba(255,255,255,.12)',
@@ -3013,7 +3104,7 @@
     if (!needClock) clearTickTimer();
     /* TA 自动走 */
     const autoTa = !!(g && !g.over && !g.ta.done && g.takeover.state !== 'accepted');
-    if (autoTa && !taTimer) taTimer = setTimeout(taAutoTick, 680 + Math.floor(Math.random() * 180));
+    if (autoTa && !taTimer) taTimer = setTimeout(taAutoTick, (randMode(g) === 'swift' ? 380 : 680) + Math.floor(Math.random() * (randMode(g) === 'swift' ? 100 : 180)));
     if (!autoTa) clearTaTimer();
     /* TA 接管我：自动走 */
     const autoLend = !!(g && !g.over && !g.me.done && g.lend && g.lend.state === 'accepted');

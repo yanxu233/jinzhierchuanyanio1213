@@ -1,4 +1,4 @@
-/* yanio · 六个聊天框的统一权限（聊天 / 短信 / 动态私信 / qchat / vchat / 音乐私信）
+/* yanio · 七个聊天框的统一权限（聊天 / 短信 / 动态私信 / qchat / vchat / tchat / 音乐私信）
    桌面设置「聊天框」页签读写；各聊天模块只读判断。
    存储键 yanio.chatperm.v1：
    - global：所有联系人共用的默认权限
@@ -10,7 +10,9 @@
    - fwdOut  允许把这些框里我说的话转发出去
    - snow    允许联系人留下的雪迹作品发到这个框（默认只发桌面「聊天」）
    另外记录每位联系人最近在哪个框说过话（active.<cid>.{box,at}），
-   供回复设置「跟随当前聊天框」在设定时间内把 TA 的主动消息落回同一个框。 */
+   供回复设置「跟随当前聊天框」在设定时间内把 TA 的主动消息落回同一个框。
+   批量管理：view 读全部联系人生效权限；setMany / setManyMap 按联系人批量开关；
+   applyAll 连同全局默认一起切全部联系人；resetMany 批量恢复跟随全局。 */
 (function (root, factory) {
   var api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -30,6 +32,7 @@
     { id: 'dm', name: '动态私信', hint: '黑X 私信' },
     { id: 'qchat', name: 'qchat', hint: 'QQ 聊天' },
     { id: 'vchat', name: 'vchat', hint: '微信聊天' },
+    { id: 'tchat', name: 'tchat', hint: 'yoo 聊天' },
     { id: 'music', name: '音乐私信', hint: '一起听私信' }
   ];
   const BOX_IDS = BOXES.map(function (b) { return b.id; });
@@ -56,10 +59,10 @@
   }
   function defaultCap(cap) {
     if (cap === 'snow') {
-      return { chat: true, sms: false, dm: false, qchat: false, vchat: false, music: false };
+      return { chat: true, sms: false, dm: false, qchat: false, vchat: false, tchat: false, music: false };
     }
     if (cap === 'fwdIn' || cap === 'fwdOut') {
-      return { chat: true, sms: true, dm: true, qchat: false, vchat: false, music: false };
+      return { chat: true, sms: true, dm: true, qchat: false, vchat: false, tchat: false, music: false };
     }
     return mapAll(true);
   }
@@ -187,7 +190,7 @@
     } catch (e) {}
   }
 
-  function cidOf(cid) { return String(cid == null || cid === '' ? 'ta' : cid); }
+  function cidOf(cid) { return String(cid == null || cid === '' ? (activeContactId() || 'ta') : cid); }
   function hasOverride(cid) {
     const doc = load();
     const c = doc.byContact[cidOf(cid)];
@@ -293,6 +296,93 @@
     const it = doc.active[cidOf(cid)];
     return it ? { box: it.box, at: it.at } : null;
   }
+  /* 多联系人批量管理：一次读出全部联系人在某项权限下的实际映射，避免界面逐格反复读盘 */
+  function view(cap, cids) {
+    if (CAP_IDS.indexOf(cap) < 0) return null;
+    const doc = load();
+    const globalMap = doc.global[cap] || defaultCap(cap);
+    const out = { cap: cap, global: clone(globalMap), contacts: {} };
+    const list = Array.isArray(cids) ? cids : (cids == null ? [] : [cids]);
+    list.forEach(function (raw) {
+      const id = cidOf(raw);
+      if (!id) return;
+      const c = doc.byContact[id];
+      const ov = !!(c && c.override === true);
+      out.contacts[id] = {
+        override: ov,
+        map: clone((ov && c[cap]) ? c[cap] : globalMap)
+      };
+    });
+    return out;
+  }
+  function ensureOverride(doc, id) {
+    if (!doc.byContact[id] || doc.byContact[id].override !== true) {
+      doc.byContact[id] = { override: true };
+      CAP_IDS.forEach(function (c) { doc.byContact[id][c] = clone(doc.global[c] || defaultCap(c)); });
+    }
+    return doc.byContact[id];
+  }
+  /* 批量给多位联系人套用同一份 box 映射；跟随全局且结果与全局一致时不制造多余覆盖 */
+  function setManyMap(cap, map, cids) {
+    if (CAP_IDS.indexOf(cap) < 0 || !map || typeof map !== 'object') return load();
+    const list = Array.isArray(cids) ? cids : (cids == null ? [] : [cids]);
+    const doc = load();
+    const g = doc.global[cap] || defaultCap(cap);
+    const keys = BOX_IDS.filter(function (b) { return Object.prototype.hasOwnProperty.call(map, b); });
+    if (!keys.length) return doc;
+    let changed = false;
+    const seen = {};
+    list.forEach(function (raw) {
+      const id = cidOf(raw);
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      const cur = doc.byContact[id];
+      const ov = !!(cur && cur.override === true);
+      if (!ov) {
+        const same = keys.every(function (b) { return !!g[b] === !!map[b]; });
+        if (same) return;
+      }
+      const c = ensureOverride(doc, id);
+      if (!c[cap]) c[cap] = clone(g);
+      keys.forEach(function (b) {
+        const want = !!map[b];
+        if (!!c[cap][b] !== want) { c[cap][b] = want; changed = true; }
+      });
+    });
+    return changed ? save(doc) : doc;
+  }
+  function setMany(cap, box, on, cids) {
+    if (BOX_IDS.indexOf(box) < 0) return load();
+    const map = {};
+    map[box] = !!on;
+    return setManyMap(cap, map, cids);
+  }
+  /* 全部联系人一起切换：直接改全局默认，并同步已有单独覆盖，避免为未覆盖的联系人制造冗余覆盖 */
+  function applyAll(cap, map) {
+    if (CAP_IDS.indexOf(cap) < 0 || !map || typeof map !== 'object') return load();
+    const keys = BOX_IDS.filter(function (b) { return Object.prototype.hasOwnProperty.call(map, b); });
+    if (!keys.length) return load();
+    const doc = load();
+    if (!doc.global[cap]) doc.global[cap] = defaultCap(cap);
+    keys.forEach(function (b) { doc.global[cap][b] = !!map[b]; });
+    Object.keys(doc.byContact).forEach(function (id) {
+      const c = doc.byContact[id];
+      if (!c || c.override !== true) return;
+      if (!c[cap]) c[cap] = clone(doc.global[cap]);
+      keys.forEach(function (b) { c[cap][b] = !!map[b]; });
+    });
+    return save(doc);
+  }
+  function resetMany(cids) {
+    const list = Array.isArray(cids) ? cids : (cids == null ? [] : [cids]);
+    const doc = load();
+    let changed = false;
+    list.forEach(function (raw) {
+      const id = cidOf(raw);
+      if (id && doc.byContact[id]) { delete doc.byContact[id]; changed = true; }
+    });
+    return changed ? save(doc) : doc;
+  }
   /* 按聊天框汇总一行摘要，给设置 / 查岗页面展示 */
   function summary(cap, cid, sep) {
     const arr = allowed(cap, cid).map(function (b) { return BOX_NAME[b] || b; });
@@ -325,6 +415,11 @@
     setContact: setContact,
     resetContact: resetContact,
     resetAll: resetAll,
+    view: view,
+    setMany: setMany,
+    setManyMap: setManyMap,
+    applyAll: applyAll,
+    resetMany: resetMany,
     summary: summary,
     markActive: markActive,
     lastActive: lastActive

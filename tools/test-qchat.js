@@ -75,6 +75,8 @@ ok('未读负数归零 / 草稿保留', th.unread === 0 && th.draft === '草稿'
 ok('空会话不写入', !db.threads.empty);
 ok('pending 归一保留', th.pending.length === 1 && th.pending[0].items[0].text === '在');
 ok('消息超过上限会裁掉旧的', Q.normThread({ msgs: Array.from({ length: 300 }, (_, i) => ({ from: 'me', kind: 'text', text: 'x' + i, at: i + 1 })) }).msgs.length === Q.MAX_MSGS);
+ok('贴表情 emoji / 图片归一保留', Q.normMsg({ from: 'me', kind: 'text', text: 'hi', react: { emoji: '❤️', at: 5 } }).react.emoji === '❤️' && Q.normMsg({ from: 'ta', kind: 'text', text: 'hi', react: { img: 'mref:x', from: 'ta' } }).react.img === 'mref:x' && !Q.normMsg({ from: 'me', kind: 'text', text: 'hi', react: {} }).react);
+ok('贴表情最近使用去重保留', Q.normPrefs({ reactRecent: ['e:❤️', 'e:❤️', 'i:mref:x', 12, 'e:👍'] }).reactRecent.join(',') === 'e:❤️,i:mref:x,e:👍');
 
 console.log('预览 / 时间 / 金额');
 ok('文本预览压缩空白', Q.previewOf({ kind: 'text', text: ' 你  好\n呀 ' }) === '你 好 呀');
@@ -129,11 +131,7 @@ ok('速度循环 / 标签', Q.cycleSpeed('quick') === 'normal' && Q.cycleSpeed('
 ok('emoji-only 判定', Q.isEmojiOnly('😀😀') === true && Q.isEmojiOnly('😀a') === false && Q.isEmojiOnly('') === false);
 
 console.log('空间动态');
-const feedNow = new Date(2026, 11, 25, 18, 0, 0).getTime();
-const feed = Q.zoneFeed(['ta', 'c2', 'c3'], feedNow);
-ok('动态非空且字段完整', feed.length > 0 && feed.every(p => p.id && p.cid && p.text && p.at <= feedNow && p.likes >= 1 && p.comments >= 0));
-ok('动态按时间倒序', feed.every((p, i, a) => i === 0 || a[i - 1].at >= p.at));
-ok('同一时刻结果稳定', JSON.stringify(Q.zoneFeed(['ta', 'c2', 'c3'], feedNow)) === JSON.stringify(feed));
+ok('不再提供预设历史动态生成器', typeof Q.zoneFeed === 'undefined');
 ok('zoneLikes 归一去重并保留', Q.normDb({ zoneLikes: ['a', 'a', 3, 'b'] }).zoneLikes.join(',') === 'a,3,b');
 ok('说说归一化：丢弃空内容并按时间排序', (() => {
   const d = Q.normDb({ zonePosts: [{ text: ' ', img: '' }, { text: ' 你好 ', img: 'mref:a', at: 300 }, { text: '旧', at: 100 }] });

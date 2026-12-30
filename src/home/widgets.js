@@ -80,10 +80,10 @@
   }
 
   /* 聊天里的头像 / 昵称：按「聊天」这一套身份读（共用池模式下即三处共用） */
-  function chatInfo() {
+  function chatInfo(cid) {
     const ID = window.Y && window.Y.store && window.Y.store.identity;
     if (ID) {
-      const v = ID.get('chat');
+      const v = ID.get('chat', cid || activeContactId());
       return {
         peerName: String(v.peer || '联系人'),
         meName: String(v.me || '用户'),
@@ -142,9 +142,10 @@
     });
   }
 
-  function setWall(side, value) {
+  function setWall(side, value, forceCid) {
     const w = store();
-    const cid = side === 'peer' ? noteSource().id : '';
+    /* 异步选图 / 上传完成后仍写回打开面板时那位联系人，不跟当前 active 跑偏 */
+    const cid = side === 'peer' ? String(forceCid || noteSource().id) : '';
     const old = side === 'peer'
       ? (Object.prototype.hasOwnProperty.call(w.wall.peerBy, cid) ? w.wall.peerBy[cid] : '')
       : w.wall[side];
@@ -907,15 +908,16 @@
   }
 
   function openWallSheet(side) {
-    const info = chatInfo();
-    const name = side === 'me' ? info.meName : noteSource().name;
+    const srcContact = noteSource();
+    const cid = side === 'peer' ? srcContact.id : '';
+    const info = chatInfo(cid);
+    const name = side === 'me' ? info.meName : srcContact.name;
     const photos = Array.isArray(H.S.photos) ? H.S.photos.slice(0, 15) : [];
     const thumbs = photos.map(function (p) {
       return '<button class="w-thumb" type="button" data-wpick="' + esc(p.id) + '" aria-label="使用这张照片">' +
         '<img src="' + esc(H.photoSrc(p)) + '" alt="" loading="lazy"></button>';
     }).join('');
     /* 头像库：只列出对应名片的头像库，点一张才应用到小组件，不会自动同步 */
-    const cid = side === 'peer' ? noteSource().id : '';
     const w = store();
     const cur = side === 'me' ? w.wall.me : peerWallValue(w, cid);
     let avaEntries = [];
@@ -948,7 +950,7 @@
     );
 
     el.querySelector('[data-wclear]').addEventListener('click', function () {
-      setWall(side, '');
+      setWall(side, '', cid);
       H.toast('已清除头像');
     });
 
@@ -970,7 +972,7 @@
         const dataUrl = await window.Y.util.compressImage(f, 520, 0.84);
         const M = media();
         const ref = M ? await M.put('wall-' + side + '-' + Date.now(), dataUrl) : dataUrl;
-        setWall(side, ref || dataUrl);
+        setWall(side, ref || dataUrl, cid);
         H.toast('照片已更换');
       } catch (e) {
         H.toast('这张照片读不出来');
@@ -992,7 +994,7 @@
             }
           } catch (err) {}
         }
-        setWall(side, src);
+        setWall(side, src, cid);
         H.toast('已使用头像库里的头像');
       });
     });
@@ -1015,7 +1017,7 @@
             }
           }
         } catch (e) {}
-        setWall(side, src);
+        setWall(side, src, cid);
         H.toast('照片已更换');
       });
     });

@@ -276,12 +276,12 @@
     if (typeof V.speakable === 'function' && !V.speakable(text)) return false;
     return true;
   }
-  function speak(text) {
+  function speak(text, cid) {
     const V = window.YanioVoiceUI;
     if (!V || typeof V.speak !== 'function') { toast('朗读功能还没准备好'); return false; }
     if (typeof V.enabled === 'function' && !V.enabled()) { toast('请先在控制中心开启 MiniMax 语音'); return false; }
     if (typeof V.speakable === 'function' && !V.speakable(text)) { toast('这条没有可朗读的文字'); return false; }
-    V.speak(String(text || ''));
+    V.speak(String(text || ''), cid || '');
     return true;
   }
 
@@ -483,8 +483,8 @@
   }
 
   /* ---------------- 转发面板（选联系人 + 目标聊天框，按原消息原生内容转发） ---------------- */
-  const FWD_BOX_APP = { chat: 'chat', sms: 'sms', dm: 'moments', qchat: 'qchat', vchat: 'vchat', music: 'music' };
-  const FWD_BOX_LABEL = { chat: '聊天', sms: '短信', dm: '动态私信', qchat: 'qchat', vchat: 'vchat', music: '音乐私信' };
+  const FWD_BOX_APP = { chat: 'chat', sms: 'sms', dm: 'moments', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: 'music' };
+  const FWD_BOX_LABEL = { chat: '聊天', sms: '短信', dm: '动态私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' };
   let fwdSheet = null;
   let fwdLastCid = '';
   let fwdLastChannel = '';
@@ -553,7 +553,7 @@
     return fallback || '联系人';
   }
   function pickerChannels() {
-    const all = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'music'];
+    const all = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
     const installed = function (id) {
       try { return !H.appInstalled || H.appInstalled(id); } catch (e) { return true; }
     };

@@ -979,7 +979,7 @@
     });
   })();
 
-  /* ---------- 转发消息小标 / 转发卡片（六个聊天框共用） ---------- */
+  /* ---------- 转发消息小标 / 转发卡片（七个聊天框共用） ---------- */
   U.fwdCardHtml = function (card, source) {
     if (!card) return '';
     const title = String(card.title || '转发消息').slice(0, 60);
@@ -992,9 +992,12 @@
   };
   U.fwdBadgeHtml = function (m) {
     if (!m || !m.fwd || m.fwdCard) return '';
+    /* 查岗副本 / 旧雪迹消息复用 fwd 当内部标记，不是跨框转发，不显示「转发 · 查岗 / 雪迹」 */
+    const fwd = String(m.fwd);
+    if (fwd === '查岗' || fwd === '雪迹') return '';
     const txt = String(m.text || '');
     if (txt.indexOf('【转发 · ') === 0) return '';
-    return '<span class="fwd-badge">转发 · ' + U.esc(String(m.fwd).slice(0, 20)) + '</span>';
+    return '<span class="fwd-badge">转发 · ' + U.esc(fwd.slice(0, 20)) + '</span>';
   };
 
   Y.util = U;

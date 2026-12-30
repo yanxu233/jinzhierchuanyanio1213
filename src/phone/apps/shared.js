@@ -66,8 +66,11 @@
         }
       });
     } catch (e) {}
-    /* 梦女在聊天里发过的图片：梦角收进了「收藏」相册 */
+    /* 梦女在聊天里发过的图片：梦角收进了「收藏」相册；只取当前手机对应联系人的聊天 */
     try {
+      const cp = chatProfile();
+      const phoneCid = String((d && d.id) || '');
+      if (phoneCid && cp && cp.id && String(cp.id) !== phoneCid) throw new Error('skip');
       Y.chat.messages().forEach((m) => {
         if (!m || m.from !== 'me' || (m.kind !== 'pic' && m.kind !== 'image')) return;
         const raw = String(m.img || m.src || '');
@@ -130,10 +133,27 @@
   function smsThread() {
     const d = home();
     const p = chatProfile();
-    const id = 'sms-' + (p.id || 'ta');
+    const pid = String((p && p.id) || 'ta');
+    const id = 'sms-' + pid;
     let t = d.sms.find((x) => x && x.id === id);
-    /* 动态私信是独立的 dm- 会话，不能被短信按昵称收编 */
-    if (!t) t = d.sms.find((x) => x && x.id !== id && !(x.ch === 'dm' || String(x.id || '').indexOf('dm-') === 0) && String(x.name || '').trim() === taName());
+    /* 动态私信是独立的 dm- 会话，不能被短信按昵称收编；
+       旧版无联系人 id 的同名会话只归默认联系人，已有别的联系人 id 的不抢 */
+    if (!t) {
+      let firstId = 'ta';
+      try { const C = Y && Y.contacts; if (C && C.list) { const l = C.list(); if (l[0] && l[0].id) firstId = String(l[0].id); } } catch (e) {}
+      if (pid === firstId || pid === 'ta') {
+        t = d.sms.find((x) => {
+          if (!x || x.id === id || x.ch === 'dm' || String(x.id || '').indexOf('dm-') === 0) return false;
+          if (String(x.name || '').trim() !== taName()) return false;
+          const m = /^(?:sms|dm)-(.+)$/.exec(String(x.id || ''));
+          try {
+            const C = Y && Y.contacts;
+            if (m && m[1] && C && C.get && C.get(m[1])) return false;
+          } catch (e) {}
+          return true;
+        });
+      }
+    }
     return t || null;
   }
   /* 桌面的通话记录：用户拨给当前联系人 TA 的那几通，在 TA 这边是呼入；
@@ -166,10 +186,14 @@
     const p = chatProfile();
     const ta = taName();
     const tid = String(p.id || 'ta');
+    let firstId = 'ta';
+    try { const C = Y && Y.contacts; if (C && C.list) { const l = C.list(); if (l[0] && l[0].id) firstId = String(l[0].id); } } catch (e) {}
     return d.moments.filter((m) => {
       if (!m || !m.text) return false;
       if (!m.by) return true;                         // 用户发的
-      return String(m.byId || '') === tid || String(m.by) === ta;
+      /* 有 byId 只认 byId；无 byId 的旧动态只归默认联系人，同名联系人互不串 */
+      if (m.byId) return String(m.byId) === tid;
+      return tid === firstId && String(m.by) === ta;
     }).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
   }
 

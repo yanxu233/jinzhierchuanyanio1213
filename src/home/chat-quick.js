@@ -110,11 +110,11 @@
   }
   function normBox(box) {
     box = String(box || '');
-    if (box === 'chat' || box === 'qchat' || box === 'vchat' || box === 'sms') return box;
+    if (box === 'chat' || box === 'qchat' || box === 'vchat' || box === 'sms' || box === 'tchat' || box === 'music' || box === 'dm') return box;
     try {
       var vc = document.getElementById('view-chat');
       if (vc && !vc.hidden) return 'chat';
-      if (H.current === 'qchat' || H.current === 'vchat' || H.current === 'sms') return H.current;
+      if (H.current === 'qchat' || H.current === 'vchat' || H.current === 'sms' || H.current === 'tchat' || H.current === 'music' || H.current === 'moments') return H.current === 'moments' ? 'dm' : H.current;
     } catch (e) {}
     return 'chat';
   }
@@ -155,6 +155,24 @@
     if (box === 'sms') {
       try {
         window.dispatchEvent(new CustomEvent('yanio:sms-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
+        return true;
+      } catch (e) { return false; }
+    }
+    if (box === 'tchat') {
+      try {
+        window.dispatchEvent(new CustomEvent('yanio:tchat-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
+        return true;
+      } catch (e) { return false; }
+    }
+    if (box === 'music') {
+      try {
+        window.dispatchEvent(new CustomEvent('yanio:music-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
+        return true;
+      } catch (e) { return false; }
+    }
+    if (box === 'dm') {
+      try {
+        window.dispatchEvent(new CustomEvent('yanio:dm-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
         return true;
       } catch (e) { return false; }
     }
@@ -534,7 +552,7 @@
       return;
     }
     var payload;
-    if (s.box === 'chat' || s.box === 'sms') {
+    if (s.box === 'chat' || s.box === 'sms' || s.box === 'tchat') {
       payload = {
         kind: 'gift', text: '[礼物] ' + gift.name,
         gift: {
@@ -1140,6 +1158,12 @@
     if (!d || typeof d !== 'object') return;
     if (d.type === 'yanio:chat-quick') openQuickSheet(d.tool, { box: 'chat', cid: d.cid, name: d.name, opener: e.source });
     else if (d.type === 'yanio:open-gift') openQuickSheet('gift', { box: 'chat', cid: d.cid, opener: e.source });
+    else if (d.type === 'yanio:start-call') {
+      var callCid = String(d.cid || activeCid());
+      if (H && typeof H.isInCall === 'function' && H.isInCall()) { toast('通话中，请先点击挂断'); return; }
+      if (H && typeof H.startCall === 'function') H.startCall(d.mode === 'video' ? 'video' : 'voice', callCid);
+      else toast('通话功能还没准备好');
+    }
   });
 
   document.addEventListener('yanio:contact-switched', closeSheet);

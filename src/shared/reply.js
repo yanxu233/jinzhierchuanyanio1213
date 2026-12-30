@@ -9,7 +9,7 @@ window.Y = window.Y || {};
   const KEY = 'yanio.reply.v1';
   const SYMS = ['，', '。', '！', '？', '……', '——', ' ', '\n'];
 
-  /* 六个聊天框可以各走各的回复节奏；默认统一。
+  /* 七个聊天框可以各走各的回复节奏；默认统一。
      qchat / vchat / 音乐私信只用回复节奏（等待时长 + 一轮条数），其余回复规则在各自应用内。 */
   const CHANNELS = [
     { id: 'chat', name: '聊天', hint: '聊天视图' },
@@ -17,6 +17,7 @@ window.Y = window.Y || {};
     { id: 'dm', name: '私信', hint: '动态私信' },
     { id: 'qchat', name: 'qchat', hint: 'QQ 聊天', paceOnly: true },
     { id: 'vchat', name: 'vchat', hint: '微信聊天', paceOnly: true },
+    { id: 'tchat', name: 'tchat', hint: 'yoo 聊天', paceOnly: true },
     { id: 'music', name: '音乐私信', hint: '一起听私信', paceOnly: true }
   ];
 
@@ -30,6 +31,7 @@ window.Y = window.Y || {};
       dm: { min: 1, max: 40, bubbles: 2 },
       qchat: { min: 1, max: 40, bubbles: 2 },
       vchat: { min: 1, max: 40, bubbles: 2 },
+      tchat: { min: 1, max: 40, bubbles: 2 },
       music: { min: 1, max: 40, bubbles: 2 }
     },
     name: { on: true, mode: 'fast' },
@@ -360,19 +362,19 @@ window.Y = window.Y || {};
   }
 
   /* 只改拍一拍的发送效果：面板里切四档 / 写模板走这里，其它回复设置原样保留。
-     fmt 传空（null）时只改模板，不改当前默认档。 */
-  function setPokeFormat(fmt, tpl) {
-    const cur = load();
+     fmt 传空（null）时只改模板，不改当前默认档；cid 指定联系人，不传＝当前联系人。 */
+  function setPokeFormat(fmt, tpl, cid) {
+    const cur = load(cid);
     pokeTargets(cur).forEach(function (p) {
       if (POKE_FMTS.indexOf(fmt) >= 0) p.fmt = fmt;
       if (typeof tpl === 'string') p.tpl = tpl.slice(0, 120);
     });
-    return save(cur);
+    return save(cur, cid);
   }
 
   /* 某一组实际用哪套念法：组里绑过就听组的，否则跟全局默认。 */
-  function pokeCfgFor(gid, cfg) {
-    const all = cfg || load();
+  function pokeCfgFor(gid, cfg, cid) {
+    const all = cfg || load(cid);
     const body = cfgFor('chat', all);
     const p = (body && body.poke) || (all && all.poke) || {};
     const map = (p.fmtByGroup && typeof p.fmtByGroup === 'object') ? p.fmtByGroup : {};
@@ -386,24 +388,24 @@ window.Y = window.Y || {};
   }
 
   /* 给某一组单独绑一档念法（只接受四条合法档位；模板仍共用全局那份） */
-  function pokeBindFormat(gid, fmt) {
+  function pokeBindFormat(gid, fmt, cid) {
     if (!gid || POKE_FMTS.indexOf(fmt) < 0) return false;
-    const cur = load();
+    const cur = load(cid);
     pokeTargets(cur).forEach(function (p) {
       if (!p.fmtByGroup || typeof p.fmtByGroup !== 'object') p.fmtByGroup = {};
       p.fmtByGroup[gid] = fmt;
     });
-    save(cur);
+    save(cur, cid);
     return true;
   }
 
-  function pokeUnbindFormat(gid) {
+  function pokeUnbindFormat(gid, cid) {
     if (!gid) return false;
-    const cur = load();
+    const cur = load(cid);
     pokeTargets(cur).forEach(function (p) {
       if (p.fmtByGroup && typeof p.fmtByGroup === 'object') delete p.fmtByGroup[gid];
     });
-    save(cur);
+    save(cur, cid);
     return true;
   }
 
@@ -441,8 +443,8 @@ window.Y = window.Y || {};
 
   /* 取某个渠道的整套回复配置：unified 用统一值，split 用该渠道自己的整套。
      channel：'chat' | 'sms' | 'dm' | 'qchat' | 'vchat' | 'music'。传 cfg 可避免重复读存储。 */
-  function cfgFor(channel, cfg) {
-    const o = cfg || load();
+  function cfgFor(channel, cfg, cid) {
+    const o = cfg || load(cid);
     const ch = (o && o.channels) || {};
     if (ch.mode === 'split' && ch[channel] && typeof ch[channel] === 'object') {
       /* 偷拿手机不分渠道，跟统一值走 */
@@ -457,7 +459,7 @@ window.Y = window.Y || {};
     return (c && c.pace) || DEFAULTS.pace;
   }
 
-  /* 第一次切到「分开」：把当前统一值整套复制给六个渠道。 */
+  /* 第一次切到「分开」：把当前统一值整套复制给七个渠道。 */
   function seedFor(o) {
     return normBody({}, o || load());
   }

@@ -10,10 +10,15 @@
   const esc = H.esc;
   let timer = null;
 
+  const jsonCache = Object.create(null);
   function readJSON(key) {
     try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : null;
+      const raw = localStorage.getItem(key) || '';
+      const hit = jsonCache[key];
+      if (hit && hit.raw === raw) return hit.val;
+      const val = raw ? JSON.parse(raw) : null;
+      jsonCache[key] = { raw: raw, val: val };
+      return val;
     } catch (e) { return null; }
   }
   function activeCid() {

@@ -60,3 +60,9 @@
     padding-right:calc(16px + var(--safe-r, env(safe-area-inset-right, 0px)));
   }
 }
+
+/* 键盘动画第一帧：根底 / 应用底板保持纸色，避免安卓内核把新露出区域涂成黑块 */
+html,body,html.kb-open,html.kb-open body{background-color:#f0f0f0}
+.app,.scene{background-color:#f0f0f0}
+html.night,html.night body,html.night.kb-open,html.night.kb-open body{background-color:#0b0c0e}
+html.night .app,html.night .scene{background-color:#0b0c0e}

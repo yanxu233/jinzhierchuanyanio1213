@@ -24,7 +24,7 @@
 
   /* ---------------- 统计：最高分 / 局数 / 最高关 + 音效设置 ---------------- */
   function blankStats() {
-    return { v: 1, sound: true, vol: 70, duo: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
+    return { v: 1, sound: true, vol: 70, solo: {}, duo: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
   }
   function normStat(raw, id) {
     const src = raw && typeof raw === 'object' ? raw : {};
@@ -43,6 +43,13 @@
     if (d.sound != null) out.sound = !!d.sound;
     const vol = Number(d.vol);
     if (d.vol != null && isFinite(vol)) out.vol = clamp(Math.round(vol), 0, 100);
+    const soloRaw = d.solo && typeof d.solo === 'object' ? d.solo : null;
+    if (soloRaw) {
+      ['merge', 'g2048', 'pop', 'link'].forEach(function (id) {
+        const one = soloRaw[id];
+        if (one && typeof one === 'object' && one.state && typeof one.state === 'object') out.solo[id] = one;
+      });
+    }
     const duoRaw = d.duo && typeof d.duo === 'object' ? d.duo : null;
     if (duoRaw) {
       ['merge', 'g2048', 'pop', 'link'].forEach(function (id) {
@@ -81,6 +88,16 @@
   }
   function stat(id) {
     return readStats().games[id] || normStat({}, id);
+  }
+  function soloLoad(game) {
+    const d = readStats();
+    return d.solo && d.solo[game] && typeof d.solo[game] === 'object' ? d.solo[game] : null;
+  }
+  function soloSet(game, data) {
+    const d = readStats();
+    if (!d.solo || typeof d.solo !== 'object') d.solo = {};
+    if (data == null) delete d.solo[game]; else d.solo[game] = data;
+    return writeStats(d);
   }
   function duoLoad(game) {
     const d = readStats();
@@ -156,17 +173,18 @@
     for (let i = 0; i < 16; i++) if (!grid[i]) out.push(i);
     return out;
   }
-  function spawn2048(grid, rng) {
+  function spawn2048(grid, rng, p4) {
     const empty = empty2048(grid);
     if (!empty.length) return -1;
     const idx = empty[Math.floor(rnd(rng) * empty.length) % empty.length];
-    grid[idx] = rnd(rng) < 0.9 ? 2 : 4;
+    const fourP = p4 == null ? 0.1 : Math.max(0, Math.min(1, Number(p4) || 0));
+    grid[idx] = rnd(rng) >= fourP ? 2 : 4;
     return idx;
   }
-  function new2048(rng) {
+  function new2048(rng, p4) {
     const g = new Array(16).fill(0);
-    spawn2048(g, rng);
-    spawn2048(g, rng);
+    spawn2048(g, rng, p4);
+    spawn2048(g, rng, p4);
     return g;
   }
   function has2048Move(grid) {
@@ -1182,11 +1200,180 @@
     return run;
   }
 
+  /* ---------------- 随机玩法：每局模式 + 随机事件 + 联系人触发更换 ----------------
+     不写联系人长期性格；所有效果只属于当前这局（g.rand / 本地 rnd.rand）。
+     联系人每次关键行动由各游戏调用 randomMaybe，命中后同时换一个模式与事件。 */
+  const RANDOM_DEFS = {
+    ddz: {
+      modes: [
+        { id: 'aggro', name: '激进局', desc: 'AI 更爱叫地主、抢地主和加倍' },
+        { id: 'steady', name: '稳健局', desc: 'AI 叫地主和加倍更谨慎' },
+        { id: 'bomb', name: '炸弹局', desc: 'AI 更爱出炸弹，炸弹倍数再翻倍' }
+      ],
+      events: [
+        { id: 'doubleEnd', name: '翻倍时刻', desc: '本局结算倍数额外 ×2' },
+        { id: 'baseUp', name: '底分 +1', desc: '本局底分额外 +1' },
+        { id: 'fastTurn', name: '快节奏', desc: '出牌倒计时缩短到 12 秒' }
+      ]
+    },
+    monopoly: {
+      modes: [
+        { id: 'greedy', name: '囤地热', desc: '联系人更爱买地和升级' },
+        { id: 'rentUp', name: '租金高涨', desc: '本局所有租金 ×1.5' },
+        { id: 'startUp', name: '起点加成', desc: '本局经过起点额外 +200 元' }
+      ],
+      events: [
+        { id: 'taxFree', name: '免税日', desc: '本局所得税全免' },
+        { id: 'rentDown', name: '租金降温', desc: '本局所有租金 ×0.7' },
+        { id: 'auctionHeat', name: '拍卖热', desc: '拒绝买地后联系人必定按 8 折接盘' }
+      ]
+    },
+    flychess: {
+      modes: [
+        { id: 'lucky6', name: '幸运六', desc: '掷出 6 的概率提高到 1/4' },
+        { id: 'swift', name: '顺风局', desc: '掷出 5 也能再摇一次' },
+        { id: 'fast', name: '快节奏', desc: '掷骰与走子等待缩短' }
+      ],
+      events: [
+        { id: 'startBoost', name: '起步加速', desc: '开局每位玩家各有一架飞机自动起飞' },
+        { id: 'rollBonus', name: '骰子加成', desc: '掷出 1、2 时按多 1 点计算' },
+        { id: 'extraRoll', name: '幸运连投', desc: '掷出 3 也能再摇一次' }
+      ]
+    },
+    maze: {
+      modes: [
+        { id: 'swift', name: '快步局', desc: 'TA 自动走子的间隔缩短' },
+        { id: 'steady', name: '稳步局', desc: 'TA 不绕路，直奔钥匙与出口' },
+        { id: 'wide', name: '明目局', desc: '双方视野扩大 1 格' }
+      ],
+      events: [
+        { id: 'timePlus', name: '时间宽裕', desc: '本局限时 +25%' },
+        { id: 'timeTight', name: '争分夺秒', desc: '本局限时 -15%' },
+        { id: 'keyGlow', name: '钥匙微光', desc: '开局直接点亮每把钥匙周围一小片' }
+      ]
+    },
+    merge: {
+      modes: [
+        { id: 'double', name: '双倍果', desc: '合成得分 ×2' },
+        { id: 'tiny', name: '小果局', desc: '只掉落前 3 种小水果' },
+        { id: 'big', name: '大果局', desc: '开局就掉落 2~5 级水果' }
+      ],
+      events: [
+        { id: 'slow', name: '慢满', desc: '警戒线撑满时间从 2 秒延长到 3.5 秒' },
+        { id: 'bonus', name: '开局礼', desc: '新局直接 +120 分' },
+        { id: 'giantBonus', name: '大果加赠', desc: '合成 7 级以上水果额外 +30 分' }
+      ]
+    },
+    g2048: {
+      modes: [
+        { id: 'double', name: '双倍分', desc: '每次合并得分 ×2' },
+        { id: 'four', name: '四星局', desc: '新方块出现 4 的概率提高到 35%' },
+        { id: 'noUndo', name: '一命局', desc: '禁用「撤销一步」' }
+      ],
+      events: [
+        { id: 'bonus', name: '开局礼', desc: '新局直接 +150 分' },
+        { id: 'pure2', name: '纯二局', desc: '新方块只出现 2' },
+        { id: 'milestone', name: '里程碑', desc: '每满 500 分额外 +100 分' }
+      ]
+    },
+    pop: {
+      modes: [
+        { id: 'double', name: '双倍星', desc: '消除得分 ×2' },
+        { id: 'calm', name: '轻松局', desc: '每关目标分数降低 20%' },
+        { id: 'groupBonus', name: '连片局', desc: '一次消 5 个及以上额外 +25 分' }
+      ],
+      events: [
+        { id: 'bonus', name: '开局礼', desc: '新局直接 +150 分' },
+        { id: 'clearPlus', name: '全清大礼', desc: '整盘清空奖励从 2000 提高到 3000' },
+        { id: 'levelBonus', name: '过关礼', desc: '每过一关额外 +100 分' }
+      ]
+    },
+    link: {
+      modes: [
+        { id: 'double', name: '双倍配对', desc: '每次配对得分 ×2' },
+        { id: 'combo', name: '连击局', desc: '4 秒内连对额外 +10 分' },
+        { id: 'slowCombo', name: '悠长连对', desc: '连对判定时间从 4 秒延长到 6 秒' }
+      ],
+      events: [
+        { id: 'bonus', name: '开局礼', desc: '新局直接 +120 分' },
+        { id: 'clearPlus', name: '全清大礼', desc: '整盘连完额外 +100 分' },
+        { id: 'shuffleBonus', name: '洗牌补贴', desc: '每次自动洗牌后额外 +30 分' }
+      ]
+    }
+  };
+
+  function randomPick(list, prevId) {
+    const arr = Array.isArray(list) ? list : [];
+    if (!arr.length) return null;
+    const pool = prevId && arr.length > 1 ? arr.filter(function (x) { return x.id !== prevId; }) : arr;
+    return pool[Math.floor(Math.random() * pool.length)] || arr[0];
+  }
+  function randomRoll(game, prev) {
+    const def = RANDOM_DEFS[String(game || '')];
+    if (!def) return null;
+    const m = randomPick(def.modes, prev && prev.modeId);
+    const e = randomPick(def.events, prev && prev.eventId);
+    if (!m || !e) return null;
+    return {
+      modeId: m.id, modeName: m.name, modeDesc: m.desc,
+      eventId: e.id, eventName: e.name, eventDesc: e.desc,
+      swaps: prev ? (Number(prev.swaps) || 0) + 1 : 0,
+      at: Date.now()
+    };
+  }
+  function randomEnsure(game, holder) {
+    const def = RANDOM_DEFS[String(game || '')];
+    if (!def) return null;
+    const cur = holder && holder.rand;
+    if (cur && def.modes.some(function (x) { return x.id === cur.modeId; }) &&
+        def.events.some(function (x) { return x.id === cur.eventId; })) return cur;
+    const r = randomRoll(game, null);
+    if (holder) holder.rand = r;
+    return r;
+  }
+  function randomMaybe(game, holder, opts) {
+    opts = opts || {};
+    const cur = randomEnsure(game, holder);
+    if (!cur || !holder) return null;
+    const now = Date.now();
+    const minGap = opts.minGap == null ? 4500 : Math.max(0, Number(opts.minGap) || 0);
+    const p = opts.p == null ? 0.25 : Math.max(0, Math.min(1, Number(opts.p) || 0));
+    if (cur.at && now - cur.at < minGap) return null;
+    if (Math.random() >= p) return null;
+    const next = randomRoll(game, cur);
+    if (next) holder.rand = next;
+    return next;
+  }
+  function randomInfo(holder) {
+    return holder && holder.rand ? holder.rand : holder;
+  }
+  function randomModeId(holder) {
+    const r = randomInfo(holder);
+    return r && r.modeId ? r.modeId : '';
+  }
+  function randomEventId(holder) {
+    const r = randomInfo(holder);
+    return r && r.eventId ? r.eventId : '';
+  }
+  function randomHtml(holder) {
+    const r = randomInfo(holder);
+    if (!r || !r.modeName) return '';
+    return '<div class="yrand-head"><span>随机玩法</span><em>联系人行动会触发随机更换</em></div>' +
+      '<div class="yrand-items">' +
+        '<span class="yrand-item"><b>模式 · ' + esc(r.modeName) + '</b><em>' + esc(r.modeDesc) + '</em></span>' +
+        '<span class="yrand-item"><b>事件 · ' + esc(r.eventName) + '</b><em>' + esc(r.eventDesc) + '</em></span>' +
+      '</div>';
+  }
+  function randomSummary(r) {
+    r = randomInfo(r);
+    return r ? ('模式「' + r.modeName + '」/ 事件「' + r.eventName + '」') : '';
+  }
+
   return {
     STATS_KEY: STATS_KEY,
     clamp: clamp, esc: esc, fmtScore: fmtScore,
     blankStats: blankStats, parseStats: parseStats, readStats: readStats, writeStats: writeStats,
-    stat: stat, record: record, fmtStats: fmtStats, duoLoad: duoLoad, duoSet: duoSet,
+    stat: stat, record: record, fmtStats: fmtStats, soloLoad: soloLoad, soloSet: soloSet, duoLoad: duoLoad, duoSet: duoSet,
     VOL_LEVELS: VOL_LEVELS, volTier: volTier, volLabel: volLabel, haptic: haptic,
     isSoundOn: isSoundOn, setSound: setSound, setSoundVol: setSoundVol, sfx: sfx,
     soundBtnHtml: soundBtnHtml, syncSound: syncSound, bindSound: bindSound,
@@ -1198,6 +1385,8 @@
     contactList: contactList, contactInfo: contactInfo, avaHtml: avaHtml, createDuo: createDuo,
     contribHtml: contribHtml, sendBtnHtml: sendBtnHtml, sendChatLine: sendChatLine,
     FRUITS: FRUITS, MERGE_SCORE: MERGE_SCORE,
-    headHtml: headHtml, onClose: onClose
+    headHtml: headHtml, onClose: onClose,
+    RANDOM_DEFS: RANDOM_DEFS, randomRoll: randomRoll, randomEnsure: randomEnsure, randomMaybe: randomMaybe,
+    randomHtml: randomHtml, randomSummary: randomSummary, randomModeId: randomModeId, randomEventId: randomEventId
   };
 });

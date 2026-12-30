@@ -166,8 +166,24 @@
         if (now - at > 7 * 86400e3) return;
         const contactOwn = !!m.by;
         if (contactOwn) {
-          const cid = m.byId ? String(m.byId) : '';
-          const c = cfg(cid || undefined);
+          let cid = m.byId ? String(m.byId) : '';
+          if (!cid) {
+            /* 旧动态没有 byId：名字唯一才认；同名多联系人归默认（列表首位），不能拿当前 active 联系人顶替 */
+            const nm = String(m.by || '').trim();
+            let hits = [];
+            if (nm && C && typeof C.list === 'function') {
+              try {
+                hits = (C.list() || []).filter(function (x) {
+                  return x && x.id && (String(x.name || '') === nm || (C.name && String(C.name(x.id, 'sms') || '') === nm));
+                });
+              } catch (e) { hits = []; }
+            }
+            const defId = contactIds[0] || 'ta';
+            if (hits.length === 1) cid = String(hits[0].id);
+            else if (hits.length > 1) cid = hits.some(function (x) { return String(x.id) === defId; }) ? defId : defId;
+            else cid = defId;
+          }
+          const c = cfg(cid);
           if (!c.on) return;
           if (m.taSelfFav || m.taFav) return;
           const key = 'post|' + (m.id ? String(m.id) : (at + '|' + String(m.text || ''))) + '|self';

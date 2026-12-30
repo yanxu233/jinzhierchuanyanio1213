@@ -1,5 +1,5 @@
 /* yanio · 跨聊天框投递
-   把一条消息 / 雪迹图片投到 6 个聊天框之一：
+   把一条消息 / 雪迹图片投到 7 个聊天框之一：
    聊天（yanio.chat.v1）、短信 / 动态私信（S.sms）、qchat（yanio.qchat.v1）、
    vchat（yanio.vchat.v1）、音乐私信（yanio.music.v1）。
    只做落库，不做权限判断；调用方先查 YanioChatPerm。 */
@@ -8,7 +8,7 @@
   const Y = window.Y || {};
   const BOX_LABEL = {
     chat: '聊天', sms: '短信', dm: '动态私信',
-    qchat: 'qchat', vchat: 'vchat', music: '音乐私信'
+    qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信'
   };
 
   function uid(p) { return (H && H.uid) ? H.uid(p) : ((p || 'cb') + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3)); }
@@ -207,6 +207,7 @@
     };
     if (item.img) m.src = String(item.img);
     if (!m.text && !m.src) return false;
+    if (item.extra && typeof item.extra === 'object') Object.assign(m, item.extra);
     th.msgs.push(m);
     if (th.msgs.length > 240) th.msgs.splice(0, th.msgs.length - 240);
     th.updatedAt = Math.max(Number(th.updatedAt) || 0, at);
@@ -246,6 +247,7 @@
       : { id: uid('m'), from: item.from === 'me' ? 'me' : 'them', kind: 'text', text: String(item.text || ''), img: '', at: at };
     if (m.kind === 'img' && !m.img) return false;
     if (m.kind === 'text' && !m.text) return false;
+    if (item.extra && typeof item.extra === 'object') Object.assign(m, item.extra);
     out.chats[cid].push(m);
     if (out.chats[cid].length > 400) out.chats[cid].splice(0, out.chats[cid].length - 400);
     if (m.from === 'them' && !item.silent && !item.fwd) out.unread[cid] = (Number(out.unread[cid]) || 0) + 1;
@@ -254,6 +256,51 @@
       emitBoxMessage('vchat', cid, {
         at: at, kind: m.kind === 'img' ? 'image' : (m.kind || 'text'),
         text: m.text || '', img: m.img || '', sticker: m.sticker ? 1 : 0
+      }, item);
+    }
+    return ok;
+  }
+
+  function deliverTchat(cid, item) {
+    const doc = readJSON('yanio.tchat.v1', null) || { v: 1 };
+    const out = (doc && typeof doc === 'object') ? doc : { v: 1 };
+    if (!out.v) out.v = 1;
+    if (!out.chats || typeof out.chats !== 'object') out.chats = {};
+    if (typeof out.active !== 'string') out.active = '';
+    const id = String(cid || '');
+    if (!id) return false;
+    let d = out.chats[id];
+    if (!d || typeof d !== 'object') d = out.chats[id] = { messages: [] };
+    if (!Array.isArray(d.messages)) d.messages = [];
+    const at = Number(item.at) || Date.now();
+    let imgSrc = item.img ? resolveImg(item.img) : '';
+    if (item.img && !imgSrc) {
+      if (!item._imgRetry) {
+        return retryImgWithRaw(item.img, function (data) {
+          deliverTchat(id, Object.assign({}, item, { img: data, _imgRetry: 1 }));
+        });
+      }
+      return false;
+    }
+    const m = {
+      id: 'tcm' + Math.random().toString(36).slice(2, 8) + at.toString(36).slice(-3),
+      from: item.from === 'me' ? 'me' : 'ta',
+      kind: item.img ? 'image' : 'text',
+      text: item.img ? String(item.caption || '图片') : String(item.text || ''),
+      at: at
+    };
+    if (item.img) m.img = imgSrc;
+    if (item.fwd) m.fwd = String(item.fwd);
+    if (item.snow) m.snow = 1;
+    if (!m.text && !m.img) return false;
+    if (item.extra && typeof item.extra === 'object') Object.assign(m, item.extra);
+    d.messages.push(m);
+    if (d.messages.length > 400) d.messages = d.messages.slice(-400);
+    if (m.from === 'ta' && !item.silent && !item.fwd) d.unread = Math.min(999, (Number(d.unread) || 0) + 1);
+    const ok = writeJSON('yanio.tchat.v1', out);
+    if (ok && m.from === 'ta' && !item.silent && !item.fwd) {
+      emitBoxMessage('tchat', id, {
+        at: at, kind: m.kind || 'text', text: m.text || '', img: m.img || '', sticker: 0
       }, item);
     }
     return ok;
@@ -288,6 +335,7 @@
       if (!m.img) return false;
     }
     if (!m.text && !m.img) return false;
+    if (item.extra && typeof item.extra === 'object') Object.assign(m, item.extra);
     th.messages.push(m);
     if (th.messages.length > 200) th.messages = th.messages.slice(-200);
     th.lastAt = Math.max(Number(th.lastAt) || 0, at);
@@ -310,6 +358,14 @@
     const id = String(cid || activeCidSafe() || 'ta');
     const p = payload || {};
     opts = opts || {};
+    /* 联系人没开启这个应用的账号时，不往那边投递（主动消息 / 转发 / 快捷发送都走这里） */
+    try {
+      const CR = window.Y && Y.contacts;
+      if (CR && typeof CR.accountOn === 'function') {
+        const accKey = box === 'dm' ? 'moments' : String(box || '');
+        if (['chat', 'sms', 'music', 'moments', 'vchat', 'qchat', 'tchat'].indexOf(accKey) >= 0 && !CR.accountOn(id, accKey)) return false;
+      }
+    } catch (e) {}
     const item = {
       from: opts.from === 'me' ? 'me' : 'ta',
       text: p.text != null ? String(p.text) : '',
@@ -326,6 +382,7 @@
     else if (box === 'sms' || box === 'dm') ok = deliverThread(box, id, item);
     else if (box === 'qchat') ok = deliverQchat(id, item);
     else if (box === 'vchat') ok = deliverVchat(id, item);
+    else if (box === 'tchat') ok = deliverTchat(id, item);
     else if (box === 'music') ok = deliverMusic(id, item);
     if (ok && item.from === 'me' && item.img && H && H.msgActions && typeof H.msgActions.autoSaveToAlbum === 'function') {
       try { H.msgActions.autoSaveToAlbum(item.img, item.caption || item.text || '聊天图片'); } catch (e) {}

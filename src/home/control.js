@@ -91,6 +91,10 @@
     ['angry', '生气'], ['fearful', '不安'], ['surprised', '惊讶'], ['calm', '平静']
   ];
 
+  /* 后台保活真实时段：只留今天和昨天 / 最多 200 段，统计以当天为主 */
+  const KA_SEG_MAX = 200;
+  const KA_SEG_MAX_SPAN = 24 * 3600 * 1000;
+
   /* ---------------- 默认设置 ---------------- */
   function defSoundEv() {
     /* 新用户四类来音默认各不相同；老用户由 load 从 partnerMsg 原样迁移 */
@@ -111,7 +115,11 @@
     /* 保活：on 是意图；at 是这次开启的时刻；custom 可换成自己的音频；
        ms 是实际检测到保活音频在运行、累计下来的保活毫秒数（挂起/被杀期间不计入）；
        mode: mix=混音优先（不抢其他 App 音频，iPhone 后台可能被挂起）/ bg=后台优先（playback，锁屏更稳但会暂停其他 App 音频） */
-    keep: { on: false, at: 0, ms: 0, custom: '', mode: 'mix', vol: 55 },
+    keep: { on: false, at: 0, ms: 0, custom: '', mode: 'mix', vol: 55,
+      /* segs：按本机时钟记录的真实保活时间段 [{s,e,o,b,m}]（s/e 毫秒时间戳，o=仍在进行，
+         b=1 后台/0 前台，m=mix/bg/auto），只统计检测到保活音频真的在运行的时间；
+         lastBreakAt/lastBreakReason 记最近一次中断，供今日摘要与诊断查看 */
+      segs: [], lastBreakAt: 0, lastBreakReason: '' },
     /* 通知：banner=桌面前台横幅（默认开），on=后台系统通知（默认开）；
        msg/call/social 是三类事件；unfocused=桌面窗口失焦（被别的窗口挡住 / 切到别的应用）时也走系统通知；
        migrated/keepAuto/asked 是旧档迁移与手机自动保活/询问标记 */
@@ -129,7 +137,10 @@
          q 是音质档（hd/lite）；btn＝TA 文字 / 表情消息旁常驻矢量播放键（默认开，关了仍可长按消息朗读）；
          models＝手动拉取到的语音模型名（可选，内置候选仍会铺底） */
       voice: '', speed: 1, pitch: 0, vol: 100, emotion: false, emo: 'auto', q: 'hd', btn: true,
-      prefetch: true, autoplay: false, readMine: false, readMap: '', voices: [], models: []
+      prefetch: true, autoplay: false, readMine: false, readMap: '', voices: [], models: [],
+      /* 其他联系人的独立音色覆盖（默认联系人 ta 沿用上面的全局字段）：
+         { voice?, speed?, pitch?, q?, emotion?, emo? }，缺省项自动跟随全局 */
+      byContact: {}
     },
     /* 夜间模式：level 是额外压暗的百分比（10~70） */
     night: { on: false, level: 34 },
@@ -145,6 +156,8 @@
       quote: '', name: '', notif: true, quick: true,
       quickL: 'camera', quickR: 'album', pass: '', uiV2: true
     },
+    /* 流畅模式：默认开；关掉后恢复完整雪迹滤镜 / 动画与全部页面绘制（高配设备可关） */
+    perf: { on: true },
     diag: { errors: [] }
   };
 
@@ -180,7 +193,7 @@
     try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
     const o = raw && typeof raw === 'object' ? raw : {};
     const out = JSON.parse(JSON.stringify(DEF));
-    ['sound', 'ring', 'keep', 'notify', 'voice', 'night', 'dnd', 'full', 'lock', 'diag'].forEach(function (k) {
+    ['sound', 'ring', 'keep', 'notify', 'voice', 'night', 'dnd', 'full', 'lock', 'perf', 'diag'].forEach(function (k) {
       if (!o[k] || typeof o[k] !== 'object') o[k] = {};
     });
 
@@ -226,7 +239,25 @@
     /* modeSet：用户手动选过策略；没选过时手机端首次开启自动用推荐的 auto（锁屏更稳） */
     out.keep.modeSet = o.keep.modeSet === true;
     out.keep.vol = num(o.keep.vol, DEF.keep.vol, 0, 100);
-
+    /* 真实保活时间段：读档时把上次还没落完的开放段按最后心跳封口，
+       避免整页刷新 / 重开后把离线那段空档也算进来；顺手清掉 30 天前的旧段 */
+    const segMinAt = keepSegFloor(Date.now());
+    out.keep.segs = (Array.isArray(o.keep.segs) ? o.keep.segs : []).map(function (g) {
+      if (!g || typeof g !== 'object') return null;
+      const s0 = Number(g.s);
+      if (!isFinite(s0) || s0 <= 0) return null;
+      let e0 = Number(g.e);
+      if (!isFinite(e0) || e0 < s0) e0 = s0;
+      if (e0 - s0 > KA_SEG_MAX_SPAN) e0 = s0 + KA_SEG_MAX_SPAN;
+      if (e0 < segMinAt) return null;
+      return {
+        s: Math.round(s0), e: Math.round(e0), o: false,
+        b: g.b === 0 ? 0 : 1,
+        m: (g.m === 'bg' || g.m === 'auto') ? g.m : 'mix'
+      };
+    }).filter(Boolean).slice(-KA_SEG_MAX);
+    out.keep.lastBreakAt = num(o.keep.lastBreakAt, 0, 0, 9e15) || 0;
+    out.keep.lastBreakReason = str(o.keep.lastBreakReason, '').slice(0, 60);
     /* 老档没有 migrated：旧版后台通知默认关且此前并不可用，升级后一次性改成默认开；
        之后用户自己关掉会记下 migrated=true，下次不再改回 */
     out.notify.migrated = o.notify.migrated === true;
@@ -269,6 +300,23 @@
     out.voice.models = Array.isArray(o.voice.models) ? o.voice.models.filter(function (m) {
       return typeof m === 'string' && m.trim();
     }).map(function (m) { return m.trim().slice(0, 60); }).filter(function (m, i, arr) { return arr.indexOf(m) === i; }).slice(0, 40) : [];
+    out.voice.byContact = {};
+    const vcRaw = o.voice.byContact && typeof o.voice.byContact === 'object' && !Array.isArray(o.voice.byContact) ? o.voice.byContact : null;
+    if (vcRaw) {
+      Object.keys(vcRaw).forEach(function (k) {
+        const cid = String(k || '').trim().slice(0, 64);
+        const src = vcRaw[k];
+        if (!cid || !src || typeof src !== 'object' || Array.isArray(src)) return;
+        const ent = {};
+        if (src.voice !== undefined) ent.voice = str(src.voice, '');
+        if (src.speed !== undefined) ent.speed = dec(src.speed, DEF.voice.speed, 0.5, 2);
+        if (src.pitch !== undefined) ent.pitch = num(src.pitch, DEF.voice.pitch, -12, 12);
+        if (src.q === 'hd' || src.q === 'lite') ent.q = src.q;
+        if (src.emotion !== undefined) ent.emotion = !!src.emotion;
+        if (MM_EMOS.some(function (x) { return x[0] === src.emo; })) ent.emo = src.emo;
+        if (Object.keys(ent).length) out.voice.byContact[cid] = ent;
+      });
+    }
 
     out.night.on = !!o.night.on;
     out.night.level = num(o.night.level, DEF.night.level, 10, 70);
@@ -306,6 +354,7 @@
       out.lock.uiV2 = true;
     }
 
+    out.perf.on = o.perf && o.perf.on === false ? false : true;
     out.diag.errors = Array.isArray(o.diag.errors) ? o.diag.errors.slice(0, 20).filter(Boolean) : [];
     return out;
   }
@@ -438,6 +487,261 @@
     /* 当前音频时钟还没落进 kaMs 的那一小段也实时算上，不再用墙钟估算 */
     return elapsedText(kaMs + kaClockPending());
   }
+  function keepDayStart(now) {
+    const d = new Date(now || Date.now());
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+  function keepDayEnd(dayStart) {
+    const d = new Date(dayStart);
+    d.setDate(d.getDate() + 1);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+  function keepDayKey(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  /* 只保留今天和昨天的时段：更早的明细对“看当天”没有用，加载 / 写入时清掉省空间 */
+  function keepSegFloor(now) {
+    const d = new Date(keepDayStart(now));
+    d.setDate(d.getDate() - 1);
+    return d.getTime();
+  }
+  function keepClockText(ts, withSec) {
+    const d = new Date(ts);
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + (withSec ? (':' + pad(d.getSeconds())) : '');
+  }
+  function keepDurText(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    if (sec < 60) return sec + ' 秒';
+    if (sec < 3600) return Math.floor(sec / 60) + ' 分' + (sec % 60 ? (' ' + (sec % 60) + ' 秒') : '');
+    return Math.floor(sec / 3600) + ' 小时 ' + Math.floor(sec % 3600 / 60) + ' 分';
+  }
+  /* 控制中心格子用的短时长：小时:分:秒，放不下太多字 */
+  function keepCompactDur(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor(sec % 3600 / 60);
+    const ss = sec % 60;
+    if (h) return h + ':' + pad(m) + ':' + pad(ss);
+    if (m) return m + ':' + pad(ss);
+    return '0:' + pad(ss);
+  }
+  function keepRangeLabel(g, live, withSec) {
+    const s = g.s, e = live ? Date.now() : g.e;
+    const sameMin = Math.floor(s / 60000) === Math.floor(e / 60000);
+    const sec = !!withSec || sameMin;
+    return keepClockText(s, sec) + '–' + (live ? '现在' : keepClockText(e, sec));
+  }
+  function keepModeTag(m) {
+    if (m === 'bg') return '优先';
+    if (m === 'auto') return '自动';
+    return '混音';
+  }
+  function keepModeShort(m) {
+    if (m === 'bg') return '后台优先';
+    if (m === 'auto') return '自动';
+    return '混音优先';
+  }
+  /* 任意一段 [from, to) 内的真实保活时段：按区间裁切、按前后台与模式分段、合并重叠。
+     连续段 runs 忽略前后台 / 模式切换，只按音频有没有真的断开合并。 */
+  function keepRangeInfo(from, to, now) {
+    now = Number(now) || Date.now();
+    from = Number(from) || 0;
+    to = Math.min(Number(to) || now, now);
+    const raw = [];
+    (S.keep.segs || []).forEach(function (g) {
+      if (!g) return;
+      const s0 = Number(g.s);
+      if (!isFinite(s0)) return;
+      const live = !!g.o;
+      let e0 = live ? now : Number(g.e);
+      if (!isFinite(e0) || e0 < s0) e0 = s0;
+      if (e0 - s0 > KA_SEG_MAX_SPAN) e0 = s0 + KA_SEG_MAX_SPAN;
+      if (e0 <= from || s0 >= to) return;
+      const cs = Math.max(s0, from), ce = Math.min(e0, to);
+      if (ce <= cs) return;
+      raw.push({
+        s: cs, e: ce,
+        live: live && ce >= now - 500,
+        b: g.b === 0 ? 0 : 1,
+        m: (g.m === 'bg' || g.m === 'auto') ? g.m : 'mix'
+      });
+    });
+    raw.sort(function (a, b) { return a.s - b.s; });
+    const segs = [];
+    raw.forEach(function (g) {
+      const last = segs[segs.length - 1];
+      if (last && last.b === g.b && last.m === g.m && g.s <= last.e + 1000) {
+        if (g.e > last.e) last.e = g.e;
+        if (g.live) last.live = true;
+      } else segs.push({ s: g.s, e: g.e, live: g.live, b: g.b, m: g.m });
+    });
+    const runs = [];
+    segs.forEach(function (g) {
+      const last = runs[runs.length - 1];
+      if (last && g.s <= last.e + 2000) {
+        if (g.e > last.e) last.e = g.e;
+        if (g.live) last.live = true;
+      } else runs.push({ s: g.s, e: g.e, live: g.live });
+    });
+    let total = 0, bg = 0, fg = 0, longest = 0;
+    const modes = { mix: 0, bg: 0, auto: 0 };
+    segs.forEach(function (g) {
+      const d = Math.max(0, g.e - g.s);
+      total += d;
+      if (g.b) bg += d; else fg += d;
+      if (modes[g.m] != null) modes[g.m] += d;
+    });
+    runs.forEach(function (r) {
+      const d = Math.max(0, r.e - r.s);
+      if (d > longest) longest = d;
+    });
+    return {
+      total: total, bg: bg, fg: fg, modes: modes, longest: longest,
+      breaks: Math.max(0, runs.length - 1), runs: runs,
+      segs: segs, from: from, to: to
+    };
+  }
+  function keepTodayInfo(now) {
+    now = Number(now) || Date.now();
+    const ds = keepDayStart(now);
+    return keepRangeInfo(ds, keepDayEnd(ds), now);
+  }
+  function keepTodayShort() {
+    return keepCompactDur(keepTodayInfo().total);
+  }
+  function keepTodaySegsText(info) {
+    info = info || keepTodayInfo();
+    if (!info.segs.length) return '今天还没有保活时段';
+    const list = info.segs.slice(-6);
+    const parts = list.map(function (g) { return (g.b ? '' : '前台 ') + keepRangeLabel(g, g.live); });
+    return (info.segs.length > list.length ? '…、' : '') + parts.join('、');
+  }
+  function keepTodayBadge() {
+    return keepDurText(keepTodayInfo().total);
+  }
+  function keepTodayDesc() {
+    return keepTodaySegsText(keepTodayInfo());
+  }
+  function keepLiveSeg(info) {
+    for (let i = 0; i < info.segs.length; i++) {
+      if (info.segs[i].live) return info.segs[i];
+    }
+    return null;
+  }
+  function keepSegDetail(g, live) {
+    const e = live ? Date.now() : g.e;
+    return (g.b ? '后台' : '前台') + ' · ' + keepModeShort(g.m) + ' · ' +
+      keepClockText(g.s, true) + '–' + (live ? '现在' : keepClockText(e, true)) + ' · ' + keepDurText(e - g.s);
+  }
+  function keepMarkBreak(at, reason) {
+    if (!S.keep) return;
+    S.keep.lastBreakAt = Math.round(Number(at) || Date.now());
+    S.keep.lastBreakReason = String(reason || '保活中断').slice(0, 60);
+  }
+  let keepLastDayKey = '';
+  function keepCheckDayRollover(now) {
+    const key = keepDayKey(now);
+    if (!keepLastDayKey) { keepLastDayKey = key; return false; }
+    if (key === keepLastDayKey) return false;
+    keepLastDayKey = key;
+    return true;
+  }
+  function keepBreakTodayText(ds) {
+    const lbAt = Number(S.keep.lastBreakAt) || 0;
+    if (lbAt && keepDayStart(lbAt) === ds) {
+      return keepClockText(lbAt, true) + ' · ' + (S.keep.lastBreakReason || '保活中断');
+    }
+    return '今日暂无中断';
+  }
+  function keepNowStateHtml(info, now) {
+    const live = keepLiveSeg(info);
+    if (live) return '正在保活 · 已持续 ' + keepDurText(live.e - live.s) + ' · 始于 ' + keepClockText(live.s, true);
+    if (!S.keep.on) return '后台保活未开启';
+    const st = keepState();
+    if (st.fgSilent && !document.hidden) return '前台省电待命 · 切到后台自动开始保活';
+    if (st.audio) return '正在保活 · 正在记录当前时段';
+    return '当前未在保活 · 等待音频恢复';
+  }
+  function keepTodayReport(now) {
+    now = Number(now) || Date.now();
+    const info = keepTodayInfo(now);
+    const ds = keepDayStart(now);
+    const lines = [];
+    lines.push('今日保活统计 · ' + keepDayKey(now));
+    lines.push('总时长：' + keepDurText(info.total));
+    lines.push('后台：' + keepDurText(info.bg) + ' · 前台：' + keepDurText(info.fg));
+    lines.push('最长连续：' + keepDurText(info.longest) + ' · 连续段：' + info.runs.length + ' · 中断：' + info.breaks + ' 次');
+    lines.push('模式：混音优先 ' + keepDurText(info.modes.mix) + ' / 后台优先 ' + keepDurText(info.modes.bg) + ' / 自动 ' + keepDurText(info.modes.auto));
+    lines.push('首次开始：' + (info.runs.length ? keepClockText(info.runs[0].s, true) : '—'));
+    lines.push('最近中断：' + keepBreakTodayText(ds));
+    lines.push('时段：');
+    if (!info.segs.length) lines.push('（今天还没有保活时段）');
+    else info.segs.forEach(function (g, i) { lines.push((i + 1) + '. ' + keepSegDetail(g, g.live)); });
+    return lines.join('\n');
+  }
+  function keepTimelineSig() {
+    const list = (S.keep.segs || []).map(function (g) {
+      if (!g) return '';
+      return (g.s || 0) + '-' + (g.o ? 'o' : (g.e || 0)) + '-' + (g.b === 0 ? 0 : 1) + '-' + (g.m || 'mix');
+    }).join('|');
+    return keepDayKey(Date.now()) + '#' + list + '#' +
+      (Number(S.keep.lastBreakAt) || 0) + ':' + String(S.keep.lastBreakReason || '') + '#' + (S.keep.on ? 1 : 0);
+  }
+  function keepTimelineHtml(now) {
+    now = Number(now) || Date.now();
+    const ds = keepDayStart(now);
+    const de = keepDayEnd(ds);
+    const info = keepRangeInfo(ds, de, now);
+    const dayMs = Math.max(1, de - ds);
+    const live = keepLiveSeg(info);
+    const bars = info.segs.map(function (g) {
+      const left = Math.max(0, Math.min(100, (g.s - ds) / dayMs * 100));
+      const width = Math.max(0.35, Math.min(100 - left, (g.e - g.s) / dayMs * 100));
+      return '<i class="keep-tl-seg' + (g.live ? ' live' : '') + (g.b ? '' : ' fg') + '" style="left:' + left.toFixed(3) + '%;width:' + width.toFixed(3) + '%"></i>';
+    }).join('');
+    const nowLeft = Math.max(0, Math.min(100, (now - ds) / dayMs * 100));
+    const rows = info.segs.length ? info.segs.map(function (g) {
+      return '<div class="keep-tl-row' + (g.live ? ' live' : '') + '" data-keep-row data-s="' + g.s + '" data-e="' + (g.live ? '' : g.e) + '" data-b="' + (g.b ? 1 : 0) + '" data-m="' + esc(g.m) + '" title="' + esc(keepSegDetail(g, g.live)) + '">' +
+        '<i class="keep-tl-dot' + (g.live ? ' live' : '') + (g.b ? '' : ' fg') + '"></i>' +
+        '<span class="keep-tl-tag ' + (g.b ? 'bg' : 'fg') + '">' + (g.b ? '后台' : '前台') + '</span>' +
+        '<span class="keep-tl-mode">' + esc(keepModeTag(g.m)) + '</span>' +
+        '<span class="keep-tl-time"' + (g.live ? ' data-keep-live-range' : '') + '>' + esc(keepRangeLabel(g, g.live, true)) + '</span>' +
+        '<span class="keep-tl-dur"' + (g.live ? ' data-keep-live-dur' : '') + '>' + esc(keepDurText(g.e - g.s)) + '</span>' +
+      '</div>';
+    }).join('') : '<p class="keep-tl-empty">今天还没有保活时段</p>';
+    const modeParts = [];
+    ['mix', 'bg', 'auto'].forEach(function (k) {
+      if (info.modes[k] > 0) modeParts.push(keepModeShort(k) + ' ' + keepDurText(info.modes[k]));
+    });
+    const elapsedDay = Math.max(1, now - ds);
+    const pct = Math.max(0, Math.min(100, Math.round(info.total / elapsedDay * 100)));
+    const sum = '<div class="keep-tl-sum">' +
+      '<span><em>今日总时长</em><b data-keep-stat="total">' + esc(keepDurText(info.total)) + '</b></span>' +
+      '<span><em>后台</em><b data-keep-stat="bg">' + esc(keepDurText(info.bg)) + '</b></span>' +
+      '<span><em>前台</em><b data-keep-stat="fg">' + esc(keepDurText(info.fg)) + '</b></span>' +
+      '<span><em>最长连续</em><b data-keep-stat="longest">' + esc(keepDurText(info.longest)) + '</b></span>' +
+      '<span><em>连续段</em><b data-keep-stat="runs">' + info.runs.length + ' 段</b></span>' +
+      '<span><em>中断</em><b data-keep-stat="breaks">' + info.breaks + ' 次</b></span>' +
+    '</div>' +
+    '<div class="keep-tl-modes" data-keep-modes>' + (modeParts.length ? '模式：' + esc(modeParts.join(' · ')) : '模式：—') + '</div>' +
+    '<div class="keep-tl-meta">' +
+      '<span>首次开始 <b>' + esc(info.runs.length ? keepClockText(info.runs[0].s, true) : '—') + '</b></span>' +
+      '<span>最近中断 <b>' + esc(keepBreakTodayText(ds)) + '</b></span>' +
+      '<span>占今日已过 <b data-keep-stat="pct">' + pct + '%</b></span>' +
+    '</div>';
+    return '<div class="keep-tl">' +
+      '<div class="keep-tl-now' + (live ? ' on' : '') + '" data-keep-now>' + esc(keepNowStateHtml(info, now)) + '</div>' +
+      '<div class="keep-tl-dayhead"><b>今天</b><span>' + esc(keepDayKey(ds)) + '</span>' +
+        '<em data-keep-daystate>' + (live ? '保活中' : '今日统计') + '</em></div>' +
+      '<div class="keep-tl-bar" aria-hidden="true">' + bars +
+        '<i class="keep-tl-nowline" data-keep-nowline style="left:' + nowLeft.toFixed(3) + '%"></i></div>' +
+      '<div class="keep-tl-ticks" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>' +
+      sum + rows +
+    '</div>';
+  }
   function keepModeName(mode) {
     mode = mode || S.keep.mode;
     if (mode === 'bg') return '后台优先';
@@ -491,6 +795,52 @@
     if (!S.night.on) return '未开启';
     const lv = S.night.level >= 50 ? '深' : S.night.level >= 32 ? '中' : '轻';
     return '已开启 · ' + lv;
+  }
+  /* ---------------- 流畅模式（默认开，可关） ----------------
+     低配 / 旧版 WebKit 识别：旧 iOS（<16）或核心 / 内存很低的设备；
+     高配设备开启时只做离屏页面优化与缓存，不降低雪迹画面。 */
+  function perfDeviceLow() {
+    try {
+      if (window.__yanioPerfLite === true) return true;
+      if (window.__yanioPerfLite === false) return false;
+      const ua = String(navigator.userAgent || '');
+      const ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
+      /* 主要是旧 iOS（iOS 15 及更早）的 WebKit 对 SVG 滤镜 / 离屏页合成更吃力；
+         安卓 Chrome 与高配设备通常不卡，不做画面精简（只保留离屏页优化与缓存）。 */
+      if (ios) {
+        const m = /OS (\d+)[_.](\d+)/.exec(ua);
+        if (m && Number(m[1]) < 16) return true;
+        /* iPadOS 15 桌面版 UA 是 Macintosh，只能从 Version/15 取系统大版本 */
+        const vm = /Version\/(\d+)/.exec(ua);
+        if (!m && vm && Number(vm[1]) < 16) return true;
+      }
+      const hc = Number(navigator.hardwareConcurrency) || 0;
+      if (hc && hc <= 1) return true;
+      const dm = Number(navigator.deviceMemory) || 0;
+      if (dm && dm <= 1) return true;
+    } catch (e) {}
+    return false;
+  }
+  function perfOn() { return !(S && S.perf && S.perf.on === false); }
+  function applyPerfMode() {
+    const on = perfOn();
+    const low = perfDeviceLow();
+    try { window.__yanioPerfOn = on; } catch (e) {}
+    try { document.documentElement.classList.toggle('perf-lite', on && low); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('yanio:perf-changed', { detail: { on: on, low: low } })); } catch (e) {}
+  }
+  function perfHintText() {
+    const on = perfOn(), low = perfDeviceLow();
+    if (low && on) return '检测到旧 iOS / 低配设备：建议保持开启。已关闭离屏页面绘制、雪迹重滤镜与飘雪 / 落笔动画、向日葵摆动，并把雪迹 / 触碰存档解析推迟到首屏后；如果仍觉得卡，可以在「后台保活」里关掉保活。';
+    if (low && !on) return '当前设备较旧，关闭流畅模式后会恢复完整雪迹滤镜 / 动画与全部页面绘制，可能更卡；如果出现卡顿，建议重新开启。';
+    if (!low && on) return '当前设备（安卓 / 新设备）通常不会卡：流畅模式只做离屏页面优化与缓存，不会关闭雪迹滤镜、飘雪动画或向日葵摆动。如果想恢复全部页面绘制，或怀疑离屏优化有兼容问题，可以关闭。';
+    return '已关闭流畅模式：恢复全部页面绘制；旧 iOS 设备上的完整雪迹滤镜 / 动画也会全部恢复。如果之后觉得卡顿，可以重新开启。';
+  }
+  function keepAdviceText() {
+    if (!S.keep.on) return '';
+    return perfDeviceLow()
+      ? '旧系统 / 低配设备长时间开保活会更耗电、占用音频通道；不需要锁屏收消息时可以关掉。'
+      : '保活会在后台持续播放近无声音频、占用一个音频通道；不需要锁屏保活时可以随时关闭。';
   }
   function isFull() {
     return !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -910,7 +1260,7 @@
      路由到通话音量通道，导致媒体音量关不掉声音、音量面板只剩通话条。 */
   /* 18kHz 正弦（44100Hz / 1 秒循环），振幅安卓 0.02 / iOS 0.002；
      太小会被系统当成静音通道挂起，太大又怕有人听得到。 */
-  const KA_RATE = 44100, KA_SECS = 1, KA_GAIN = 0.2;
+  const KA_RATE = 44100, KA_SECS = 6, KA_GAIN = 0.2;
   const KA_WATCH_STEPS = [5000, 15000, 60000];
   const KA_SAVE_MS = 15000;
   const KA_SAVE_CLOCK_MS = 5000;
@@ -1063,7 +1413,92 @@
     const d = src.pos - kaClockCtxPos;
     return d > 0 ? d * 1000 : 0;
   }
-  function kaBreakAlive() {
+  /* 真实保活时段：只在检测到保活音频真的在运行时记一段，按本机时钟落 s/e。
+     页面被系统挂起 / 冻结 / 关闭、桌面进入前台省电待命时封口，音频恢复后再另起一段；
+     和音频时钟累计的 S.keep.ms 相互独立。 */
+  const KA_SEG_GAP_MS = 5000;
+  let kaSegAt = 0;
+  let kaSegForceStartAt = 0;
+  function kaSegPrune(now) {
+    now = Number(now) || Date.now();
+    if (!Array.isArray(S.keep.segs)) S.keep.segs = [];
+    const segs = S.keep.segs;
+    const cut = keepSegFloor(now);
+    while (segs.length && (Number(segs[0].e) || 0) < cut) segs.shift();
+    for (let i = segs.length - 1; i >= 0; i--) {
+      if (segs[i] && !segs[i].o && Number(segs[i].e) <= Number(segs[i].s)) segs.splice(i, 1);
+    }
+    if (segs.length > KA_SEG_MAX) segs.splice(0, segs.length - KA_SEG_MAX);
+  }
+  function kaSegMeta() {
+    return {
+      b: document.hidden ? 1 : 0,
+      m: S.keep.mode === 'bg' ? 'bg' : (S.keep.mode === 'auto' ? 'auto' : 'mix')
+    };
+  }
+  function kaSegOpen(now, meta) {
+    now = Number(now) || Date.now();
+    meta = meta || kaSegMeta();
+    const b = meta.b === 0 ? 0 : 1;
+    const m = (meta.m === 'bg' || meta.m === 'auto') ? meta.m : 'mix';
+    kaSegPrune(now);
+    const segs = S.keep.segs;
+    let cur = segs[segs.length - 1];
+    if (cur && cur.o) {
+      const cb = cur.b === 0 ? 0 : 1;
+      const cm = (cur.m === 'bg' || cur.m === 'auto') ? cur.m : 'mix';
+      if (cb === b && cm === m) {
+        if (now - Number(cur.s) > KA_SEG_MAX_SPAN) {
+          /* 系统时钟异常跳变：单段最多保留 24 小时 */
+          kaSegClose(Number(cur.s) + KA_SEG_MAX_SPAN);
+          cur = segs[segs.length - 1];
+        } else {
+          if (now > cur.e) cur.e = now;
+          return;
+        }
+      }
+      /* 前后台或策略切换：旧段封口到此刻，新段按新标记另起 */
+      kaSegClose(now);
+      cur = segs[segs.length - 1];
+    }
+    /* 和上一段几乎接着（<=2 秒，例如换源 / 短暂暂停）且同标记同一天就合并，别拆成碎段；
+       跨午夜不合并，保证今天从 00:00 重新起段 */
+    if (cur && !cur.o && (cur.b === 0 ? 0 : 1) === b &&
+        ((cur.m === 'bg' || cur.m === 'auto') ? cur.m : 'mix') === m &&
+        now >= Number(cur.e) && now - Number(cur.e) <= 2000 &&
+        keepDayKey(Number(cur.e)) === keepDayKey(now)) {
+      cur.e = now;
+      cur.o = true;
+      return;
+    }
+    segs.push({ s: now, e: now, o: true, b: b, m: m });
+    if (segs.length > KA_SEG_MAX) segs.splice(0, segs.length - KA_SEG_MAX);
+  }
+  function kaSegClose(now) {
+    now = Number(now) || Date.now();
+    const segs = S.keep.segs;
+    if (!Array.isArray(segs)) return;
+    segs.forEach(function (g) {
+      if (!g || !g.o) return;
+      const s0 = Number(g.s);
+      if (!isFinite(s0) || s0 < 0) { g.o = false; return; }
+      g.e = Math.max(s0, now);
+      g.o = false;
+    });
+    /* 清掉切换瞬间产生的零时长空段 */
+    for (let i = segs.length - 1; i >= 0; i--) {
+      const g = segs[i];
+      if (g && !g.o && Number(g.e) <= Number(g.s)) segs.splice(i, 1);
+    }
+  }
+  function kaBreakAlive(reason) {
+    /* 封口到最后一次确认活着的心跳，不把之后挂起 / 待命的空档算进来；
+       有进行中的段时记下这次中断的时间与原因，给今日摘要和诊断看 */
+    if (kaSegAt) {
+      keepMarkBreak(kaSegAt, reason || '保活音频中断');
+      kaSegClose(kaSegAt);
+      kaSegAt = 0;
+    }
     kaBeatAt = 0;
     kaProgressAt = 0;
     kaClockEl = null; kaClockElPos = 0;
@@ -1082,26 +1517,66 @@
     if (kaInTick) return;
     kaInTick = true;
     try {
-      if (!S.keep.on) { kaBreakAlive(); return; }
-      const src = kaClockSource();
-      if (!src) { kaBreakAlive(); return; }
-      const add = kaClockStep(src);
-      if (add > 0) {
-        kaMs += add;
-        /* 按音频时钟累计每 +5 秒静默落盘一次：后台 setInterval 被节流时也不会丢太多 */
-        if (kaMs - kaSavedMs >= KA_SAVE_CLOCK_MS) kaPersistMs(false);
-      }
       const now = Date.now();
-      kaBeatAt = now;
-      /* 音频元素看似在播（没 paused / ended）但时钟超过 25 秒没前进：
-         可能是 stalled / 解码被系统挂起，强制换源重建一次 */
-      if (kaProgressAt && now - kaProgressAt > KA_STALL_MS) {
+      if (!S.keep.on) { kaBreakAlive(); return; }
+      const rolled = keepCheckDayRollover(now);
+      if (rolled) {
+        logKeepEvent('跨天 · 今日保活统计已重置');
+        try { toast('新的一天 · 今日保活统计已重置'); } catch (e) {}
+      }
+      /* 桌面端纯前台省电待命：没有音频在跑，不计入真实保活时段 */
+      if (!document.hidden && kaFgSilent) { kaBreakAlive('进入前台省电待命'); return; }
+      const src = kaClockSource();
+      if (!src) { kaBreakAlive('保活音频停止'); return; }
+      const add = kaClockStep(src);
+      const gap = kaSegAt ? now - kaSegAt : 0;
+      /* 音频时钟超过 25 秒没前进：可能 stalled / 被系统挂起，先封口再重建一次 */
+      if (add <= 0 && kaProgressAt && now - kaProgressAt > KA_STALL_MS) {
+        kaBreakAlive('音频时钟停滞');
         logKeepEvent('音频时钟停滞，强制重建');
         if (src.kind === 'el') kaDropEl(); else kaStopTone();
-        kaBreakAlive();
         kaRecoverSoon();
         return;
       }
+      /* 心跳间隔突然变长（后台定时器被节流 / 页面被系统挂起）：
+         5 秒以上就核对音频时钟是否真的跟着走了；
+         走了才算连续，没走就封旧段、从现在另起一段，不把挂起空档算进「今日保活」 */
+      let continuous = true;
+      if (kaSegAt && (gap > KA_SEG_GAP_MS || gap < 0)) {
+        if (gap < 0) continuous = false;
+        else if (src.kind === 'ctx') continuous = add >= Math.max(500, gap - 1500);
+        else continuous = add > 50;
+      }
+      /* 连续时的心跳间隔里有音频一直在跑，按真实间隔累计（<audio> 循环换圈也不会少算）；
+         中间断过就不赌那段空档，从此刻重新起一段并记下中断原因 */
+      const elapsed = continuous ? ((kaSegAt && gap > KA_SEG_GAP_MS) ? gap : add) : 0;
+      if (!continuous) {
+        let brokeAt = kaSegAt || now;
+        const why = gap < 0 ? '系统时间异常跳变' : '页面挂起或后台断档';
+        if (brokeAt > now || brokeAt <= 0) brokeAt = now;
+        keepMarkBreak(brokeAt, why);
+        kaSegClose(brokeAt);
+        kaSegAt = 0;
+      }
+      const meta = kaSegMeta();
+      if (rolled && kaSegAt) {
+        /* 跨过 00:00：旧段在午夜前封口，新的一天从 00:00 起算当前这一段 */
+        const midnight = keepDayStart(now);
+        kaSegClose(midnight - 1);
+        kaSegForceStartAt = midnight;
+      }
+      if (kaSegForceStartAt) {
+        kaSegOpen(kaSegForceStartAt, meta);
+        kaSegForceStartAt = 0;
+      }
+      kaSegOpen(now, meta);
+      kaSegAt = now;
+      if (elapsed > 0) {
+        kaMs += elapsed;
+        /* 按音频时钟累计每 +5 秒静默落盘一次：后台 setInterval 被节流时也不会丢太多 */
+        if (kaMs - kaSavedMs >= KA_SAVE_CLOCK_MS) kaPersistMs(false);
+      }
+      kaBeatAt = now;
       if (now - kaSaveAt >= KA_SAVE_MS) { kaSaveAt = now; kaPersistMs(false); }
     } finally { kaInTick = false; }
   }
@@ -1373,8 +1848,9 @@
       kaPrimeForeground();
       return;
     }
+    /* 先把后台那一段收尾到切回前台的此刻，再进入省电待命 */
+    if (!kaFgSilent) kaAliveTick();
     kaFgSilent = true;
-    kaAliveTick();
     const customSrc = S.keep.custom ? mediaSrc(S.keep.custom) : '';
     if (customSrc || kaKeepMode() === 'bg') {
       const want = customSrc || kaSilentUrl();
@@ -1409,7 +1885,7 @@
         if (el && !el.__yanioPrimed) kaPrimeEl(el);
       }
     }
-    kaBreakAlive();
+    kaBreakAlive('进入前台省电待命');
   }
   /* 回到前台：手机保持持续播放（音量归 0），桌面进入省电待命 */
   function kaEnterForeground() {
@@ -1730,6 +2206,20 @@
     }
     add('音频会话', true, 'ok', st.session ? st.session : '浏览器不支持 audioSession');
     add('最后一次起播', true, 'ok', st.lastOk ? new Date(st.lastOk).toLocaleTimeString('zh-CN') : '—');
+    {
+      const ti = keepTodayInfo();
+      add('今日保活时段', true, 'ok',
+        '累计 ' + keepDurText(ti.total) +
+        '（后台 ' + keepDurText(ti.bg) + ' · 前台 ' + keepDurText(ti.fg) + '）' +
+        ' · 最长连续 ' + keepDurText(ti.longest) + ' · 连续 ' + ti.runs.length + ' 段 / 中断 ' + ti.breaks + ' 次' +
+        ' · 首次开始 ' + (ti.runs.length ? keepClockText(ti.runs[0].s, true) : '—') +
+        ' · 最近中断 ' + keepBreakTodayText(ti.from) +
+        ' · ' + keepTodaySegsText(ti));
+      add('今日保活模式', true, 'ok',
+        '混音优先 ' + keepDurText(ti.modes.mix) +
+        ' · 后台优先 ' + keepDurText(ti.modes.bg) +
+        ' · 自动 ' + keepDurText(ti.modes.auto));
+    }
     add('隐藏补播', true, 'ok', st.watch ? ('已排程 · 约 ' + Math.max(1, Math.round(st.watch / 1000)) + 's 后检查') : '前台不跑定时器 / 未开启');
     keepEvents.slice(0, 5).forEach(function (ev) {
       add('最近事件', true, 'ok', new Date(ev.at).toLocaleTimeString('zh-CN') + ' · ' + ev.msg);
@@ -1737,8 +2227,16 @@
     return rows;
   }
   function keepToggle(on) {
+    const now = Date.now();
+    /* 关掉时先把当前真实时段封口；重新打开等音频真正起播后再另起一段，
+       当天历史时段保留 */
+    if (!on && S.keep.on) keepMarkBreak(now, '手动关闭保活');
+    kaSegClose(now);
+    kaSegAt = 0;
+    kaSegForceStartAt = 0;
+    keepLastDayKey = keepDayKey(now);
     S.keep.on = !!on;
-    S.keep.at = on ? Date.now() : 0;
+    S.keep.at = on ? now : 0;
     /* 手机端从没手动选过策略就首次开启：直接用推荐的「自动」，否则混音模式在锁屏后容易
        被系统挂起、后台通知也就弹不出来（选过 mix/bg 的人按自己的来） */
     if (on && isPhoneUA() && !S.keep.modeSet && S.keep.mode === 'mix') {
@@ -1818,12 +2316,20 @@
   window.addEventListener('pagehide', function () {
     if (!S.keep.on) return;
     kaAliveTick();
+    const last = S.keep.segs && S.keep.segs[S.keep.segs.length - 1];
+    if (last && last.o) keepMarkBreak(Date.now(), '页面关闭');
+    kaSegClose(Date.now());
+    kaSegAt = 0;
     kaPersistMs(true);
   });
   /* Page Lifecycle：冻结前落盘并记下音频停点；解冻后立刻核对并补播 */
   document.addEventListener('freeze', function () {
     if (!S.keep.on) return;
     kaAliveTick();
+    const last = S.keep.segs && S.keep.segs[S.keep.segs.length - 1];
+    if (last && last.o) keepMarkBreak(Date.now(), '页面冻结');
+    kaSegClose(Date.now());
+    kaSegAt = 0;
     kaPersistMs(true);
   });
   document.addEventListener('resume', function () {
@@ -2357,7 +2863,9 @@
     if (r === 'phone') return '手机';
     if (r === 'qchat-chat') return 'qchat';
     if (r === 'vchat-chat') return 'vchat';
+    if (r === 'tchat-chat') return 'tchat';
     if (r === 'music-dm') return '音乐私信';
+    if (r === 'reading' || k === 'reading') return '阅读';
     if (r === 'vchat') return '朋友圈';
     if (r === 'qchat') return 'qchat 动态';
     if (k === 'sms' || r === 'sms') return '短信';
@@ -2488,6 +2996,9 @@
         try { C.list().forEach(function (c) { if (c && c.id) C.markRead('sms', c.id, at); }); } catch (e) { bumpRead('sms', '', at); }
       } else bumpRead('sms', '', at);
     } else if (route === 'dm' && dmId) bumpRead('dm', dmId, at);
+    else if (route === 'tchat-chat' && cid) {
+      try { if (H.chatboxMarkRead && typeof H.chatboxMarkRead.tchat === 'function') H.chatboxMarkRead.tchat(cid, at); } catch (e) {}
+    }
     clearSystemNotify(route, dmId, at, cid);
     try { window.dispatchEvent(new CustomEvent('yanio:badges')); } catch (e) {}
   }
@@ -2504,6 +3015,7 @@
         }
         if (route === 'sms') return document.getElementById('sms-text');
         if (route === 'dm') return document.getElementById('x-dm-input');
+        if (route === 'tchat-chat') return document.querySelector('.tc-field');
       } catch (e) {}
       return null;
     };
@@ -2566,6 +3078,10 @@
       if (window.YanioShell) window.YanioShell.open('phone');
       return;
     }
+    if (route === 'reading') {
+      if (H.current !== 'reading' && typeof H.openApp === 'function') H.openApp('reading');
+      return;
+    }
     try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
     if (route === 'sms') {
       if (cid && C && typeof C.setContextId === 'function') {
@@ -2599,9 +3115,9 @@
       if (H.current !== 'qchat' && typeof H.openApp === 'function') H.openApp('qchat');
       return;
     }
-    if (route === 'qchat-chat' || route === 'vchat-chat' || route === 'music-dm') {
-      /* qchat / vchat / 音乐私信的聊天消息：直达对应联系人的会话 */
-      const box = route === 'qchat-chat' ? 'qchat' : (route === 'vchat-chat' ? 'vchat' : 'music');
+    if (route === 'qchat-chat' || route === 'vchat-chat' || route === 'tchat-chat' || route === 'music-dm') {
+      /* qchat / vchat / tchat / 音乐私信的聊天消息：直达对应联系人的会话 */
+      const box = route === 'qchat-chat' ? 'qchat' : (route === 'vchat-chat' ? 'vchat' : (route === 'tchat-chat' ? 'tchat' : 'music'));
       try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
       if (typeof H.openChatBoxTarget === 'function') {
         H.openChatBoxTarget(box, cid || '', { view: 'chat', at: Date.now() });
@@ -2683,7 +3199,7 @@
     route = String(route || '');
     dmId = String(dmId || '');
     cid = String(cid || '');
-    if (route !== 'dm' && ['chat', 'sms', 'qchat-chat', 'vchat-chat', 'music-dm'].indexOf(route) < 0) return null;
+    if (route !== 'dm' && ['chat', 'sms', 'qchat-chat', 'vchat-chat', 'tchat-chat', 'music-dm'].indexOf(route) < 0) return null;
     if (route === 'dm' && !dmId) return null;
     /* 聊天框类按联系人分会话：不同联系人的系统通知不合并、也不互相清掉；
        点击 / 标记已读时靠 cid 落到那一位，而不是「此刻活跃的那本」 */
@@ -2768,7 +3284,7 @@
             const nd = (n.data && typeof n.data === 'object') ? n.data : {};
             if (!nd.conv) return;
             const route = String(nd.route || '');
-            if (route !== 'dm' && ['chat', 'sms', 'qchat-chat', 'vchat-chat', 'music-dm'].indexOf(route) < 0) return;
+            if (route !== 'dm' && ['chat', 'sms', 'qchat-chat', 'vchat-chat', 'tchat-chat', 'music-dm'].indexOf(route) < 0) return;
             const at = Number(nd.at) || 0;
             if (at && Date.now() - at > NOTIFY_MERGE_MS) return;
             const dmId = String(nd.dmId || '');
@@ -2788,7 +3304,7 @@
           active.forEach(function (r) {
             const label = r.route === 'chat' ? '聊天' : r.route === 'sms' ? '短信'
               : r.route === 'qchat-chat' ? 'qchat' : r.route === 'vchat-chat' ? 'vchat'
-              : r.route === 'music-dm' ? '音乐私信' : '私信';
+              : r.route === 'tchat-chat' ? 'tchat' : r.route === 'music-dm' ? '音乐私信' : '私信';
             if (names.indexOf(label) < 0) names.push(label);
           });
           const body = '还有 ' + active.length + ' 个会话有新消息：' + names.join('、');
@@ -3082,7 +3598,7 @@
     const k = String(kind || '');
     const r = String(route || '');
     if (k === 'social' || r === 'moments') return 'socialMsg';
-    if (r === 'qchat-chat' || r === 'vchat-chat') return 'chatMsg';
+    if (r === 'qchat-chat' || r === 'vchat-chat' || r === 'tchat-chat') return 'chatMsg';
     if (r === 'music-dm') return 'dmMsg';
     if (k === 'sms' || r === 'sms') return 'smsMsg';
     if (k === 'dm' || r === 'dm') return 'dmMsg';
@@ -3394,7 +3910,7 @@
         payload.urgency = 'high';
       }
       if (prof.supportsRenotify) payload.renotify = true;
-      if (!opts.force && conv && prof.supportsActions && (route === 'chat' || route === 'sms' || route === 'dm')) {
+      if (!opts.force && conv && prof.supportsActions && (route === 'chat' || route === 'sms' || route === 'dm' || route === 'tchat-chat')) {
         payload.actions = [
           { action: 'reply', title: '回复' },
           { action: 'read', title: '标记已读' }
@@ -3997,10 +4513,15 @@
      这里读它 —— 前台读过的消息，切到后台后不能再当成新消息弹一遍。
      过去通知只看自己的 lastTaAt 水位，延迟投递 / IndexedDB 补水二次触发时
      会把已读消息重新推进通知流程，就是用户看到的「已读还弹后台通知」。 */
+  let uiDocCache = { raw: null, val: null };
   function uiDoc() {
     try {
-      const o = JSON.parse(localStorage.getItem('yanio.x.ui.v1') || '{}');
-      return o && typeof o === 'object' ? o : {};
+      const raw = localStorage.getItem('yanio.x.ui.v1') || '{}';
+      if (uiDocCache.raw === raw && uiDocCache.val) return uiDocCache.val;
+      const o = JSON.parse(raw);
+      const val = (o && typeof o === 'object') ? o : {};
+      uiDocCache = { raw: raw, val: val };
+      return val;
     } catch (e) { return {}; }
   }
   function contactsLink() {
@@ -4012,13 +4533,13 @@
     if (s.indexOf('dm-') === 0) return s.slice(3);
     return s;
   }
-  function readMark(kind, id) {
+  function readMark(kind, id, cidArg) {
     const ui = uiDoc();
     const C = contactsLink();
     if (kind === 'chat') {
       if (C && typeof C.readAt === 'function') {
-        let cid = '';
-        try { cid = C.activeId ? C.activeId() : ''; } catch (e) {}
+        let cid = String(cidArg || '');
+        if (!cid) { try { cid = C.activeId ? C.activeId() : ''; } catch (e) {} }
         if (cid) return Number(C.readAt('chat', cid)) || 0;
       }
       return Number(ui.chatReadAt) || 0;
@@ -4035,21 +4556,21 @@
     if (kind === 'dm') return Number((ui.dmRead || {})[id]) || 0;
     return 0;
   }
-  function alreadyRead(kind, id, at) {
-    const mark = readMark(kind, id);
+  function alreadyRead(kind, id, at, cidArg) {
+    const mark = readMark(kind, id, cidArg);
     return mark > 0 && (Number(at) || 0) <= mark;
   }
   /* 前台正看着会话时立刻把已读水位推进到这条消息：不等角标 1.2s 定时刷新，
      免得刚读完就切后台时水位还落后一拍，延迟到达的事件又被当成新消息推送。 */
-  function bumpRead(kind, id, at) {
+  function bumpRead(kind, id, at, cidArg) {
     const ts = Number(at) || 0;
     if (!ts) return;
     const C = contactsLink();
     if ((kind === 'chat' || kind === 'sms') && C && typeof C.markRead === 'function') {
       try {
         if (kind === 'chat') {
-          let cid = '';
-          try { cid = C.activeId ? C.activeId() : ''; } catch (e) {}
+          let cid = String(cidArg || '');
+          if (!cid) try { cid = C.activeId ? C.activeId() : ''; } catch (e) {}
           if (cid) { C.markRead('chat', cid, ts); sweepReadNotify(); return; }
         } else {
           let cid = threadContactId(id);
@@ -4077,29 +4598,60 @@
     sweepReadNotify();
   }
 
-  let lastTaAt = 0, lastMeAt = 0;
-  (function initLastMsg() {
+  /* 聊天通知水位按联系人各自记：yanio.chat.v1 会随当前联系人切换，
+     过去全局一份会把新切过来的联系人旧消息全当成新消息弹出来。 */
+  const chatWaterByCid = Object.create(null);
+  function bumpChatWater(cid, list, reset) {
+    const id = String(cid || 'ta') || 'ta';
+    let rec = chatWaterByCid[id];
+    if (!rec || reset) rec = chatWaterByCid[id] = { ta: 0, me: 0 };
+    ((list && list.length ? list : [])).forEach(function (m) {
+      if (!m) return;
+      const at = +m.at || 0;
+      if (m.from === 'ta') rec.ta = Math.max(rec.ta, at);
+      else if (m.from === 'me') rec.me = Math.max(rec.me, at);
+    });
+    return rec;
+  }
+  function docCidOf(d) {
     try {
-      const d = Y.store ? Y.store.chat() : null;
-      ((d && d.messages) || []).forEach(function (m) {
-        if (!m) return;
-        if (m.from === 'ta') lastTaAt = Math.max(lastTaAt, +m.at || 0);
-        if (m.from === 'me') lastMeAt = Math.max(lastMeAt, +m.at || 0);
-      });
+      const id = String((d && d.profile && d.profile.id) || '');
+      if (id) return id;
+      const C = contactsLink();
+      return (C && typeof C.activeId === 'function') ? String(C.activeId() || 'ta') : 'ta';
+    } catch (e) { return 'ta'; }
+  }
+  function seedChatWatermarks() {
+    try {
+      const C = contactsLink();
+      const ids = [];
+      if (C && typeof C.list === 'function') (C.list() || []).forEach(function (c) { if (c && c.id) ids.push(String(c.id)); });
+      const cur = Y.store ? Y.store.chat() : null;
+      if (cur) {
+        const cid = docCidOf(cur);
+        if (ids.indexOf(cid) < 0) ids.push(cid);
+        if (!chatWaterByCid[cid]) bumpChatWater(cid, cur.messages || [], true);
+      }
+      if (C && typeof C.chatDoc === 'function') {
+        ids.forEach(function (cid) {
+          if (chatWaterByCid[cid]) return;
+          try { const d = C.chatDoc(cid); if (d) bumpChatWater(cid, d.messages || [], true); } catch (e) {}
+        });
+      }
     } catch (e) {}
-  })();
+  }
+  seedChatWatermarks();
 
-  /* 聊天记录从 IndexedDB 兜底读回：先把已读水位抬到最新，避免随后的同步事件
+  /* 聊天记录从 IndexedDB 兜底读回：先把当前联系人的已读水位抬到最新，避免随后的同步事件
      把旧会话里的消息当成“新消息”再响一遍 / 再弹一遍通知 */
   window.addEventListener('yanio-chat-hydrated', function () {
     try {
       const d = Y.store ? Y.store.chat() : null;
-      ((d && d.messages) || []).forEach(function (m) {
-        if (!m) return;
-        if (m.from === 'ta') lastTaAt = Math.max(lastTaAt, +m.at || 0);
-        if (m.from === 'me') lastMeAt = Math.max(lastMeAt, +m.at || 0);
-      });
+      if (d) bumpChatWater(docCidOf(d), d.messages || [], true);
     } catch (e) {}
+  });
+  window.addEventListener('yanio:contacts-changed', function () {
+    try { seedChatWatermarks(); } catch (e) {}
   });
 
   window.addEventListener('storage', function (e) {
@@ -4108,14 +4660,18 @@
     let d = null;
     try { d = JSON.parse(e.newValue); } catch (er) { return; }
     const list = (d && d.messages) || [];
+    const chatCid = docCidOf(d);
+    /* 首次见到这位联系人（例如刚新增后第一条消息）：先把当前档案当作基线，避免旧消息被当成新消息 */
+    if (!chatWaterByCid[chatCid]) bumpChatWater(chatCid, list, true);
+    const water = chatWaterByCid[chatCid] || (chatWaterByCid[chatCid] = { ta: 0, me: 0 });
     /* viaPhone：用 TA 手机代发的（梦角视角聊天），是自己按的，不算 TA 发来的新消息；
        fwd：查岗转发 / 查岗同步副本，不是新开口的话，不弹通知也不响自己的发送音 */
-    const newTa = list.filter(function (m) { return m && m.from === 'ta' && !m.viaPhone && !m.fwd && (+m.at || 0) > lastTaAt; });
-    const freshMe = list.filter(function (m) { return m && m.from === 'me' && !m.fwd && (+m.at || 0) > lastMeAt; });
-    newTa.forEach(function (m) { lastTaAt = Math.max(lastTaAt, +m.at || 0); });
-    freshMe.forEach(function (m) { lastMeAt = Math.max(lastMeAt, +m.at || 0); });
+    const newTa = list.filter(function (m) { return m && m.from === 'ta' && !m.viaPhone && !m.fwd && (+m.at || 0) > water.ta; });
+    const freshMe = list.filter(function (m) { return m && m.from === 'me' && !m.fwd && (+m.at || 0) > water.me; });
+    newTa.forEach(function (m) { water.ta = Math.max(water.ta, +m.at || 0); });
+    freshMe.forEach(function (m) { water.me = Math.max(water.me, +m.at || 0); });
     /* 已读水位之前的消息不弹：前台读过、或因补水二次触发的，都不算新消息 */
-    const freshTa = newTa.filter(function (m) { return !alreadyRead('chat', '', m.at); });
+    const freshTa = newTa.filter(function (m) { return !alreadyRead('chat', '', m.at, chatCid); });
 
     if (freshMe.length) playEvent('myMsg');
     if (!freshTa.length) return;
@@ -4129,12 +4685,11 @@
     const chatView = document.getElementById('view-chat');
     /* 正在聊天页里看且页面还亮着，才不重复弹；切到后台后照样发系统通知 */
     if (chatView && !chatView.hidden && !hiddenNow) {
-      newTa.forEach(function (m) { bumpRead('chat', '', m.at); });
+      newTa.forEach(function (m) { bumpRead('chat', '', m.at, chatCid); });
       return;
     }
     if (stale) return;
     if (hiddenNow && S.notify.msg === false) notifySuppress('消息类后台通知已关闭', '', false);
-    const chatCid = String((d.profile && d.profile.id) || '');
     const name = String((d.profile && d.profile.name) || '').trim() || peerName();
     const ava = peerAvatar('chat', chatCid || undefined);
     const title = notifyTitle(name, 'msg', 'chat');
@@ -4146,7 +4701,7 @@
         route: 'chat', kind: 'msg', avatar: ava, contactId: chatCid || undefined, at: msgAt,
         count: freshTa.length,
         pageSound: soundMode === 'page+silent',
-        valid: function () { return !alreadyRead('chat', '', msgAt); }
+        valid: function () { return !alreadyRead('chat', '', msgAt, chatCid); }
       });
       if (hiddenNow && np && np.then) np.then(function (ok) { if (ok) noteBgNotified(freshTa.length); });
     }
@@ -4235,7 +4790,7 @@
     if (hiddenNow && np && np.then) np.then(function (ok) { if (ok) noteBgNotified(1); });
   });
 
-  /* qchat / vchat / 音乐私信 / 非当前联系人聊天：六个聊天框共用一套来消息通知 */
+  /* qchat / vchat / 音乐私信 / 非当前联系人聊天：七个聊天框共用一套来消息通知 */
   function chatBoxPeerName(cid, fallback) {
     let name = '';
     try {
@@ -4270,7 +4825,7 @@
   function notifyChatBoxIncoming(d) {
     if (!d || typeof d !== 'object') return false;
     const box = String(d.box || '');
-    if (box !== 'chat' && box !== 'qchat' && box !== 'vchat' && box !== 'music') return false;
+    if (box !== 'chat' && box !== 'qchat' && box !== 'vchat' && box !== 'tchat' && box !== 'music') return false;
     if (d.fwd || d.silent || d.mute) return false;
     const kind = String(d.kind || '');
     if (kind === 'sys') return false;
@@ -4293,11 +4848,11 @@
     Object.keys(chatBoxNotifySeen).forEach(function (k) { if (now - chatBoxNotifySeen[k] > 5000) delete chatBoxNotifySeen[k]; });
     if (chatBoxNotifySeen[dk]) return false;
     chatBoxNotifySeen[dk] = now;
-    const route = box === 'qchat' ? 'qchat-chat' : (box === 'vchat' ? 'vchat-chat' : (box === 'music' ? 'music-dm' : 'chat'));
+    const route = box === 'qchat' ? 'qchat-chat' : (box === 'vchat' ? 'vchat-chat' : (box === 'tchat' ? 'tchat-chat' : (box === 'music' ? 'music-dm' : 'chat')));
     const stale = !hiddenNow && visSince > 0 && msgAt < visSince;
     const soundKey = notifyEventKey('msg', route) || 'chatMsg';
     const soundMode = bgSoundMode('msg', route);
-    if (!stale && soundMode !== 'system' && !(d.localApp && box === 'qchat' && !hiddenNow)) playEvent(soundKey);
+    if (!stale && soundMode !== 'system') playEvent(soundKey);
     if (dndActive()) return false;
     if (stale) return false;
     if (S.notify.msg === false) {
@@ -4422,7 +4977,7 @@
       mmPending = null;
       mmHoldUnbind();
       if (!p || p.gen !== mmGen) return;
-      mmPlay(p.text, { onEnd: p.onEnd, onProgress: p.onProgress }).catch(function (e) {
+      mmPlay(p.text, { onEnd: p.onEnd, onProgress: p.onProgress, contactId: p.contactId }).catch(function (e) {
         if (e && e.cancelled) return;
         toast((e && e.message) || '朗读失败');
       });
@@ -4772,10 +5327,11 @@
     }
     return false;
   }
-  function mmEmotion(rawText) {
-    if (!S.voice.emotion) return '';
+  function mmEmotion(rawText, cfg) {
+    const c = cfg || S.voice;
+    if (!c.emotion) return '';
     /* 用户指定了就照办；自动档按原句（含 emoji）逐句打分，再取整段主导情绪 */
-    const fixed = S.voice.emo;
+    const fixed = c.emo;
     if (fixed && fixed !== 'auto') return fixed;
     const raw = String(rawText || '');
     if (!raw.trim()) return '';
@@ -5284,6 +5840,41 @@
     mmSaveBlob(zipName, mmZipBlob(list.map(function (it) { return { name: it.filename, data: it.buf }; })));
     return { ok: true, n: list.length, zip: true, name: zipName };
   }
+  /* 当前朗读联系人的音色配置：默认联系人 ta 用全局字段，其他联系人走自己的 byContact（缺省官方默认） */
+  function mmCidOf(cid) {
+    const raw = String(cid || '').trim();
+    if (raw) return raw;
+    try {
+      const C = contactsLink();
+      if (C && typeof C.activeId === 'function') return String(C.activeId() || '') || 'ta';
+    } catch (e) {}
+    return 'ta';
+  }
+  function mmVoiceCfg(cid) {
+    const v = S.voice;
+    const base = {
+      voice: String(v.voice || ''),
+      speed: Number(v.speed) || 1,
+      pitch: Number(v.pitch) || 0,
+      q: v.q === 'lite' ? 'lite' : 'hd',
+      emotion: !!v.emotion,
+      emo: MM_EMOS.some(function (x) { return x[0] === v.emo; }) ? v.emo : 'auto'
+    };
+    const id = String(cid || '');
+    if (!id || id === 'ta') return base;
+    /* 其他联系人各自独立：没设过的项走官方默认，不再继承默认联系人的音色 */
+    const map = v.byContact && typeof v.byContact === 'object' ? v.byContact : null;
+    const ov = map && map[id] && typeof map[id] === 'object' ? map[id] : null;
+    if (!ov) return { voice: '', speed: 1, pitch: 0, q: 'hd', emotion: false, emo: 'auto' };
+    return {
+      voice: ov.voice !== undefined ? String(ov.voice || '') : '',
+      speed: ov.speed !== undefined ? Math.max(0.5, Math.min(2, Number(ov.speed) || 1)) : 1,
+      pitch: ov.pitch !== undefined ? Math.max(-12, Math.min(12, Math.round(Number(ov.pitch) || 0))) : 0,
+      q: ov.q === 'lite' || ov.q === 'hd' ? ov.q : 'hd',
+      emotion: ov.emotion !== undefined ? !!ov.emotion : false,
+      emo: MM_EMOS.some(function (x) { return x[0] === ov.emo; }) ? ov.emo : 'auto'
+    };
+  }
   /* 合成一小段（≤500 字）：缓存 / 并发去重 / 语言检测 / 情绪 / 模型回退都在这里 */
   async function mmSynthChunk(chunk, gen, opts) {
     const text = chunk.text;
@@ -5291,13 +5882,14 @@
     const v = S.voice;
     if (!v.on) throw new Error('MiniMax 语音还没启用');
     if (!mmKey()) throw new Error('先填 MiniMax API Key');
-    const voiceId = (v.voice || '').trim() || MM_DEF_VOICE;
-    const lite = v.q === 'lite';
-    const emo = mmEmotion(raw);
+    const cfg = mmVoiceCfg(mmCidOf(opts && (opts.contactId || opts.cid)));
+    const voiceId = (cfg.voice || '').trim() || MM_DEF_VOICE;
+    const lite = cfg.q === 'lite';
+    const emo = mmEmotion(raw, cfg);
     const lang = mmLangBoost(raw);
     const modelPref = String(v.model || '').trim();
-    const cacheKey = [text, voiceId, lite ? 'lite' : 'hd', v.speed,
-      v.pitch || 0, emo || '0', lang, modelPref].join('|');
+    const cacheKey = [text, voiceId, lite ? 'lite' : 'hd', cfg.speed,
+      cfg.pitch || 0, emo || '0', lang, modelPref].join('|');
     const mem = mmCache.get(cacheKey);
     if (mem && (!modelPref || !mem.model || mem.model === modelPref)) {
       mmCacheMemTouch(cacheKey);
@@ -5343,7 +5935,7 @@
                 model: models[j],
                 text: text,
                 stream: false,
-                voice_setting: { voice_id: voiceId, speed: v.speed, vol: 1, pitch: v.pitch || 0 },
+                voice_setting: { voice_id: voiceId, speed: cfg.speed, vol: 1, pitch: cfg.pitch || 0 },
                 /* 高清 44.1kHz/256k 保细节；省流 32kHz/128k 换速度与额度 */
                 audio_setting: lite
                   ? { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 }
@@ -5400,13 +5992,14 @@
     return res;
   }
   /* 预取：只合成最前面 1~2 段写进缓存，用户点播放时直接命中 */
-  async function mmPrefetch(rawText) {
+  async function mmPrefetch(rawText, opts) {
     try {
       if (!S.voice.on || !mmKey()) return false;
       const chunks = mmChunkText(mmReadMapText(rawText));
       if (!chunks.length) return false;
+      const cid = mmCidOf(opts && (opts.contactId || opts.cid));
       const n = Math.min(chunks.length, 2);
-      for (let i = 0; i < n; i++) await mmSynthChunk(chunks[i], undefined, { prefetch: true });
+      for (let i = 0; i < n; i++) await mmSynthChunk(chunks[i], undefined, { prefetch: true, contactId: cid });
       return true;
     } catch (e) { return false; }
   }
@@ -5490,6 +6083,7 @@
     const gen = mmGen;
     const onEnd = opts && typeof opts.onEnd === 'function' ? opts.onEnd : null;
     const onProgress = opts && typeof opts.onProgress === 'function' ? opts.onProgress : null;
+    const cid = mmCidOf(opts && (opts.contactId || opts.cid));
     /* 仍在用户手势里：先预热一次隐藏 audio，随后网络回来才更容易被放行 */
     mmWarm();
     const mapped = mmReadMapText(text);
@@ -5509,7 +6103,7 @@
       for (let i = 0; i < chunks.length; i++) {
         if (gen !== mmGen) throw mmCancelled();
         let cur;
-        if (i === 0) cur = await mmSynthChunk(chunks[i], gen, { prefetch: false });
+        if (i === 0) cur = await mmSynthChunk(chunks[i], gen, { prefetch: false, contactId: cid });
         else {
           cur = await nextP;
           if (cur && cur.error) throw cur.error;
@@ -5517,7 +6111,7 @@
         if (gen !== mmGen) throw mmCancelled();
         /* 下一段边播边合成，长消息首段先出声、后段不干等 */
         if (i + 1 < chunks.length) {
-          nextP = mmSynthChunk(chunks[i + 1], gen, { prefetch: false }).catch(function (err) { return { error: err }; });
+          nextP = mmSynthChunk(chunks[i + 1], gen, { prefetch: false, contactId: cid }).catch(function (err) { return { error: err }; });
         }
         const chunkLen = Array.from(chunks[i].text).length;
         const base = doneChars;
@@ -5537,7 +6131,7 @@
         } catch (e) {
           if (e && e.blocked && gen === mmGen) {
             const restRaw = chunks.slice(i).map(function (c) { return c.raw || c.text; }).join('');
-            mmPending = { text: restRaw, gen: gen, onEnd: onEnd, onProgress: onProgress };
+            mmPending = { text: restRaw, gen: gen, onEnd: onEnd, onProgress: onProgress, contactId: cid };
             mmEndCb = null;
             mmHoldArm();
             mmHint();
@@ -5687,9 +6281,7 @@
       }
       case 'keep': {
         if (!S.keep.on) return '未开启';
-        const st = keepState();
-        if (st.audio) return '保活中 ' + keepElapsed();
-        return (st.fgSilent ? '前台待命 ' : '待命 ') + keepElapsed();
+        return '今日 ' + keepTodayShort();
       }
       case 'notify': {
         if (!S.notify.on && !S.notify.banner) return '未开启';
@@ -5698,7 +6290,7 @@
         if (!S.notify.banner) return s;
         return s === '后台已就绪' ? '前台 + 后台' : ('前台 + ' + s.replace(/^后台/, ''));
       }
-      case 'voice': return (S.voice.on && S.voice.key) ? ('音色 ' + voiceShort(S.voice.voice)) : '未配置';
+      case 'voice': return (S.voice.on && S.voice.key) ? ('音色 ' + voiceShort(mmVoiceCfg(mmCidOf()).voice)) : '未配置';
       case 'decor': return '长按桌面继续';
       case 'lock': return '设计我的锁屏';
       case 'diag': return S.diag.errors.length ? (S.diag.errors.length + ' 条记录') : '全部正常';
@@ -6179,6 +6771,7 @@
   });
   document.addEventListener('webkitfullscreenchange', syncRealFs);
   applyNight();
+  applyPerfMode();
 
   /* ================= 对外接口 ================= */
   Y.system = Y.system || {};
@@ -6238,9 +6831,9 @@
   Y.system.clearVoiceCache = mmCacheClearPersist;
   Y.system.clearUnplayedVoiceCache = mmCacheClearUnplayed;
   Y.system.mmRoute = function () { return mmRoute ? { host: mmRoute.host, model: mmRoute.model, q: mmRoute.q } : null; };
-  Y.system.mmTest = async function (text) {
+  Y.system.mmTest = async function (text, cid) {
     try {
-      await mmPlay(text || '我在。今天也想和你说一会儿话。');
+      await mmPlay(text || '我在。今天也想和你说一会儿话。', { contactId: cid });
       return { ok: true, model: mmRoute ? mmRoute.model : '' };
     } catch (e) {
       if (e && e.cancelled) return { ok: false, msg: '已停止' };
@@ -6315,7 +6908,11 @@
   }
   function badgeText(key) {
     if (key === 'ring') return ringShort();
-    if (key === 'keep') return S.keep.on ? (keepState().audio ? ('保活中 ' + keepElapsed()) : ('待命 ' + keepElapsed())) : '未开启';
+    if (key === 'keep') {
+      if (!S.keep.on) return '未开启';
+      const st = keepState();
+      return st.audio ? '保活中' : (st.fgSilent ? '省电待命' : '待命');
+    }
     if (key === 'keepmode') return keepModeName();
     if (key === 'perm') return permText();
     if (key === 'fg') return notifyFgText();
@@ -6325,6 +6922,7 @@
     if (key === 'night') return nightLabel();
     if (key === 'dnd') return dndLabel();
     if (key === 'full') return isFull() ? '已全屏' : '窗口';
+    if (key === 'perf') return perfOn() ? (perfDeviceLow() ? '已开启 · 建议保持' : '已开启 · 可关闭') : '已关闭';
     if (key === 'voice') return (S.voice.on && S.voice.key) ? '已配置' : '未配置';
     if (key === 'mm') return S.voice.key ? '已填 Key' : '未填 Key';
     return null;
@@ -6369,6 +6967,14 @@
     });
     root.querySelectorAll('[data-sw-channel]').forEach(function (el) {
       el.textContent = swChannelText();
+    });
+    root.querySelectorAll('[data-perf-hint]').forEach(function (el) {
+      el.textContent = perfHintText();
+    });
+    root.querySelectorAll('[data-keep-advice]').forEach(function (el) {
+      const t = keepAdviceText();
+      el.textContent = t;
+      el.hidden = !t;
     });
   }
   function mount(root, act) {
@@ -6420,6 +7026,12 @@
           toast(v ? '已开启：桌面窗口失焦时也走系统通知' : '已关闭：只在页面隐藏时走系统通知');
         }
         if (p === 'notify.on' && !v) toast('后台通知已关闭，前台横幅不受影响');
+        if (p === 'perf.on') {
+          applyPerfMode();
+          toast(v
+            ? (perfDeviceLow() ? '流畅模式已开启：已精简重特效与离屏页面绘制' : '流畅模式已开启：离屏优化与缓存生效')
+            : (perfDeviceLow() ? '已关闭流畅模式：恢复完整效果，旧设备可能更卡' : '已关闭流畅模式：恢复完整绘制与效果'));
+        }
         saveNow();
         syncSys(root);
         paintGrid();
@@ -6661,6 +7273,129 @@
   /* ---------------- 03 后台保活 ---------------- */
   let keepTicker = null;
   function kaDropAudio() { kaDropEl(); }
+  function copyPlainText(text, done) {
+    const fallback = function () {
+      let ok = false;
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (e) { ok = false; }
+      done(!!ok);
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+      } else fallback();
+    } catch (e) { fallback(); }
+  }
+  function keepResetToday() {
+    const now = Date.now();
+    const today = keepDayStart(now);
+    const segs = Array.isArray(S.keep.segs) ? S.keep.segs : [];
+    /* 只丢弃今天（含进行中）的时段；昨天及更早、保活开关、本次计时都不动 */
+    S.keep.segs = segs.filter(function (g) {
+      if (!g) return false;
+      const end = g.o ? now : Number(g.e) || 0;
+      return end <= today;
+    });
+    if (Number(S.keep.lastBreakAt) && keepDayStart(S.keep.lastBreakAt) === today) {
+      S.keep.lastBreakAt = 0;
+      S.keep.lastBreakReason = '';
+    }
+    kaSegAt = 0;
+    kaSegForceStartAt = 0;
+    saveNow();
+    logKeepEvent('清零今日保活统计');
+  }
+  function updateKeepTimelineLive(root) {
+    const box = root.querySelector('[data-keep-timeline]');
+    if (!box) return;
+    const now = Date.now();
+    const ds = keepDayStart(now);
+    const de = keepDayEnd(ds);
+    const info = keepRangeInfo(ds, de, now);
+    const live = keepLiveSeg(info);
+    const setTxt = function (sel, txt) {
+      const el = box.querySelector(sel);
+      if (el && el.textContent !== txt) el.textContent = txt;
+    };
+    setTxt('[data-keep-stat="total"]', keepDurText(info.total));
+    setTxt('[data-keep-stat="bg"]', keepDurText(info.bg));
+    setTxt('[data-keep-stat="fg"]', keepDurText(info.fg));
+    setTxt('[data-keep-stat="longest"]', keepDurText(info.longest));
+    setTxt('[data-keep-stat="runs"]', info.runs.length + ' 段');
+    setTxt('[data-keep-stat="breaks"]', info.breaks + ' 次');
+    setTxt('[data-keep-stat="pct"]', Math.round(Math.max(0, Math.min(1, info.total / Math.max(1, now - ds))) * 100) + '%');
+    const modesEl = box.querySelector('[data-keep-modes]');
+    if (modesEl) {
+      const parts = [];
+      ['mix', 'bg', 'auto'].forEach(function (k) {
+        if (info.modes[k] > 0) parts.push(keepModeShort(k) + ' ' + keepDurText(info.modes[k]));
+      });
+      const mt = parts.length ? ('模式：' + parts.join(' · ')) : '模式：—';
+      if (modesEl.textContent !== mt) modesEl.textContent = mt;
+    }
+    const nowEl = box.querySelector('[data-keep-now]');
+    if (nowEl) {
+      const nt = keepNowStateHtml(info, now);
+      if (nowEl.textContent !== nt) nowEl.textContent = nt;
+      const on = !!live;
+      if (nowEl.classList.contains('on') !== on) nowEl.classList.toggle('on', on);
+    }
+    setTxt('[data-keep-daystate]', live ? '保活中' : '今日统计');
+    const nl = box.querySelector('[data-keep-nowline]');
+    if (nl) nl.style.left = Math.max(0, Math.min(100, (now - ds) / Math.max(1, de - ds) * 100)).toFixed(3) + '%';
+    if (live) {
+      const row = box.querySelector('.keep-tl-row.live');
+      if (row) {
+        const tm = row.querySelector('[data-keep-live-range]');
+        if (tm) tm.textContent = keepRangeLabel(live, true, true);
+        const du = row.querySelector('[data-keep-live-dur]');
+        if (du) du.textContent = keepDurText(now - live.s);
+        row.setAttribute('title', keepSegDetail(live, true));
+      }
+      const seg = box.querySelector('.keep-tl-seg.live');
+      if (seg) {
+        const dayMs = Math.max(1, de - ds);
+        const left = Math.max(0, Math.min(100, (live.s - ds) / dayMs * 100));
+        const width = Math.max(0.35, Math.min(100 - left, (now - live.s) / dayMs * 100));
+        seg.style.left = left.toFixed(3) + '%';
+        seg.style.width = width.toFixed(3) + '%';
+      }
+    }
+  }
+  function paintKeepTimeline(root) {
+    const box = root.querySelector('[data-keep-timeline]');
+    if (!box) return;
+    const sig = keepTimelineSig();
+    if (box.__yanioKeepSig !== sig) {
+      box.__yanioKeepSig = sig;
+      box.__yanioKeepHtml = keepTimelineHtml(Date.now());
+      box.innerHTML = box.__yanioKeepHtml;
+      return;
+    }
+    updateKeepTimelineLive(root);
+  }
+  function paintKeepPanel(root) {
+    const kst = keepState();
+    const badge = root.querySelector('[data-sys-badge="keep"]');
+    if (badge) badge.textContent = S.keep.on ? (kst.audio ? '保活中' : (kst.fgSilent ? '省电待命' : '待命')) : '未开启';
+    const el2 = root.querySelector('[data-keep-elapsed]');
+    if (el2) el2.textContent = keepElapsed() || '—';
+    const td = root.querySelector('[data-keep-today]');
+    if (td) td.textContent = keepTodayBadge();
+    const fh = root.querySelector('[data-keep-fail-hint]');
+    if (fh) fh.hidden = !(S.keep.on && kst.elFail);
+    paintKeepTimeline(root);
+  }
   function buildKeep(el) {
     const root = page(el);
     const st = keepState();
@@ -6684,12 +7419,19 @@
               : (st.fgSilent ? '前台省电待命（切后台自动起播）' : '前台（保持音频通道）'))
             : '后台保活未开启',
             '<span class="rp-badge">' + (S.keep.on ? (st.audio ? '播放中' : (st.fgSilent ? '省电待命' : '待命')) : '未开启') + '</span>') +
-          line('实际保活', '只统计检测到保活音频仍在运行的时间；页面被系统挂起、冻结、杀掉或前台省电待命期间不计入',
+          line('本次保活', '本次开启后检测到保活音频仍在运行的时间；页面被系统挂起、冻结、杀掉或前台省电待命期间不计入',
             '<span class="rp-badge" data-keep-elapsed>' + (keepElapsed() || '—') + '</span>') +
+          line('今日保活',
+            '只统计当天保活音频真正在运行的时间段（桌面纯前台省电待命不计）；按后台 / 前台与策略分项，跨午夜按自然日拆分；挂起 / 冻结 / 关闭后另起一段',
+            '<span class="rp-badge" data-keep-today>' + esc(keepTodayBadge()) + '</span>') +
+          '<div class="keep-tl-wrap" data-keep-timeline>' + keepTimelineHtml(Date.now()) + '</div>' +
           line('安装为应用', '从主屏幕 / 独立窗口打开，后台存活与通知通道更稳',
             '<span class="rp-badge">' + (isStandalone() ? '已安装' : '未安装') + '</span>', true) +
           '<p class="rp-hint" data-pwa-hint>' + esc(pwaInstallHintText()) + '</p>' +
+          '<p class="rp-hint" data-keep-advice' + (keepAdviceText() ? '' : ' hidden') + '>' + esc(keepAdviceText()) + '</p>' +
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="keep-test">立即检查</button>' +
+          '<button class="id-btn ghost" type="button" data-sys-act="keep-copy-today">复制今日统计</button>' +
+          '<button class="id-btn ghost" type="button" data-sys-act="keep-reset-today">清零今日统计</button>' +
           '<button class="id-btn ghost" type="button" data-sys-act="keep-upload">上传保活音频</button>' +
           (S.keep.custom ? '<button class="id-btn ghost" type="button" data-sys-act="keep-clear">用回静音</button>' : '') +
           '</div>' +
@@ -6697,13 +7439,16 @@
           '<p class="rp-hint">混音优先：默认，不抢其他 App 的音频焦点，可边保活边播视频；iPhone 锁屏后 WebAudio 可能被系统挂起。后台优先：使用 playback 音频会话和媒体卡，锁屏后更稳，但会暂停其他 App 的视频 / 音乐。自动：平时混音优先，后台被系统挂起时临时切到后台优先，回到前台再降回混音优先。自定义音频在三种模式下都会占用手机音频通道。</p>' +
           '<div class="rp-note">' +
             '<b>关于保活时间与设备限制</b>' +
-            '<p>「实际保活」只累计检测到保活音频仍在运行的时间。手机或浏览器把页面挂起、冻结、杀掉，或者音频通道被系统收回时，那段时间不会计入；重新打开页面后会接着之前已确认的时间继续累计，关闭保活再打开则重新计时。</p>' +
-            '<p>桌面端页面在前台时采用「省电待命」：只保留音频解锁，不持续播放保活音频，因此「实际保活」在纯前台期间暂停计时；切到后台后会自动起播并继续累计。手机端为避免切后台时无手势起播被系统拦截，前台也会持续保持保活音频（音量归零），切后台无需重新起播。</p>' +
-            '<p>手机系统（iOS / Android）和浏览器为了省电，会在锁屏、切到后台、开启省电模式或内存不足时限制网页后台运行，甚至直接回收页面进程。这是设备和浏览器的限制，网页无法绕过。</p>' +
-            '<p>即使开了后台保活，也<b>不保证一直不被中断</b>：保活只是尽量提高页面在后台存活的概率，开启省电模式、内存不足、长时间锁屏时仍可能被系统截断。被截断期间音频会停止，「实际保活」不再增长，TA 也不会在后台继续生成新消息，直到重新打开页面才恢复。</p>' +
+            '<p>「本次保活」只累计本次开启后检测到保活音频仍在运行的时间；手机或浏览器把页面挂起、冻结、杀掉，或者音频通道被系统收回时，那段时间不会计入；重新打开页面后会接着之前已确认的时间继续累计，关闭保活再打开则重新计时。</p>' +
+            '<p>「今日保活」按本机时钟记录当天真实在跑的保活时段（如 10:20–12:35），并可查看后台 / 前台拆分、最长连续、连续段与中断次数；下方时间轴与列表可以逐段查看，长按某一段可看完整秒数和策略；跨午夜会自动拆到两天并提示统计已重置；关闭保活、页面被冻结 / 关闭或系统挂起时当前时段封口并记下中断原因，恢复后再另起一段。明细只保留今天和昨天，页面只聚焦今天的统计与时段。</p>' +
+            '<p><b>后台保活没有固定的最长时限</b>：只要系统不中断、页面和音频一直在跑，就会一直累计下去（不设上限，也不会到点自动关闭）。桌面端浏览器标签开着通常可以持续很久；手机端能撑多久取决于系统与浏览器是否在锁屏 / 切后台 / 省电模式下挂起或回收页面，可能几分钟、几小时，也可能撑到关屏结束，这不是代码能设定的固定值。</p>' +
+            '<p>桌面端页面在前台时采用「省电待命」：只保留音频解锁，不持续播放保活音频，因此「本次保活」和「今日保活」在纯前台期间都会暂停计时；切到后台后会自动起播并继续累计。手机端为避免切后台时无手势起播被系统拦截，前台也会持续保持保活音频（音量归零），切后台无需重新起播。</p>' +
+            '<p>手机系统（iOS / Android）和浏览器为了省电，会在锁屏、切到后台、开启省电模式或内存不足时限制网页后台运行，甚至直接回收页面进程。这是设备和浏览器的限制，网页无法绕过；被截断期间音频会停止，保活时间不再增长，TA 也不会在后台继续生成新消息，直到重新打开页面才恢复。</p>' +
           '</div>' +
           '<input type="file" accept="audio/*" data-keep-file class="x-file-off" tabindex="-1" aria-hidden="true">')) +
     '</div>';
+    const tlBox = root.querySelector('[data-keep-timeline]');
+    if (tlBox) tlBox.__yanioKeepSig = keepTimelineSig();
     const file = root.querySelector('[data-keep-file]');
     if (file) file.addEventListener('change', function () {
       const f = file.files && file.files[0];
@@ -6732,16 +7477,55 @@
       reader.onerror = function () { toast('这个音频文件读不出来'); };
       reader.readAsDataURL(f);
     });
+    let keepPressTimer = 0, keepPressRow = null, keepPressX = 0, keepPressY = 0;
+    const cancelKeepPress = function () {
+      if (keepPressTimer) { clearTimeout(keepPressTimer); keepPressTimer = 0; }
+      keepPressRow = null;
+    };
+    root.addEventListener('pointerdown', function (e) {
+      const row = e.target && e.target.closest ? e.target.closest('.keep-tl-row') : null;
+      if (!row || !root.contains(row)) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      cancelKeepPress();
+      keepPressRow = row;
+      keepPressX = e.clientX;
+      keepPressY = e.clientY;
+      keepPressTimer = setTimeout(function () {
+        keepPressTimer = 0;
+        if (!root.contains(row)) return;
+        const s0 = Number(row.dataset.s) || 0;
+        const isLive = row.classList.contains('live');
+        const e0 = isLive ? Date.now() : (Number(row.dataset.e) || Date.now());
+        toast(keepSegDetail({ s: s0, e: e0, b: row.dataset.b === '1' ? 1 : 0, m: row.dataset.m || 'mix' }, false) + (isLive ? '（进行中）' : ''));
+      }, 550);
+    });
+    root.addEventListener('pointermove', function (e) {
+      if (!keepPressRow) return;
+      if (Math.abs(e.clientX - keepPressX) > 10 || Math.abs(e.clientY - keepPressY) > 10) cancelKeepPress();
+    }, { passive: true });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      root.addEventListener(ev, cancelKeepPress, { passive: true });
+    });
     mount(root, function (act) {
       if (act === 'keep-test') {
         if (S.keep.on) kaSync();
         const s = keepState();
-        const badge = root.querySelector('[data-keep-elapsed]');
-        if (badge) badge.textContent = keepElapsed() || '—';
+        paintKeepPanel(root);
         if (!S.keep.on) toast('后台保活未开启，请先打开开关');
         else if (s.fgSilent) toast('前台省电待命 · 切到后台后自动开始播放');
         else toast(s.audio ? '保活正常 · 音频在播' : '保活已就绪 · 点一下页面或切到后台后开始播放');
         paintGrid();
+      }
+      if (act === 'keep-copy-today') {
+        copyPlainText(keepTodayReport(), function (ok) {
+          toast(ok ? '已复制今日保活统计' : '复制失败，请换浏览器再试');
+        });
+      }
+      if (act === 'keep-reset-today') {
+        keepResetToday();
+        paintKeepPanel(root);
+        paintGrid();
+        toast('已清零今日保活统计（保活开关与本次计时不变）');
       }
       if (act === 'keep-upload' && file) file.click();
       if (act === 'keep-clear') {
@@ -6759,13 +7543,7 @@
     if (keepTicker) clearInterval(keepTicker);
     keepTicker = setInterval(function () {
       if (!document.contains(root)) { clearInterval(keepTicker); keepTicker = null; return; }
-      const badge = root.querySelector('[data-sys-badge="keep"]');
-      const kst = keepState();
-      if (badge) badge.textContent = S.keep.on ? (kst.audio ? '保活中' : (kst.fgSilent ? '省电待命' : '待命')) : '未开启';
-      const el2 = root.querySelector('[data-keep-elapsed]');
-      if (el2) el2.textContent = keepElapsed() || '—';
-      const fh = root.querySelector('[data-keep-fail-hint]');
-      if (fh) fh.hidden = !(S.keep.on && kst.elFail);
+      paintKeepPanel(root);
     }, 1000);
   }
 
@@ -6963,10 +7741,69 @@
      只留「填 Key」这条主路：音色、模型都不再摆一排预设按钮。
      音色留空走官方默认；要用自己克隆的音色才填 voice_id / 点「读取我的音色」。 */
   let mmVoiceNote = '', mmModelNote = '';
+  let mmVoiceCidSel = '';
+  window.addEventListener('yanio:contact-switched', function () { mmVoiceCidSel = ''; });
+  function mmVoiceContacts() {
+    try {
+      const C = contactsLink();
+      if (C && typeof C.list === 'function') return C.list() || [];
+    } catch (e) {}
+    return [];
+  }
+  function mmVoiceTargetCid(list) {
+    const arr = list || mmVoiceContacts();
+    if (arr.length) {
+      if (mmVoiceCidSel && arr.some(function (c) { return c && c.id === mmVoiceCidSel; })) return mmVoiceCidSel;
+      try {
+        const C = contactsLink();
+        const cur = C && typeof C.activeId === 'function' ? String(C.activeId() || '') : '';
+        if (cur && arr.some(function (c) { return c && c.id === cur; })) return cur;
+      } catch (e) {}
+      if (arr[0] && arr[0].id) return arr[0].id;
+    }
+    try {
+      const C = contactsLink();
+      if (C && typeof C.activeId === 'function') return String(C.activeId() || '') || 'ta';
+    } catch (e) {}
+    return 'ta';
+  }
+  function mmVoiceHasOverride(cid) {
+    return !!(cid && cid !== 'ta' && S.voice.byContact && typeof S.voice.byContact === 'object' &&
+      S.voice.byContact[cid] && typeof S.voice.byContact[cid] === 'object');
+  }
+  function mmSetVoiceField(cid, field, val) {
+    const allowed = ['voice', 'speed', 'pitch', 'q', 'emotion', 'emo'];
+    if (allowed.indexOf(field) < 0) return;
+    if (!cid || cid === 'ta') {
+      if (field === 'voice') S.voice.voice = String(val == null ? '' : val);
+      else if (field === 'speed') S.voice.speed = dec(val, DEF.voice.speed, 0.5, 2);
+      else if (field === 'pitch') S.voice.pitch = num(val, DEF.voice.pitch, -12, 12);
+      else if (field === 'q') S.voice.q = val === 'lite' ? 'lite' : 'hd';
+      else if (field === 'emotion') S.voice.emotion = !!val;
+      else if (field === 'emo') S.voice.emo = MM_EMOS.some(function (x) { return x[0] === val; }) ? val : DEF.voice.emo;
+      return;
+    }
+    if (!S.voice.byContact || typeof S.voice.byContact !== 'object') S.voice.byContact = {};
+    let ent = S.voice.byContact[cid];
+    if (!ent || typeof ent !== 'object') ent = S.voice.byContact[cid] = {};
+    if (field === 'voice') ent.voice = String(val == null ? '' : val);
+    else if (field === 'speed') ent.speed = dec(val, DEF.voice.speed, 0.5, 2);
+    else if (field === 'pitch') ent.pitch = num(val, DEF.voice.pitch, -12, 12);
+    else if (field === 'q') ent.q = val === 'lite' ? 'lite' : 'hd';
+    else if (field === 'emotion') ent.emotion = !!val;
+    else if (field === 'emo') ent.emo = MM_EMOS.some(function (x) { return x[0] === val; }) ? val : DEF.voice.emo;
+    S.voice.byContact[cid] = ent;
+  }
   function buildVoice(el) {
     const root = page(el);
-    const speedVal = Number(S.voice.speed) || 1;
-    const volVal = Number(S.voice.vol == null ? 100 : S.voice.vol);
+    const vContacts = mmVoiceContacts();
+    const vcid = mmVoiceTargetCid(vContacts);
+    mmVoiceCidSel = vcid;
+    const vcfg = mmVoiceCfg(vcid);
+    const vContact = vContacts.filter(function (c) { return c && c.id === vcid; })[0] || null;
+    const vContactName = vContact ? (String(vContact.name || '').trim() || vcid) : (vcid === 'ta' ? '默认联系人' : vcid);
+    const speedVal = Number(vcfg.speed) || 1;
+    const volVal = Number(S.voice.vol == null ? 100 : Number(S.voice.vol));
     const fmtSpeed = function (v) { return (Math.round(Number(v) * 100) / 100).toString() + '×'; };
     const owned = (S.voice.voices && S.voice.voices.length)
       ? '<div class="rp-syms" style="margin-top:8px">' + S.voice.voices.map(function (v) {
@@ -6986,17 +7823,37 @@
       return '<button type="button"' + (on ? ' class="on"' : '') + ' data-sys-act="pickmodel:' + esc(m) + '">' + esc(m) + '</button>';
     }).join('') + '</div>';
     const qSeg = [['hd', '高清'], ['lite', '省流']].map(function (x) {
-      return '<button type="button" data-v="' + x[0] + '"' + (S.voice.q === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>';
+      return '<button type="button"' + (vcfg.q === x[0] ? ' class="on"' : '') + ' data-sys-act="vcq:' + x[0] + '">' + x[1] + '</button>';
     }).join('');
     const emoSeg = MM_EMOS.map(function (x) {
-      return '<button type="button" data-v="' + x[0] + '"' + (S.voice.emo === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>';
+      return '<button type="button"' + (vcfg.emo === x[0] ? ' class="on"' : '') + ' data-sys-act="vcemo:' + x[0] + '">' + x[1] + '</button>';
     }).join('');
-    const pitch = Number(S.voice.pitch) || 0;
+    const pitch = Number(vcfg.pitch) || 0;
     const pitchTxt = (pitch > 0 ? '+' : '') + pitch;
+    const hasVo = mmVoiceHasOverride(vcid);
+    const vcHintText = function () {
+      if (vcid === 'ta') return '默认联系人使用全局音色；其他联系人各自独立，默认官方默认音色，互不影响。';
+      return mmVoiceHasOverride(vcid)
+        ? ('「' + vContactName + '」正在使用单独音色 / 参数，只影响与 TA 相关的朗读。')
+        : ('「' + vContactName + '」当前使用官方默认音色；改动任意一项就会为 TA 单独保存。');
+    };
+    const contactChips = vContacts.length > 1 ? vContacts.map(function (c) {
+      const nm = (c && (c.name || c.id)) || '联系人';
+      return '<button type="button" class="set-contact-chip' + (c.id === vcid ? ' on' : '') +
+        '" data-sys-act="vc-cid:' + esc(c.id) + '">' + esc(nm) + '</button>';
+    }).join('') : '';
+    const contactBar = contactChips
+      ? '<div class="set-contact-bar"><span class="set-contact-k">正在设置音色</span><div class="set-contact-chips">' + contactChips + '</div></div>'
+      : '';
+    const emoSwitch = '<button type="button" class="rp-switch' + (vcfg.emotion ? ' on' : '') +
+      '" role="switch" aria-checked="' + (vcfg.emotion ? 'true' : 'false') +
+      '" data-sys-act="vctg:emotion"><i></i></button>';
+    const resetBtn = '<button class="id-btn ghost" type="button" data-sys-act="vc-reset" data-vc-reset' +
+      (hasVo ? '' : ' style="display:none"') + '>恢复默认音色</button>';
     const noteText = mmVoiceNote || 'Key 只在本机；合成失败时会显示官方返回的原因。';
     const modelNote = mmModelNote || '内置官方在售的语音模型已铺在下面；点一枚优先使用，留空则自动轮询。官方名单接口若返回对话模型，会自动筛掉。';
     root.innerHTML = '<div class="rp-sec yg-sec">' +
-      hero('VOICE', 'MiniMax 语音', '填一个 Key 就能用：浏览器直连 MiniMax 官方 t2a_v2，音色走官方默认，想换再填 voice_id。Key 只存在本机；点读一句会把这句话的文字发给 MiniMax 合成。') +
+      hero('VOICE', 'MiniMax 语音', '填一个 Key 就能用：浏览器直连 MiniMax 官方 t2a_v2。音色按联系人分开存：上方切换联系人，各自设置 voice_id / 语速 / 音高 / 情绪。Key 只存在本机；点读一句会把这句话的文字发给 MiniMax 合成。') +
       group('g-voice', '01', '账号',
         card('MiniMax 语音', { key: 'mm', text: badgeText('mm') }, 'voice.on',
           '<label class="id-field"><span>API Key<small>只存在本机，不上传</small></span>' +
@@ -7014,17 +7871,19 @@
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="voice-play">念一句听听</button>' +
           '<button class="id-btn ghost" type="button" data-sys-act="voice-clear">清空 Key</button></div>')) +
       group('g-voice-model', '02', '音色与微调',
-        card('音色', null, null,
+        contactBar +
+        card('音色' + (vContacts.length > 1 ? ' · ' + esc(vContactName) : ''), null, null,
+          '<p class="rp-hint" data-vc-state>' + esc(vcHintText()) + '</p>' +
           '<label class="id-field"><span>voice_id<small>留空＝官方默认 ' + MM_DEF_VOICE + '；只有自己克隆 / 购买的音色才要填</small></span>' +
-          '<input class="id-input" type="search" autocomplete="off" data-sys-text="voice.voice" value="' +
-          esc(S.voice.voice) + '" placeholder="留空即可"></label>' +
+          '<input class="id-input" type="search" autocomplete="off" data-vc-text="voice" value="' +
+          esc(vcfg.voice) + '" placeholder="留空即可"></label>' +
           owned +
-          '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="mm-voices">读取我的音色</button></div>' +
+          '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="mm-voices">读取我的音色</button>' + resetBtn + '</div>' +
           '<div class="id-field" style="margin-top:12px"><span>音质<small>高清多留共鸣与齿音；省流更快、更省额度</small></span>' +
-          '<div class="rp-seg" data-sys-seg="voice.q">' + qSeg + '</div></div>' +
+          '<div class="rp-seg">' + qSeg + '</div></div>' +
           '<div class="id-field" style="margin-top:12px"><span>语速<small>0.5×–2.0×，默认 1.0×</small></span>' +
           '<div class="mm-slider"><input type="range" min="0.5" max="2" step="0.05" value="' + esc(String(speedVal)) +
-          '" data-mm-range="voice.speed" aria-label="语速"><em data-mm-speed>' + fmtSpeed(speedVal) + '</em></div></div>' +
+          '" data-vc-range="speed" aria-label="语速"><em data-mm-speed>' + fmtSpeed(speedVal) + '</em></div></div>' +
           '<div class="id-field" style="margin-top:12px"><span>音量<small>只影响本机朗读播放，不重新合成、不扣额度</small></span>' +
           '<div class="mm-slider"><input type="range" min="0" max="100" step="1" value="' + esc(String(volVal)) +
           '" data-mm-range="voice.vol" aria-label="朗读音量"><em data-mm-vol>' + Math.round(volVal) + '%</em></div></div>' +
@@ -7033,10 +7892,10 @@
           '<button type="button" data-sys-act="mmpitch:0" data-mm-pitch>' + pitchTxt + '</button>' +
           '<button type="button" data-sys-act="mmpitch:+1" aria-label="升半音">+</button></div></div>' +
           '<div class="id-field" style="margin-top:12px"><span>情绪<small>关掉最贴原音色；开着会改写语气</small></span>' +
-          '<div style="display:flex;justify-content:flex-end">' + sysSw('voice.emotion', S.voice.emotion) + '</div></div>' +
+          '<div style="display:flex;justify-content:flex-end">' + emoSwitch + '</div></div>' +
           '<div class="id-field" style="margin-top:12px"><span>情绪方式<small>开关打开、且模型是 2.8 才生效；自动档会认否定句</small></span>' +
-          '<div class="rp-syms" data-sys-seg="voice.emo">' + emoSeg + '</div></div>' +
-          '<p class="rp-hint">想更像 voice_id：音质高清、音高 0、语速 1、情绪关掉。</p>')) +
+          '<div class="rp-syms">' + emoSeg + '</div></div>' +
+          '<p class="rp-hint">想更像 voice_id：音质高清、音高 0、语速 1、情绪关掉。默认联系人用全局设置；其他联系人的 voice_id / 语速 / 音高 / 音质 / 情绪各自独立，没设过就走官方默认音色，不会沿用第一位联系人的音色；朗读时按当前联系人生效。音量与 Key 全局共用。</p>')) +
       group('g-voice-test', '03', '试听',
         card('念一句', null, null,
           '<textarea class="id-input" rows="3" data-sys-text="voice.test" placeholder="我在。今天也想和你说一会儿话。">' +
@@ -7075,6 +7934,12 @@
           '<p class="rp-hint">下载为 ZIP（只有一条时直接下 MP3），音频文件名就是朗读的文字内容；「已播放」只算点播过的，预取但没听的不算。同句同音色同参数第二次直接播缓存、不扣额度；最多 80 条 / 约 18MB，超出先丢最旧。</p>')) +
     '</div>';
 
+    const updateVcHint = function () {
+      const st = root.querySelector('[data-vc-state]');
+      if (st) st.textContent = vcHintText();
+      const rb = root.querySelector('[data-vc-reset]');
+      if (rb) rb.style.display = mmVoiceHasOverride(vcid) ? '' : 'none';
+    };
     root.querySelectorAll('[data-sys-text]').forEach(function (inp) {
       /* 输入即写入内存并防抖落盘：粘完 Key 直接返回关面板也不丢；失焦时再清洗 / 去空白 */
       inp.addEventListener('input', function () {
@@ -7093,9 +7958,33 @@
         syncSys(root);
       });
     });
-    root.querySelectorAll('[data-mm-range]').forEach(function (inp) {
-      const path = inp.dataset.mmRange;
+    root.querySelectorAll('[data-vc-text]').forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        mmSetVoiceField(vcid, inp.dataset.vcText, inp.value);
+        save();
+      });
+      inp.addEventListener('change', function () {
+        inp.value = inp.value.trim();
+        mmSetVoiceField(vcid, inp.dataset.vcText, inp.value);
+        saveNow();
+        paintGrid();
+        updateVcHint();
+      });
+    });
+    root.querySelectorAll('[data-mm-range],[data-vc-range]').forEach(function (inp) {
+      const vcField = inp.dataset.vcRange || '';
+      const path = inp.dataset.mmRange || '';
       const apply = function (commit) {
+        if (vcField) {
+          const cur = Number(mmVoiceCfg(vcid)[vcField]);
+          const raw = dec(inp.value, cur, Number(inp.min), Number(inp.max));
+          const v = Math.round(raw * 100) / 100;
+          mmSetVoiceField(vcid, vcField, v);
+          const o = root.querySelector('[data-mm-speed]');
+          if (o) o.textContent = fmtSpeed(v);
+          if (commit) { saveNow(); paintGrid(); updateVcHint(); } else save();
+          return;
+        }
         const raw = dec(inp.value, getP(path), Number(inp.min), Number(inp.max));
         const v = path === 'voice.speed' ? Math.round(raw * 100) / 100 : Math.round(raw);
         setP(path, v);
@@ -7132,18 +8021,55 @@
 
     let mmDlBusy = false;
     mount(root, async function (act) {
+      if (act.indexOf('vc-cid:') === 0) {
+        saveNow();
+        mmVoiceCidSel = act.slice(7);
+        rerender(el, buildVoice);
+        return;
+      }
+      if (act.indexOf('vcq:') === 0) {
+        mmSetVoiceField(vcid, 'q', act.slice(4));
+        saveNow();
+        rerender(el, buildVoice);
+        return;
+      }
+      if (act.indexOf('vcemo:') === 0) {
+        mmSetVoiceField(vcid, 'emo', act.slice(6));
+        saveNow();
+        rerender(el, buildVoice);
+        return;
+      }
+      if (act.indexOf('vctg:') === 0) {
+        const fld = act.slice(5);
+        if (fld === 'emotion') {
+          mmSetVoiceField(vcid, 'emotion', !mmVoiceCfg(vcid).emotion);
+          saveNow();
+          rerender(el, buildVoice);
+        }
+        return;
+      }
+      if (act === 'vc-reset') {
+        if (vcid !== 'ta' && S.voice.byContact && S.voice.byContact[vcid]) {
+          delete S.voice.byContact[vcid];
+          saveNow();
+          rerender(el, buildVoice);
+          toast('已恢复默认音色');
+        }
+        return;
+      }
       if (act.indexOf('mmpitch:') === 0) {
         const d = act.slice(8);
-        const cur = Number(S.voice.pitch) || 0;
+        const cur = Number(mmVoiceCfg(vcid).pitch) || 0;
         const next = d === '0' ? 0 : Math.max(-12, Math.min(12, cur + (d === '+1' ? 1 : -1)));
-        S.voice.pitch = next;
+        mmSetVoiceField(vcid, 'pitch', next);
         saveNow();
         const val = root.querySelector('[data-mm-pitch]');
         if (val) val.textContent = (next > 0 ? '+' : '') + next;
+        updateVcHint();
         return;
       }
       if (act.indexOf('pickvoice:') === 0) {
-        S.voice.voice = act.slice(9);
+        mmSetVoiceField(vcid, 'voice', act.slice(9));
         saveNow();
         rerender(el, buildVoice);
         return;
@@ -7172,7 +8098,7 @@
         const ta = root.querySelector('[data-sys-text="voice.test"]');
         const text = ta && ta.value.trim() ? ta.value.trim() : '我在。今天也想和你说一会儿话。';
         note('正在合成…');
-        YanioSystem.mmTest(text).then(function (r) {
+        YanioSystem.mmTest(text, vcid).then(function (r) {
           const m = r && r.model ? ('（' + r.model + '）') : '';
           note(r.ok ? ('正在播放' + m + '。') : ('合成失败：' + r.msg));
         });
@@ -7616,6 +8542,7 @@
     add('桌面数据', [(HS.cards || []).length + ' 字卡',
       (HS.photos || []).length + ' 照片',
       (HS.moments || []).length + ' 动态'].join(' / '));
+    add('流畅模式', (perfOn() ? '开' : '关') + '（' + (perfDeviceLow() ? '旧系统 / 低配 · 已精简重特效' : '性能充足') + '）');
     add('控制中心', '音效' + (S.sound.on ? '开' : '关') + ' · 音量' + S.sound.vol +
       ' · 铃声' + ringShort() + ' · 保活' + (S.keep.on ? '开' : '关') +
       ' · 前台弹窗' + (S.notify.banner ? '开' : '关') +
@@ -7634,6 +8561,7 @@
       add('后台保活', (ks.on ? '开' : '关') + ' · 策略' + keepModeName(ks.mode) +
         (ks.mode === 'auto' ? ('（实际' + (ks.effective === 'bg' ? '后台优先' : '混音优先') + '）') : '') +
         ' · 实际保活=' + elapsedText(ks.ms || 0) +
+        ' · 今日保活=' + keepDurText(keepTodayInfo().total) + '（' + keepTodaySegsText(keepTodayInfo()) + '）' +
         ' · 播放' + (ks.audio ? '是' : '否') + ' · ctx=' + ks.ctx +
         ' · audio=' + (ks.el ? (ks.el.state + '@' + ks.el.volume) : '无') +
         ' · session=' + (ks.session || '不支持') +
@@ -7669,6 +8597,17 @@
     const root = page(el);
     root.innerHTML = '<div class="rp-sec yg-sec">' +
       hero('DIAG', '信息诊断', '本机的环境、存储、能力自检、屏幕诊断与最近错误。整段可以复制或导出留档。') +
+      group('g-perf', '00', '流畅模式',
+        card('流畅模式', { key: 'perf', text: perfOn() ? (perfDeviceLow() ? '已开启 · 建议保持' : '已开启 · 可关闭') : '已关闭' }, 'perf.on',
+          '<p class="rp-hint" data-perf-hint>' + esc(perfHintText()) + '</p>' +
+          '<div class="rp-note">' +
+            '<b>开启流畅模式会关闭 / 精简什么</b>' +
+            '<p>1. 桌面离屏页：只绘制当前页与相邻页，另外两页暂不绘制；图标、数据、点击和翻页都还在，翻过去立即显示，装修模式下全部显示。</p>' +
+            '<p>2. 雪迹（仅旧 iOS / 低配设备）：关闭雪地压痕与雪丘模糊滤镜、飘雪 / 闪点 / 落笔动画、夜间画布滤镜，画布改用轻量雪地背景；写字、画画、发送、记录、导出都不受影响。</p>' +
+            '<p>3. 首页（仅旧 iOS / 低配设备）：关闭向日葵卡片的持续摆动。</p>' +
+            '<p>4. 启动（仅旧 iOS / 低配设备）：雪迹 / 触碰大存档推迟约 1.5 秒解析，角标和后台补扫会稍晚一点出现。</p>' +
+            '<p>安卓 / 新设备通常不会卡：开启时只执行第 1 条离屏页优化与缓存，不会关闭雪迹滤镜、飘雪动画或首页效果。关闭流畅模式则全部恢复。</p>' +
+          '</div>')) +
       group('g-diag-check', '01', '自检',
         card('能力检查', { key: 'diagck', text: '读取中' }, null,
           '<div class="diag-checks" data-diag-checks>正在检查…</div>' +
@@ -7687,6 +8626,7 @@
         card('保活状态', { text: '实时' }, null,
           '<div class="diag-checks" data-keep-diag>正在读取…</div>' +
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="keepdiag-run">刷新保活状态</button></div>' +
+          '<p class="rp-hint" data-keep-advice' + (keepAdviceText() ? '' : ' hidden') + '>' + esc(keepAdviceText()) + '</p>' +
           '<p class="rp-hint">查手机锁屏后收不到消息时看这里：保活策略、AudioContext、音频元素、audioSession、隐藏补播与最近中断 / 恢复事件。</p>')) +
       group('g-notify-diag', '04', '通知',
         card('后台通知状态', { text: '实时' }, null,
@@ -7947,6 +8887,7 @@
     setTimeout(function () { kaSync(); }, 1200);
   }
   applyNight();
+  applyPerfMode();
   setTimeout(dndTick, 1500);
 
   window.YanioControl = {
@@ -7954,6 +8895,9 @@
     close: close,
     isOpen: function () { return openOn; },
     settings: function () { return S; },
+    perfOn: perfOn,
+    perfLow: perfDeviceLow,
+    applyPerfMode: applyPerfMode,
     banner: showBanner,
     routeNotify: routeNotify,
     clearNotify: function (route, dmId, before, cid) {

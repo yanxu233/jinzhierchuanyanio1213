@@ -55,12 +55,13 @@
     }
     return /[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(String(text || ''));
   }
-  function btnHTML(text, mine) {
+  function btnHTML(text, mine, cid) {
     if (mine && !allowMine()) return '';
     if (!enabled() || !btnOn() || !speakable(text)) return '';
     var t = String(text || '');
     return '<span class="sms-voice-guard" aria-hidden="true"></span>' +
       '<button type="button" class="sms-voice-btn" data-vtext="' + escAttr(t) +
+      '" data-vcid="' + escAttr(cid || '') +
       '" aria-label="朗读这条消息" title="点一下朗读 · 再点停止">' + ICON_PLAY + '</button>';
   }
   function resetBtn(btn) {
@@ -81,7 +82,7 @@
     if (sys && typeof sys.stopSpeak === 'function') { try { sys.stopSpeak(); } catch (e) {} }
     resetAll();
   }
-  function startSpeak(text, btn) {
+  function startSpeak(text, btn, cid) {
     var t = String(text == null ? '' : text);
     var sys = findSys();
     if (!sys || !speakable(t)) return;
@@ -97,7 +98,7 @@
       var v = Math.max(0, Math.min(1, Number(p) || 0));
       btn.style.setProperty('--vp', String(v));
     };
-    sys.speak(t, { onEnd: onEnd, onProgress: onProgress }).then(function (r) {
+    sys.speak(t, { contactId: cid || '', onEnd: onEnd, onProgress: onProgress }).then(function (r) {
       if (!btn) return;
       btn.classList.remove('busy');
       if (r && r.ok) {
@@ -115,14 +116,14 @@
       }
     }, function () { if (btn) resetBtn(btn); });
   }
-  function speak(text) {
+  function speak(text, cid) {
     var t = String(text == null ? '' : text);
     var btns = document.querySelectorAll('.sms-voice-btn');
     var btn = null;
     for (var i = 0; i < btns.length; i++) {
       if (btns[i].dataset.vtext === t) { btn = btns[i]; break; }
     }
-    startSpeak(t, btn);
+    startSpeak(t, btn, cid || '');
   }
 
   document.addEventListener('pointerdown', function (e) {
@@ -141,7 +142,7 @@
     e.stopPropagation();
     if (btn.classList.contains('busy')) return;
     if (btn.classList.contains('playing')) { stopAll(); return; }
-    startSpeak(btn.dataset.vtext || '', btn);
+    startSpeak(btn.dataset.vtext || '', btn, btn.dataset.vcid || '');
   }, true);
 
   window.addEventListener('yanio:panel-close', stopAll);

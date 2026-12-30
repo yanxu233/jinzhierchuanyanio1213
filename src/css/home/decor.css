@@ -33,7 +33,7 @@
   display:none;overflow:hidden;pointer-events:none;
   background-position:50% 50%;background-size:cover;background-repeat:no-repeat;
   transform-origin:50% 50%;
-  will-change:transform,filter,opacity;
+  /* 壁纸层是静态的：不要常驻 will-change，避免一直占着一张全屏合成层 */
 }
 .home.has-wall .decor-wall{display:block}
 .home.has-wall .scene{background:transparent}
@@ -88,13 +88,22 @@
 }
 .w-weather{--dc-op:var(--dc-op-weather,1)}
 .w-cal{--dc-op:var(--dc-op-cal,1)}
-/* 第二页卡片也接各自的不透明度变量（克隆预览同样自动跟随） */
+/* 第二页起所有卡片也接各自的不透明度变量（克隆预览同样自动跟随） */
+.p2-music{--dc-op:var(--dc-op-music,1)}
+.p2-checkrec{--dc-op:var(--dc-op-checkrec,1)}
+.p2-favs{--dc-op:var(--dc-op-favs,1)}
 .p2-xprof{--dc-op:var(--dc-op-xprof,1)}
+.p3-heart{--dc-op:var(--dc-op-heart,1)}
+.p3-snow{--dc-op:var(--dc-op-snow,1)}
 .p2-sun{--dc-op:var(--dc-op-sun,1)}
+.p4-usage{--dc-op:var(--dc-op-usage,1)}
+.p4-mail{--dc-op:var(--dc-op-mail,1)}
 /* 自定义玻璃色：按每张卡自己的 --dc-op 乘进 alpha */
 .home.has-glass-tint .home-wall,
 .home.has-glass-tint .w-card,
-.home.has-glass-tint .p2-card{
+.home.has-glass-tint .p2-card,
+.home.has-glass-tint .p3-mini,
+.home.has-glass-tint .cw-card{
   background:rgba(var(--dc-glass-rgb,255,255,255),calc(var(--dc-glass-a,.78) * var(--dc-op,1)));
 }
 .dock{
@@ -178,8 +187,11 @@
     linear-gradient(rgba(255,255,255,calc(1 - var(--dc-post-op,1))),rgba(255,255,255,calc(1 - var(--dc-post-op,1)))),
     var(--dc-img);
 }
-/* 第二页卡片（动态主页 / 向日葵 / 联系人收藏）：同一套背景图 + 白纱，跟随整卡不透明度 */
-.p2-card.has-img::after{
+/* 第二页起卡片（音乐 / 查岗 / 收藏 / 动态主页 / 心跳 / 雪迹 / 向日葵 / 今日使用 / 信箱）：
+   同一套背景图 + 白纱，跟随整卡不透明度 */
+.p2-card.has-img::after,
+.p3-mini.has-img::after,
+.cw-card.has-bg::after{
   content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
   background-size:cover;background-position:center;
   opacity:var(--dc-op,1);
@@ -231,7 +243,8 @@
 .home.decor-on .app-ic,
 .home.decor-on .home-wall,
 .home.decor-on .w-card,
-.home.decor-on .p2-card{outline:1.5px dashed rgba(38,36,31,.16);outline-offset:2px}
+.home.decor-on .p2-card,
+.home.decor-on .p3-mini{outline:1.5px dashed rgba(38,36,31,.16);outline-offset:2px}
 .home.decor-on .dock{outline:1.5px dashed rgba(38,36,31,.1);outline-offset:3px}
 /* 外框关掉时别在空处再画一圈：虚线改画在四枚图标自己身上 */
 .home.decor-on.dock-noframe .dock{outline:0}
@@ -458,6 +471,7 @@
 /* 第二页卡片预览：宽度贴近桌面比例，卡片内容再长也只在预览框里 */
 .dc-pv-slot .dc-pv-clone.p2-card{width:210px!important;max-width:100%;flex:none}
 .dc-pv-slot .dc-pv-clone.p2-sun{width:220px!important}
+.dc-pv-slot .dc-pv-clone.p3-mini{width:150px!important;max-width:100%;height:auto!important;min-height:0!important;aspect-ratio:auto!important;flex:none}
 .dc-pv-slot .dc-pv-clone .p2-sun-art{animation:none!important}
 .dc-pv-slot .dc-pv-clone .w-temp{font-size:30px}
 .dc-pv-slot .dc-pv-clone .w-day{font-size:34px}
@@ -605,7 +619,7 @@ button.dc-font-row{cursor:pointer;-webkit-appearance:none;appearance:none}
   font-style:normal;font-size:11px;color:rgba(38,36,31,.45);
   font-variant-numeric:tabular-nums;
 }
-.dc-slider-ctl{display:flex;align-items:center;gap:8px}
+.dc-slider-ctl{display:flex;align-items:center;gap:8px;touch-action:pan-y}
 .dc-step{
   flex:none;width:34px;height:34px;border-radius:11px;
   display:grid;place-items:center;
@@ -639,6 +653,10 @@ button.dc-font-row{cursor:pointer;-webkit-appearance:none;appearance:none}
 .dc-slider input[type=range]::-moz-range-thumb{
   width:16px;height:16px;border:3px solid #fbfaf6;border-radius:50%;background:#26241f;
   box-shadow:0 2px 6px rgba(0,0,0,.28);
+}
+/* 触屏不让原生 range 抢走纵向滚动手势：由 decor.js 识别横向拖动后再改值 */
+@media (hover:none),(pointer:coarse){
+  .dc-slider input[type=range]{pointer-events:none}
 }
 
 /* 相册缩略图 */
@@ -857,6 +875,13 @@ button.dc-font-row{cursor:pointer;-webkit-appearance:none;appearance:none}
 }
 .cw-photo-edit img{width:100%;height:100%;object-fit:cover;display:block}
 .cw-photo-edit span{font-size:11px;color:rgba(38,36,31,.42)}
+.cw-bg-edit{
+  height:88px;margin:0 0 6px;border-radius:12px;overflow:hidden;
+  background:#f3f2ee;border:1px solid rgba(38,36,31,.06);
+  display:grid;place-items:center;
+}
+.cw-bg-edit img{width:100%;height:100%;object-fit:cover;display:block}
+.cw-bg-edit span{font-size:11px;color:rgba(38,36,31,.42)}
 .cw-opts{
   margin:10px 0 0;border-radius:14px;overflow:hidden;
   background:rgba(38,36,31,.035);border:1px solid rgba(38,36,31,.05);

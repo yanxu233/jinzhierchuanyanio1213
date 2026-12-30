@@ -1,6 +1,6 @@
 /* yanio · 桌面第三页：音乐（网易云）
    - 搜索网易云歌曲、粘贴歌曲 ID / 链接 / 歌单链接导入、热歌榜等榜单
-   - 第三方公开接口（非官方）仅用于搜索 / 歌单 / 歌词等元数据与会员歌字节探测；播放统一走网易云官方免费外链（会员 / 付费曲不播放，不绕过会员付费）；导入链接可勾选移除会员音乐，曲库可一键检测移除
+   - 第三方公开接口（非官方）仅用于搜索 / 歌单 / 歌词等元数据与会员歌字节探测；播放：未登录 / 未填自建接口走网易云官方免费外链，填了 NeteaseCloudMusicApi 与 MUSIC_U 后先按账号权益取播放地址（无权益 / 接口失败自动回退外链，不绕过会员付费）；导入链接可勾选移除会员音乐，曲库可一键检测移除
    - 曲库 / 歌单 / 收藏 / 播放队列 / 同步歌词 / 一起听（按联系人存概率与冷却）/ 本机音频导入
    - 元数据与记录存 yanio.music.v1，本机音频存 IndexedDB yanio-music */
 (function () {
@@ -93,6 +93,7 @@
     lyricCache: {},
     lyricPromises: {},
     lyricState: {},
+    lyricSeq: {},
     trackUrls: {},
     token: 0,
     playing: false,
@@ -121,6 +122,7 @@
     srcList: [],
     srcIdx: 0,
     fallbackBusy: false,
+    apiRetried: false,
     playOpts: null
   };
 
@@ -152,7 +154,11 @@
   function contactList() {
     const C = contactsApi();
     if (!C || typeof C.list !== 'function') return [];
-    try { return C.list() || []; } catch (e) { return []; }
+    try {
+      const list = C.list() || [];
+      if (typeof C.accountOn !== 'function') return list;
+      return list.filter(function (c) { return c && c.id && C.accountOn(c.id, 'music'); });
+    } catch (e) { return []; }
   }
   function allContacts() {
     const l = contactList();
@@ -166,12 +172,21 @@
     return 'ta';
   }
   function contactExists(id) {
+    id = String(id || '');
+    if (!id) return false;
+    const C = contactsApi();
+    if (C && typeof C.list === 'function' && typeof C.accountOn === 'function') {
+      return contactList().some(function (c) { return c && c.id === id; });
+    }
     return allContacts().some(function (c) { return c && c.id === id; });
   }
   function validCid(id) {
-    if (id && contactExists(String(id))) return String(id);
-    const l = allContacts();
-    return l[0] ? l[0].id : 'ta';
+    const l = contactList();
+    if (id && l.some(function (c) { return c && c.id === String(id); })) return String(id);
+    if (l[0]) return l[0].id;
+    const C = contactsApi();
+    if (C && typeof C.accountOn === 'function') return '';
+    return 'ta';
   }
   function contactName(id) {
     const C = contactsApi();
@@ -342,6 +357,9 @@
     if (nm.from === 'me') {
       markMusicActive(cid);
       relayOutgoing(cid, nm);
+      if (nm.type === 'text' && H.social && typeof H.social.onUserMessage === 'function') {
+        try { H.social.onUserMessage('music', { kind: 'text', text: nm.text || '', at: nm.at, from: 'me' }, th.messages, cid); } catch (e) {}
+      }
     } else if (nm.from === 'ta' && !(opts && opts.silent) && nm.type !== 'sys' && !nm.recalled) {
       const kind = nm.type === 'img' ? 'image' : nm.type;
       const preview = nm.type === 'track'
@@ -773,6 +791,7 @@
       if (!x || typeof x !== 'object') return;
       const text = String(x.text || '').trim();
       if (!text) return;
+      if (M.isBadLyricPayload && M.isBadLyricPayload(text)) return;
       out.excerpts.push({
         id: String(x.id || uid('mx')), cid: String(x.cid || ''), trackId: String(x.trackId || ''),
         text: text.slice(0, 500), at: Number(x.at) || Date.now()
@@ -1116,6 +1135,51 @@
     const sep = path.indexOf('?') >= 0 ? '&' : '?';
     const url = base + path + sep + 'timestamp=' + Date.now() + (ck ? '&cookie=' + encodeURIComponent('MUSIC_U=' + ck) : '');
     return fetchText(url, ms || 9000);
+  }
+  /* 自建接口解析的播放地址只放内存缓存（按回包 expi，最长 20 分钟）：不写库、过期或播放报错立即清零重取。
+     旧接口没有 /song/url/v1 时退回 /song/url（320k），两者都拿不到完整地址就交给官方免费外链兜底。 */
+  const ncmStreamCache = Object.create(null);
+  function ncmHasApi() {
+    return !!(DB && ncmBase());
+  }
+  function ncmCacheTtlMs(row) {
+    const expi = row && row.expi > 0 ? row.expi : 600;
+    return Math.max(60 * 1000, Math.min(20 * 60 * 1000, expi * 1000 - 60 * 1000));
+  }
+  function ncmCacheGet(nid) {
+    const hit = ncmStreamCache[String(nid)];
+    if (!hit) return '';
+    if (Date.now() >= hit.at + hit.ttl) { delete ncmStreamCache[String(nid)]; return ''; }
+    return hit.url;
+  }
+  function ncmCachePut(nid, row) {
+    if (!row || !row.url) return;
+    ncmStreamCache[String(nid)] = { url: row.url, at: Date.now(), ttl: ncmCacheTtlMs(row) };
+  }
+  function ncmCacheClear(nid) {
+    if (nid != null) delete ncmStreamCache[String(nid)];
+  }
+  function ncmCacheReset() {
+    Object.keys(ncmStreamCache).forEach(function (k) { delete ncmStreamCache[k]; });
+  }
+  async function fetchNcmStreamUrl(track) {
+    if (!track || !track.nid || !ncmHasApi()) return '';
+    const nid = String(track.nid);
+    const hit = ncmCacheGet(nid);
+    if (hit) return hit;
+    const paths = [M.ncmSongUrlPath(nid, 'exhigh'), M.ncmSongUrlLegacyPath(nid)];
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i];
+      if (!path) continue;
+      const txt = await ncmAsk(path, 9000);
+      if (!txt) continue;
+      const row = M.parseNcmSongUrl(txt);
+      if (row.url) {
+        ncmCachePut(nid, row);
+        return row.url;
+      }
+    }
+    return '';
   }
   function syncProfile(force) {
     if (!DB.ncmCookie) { DB.ncmProfile = null; saveSoon(); return Promise.resolve(null); }
@@ -1638,6 +1702,7 @@
   /* ---------------- 歌词 ---------------- */
   function lyricOverride(track) {
     if (!track || !track.lrc || !String(track.lrc).trim()) return null;
+    if (M.isBadLyricPayload && M.isBadLyricPayload(track.lrc)) return null;
     return M.parseLrc(track.lrc);
   }
   function lyricInfo(track) {
@@ -1685,6 +1750,7 @@
       delete UI.lyricPromises[key];
     }
     UI.lyricState[key] = 'loading';
+    const seq = (UI.lyricSeq[key] = (UI.lyricSeq[key] || 0) + 1);
     const urls = M.METING_BASES.map(function (b) { return M.metingUrl(b, 'lrc', track.nid); });
     const p = new Promise(function (resolve) {
       let settled = false;
@@ -1692,8 +1758,9 @@
       const finish = function (parsed) {
         if (settled) return;
         settled = true;
+        if (UI.lyricSeq[key] !== seq) { resolve(parsed || { synced: false, lines: [] }); return; }
         delete UI.lyricPromises[key];
-        if (parsed) {
+        if (parsed && parsed.lines && parsed.lines.length) {
           UI.lyricCache[key] = parsed;
           delete UI.lyricState[key];
           const keys = Object.keys(UI.lyricCache);
@@ -1702,16 +1769,26 @@
           UI.lyricState[key] = 'fail';
         }
         if (DB && DB.currentId === key && alive()) render();
-        resolve(parsed || { synced: false, lines: [] });
+        resolve(parsed && parsed.lines && parsed.lines.length ? parsed : { synced: false, lines: [] });
       };
-      if (!left) { finish(null); return; }
+      const tryOwnApi = function () {
+        if (!ncmHasApi()) { finish(null); return; }
+        ncmAsk('/lyric?id=' + encodeURIComponent(track.nid), 9000).then(function (txt) {
+          if (settled) return;
+          const parsed = M.parseLyricResponse ? M.parseLyricResponse(txt || '') : null;
+          if (parsed && parsed.lines && parsed.lines.length) finish(parsed);
+          else finish(null);
+        }).catch(function () { finish(null); });
+      };
+      if (!left) { tryOwnApi(); return; }
       urls.forEach(function (u) {
         fetchText(u, LRC_MS).then(function (txt) {
           if (settled) return;
-          const parsed = M.parseLrc(txt || '');
-          const ok = parsed.lines.length > 0 && (parsed.synced || (!/[<>]/.test(txt || '') && String(txt || '').length < 4000));
+          /* 限流 JSON / 错误页 / 乱码直接判失败，继续等另一个源，不缓存脏数据 */
+          const parsed = M.parseLyricResponse ? M.parseLyricResponse(txt || '') : M.parseLrc(txt || '');
+          const ok = parsed && parsed.lines && parsed.lines.length > 0;
           if (ok) finish(parsed);
-          else if (--left === 0) finish(null);
+          else if (--left === 0) tryOwnApi();
         });
       });
     });
@@ -1891,9 +1968,17 @@
   async function resolveStreamList(track) {
     if (!track) return [];
     if (track.source === 'ncm' && track.nid) {
-      /* 只用网易云官方免费外链：会员 / 付费曲会返回错误页，不会拿到完整音频 */
+      /* 填了自己的接口与 Cookie：先取账号权益内的完整地址（VIP 完整音频，非 VIP 试听被过滤），
+         接口失败 / 未登录自动回退官方免费外链；外链同时留作下一兜底 */
       const outer = M.ncmOuterUrl(track.nid);
-      return outer ? [outer] : [];
+      let apiUrl = '';
+      if (ncmHasApi()) {
+        try { apiUrl = await fetchNcmStreamUrl(track); } catch (e) { apiUrl = ''; }
+      }
+      const list = [];
+      if (apiUrl) list.push(apiUrl);
+      if (outer && list.indexOf(outer) < 0) list.push(outer);
+      return list;
     }
     if (track.source === 'url' && track.url) return [track.url];
     if (track.source === 'local') {
@@ -1930,8 +2015,10 @@
     if (DB.qi < 0) DB.qi = 0;
   }
   function audioFailToast(track) {
-    if (track && track.source === 'ncm') toast('这首歌暂无免费播放源（会员 / 付费曲请到官方网易云收听）', 3400);
-    else toast('播放失败，换一首试试', 2600);
+    if (track && track.source === 'ncm') {
+      if (ncmHasApi()) toast('这首歌没取到完整播放地址（检查接口地址、MUSIC_U 与网易云会员是否有效）', 3600);
+      else toast('这首歌暂无免费播放源（会员曲可先在设置里填网易云接口与 MUSIC_U 再用自己账号播放）', 3600);
+    } else toast('播放失败，换一首试试', 2600);
   }
   function loadAndPlay(token, track, startAt) {
     const audio = ensureAudio();
@@ -1997,6 +2084,24 @@
     if (token !== UI.token || UI.fallbackBusy || !DB) return;
     UI.fallbackBusy = true;
     try {
+      const failedUrl = UI.srcList[UI.srcIdx] || '';
+      const outer = track && track.source === 'ncm' ? M.ncmOuterUrl(track.nid) : '';
+      const failedFromApi = !!failedUrl && failedUrl !== outer;
+      if (track && track.source === 'ncm' && track.nid) ncmCacheClear(track.nid);
+      /* 接口给的地址过期 / CDN 报错：先清缓存重取一次新地址，再退官方外链 */
+      if (failedFromApi && !UI.apiRetried && ncmHasApi()) {
+        UI.apiRetried = true;
+        const fresh = await fetchNcmStreamUrl(track);
+        if (token !== UI.token) return;
+        if (fresh && fresh !== failedUrl) {
+          UI.srcList = [fresh];
+          if (outer && outer !== fresh) UI.srcList.push(outer);
+          UI.srcIdx = 0;
+          UI.fallbackBusy = false;
+          loadAndPlay(token, track, UI.pendingSeek || 0);
+          return;
+        }
+      }
       if (UI.srcIdx + 1 < UI.srcList.length) {
         UI.srcIdx++;
         UI.fallbackBusy = false;
@@ -2022,6 +2127,7 @@
     const token = UI.token;
     UI.loading = true;
     UI.fallbackBusy = false;
+    UI.apiRetried = false;
     UI.srcList = [];
     UI.srcIdx = 0;
     UI.playOpts = opts;
@@ -2230,6 +2336,7 @@
     if (!DB || !track || !lines || !lines.length) return null;
     opts = opts || {};
     const text = lines.join(' / ').slice(0, 500);
+    if (M.isBadLyricPayload && M.isBadLyricPayload(text)) return null;
     const x = { id: uid('mx'), cid: String(cid || ''), trackId: track.id, text: text, at: Date.now() };
     DB.excerpts.unshift(x);
     if (DB.excerpts.length > MAX_EXCERPTS) DB.excerpts = DB.excerpts.slice(0, MAX_EXCERPTS);
@@ -2245,6 +2352,7 @@
       const x = DB.excerpts[i];
       if (trackId && x.trackId !== trackId) continue;
       if (cid && x.cid && x.cid !== cid) continue;
+      if (M.isBadLyricPayload && M.isBadLyricPayload(x.text)) continue;
       return x;
     }
     return null;
@@ -2351,6 +2459,11 @@
     if (now < inv.due) return;
     if (inv.state === 'later') {
       inv.state = 'accepted'; inv.decidedAt = now;
+      if (DB.together && DB.together.cid && DB.together.cid !== cid) {
+        inv.state = 'rejected';
+        saveSoon();
+        return;
+      }
       startTogether(cid, inv.id, true);
       const t = currentTrack();
       toast(contactName(cid) + ' 想好了，一起听吧', 2200);
@@ -2361,6 +2474,12 @@
     const outcome = M.resolveInvite(Math.random, cfg.acceptPct, cfg.laterPct);
     if (outcome === 'accepted') {
       inv.state = 'accepted'; inv.decidedAt = now;
+      if (DB.together && DB.together.cid && DB.together.cid !== cid) {
+        /* 已经在和别的联系人一起听：这条邀请不能再把一起听对象顶掉 */
+        inv.state = 'rejected';
+        saveSoon();
+        return;
+      }
       startTogether(cid, inv.id, true);
       toast(contactName(cid) + ' 答应了，一起听《' + (inv.trackTitle || (currentTrack() && currentTrack().title) || '') + '》', 2400);
       if (cfg.autoChat) postChat(cid, 'ta', '好呀，一起听。', { musicInviteAnswer: 1 });
@@ -2402,7 +2521,8 @@
     }
   }
   function maybeInvite(cid, silent) {
-    if (!DB || !alive()) return;
+    if (!DB) return;
+    if (!cid || !contactExists(cid)) return;
     if (!chatPermCan('proact', 'music', cid)) return;
     if (DB.together) return;
     const inv = latestInvite(cid);
@@ -2526,6 +2646,26 @@
     saveSoon();
     return true;
   }
+  function sendDmImageFile(file) {
+    if (!file || !UI.dmCid) return;
+    const okType = /^image\//i.test(String(file.type || '')) ||
+      /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i.test(String(file.name || ''));
+    if (!okType) { toast('请选择图片文件'); return; }
+    const cid = UI.dmCid;
+    compressImageFile(file, 960, 0.78, 280000).then(function (url) {
+      if (!url) { toast('图片没处理成功，换一张小一点的试试'); return; }
+      if (!alive() || UI.dmCid !== cid) return;
+      let ref = url;
+      try {
+        const M = window.Y && Y.store && Y.store.media;
+        if (M && typeof M.hold === 'function') ref = M.hold(url, 'music-dm') || url;
+      } catch (e) {}
+      dmPush(cid, { from: 'me', type: 'img', img: ref, text: '图片' });
+      dmQueueReply(cid, '图片', 'img');
+      saveSoon();
+      if (UI.tab === 'dm' && UI.dmCid === cid) render();
+    });
+  }
   function sendDmText() {
     if (!DB || !UI.dmCid) return;
     const cid = UI.dmCid;
@@ -2568,7 +2708,13 @@
     Object.keys(DB.dms).forEach(function (cid) {
       const th = DB.dms[cid];
       if (!th || !Array.isArray(th.pending) || !th.pending.length) return;
-      if (!contactExists(cid)) { th.pending = []; return; }
+      if (!contactExists(cid)) {
+        /* 音乐私信账号关闭时暂停待发回复，联系人被删除才清掉 */
+        const CR = contactsApi();
+        const rec = (CR && typeof CR.get === 'function') ? CR.get(cid) : null;
+        if (rec) return;
+        th.pending = []; return;
+      }
       if (!chatPermCan('reply', 'music', cid)) { th.pending = []; return; }
       const due = th.pending.filter(function (p) { return p && now >= (Number(p.at) || 0); });
       if (!due.length) return;
@@ -2591,9 +2737,65 @@
       }
     }
   }
+  /* ---------------- 后台接收：音乐私信与一起听邀请 ----------------
+     以前 tickInvites / tickDm 只在面板打开时的 1 秒 interval 里跑；面板一关就停，
+     回复和邀请全堆到点开那一刻才出现。这里常驻一个按到期时间挂的调度器，
+     面板关闭也跑；回前台 / 切回页面 / 别的窗口写入时立刻补算。 */
+  let bgTimer = 0;
+  function musicAppOff() { try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('music')); } catch (e) { return false; } }
+  function bgNextDue() {
+    if (!DB) return 0;
+    let due = 0;
+    const take = function (t) { if (t && (!due || t < due)) due = t; };
+    Object.keys(DB.dms || {}).forEach(function (cid) {
+      const th = DB.dms[cid];
+      if (!th || !Array.isArray(th.pending)) return;
+      th.pending.forEach(function (p) { if (p && p.at) take(Number(p.at)); });
+    });
+    (DB.invites || []).forEach(function (inv) {
+      if (!inv || !inv.due) return;
+      if (inv.by === 'me' && (inv.state === 'pending' || inv.state === 'later')) take(Number(inv.due));
+      else if (inv.by === 'ta' && inv.state === 'later' && !DB.together) take(Number(inv.due));
+    });
+    return due;
+  }
+  function scheduleMusicBg(soon) {
+    if (bgTimer) { clearTimeout(bgTimer); bgTimer = 0; }
+    if (musicAppOff() || alive()) return;
+    if (!DB) { try { loadDb(); } catch (e) {} }
+    if (!DB) return;
+    const now = Date.now();
+    const due = bgNextDue();
+    let wait = due ? Math.max(60, due - now) : 30000;
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 80);
+    bgTimer = setTimeout(function () {
+      bgTimer = 0;
+      musicBgRun();
+    }, wait);
+  }
+  function musicBgRun() {
+    if (musicAppOff()) return;
+    if (alive()) { scheduleMusicBg(); return; }
+    if (!DB) { try { loadDb(); } catch (e) {} }
+    if (!DB) return;
+    const due = bgNextDue();
+    if (!due || due > Date.now()) { scheduleMusicBg(); return; }
+    try { tickInvites(); } catch (e) {}
+    try { tickDm(); } catch (e) {}
+    try { saveNow(); } catch (e) {}
+    scheduleMusicBg();
+  }
+  function musicBgKick() {
+    if (alive()) return;
+    try { loadDb(); } catch (e) {}
+    try { musicBgRun(); } catch (err) {}
+  }
+
   function onTrackStarted(track) {
     if (!DB || !track) return;
     const cid = activeMusicCid();
+    if (!cid || !contactExists(cid)) return;
     const cfg = cfgOf(cid);
     const list = DB.taFavs[cid] || (DB.taFavs[cid] = []);
     if (list.indexOf(track.id) < 0 && M.rollChance(cfg, 'favPct', Math.random)) {
@@ -3151,6 +3353,12 @@
       spark: '<svg viewBox="0 0 24 24"><path d="M12 3.5l1.5 5.1 5.1 1.5-5.1 1.5L12 16.7l-1.5-5.1L5.4 10.1l5.1-1.5z"/><path d="M18.5 15.5l.7 2.2 2.2.7-2.2.7-.7 2.2-.7-2.2-2.2-.7 2.2-.7z"/></svg>',
       share: '<svg viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.3"/><circle cx="6" cy="12" r="2.3"/><circle cx="18" cy="18.5" r="2.3"/><path d="M8 10.9l7.8-4.2M8 13.1l7.8 4.2"/></svg>',
       camera: '<svg viewBox="0 0 24 24"><path d="M4 8.2h3l1.3-2h7.4l1.3 2h3a1 1 0 0 1 1 1v9.3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.2a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.4" r="3.2"/></svg>',
+      image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="8.5" cy="9.8" r="1.3"/><path d="M5 16.5l4.5-4.4 3 3 2.3-2.2 4 3.8"/></svg>',
+      gift: '<svg viewBox="0 0 24 24"><rect x="4.2" y="9.2" width="15.6" height="10.6" rx="1.8"/><path d="M3.4 9.2h17.2M12 9.2v10.6"/><path d="M12 9.2C10.2 6 8.8 4.8 7.5 5.5 6.2 6.2 7.4 8.4 12 9.2zM12 9.2c1.8-3.2 3.2-4.4 4.5-3.7 1.3.7.1 2.9-4.5 3.7z"/></svg>',
+      snow: '<svg viewBox="0 0 24 24"><path d="M12 3.4v17.2M4.6 7.6l14.8 8.8M19.4 7.6 4.6 16.4"/><path d="m9.6 5.2 2.4 1.9 2.4-1.9M9.6 18.8l2.4-1.9 2.4 1.9"/></svg>',
+      wenxin: '<svg viewBox="0 0 24 24"><path d="M5 5.2h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.4l-4.6 3.2v-3.2H5a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z"/><path d="M10.3 9.7a2 2 0 1 1 2.9 1.8c-.8.4-1.2.9-1.2 1.7"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>',
+      touch: '<svg viewBox="0 0 24 24"><path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/><path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/><path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-2 0-3.5-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>',
+      phone: '<svg viewBox="0 0 24 24"><path d="M6.8 4.1 9.3 6.6c.3.3.4.8.1 1.2L8.1 9.3c1.1 2 2.6 3.5 4.6 4.6l1.5-1.3c.4-.3.9-.2 1.2.1l2.5 2.5c.4.4.4 1 0 1.4l-1.2 1.1c-.5.4-1.1.5-1.7.4-5.2-.8-9-4.6-9.8-9.8-.1-.6 0-1.2.4-1.7l1.1-1.2c.4-.4 1-.4 1.4-.1Z"/></svg>',
       quote: '<svg viewBox="0 0 24 24"><path d="M9.5 7.5c-2.7.8-4.3 2.6-4.3 5.1v3.9h4.6v-4.6H7.3c.1-1.1.8-2 2.2-2.6zM18.8 7.5c-2.7.8-4.3 2.6-4.3 5.1v3.9h4.6v-4.6h-2.5c.1-1.1.8-2 2.2-2.6z"/></svg>'
     };
     return map[name] || '';
@@ -3686,16 +3894,16 @@
       '<b>网易云账号（可选）</b><span class="mu-card-side">' + status + '</span><i class="mu-chev">›</i></button>';
     if (UI.ncmOpen) {
       html += '<div class="mu-acc-body mu-ncm-body">' +
-        '<label class="mu-field"><span>MUSIC_U Cookie<em>只保存在本机，用于日推 / 我的歌单 / 播客节目详情</em></span>' +
+        '<label class="mu-field"><span>MUSIC_U Cookie<em>只保存在本机，用于日推 / 我的歌单 / 播客节目详情与会员曲播放地址</em></span>' +
           '<input id="mu-ncm-cookie" type="password" maxlength="4000" autocomplete="off" placeholder="粘贴 MUSIC_U=... 或只粘值" value="' + esc(DB.ncmCookie) + '"></label>' +
-        '<label class="mu-field"><span>网易云接口地址<em>你自己的 NeteaseCloudMusicApi 地址（用于登录 / 日推 / 我的歌单 / 播客与电台详情解析）</em></span>' +
+        '<label class="mu-field"><span>网易云接口地址<em>你自己的 NeteaseCloudMusicApi 地址（用于登录 / 日推 / 我的歌单 / 播客电台解析 / 会员曲播放地址）</em></span>' +
           '<input id="mu-ncm-api" type="text" maxlength="300" autocomplete="off" placeholder="https://你的接口地址" value="' + esc(DB.ncmApi) + '"></label>' +
         '<div class="mu-ncm-acts">' +
           '<button type="button" class="mu-btn primary sm" data-mu="ncm-save">保存并测试</button>' +
           '<button type="button" class="mu-btn ghost sm" data-mu="ncm-logout">清除账号</button>' +
         '</div>' +
         (UI.ncmSay ? '<p class="mu-card-note mu-ncm-say">' + esc(UI.ncmSay) + '</p>' : '') +
-        '<p class="mu-card-note">不登录也能搜索和播放网易云免费歌曲（走官方免费外链）。填了 Cookie 与接口地址后可以看每日推荐、导入自己的歌单，也可以解析并导入网易云播客 / 电台节目；不会用来绕过会员付费，会员曲请去官方网易云听。</p>' +
+        '<p class="mu-card-note">不登录也能搜索和播放网易云免费歌曲（走官方免费外链）。填了 Cookie 与接口地址后可以看每日推荐、导入自己的歌单、解析并导入网易云播客 / 电台节目，也会通过你的接口按账号权益获取播放地址：账号本身有 VIP 权益时可听会员曲，非会员只拿到试听 / 空地址，不绕过会员付费；接口不可用或未登录自动回退官方免费外链。</p>' +
         '</div>';
     }
     html += '</section>';
@@ -3708,8 +3916,8 @@
     if (UI.aboutOpen) {
       html += '<div class="mu-acc-body">' +
         '<p><b>非官方声明</b>：非官方，第三方公开接口，仅供个人学习 / 试听；音乐版权归网易云及版权方所有。</p>' +
-        '<p><b>搜索与播放</b>：搜索与歌词走第三方公开接口（vkeys / i-meto / 公开 meting 等），播放统一走网易云官方免费外链；会员 / 付费歌曲不会播放。</p>' +
-        '<p><b>不绕过付费</b>：不保存网易云音频文件、不提供下载、不收费、不挂广告、不冒充官方；会员 / 付费歌曲请到官方网易云收听。</p>' +
+        '<p><b>搜索与播放</b>：搜索与歌词走第三方公开接口（vkeys / i-meto / 公开 meting 等）；未登录时播放走网易云官方免费外链，填了自己的 NeteaseCloudMusicApi 与 MUSIC_U 后按账号权益通过接口取播放地址，取不到完整地址自动回退免费外链。</p>' +
+        '<p><b>不绕过付费</b>：不保存网易云音频文件、不提供下载、不收费、不挂广告、不冒充官方；会员曲能不能听由网易云按你自己的账号权益决定，不破解、不绕过会员付费。</p>' +
         '<p><b>链接导入</b>：粘贴网易云歌曲 ID、歌曲 / 歌单 / 播客节目 / 电台主页链接即可识别导入，也可以直接导入热歌榜等公开榜单。</p>' +
         '<p><b>本地数据</b>：曲库、歌单、收藏、一起听记录保存在本机；本机导入的音频只存在本机 IndexedDB，不上传。</p>' +
         '</div>';
@@ -3727,7 +3935,7 @@
   }
   function renderTogether() {
     const cid = selectedCid();
-    const contacts = allContacts();
+    const contacts = contactList();
     const actions = DB.actions.filter(function (a) { return a.cid === cid; }).slice(0, 8);
     const taFavIds = (DB.taFavs[cid] || []).map(trackById).filter(Boolean);
     const name = contactName(cid);
@@ -3909,7 +4117,7 @@
     } else {
       const V = window.YanioVoiceUI;
       const speak = (V && typeof V.btnHTML === 'function' && !mine) || (V && typeof V.btnHTML === 'function' && V.allowMine && V.allowMine() && mine)
-        ? V.btnHTML(m.text || '', mine) : '';
+        ? V.btnHTML(m.text || '', mine, cid) : '';
       inner = '<div class="mu-dm-bubble">' + qHtml + esc(m.text || '').replace(/\n/g, '<br>') + speak + '</div>';
     }
     const fwdMark = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
@@ -4047,7 +4255,7 @@
       if (!contactExists(UI.dmCid)) { UI.dmCid = ''; }
       else return renderDmThread(UI.dmCid);
     }
-    const contacts = allContacts();
+    const contacts = contactList();
     const threads = contacts.map(function (c, i) {
       const th = dmOf(c.id, false);
       return {
@@ -4063,7 +4271,7 @@
     const totalUnread = dmUnreadTotal();
     return '<div class="mu-dm">' +
       '<div class="mu-section-head"><h3>' + (totalUnread ? totalUnread + ' 条未读私信' : '最近私信') + '</h3><span>' + contacts.length + ' 位联系人</span></div>' +
-      '<div class="mu-dm-list">' + threads.map(function (x) {
+      '<div class="mu-dm-list">' + (contacts.length ? threads.map(function (x) {
         const name = contactName(x.c.id);
         const preview = dmPreview(x.th);
         return '<button type="button" class="mu-dm-item' + (x.together ? ' together' : '') + '" data-mu="dm-open" data-id="' + esc(x.c.id) + '">' +
@@ -4076,7 +4284,7 @@
             '</span>' +
           '</span>' +
         '</button>';
-      }).join('') + '</div>' +
+      }).join('') : '<div class="mu-empty mu-empty-slim"><b>还没有开通音乐私信的联系人</b><em>去桌面「联系人 → 详情」里开启音乐私信账号</em></div>') + '</div>' +
       '</div>';
   }
 
@@ -4160,7 +4368,8 @@
     const bio = p.bio || '把今天的心情，调成喜欢的频率。';
     let quote = p.favLine;
     if (!quote) {
-      quote = DB.excerpts.length ? DB.excerpts[0].text : '耳机里循环着同一首歌，也想把这一首放给你听。';
+      const ex0 = latestExcerpt('', '');
+      quote = ex0 ? ex0.text : '耳机里循环着同一首歌，也想把这一首放给你听。';
     }
     const st = profileStats();
     const pulse = profileWeekPulse();
@@ -4272,9 +4481,9 @@
         '<button type="button" class="mu-icon-btn" data-mu="modal-close" aria-label="关闭">' + ico('close') + '</button></div>' +
         '<div class="mu-edit-body">' +
           '<label class="mu-field"><span>粘贴内容</span><textarea id="mu-add-text" rows="8" maxlength="8000" placeholder="歌曲 ID：2064961530&#10;歌曲链接：https://music.163.com/song?id=186016&#10;歌单链接：https://music.163.com/playlist?id=3778678&#10;播客节目：https://music.163.com/#/program?id=1367665101&#10;电台主页：https://music.163.com/#/djradio?id=336355127">' + esc(UI.addText || '') + '</textarea></label>' +
-          '<label class="mu-vip-opt"><input type="checkbox" id="mu-add-dropvip"' + (UI.addDropVip ? ' checked' : '') + '><span><b>移除会员音乐</b><em>导入时检测并跳过会员 / 付费 / 无法免费播放的歌曲（歌曲多时会逐首检测，稍慢）</em></span></label>' +
+          '<label class="mu-vip-opt"><input type="checkbox" id="mu-add-dropvip"' + (UI.addDropVip ? ' checked' : '') + '><span><b>移除会员音乐</b><em>导入时检测并跳过免费源不能播的歌曲（逐首检测稍慢；已填自己账号时可取消勾选保留会员曲）</em></span></label>' +
           '<div class="mu-edit-lrc-tools mu-local-tools"><button type="button" class="mu-btn ghost sm" data-mu="pick-local">批量选择本机音频…</button><button type="button" class="mu-btn ghost sm" data-mu="pick-local-dir">导入文件夹…</button><span>可一次选多首，支持 MP3 / WAV / FLAC / M4A 等</span></div>' +
-          '<p class="mu-card-note" id="mu-add-progress">非官方，第三方公开接口，仅供个人学习 / 试听；音乐版权归网易云及版权方所有。播放只走网易云官方免费外链，会员 / 付费歌曲无法播放，请去官方网易云收听。播客 / 电台节目详情需要在设置里填 NeteaseCloudMusicApi 地址与 MUSIC_U 后解析。</p>' +
+          '<p class="mu-card-note" id="mu-add-progress">非官方，第三方公开接口，仅供个人学习 / 试听；音乐版权归网易云及版权方所有。未登录时播放走网易云官方免费外链；在设置里填自己的 NeteaseCloudMusicApi 地址与 MUSIC_U 后，可按账号自身权益播放会员曲（不绕过会员付费，接口失败自动回退外链）。</p>' +
           '<div class="mu-edit-acts"><button type="button" class="mu-btn ghost" data-mu="modal-close">取消</button><button type="button" class="mu-btn primary" data-mu="add-submit">导入</button></div>' +
         '</div></div>';
     } else if (m.type === 'dm-track') {
@@ -4298,6 +4507,20 @@
             '<span class="mu-dm-more-ic">' + ico('library') + '</span><b>曲库选歌</b><em>' + DB.tracks.length + ' 首</em></button>' +
           '<button type="button" class="mu-dm-more-item" data-mu="dm-invite">' +
             '<span class="mu-dm-more-ic">' + ico('headphones') + '</span><b>一起听</b><em>' + esc(contactName(cid)) + '</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-send-img">' +
+            '<span class="mu-dm-more-ic">' + ico('image') + '</span><b>发送图片</b><em>从本机选一张</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-quick" data-tool="gift">' +
+            '<span class="mu-dm-more-ic">' + ico('gift') + '</span><b>礼物</b><em>送 TA 一份</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-quick" data-tool="snow">' +
+            '<span class="mu-dm-more-ic">' + ico('snow') + '</span><b>雪迹</b><em>写一句发过去</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-quick" data-tool="wenxin">' +
+            '<span class="mu-dm-more-ic">' + ico('wenxin') + '</span><b>问心</b><em>发一张题卡</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-quick" data-tool="touch">' +
+            '<span class="mu-dm-more-ic">' + ico('touch') + '</span><b>触碰</b><em>轻轻碰一下</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-call" data-mode="voice">' +
+            '<span class="mu-dm-more-ic">' + ico('phone') + '</span><b>语音通话</b><em>直接打给 TA</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-call" data-mode="video">' +
+            '<span class="mu-dm-more-ic">' + ico('camera') + '</span><b>视频通话</b><em>面对面聊</em></button>' +
         '</div></div>';
     } else if (m.type === 'profile') {
       const d = UI.profileDraft || { theme: 'mono' };
@@ -4325,7 +4548,7 @@
             (bnr ? '<button type="button" class="mu-btn ghost sm" data-mu="prof-banner-clear">移除横幅</button>' : '') +
           '</div>' +
           '<div class="mu-field"><span>主页配色</span><div class="mu-prof-themes">' + swatches + '</div></div>' +
-          '<label class="mu-field"><span>昵称 <em>与回复设置 → 形象同步，六个聊天框共用</em></span><input id="mu-prof-name" type="text" maxlength="24" value="' + esc(d.name || '') + '" placeholder="你的名字"></label>' +
+          '<label class="mu-field"><span>昵称 <em>与回复设置 → 形象同步，七个聊天框共用</em></span><input id="mu-prof-name" type="text" maxlength="24" value="' + esc(d.name || '') + '" placeholder="你的名字"></label>' +
           '<label class="mu-field"><span>账号 <em>显示在昵称下方</em></span><input id="mu-prof-handle" type="text" maxlength="24" value="' + esc(d.handle || '') + '" placeholder="yanio"></label>' +
           '<label class="mu-field"><span>简介</span><textarea id="mu-prof-bio" rows="2" maxlength="120" placeholder="写一句介绍自己的话">' + esc(d.bio || '') + '</textarea></label>' +
           '<label class="mu-field"><span>主页签名 <em>显示在主页封面的那句话</em></span><input id="mu-prof-line" type="text" maxlength="120" value="' + esc(d.favLine || '') + '" placeholder="留空则显示最近摘的一句歌词"></label>' +
@@ -4733,7 +4956,7 @@
     }
     if (prev) items.push({ key: 'copy', icon: '⧉', label: '复制', onClick: function () { md.copy(prev); } });
     if (m.type === 'text' && md.voiceAvailable && md.voiceAvailable(mine, m.text || '')) {
-      items.push({ key: 'speak', icon: '♪', label: '朗读', onClick: function () { md.speak(m.text || ''); } });
+      items.push({ key: 'speak', icon: '♪', label: '朗读', onClick: function () { md.speak(m.text || '', cid); } });
     }
     if (m.type === 'img' && m.img) {
       items.push({ key: 'album', icon: '▣', label: '存相册', onClick: function () { md.saveToAlbum(m.img, m.text || '私信图片'); } });
@@ -4853,6 +5076,30 @@
         if (UI.modal && UI.modal.type === 'dm-more') { UI.modal = null; renderModal(); }
         userInviteContact(UI.dmCid || selectedCid());
         return;
+      case 'dm-send-img': {
+        if (UI.modal) { UI.modal = null; renderModal(); }
+        const inp = UI.root && UI.root.querySelector('#mu-dm-img-file');
+        if (inp) { try { inp.value = ''; } catch (e) {} inp.click(); }
+        return;
+      }
+      case 'dm-quick': {
+        const tool = el.getAttribute('data-tool') || '';
+        if (UI.modal) { UI.modal = null; renderModal(); }
+        const cid = UI.dmCid || selectedCid();
+        const Q = window.YanioChatQuick;
+        if (Q && typeof Q.open === 'function') Q.open(tool, { box: 'music', cid: cid, name: contactName(cid) });
+        else toast('快捷功能还没准备好');
+        return;
+      }
+      case 'dm-call': {
+        const mode = el.getAttribute('data-mode') === 'video' ? 'video' : 'voice';
+        const cid = UI.dmCid || selectedCid();
+        if (UI.modal) { UI.modal = null; renderModal(); }
+        if (H && typeof H.isInCall === 'function' && H.isInCall()) { toast('通话中，请先点击挂断'); return; }
+        if (H && typeof H.startCall === 'function') H.startCall(mode, cid);
+        else toast('通话功能还没准备好');
+        return;
+      }
       case 'dm-share-track':
         if (UI.modal && UI.modal.type === 'dm-more') { UI.modal = null; renderModal(); }
         shareTrackToDm();
@@ -5105,12 +5352,15 @@
         const apiEl = UI.root.querySelector('#mu-ncm-api');
         DB.ncmCookie = normCookie(ckEl ? ckEl.value : '');
         DB.ncmApi = String(apiEl ? apiEl.value : '').trim().slice(0, 300);
+        ncmCacheReset();
         UI.ncmSay = '';
         saveDb();
         if (!DB.ncmCookie) { toast('还没填 MUSIC_U'); render(); return; }
         toast('正在验证网易云账号…', 1800);
         syncProfile(true).then(function (p) {
           if (p) {
+            /* 已连接自己的账号：默认保留导入歌单里的会员曲，需要仍可手动勾「移除会员音乐」 */
+            UI.addDropVip = false;
             toast('已连接：' + (p.nickname || '网易云用户'), 2000);
             refreshDaily(true).then(function () { refreshMyLists(true); });
           } else {
@@ -5122,6 +5372,7 @@
       }
       case 'ncm-logout':
         DB.ncmCookie = '';
+        ncmCacheReset();
         DB.ncmProfile = null;
         DB.ncmDaily = [];
         DB.ncmDailyAt = 0;
@@ -5456,6 +5707,12 @@
     if (t.id === 'mu-profile-avatar-file') { applyProfileImageFile('avatar', t.files && t.files[0]); return; }
     if (t.id === 'mu-profile-banner-file') { applyProfileImageFile('banner', t.files && t.files[0]); return; }
     if (t.id === 'mu-dm-bg-file') { applyDmBgFile(t.files && t.files[0]); return; }
+    if (t.id === 'mu-dm-img-file') {
+      const f = t.files && t.files[0];
+      try { t.value = ''; } catch (e) {}
+      if (f) sendDmImageFile(f);
+      return;
+    }
     if (t.getAttribute && t.getAttribute('data-mu') === 'look-color') { saveNow(); return; }
     if (t.id === 'mu-seek') {
       UI.seeking = false;
@@ -5597,6 +5854,7 @@
     stopTimers(true);
     UI.root = null;
     UI.app = null;
+    try { scheduleMusicBg(); } catch (e) {}
     UI.modal = null;
     UI.profileDraft = null;
     UI.dmFocus = false;
@@ -5642,6 +5900,7 @@
       '<input type="file" id="mu-profile-avatar-file" accept="image/*" hidden>' +
       '<input type="file" id="mu-profile-banner-file" accept="image/*" hidden>' +
       '<input type="file" id="mu-dm-bg-file" accept="image/*" hidden>' +
+      '<input type="file" id="mu-dm-img-file" accept="image/*" hidden>' +
       '</div>';
   }
   function build(root) {
@@ -5730,6 +5989,31 @@
   window.addEventListener('yanio:quick-app-close', function (e) {
     if (e && e.detail && e.detail.app === 'music' && UI.root) detachUI();
   });
+  window.addEventListener('yanio:music-quick-send', function (e) {
+    const d = e && e.detail;
+    if (!d || !d.payload) return;
+    if (!DB) { try { loadDb(); } catch (err) {} }
+    const cid = String(d.cid || UI.dmCid || selectedCid() || '');
+    if (!cid || !contactExists(cid)) return;
+    const p = d.payload || {};
+    let msg = null;
+    if (p.kind === 'image') {
+      let src = String(p.src || p.img || '');
+      if (!src) return;
+      msg = { from: 'me', type: 'img', img: src, text: String(p.text || '图片').slice(0, 80) };
+    } else if (p.kind === 'voice') {
+      msg = { from: 'me', type: 'text', text: String(p.text || '[语音]').slice(0, 500) };
+    } else {
+      msg = { from: 'me', type: 'text', text: String(p.text || '').trim().slice(0, 500) };
+    }
+    if (!msg || (!msg.text && !msg.img)) return;
+    dmPush(cid, msg);
+    if (alive() && UI.tab === 'dm' && UI.dmCid === cid) render();
+    else if (alive()) render();
+    dmQueueReply(cid, msg.text || '[图片]', msg.type || 'text');
+    saveNow();
+  });
+
   window.addEventListener('yanio:chatbox-route', function (e) {
     if (!alive()) return;
     const d = e && e.detail;
@@ -5769,7 +6053,12 @@
     }
   });
   window.addEventListener('storage', function (e) {
-    if (!e || e.key !== KEY || !alive() || e.storageArea !== localStorage) return;
+    if (!e || e.key !== KEY || e.storageArea !== localStorage) return;
+    if (!alive()) {
+      try { loadDb(); } catch (err) {}
+      try { scheduleMusicBg(true); } catch (err) {}
+      return;
+    }
     if (isPlaying()) {
       /* 正在播放时只同步私信 / 徽标，不重建整个播放界面 */
       loadDb();
@@ -5841,6 +6130,26 @@
     }
   };
 
+  /* 后台收私信 / 邀请：脚本预热后就开始跑，面板关掉也继续；回前台 / 切页面立即补算 */
+  if (typeof window !== 'undefined') {
+    try { setTimeout(function () { try { if (!DB) loadDb(); scheduleMusicBg(); } catch (e) {} }, 600); } catch (e) {}
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      if (alive()) {
+        try { tickInvites(); tickDm(); } catch (e) {}
+        return;
+      }
+      try { loadDb(); musicBgRun(); } catch (e) {}
+    });
+    window.addEventListener('focus', function () {
+      if (alive()) { try { tickInvites(); tickDm(); } catch (e) {} return; }
+      musicBgKick();
+    });
+    window.addEventListener('pageshow', function () {
+      if (alive()) { try { tickInvites(); tickDm(); } catch (e) {} return; }
+      musicBgKick();
+    });
+  }
   if (H) {
     H.chatboxView = H.chatboxView || {};
     H.chatboxView.music = function (cid) {

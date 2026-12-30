@@ -77,6 +77,7 @@
   function uid(p) { return (p || 'rd') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function clone(v) { try { return JSON.parse(JSON.stringify(v)); } catch (e) { return {}; } }
   function alive() { return !!(UI.root && UI.root.isConnected && H.current === 'reading' && (!H.panel || !H.panel.hidden)); }
+  function readingAppOff() { try { return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('reading')); } catch (e) { return false; } }
 
   /* ---------------- IndexedDB 书内容 ---------------- */
   function openIdb() {
@@ -188,6 +189,7 @@
       fonts: [],
       settings: clone(R.DEFAULT_SETTINGS),
       messages: {},
+      pending: {},
       currentId: '',
       lastOpenAt: 0,
       readSec: 0,
@@ -254,6 +256,7 @@
       size: Math.max(0, Number(raw.size) || 0),
       addedAt: Number(raw.addedAt) || Date.now(),
       lastReadAt: Number(raw.lastReadAt) || 0,
+      nextMsgAt: Number(raw.nextMsgAt) || 0,
       totalChapters: Math.max(1, Math.trunc(Number(raw.totalChapters) || 1)),
       progress: normProgress(raw.progress),
       readers: readers,
@@ -315,6 +318,28 @@
           if (nm) list.push(nm);
         });
         out.messages[bid] = list;
+      });
+    }
+    if (raw.pending && typeof raw.pending === 'object') {
+      Object.keys(raw.pending).forEach(function (bid) {
+        if (!seen[bid] || !Array.isArray(raw.pending[bid])) return;
+        const arr = [];
+        raw.pending[bid].forEach(function (p) {
+          if (!p || typeof p !== 'object') return;
+          const due = Number(p.due) || 0;
+          const cid = String(p.cid || '');
+          const text = String(p.text == null ? '' : p.text).slice(0, 300);
+          if (!(due > 0) || !cid || !text) return;
+          arr.push({
+            id: String(p.id || uid('rp')),
+            cid: cid,
+            due: due,
+            text: text,
+            chTitle: String(p.chTitle || '').slice(0, 80)
+          });
+        });
+        arr.sort(function (a, b) { return a.due - b.due; });
+        if (arr.length) out.pending[bid] = arr.slice(0, 20);
       });
     }
     out.currentId = seen[raw.currentId] ? String(raw.currentId) : '';
@@ -1868,7 +1893,7 @@
     UI.tocTab = 'chapters';
     UI.tocQuery = '';
     UI.plainCache = null;
-    UI.nextMsgAt = 0;
+    UI.nextMsgAt = Number(book.nextMsgAt) || 0;
     UI.readStartAt = Date.now();
     clearToolsTimer();
     if (UI.savedTimer) { clearTimeout(UI.savedTimer); UI.savedTimer = 0; }
@@ -1903,7 +1928,12 @@
       UI.chapterPct = R.clamp(UI.chapterPct, 0, 1);
       save();
       renderReader();
-      if (acceptedReaders(book).length) UI.nextMsgAt = Date.now() + randInt(7000, 15000);
+      if (acceptedReaders(book).length) {
+        book.nextMsgAt = Date.now() + randInt(7000, 15000);
+        UI.nextMsgAt = book.nextMsgAt;
+        save();
+        scheduleReadingBg();
+      }
     }, function () {
       if (token !== UI.token) return;
       toast('打开失败，请再试一次');
@@ -1992,6 +2022,7 @@
       }
       DB.books = DB.books.filter(function (b) { return b.id !== id; });
       delete DB.messages[id];
+      if (DB.pending) delete DB.pending[id];
       if (DB.currentId === id) DB.currentId = DB.books.length ? DB.books[0].id : '';
       save();
       idbDel(id).catch(function () {});
@@ -2030,6 +2061,7 @@
       });
     }
     save();
+    scheduleReadingBg();
     toast('已邀请 ' + contactName(cid) + ' 一起读《' + shortTitle(book.title) + '》');
     captureDraft();
     if (UI.drawer === 'chat') renderDrawer();
@@ -2051,6 +2083,7 @@
         const name = contactName(r.contactId);
         if (outcome === 'accepted') {
           addSystemMessage(book, name + ' 接受了邀请，和你一起读《' + shortTitle(book.title) + '》。');
+          if (!book.nextMsgAt) book.nextMsgAt = now + randInt(6000, 14000);
           acceptedAny = true;
           if (alive() && UI.bookId === book.id) toast(name + ' 同意和你一起读了');
         } else {
@@ -2061,8 +2094,13 @@
     });
     if (!changed) return;
     save();
-    if (acceptedAny && UI.view === 'reader' && UI.content && acceptedReaders(curBook()).length && !UI.nextMsgAt) {
-      UI.nextMsgAt = now + randInt(6000, 14000);
+    if (acceptedAny && UI.view === 'reader' && UI.content) {
+      const cb = curBook();
+      if (cb && acceptedReaders(cb).length) {
+        if (!cb.nextMsgAt) cb.nextMsgAt = now + randInt(6000, 14000);
+        UI.nextMsgAt = cb.nextMsgAt;
+        save();
+      }
     }
     if (!alive()) return;
     if (UI.view === 'shelf') renderShelf();
@@ -2127,7 +2165,7 @@
           const sys = Y.system;
           if (sys && typeof sys.notify === 'function') {
             sys.notify('msg', name, '《' + shortTitle(book.title) + '》' + String(text).slice(0, 100), {
-              route: 'chat', contactId: cid, avatar: contactAvatar(cid), at: m.at
+              route: 'reading', contactId: cid, avatar: contactAvatar(cid), at: m.at
             });
           }
         } catch (e) {}
@@ -2161,27 +2199,22 @@
     pushMessage(book, { id: uid('rm-'), from: 'me', contactId: '', text: text, at: sentAt, read: true });
     try { syncReaderToChat(book, who.contactId, 'me', text, sentAt); } catch (e) {}
     UI.draft = '';
+    const delay = randInt(1100, 3200);
+    const bookId = book.id;
+    const replyCid = who.contactId;
+    const chTitle = chapterTitleAt(UI.chapter);
+    const replyPct = R.clamp(Number(DB.settings.replyPct), 0, 100);
+    if (Math.random() * 100 < replyPct) {
+      if (!DB.pending || typeof DB.pending !== 'object') DB.pending = {};
+      const arr = Array.isArray(DB.pending[bookId]) ? DB.pending[bookId] : [];
+      arr.push({ id: uid('rp'), cid: replyCid, due: Date.now() + delay, text: String(text).slice(0, 300), chTitle: chTitle });
+      arr.sort(function (a, b) { return a.due - b.due; });
+      DB.pending[bookId] = arr.slice(0, 20);
+    }
     save();
     scrollChat = true;
     renderDrawer();
-    const delay = randInt(1100, 3200);
-    const token = UI.token;
-    const bookId = book.id;
-    const chTitle = chapterTitleAt(UI.chapter);
-    const replyPct = R.clamp(Number(DB.settings.replyPct), 0, 100);
-    const timer = setTimeout(function () {
-      replyTimers = replyTimers.filter(function (id) { return id !== timer; });
-      if (token !== UI.token || !UI.root || UI.view !== 'reader' || UI.bookId !== bookId) return;
-      if (Math.random() * 100 >= replyPct) return;
-      const b = bookById(bookId);
-      if (!b) return;
-      const nowAcc = acceptedReaders(b);
-      if (!nowAcc.length) return;
-      const pick = nowAcc[Math.floor(Math.random() * nowAcc.length)];
-      const line = R.replyLine(text, b, chTitle, Math.random());
-      sendContactMessage(b, pick.contactId, line, { reply: true });
-    }, delay);
-    replyTimers.push(timer);
+    scheduleReadingBg();
   }
   function nudgeContact() {
     const book = curBook();
@@ -2191,31 +2224,55 @@
     const who = acc[Math.floor(Math.random() * acc.length)];
     const line = R.proactiveLine(book, chapterTitleAt(UI.chapter), UI.page + 1, Math.random());
     sendContactMessage(book, who.contactId, line);
-    UI.nextMsgAt = Date.now() + nextMsgGap();
+    book.nextMsgAt = Date.now() + nextMsgGap();
+    UI.nextMsgAt = book.nextMsgAt;
+    save();
+    scheduleReadingBg();
   }
   function nextMsgGap() {
     const g = Math.max(8, Math.min(180, Number(DB.settings.msgGap) || 38)) * 1000;
     return Math.round(g * (0.7 + Math.random() * 0.6));
   }
+  /* 联系人主动发书里消息：时间存在书的 nextMsgAt 上，阅读面板关掉也由后台调度继续到点触发 */
+  function tickBookMessages(book, now, uiMode) {
+    if (!book || !DB) return false;
+    const acc = acceptedReaders(book);
+    if (!acc.length) {
+      if (book.nextMsgAt) { book.nextMsgAt = 0; return true; }
+      return false;
+    }
+    const pct = R.clamp(Number(DB.settings.activePct), 0, 100);
+    if (pct <= 0) {
+      if (book.nextMsgAt) { book.nextMsgAt = 0; return true; }
+      return false;
+    }
+    if (!book.nextMsgAt) {
+      book.nextMsgAt = now + randInt(6000, 14000);
+      if (uiMode) UI.nextMsgAt = book.nextMsgAt;
+      return true;
+    }
+    if (now < book.nextMsgAt) {
+      if (uiMode) UI.nextMsgAt = book.nextMsgAt;
+      return false;
+    }
+    if (Math.random() * 100 < pct) {
+      const who = acc[Math.floor(Math.random() * acc.length)];
+      const chTitle = uiMode ? chapterTitleAt(UI.chapter) : '';
+      const pageNo = uiMode ? (UI.page + 1) : (Math.max(0, Math.round(Number(book.progress && book.progress.page) || 0)) + 1);
+      const line = R.proactiveLine(book, chTitle, pageNo, Math.random());
+      sendContactMessage(book, who.contactId, line);
+      book.nextMsgAt = now + nextMsgGap();
+    } else {
+      book.nextMsgAt = now + randInt(5000, 10000);
+    }
+    if (uiMode) UI.nextMsgAt = book.nextMsgAt;
+    return true;
+  }
   function tickMessages() {
     if (!alive() || UI.view !== 'reader' || !UI.content) return;
     const book = curBook();
     if (!book) return;
-    const acc = acceptedReaders(book);
-    if (!acc.length) { UI.nextMsgAt = 0; return; }
-    const pct = R.clamp(Number(DB.settings.activePct), 0, 100);
-    if (pct <= 0) { UI.nextMsgAt = Date.now() + 10000; return; }
-    const now = Date.now();
-    if (!UI.nextMsgAt) UI.nextMsgAt = now + randInt(6000, 14000);
-    if (now < UI.nextMsgAt) return;
-    if (Math.random() * 100 < pct) {
-      const who = acc[Math.floor(Math.random() * acc.length)];
-      const line = R.proactiveLine(book, chapterTitleAt(UI.chapter), UI.page + 1, Math.random());
-      sendContactMessage(book, who.contactId, line);
-      UI.nextMsgAt = Date.now() + nextMsgGap();
-    } else {
-      UI.nextMsgAt = Date.now() + randInt(5000, 10000);
-    }
+    if (tickBookMessages(book, Date.now(), true)) save();
   }
   function clearReplyTimers() {
     replyTimers.forEach(function (id) { try { clearTimeout(id); } catch (e) {} });
@@ -2423,6 +2480,62 @@
       }
     });
   }
+  /* HTML / EPUB 单章过大时按块级子节点切成约 6200 字的若干节：
+     超大单章一次塞进正文容器同样会在手机浏览器上卡死（和 TXT 超长单行一个道理）。 */
+  function splitHtmlBody(body, limit) {
+    const lim = Math.max(1200, Number(limit) || 6200);
+    const out = [];
+    let cur = [];
+    let len = 0;
+    function flush() {
+      if (!cur.length) return;
+      const frag = [];
+      cur.forEach(function (n) { frag.push(n.html || n.outerHTML || ''); });
+      const h = frag.join('').trim();
+      if (h) out.push(h);
+      cur = [];
+      len = 0;
+    }
+    function sizeOf(n) {
+      return n.nodeType === 1 ? (n.outerHTML || '').length : String(n.textContent || '').length;
+    }
+    function take(node, depth) {
+      if (node.nodeType === 3) {
+        const tx = String(node.textContent || '');
+        if (!tx.trim()) return;
+        if (len + tx.length > lim && cur.length) flush();
+        if (tx.length > lim) {
+          for (let i = 0; i < tx.length; i += lim) {
+            if (cur.length) flush();
+            const chunk = tx.slice(i, i + lim).trim();
+            if (chunk) out.push('<p>' + escHtmlText(chunk) + '</p>');
+          }
+          return;
+        }
+        const piece = '<p>' + escHtmlText(tx.trim()) + '</p>';
+        if (len + piece.length > lim && cur.length) flush();
+        cur.push({ html: piece });
+        len += piece.length;
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const s = sizeOf(node);
+      /* 空图片占位节点很小也保留；大容器拆到子节点，避免一节超出上限 */
+      if (s > lim && depth < 8 && node.childNodes && node.childNodes.length > 1) {
+        Array.prototype.slice.call(node.childNodes).forEach(function (ch) { take(ch, depth + 1); });
+        return;
+      }
+      if (len + s > lim && cur.length) flush();
+      cur.push(node);
+      len += s;
+    }
+    function escHtmlText(t) {
+      return String(t).replace(/[&<>]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]; });
+    }
+    Array.prototype.slice.call(body.childNodes || []).forEach(function (n) { take(n, 0); });
+    flush();
+    return out;
+  }
   function parseHtmlContent(text, fallbackTitle) {
     const doc = new DOMParser().parseFromString(text, 'text/html');
     const title = String(doc.title || '').trim().slice(0, 80) || fallbackTitle;
@@ -2430,6 +2543,15 @@
     const body = doc.body;
     const html = body ? String(body.innerHTML || '').trim() : '';
     if (!html || (!body.textContent.trim() && !body.querySelector('img'))) throw new Error('HTML 里没有可读内容');
+    if (html.length > 12000) {
+      const parts = splitHtmlBody(body, 6200);
+      if (parts.length > 1) {
+        return {
+          title: title, author: '',
+          chapters: parts.map(function (h, i) { return { title: i ? ('正文（' + (i + 1) + '）') : '正文', html: h }; })
+        };
+      }
+    }
     return { title: title, author: '', chapters: [{ title: '正文', html: html }] };
   }
   function parseEpubContent(buffer, filename) {
@@ -2918,6 +3040,96 @@
     if (files && files.length) importFiles(files);
   }
 
+  /* ---------------- 后台到点处理：不打开阅读也处理邀请 / 书里回信 ----------------
+     以前 tickInvites 只挂在面板内的 500ms 定时器里，回复用面板内存 setTimeout；
+     一关阅读就停、刷新就丢。这里按到期时间挂常驻调度器，回前台 / 切回来立即补算。 */
+  let rdBgTimer = 0;
+  function readingNextDue() {
+    if (!DB || readingAppOff()) return 0;
+    let due = 0;
+    const take = function (t) {
+      t = Number(t) || 0;
+      if (t > 0 && (!due || t < due)) due = t;
+    };
+    (DB.books || []).forEach(function (book) {
+      (book.readers || []).forEach(function (r) {
+        if (r && r.state === 'pending' && r.due) take(r.due);
+      });
+    });
+    Object.keys(DB.pending || {}).forEach(function (bid) {
+      const arr = DB.pending[bid];
+      if (Array.isArray(arr)) arr.forEach(function (p) { if (p && p.due) take(p.due); });
+    });
+    /* 当前在读书的主动消息也按 nextMsgAt 排期；关掉阅读面板也继续 */
+    const cur = bookById(DB.currentId);
+    if (cur && acceptedReaders(cur).length && R.clamp(Number(DB.settings.activePct), 0, 100) > 0 && cur.nextMsgAt > 0) {
+      take(cur.nextMsgAt);
+    }
+    return due;
+  }
+  function scheduleReadingBg(soon) {
+    if (rdBgTimer) { clearTimeout(rdBgTimer); rdBgTimer = 0; }
+    if (!DB && !alive()) { try { load(); } catch (e) {} }
+    if (!DB) return;
+    const due = readingNextDue();
+    if (!due) return;
+    const now = Date.now();
+    let wait = Math.max(120, due - now);
+    if (wait > 30000) wait = 30000;
+    if (soon) wait = Math.min(wait, 120);
+    rdBgTimer = setTimeout(function () {
+      rdBgTimer = 0;
+      readingBgRun();
+    }, wait);
+  }
+  function readingBgRun() {
+    if (!H || readingAppOff()) return;
+    if (!alive()) { DB = null; load(); }
+    if (!DB) return;
+    const now = Date.now();
+    let changed = false;
+    /* 先处理邀请（可能新同意一起看），再落到期回信 */
+    try { tickInvites(); } catch (e) {}
+    const map = DB.pending || {};
+    Object.keys(map).forEach(function (bid) {
+      const book = bookById(bid);
+      if (!book) { delete map[bid]; changed = true; return; }
+      const arr = Array.isArray(map[bid]) ? map[bid] : [];
+      const due = [];
+      const rest = [];
+      arr.forEach(function (p) {
+        if (!p) return;
+        if ((Number(p.due) || 0) <= now) due.push(p);
+        else rest.push(p);
+      });
+      if (!due.length) return;
+      due.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+      due.forEach(function (p) {
+        /* 回信必须来自刚才收到我消息的那位联系人，且对方仍在一同看书 */
+        const target = acceptedReaders(book).filter(function (r) { return r.contactId === p.cid; })[0];
+        if (!target) return;
+        const line = R.replyLine(p.text || '', book, p.chTitle || '', Math.random());
+        sendContactMessage(book, p.cid, line, { reply: true });
+      });
+      if (rest.length) map[bid] = rest; else delete map[bid];
+      changed = true;
+    });
+    const cur = bookById(DB.currentId);
+    if (cur) {
+      const uiMode = !!(alive() && UI.view === 'reader' && UI.bookId === cur.id);
+      if (tickBookMessages(cur, now, uiMode)) changed = true;
+    }
+    if (changed) save();
+    scheduleReadingBg();
+  }
+  function readingBgKick() {
+    if (typeof window === 'undefined' || !H) return;
+    try {
+      if (!alive()) { DB = null; load(); }
+      readingBgRun();
+    } catch (e) { try { scheduleReadingBg(); } catch (e2) {} }
+  }
+
   /* ---------------- 面板生命周期 ---------------- */
   function startTimers() {
     if (tickTimer) clearInterval(tickTimer);
@@ -2968,6 +3180,7 @@
     UI.draft = '';
     UI.nextMsgAt = 0;
     UI.shelfScroll = 0;
+    try { scheduleReadingBg(); } catch (e) {}
   }
   function build(root) {
     load();
@@ -2991,6 +3204,7 @@
     document.addEventListener('keydown', keyHandler);
     tickInvites();
     startTimers();
+    try { scheduleReadingBg(true); } catch (e) {}
     renderShelf();
   }
 
@@ -3018,6 +3232,26 @@
     if (UI.view === 'shelf') renderShelf();
     else if (UI.drawer === 'chat') { captureDraft(); renderDrawer(); }
   });
+
+  /* 后台调度：脚本预热后就开始跑，不依赖面板打开；回前台 / 切页面立即补算 */
+  try { load(); scheduleReadingBg(); } catch (e) {}
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) readingBgKick();
+  });
+  window.addEventListener('focus', function () { readingBgKick(); });
+  window.addEventListener('pageshow', function () { readingBgKick(); });
+  window.addEventListener('storage', function (e) {
+    if (!e || e.key !== KEY) return;
+    try { scheduleReadingBg(true); } catch (err) {}
+  });
+  window.addEventListener('yanio-state-write', function (e) {
+    if (!e || !e.detail || e.detail.key !== KEY) return;
+    try { scheduleReadingBg(); } catch (err) {}
+  });
+  window.addEventListener('yanio:panel-close', function () {
+    try { scheduleReadingBg(); } catch (err) {}
+  });
+  setTimeout(function () { try { readingBgRun(); } catch (e) {} }, 1200);
 
   H.register('reading', { title: '阅读', build: build });
 })();

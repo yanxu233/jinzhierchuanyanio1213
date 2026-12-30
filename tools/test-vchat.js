@@ -219,5 +219,10 @@ ok('空草稿丢弃', !V.normalize({ postDraft: { text: '  ', imgs: [] } }, []).
 ok('草稿可见范围非法回落公开', V.normalize({ postDraft: { text: 'x', vis: 'bad', visIds: ['ta'] } }, ['ta']).postDraft.vis === 'public');
 ok('blankState 带空草稿位', V.blankState().postDraft === null);
 
+console.log('加号面板分页');
+const pg = V.paginate([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 8);
+ok('每页 8 个（2 行 × 4 列）', pg.length === 2 && pg[0].length === 8 && pg[1].length === 2);
+ok('空列表与单页安全', V.paginate([], 8).length === 1 && V.paginate([], 8)[0].length === 0 && V.paginate([1, 2], 8).length === 1);
+
 console.log(failed ? 'vchat 规则单测失败 ' + failed + ' 项' : 'vchat 规则单测全部通过');
 process.exit(failed ? 1 : 0);

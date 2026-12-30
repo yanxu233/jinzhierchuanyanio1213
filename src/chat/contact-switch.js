@@ -11,7 +11,13 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function list() { try { return C.list() || []; } catch (e) { return []; } }
+  function list() {
+    try {
+      var arr = C.list() || [];
+      if (C.accountOn) arr = arr.filter(function (c) { return c && c.id && C.accountOn(c.id, 'chat'); });
+      return arr;
+    } catch (e) { return []; }
+  }
   function curId() { try { return C.activeId(); } catch (e) { return ''; } }
   function unreadOf(id) {
     try { return Math.max(0, Math.floor(Number(C.unreadChat && C.unreadChat(id)) || 0)); } catch (e) { return 0; }

@@ -10,6 +10,7 @@
   if (!H) return;
   const R = window.FlyChessCore;
   if (!R) throw new Error('FlyChessCore 未加载');
+  const RAND = window.YanioMini || {};
   const Y = window.Y || {};
   const S = Y.store || {};
   const esc = H.esc || function (s) { return String(s == null ? '' : s); };
@@ -71,6 +72,28 @@
   }
   function toast(msg) {
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
+  }
+  function ensureRand(g) {
+    if (!g) return null;
+    if (!g.rand && RAND.randomEnsure) g.rand = RAND.randomEnsure('flychess');
+    return g.rand || null;
+  }
+  function randMode(g) { const r = ensureRand(g); return r ? r.modeId : ''; }
+  function randSwap(player, g) {
+    if (!g || !RAND.randomMaybe) return false;
+    const pl = g.players && g.players[player];
+    if (!pl || !pl.contactId) return false;
+    const holder = { rand: ensureRand(g) };
+    const next = RAND.randomMaybe('flychess', holder, { p: 0.24, minGap: 6000 });
+    if (!next) return false;
+    g.rand = holder.rand;
+    const nm = R.playerName(g, player);
+    const txt = nm + ' 触发随机更换：' + RAND.randomSummary(next);
+    if (!Array.isArray(g.log)) g.log = [];
+    g.log.push({ at: Date.now(), text: txt });
+    if (g.log.length > 40) g.log = g.log.slice(-40);
+    toast(txt);
+    return true;
   }
   function isActive() {
     return !!(H.current === 'flychess' && appRoot && document.contains(appRoot) && H.panel && !H.panel.hidden);
@@ -427,7 +450,7 @@
     if (avatar) return '<span class="' + cls + '" style="background-image:url(\'' + esc(avatar) + '\')" role="img" aria-label="' + esc(name || '头像') + '"></span>';
     return '<span class="' + cls + '" aria-hidden="true">' + PERSON_SVG + '</span>';
   }
-  function fastMode() { return !!(DB && DB.fast); }
+  function fastMode() { return !!(DB && DB.fast) || randMode(currentGame()) === 'fast'; }
   function inviteDelay() { return fastMode() ? randInt(600, 1200) : randInt(1200, 2500); }
 
   /* ---------------- 聊天战报 ---------------- */
@@ -730,6 +753,11 @@
       contactIds.push(s.kind === 'contact' ? s.contactId : '');
     });
     r.game = R.createGame({ names: names, contactIds: contactIds, now: Date.now() });
+    if (RAND.randomRoll) r.game.rand = RAND.randomRoll('flychess', null);
+    if (r.game.rand && r.game.rand.eventId === 'startBoost') {
+      r.game.players.forEach(function (pl) { if (pl && pl.planes && pl.planes[0] === -1) pl.planes[0] = 0; });
+      pushRoomLog(r, '随机事件「起步加速」：每位玩家各有一架飞机自动起飞。');
+    }
     pushRoomLog(r, '新对局开始：你 + ' + r.seats.length + ' 位玩家，掷出 6 起飞。');
     resetGameUi();
     clearInviteTimer();
@@ -786,6 +814,7 @@
     } else if (res.captured && res.captured.length) sfx('capture');
     else if (res.move && res.move.to === R.GOAL) sfx('home');
     else if (res.move && res.move.launch) sfx('launch');
+    if (p !== 0 && !res.win) randSwap(p, g);
     save();
     render();
     return true;
@@ -1355,6 +1384,7 @@
     moves.forEach(function (m) { legalPlanes[m.plane] = 1; });
     return '<div class="fc-game">' +
       gameTopHtml(r, g) +
+      (RAND.randomHtml ? '<div class="yrand-bar">' + RAND.randomHtml(ensureRand(g)) + '</div>' : '') +
       confirmHtml() +
       playerCardsHtml(g) +
       boardHtml(g, legalPlanes) +

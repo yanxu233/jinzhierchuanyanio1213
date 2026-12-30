@@ -28,12 +28,16 @@
     try { if(H.toast) H.toast(msg); } catch(e) {}
   }
 
-  /* 素材库 id：和聊天 / 短信 / 私信同源（profile.id），取不到就 'ta' */
-  function matId(){
+  /* 素材库 / 回复设置的联系人：调用方传 cid 时用那一位（短信 / 私信不一定等于当前聊天联系人） */
+  function cidNow(){
+    if (ctx && ctx.cid) return String(ctx.cid);
     try {
       const d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
       return (d && d.profile && d.profile.id) || 'ta';
     } catch(e) { return 'ta'; }
+  }
+  function matId(){
+    return cidNow();
   }
 
   function names(){
@@ -46,7 +50,7 @@
     const r = R();
     let c = { fmt: 'std', tpl: '' };
     try {
-      const all = r && r.load ? r.load() : null;
+      const all = r && r.load ? r.load(cidNow()) : null;
       const body = (r && r.cfgFor) ? r.cfgFor('chat', all) : all;
       const p = (body && body.poke) || (all && all.poke) || {};
       if (typeof p.fmt === 'string') c.fmt = p.fmt;
@@ -63,7 +67,7 @@
     const r = R();
     if (!curGroup || !r || !r.pokeCfgFor) return g;
     try {
-      const c = r.pokeCfgFor(bookGroupKey(), r.load());
+      const c = r.pokeCfgFor(bookGroupKey(), r.load(cidNow()), cidNow());
       return { fmt: c.fmt, tpl: tplDraft !== null ? tplDraft : c.tpl, bound: c.bound || '' };
     } catch(e) { return g; }
   }
@@ -159,13 +163,13 @@
       if (fmt) { setFmt(fmt.dataset.pokeFmt || 'std'); return; }
       if (e.target.closest('[data-poke-bind]')) {
         const r = R();
-        if (r && r.pokeBindFormat && curGroup) r.pokeBindFormat(bookGroupKey(), config().fmt);
+        if (r && r.pokeBindFormat && curGroup) r.pokeBindFormat(bookGroupKey(), config().fmt, cidNow());
         renderSheet();
         return;
       }
       if (e.target.closest('[data-poke-unbind]')) {
         const r = R();
-        if (r && r.pokeUnbindFormat && curGroup) r.pokeUnbindFormat(bookGroupKey());
+        if (r && r.pokeUnbindFormat && curGroup) r.pokeUnbindFormat(bookGroupKey(), cidNow());
         renderSheet();
         return;
       }
@@ -210,7 +214,7 @@
   function saveTpl(value){
     const v = String(value == null ? '' : value).slice(0, 120);
     const r = R();
-    try { if (r && r.setPokeFormat) r.setPokeFormat(null, v); } catch(e) {}
+    try { if (r && r.setPokeFormat) r.setPokeFormat(null, v, cidNow()); } catch(e) {}
     tplDraft = v;
     updateLines(activeCfg());
   }
@@ -230,7 +234,7 @@
     const v = typeof tpl === 'string' ? tpl : (tplDraft !== null ? tplDraft : config().tpl);
     if (typeof tpl === 'string') tplDraft = tpl;
     try {
-      if (r && r.setPokeFormat) r.setPokeFormat(fmt, v);
+      if (r && r.setPokeFormat) r.setPokeFormat(fmt, v, cidNow());
     } catch(e) {}
     renderSheet();
   }

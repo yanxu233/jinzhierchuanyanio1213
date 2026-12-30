@@ -21,6 +21,7 @@
           ]
         }) +
         '<div class="mg-duo" id="mg-2048-duo"></div>' +
+        '<div class="yrand-bar" id="mg-2048-rand"></div>' +
         '<div class="mg-stage mg-2048-stage">' +
           '<div class="mg-2048-grid" id="mg-2048-grid" aria-label="2048 棋盘"></div>' +
           '<div class="mg-overlay" id="mg-2048-over" hidden></div>' +
@@ -48,6 +49,8 @@
     let grid = null, score = 0, over = false, prev = null, seen2048 = false;
     let savedBest = st0.best;
     let contrib = { me: 0, ta: 0 };
+    let rnd = { rand: M.randomRoll('g2048', null) };
+    let milestoneAt = 0;
 
     const duo = M.createDuo({
       root: root,
@@ -58,6 +61,7 @@
       sheetSub: '选一位联系人，同意后你们轮流滑动同一块棋盘，分数一起算。',
       delayMs: 640,
       onStart: function () {
+        M.soloSet('g2048', null);
         if (over) { restart(); return; }
         prev = null;
         duo.setTurn('me', { sound: false });
@@ -73,6 +77,7 @@
         const sb = overEl.querySelector('#mg-2048-send');
         if (sb) sb.remove();
         render();
+        saveSolo();
       },
       onTaTurn: function () { taMove(); }
     });
@@ -88,9 +93,36 @@
           grid: grid ? grid.slice() : null,
           score: score,
           seen2048: seen2048,
+          rand: rnd.rand,
           contrib: { me: contrib.me, ta: contrib.ta }
         }
       });
+    }
+    function saveSolo() {
+      if (over) { M.soloSet('g2048', null); return; }
+      if (duo.active()) { M.soloSet('g2048', null); return; }
+      if (!grid) return;
+      M.soloSet('g2048', { at: Date.now(), state: { grid: grid.slice(), score: score, seen2048: seen2048, rand: rnd.rand } });
+    }
+    function tryRestoreSolo() {
+      const saved = M.soloLoad('g2048');
+      if (!saved) return false;
+      const st = saved.state || {};
+      if (!Array.isArray(st.grid) || st.grid.length !== 16) { M.soloSet('g2048', null); return false; }
+      const g = st.grid.map(function (v) { return Math.max(0, Math.floor(Number(v) || 0)); });
+      if (!g.some(function (v) { return v > 0; }) || !M.has2048Move(g)) { M.soloSet('g2048', null); return false; }
+      grid = g;
+      score = Math.max(0, Math.floor(Number(st.score) || 0));
+      seen2048 = !!st.seen2048 || grid.indexOf(2048) >= 0;
+      if (st.rand && st.rand.modeId) { rnd.rand = st.rand; syncRand(); }
+      milestoneAt = Math.floor(score / 500) * 500;
+      contrib = { me: 0, ta: 0 };
+      over = false; prev = null;
+      overEl.hidden = true;
+      overEl.innerHTML = '';
+      render();
+      try { if (H.toast) H.toast('已恢复上次的 2048 进度'); } catch (e) {}
+      return true;
     }
     function tryRestore() {
       const saved = M.duoLoad('g2048');
@@ -102,6 +134,8 @@
       grid = g;
       score = Math.max(0, Math.floor(Number(st.score) || 0));
       seen2048 = !!st.seen2048 || grid.indexOf(2048) >= 0;
+      if (st.rand && st.rand.modeId) { rnd.rand = st.rand; syncRand(); }
+      milestoneAt = Math.floor(score / 500) * 500;
       contrib = {
         me: Math.max(0, Math.floor(Number(st.contrib && st.contrib.me) || 0)),
         ta: Math.max(0, Math.floor(Number(st.contrib && st.contrib.ta) || 0))
@@ -119,6 +153,25 @@
       return true;
     }
 
+    function syncRand() {
+      const el = root.querySelector('#mg-2048-rand');
+      if (el) el.innerHTML = M.randomHtml(rnd);
+    }
+    function spawnP4() {
+      if (rnd.rand.modeId === 'four') return 0.35;
+      if (rnd.rand.eventId === 'pure2') return 0;
+      return 0.1;
+    }
+    function maybeRandSwap() {
+      if (over) return false;
+      const next = M.randomMaybe('g2048', rnd, { p: 0.32, minGap: 4000 });
+      if (!next) return false;
+      syncRand();
+      const c = duo.contact();
+      try { if (H.toast) H.toast((c ? c.name : '联系人') + ' 触发随机更换：' + M.randomSummary(next)); } catch (e) {}
+      return true;
+    }
+    syncRand();
     function render(newIdx, mergedAt) {
       const merged = Array.isArray(mergedAt) ? mergedAt : [];
       let html = '';
@@ -137,7 +190,7 @@
       scoreEl.textContent = M.fmtScore(score);
       const shownBest = Math.max(savedBest, score);
       bestEl.textContent = M.fmtScore(shownBest);
-      undoBtn.disabled = duo.active() || !prev || over;
+      undoBtn.disabled = duo.active() || !prev || over || rnd.rand.modeId === 'noUndo';
       updateHint();
     }
     function updateHint() {
@@ -156,6 +209,7 @@
       undoBtn.disabled = true;
       duo.halt();
       M.duoSet('g2048', null);
+      M.soloSet('g2048', null);
       M.sfx('over');
       const rec = M.record('g2048', score);
       savedBest = rec.best;
@@ -202,10 +256,19 @@
       }
       prev = duo.active() ? null : { grid: grid.slice(), score: score, seen2048: seen2048, contrib: { me: contrib.me, ta: contrib.ta } };
       grid = res.grid;
-      score += res.gain;
+      let gain = res.gain;
+      if (rnd.rand.modeId === 'double') gain *= 2;
       const who = by === 'ta' ? 'ta' : 'me';
-      contrib[who] += res.gain;
-      const spawnIdx = M.spawn2048(grid);
+      score += gain;
+      contrib[who] += gain;
+      if (rnd.rand.eventId === 'milestone') {
+        while (score >= milestoneAt + 500) {
+          milestoneAt += 500;
+          score += 100;
+          contrib[who] += 100;
+        }
+      }
+      const spawnIdx = M.spawn2048(grid, null, spawnP4());
       if (res.gain > 0) {
         let maxMerged = 0;
         res.mergedAt.forEach(function (i) { if (grid[i] > maxMerged) maxMerged = grid[i]; });
@@ -228,6 +291,8 @@
         duo.setTurn(by === 'ta' ? 'me' : 'ta');
         saveDuo();
         updateHint();
+      } else {
+        saveSolo();
       }
     }
     function taMove() {
@@ -235,10 +300,17 @@
       const dir = M.ai2048Move(grid);
       if (!dir) { over = true; showOver(); return; }
       move(dir, 'ta');
+      if (!over && maybeRandSwap()) {
+        undoBtn.disabled = duo.active() || !prev || over || rnd.rand.modeId === 'noUndo';
+        saveDuo();
+      }
     }
     function restart() {
-      grid = M.new2048();
-      score = 0;
+      rnd.rand = M.randomRoll('g2048', null);
+      syncRand();
+      grid = M.new2048(null, spawnP4());
+      score = rnd.rand.eventId === 'bonus' ? 150 : 0;
+      milestoneAt = 0;
       contrib = { me: 0, ta: 0 };
       over = false;
       prev = null;
@@ -250,9 +322,10 @@
         saveDuo();
       }
       render();
+      if (!duo.active()) saveSolo();
     }
     function undo() {
-      if (!prev || duo.active() || over) return;
+      if (!prev || duo.active() || over || rnd.rand.modeId === 'noUndo') return;
       grid = prev.grid.slice();
       score = prev.score;
       seen2048 = !!prev.seen2048;
@@ -263,6 +336,7 @@
       overEl.innerHTML = '';
       M.sfx('undo');
       render();
+      saveSolo();
     }
 
     /* 滑动 */
@@ -302,10 +376,11 @@
     const cleanup = M.onClose(root, function () {
       window.removeEventListener('keydown', onKey);
       saveDuo();
+      saveSolo();
       duo.destroy();
     });
 
-    if (!tryRestore()) restart();
+    if (!tryRestore() && !tryRestoreSolo()) restart();
   }
 
   H.register('g2048', { title: '2048', build: build });

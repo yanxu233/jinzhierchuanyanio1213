@@ -234,3 +234,17 @@ html.night .pk-err{color:#e2a39b}
 @media (prefers-reduced-motion:reduce){
   .plus-sheet,#plusBtn svg,.pk-pop,.pk-dialog{transition:none}
 }
+
+/* 视频 / 语音通话方式选择 */
+.plus-call-layer{position:fixed;inset:0;z-index:190;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:0 10px calc(10px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}
+.plus-call-mask{position:absolute;inset:0;background:rgba(20,24,28,.38)}
+.plus-call-panel{position:relative;border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 18px 42px -22px rgba(20,24,28,.55)}
+.plus-call-btn{display:block;width:100%;height:54px;border:0;background:transparent;color:#26241f;font-family:inherit;font-size:16px;cursor:pointer}
+.plus-call-btn + .plus-call-btn{border-top:.5px solid rgba(38,36,31,.09)}
+.plus-call-btn:active{background:rgba(38,36,31,.06)}
+.plus-call-cancel{position:relative;height:54px;border:0;border-radius:18px;background:#fff;color:#26241f;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 18px 42px -22px rgba(20,24,28,.55)}
+.plus-call-cancel:active{background:rgba(38,36,31,.06)}
+html.night .plus-call-panel,html.night .plus-call-cancel{background:#24262c;color:#ece9e1;box-shadow:0 18px 42px -22px rgba(0,0,0,.85)}
+html.night .plus-call-btn{color:#ece9e1}
+html.night .plus-call-btn + .plus-call-btn{border-top-color:rgba(255,255,255,.09)}
+html.night .plus-call-btn:active,html.night .plus-call-cancel:active{background:rgba(255,255,255,.07)}

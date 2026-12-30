@@ -14,6 +14,7 @@
   const SUITS = ['♠', '♥', '♣', '♦'];
   const RULES = window.DDZCore;
   if (!RULES) throw new Error('DDZCore 未加载');
+  const RAND = window.YanioMini || {};
   const makeDeck = RULES.makeDeck, shuffle = RULES.shuffle, sortHand = RULES.sortHand;
   const rankLabel = RULES.rankLabel, cardName = RULES.cardName;
   const analyze = RULES.analyze, beats = RULES.beats, genMoves = RULES.genMoves, legalMoves = RULES.legalMoves;
@@ -49,6 +50,33 @@
   function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
   function cloneCards(cards) { return (cards || []).map(function (c) { return { id: c.id, r: c.r, s: c.s }; }); }
+  function ensureRand(g) {
+    if (!g) return null;
+    if (!g.rand && RAND.randomEnsure) g.rand = RAND.randomEnsure('ddz');
+    return g.rand || null;
+  }
+  function randMode(g) { const r = ensureRand(g); return r ? r.modeId : ''; }
+  function randEvent(g) { const r = ensureRand(g); return r ? r.eventId : ''; }
+  function turnSecOf(g) {
+    const base = TURN_SEC[g && g.phase] || 20;
+    return randEvent(g) === 'fastTurn' ? Math.min(base, 12) : base;
+  }
+  function randSwap(place, g) {
+    if (!g || !RAND.randomMaybe) return false;
+    const rm = room();
+    const st = rm && rm.seats && rm.seats[place - 1];
+    if (!st || st.kind !== 'contact') return false;
+    const holder = { rand: ensureRand(g) };
+    const next = RAND.randomMaybe('ddz', holder, { p: 0.24, minGap: 5000 });
+    if (!next) return false;
+    g.rand = holder.rand;
+    g.log = (g.log || []).slice(-8);
+    g.log.push(playerName(place) + ' 触发随机更换：' + RAND.randomSummary(next));
+    g.note = playerName(place) + ' 随机更换了玩法：' + RAND.randomSummary(next);
+    try { flashSay(place, '换个玩法！'); } catch (e) {}
+    try { toast(playerName(place) + ' 随机更换：' + RAND.randomSummary(next)); } catch (e) {}
+    return true;
+  }
 
   /* ---------------- 音效（WebAudio 合成 + 内置语音播报，无外部文件） ---------------- */
   let AC = null, sfxTick = 0;
@@ -855,13 +883,14 @@
     hands.forEach(sortHand);
     const bottom = sortHand(deck.slice(51));
     const bidStart = Math.floor(Math.random() * 3);
+    const rand = RAND.randomRoll ? RAND.randomRoll('ddz', null) : null;
     return {
       phase: 'bid', turn: bidStart, bidTurn: bidStart, bidStart: bidStart, bidCaller: null, bidReRobDone: false,
       landlord: null, bids: [null, null, null], doubles: [null, null, null], doubleTurn: bidStart,
       bottom: bottom, hands: hands, acts: [null, null, null], last: null, passes: 0, mult: 1,
       played: [], playCount: [0, 0, 0], moves: [], spring: '', delta: 0, beans: 0, auto: false, afterLine: '',
       winner: null, userWin: undefined, settled: false, ming: [false, false, false],
-      base: 1, cap: 0,
+      base: 1, cap: 0, rand: rand,
       note: bidStart === 0 ? '叫地主：轮到你决定' : '叫地主阶段，等待其他玩家…', log: []
     };
   }
@@ -960,8 +989,9 @@
     if (!g || g.phase !== 'double' || g.doubleTurn !== place || g.doubles[place] != null) return;
     const score = handStrength(g.hands[place]) + Math.max(0, shapeScore(g.hands[place], {})) * 0.12;
     const lv = aiLevel();
-    const adj = lv === 'easy' ? 0.8 : (lv === 'hard' ? -0.5 : 0);
-    if (g.landlord === place && !(g.ming && g.ming[place]) && score > (lv === 'hard' ? 5.4 : 6.0) && Math.random() < (lv === 'easy' ? 0.06 : (lv === 'hard' ? 0.3 : 0.18))) {
+    const md = randMode(g);
+    const adj = (lv === 'easy' ? 0.8 : (lv === 'hard' ? -0.5 : 0)) + (md === 'aggro' ? -0.7 : (md === 'steady' ? 0.7 : 0));
+    if (g.landlord === place && !(g.ming && g.ming[place]) && score > (lv === 'hard' ? 5.4 : 6.0) + (md === 'steady' ? 0.6 : (md === 'aggro' ? -0.6 : 0)) && Math.random() < (lv === 'easy' ? 0.06 : (lv === 'hard' ? 0.3 : 0.18)) + (md === 'aggro' ? 0.12 : 0)) {
       doMing(g, place);
     }
     const yes = score + 1.0 > (place === g.landlord ? 3.4 : 3.0) + Math.random() * 1.8 + adj;
@@ -969,6 +999,7 @@
     if (lv === 'hard' && score + 0.4 > (place === g.landlord ? 5.2 : 4.8) + Math.random() * 1.6) mode = 'super';
     else if (lv === 'normal' && score + 0.2 > 5.8 && Math.random() < 0.12) mode = 'super';
     doDouble(g, place, mode);
+    if (place !== 0) randSwap(place, g);
   }
   function doBid(g, place, action) {
     action = ['call', 'pass', 'rob', 'norb'].indexOf(action) >= 0 ? action : 'pass';
@@ -1010,6 +1041,7 @@
       fresh.base = g.base;
       fresh.cap = g.cap;
       fresh.auto = !!g.auto;
+      if (RAND.randomRoll) fresh.rand = RAND.randomRoll('ddz', null);
       fresh.note = '三家都不叫，重新发牌';
       fresh.log.push('三家都不叫，重新发牌');
       if (r) r.game = fresh;
@@ -1038,7 +1070,8 @@
     if (!g || g.phase !== 'bid' || g.bidTurn !== place || g.bids[place] != null) return;
     const score = handStrength(g.hands[place]) + Math.max(0, shapeScore(g.hands[place], {})) * 0.12;
     const lv = aiLevel();
-    const adj = lv === 'easy' ? 0.9 : (lv === 'hard' ? -0.6 : 0);
+    const md = randMode(g);
+    const adj = (lv === 'easy' ? 0.9 : (lv === 'hard' ? -0.6 : 0)) + (md === 'aggro' ? -0.9 : (md === 'steady' ? 0.9 : 0));
     if (g.bidCaller == null) {
       const call = score + 1.2 > 2.0 + Math.random() * 2.2 + adj;
       doBid(g, place, call ? 'call' : 'pass');
@@ -1046,6 +1079,8 @@
       const rob = score + 1.0 > 3.2 + Math.random() * 2.4 + adj + 0.3;
       doBid(g, place, rob ? 'rob' : 'norb');
     }
+    const rr = room();
+    if (place !== 0 && rr && rr.game === g) randSwap(place, g);
   }
   function finishGame(g, winner) {
     g.phase = 'over';
@@ -1071,7 +1106,8 @@
     const cap = [0, 8, 16, 32, 64].indexOf(Number(g.cap)) >= 0 ? Number(g.cap) : 0;
     let score = Math.max(1, Number(g.mult) || 1);
     if (cap > 0) score = Math.min(score, cap);
-    score *= base;
+    score *= base + (randEvent(g) === 'baseUp' ? 1 : 0);
+    if (randEvent(g) === 'doubleEnd') score *= 2;
     const delta = (g.landlord === 0) ? (userWin ? score * 2 : -score * 2) : (userWin ? score : -score);
     g.delta = delta;
     g.note = (userWin ? '你赢了！' : '你输了') + (g.spring ? '（' + g.spring + '）' : '');
@@ -1142,7 +1178,7 @@
     g.playCount[place] = (g.playCount[place] || 0) + 1;
     g.moves = (g.moves || []).slice(-249);
     g.moves.push({ seat: place, type: 'play', label: move.combo.label, cards: cloneCards(move.cards), left: g.hands.map(function (h) { return (h || []).length; }) });
-    if (move.combo.type === 'bomb' || move.combo.type === 'rocket') g.mult = Math.max(1, Number(g.mult) || 1) * 2;
+    if (move.combo.type === 'bomb' || move.combo.type === 'rocket') g.mult = Math.max(1, Number(g.mult) || 1) * (randMode(g) === 'bomb' ? 4 : 2);
     sfx(move.combo.type === 'rocket' ? 'rocket' : (move.combo.type === 'bomb' ? 'bomb' : 'play'));
     const callMap = {
       bomb: '炸弹！', rocket: '王炸！', straight: '顺子', pair_straight: '连对',
@@ -1251,7 +1287,14 @@
           if (isTopSingle(g, place, c.main)) sc += 24;
         }
       }
-      if (danger && c.type !== 'single' && c.type !== 'bomb' && c.type !== 'rocket') sc += 16;
+      if (danger) {
+        if (minOpp <= 1) {
+          if (c.type !== 'single' && c.type !== 'bomb' && c.type !== 'rocket') sc += 16;
+        } else {
+          if (c.type === 'pair') sc -= 18;
+          else if (c.type !== 'single' && c.type !== 'bomb' && c.type !== 'rocket') sc += 10;
+        }
+      }
       if (c.type === 'pair' && cnt[c.main] >= 3) sc -= 6;
       const mc = {};
       m.cards.forEach(function (x) { mc[x.r] = (mc[x.r] || 0) + 1; });
@@ -1310,10 +1353,11 @@
       minOpp = Math.min(minOpp, (g.hands[seat] || []).length);
     }
     const lv = aiLevel();
+    const md = randMode(g);
     const bombLimit = lv === 'hard' ? 4 : (lv === 'easy' ? 2 : 3);
-    const urgent = hand.length <= 5 || minOpp <= bombLimit || (g.last && g.last.cards && g.last.cards.length >= 4);
+    const urgent = md === 'bomb' || hand.length <= 5 || minOpp <= bombLimit || (g.last && g.last.cards && g.last.cards.length >= 4);
     if (!urgent && lv === 'easy' && Math.random() < 0.22) return null;
-    const chance = lv === 'hard' ? 0.42 : (lv === 'easy' ? 0.12 : 0.28);
+    const chance = md === 'bomb' ? 0.62 : (lv === 'hard' ? 0.42 : (lv === 'easy' ? 0.12 : 0.28));
     if (urgent || Math.random() < chance) return bombs[0];
     return null;
   }
@@ -1328,8 +1372,17 @@
     if (g.last && g.last.seat !== place) {
       const teammate = sameTeam(g, g.last.seat, place);
       if (teammate) {
-        /* 队友出牌一般不压；除非自己能一把出完；队友快走完时也不抢牌权 */
+        /* 队友出牌一般不压；除非自己能一把出完；下家报单时用更大单张拦住 */
         choice = moves.find(function (m) { return m.cards.length === hand.length; }) || null;
+        if (!choice) {
+          const nextSeat = (place + 1) % 3;
+          const nextOppOne = !sameTeam(g, nextSeat, place) && g.hands[nextSeat] && g.hands[nextSeat].length === 1;
+          if (nextOppOne && g.last.combo && g.last.combo.type === 'single') {
+            const singles = moves.filter(function (m) { return m.combo.type === 'single'; });
+            singles.sort(function (a, b) { return b.combo.main - a.combo.main; });
+            if (singles.length) choice = singles[0];
+          }
+        }
         if (!choice) { applyPass(g, place); return; }
       } else {
         choice = chooseBeat(moves, hand, g, place);
@@ -1339,6 +1392,7 @@
     }
     if (!choice) { applyPass(g, place); return; }
     doPlay(g, place, choice);
+    if (place !== 0) randSwap(place, g);
   }
 
   function aiSpeedMul() {
@@ -1528,7 +1582,8 @@
     const now = Date.now();
     if (UI.tickTimer) { clearInterval(UI.tickTimer); UI.tickTimer = null; }
     if (!key) { UI.turnKey = ''; UI.turnAt = 0; UI.tickSec = 0; return; }
-    const total = (TURN_SEC[g.phase] || 20) * 1000;
+    ensureRand(g);
+    const total = turnSecOf(g) * 1000;
     if (UI.turnKey !== key || !UI.turnAt) { UI.turnKey = key; UI.turnAt = now + total; UI.tickSec = 0; }
     const paint = function () {
       if (!isActive()) return;
@@ -2306,7 +2361,7 @@
       '<div class="ddz-last-cards">' + g.last.cards.map(function (c) { return cardHtml(c, { mini: true }); }).join('') + '</div>' +
       '</div>' : '';
     const turnBar = userDecision(g) ?
-      '<div class="ddz-turnline live" aria-hidden="true"><i></i><span class="ddz-turn-sec">' + (TURN_SEC[g.phase] || 20) + 's</span></div>' : '';
+      '<div class="ddz-turnline live" aria-hidden="true"><i></i><span class="ddz-turn-sec">' + turnSecOf(g) + 's</span></div>' : '';
     const autoBadge = g.auto ? ' <em class="ddz-auto-tag">托管中</em>' : '';
     const mingBadge = (g.ming && g.ming[0]) ? ' <em class="ddz-ming-tag">明牌</em>' : '';
     return '<div class="ddz ddz-game' + (waiting ? ' waiting' : '') + (bombLast ? ' bomb-fx' : '') + '">' +
@@ -2314,6 +2369,7 @@
         '<span class="ddz-roomcode">房间 #' + esc(r.code) + '</span>' +
         '<span class="ddz-game-right"><button class="ddz-op-btn ddz-counter-btn' + (UI.counterOpen ? ' on' : '') + '" type="button" data-ddz-counter>记牌</button><span class="ddz-mult">倍数 ×' + (g.mult || 1) + '</span>' + soundBtnHtml() + '</span>' +
       '</div>' +
+      (RAND.randomHtml ? '<div class="yrand-bar">' + RAND.randomHtml(ensureRand(g)) + '</div>' : '') +
       gameOpsHtml(g) +
       giftPanelHtml() +
       quickPanelHtml() +

@@ -272,7 +272,7 @@
   padding:10px 10px 11px 14px;
   border-radius:24px;
 }
-.p2-sun-head{
+.p2-sun-top{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
 }
 .p2-sun-meta{
@@ -300,9 +300,11 @@
      闲置也吃掉约 10% 主线程）；不在第二页时暂停，翻过去才动。 */
   transform-origin:50% 78%;
   animation:p2SunSway 6s ease-in-out infinite;
-  will-change:transform;
 }
+.apps-track[data-page="3"] .p2-sun-art-wrap{will-change:transform}
 .apps-track:not([data-page="3"]) .p2-sun-art-wrap{animation-play-state:paused}
+/* 低配 / 旧版 WebKit（xueji.js 按设备能力写 html.perf-lite）：向日葵的持续摆动停掉，保留静态画面 */
+html.perf-lite .p2-sun-art-wrap{animation:none!important}
 .p2-sun-art-wrap::before{
   content:"";position:absolute;inset:6px 4px 2px;border-radius:50%;
   background:radial-gradient(circle at 46% 34%, rgba(250,238,214,.62), rgba(250,238,214,0) 66%);
@@ -314,9 +316,11 @@
   filter:drop-shadow(0 5px 8px rgba(96,72,44,.14));
 }
 .p2-sticker-edge{flood-color:#fffdf7}
-/* 只有花盘转，花盆茎叶留在原地；这样点击像「向日葵转头」，不是整盆乱转 */
-.p2-sun-head{transform-origin:40px 28px}
-.p2-sun.is-spin .p2-sun-head{animation:p2SunSpin .9s cubic-bezier(.22,.82,.3,1) 1}
+/* 只有花盘转，花盆茎叶留在原地；这样点击像「向日葵转头」，不是整盆乱转。
+   注意：这里只匹配 SVG 里的 `<g class="p2-sun-head">`，顶部标题文字用的是
+   `.p2-sun-top`，以前两者同名，一点击顶部「向日葵」文字也跟着转，看上去像字坏了。 */
+.p2-sun-art .p2-sun-head{transform-box:view-box;transform-origin:40px 28px}
+.p2-sun.is-spin .p2-sun-art .p2-sun-head{animation:p2SunSpin .9s cubic-bezier(.22,.82,.3,1) 1}
 @keyframes p2SunSway{
   0%,100%{transform:rotate(-2.5deg)}
   50%{transform:rotate(2.5deg)}
@@ -340,7 +344,7 @@
 }
 @media (prefers-reduced-motion:reduce){
   .p2-sun-art-wrap{animation:none}
-  .p2-sun.is-spin .p2-sun-head{animation:none}
+  .p2-sun.is-spin .p2-sun-art .p2-sun-head{animation:none}
   .p2-sun-spark{animation:none;display:none}
 }
 
@@ -389,7 +393,8 @@ body.night .home.has-glass-tint .p2-card{
   color:var(--ink);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
 }
-body.night .p2-card.has-img::after{
+body.night .p2-card.has-img::after,
+body.night .p3-mini.has-img::after{
   background-image:
     linear-gradient(180deg,rgba(8,9,12,var(--dc-scrim,.5)),rgba(8,9,12,calc(var(--dc-scrim,.5) * .55))),
     var(--dc-img);

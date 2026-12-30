@@ -520,6 +520,15 @@
     closeSheet();
   }, true);
 
+  /* 切换联系人：收起面板并丢掉旧的选书 / 模板草稿，
+     别让 A 的专属字卡列表留在界面上、下一次点击按 B 的素材库发送 */
+  window.addEventListener('yanio:contact-switched', function () {
+    if (sheet) sheet.hidden = true;
+    bookPicked = false;
+    curGroup = '';
+    tplDraft = null;
+  });
+
   window.YanioPokePanel = {
     open: function(){ openSheet(); },
     close: function(){ closeSheet(); },

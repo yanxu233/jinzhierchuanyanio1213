@@ -30,6 +30,7 @@
           ]
         }) +
         '<div class="mg-duo" id="mg-pop-duo"></div>' +
+        '<div class="yrand-bar" id="mg-pop-rand"></div>' +
         '<div class="mg-stage mg-pop-stage">' +
           '<div class="mg-pop-grid" id="mg-pop-grid" aria-label="消灭星星棋盘"></div>' +
           '<div class="mg-overlay" id="mg-pop-over" hidden></div>' +
@@ -65,8 +66,30 @@
     let cellSize = 28;
     let contrib = { me: 0, ta: 0 };
     let lastBy = 'me';
+    let rnd = { rand: M.randomRoll('pop', null) };
     let closed = false;
     const timers = new Set();
+    function syncRand() {
+      const el = root.querySelector('#mg-pop-rand');
+      if (el) el.innerHTML = M.randomHtml(rnd);
+    }
+    function targetFor(l) {
+      let t = M.popLevelTarget(l);
+      if (rnd.rand.modeId === 'calm') t = Math.round(t * 0.8 / 10) * 10;
+      return t;
+    }
+    function maybeRandSwap() {
+      if (over) return false;
+      const next = M.randomMaybe('pop', rnd, { p: 0.32, minGap: 4000 });
+      if (!next) return false;
+      syncRand();
+      target = targetFor(lvl);
+      updateHud();
+      const c = duo.contact();
+      try { if (H.toast) H.toast((c ? c.name : '联系人') + ' 触发随机更换：' + M.randomSummary(next)); } catch (e) {}
+      return true;
+    }
+    syncRand();
     function alive() { return !closed && H.current === 'pop'; }
     function later(ms, fn) {
       const id = setTimeout(function () { timers.delete(id); if (!alive()) return; fn(); }, ms);
@@ -84,6 +107,7 @@
       sheetSub: '选一位联系人，同意后你们轮流点星星，共用关卡目标和总分。',
       delayMs: 640,
       onStart: function () {
+        M.soloSet('pop', null);
         if (over) { restart(); return; }
         duo.setTurn('me', { sound: false });
         saveDuo();
@@ -96,6 +120,7 @@
         if (cb) cb.remove();
         const sb = overEl.querySelector('#mg-pop-send');
         if (sb) sb.remove();
+        saveSolo();
       },
       onTaTurn: function () { taMove(); }
     });
@@ -114,10 +139,52 @@
           lvl: lvl,
           lvlScore: lvlScore,
           score: score,
+          rand: rnd.rand,
           contrib: { me: contrib.me, ta: contrib.ta },
           lastBy: lastBy
         }
       });
+    }
+    function saveSolo(force) {
+      if (over) { M.soloSet('pop', null); return; }
+      if (duo.active()) { M.soloSet('pop', null); return; }
+      if (busy && !force) return;
+      if (!cells.length) return;
+      M.soloSet('pop', { at: Date.now(), state: {
+        colors: colorGrid(), lvl: lvl, lvlScore: lvlScore, score: score, rand: rnd.rand
+      } });
+    }
+    function tryRestoreSolo() {
+      const saved = M.soloLoad('pop');
+      if (!saved) return false;
+      const st = saved.state || {};
+      if (!Array.isArray(st.colors) || st.colors.length !== N * N) { M.soloSet('pop', null); return false; }
+      const l = Math.min(99, Math.max(1, Math.floor(Number(st.lvl) || 1)));
+      const cn = M.popLevelColors(l);
+      const colors = st.colors.map(function (v) { return Math.floor(Number(v)); });
+      const restored = colors.map(function (c) {
+        if (!(c >= 0 && c < cn)) return null;
+        return { id: nextId++, color: c };
+      });
+      if (!restored.some(function (c) { return !!c; })) { M.soloSet('pop', null); return false; }
+      cells = restored;
+      lvl = l;
+      if (st.rand && st.rand.modeId) { rnd.rand = st.rand; syncRand(); }
+      target = targetFor(lvl);
+      colorN = cn;
+      lvlScore = Math.max(0, Math.floor(Number(st.lvlScore) || 0));
+      score = Math.max(0, Math.floor(Number(st.score) || 0));
+      contrib = { me: 0, ta: 0 };
+      lastBy = 'me';
+      over = false; busy = false;
+      tileEls.forEach(function (el) { el.remove(); });
+      tileEls.clear();
+      overEl.hidden = true;
+      overEl.innerHTML = '';
+      updateHud();
+      render();
+      try { if (H.toast) H.toast('已恢复上次的消灭星星进度'); } catch (e) {}
+      return true;
     }
     function tryRestore() {
       const saved = M.duoLoad('pop');
@@ -134,7 +201,8 @@
       if (!restored.some(function (c) { return !!c; })) { M.duoSet('pop', null); return false; }
       cells = restored;
       lvl = l;
-      target = M.popLevelTarget(lvl);
+      if (st.rand && st.rand.modeId) { rnd.rand = st.rand; syncRand(); }
+      target = targetFor(lvl);
       colorN = cn;
       lvlScore = Math.max(0, Math.floor(Number(st.lvlScore) || 0));
       score = Math.max(0, Math.floor(Number(st.score) || 0));
@@ -258,6 +326,7 @@
       busy = false;
       duo.halt();
       M.duoSet('pop', null);
+      M.soloSet('pop', null);
       M.sfx('over');
       const rec = M.record('pop', score, lvl);
       bestEl.textContent = M.fmtScore(rec.best);
@@ -286,9 +355,10 @@
       });
     }
     function nextLevel(doneLvl) {
+      if (rnd.rand.eventId === 'levelBonus') { score += 100; contrib[lastBy === 'ta' ? 'ta' : 'me'] += 100; }
       M.record('pop', score, doneLvl, { noPlay: true });
       lvl++;
-      target = M.popLevelTarget(lvl);
+      target = targetFor(lvl);
       colorN = M.popLevelColors(lvl);
       lvlScore = 0;
       over = false;
@@ -298,6 +368,8 @@
       if (duo.active()) {
         duo.setTurn('me', { sound: false });
         saveDuo();
+      } else {
+        saveSolo(true);
       }
       M.sfx('level');
       bestEl.textContent = M.fmtScore(Math.max(M.stat('pop').best, score));
@@ -309,12 +381,13 @@
       duo.halt();
       const cleared = cells.every(function (c) { return !c; });
       if (cleared) {
-        score += M.POP_CLEAR_BONUS;
-        lvlScore += M.POP_CLEAR_BONUS;
-        contrib[lastBy === 'ta' ? 'ta' : 'me'] += M.POP_CLEAR_BONUS;
+        const clearGain = rnd.rand.eventId === 'clearPlus' ? 3000 : M.POP_CLEAR_BONUS;
+        score += clearGain;
+        lvlScore += clearGain;
+        contrib[lastBy === 'ta' ? 'ta' : 'me'] += clearGain;
         M.sfx('clear');
         const W = gridEl.clientWidth || 280;
-        floatText('全清 +' + M.POP_CLEAR_BONUS, W / 2, W / 2);
+        floatText('全清 +' + clearGain, W / 2, W / 2);
       }
       if (lvlScore >= target) {
         busy = true;
@@ -358,7 +431,9 @@
       });
       cx = (cx / n) * (cellSize + GAP) + cellSize / 2;
       cy = (cy / n) * (cellSize + GAP) + cellSize / 2;
-      const gain = M.popScore(n);
+      let gain = M.popScore(n);
+      if (rnd.rand.modeId === 'double') gain *= 2;
+      if (rnd.rand.modeId === 'groupBonus' && n >= 5) gain += 25;
       score += gain;
       lvlScore += gain;
       const who = isTa ? 'ta' : 'me';
@@ -380,6 +455,7 @@
       settleCells();
       render();
       updateHud();
+      if (!duo.active()) saveSolo(true);
       floatText('+' + gain, cx, cy);
       later(170, function () {
         busy = false;
@@ -396,6 +472,7 @@
       const grp = M.popBestGroup(colorGrid(), N);
       if (!grp) { resolveLevel(); return; }
       tapCell(grp[0], 'ta');
+      if (!over) maybeRandSwap();
     }
 
     gridEl.addEventListener('click', function (e) {
@@ -419,11 +496,13 @@
     });
 
     function restart() {
+      rnd.rand = M.randomRoll('pop', null);
+      syncRand();
       lvl = 1;
-      target = M.popLevelTarget(1);
+      target = targetFor(1);
       colorN = M.popLevelColors(1);
       lvlScore = 0;
-      score = 0;
+      score = rnd.rand.eventId === 'bonus' ? 150 : 0;
       contrib = { me: 0, ta: 0 };
       lastBy = 'me';
       over = false;
@@ -435,6 +514,8 @@
       if (duo.active()) {
         duo.setTurn('me', { sound: false });
         saveDuo();
+      } else {
+        saveSolo(true);
       }
       const st = M.stat('pop');
       bestEl.textContent = M.fmtScore(st.best);
@@ -451,10 +532,11 @@
       clearLater();
       window.removeEventListener('resize', onResize);
       saveDuo(true);
+      saveSolo(true);
       duo.destroy();
     });
 
-    if (!tryRestore()) restart();
+    if (!tryRestore() && !tryRestoreSolo()) restart(); else syncRand();
   }
 
   H.register('pop', { title: '消灭星星', build: build });

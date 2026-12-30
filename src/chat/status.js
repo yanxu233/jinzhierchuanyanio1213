@@ -88,8 +88,13 @@
       return false;
     }
   }
-  /* 多联系人状态读写：默认联系人 ta 沿用旧顶层结构，其他联系人走 statusState 分桶 */
-  function stateCid(){ return SS ? SS.activeId() : CONTACT_ID; }
+  /* 多联系人状态读写：默认联系人 ta 沿用旧顶层结构，其他联系人走 statusState 分桶；
+     优先用当前聊天档案里的联系人 id，避开通讯录先切、聊天档案后切的短暂错位 */
+  function chatDocCid(){
+    try { var d = readChatDoc(); if(d && d.profile && d.profile.id) return String(d.profile.id); } catch(e) {}
+    return '';
+  }
+  function stateCid(){ return SS ? (chatDocCid() || SS.activeId()) : CONTACT_ID; }
   function stateOf(all, who, create){
     if(SS) return SS.state(all, stateCid(), who, create);
     if(create && (!all[who] || typeof all[who] !== 'object')) all[who] = {};
@@ -111,6 +116,8 @@
     return Math.max(0, Math.min(100, Math.round(n)));
   }
   function activeContactId(){
+    var dc = chatDocCid();
+    if(dc) return dc;
     try { if(window.Y && Y.contacts && Y.contacts.activeId) return Y.contacts.activeId() || 'ta'; } catch(e) {}
     return 'ta';
   }
@@ -444,18 +451,64 @@
   }
   /* 状态变化提示：未读聊天时也记在 statusNote 里，刷新 / 之后打开聊天仍在。
      传 at 用于刷新后按同一时刻去重；不传则用当前时间。 */
-  function appendStatusNote(text, at){
+  function noteDay(ts){
+    var d = new Date(Number(ts) || 0);
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+  /* 提示按发生时间落回聊天记录里，不能一律插在最末尾：
+     否则刷新 / 切换联系人 / 重新铺开消息后，旧提示会跑到最新一条消息下面。 */
+  function statusNoteRef(chatEl, typing, ts, skip){
+    if(ts){
+      var nodes = chatEl.children;
+      for(var i = 0; i < nodes.length; i++){
+        var n = nodes[i];
+        if(n === typing || n === skip || !n.classList) continue;
+        var t = n.dataset ? Number(n.dataset.at) || 0 : 0;
+        if(!t || t <= ts) continue;
+        /* 同一个日期头下的提示放在日期头后面，不抢在日期头上面 */
+        if(n.classList.contains('date-chip') && noteDay(t) === noteDay(ts)){
+          var next = n.nextElementSibling;
+          while(next && next.classList && next.classList.contains('date-chip')) next = next.nextElementSibling;
+          return next || typing || null;
+        }
+        return n;
+      }
+    }
+    return typing || null;
+  }
+  function placeStatusNote(line, at){
     var chatEl = document.getElementById('chat');
-    var typing = document.getElementById('typing');
     if(!chatEl) return false;
+    var typing = document.getElementById('typing');
+    var ref = statusNoteRef(chatEl, typing, Number(at) || 0, line);
+    if(line.parentNode === chatEl && line.nextElementSibling === ref) return true;
+    chatEl.insertBefore(line, ref);
+    return true;
+  }
+  function makeStatusNote(text, at){
     var line = document.createElement('div');
     line.className = 'sys-line status-note';
-    if(at) line.dataset.statusNote = String(at);
+    var key = String(Number(at) || Date.now());
+    line.dataset.statusNote = key;
+    line.dataset.at = key;
     var span = document.createElement('span');
     span.textContent = text;
     line.appendChild(span);
-    chatEl.insertBefore(line, typing || null);
-    return true;
+    return line;
+  }
+  function appendStatusNote(text, at){
+    var chatEl = document.getElementById('chat');
+    if(!chatEl) return false;
+    var ts = Number(at) || Date.now();
+    var key = String(ts);
+    var line = chatEl.querySelector('.sys-line.status-note[data-status-note="' + key + '"]');
+    if(line){
+      var span = line.querySelector('span');
+      if(span && span.textContent !== text) span.textContent = text;
+    }else{
+      line = makeStatusNote(text, ts);
+    }
+    return placeStatusNote(line, ts);
   }
   function showStatusNote(text, at){
     if(!text) return;
@@ -485,7 +538,7 @@
     var chatEl = document.getElementById('chat');
     if(!chatEl) return;
     /* 聊天记录异步 hydrate 会重铺 #chat，节点被清掉时要再补回来 */
-    if(noteShown === key && chatEl.querySelector('.sys-line.status-note')) return;
+    if(noteShown === key && chatEl.querySelector('.sys-line.status-note[data-status-note="' + key + '"]')) return;
     if(appendStatusNote(note.text, note.at)) noteShown = key;
   }
   function showRequest(){
@@ -1114,6 +1167,27 @@
   window.addEventListener('yanio-chat-hydrated', function(){
     try { render(); renderStatusNote(); } catch(e) {}
   });
+  /* 首屏 hydrate / 切联系人 / 清空后会整块清掉 #chat 子节点（包括状态提示）：
+     各设备上这几步和 statusNote 渲染的先后顺序不稳，光靠上面两个事件会漏补。
+     这里只盯节点是否还在，缺了按原时间补回，不重复写存储。 */
+  if(!PREVIEW && !POV && window.MutationObserver){
+    var noteFixQueued = false;
+    var chatWatch = document.getElementById('chat');
+    if(chatWatch){
+      new MutationObserver(function(){
+        if(noteFixQueued) return;
+        noteFixQueued = true;
+        setTimeout(function(){
+          noteFixQueued = false;
+          try {
+            var chatEl = document.getElementById('chat');
+            if(!chatEl || chatEl.querySelector('.sys-line.status-note')) return;
+            renderStatusNote();
+          } catch(e) {}
+        }, 0);
+      }).observe(chatWatch, { childList: true });
+    }
+  }
   render();
   renderStatusNote();
 

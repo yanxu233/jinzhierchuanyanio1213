@@ -184,6 +184,11 @@ console.log('双人续玩 / 三档音量 / 结算贡献');
 {
   const d = M.parseStats({
     v: 1,
+    solo: {
+      g2048: { at: 1, state: { grid: [2, 0], score: 20 } },
+      link: { at: 1 },
+      bad: { state: {} }
+    },
     duo: {
       merge: { cid: 'ta', turn: 'ta', state: { score: 120 } },
       pop: { cid: '' },
@@ -191,9 +196,23 @@ console.log('双人续玩 / 三档音量 / 结算贡献');
     },
     games: {}
   });
+  ok('parseStats 保留单人续玩存档', !!d.solo.g2048 && d.solo.g2048.state.score === 20);
+  ok('丢弃无 state / 未知游戏的单人存档', !d.solo.link && !d.solo.bad);
   ok('parseStats 保留有效双人存档', !!d.duo.merge && d.duo.merge.cid === 'ta' && d.duo.merge.state.score === 120);
   ok('丢弃无 cid / 未知游戏的双人存档', !d.duo.pop && !d.duo.bad);
-  ok('空文档默认 duo 为空对象', Object.keys(M.parseStats(null).duo).length === 0);
+  ok('空文档默认 solo / duo 为空对象', Object.keys(M.parseStats(null).solo).length === 0 && Object.keys(M.parseStats(null).duo).length === 0);
+
+  const mem = {};
+  global.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+    setItem: function (k, v) { mem[k] = String(v); }
+  };
+  M.soloSet('g2048', { at: 1, state: { score: 30 } });
+  M.duoSet('g2048', { cid: 'ta', turn: 'me', state: {} });
+  const both = M.soloLoad('g2048') && M.duoLoad('g2048');
+  M.soloSet('g2048', null);
+  ok('单人续玩与双人续玩互不覆盖', !!both && M.duoLoad('g2048').cid === 'ta' && M.soloLoad('g2048') === null);
+  delete global.localStorage;
 
   eq('三档音量标签', M.VOL_LEVELS.map(function (x) { return x.label; }), ['轻', '中', '响']);
   eq('70 归到中档', M.volLabel(70), '中');
@@ -207,6 +226,28 @@ console.log('双人续玩 / 三档音量 / 结算贡献');
   eq('单人不显示贡献条', M.contribHtml({ active: function () { return false; } }, { me: 1, ta: 2 }), '');
   ok('双人结算渲染发聊天按钮', M.sendBtnHtml('mg-merge-send', fakeDuo).indexOf('发给 小A') >= 0);
   eq('单人结算不渲染发聊天按钮', M.sendBtnHtml('mg-merge-send', { active: function () { return false; } }), '');
+}
+
+console.log('随机玩法');
+{
+  const games = ['ddz', 'monopoly', 'flychess', 'maze', 'merge', 'g2048', 'pop', 'link'];
+  ok('8 游戏都有随机模式与事件', games.every(function (g) {
+    return M.RANDOM_DEFS[g] && M.RANDOM_DEFS[g].modes.length >= 3 && M.RANDOM_DEFS[g].events.length >= 3;
+  }));
+  const r1 = M.randomRoll('merge', null);
+  const r2 = M.randomRoll('merge', r1);
+  ok('随机更换会换掉当前模式并累计次数', !!(r1 && r2 && r1.modeId !== r2.modeId && r2.swaps === 1));
+  const holder = { rand: r1 };
+  const nx = M.randomMaybe('merge', holder, { p: 1, minGap: 0 });
+  ok('randomMaybe 触发联系人随机更换', !!nx && holder.rand.modeId === nx.modeId && nx.swaps === 1);
+  ok('冷却内不会连续更换', M.randomMaybe('merge', holder, { p: 1, minGap: 99999 }) === null);
+  ok('随机玩法文案包含模式与事件', M.randomHtml(r1).indexOf('模式') >= 0 && M.randomHtml(r1).indexOf('事件') >= 0 && M.randomSummary(r1).indexOf('模式「') >= 0);
+  ok('spawn2048 支持指定 4 概率', (function () {
+    const g1 = new Array(16).fill(0), g2 = new Array(16).fill(0);
+    M.spawn2048(g1, function () { return 0.5; }, 0);
+    M.spawn2048(g2, function () { return 0.01; }, 1);
+    return g1.filter(Boolean)[0] === 2 && g2.filter(Boolean)[0] === 4;
+  })());
 }
 
 console.log('\n' + (fail ? '失败 ' + fail + ' 项 / ' : '') + '全部通过（' + pass + ' 项）');

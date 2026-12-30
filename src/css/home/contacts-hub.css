@@ -1,6 +1,6 @@
 /* ============================================================
-   yanio · 桌面第二页：联系人中心（一个联系人 · 六个账号）
-   暖纸底 + 白色分组卡片；六色账号徽标区分聊天 / 短信 / 音乐私信 /
+   yanio · 桌面第二页：联系人中心（一个联系人 · 七个账号）
+   暖纸底 + 白色分组卡片；多色账号徽标区分聊天 / 短信 / 音乐私信 /
    动态私信 / vchat / qchat；夜间跟随 body.night 自动转深色。
    ============================================================ */
 
@@ -48,6 +48,7 @@ body.night #panel[data-app="contacts"] .panel-body{background:#141519}
   --ch-hero-2:#f3f1ec;
   --ch-shadow:0 10px 24px -18px rgba(38,36,31,.28);
   display:flex;flex-direction:column;height:100%;min-height:0;flex:1 1 auto;width:100%;min-width:0;
+  position:relative;overflow:hidden;
   background:var(--ch-bg);color:var(--ch-ink);
   font-family:var(--sans,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif);
   font-size:14px;line-height:1.4;
@@ -151,12 +152,28 @@ body.night .ch-hero{border-color:rgba(255,255,255,.06);box-shadow:inset 0 1px 0 
   background:var(--ch-soft);border:1px solid transparent;
   transition:border-color .14s ease,background .14s ease;
 }
-.ch-field span{flex:none;font-size:12px;color:var(--ch-ink2);min-width:44px}
+.ch-field > span{flex:none;font-size:12px;color:var(--ch-ink2);min-width:44px}
 .ch-field input{
   flex:1;min-width:0;padding:0;border:0;background:none;outline:none;
   font-family:inherit;font-size:14.5px;font-weight:500;color:var(--ch-ink);
 }
 .ch-field input::placeholder{color:var(--ch-ink3);font-weight:400}
+.ch-field-acc{align-items:flex-start;flex-direction:column;gap:7px}
+.ch-field-acc > span{min-width:0}
+.ch-pick-accs{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.ch-pick-acc{
+  display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px 0 5px;
+  border:1px solid var(--ch-line);border-radius:999px;background:var(--ch-card);
+  color:var(--ch-ink2);font-size:11.5px;font-weight:600;font-family:inherit;
+  transition:background .14s ease,color .14s ease,transform .12s ease;
+}
+.ch-pick-acc .ch-pick-glyph{
+  width:20px;height:20px;border-radius:7px;display:grid;place-items:center;
+  font-size:10px;font-weight:700;line-height:1;color:var(--ch-ink3);background:var(--ch-soft);
+}
+.ch-pick-acc.on{background:var(--ch-ink);color:var(--ch-on-ink);border-color:transparent}
+.ch-pick-acc.on .ch-pick-glyph{background:rgba(255,255,255,.18);color:#fff}
+.ch-pick-acc:active{transform:scale(.96)}
 .ch-add-note{margin:9px 2px 0;font-size:10.5px;line-height:1.6;color:var(--ch-ink3)}
 .ch-add-acts{display:flex;gap:8px;margin-top:11px}
 .ch-add-acts .ch-btn{flex:1;height:38px;min-height:38px;font-size:13px}
@@ -254,6 +271,7 @@ body.night .ch-tag-cur{color:var(--ink-2);background:rgba(38,36,31,.14)}
 .ch-chip-moments{--tone:#2b2a25}
 .ch-chip-vchat{--tone:#2b2a25}
 .ch-chip-qchat{--tone:#2b2a25}
+.ch-chip-tchat{--tone:#2b2a25}
 
 .ch-unread{
   flex:none;display:inline-flex;align-items:center;justify-content:center;
@@ -316,7 +334,7 @@ body.night .ch-profile-ava{background:linear-gradient(150deg,#2a2d36,#1c1e24)}
 .ch-quick [data-ch-quick="voice"] .ch-qbtn{background:rgba(38,36,31,.06);color:var(--ch-ink2)}
 .ch-quick [data-ch-quick="video"] .ch-qbtn{background:rgba(38,36,31,.06);color:var(--ch-ink2)}
 
-/* ---------- 详情：六个账号 ---------- */
+/* ---------- 详情：七个账号 ---------- */
 .ch-sec-acc{margin-top:16px}
 .ch-missing{
   display:flex;align-items:center;gap:10px;
@@ -339,13 +357,44 @@ body.night .ch-missing{background:rgba(38,36,31,.06);border-color:rgba(38,36,31,
   overflow:hidden;box-shadow:var(--ch-shadow);
 }
 .ch-acc{
-  width:100%;display:flex;align-items:center;gap:11px;
-  padding:11px 12px 11px 13px;text-align:left;color:var(--ch-ink);
-  background:transparent;border:0;border-bottom:1px solid var(--ch-line);
+  display:flex;align-items:center;gap:6px;
+  padding:4px 10px 4px 4px;color:var(--ch-ink);
+  background:transparent;border-bottom:1px solid var(--ch-line);
   transition:background .12s ease;
 }
 .ch-acc:last-child{border-bottom:0}
-.ch-acc:active{background:var(--ch-press)}
+.ch-acc-open{
+  flex:1;min-width:0;display:flex;align-items:center;gap:11px;
+  padding:7px 4px 7px 9px;text-align:left;color:var(--ch-ink);
+  background:none;border:0;font:inherit;cursor:pointer;border-radius:12px;
+  transition:background .12s ease;
+}
+.ch-acc-open:active{background:var(--ch-press)}
+.ch-acc-sw{
+  flex:none;width:42px;height:25px;padding:2px;border-radius:999px;
+  border:1px solid var(--ch-line);background:var(--ch-soft);
+  display:flex;align-items:center;justify-content:flex-start;
+  transition:background .16s ease,border-color .16s ease;
+}
+.ch-acc-sw span{
+  width:19px;height:19px;border-radius:50%;
+  background:var(--ch-card);box-shadow:0 1px 3px rgba(0,0,0,.2);
+  transition:transform .16s ease;
+}
+.ch-acc-sw[aria-checked="true"]{background:var(--ch-ink);border-color:transparent}
+.ch-acc-sw[aria-checked="true"] span{transform:translateX(17px)}
+.ch-acc-del{
+  flex:none;height:25px;padding:0 7px;border-radius:8px;
+  border:1px solid rgba(165,82,76,.2);background:rgba(165,82,76,.06);
+  color:#a5524c;font-family:inherit;font-size:10.5px;font-weight:600;line-height:1;
+  transition:transform .12s ease,opacity .14s ease;
+}
+.ch-acc-del:active{transform:scale(.95)}
+.ch-acc-del:disabled{opacity:.32}
+body.night .ch-acc-del{color:#d0a09a;border-color:rgba(165,82,76,.26);background:rgba(165,82,76,.12)}
+.ch-acc-tip{
+  margin:-3px 21px 9px;font-size:10px;line-height:1.6;color:var(--ch-ink3);
+}
 .ch-acc-badge{
   flex:none;width:38px;height:38px;border-radius:12px;
   display:grid;place-items:center;
@@ -356,6 +405,7 @@ body.night .ch-missing{background:rgba(38,36,31,.06);border-color:rgba(38,36,31,
 .ch-acc.off .ch-acc-badge{
   color:var(--ch-ink3);background:var(--ch-soft);box-shadow:none;
 }
+.ch-acc.off .ch-acc-open{opacity:.72}
 .ch-acc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .ch-acc-top{display:flex;align-items:center;gap:6px;min-width:0}
 .ch-acc-top b{flex:none;font-size:14px;font-weight:600;letter-spacing:.01em;color:var(--ch-ink)}
@@ -384,6 +434,8 @@ body.night .ch-acc-nick{color:var(--ink-2);background:rgba(38,36,31,.12)}
   font-size:11px;font-weight:600;line-height:1.25;white-space:nowrap;
   color:var(--ch-ink);background:rgba(38,36,31,.1);
 }
+.ch-acc-bulk{gap:6px}
+.ch-clear:disabled{opacity:.38}
 body.night .ch-acc-go{background:rgba(38,36,31,.13);color:var(--ink-2)}
 .ch-acc.off .ch-acc-go{color:var(--ch-ink2);background:rgba(38,36,31,.07)}
 body.night .ch-acc.off .ch-acc-go{color:var(--ink-2);background:rgba(38,36,31,.14)}
@@ -436,21 +488,177 @@ body.night .ch-btn.danger{background:rgba(165,82,76,.12);color:#d0a09a;border-co
 }
 .ch-empty b{font-size:15px;color:var(--ch-ink);font-weight:600}
 
+/* ---------- 批量管理：权限与昵称 ---------- */
+.ch-head-acts{display:flex;align-items:center;gap:7px;flex:none}
+.ch-batch-btn{
+  height:36px;padding:0 13px;border-radius:999px;
+  border:1px solid var(--ch-line);background:var(--ch-card);color:var(--ch-ink);
+  font-size:12px;font-weight:600;letter-spacing:.01em;
+  transition:transform .12s ease,opacity .14s ease,background .14s ease;
+}
+.ch-batch-btn.on{background:var(--ch-ink);color:var(--ch-on-ink);border-color:transparent}
+.ch-batch-btn:active{transform:scale(.96);opacity:.86}
+.ch-batch{margin:10px 16px 2px;display:flex;flex-direction:column;gap:9px}
+.ch-b-bar{
+  display:flex;align-items:center;gap:7px;
+  padding:9px 11px;border-radius:14px;
+  background:var(--ch-card);border:1px solid var(--ch-line);box-shadow:var(--ch-shadow);
+  font-size:11.5px;color:var(--ch-ink2);
+}
+.ch-b-bar span{flex:1;min-width:0}
+.ch-b-bar b{color:var(--ch-ink);font-size:13px}
+.ch-b-bar button{
+  height:28px;padding:0 10px;border-radius:999px;
+  border:1px solid var(--ch-line);background:var(--ch-soft);color:var(--ch-ink);
+  font-size:10.5px;font-weight:600;
+}
+.ch-b-bar button:disabled,.ch-b-quick button:disabled{opacity:.38}
+.ch-b-card{
+  padding:12px;border-radius:16px;
+  background:var(--ch-card);border:1px solid var(--ch-line);box-shadow:var(--ch-shadow);
+}
+.ch-b-title{display:flex;align-items:baseline;justify-content:space-between;gap:9px;margin-bottom:8px}
+.ch-b-title span{font-size:13px;font-weight:600;letter-spacing:.01em;color:var(--ch-ink)}
+.ch-b-title em{font-style:normal;font-size:9.5px;color:var(--ch-ink3);text-align:right}
+.ch-b-caps{display:flex;gap:5px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.ch-b-cap{
+  flex:none;height:27px;padding:0 9px;border-radius:999px;
+  border:1px solid var(--ch-line);background:var(--ch-soft);color:var(--ch-ink2);
+  font-size:10.5px;font-weight:600;white-space:nowrap;
+}
+.ch-b-cap.on{background:var(--ch-ink);color:var(--ch-on-ink);border-color:transparent}
+.ch-b-boxes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin-top:8px}
+.ch-b-box{
+  min-width:0;padding:6px 2px 5px;border-radius:10px;
+  border:1px dashed var(--ch-line);background:var(--ch-soft);color:var(--ch-ink2);
+  display:flex;flex-direction:column;align-items:center;gap:1px;
+  transition:transform .12s ease,background .14s ease,color .14s ease;
+}
+.ch-b-box b{font-size:10px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ch-b-box em{font-style:normal;font-size:8.5px;line-height:1.1;opacity:.8;font-variant-numeric:tabular-nums}
+.ch-b-box.on{background:var(--ch-ink);color:var(--ch-on-ink);border-style:solid;border-color:transparent}
+.ch-b-box.mix{border-style:solid;border-color:var(--ch-ink);color:var(--ch-ink);background:var(--ch-card)}
+.ch-b-box:active{transform:scale(.96)}
+.ch-b-box:disabled{opacity:.45;transform:none}
+.ch-b-quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.ch-b-quick button{
+  height:28px;padding:0 10px;border-radius:9px;
+  border:1px solid var(--ch-line);background:var(--ch-soft);color:var(--ch-ink);
+  font-size:10.5px;font-weight:600;
+}
+.ch-b-quick button:active{transform:scale(.97)}
+.ch-b-hint{margin:8px 1px 0;font-size:10px;line-height:1.65;color:var(--ch-ink3)}
+.ch-b-nicks{display:flex;flex-direction:column;gap:5px;max-height:238px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.ch-b-nick-row{
+  display:grid;grid-template-columns:minmax(44px,.72fr) minmax(0,1.28fr) auto;
+  align-items:center;gap:7px;padding:6px 7px;border-radius:11px;background:var(--ch-soft);
+}
+.ch-b-nick-who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:600;color:var(--ch-ink2)}
+.ch-b-nick-inp{
+  min-width:0;width:100%;height:30px;padding:0 9px;border-radius:9px;box-sizing:border-box;
+  border:1px solid var(--ch-line);background:var(--ch-card);outline:none;
+  font-family:inherit;font-size:12.5px;font-weight:500;color:var(--ch-ink);
+}
+.ch-b-nick-inp:focus{border-color:var(--ch-ink)}
+.ch-clear{
+  flex:none;height:28px;padding:0 9px;border-radius:8px;
+  border:1px solid var(--ch-line);background:var(--ch-card);color:var(--ch-ink2);
+  font-size:10px;font-weight:600;
+}
+.ch-clear:active{transform:scale(.96)}
+.ch-edit-row .ch-edit-inline{
+  flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:7px;
+  font-size:inherit;color:inherit;
+}
+.ch-edit-row .ch-edit-inline input{flex:1;min-width:0;text-align:right}
+.ch-card.pickable{border-color:var(--ch-line)}
+.ch-card.pickable.picked{border-color:var(--ch-ink);box-shadow:0 0 0 1px var(--ch-ink),var(--ch-shadow)}
+.ch-pick{
+  flex:none;width:22px;height:22px;border-radius:50%;
+  border:1.5px solid var(--ch-line);background:var(--ch-card);
+  display:grid;place-items:center;
+}
+.ch-pick.on{border-color:var(--ch-ink);background:var(--ch-ink)}
+.ch-pick.on::after{content:"";width:9px;height:5px;border-left:2px solid var(--ch-on-ink);border-bottom:2px solid var(--ch-on-ink);transform:rotate(-45deg) translate(1px,-1px)}
+
+/* 批量模式：底部常驻操作条 + 权限 / 昵称弹层 */
+.ch-scroll.has-dock{padding-bottom:calc(88px + var(--safe-b))}
+.ch-b-dock{
+  position:sticky;bottom:calc(8px + var(--safe-b));z-index:6;
+  display:flex;align-items:center;gap:5px;
+  margin:10px 12px 0;padding:8px 9px;
+  border-radius:16px;background:var(--ch-card);border:1px solid var(--ch-line);
+  box-shadow:0 12px 28px -16px rgba(0,0,0,.42);
+}
+.ch-b-dock-k{flex:none;font-size:10.5px;color:var(--ch-ink2);white-space:nowrap;padding-left:3px}
+.ch-b-dock-k b{color:var(--ch-ink);font-size:13px;font-variant-numeric:tabular-nums}
+.ch-b-dock-grow{flex:1;min-width:4px}
+.ch-b-dock button{
+  flex:none;height:30px;padding:0 9px;border-radius:999px;
+  border:1px solid var(--ch-line);background:var(--ch-soft);color:var(--ch-ink);
+  font-size:10.5px;font-weight:600;white-space:nowrap;
+  transition:transform .12s ease,opacity .14s ease;
+}
+.ch-b-dock button:active{transform:scale(.95)}
+.ch-b-dock button:disabled{opacity:.35}
+.ch-b-dock .ch-b-act{background:var(--ch-ink);color:var(--ch-on-ink);border-color:transparent}
+.ch-b-dock .ch-b-act.on{background:var(--ch-card);color:var(--ch-ink);border-color:var(--ch-ink)}
+.ch-sheet-mask{
+  position:absolute;inset:0;z-index:30;
+  background:rgba(20,20,18,.34);
+  -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
+}
+.ch-sheet{
+  position:absolute;left:0;right:0;bottom:0;z-index:31;
+  max-height:84%;display:flex;flex-direction:column;
+  background:var(--ch-bg);border-top:1px solid var(--ch-line);
+  border-radius:22px 22px 0 0;
+  box-shadow:0 -18px 42px -22px rgba(0,0,0,.5);
+  animation:chSheetUp .18s ease-out;
+}
+@keyframes chSheetUp{from{transform:translateY(18px);opacity:.55}to{transform:none;opacity:1}}
+.ch-sheet-bar{
+  flex:none;display:flex;align-items:center;gap:8px;
+  padding:13px 16px 10px;border-bottom:1px solid var(--ch-line);
+}
+.ch-sheet-bar b{font-size:14px;font-weight:600;letter-spacing:.01em;color:var(--ch-ink)}
+.ch-sheet-bar span{flex:1;min-width:0;font-size:10.5px;color:var(--ch-ink3)}
+.ch-sheet-done{
+  flex:none;height:30px;padding:0 13px;border-radius:999px;border:0;
+  background:var(--ch-ink);color:var(--ch-on-ink);font-size:11.5px;font-weight:600;
+}
+.ch-sheet-done:active{transform:scale(.95)}
+.ch-sheet-body{
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:10px 12px calc(16px + var(--safe-b));-webkit-overflow-scrolling:touch;
+}
+.ch-sheet-body .ch-b-card{
+  border:0;box-shadow:none;border-radius:0;padding:2px 2px 4px;background:transparent;
+}
+.ch-sheet-body .ch-b-nicks{max-height:44vh}
+
 /* ---------- 小屏适配 ---------- */
 @media (max-width:420px){
   .ch-head{padding:11px 14px 7px}
   .ch-title{font-size:26px}
   .ch-hero{margin:2px 12px 6px;padding:13px 14px 12px}
-  .ch-me,.ch-list,.ch-acc-list,.ch-edit,.ch-acts{margin-left:12px;margin-right:12px}
+  .ch-me,.ch-list,.ch-acc-list,.ch-edit,.ch-acts,.ch-batch{margin-left:12px;margin-right:12px}
   .ch-missing{margin-left:12px;margin-right:12px}
   .ch-add-card{margin-left:12px;margin-right:12px}
   .ch-sec{margin-left:17px;margin-right:17px}
   .ch-profile-ava{width:78px;height:78px}
   .ch-profile-name{font-size:22px}
-  .ch-acc{padding:10px 10px 10px 11px;gap:9px}
+  .ch-acc{padding:4px 8px 4px 4px;gap:3px}
+  .ch-acc-open{padding:6px 2px 6px 8px;gap:9px}
   .ch-acc-badge{width:35px;height:35px;border-radius:11px;font-size:14px}
+  .ch-acc-sw{width:40px;height:24px}
+  .ch-acc-sw span{width:18px;height:18px}
+  .ch-acc-sw[aria-checked="true"] span{transform:translateX(16px)}
+  .ch-acc-del{height:24px;padding:0 6px;font-size:10px}
+  .ch-acc-tip{margin-left:17px;margin-right:17px}
   .ch-acc-id{max-width:110px}
 }
 @media (prefers-reduced-motion:reduce){
   .ch-card,.ch-add-btn,.ch-btn,.ch-quick > button,.ch-profile-ava,.ch-missing button{transition:none}
+  .ch-sheet{animation:none}
 }

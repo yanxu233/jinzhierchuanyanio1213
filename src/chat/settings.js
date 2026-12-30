@@ -96,7 +96,14 @@
   /* 桌面【设置 → 形象】改的是同一份昵称 / 头像：嵌在桌面 iframe 里时，
      父页写入 localStorage 会在本页触发 storage，收起来也能即时换掉。
      外观键变化时把壁纸 / 气泡 / 栏位 / 自定义 CSS 也一起重刷，预览 iframe 靠这条路径跟随。 */
+  let lastRefreshCid = '';
   function refreshIdentityAll(){
+    var nextCid = activeCid();
+    if(lastRefreshCid && nextCid && lastRefreshCid !== nextCid){
+      /* 联系人切换瞬间先把旧联系人的壁纸删除收尾 / 清掉撤销态，别把 A 的壁纸撤销进 B */
+      try { if(typeof finalizeBgDelete === 'function') finalizeBgDelete(); } catch(err) {}
+    }
+    lastRefreshCid = nextCid;
     st = load();
     applyNames();
     applyAvatars();
@@ -117,6 +124,8 @@
   function onContactsEvent(e){
     const d = e && e.detail || {};
     if(e && e.type === 'yanio:contacts-changed' && (d.reason === 'chat' || d.reason === 'add')) return;
+    /* 切换联系人前先把旧联系人的壁纸删除收尾 / 清掉撤销态，别让撤销把 A 的壁纸塞进 B */
+    try { if(typeof finalizeBgDelete === 'function') finalizeBgDelete(); } catch(err) {}
     try { refreshIdentityAll(); } catch(err) {}
   }
   window.addEventListener('yanio:contact-switched', onContactsEvent);
@@ -316,7 +325,7 @@
       try { var n = C.name(activeCid(), 'chat'); if(n) return String(n); } catch(e) {}
     }
     var ID = identApi();
-    if(ID){ var v = ID.get('chat'); if(v && v.peer) return v.peer; }
+    if(ID){ var v = ID.get('chat', activeCid()); if(v && v.peer) return v.peer; }
     var d = chatData();
     return (d && d.profile && d.profile.name) || st.peer || '联系人';
   }
@@ -330,7 +339,7 @@
   }
   function meName(){
     var ID = identApi();
-    if(ID){ var w = ID.get('chat'); if(w && w.me) return w.me; }
+    if(ID){ var w = ID.get('chat', activeCid()); if(w && w.me) return w.me; }
     var d = chatData();
     var v = String((d && d.profile && d.profile.me) || st.me || '').trim();
     /* 默认昵称就是「用户」；旧版写死的「序」属于默认值，不显示成名字 */
@@ -389,7 +398,7 @@
     var ID = identApi();
     if(ID && ID.setName){
       /* 写「聊天」这一套（共用池模式会同步三处）；改名同时收进聊天昵称库 */
-      if(!ID.setName('chat', which, v, { remember: true })){
+      if(!ID.setName('chat', which, v, { remember: true, contactId: activeCid() })){
         if(window.Y && window.Y.util && window.Y.util.toast) window.Y.util.toast('昵称这次没保存上，请稍后再试');
         applyNames();
         return;
@@ -432,7 +441,7 @@
     var ID = identApi();
     if(ID){
       try {
-        var iv = ID.get('chat');
+        var iv = ID.get('chat', activeCid());
         if(iv){
           var cur = avaSrc(which === 'peer' ? iv.peerAvatar : iv.meAvatar);
           if(cur) return cur;
@@ -488,7 +497,7 @@
     var ID = identApi();
     if(ID && ID.setAvatar){
       /* 写「聊天」这一套头像并自动收进聊天头像库；共用池模式下三处一起变 */
-      if(!ID.setAvatar('chat', which, data || '', {})) return false;
+      if(!ID.setAvatar('chat', which, data || '', { contactId: activeCid() })) return false;
       /* 身份层会把 dataURL 转成媒体库 mref；重新读一遍，别把旧 dataURL 写回 style */
       st = load();
       avaTouched[k] = false;
@@ -507,7 +516,7 @@
     var k = avaKey(which);
     var ID = identApi();
     if(ID && ID.setAvatar){
-      ID.setAvatar('chat', which, '', { pool: true });
+      ID.setAvatar('chat', which, '', { pool: true, contactId: activeCid() });
       st = load();
       avaTouched[k] = false;
       if(!PREVIEW) setTimeout(refreshLive, 0);

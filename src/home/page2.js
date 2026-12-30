@@ -16,8 +16,16 @@
   const MAILBOX_KEY = 'yanio.mailbox.v1';
   const USAGE_KEY = 'yanio.usage.v1';
 
+  const rawCache = Object.create(null);
   function readJSON(key) {
-    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+    try {
+      const raw = localStorage.getItem(key) || '';
+      const hit = rawCache[key];
+      if (hit && hit.raw === raw) return hit.val;
+      const val = raw ? JSON.parse(raw) : null;
+      rawCache[key] = { raw: raw, val: val };
+      return val;
+    } catch (e) { return null; }
   }
   function storageRev(key) {
     try {
@@ -358,7 +366,8 @@
     }
     if (!fallbackName) fallbackName = '联系人';
     const p0 = (d0 && d0.profile) || {};
-    const fallbackCid = String(p0.id || (activeEntry && activeEntry.id) || (C && C.activeId ? C.activeId() : '') || 'ta');
+    const fallbackCid = String(p0.id || (contacts[0] && contacts[0].id) || (activeEntry && activeEntry.id) || (C && C.activeId ? C.activeId() : '') || 'ta');
+    const legacyCid = String((contacts[0] && contacts[0].id) || fallbackCid);
     const groups = new Map();
     function nameOf(cid, fallback) {
       if (C && cid) { try { const n = C.name(cid, 'sms'); if (n) return n; } catch (e) {} }
@@ -396,7 +405,8 @@
     (Array.isArray(home.sms) ? home.sms : []).forEach(function (t) {
       if (!t || !Array.isArray(t.msgs)) return;
       const tm = /^(?:sms|dm)-(.+)$/.exec(String(t.id || ''));
-      const cid = tm && tm[1] ? tm[1] : fallbackCid;
+      /* 旧版无联系人 id 的会话只归默认联系人（列表首位），不能跟当前 active 联系人跑 */
+      const cid = tm && tm[1] ? tm[1] : legacyCid;
       const cname = nameOf(cid, t.name || fallbackName);
       t.msgs.forEach(function (m) {
         if (!m) return;
@@ -414,7 +424,13 @@
       if (m.by) {
         const at = favTime(m.taSelfFav, m.at) || favTime(m.taFav, m.at);
         if (!at) return;
-        const cid = m.byId ? String(m.byId) : fallbackCid;
+        let cid = m.byId ? String(m.byId) : '';
+        if (!cid) {
+          const nm = String(m.by || '').trim();
+          const hits = nm ? contacts.filter(function (c) { return c && (String(c.name || '') === nm || nameOf(c.id, '') === nm); }) : [];
+          if (hits.length === 1) cid = String(hits[0].id);
+          else cid = legacyCid;
+        }
         take(cid || 'ta', nameOf(cid, m.by || fallbackName), text, at);
         return;
       }

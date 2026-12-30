@@ -64,7 +64,11 @@
   function buildModel(d) {
     d = d || (PD && PD.get ? PD.get() : null);
     const p = H.chatProfile();
-    const cid = String(p.id || 'ta');
+    const activeChatCid = String(p.id || 'ta');
+    /* 手机数据自带联系人 id；若与当前聊天档案不一致，也不能把 A 的手机算成 B 的心跳 */
+    const cid = String((d && d.id) || activeChatCid || 'ta');
+    let firstContactId = 'ta';
+    try { const C = Y && Y.contacts; if (C && C.list) { const l = C.list(); if (l[0] && l[0].id) firstContactId = String(l[0].id); } } catch (e) {}
     const now = Date.now();
     const start = dayStart(now);
     const today = U.todayKey();
@@ -90,23 +94,30 @@
       });
     }
 
-    /* 聊天里「你」发出去的消息 */
+    /* 聊天里「你」发出去的消息（只在聊天档案属于这位联系人时读） */
     try {
-      if (Y.chat && Y.chat.reload) Y.chat.reload();
-      const msgs = Y.chat && Y.chat.messages ? Y.chat.messages() : [];
-      msgs.forEach((m) => {
-        if (!m || m.from !== 'me' || !inToday(m.at)) return;
-        add('chat', m.at, short(preview(m), 20), m.id || '');
-      });
+      if (activeChatCid === cid) {
+        if (Y.chat && Y.chat.reload) Y.chat.reload();
+        const msgs = Y.chat && Y.chat.messages ? Y.chat.messages() : [];
+        msgs.forEach((m) => {
+          if (!m || m.from !== 'me' || !inToday(m.at)) return;
+          add('chat', m.at, short(preview(m), 20), m.id || '');
+        });
+      }
     } catch (e) {}
 
-    /* 短信 / 动态私信里「你」发出去的消息（只看当前联系人的会话） */
+    /* 短信 / 动态私信里「你」发出去的消息（只看这位联系人的会话） */
     try {
       const home = H.home();
       (home.sms || []).forEach((t) => {
         if (!t || !Array.isArray(t.msgs)) return;
         const tm = /^(?:sms|dm)-(.+)$/.exec(String(t.id || ''));
-        if (tm && tm[1] && cid && tm[1] !== cid) return;
+        if (tm && tm[1]) {
+          if (cid && tm[1] !== cid) return;
+        } else if (cid !== firstContactId && cid !== 'ta') {
+          /* 旧版无联系人 id 的会话只算默认联系人，不混进其他联系人 */
+          return;
+        }
         const isDm = t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0;
         t.msgs.forEach((m, i) => {
           if (!m || m.from !== 'me' || !inToday(m.at)) return;
@@ -117,27 +128,31 @@
 
     /* 桌面通话记录：在 TA 这边都是你打过来的 */
     try {
-      H.homeCalls().forEach((c) => {
-        if (!c || !inToday(c.at)) return;
-        const missed = !Number(c.sec);
-        const detail = (c.mode === 'video' ? '视频通话' : '语音通话') +
-          (missed ? '' : ' · ' + H.durText(c.sec));
-        add(missed ? 'missed' : 'call', c.at, detail, c.id || '');
-      });
+      if (activeChatCid === cid) {
+        H.homeCalls().forEach((c) => {
+          if (!c || !inToday(c.at)) return;
+          const missed = !Number(c.sec);
+          const detail = (c.mode === 'video' ? '视频通话' : '语音通话') +
+            (missed ? '' : ' · ' + H.durText(c.sec));
+          add(missed ? 'missed' : 'call', c.at, detail, c.id || '');
+        });
+      }
     } catch (e) {}
 
     /* 动态：你发的帖子 + 你在 TA 帖子下的评论 */
     try {
-      H.moments().forEach((m, mi) => {
-        if (!m) return;
-        if (!m.by && inToday(m.at)) {
-          add('moment', m.at, short(m.text || '一条动态', 20), m.id || ('m' + mi));
-        }
-        (Array.isArray(m.comments) ? m.comments : []).forEach((c, ci) => {
-          if (!c || !c.me || !inToday(c.at)) return;
-          add('comment', c.at, short(c.text || '', 20), (m.id || ('m' + mi)) + '-' + ci);
+      if (activeChatCid === cid) {
+        H.moments().forEach((m, mi) => {
+          if (!m) return;
+          if (!m.by && inToday(m.at)) {
+            add('moment', m.at, short(m.text || '一条动态', 20), m.id || ('m' + mi));
+          }
+          (Array.isArray(m.comments) ? m.comments : []).forEach((c, ci) => {
+            if (!c || !c.me || !inToday(c.at)) return;
+            add('comment', c.at, short(c.text || '', 20), (m.id || ('m' + mi)) + '-' + ci);
+          });
         });
-      });
+      }
     } catch (e) {}
 
     /* 偷看手机被察觉 */
