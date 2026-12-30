@@ -575,8 +575,9 @@
   function normDmMsgBase(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'ta' ? 'ta' : (raw.from === 'sys' ? 'sys' : 'me');
-    const types = ['text', 'invite', 'track', 'sys', 'img', 'wenxin', 'gift'];
+    const types = ['text', 'invite', 'track', 'sys', 'img', 'wenxin', 'gift', 'touch'];
     let type = types.indexOf(raw.type) >= 0 ? raw.type : 'text';
+    if (raw.kind === 'touch') type = 'touch';
     if (from === 'sys') type = 'sys';
     const msg = {
       id: String(raw.id || uid('md')), from: from, type: type,
@@ -625,6 +626,16 @@
       };
       const gi = String(gf.img || '');
       if (/^data:image\//i.test(gi)) msg.gift.img = gi;
+      return msg;
+    }
+    if (type === 'touch') {
+      const tc = (raw.touch && typeof raw.touch === 'object') ? raw.touch : {};
+      const acts = (Array.isArray(tc.actions) ? tc.actions : []).filter(function (x) { return String(x || '').trim(); }).slice(0, 5).map(function (x) { return String(x).trim().slice(0, 40); });
+      const note = String(tc.note || '').trim().slice(0, 120);
+      if (!msg.text && !acts.length) return null;
+      msg.text = msg.text || ('[触碰] ' + acts.join('、') + (note ? '：' + note : ''));
+      msg.kind = 'touch';
+      msg.touch = { actions: acts, note: note };
       return msg;
     }
     if (!msg.text && type !== 'track' && type !== 'invite') return null;

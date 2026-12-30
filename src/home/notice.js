@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.13', build: '20261231c', date: '2026-12-31', name: '初雪内测' };
+  const APP = { version: '0.4.14', build: '20261231d', date: '2026-12-31', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,14 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.14", d: "2026-12-31", name: "七聊天框触碰卡按页重绘 · 音乐私信触碰卡修复",
+      items: [
+        "七个聊天框快捷触碰面板重绘：加动作选中预览卡、动作图标与已选反馈，面板按当前聊天页配色与圆角显示（主聊天雪蓝墨 / 微信绿白 / 短信分段 / qchat QQ 蓝渐变 / 动态私信黑X胶囊 / tchat 黄蓝灰 / 音乐私信暖纸衬线）",
+        "七个聊天框的触碰卡各自适配本页样式，动态私信 / 音乐私信 / tchat 补上专属触碰卡，显示动作与留言（最多 5 个动作、留言 120 字内）",
+        "修复音乐私信保存并显示触碰卡消息：快捷触碰发到音乐私信的触碰消息不再被降级为普通文字或丢掉动作，刷新后仍保留触碰卡"
+      ]
+    },
     {
       v: "0.4.13", d: "2026-12-31", name: "七聊天框通话重做 · 礼物问心雪迹触碰补全 · 查手机备忘录",
       items: [
