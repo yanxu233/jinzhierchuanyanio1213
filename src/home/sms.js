@@ -10,6 +10,14 @@
   /* 联系人手机里直接跑同一份短信页（宿主 src/phone/home-host.js 声明 pov='ta'）：
      气泡左右 / 发出账号 / 已读口径按联系人视角镜像，数据字段口径不变。 */
   const POV = !!(H && H.pov === 'ta');
+  /* 拿联系人手机发短信：偶尔被联系人发现（和主聊天视角同一套概率 / 提示） */
+  function povMaybeCaught() {
+    if (!POV) return;
+    if (Math.random() > 0.28) return;
+    const lines = ['梦角好像看到了…', '手机被拿走了？', '锁屏亮了一下', '有人往这边看了一眼'];
+    try { if (H.toast) H.toast(lines[Math.floor(Math.random() * lines.length)]); } catch (e) {}
+    try { if (window.Y && Y.phoneData && typeof Y.phoneData.catchUsingPhone === 'function') Y.phoneData.catchUsingPhone('有人用你的手机发了消息'); } catch (e) {}
+  }
 
   /* 短信装修（只属于短信页，全局一份）：背景图 / 气泡颜色 / 引用样式 / 时间轴。
      存在独立数据键 yanio.sms.look.v1；背景图走 media 的 mref。 */
@@ -1562,6 +1570,7 @@
     H.saveFields(['sms']);
     if (active && active.thread === t) active.forceBottom = true;
     paintActive();
+    if (POV) povMaybeCaught();
     if (!POV) {
       markSmsActive(t && t.id ? String(t.id).replace(/^sms-/, '') : contact().id);
       replyTo('拍了拍你', t);
@@ -2903,6 +2912,7 @@
         }
         if (active) active.forceBottom = true;
         paintActive();
+        if (POV) povMaybeCaught();
         if (!POV) {
           markSmsActive(contact().id);
           if (H.relay && H.relay.autoSms) {
@@ -2927,6 +2937,7 @@
       }
       if (active) active.forceBottom = true;
       paintActive();
+      if (POV) povMaybeCaught();
       if (!POV) {
         markSmsActive(contact().id);
         if (H.relay && H.relay.autoSms) {
@@ -3932,6 +3943,7 @@
       }
       if (active) active.forceBottom = true;
       paintActive();
+      if (POV) povMaybeCaught();
       if (!POV) {
         markSmsActive(contact().id);
         replyTo(kind === 'packet' ? '红包' : '转账', th);
@@ -4027,6 +4039,7 @@
       }
       if (active) active.forceBottom = true;
       paintActive();
+      if (POV) povMaybeCaught();
       if (!POV) {
         markSmsActive(contact().id);
         if (H.relay && H.relay.autoSms) {
@@ -4120,6 +4133,7 @@
         }
         if (active) active.forceBottom = true;
         paintActive();
+        if (POV) povMaybeCaught();
         if (!POV) {
           markSmsActive(contact().id);
           if (H.relay && H.relay.autoSms) {
@@ -4295,6 +4309,7 @@
       }
       if (active) active.forceBottom = true;
       paintActive();
+      if (POV) povMaybeCaught();
       if (!POV) {
         markSmsActive(contact().id);
         replyTo(v, th);

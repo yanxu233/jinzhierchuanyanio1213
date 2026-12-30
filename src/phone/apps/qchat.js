@@ -1,11 +1,11 @@
 /* yanio · 梦角手机应用：qchat（联系人视角）
-   读写 yanio.qchat.v1 的 threads.<cid>.msgs，不另存一份。 */
+   读写 yanio.qchat.v1 的 threads.<cid>，不另存一份。 */
 (function () {
   const Y = window.Y;
   const B = Y.phoneBoxChat;
   const KEY = 'yanio.qchat.v1';
 
-  function normMsg(m, info) {
+  function normMsg(m) {
     if (!m || typeof m !== 'object') return null;
     const vm = B.viewBase(m);
     if (m.from === 'sys' || m.kind === 'sys') { vm.sys = true; return vm; }
@@ -33,35 +33,100 @@
     return vm;
   }
 
+  function ensureThread(cid, create) {
+    const doc = B.readDoc(KEY) || {};
+    if (!doc.threads || typeof doc.threads !== 'object') doc.threads = {};
+    let th = doc.threads[cid];
+    if ((!th || typeof th !== 'object') && create) {
+      th = doc.threads[cid] = { msgs: [], pending: [], unread: 0, draft: '', updatedAt: 0, lastReadAt: 0 };
+    }
+    return { doc: doc, th: th };
+  }
+
   B.register({
     key: 'qchat',
     account: 'qchat',
+    money: true,
     label: 'qchat',
     title: 'qchat',
     storageKey: KEY,
     load: function (cid) {
-      const doc = B.readDoc(KEY) || {};
-      const th = doc.threads && typeof doc.threads === 'object' ? doc.threads[cid] : null;
-      const info = B.contactInfo();
+      const pair = ensureThread(cid, false);
+      const th = pair.th;
       const list = th && Array.isArray(th.msgs) ? th.msgs : [];
-      return { msgs: list.map(function (m) { return normMsg(m, info); }).filter(Boolean) };
+      return { msgs: list.map(normMsg).filter(Boolean) };
     },
-    send: function (cid, text) {
-      const doc = B.readDoc(KEY) || {};
-      if (!doc.threads || typeof doc.threads !== 'object') doc.threads = {};
-      let th = doc.threads[cid];
-      if (!th || typeof th !== 'object') th = doc.threads[cid] = { msgs: [], pending: [], unread: 0, draft: '', updatedAt: 0, lastReadAt: 0 };
+    readDraft: function (cid) {
+      const pair = ensureThread(cid, false);
+      return pair.th ? String(pair.th.draft || '') : '';
+    },
+    writeDraft: function (cid, text) {
+      const pair = ensureThread(cid, !!String(text || '').trim());
+      if (!pair.th) return true;
+      const next = String(text || '').slice(0, 600);
+      if (String(pair.th.draft || '') === next) return true;
+      pair.th.draft = next;
+      return B.writeDoc(KEY, pair.doc);
+    },
+    send: function (cid, p) {
+      const pair = ensureThread(cid, true);
+      const doc = pair.doc;
+      const th = pair.th;
       if (!Array.isArray(th.msgs)) th.msgs = [];
       const at = Date.now();
-      th.msgs.push({
-        id: B.uid('qm'), from: 'ta', kind: 'text', text: text,
-        at: at, read: false, recalled: false, viaPhone: 1
-      });
+      const kind = p.kind === 'emoji' ? 'emoji' : (p.kind === 'image' ? 'image' : 'text');
+      const m = { id: B.uid('qm'), from: 'ta', kind: kind, text: '', at: at, read: false, recalled: false, viaPhone: 1 };
+      if (kind === 'image') { m.src = String(p.src || ''); m.text = String(p.text || '图片'); }
+      else m.text = String(p.text || '');
+      if (p.quote && p.quote.text && (kind === 'text' || kind === 'emoji')) {
+        m.quote = { from: p.quote.mine ? 'ta' : 'me', text: String(p.quote.text).slice(0, 120) };
+      }
+      th.msgs.push(m);
       if (th.msgs.length > 240) th.msgs = th.msgs.slice(-240);
       th.updatedAt = at;
       th.draft = '';
-      th.unread = Math.min(999, (B.num(th.unread) || 0) + 1);
       return B.writeDoc(KEY, doc);
+    },
+    sendMoney: function (cid, type, amountYuan, word) {
+      const pair = ensureThread(cid, true);
+      const doc = pair.doc;
+      const th = pair.th;
+      if (!Array.isArray(th.msgs)) th.msgs = [];
+      const at = Date.now();
+      const cents = Math.max(1, Math.round(Number(amountYuan) * 100));
+      const m = { id: B.uid('qm'), from: 'ta', at: at, read: false, recalled: false, viaPhone: 1 };
+      if (type === 'transfer') {
+        m.kind = 'transfer';
+        m.text = '';
+        m.transfer = { amount: cents, note: String(word || '').slice(0, 40), accepted: false, acceptedAt: 0 };
+      } else {
+        m.kind = 'packet';
+        m.text = '';
+        m.packet = { amount: cents, bless: String(word || '恭喜发财，大吉大利').slice(0, 40), opened: false, openedAt: 0 };
+      }
+      th.msgs.push(m);
+      if (th.msgs.length > 240) th.msgs = th.msgs.slice(-240);
+      th.updatedAt = at;
+      th.draft = '';
+      return B.writeDoc(KEY, doc);
+    },
+    recall: function (cid, id) {
+      const pair = ensureThread(cid, false);
+      const arr = pair.th && Array.isArray(pair.th.msgs) ? pair.th.msgs : [];
+      const m = arr.filter(function (x) { return x && String(x.id) === String(id); })[0];
+      if (!m) return false;
+      m.recalled = true;
+      m.recalledAt = Date.now();
+      return B.writeDoc(KEY, pair.doc);
+    },
+    remove: function (cid, id) {
+      const pair = ensureThread(cid, false);
+      const arr = pair.th && Array.isArray(pair.th.msgs) ? pair.th.msgs : null;
+      if (!arr) return false;
+      const i = arr.findIndex(function (x) { return x && String(x.id) === String(id); });
+      if (i < 0) return false;
+      arr.splice(i, 1);
+      return B.writeDoc(KEY, pair.doc);
     }
   });
 })();

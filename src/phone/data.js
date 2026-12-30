@@ -218,7 +218,8 @@
       draftVer: 2,
       callsSeedVer: 2,
       seedVer: 2,
-      favorites: []
+      favorites: [],
+      boxFavs: {}
     };
 
     /* 不再预铺历史内容：相册 / 搜索 / 草稿 / 通知都从空白开始，
@@ -436,6 +437,7 @@
         save();
       }
       if (!D.favorites) D.favorites = [];
+      if (!D.boxFavs || typeof D.boxFavs !== 'object' || Array.isArray(D.boxFavs)) D.boxFavs = {};
       if (!D.dailyLog) D.dailyLog = { day: '', counts: {} };
       ['photos', 'search', 'calls', 'whispers', 'notifications'].forEach((k) => {
         if (!Array.isArray(D[k])) D[k] = [];

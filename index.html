@@ -10,7 +10,7 @@
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <!-- 这份文档自称的构建号：与 version.json 的 build、三份入口的 ?v= 同源，由 check-site 强制一致。
      发版只改这三处；页面据此自证「我是不是一份旧缓存」，见下面的自检脚本。 -->
-<meta name="yanio-build" content="20261231a">
+<meta name="yanio-build" content="20261231b">
 <!-- 真机：加到主屏幕后全屏运行；号码不做自动识别（消息里的数字别变蓝链） -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -916,7 +916,7 @@
 
 <script type="text/plain" data-idb-defer src="src/shared/bg-timer.js?v=429106674d"></script>
 <script type="text/plain" data-idb-defer src="src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="src/shared/util.js?v=1b9df3d3dd"></script>
+<script type="text/plain" data-idb-defer src="src/shared/util.js?v=a86eecaa60"></script>
 <script type="text/plain" data-idb-defer src="src/shared/chatperm.js?v=bd01f429f1"></script>
 <script type="text/plain" data-idb-defer src="src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="src/shared/heart.js?v=9e90adb1ea"></script>
@@ -947,13 +947,13 @@
 <script type="text/plain" data-idb-defer src="src/home/lockscreen.js?v=e45f041893"></script>
 <script type="text/plain" data-idb-defer src="src/home/moments.js?v=b318cc7e96"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="cards" src="src/home/cards.js?v=79ff8cd98d"></script>
-<script type="text/plain" data-idb-defer src="src/home/favorites.js?v=7a89267142"></script>
+<script type="text/plain" data-idb-defer src="src/home/favorites.js?v=cb26fa39dd"></script>
 <script type="text/plain" data-idb-defer src="src/home/album.js?v=a84617ba45"></script>
 <script type="text/plain" data-idb-defer src="src/home/data.js?v=fdd0d0f6a7"></script>
 <script type="text/plain" data-idb-defer src="src/home/storage.js?v=4fe3bcd63f"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="settings" src="src/home/settings.js?v=436ef35589"></script>
 <script type="text/plain" data-idb-defer src="src/home/calls.js?v=d08e80b04a"></script>
-<script type="text/plain" data-idb-defer src="src/home/sms.js?v=7d1f6a6d2c"></script>
+<script type="text/plain" data-idb-defer src="src/home/sms.js?v=cbe4255ce2"></script>
 <script type="text/plain" data-idb-defer src="src/home/contacts-hub.js?v=75f12a1850"></script>
 <script type="text/plain" data-idb-defer src="src/shared/deco-call.js?v=d369fd34b1"></script>
 <script type="text/plain" data-idb-defer src="src/home/poke.js?v=a1b8edcbdd"></script>
@@ -990,7 +990,7 @@
 <script type="text/plain" data-idb-defer data-idb-lazy="divine" src="src/home/divine.js?v=13ad4af451"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="gift" src="src/home/gift.js?v=1fc8a7d396"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="weather" src="src/home/weather.js?v=9b75ff8032"></script>
-<script type="text/plain" data-idb-defer src="src/home/xueji.js?v=ab8fb3e4d7"></script>
+<script type="text/plain" data-idb-defer src="src/home/xueji.js?v=a47d784aeb"></script>
 <script type="text/plain" data-idb-defer src="src/home/checkin-ui.js?v=c5dd1b350e"></script>
 <script type="text/plain" data-idb-defer src="src/home/touch.js?v=903acb6248"></script>
 <script type="text/plain" data-idb-defer src="src/home/chat-quick.js?v=c3ffba718e"></script>
@@ -998,7 +998,7 @@
 <script type="text/plain" data-idb-defer src="src/home/page34.js?v=91b4b5a752"></script>
 <script type="text/plain" data-idb-defer src="src/home/badges.js?v=a56ae086e2"></script>
 <script type="text/plain" data-idb-defer src="src/home/toast.js?v=2cf1574bae"></script>
-<script type="text/plain" data-idb-defer src="src/home/notice.js?v=fa3d56732b"></script>
+<script type="text/plain" data-idb-defer src="src/home/notice.js?v=2847a3aa3c"></script>
 <script type="text/plain" data-idb-defer src="src/home/back.js?v=f8507d6165"></script>
 <script type="text/plain" data-idb-defer src="src/shared/mobile.js?v=cf4ce70e7c"></script>
 <script type="text/plain" data-idb-defer src="src/shared/img-source.js?v=6deae1117e"></script>
@@ -1053,8 +1053,8 @@
   var vp = document.getElementById('view-phone');
   var cf = document.getElementById('chat-frame');
   var pf = document.getElementById('phone-frame');
-  var CHAT_SRC = 'views/chat/index.html?v=4cd275eb2e';
-  var PHONE_SRC = 'views/phone/index.html?v=742434712a';
+  var CHAT_SRC = 'views/chat/index.html?v=393c749a65';
+  var PHONE_SRC = 'views/phone/index.html?v=84ab438cc9';
   var loaded = {};   // src 是否已经设置过
   var ready = {};    // iframe 是否已经真正初始化完成（不能只看 load：脚本没下完也会 load）
   var want = null;   // 当前想显示的视图；加载完成时据此决定要不要掀开

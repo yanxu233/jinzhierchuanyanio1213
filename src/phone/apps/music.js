@@ -31,34 +31,98 @@
     return vm;
   }
 
+  function readPair(cid, create) {
+    const doc = B.readDoc(KEY) || {};
+    if (!doc.dms || typeof doc.dms !== 'object') doc.dms = {};
+    let d = doc.dms[cid];
+    if ((!d || typeof d !== 'object') && create) d = doc.dms[cid] = { messages: [], unread: 0, draft: '', pending: [], lastAt: 0 };
+    return { doc: doc, d: d && typeof d === 'object' ? d : null };
+  }
+
   B.register({
     key: 'music',
     account: 'music',
+    shareCurrent: true,
     label: '音乐私信',
     title: '音乐私信',
     storageKey: KEY,
     load: function (cid) {
-      const doc = B.readDoc(KEY) || {};
-      const d = doc.dms && doc.dms[cid];
-      const list = d && Array.isArray(d.messages) ? d.messages : [];
+      const pair = readPair(cid, false);
+      const list = pair.d && Array.isArray(pair.d.messages) ? pair.d.messages : [];
       return { msgs: list.map(normMsg).filter(Boolean) };
     },
-    send: function (cid, text) {
+    readDraft: function (cid) {
+      const pair = readPair(cid, false);
+      return pair.d ? String(pair.d.draft || '') : '';
+    },
+    writeDraft: function (cid, text) {
+      const pair = readPair(cid, !!String(text || '').trim());
+      if (!pair.d) return true;
+      const next = String(text || '').slice(0, 500);
+      if (String(pair.d.draft || '') === next) return true;
+      pair.d.draft = next;
+      return B.writeDoc(KEY, pair.doc);
+    },
+    send: function (cid, p) {
+      const pair = readPair(cid, true);
+      const doc = pair.doc;
+      const d = pair.d;
+      if (!Array.isArray(d.messages)) d.messages = [];
+      const at = Date.now();
+      const type = p.kind === 'image' ? 'img' : 'text';
+      const m = {
+        id: B.uid('md'), from: 'ta', type: type, text: String(p.text || ''),
+        trackId: '', trackTitle: '', trackArtist: '', inviteId: '',
+        at: at, read: false, viaPhone: 1
+      };
+      if (type === 'img') { m.img = String(p.src || ''); m.text = String(p.text || '图片'); }
+      if (p.quote && p.quote.text) {
+        m.quote = { from: p.quote.mine ? 'ta' : 'me', text: String(p.quote.text).slice(0, 120) };
+      }
+      d.messages.push(m);
+      if (d.messages.length > 200) d.messages = d.messages.slice(-200);
+      d.lastAt = at;
+      d.draft = '';
+      return B.writeDoc(KEY, doc);
+    },
+    shareCurrent: function (cid) {
       const doc = B.readDoc(KEY) || {};
-      if (!doc.dms || typeof doc.dms !== 'object') doc.dms = {};
-      let d = doc.dms[cid];
-      if (!d || typeof d !== 'object') d = doc.dms[cid] = { messages: [], unread: 0, draft: '', pending: [], lastAt: 0 };
+      const curId = String(doc.currentId || '');
+      const tracks = Array.isArray(doc.tracks) ? doc.tracks : [];
+      const cur = tracks.filter(function (t) { return t && String(t.id) === curId; })[0];
+      if (!cur) return { ok: false };
+      const pair = readPair(cid, true);
+      const d = pair.d;
       if (!Array.isArray(d.messages)) d.messages = [];
       const at = Date.now();
       d.messages.push({
-        id: B.uid('md'), from: 'ta', type: 'text', text: text,
-        trackId: '', trackTitle: '', trackArtist: '', inviteId: '',
+        id: B.uid('md'), from: 'ta', type: 'track', text: '',
+        trackId: String(cur.id || ''), trackTitle: String(cur.title || '分享歌曲'),
+        trackArtist: String(cur.artist || ''), inviteId: '',
         at: at, read: false, viaPhone: 1
       });
       if (d.messages.length > 200) d.messages = d.messages.slice(-200);
       d.lastAt = at;
-      d.unread = Math.min(99, (B.num(d.unread) || 0) + 1);
-      return B.writeDoc(KEY, doc);
+      const ok = B.writeDoc(KEY, pair.doc);
+      return ok ? { ok: true, title: String(cur.title || '') } : { ok: false };
+    },
+    recall: function (cid, id) {
+      const pair = readPair(cid, false);
+      const arr = pair.d && Array.isArray(pair.d.messages) ? pair.d.messages : [];
+      const m = arr.filter(function (x) { return x && String(x.id) === String(id); })[0];
+      if (!m) return false;
+      m.recalled = 1;
+      m.recalledAt = Date.now();
+      return B.writeDoc(KEY, pair.doc);
+    },
+    remove: function (cid, id) {
+      const pair = readPair(cid, false);
+      const arr = pair.d && Array.isArray(pair.d.messages) ? pair.d.messages : null;
+      if (!arr) return false;
+      const i = arr.findIndex(function (x) { return x && String(x.id) === String(id); });
+      if (i < 0) return false;
+      arr.splice(i, 1);
+      return B.writeDoc(KEY, pair.doc);
     }
   });
 })();

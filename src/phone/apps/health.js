@@ -27,8 +27,27 @@
     missed:  { label: '没接到你的电话',      min: 104, max: 136, tau: 11, tone: '#b08a6a', ico: 'phoneMiss' },
     moment:  { label: '你发了新动态',        min: 80, max: 104, tau: 8,  tone: '#9a8f9f', ico: 'moments' },
     comment: { label: '你评论了 TA 的动态',  min: 86, max: 110, tau: 8,  tone: '#9a8f9f', ico: 'moments' },
+    qchat:   { label: '你在 qchat 发来消息', min: 88, max: 118, tau: 9,  tone: '#3a9ad9', ico: 'chat' },
+    vchat:   { label: '你在 vchat 发来消息', min: 88, max: 116, tau: 9,  tone: '#5aa86f', ico: 'chat' },
+    tchat:   { label: '你在 tchat 发来消息', min: 88, max: 116, tau: 9,  tone: '#b08a4a', ico: 'chat' },
+    music:   { label: '你在音乐私信发来消息', min: 88, max: 116, tau: 9, tone: '#b7757a', ico: 'chat' },
     caught:  { label: '察觉到你在翻手机',    min: 128, max: 152, tau: 13, tone: '#bd5f59', ico: 'lock' }
   };
+  function accountOn(cid, key) {
+    try {
+      const C = Y && Y.contacts;
+      if (C && typeof C.accountOn === 'function') return !!C.accountOn(cid, key);
+    } catch (e) {}
+    return true;
+  }
+  function readBoxDoc(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      return o && typeof o === 'object' ? o : null;
+    } catch (e) { return null; }
+  }
 
   const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z" fill="currentColor"/></svg>';
 
@@ -96,7 +115,7 @@
 
     /* 聊天里「你」发出去的消息（只在聊天档案属于这位联系人时读） */
     try {
-      if (activeChatCid === cid) {
+      if (activeChatCid === cid && accountOn(cid, 'chat')) {
         if (Y.chat && Y.chat.reload) Y.chat.reload();
         const msgs = Y.chat && Y.chat.messages ? Y.chat.messages() : [];
         msgs.forEach((m) => {
@@ -119,6 +138,7 @@
           return;
         }
         const isDm = t.ch === 'dm' || String(t.id || '').indexOf('dm-') === 0;
+        if (!accountOn(cid, isDm ? 'moments' : 'sms')) return;
         t.msgs.forEach((m, i) => {
           if (!m || m.from !== 'me' || !inToday(m.at)) return;
           add(isDm ? 'dm' : 'sms', m.at, short(preview(m), 20), (m.id || i) + '');
@@ -141,7 +161,7 @@
 
     /* 动态：你发的帖子 + 你在 TA 帖子下的评论 */
     try {
-      if (activeChatCid === cid) {
+      if (activeChatCid === cid && accountOn(cid, 'moments')) {
         H.moments().forEach((m, mi) => {
           if (!m) return;
           if (!m.by && inToday(m.at)) {
@@ -151,6 +171,48 @@
             if (!c || !c.me || !inToday(c.at)) return;
             add('comment', c.at, short(c.text || '', 20), (m.id || ('m' + mi)) + '-' + ci);
           });
+        });
+      }
+    } catch (e) {}
+
+    /* qchat / vchat / tchat / 音乐私信：你从桌面发过去的消息 */
+    try {
+      if (accountOn(cid, 'qchat')) {
+        const doc = readBoxDoc('yanio.qchat.v1');
+        const th = doc && doc.threads && doc.threads[cid];
+        (Array.isArray(th && th.msgs) ? th.msgs : []).forEach((m, i) => {
+          if (!m || m.from !== 'me' || !inToday(m.at)) return;
+          add('qchat', m.at, short(String(m.text || '[消息]'), 20), m.id || ('q' + i));
+        });
+      }
+    } catch (e) {}
+    try {
+      if (accountOn(cid, 'vchat')) {
+        const doc = readBoxDoc('yanio.vchat.v1');
+        const arr = doc && doc.chats && Array.isArray(doc.chats[cid]) ? doc.chats[cid] : [];
+        arr.forEach((m, i) => {
+          if (!m || m.from !== 'me' || !inToday(m.at)) return;
+          add('vchat', m.at, short(String(m.text || '[消息]'), 20), m.id || ('v' + i));
+        });
+      }
+    } catch (e) {}
+    try {
+      if (accountOn(cid, 'tchat')) {
+        const doc = readBoxDoc('yanio.tchat.v1');
+        const arr = doc && doc.chats && doc.chats[cid] && Array.isArray(doc.chats[cid].messages) ? doc.chats[cid].messages : [];
+        arr.forEach((m, i) => {
+          if (!m || m.from !== 'me' || !inToday(m.at)) return;
+          add('tchat', m.at, short(String(m.text || '[消息]'), 20), m.id || ('t' + i));
+        });
+      }
+    } catch (e) {}
+    try {
+      if (accountOn(cid, 'music')) {
+        const doc = readBoxDoc('yanio.music.v1');
+        const arr = doc && doc.dms && doc.dms[cid] && Array.isArray(doc.dms[cid].messages) ? doc.dms[cid].messages : [];
+        arr.forEach((m, i) => {
+          if (!m || m.from !== 'me' || !inToday(m.at)) return;
+          add('music', m.at, short(String(m.text || '[消息]'), 20), m.id || ('mu' + i));
         });
       }
     } catch (e) {}

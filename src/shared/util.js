@@ -1129,6 +1129,19 @@
       const list = e.changedTouches;
       if (!list || !list.length || touchById(list, st.id)) cur = null;
     }, { capture: true, passive: true });
+    /* range 自身不再接收点击事件：双击（如相机曝光双击归零）转发回 range 本体 */
+    document.addEventListener('dblclick', function (e) {
+      const t = e && e.target;
+      if (!t || !t.matches || t.matches('input[type=range]')) return;
+      const r = pickRange(e.clientX, e.clientY);
+      if (!r) return;
+      try {
+        const ev = new MouseEvent('dblclick', {
+          bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, button: 0
+        });
+        r.dispatchEvent(ev);
+      } catch (err) {}
+    }, { capture: true });
     window.addEventListener('blur', function () { cur = null; });
   })();
 

@@ -36,30 +36,75 @@
     return vm;
   }
 
+  function readPair(cid, create) {
+    const doc = B.readDoc(KEY) || {};
+    if (!doc.chats || typeof doc.chats !== 'object') doc.chats = {};
+    let d = doc.chats[cid];
+    if ((!d || typeof d !== 'object') && create) d = doc.chats[cid] = { messages: [] };
+    return { doc: doc, d: d && typeof d === 'object' ? d : null };
+  }
+
   B.register({
     key: 'tchat',
     account: 'tchat',
+    cardKind: 'card',
     label: 'tchat',
     title: 'tchat',
     storageKey: KEY,
     load: function (cid) {
-      const doc = B.readDoc(KEY) || {};
-      const d = doc.chats && doc.chats[cid];
-      const list = d && Array.isArray(d.messages) ? d.messages : [];
+      const pair = readPair(cid, false);
+      const list = pair.d && Array.isArray(pair.d.messages) ? pair.d.messages : [];
       return { msgs: list.map(normMsg).filter(Boolean) };
     },
-    send: function (cid, text) {
-      const doc = B.readDoc(KEY) || {};
-      if (!doc.chats || typeof doc.chats !== 'object') doc.chats = {};
-      let d = doc.chats[cid];
-      if (!d || typeof d !== 'object') d = doc.chats[cid] = { messages: [] };
+    readDraft: function (cid) {
+      const pair = readPair(cid, false);
+      return pair.d ? String(pair.d.draft || '') : '';
+    },
+    writeDraft: function (cid, text) {
+      const pair = readPair(cid, !!String(text || '').trim());
+      if (!pair.d) return true;
+      const next = String(text || '').slice(0, 1000);
+      if (String(pair.d.draft || '') === next) return true;
+      pair.d.draft = next;
+      return B.writeDoc(KEY, pair.doc);
+    },
+    send: function (cid, p) {
+      const pair = readPair(cid, true);
+      const doc = pair.doc;
+      const d = pair.d;
       if (!Array.isArray(d.messages)) d.messages = [];
       const at = Date.now();
-      d.messages.push({ id: B.uid('tc'), from: 'ta', kind: 'text', text: text, at: at, viaPhone: 1 });
+      const kind = p.kind === 'emoji' ? 'emoji' : (p.kind === 'image' ? 'image' : (p.kind === 'card' ? 'card' : 'text'));
+      const m = { id: B.uid('tc'), from: 'ta', kind: kind, text: '', at: at, viaPhone: 1 };
+      if (kind === 'image') { m.img = String(p.src || ''); m.src = String(p.src || ''); m.text = String(p.text || '图片'); }
+      else if (kind === 'card') { m.text = String(p.text || ''); m.card = { label: '字卡', quote: String(p.text || '') }; }
+      else m.text = String(p.text || '');
+      if (p.quote && p.quote.text) {
+        m.quote = { from: p.quote.mine ? 'ta' : 'me', text: String(p.quote.text).slice(0, 120) };
+      }
+      d.messages.push(m);
       if (d.messages.length > 600) d.messages = d.messages.slice(-600);
-      d.unread = Math.min(999, (B.num(d.unread) || 0) + 1);
+      d.draft = '';
       if (!doc.v) doc.v = 1;
       return B.writeDoc(KEY, doc);
+    },
+    recall: function (cid, id) {
+      const pair = readPair(cid, false);
+      const arr = pair.d && Array.isArray(pair.d.messages) ? pair.d.messages : [];
+      const m = arr.filter(function (x) { return x && String(x.id) === String(id); })[0];
+      if (!m) return false;
+      m.recalled = 1;
+      m.recalledAt = Date.now();
+      return B.writeDoc(KEY, pair.doc);
+    },
+    remove: function (cid, id) {
+      const pair = readPair(cid, false);
+      const arr = pair.d && Array.isArray(pair.d.messages) ? pair.d.messages : null;
+      if (!arr) return false;
+      const i = arr.findIndex(function (x) { return x && String(x.id) === String(id); });
+      if (i < 0) return false;
+      arr.splice(i, 1);
+      return B.writeDoc(KEY, pair.doc);
     }
   });
 })();

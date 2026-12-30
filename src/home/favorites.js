@@ -35,6 +35,12 @@
   function favDataSig() {
     const parts = [favKeyRev(HOME_KEY), favKeyRev(CHAT_KEY), favKeyRev('yanio.contacts.v1'),
       favKeyRev('yanio.qchat.v1'), favKeyRev('yanio.vchat.v1'), favKeyRev('yanio.tchat.v1'), favKeyRev('yanio.music.v1')];
+    if (POV) {
+      try {
+        const cid = window.Y && Y.contacts && Y.contacts.activeId ? Y.contacts.activeId() : '';
+        if (cid) parts.push(favKeyRev('yanio.phone.v1.' + cid));
+      } catch (e) {}
+    }
     try {
       if (window.Y && Y.contacts && Y.contacts.list) {
         (Y.contacts.list() || []).forEach(function (c) {
@@ -290,6 +296,17 @@
   /* 清掉一条收藏；返回是否成功 */
   function clearFav(it, mode){
     if(!it) return false;
+    if (POV && it.phoneFavKey) {
+      try {
+        const d = window.Y && Y.phoneData && typeof Y.phoneData.get === 'function' ? Y.phoneData.get() : null;
+        if (d && d.boxFavs && typeof d.boxFavs === 'object') {
+          delete d.boxFavs[it.phoneFavKey];
+          try { if (typeof Y.phoneData.save === 'function') Y.phoneData.save(); } catch (e) {}
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
     if(it.store === 'tchat'){
       const doc = readJsonKey('yanio.tchat.v1');
       const arr = doc && doc.chats && doc.chats[it.cid] && doc.chats[it.cid].messages;
@@ -465,6 +482,36 @@
     } catch(e) {}
   }
 
+  /* 查手机里联系人收藏 qchat / vchat / tchat / 音乐私信的消息：存在联系人手机 boxFavs 快照里 */
+  function collectPhoneFavoriteBoxes(all, nm){
+    if(!POV) return;
+    let d = null;
+    try { d = window.Y && Y.phoneData && typeof Y.phoneData.get === 'function' ? Y.phoneData.get() : null; } catch (e) {}
+    const map = d && d.boxFavs && typeof d.boxFavs === 'object' ? d.boxFavs : null;
+    if(!map) return;
+    const labels = { qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' };
+    Object.keys(map).forEach(function(key){
+      const e = map[key];
+      if(!e || !e.box || !e.id) return;
+      const senderUser = !e.mine;
+      const atFav = Number(e.at) || 0;
+      all.push({
+        type: 'msg', store: e.box, source: labels[e.box] || e.box,
+        ref: { id: String(e.id), text: String(e.text || ''), from: senderUser ? 'me' : 'ta', at: Number(e.msgAt) || 0 },
+        thread: e.box + ':' + (e.cid || ''), idx: -1,
+        contactName: contactNameOf(e.cid, nm.taName), cid: e.cid ? String(e.cid) : '',
+        senderUser: senderUser, viaPhone: !!e.viaPhone,
+        at: Number(e.msgAt) || 0,
+        text: String(e.text || '[消息]'),
+        favAtUser: 0,
+        favAtTaMine: senderUser ? atFav : 0,
+        favAtTaSelf: senderUser ? 0 : atFav,
+        byUser: false,
+        phoneFavKey: key
+      });
+    });
+  }
+
   function favGroupsData(){
     const sig = favDataSig();
     if (favDataCache && favDataCache.sig === sig) return favDataCache.data;
@@ -481,6 +528,7 @@
     });
     if (!nm) nm = names(chatStore() || {});
     collectOtherBoxes(all, nm);
+    collectPhoneFavoriteBoxes(all, nm);
     const myItems = all.filter(function(it){ return it.favAtUser > 0; }).sort(byFav('user'));
     const taMineMsgs = all.filter(function(it){ return it.type === 'msg' && it.senderUser && it.favAtTaMine > 0; }).sort(byFav('mine'));
     const taSelfMsgs = all.filter(function(it){ return it.type === 'msg' && !it.senderUser && it.favAtTaSelf > 0; }).sort(byFav('self'));
@@ -606,6 +654,7 @@
           if(window.Y && Y.phoneUI && typeof Y.phoneUI.go === 'function'){
             if(it.store === 'chat') Y.phoneUI.go('chat');
             else if(it.store === 'sms') Y.phoneUI.go('sms');
+            else if(it.store === 'qchat' || it.store === 'vchat' || it.store === 'tchat' || it.store === 'music') Y.phoneUI.go(it.store);
             else Y.phoneUI.go('moments');
             return;
           }

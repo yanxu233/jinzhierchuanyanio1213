@@ -40,30 +40,85 @@
     return vm;
   }
 
+  function readPair(cid, create) {
+    const doc = B.readDoc(KEY) || {};
+    if (!doc.chats || typeof doc.chats !== 'object') doc.chats = {};
+    if (create && !Array.isArray(doc.chats[cid])) doc.chats[cid] = [];
+    return { doc: doc, arr: Array.isArray(doc.chats[cid]) ? doc.chats[cid] : null };
+  }
+
   B.register({
     key: 'vchat',
     account: 'vchat',
+    money: true,
     label: 'vchat',
     title: 'vchat',
     storageKey: KEY,
     load: function (cid) {
-      const doc = B.readDoc(KEY) || {};
-      const list = doc.chats && Array.isArray(doc.chats[cid]) ? doc.chats[cid] : [];
-      return { msgs: list.map(normMsg).filter(Boolean) };
+      const pair = readPair(cid, false);
+      return { msgs: (pair.arr || []).map(normMsg).filter(Boolean) };
     },
-    send: function (cid, text) {
+    readDraft: function (cid) {
       const doc = B.readDoc(KEY) || {};
-      if (!doc.chats || typeof doc.chats !== 'object') doc.chats = {};
-      if (!Array.isArray(doc.chats[cid])) doc.chats[cid] = [];
-      const at = Date.now();
-      doc.chats[cid].push({
-        id: B.uid('vm'), from: 'them', kind: 'text', text: text, img: '', at: at, viaPhone: 1
-      });
-      if (doc.chats[cid].length > 500) doc.chats[cid] = doc.chats[cid].slice(-500);
-      if (!doc.unread || typeof doc.unread !== 'object') doc.unread = {};
-      doc.unread[cid] = Math.min(999, (B.num(doc.unread[cid]) || 0) + 1);
-      doc.v = B.num(doc.v, 4) || 4;
+      return doc.drafts && typeof doc.drafts === 'object' ? String(doc.drafts[cid] || '') : '';
+    },
+    writeDraft: function (cid, text) {
+      const doc = B.readDoc(KEY) || {};
+      if (!doc.drafts || typeof doc.drafts !== 'object' || Array.isArray(doc.drafts)) doc.drafts = {};
+      const next = String(text || '').slice(0, 1000);
+      if (next) doc.drafts[cid] = next; else delete doc.drafts[cid];
       return B.writeDoc(KEY, doc);
+    },
+    send: function (cid, p) {
+      const pair = readPair(cid, true);
+      const doc = pair.doc;
+      const arr = pair.arr;
+      const at = Date.now();
+      const kind = p.kind === 'emoji' ? 'emoji' : (p.kind === 'image' ? 'img' : 'text');
+      const m = { id: B.uid('vm'), from: 'them', kind: kind, text: '', img: '', at: at, viaPhone: 1 };
+      if (kind === 'img') { m.img = String(p.src || ''); m.text = String(p.text || ''); }
+      else m.text = String(p.text || '');
+      if (p.quote && p.quote.text) {
+        m.quote = { from: p.quote.mine ? 'them' : 'me', text: String(p.quote.text).slice(0, 120) };
+      }
+      arr.push(m);
+      if (arr.length > 500) doc.chats[cid] = arr.slice(-500);
+      if (!doc.v) doc.v = B.num(doc.v, 4) || 4;
+      if (doc.drafts && typeof doc.drafts === 'object') delete doc.drafts[cid];
+      return B.writeDoc(KEY, doc);
+    },
+    sendMoney: function (cid, type, amountYuan, word) {
+      const pair = readPair(cid, true);
+      const doc = pair.doc;
+      const arr = pair.arr;
+      const at = Date.now();
+      const amount = Math.round((Number(amountYuan) || 0) * 100) / 100;
+      const m = { id: B.uid('vm'), from: 'them', kind: type === 'transfer' ? 'transfer' : 'packet', text: '', img: '', at: at, viaPhone: 1 };
+      if (type === 'transfer') m.transfer = { amount: amount, note: String(word || '').slice(0, 40), accepted: false, acceptedAt: 0 };
+      else m.packet = { amount: amount, bless: String(word || '恭喜发财，大吉大利').slice(0, 30), opened: false, openedAt: 0, fromCard: '', cardId: '', openedBy: '' };
+      arr.push(m);
+      if (arr.length > 500) doc.chats[cid] = arr.slice(-500);
+      if (!doc.v) doc.v = B.num(doc.v, 4) || 4;
+      if (doc.drafts && typeof doc.drafts === 'object') delete doc.drafts[cid];
+      return B.writeDoc(KEY, doc);
+    },
+    recall: function (cid, id) {
+      const pair = readPair(cid, false);
+      const arr = pair.arr || [];
+      const m = arr.filter(function (x) { return x && String(x.id) === String(id); })[0];
+      if (!m) return false;
+      m.recalled = 1;
+      m.recalledAt = Date.now();
+      return B.writeDoc(KEY, pair.doc);
+    },
+    remove: function (cid, id) {
+      const pair = readPair(cid, false);
+      const arr = pair.arr;
+      if (!arr) return false;
+      const i = arr.findIndex(function (x) { return x && String(x.id) === String(id); });
+      if (i < 0) return false;
+      arr.splice(i, 1);
+      return B.writeDoc(KEY, pair.doc);
     }
   });
 })();

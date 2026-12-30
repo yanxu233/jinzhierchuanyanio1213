@@ -25,14 +25,66 @@
     try { return C.list() || []; } catch (e) { return []; }
   }
 
-  /* 手机上的应用：七个聊天框（聊天 / 短信 / 动态 / qchat / vchat / tchat / 音乐私信）+ 原生小应用 */
-  const GRID = [
-    ['chat', 'sms', 'moments'],
-    ['qchat', 'vchat', 'tchat'],
-    ['music', 'calls', 'album'],
-    ['camera', 'browser', 'weather'],
-    ['favs', 'health']
+  /* 手机上的应用：聊天（七个聊天框）/ 小应用（7 个原生小应用） */
+  const HOME_SECTIONS = [
+    { key: 'chat', title: '聊天', rows: [
+      ['chat', 'sms', 'moments'],
+      ['qchat', 'vchat', 'tchat'],
+      ['music']
+    ] },
+    { key: 'tools', title: '小应用', rows: [
+      ['calls', 'album', 'camera'],
+      ['browser', 'weather', 'favs'],
+      ['health']
+    ] }
   ];
+  const ACCOUNT_KEYS = { chat: 'chat', sms: 'sms', moments: 'moments', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: 'music' };
+  function currentCid() {
+    try {
+      const C = contactsApi();
+      if (C && typeof C.activeId === 'function') return String(C.activeId() || '');
+      if (C && typeof C.active === 'function') { const c = C.active(); if (c && c.id) return String(c.id); }
+    } catch (e) {}
+    try { const p = Y.chat && Y.chat.profile ? Y.chat.profile() : null; return String((p && p.id) || 'ta'); } catch (e) { return 'ta'; }
+  }
+  function tileAccountOn(key) {
+    const acc = ACCOUNT_KEYS[key];
+    if (!acc) return true;
+    try {
+      const C = contactsApi();
+      if (!C || typeof C.accountOn !== 'function') return true;
+      return !!C.accountOn(currentCid(), acc);
+    } catch (e) { return true; }
+  }
+  function readBoxUnread(key, cid) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return 0;
+      const doc = JSON.parse(raw);
+      if (key === 'yanio.qchat.v1') return Math.max(0, Math.floor(Number(doc && doc.threads && doc.threads[cid] && doc.threads[cid].unread) || 0));
+      if (key === 'yanio.vchat.v1') return Math.max(0, Math.floor(Number(doc && doc.unread && doc.unread[cid]) || 0));
+      if (key === 'yanio.tchat.v1') return Math.max(0, Math.floor(Number(doc && doc.chats && doc.chats[cid] && doc.chats[cid].unread) || 0));
+      if (key === 'yanio.music.v1') return Math.max(0, Math.floor(Number(doc && doc.dms && doc.dms[cid] && doc.dms[cid].unread) || 0));
+    } catch (e) {}
+    return 0;
+  }
+  function tileUnread(key) {
+    if (!tileAccountOn(key)) return 0;
+    const cid = currentCid();
+    try {
+      const C = contactsApi();
+      if (C) {
+        if (key === 'chat' && typeof C.unreadChat === 'function') return Math.max(0, Math.floor(Number(C.unreadChat(cid)) || 0));
+        if (key === 'sms' && typeof C.unreadSms === 'function') return Math.max(0, Math.floor(Number(C.unreadSms(cid)) || 0));
+        if (key === 'moments' && typeof C.unreadDm === 'function') return Math.max(0, Math.floor(Number(C.unreadDm(cid)) || 0));
+      }
+    } catch (e) {}
+    if (key === 'qchat') return readBoxUnread('yanio.qchat.v1', cid);
+    if (key === 'vchat') return readBoxUnread('yanio.vchat.v1', cid);
+    if (key === 'tchat') return readBoxUnread('yanio.tchat.v1', cid);
+    if (key === 'music') return readBoxUnread('yanio.music.v1', cid);
+    return 0;
+  }
   const META = {
     chat: { label: '聊天', ico: 'chat' },
     sms: { label: '短信', ico: 'sms' },
@@ -358,20 +410,30 @@
   function tile(key, dock) {
     const m = META[key];
     if (!m) return '';
-    const dot = key === 'chat' && UIX.chatUnread;
-    return '<button class="tile' + (dock ? ' dock-tile' : '') + '" type="button" data-app="' + key + '" aria-label="' + U.esc(m.label) + '">' +
+    const off = !tileAccountOn(key);
+    const unread = tileUnread(key);
+    const dot = !dock && !off && !unread && key === 'chat' && UIX.chatUnread;
+    const badge = !dock && unread > 0 ? '<i class="tile-badge" aria-label="' + unread + ' 条未读">' + (unread > 99 ? '99+' : String(unread)) + '</i>' : '';
+    return '<button class="tile' + (dock ? ' dock-tile' : '') + (off ? ' off' : '') + '" type="button" data-app="' + key + '"' +
+      ' aria-label="' + U.esc(m.label + (off ? ' · 未开通' : '')) + '"' + (off ? ' title="未开通 · 点开查看"' : '') + '>' +
       '<span class="tile-ico">' + A.icon(m.ico) + '</span>' +
       '<span class="tile-label">' + U.esc(m.label) + '</span>' +
-      (dot ? '<i class="tile-dot"></i>' : '') + '</button>';
+      (off ? '<i class="tile-off-mark" aria-hidden="true">' + A.icon('lock') + '</i>' : '') +
+      badge + (dot ? '<i class="tile-dot"></i>' : '') + '</button>';
   }
 
   function renderHome() {
     shellMode('home');
-    const grid = GRID.map((row) => '<div class="grid' + (row.length < 3 ? ' grid-solo' : '') + '">' + row.map((k) => tile(k, false)).join('') + '</div>').join('');
+    const secs = HOME_SECTIONS.map((sec) =>
+      '<section class="home-sec" data-sec="' + sec.key + '">' +
+        '<h3 class="home-sec-title">' + U.esc(sec.title) + '</h3>' +
+        sec.rows.map((row) => '<div class="grid' + (row.length < 3 ? ' grid-solo' : '') + '">' + row.map((k) => tile(k, false)).join('') + '</div>').join('') +
+      '</section>'
+    ).join('');
     $('#phone-body').innerHTML =
       '<div class="home-wrap">' +
       '<div class="home-clock" id="home-clock">' + U.clock() + '</div>' +
-      '<div class="home-apps">' + grid + '</div>' +
+      '<div class="home-apps">' + secs + '</div>' +
       '</div>';
     bindHome();
     statusBar('home');
@@ -633,6 +695,7 @@
       if (!UIX.open) return;
       if (UIX.choosing) renderChoose();
       else if (!UIX.unlocked) renderLock();
+      else if (!UIX.app) renderHome();
     });
     /* 媒体库按需加载完 / 头像从 mref 解析出来后再补画联系人选择页的头像 */
     ['yanio-media-ready', 'yanio-media-updated'].forEach(function (ev) {

@@ -3865,8 +3865,8 @@
     liveStrokeEl = null;
     livePathEl = null;
     const low = perfLite();
-    const chunkSize = low ? 20 : (works.length > 120 ? 60 : Math.max(1, works.length));
-    const first = low ? Math.min(works.length, 20) : (works.length > 120 ? 60 : works.length);
+    const chunkSize = low ? 20 : 40;
+    const first = low ? Math.min(works.length, 20) : (works.length > 40 ? 32 : works.length);
     const appendWork = function (w) {
       if (!w || !worksLayer.isConnected) return;
       const animate = !!animIds[w.id] && !!DATA.settings.animOn && !low;
@@ -4601,7 +4601,9 @@
     } else create();
   }
   /* ---------------- 导出 / 存相册 ---------------- */
-  function workSvgString(w) {
+  function workSvgString(w, opts) {
+    opts = opts || {};
+    const lite = !!opts.lite;
     const defs = globalDefsMarkup().replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
     const themeNow = curTheme();
     const inkRef = themeNow === 'paper' ? 'url(#xjInkPaper)' : (themeNow === 'kraft' ? 'url(#xjInkKraft)' : (themeNow === 'night' ? 'url(#xjInkNight)' : 'url(#xjInk)'));
@@ -4612,14 +4614,14 @@
       '.xj-txt{font-family:' + HAND_FONT + ';font-weight:400}' +
       '.xj-obj{overflow:visible}' +
       '</style>';
-    const inner = (w.objects || []).map(function (o) { return renderObject(o, { animate: false }); }).join('');
+    const inner = (w.objects || []).map(function (o) { return renderObject(o, { animate: false, lite: lite }); }).join('');
     const ox = Number(w && w.ox) || 0, oy = Number(w && w.oy) || 0;
     const objs = (ox || oy) ? '<g transform="translate(' + (-ox).toFixed(1) + ' ' + (-oy).toFixed(1) + ')">' + inner + '</g>' : inner;
     const d = workDims(w);
     const px = workPixelSize(w);
     return '<?xml version="1.0" encoding="UTF-8"?>' +
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + d.w + ' ' + d.h + '" width="' + px.w + '" height="' + px.h + '">' +
-      defs + style + sceneMarkup(false, {}, d) + objs + '</svg>';
+      defs + style + sceneMarkup(lite, {}, d) + objs + '</svg>';
   }
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
@@ -4642,7 +4644,9 @@
     H.toast('已导出 SVG');
   }
   function workPngDataUrl(w, cb) {
-    const svg = workSvgString(w);
+    /* 旧 iOS / 低配 + 流畅模式：生成 PNG（聊天发送 / 存相册 / 导出）也用轻量场景，
+       跳过逐对象滤镜与重模糊，避免光栅化卡住主线程 */
+    const svg = workSvgString(w, { lite: perfLite() });
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const img = new Image();
