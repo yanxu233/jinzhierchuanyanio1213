@@ -656,8 +656,8 @@
               '<button class="id-btn" id="d-retry" type="button" hidden>重试保存</button>' +
             '</div>' +
             '<div class="rp-hint" id="d-slim-note">手动瘦身：清旧版本遗留键、迁出旧内联图片、删除没有引用的图片、压缩仍在使用的大图、清掉旧版离线缓存；不会删聊天记录、字卡文字和设置。</div>' +
-            '<div class="store-sub">自动清理模式</div>' +
-            '<div class="rp-seg" id="d-ac-seg" role="group" aria-label="自动清理模式">' +
+            '<div class="store-sub">自动清理 / 显示缓存优化（默认关闭）</div>' +
+            '<div class="rp-seg" id="d-ac-seg" role="group" aria-label="自动清理与图片显示缓存模式">' +
               '<button type="button" data-ac="off">关闭</button>' +
               '<button type="button" data-ac="light">轻度清理</button>' +
               '<button type="button" data-ac="deep">深度整理</button>' +
@@ -905,7 +905,7 @@
           if (autoCleanTimer) { clearTimeout(autoCleanTimer); autoCleanTimer = 0; }
           H.toast('已关闭自动清理，所有数据与图片显示缓存完整保留');
         } else {
-          H.toast('已开启' + (mode === 'deep' ? '深度整理' : '轻度清理'));
+          H.toast('已开启' + (mode === 'deep' ? '深度整理' : '轻度清理') + '：会释放图片显示缓存，但不会删除本地图片');
           scheduleAutoClean(1200, 'manual');
         }
       });
@@ -1555,11 +1555,11 @@
     if (note) {
       let desc;
       if (st.mode === 'off') {
-        desc = '关闭（默认）：不自动删除、不自动压缩，所有数据和图片显示缓存完整保留；只做无损的本地格式迁移。';
+        desc = '关闭（默认）：所有本地图片、聊天、字卡和图片显示缓存都完整保留；不自动删除任何数据，也不压缩图片。';
       } else if (st.mode === 'light') {
-        desc = '轻度清理：只清临时与无引用数据（旧内联图迁入媒体库、无引用图片/截图、旧版离线缓存、孤立分块），并释放不常用图片的显示缓存（图片本体仍保存在本地，不会删除），不动聊天 / 字卡 / 动态 / 相册 / 书 / 设置，也不压缩图片；开启后每周空闲执行一次。';
+        desc = '轻度清理（有什么用）：每周空闲时只清临时与无引用数据（旧内联图迁入媒体库、无引用图片/截图、旧版离线缓存、孤立分块），同时释放不常用图片的页面显示缓存来降低内存占用；图片本体仍保存在本地、不会删除，下次看图会重新读取。适合图片很多、旧手机容易卡顿或内存不足的用户，不会动聊天 / 字卡 / 动态 / 相册 / 书 / 设置，也不压缩图片。';
       } else {
-        desc = '深度整理：包含轻度清理的全部内容，并把仍在用的大图转成 WebP（最长边 1080，清晰度略降）；同时释放不常用图片的显示缓存（图片本体仍保存在本地，不会删除）；开启后每周空闲执行一次。';
+        desc = '深度整理（有什么用）：包含轻度清理的全部内容，并把仍在用的大图转成更小的 WebP（最长边 1080，清晰度略降，会改写本地图片版本）；同样释放不常用图片的页面显示缓存来降低内存占用，图片本体不会删除。适合存储空间也紧张、愿意用一点画质换取更小体积的用户。';
       }
       const last = st.lastAt
         ? ('上次自动清理：' + backupDayText(st.lastAt) + (st.lastFreed ? '，释放约 ' + fmt(st.lastFreed) : ''))
