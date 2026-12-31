@@ -686,6 +686,7 @@
     catch (e) { return false; }
   }
   function fallbackStatusDirect(targetCid) {
+    if (appOff('chat')) return;
     const all = statusStateRead();
     const SS = window.Y && window.Y.statusState;
     const cid = targetCid || (SS ? SS.activeId() : 'ta');
@@ -731,6 +732,7 @@
     } catch (e) {}
   }
   function statusDirectNow(cid) {
+    if (appOff('chat')) return;
     const C = contactsApi();
     const active = C ? String(C.activeId() || '') : activeCid();
     const target = cid ? String(cid) : active;
@@ -745,6 +747,7 @@
     fallbackStatusDirect(target);
   }
   function statusRequestNow(recId, cid) {
+    if (appOff('chat')) return;
     const C = contactsApi();
     const active = C ? String(C.activeId() || '') : activeCid();
     const target = cid ? String(cid) : active;
@@ -775,6 +778,7 @@
     }
   }
   function rollStatus(recId, targetCid) {
+    if (appOff('chat')) return;
     try {
       const S = window.Y && window.Y.statusConfig;
       if (!S) return;

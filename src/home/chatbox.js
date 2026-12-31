@@ -632,6 +632,12 @@
       var t = e.target;
       if (!t || !t.closest) return;
       var miniAct = t.closest('[data-mini-act]');
+      if (miniSuppressClick && Date.now() < miniSuppressClick && (miniAct || t.closest('.mc-mini'))) {
+        miniSuppressClick = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (miniAct) {
         e.preventDefault();
         e.stopPropagation();
@@ -806,13 +812,208 @@
 
   /* ---------------- 聊天页悬浮音乐小框 ----------------
      7 个聊天页 / 主聊天里播放歌曲时不离开聊天，底部浮一个小播放框：
-     封面 + 歌名歌手 + 上一首 / 播放暂停 / 下一首 / 收起 + 进度；点主区进音乐页播放页。 */
+     封面 + 歌名歌手 + 上一首 / 播放暂停 / 下一首 / 收起 + 进度；点主区进音乐页播放页。
+     支持整条拖动并记住位置；收起只隐藏小框，不暂停音乐。 */
   var miniEl = null, miniShown = false, miniDismissId = '', miniLastId = '', miniTimer = 0, miniWasPlaying = false;
+  var MINI_POS_KEY = 'yanio.mcmini.pos';
+  var miniPos = null, miniDrag = null, miniSuppressClick = 0;
   function miniSvg(kind) {
     if (kind === 'prev') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 6v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17.6 6.4v11.2L9.7 12z"/></svg>';
     if (kind === 'next') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.8 6v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.4 6.4v11.2L14.3 12z"/></svg>';
     if (kind === 'pause') return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="6" width="3.4" height="12" rx="1.1"/><rect x="13.6" y="6" width="3.4" height="12" rx="1.1"/></svg>';
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 5.8v12.4L18.6 12z"/></svg>';
+  }
+  function miniLoadPos() {
+    if (miniPos) return miniPos;
+    var p = null;
+    try {
+      p = (Y.store && typeof Y.store.load === 'function')
+        ? Y.store.load(MINI_POS_KEY, null)
+        : JSON.parse(localStorage.getItem(MINI_POS_KEY) || 'null');
+    } catch (e) { p = null; }
+    if (p && isFinite(Number(p.x)) && isFinite(Number(p.y))) miniPos = { x: Number(p.x), y: Number(p.y) };
+    return miniPos;
+  }
+  function miniSavePos() {
+    if (!miniPos) return;
+    var v = { x: Math.round(miniPos.x), y: Math.round(miniPos.y) };
+    try {
+      if (Y.store && typeof Y.store.saveRaw === 'function') Y.store.saveRaw(MINI_POS_KEY, v);
+      else localStorage.setItem(MINI_POS_KEY, JSON.stringify(v));
+    } catch (e) {}
+  }
+  function miniClampPos(el, x, y) {
+    var vw = Number(window.innerWidth) || (document.documentElement && document.documentElement.clientWidth) || 360;
+    var vh = Number(window.innerHeight) || (document.documentElement && document.documentElement.clientHeight) || 640;
+    var w = (el && el.offsetWidth) || 320;
+    var h = (el && el.offsetHeight) || 56;
+    var pad = 8;
+    var maxX = Math.max(pad, vw - w - pad);
+    var maxY = Math.max(pad, vh - h - pad);
+    return {
+      x: Math.max(pad, Math.min(maxX, Number(x) || 0)),
+      y: Math.max(pad, Math.min(maxY, Number(y) || 0))
+    };
+  }
+  function miniApplyPos(el) {
+    if (!el) return;
+    var p = miniLoadPos();
+    if (!p) {
+      el.classList.remove('is-moved');
+      el.style.left = '';
+      el.style.top = '';
+      el.style.right = '';
+      el.style.bottom = '';
+      el.style.transform = '';
+      el.style.animation = '';
+      return;
+    }
+    var c = miniClampPos(el, p.x, p.y);
+    el.classList.add('is-moved');
+    el.style.left = Math.round(c.x) + 'px';
+    el.style.top = Math.round(c.y) + 'px';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+    el.style.transform = 'none';
+    el.style.animation = 'none';
+  }
+  function miniDragBind(el) {
+    if (!el || el.__mcDragBound) return;
+    el.__mcDragBound = true;
+    if (window.PointerEvent) {
+      el.addEventListener('pointerdown', function (e) {
+        if (e.isPrimary === false) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        miniDragStart(e.clientX, e.clientY, 'pointer', e.pointerId);
+        if (miniDrag && miniDrag.pointerId != null) {
+          try { el.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+      }, false);
+      return;
+    }
+    el.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      var t = e.touches[0];
+      if (!t) return;
+      miniDragStart(t.clientX, t.clientY, 'touch', t.identifier);
+    }, { passive: true });
+    el.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      miniDragStart(e.clientX, e.clientY, 'mouse', null);
+    }, false);
+  }
+  function miniDragStart(x, y, mode, id) {
+    if (!miniEl || miniEl.hidden) return;
+    if (miniDrag) { miniDragUnbind(); miniDrag = null; }
+    var r = miniEl.getBoundingClientRect();
+    miniDrag = {
+      sx: x, sy: y, ox: r.left, oy: r.top, moved: false,
+      mode: mode, pointerId: mode === 'pointer' ? id : null,
+      touchId: mode === 'touch' ? id : null
+    };
+    if (mode === 'pointer') {
+      window.addEventListener('pointermove', miniOnPointerMove, true);
+      window.addEventListener('pointerup', miniOnPointerEnd, true);
+      window.addEventListener('pointercancel', miniOnPointerEnd, true);
+    } else if (mode === 'touch') {
+      window.addEventListener('touchmove', miniOnTouchMove, { passive: false, capture: true });
+      window.addEventListener('touchend', miniOnTouchEnd, true);
+      window.addEventListener('touchcancel', miniOnTouchEnd, true);
+    } else {
+      window.addEventListener('mousemove', miniOnMouseMove, true);
+      window.addEventListener('mouseup', miniOnMouseEnd, true);
+    }
+    window.addEventListener('blur', miniDragAbort);
+  }
+  function miniDragUnbind() {
+    window.removeEventListener('pointermove', miniOnPointerMove, true);
+    window.removeEventListener('pointerup', miniOnPointerEnd, true);
+    window.removeEventListener('pointercancel', miniOnPointerEnd, true);
+    window.removeEventListener('touchmove', miniOnTouchMove, true);
+    window.removeEventListener('touchend', miniOnTouchEnd, true);
+    window.removeEventListener('touchcancel', miniOnTouchEnd, true);
+    window.removeEventListener('mousemove', miniOnMouseMove, true);
+    window.removeEventListener('mouseup', miniOnMouseEnd, true);
+    window.removeEventListener('blur', miniDragAbort);
+  }
+  function miniFindTouch(list, id) {
+    if (!list) return null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].identifier === id) return list[i];
+    }
+    return null;
+  }
+  function miniOnPointerMove(e) {
+    if (!miniDrag || miniDrag.mode !== 'pointer') return;
+    if (miniDrag.pointerId != null && e.pointerId !== miniDrag.pointerId) return;
+    miniDragMove(e.clientX, e.clientY, e);
+  }
+  function miniOnPointerEnd(e) {
+    if (!miniDrag || miniDrag.mode !== 'pointer') return;
+    if (miniDrag.pointerId != null && e.pointerId !== miniDrag.pointerId) return;
+    miniDragEnd(e);
+  }
+  function miniOnTouchMove(e) {
+    if (!miniDrag || miniDrag.mode !== 'touch') return;
+    var t = miniFindTouch(e.touches, miniDrag.touchId);
+    if (!t) return;
+    miniDragMove(t.clientX, t.clientY, e);
+  }
+  function miniOnTouchEnd(e) {
+    if (!miniDrag || miniDrag.mode !== 'touch') return;
+    if (e.type === 'touchend' && e.touches && miniFindTouch(e.touches, miniDrag.touchId)) return;
+    miniDragEnd(e);
+  }
+  function miniOnMouseMove(e) {
+    if (!miniDrag || miniDrag.mode !== 'mouse') return;
+    miniDragMove(e.clientX, e.clientY, e);
+  }
+  function miniOnMouseEnd(e) {
+    if (!miniDrag || miniDrag.mode !== 'mouse') return;
+    miniDragEnd(e);
+  }
+  function miniDragMove(x, y, e) {
+    if (!miniDrag || !miniEl) return;
+    var dx = x - miniDrag.sx, dy = y - miniDrag.sy;
+    if (!miniDrag.moved) {
+      if (Math.abs(dx) + Math.abs(dy) < 6) return;
+      miniDrag.moved = true;
+      miniEl.classList.add('is-dragging');
+      miniEl.classList.add('is-moved');
+      miniEl.style.left = Math.round(miniDrag.ox) + 'px';
+      miniEl.style.top = Math.round(miniDrag.oy) + 'px';
+      miniEl.style.right = 'auto';
+      miniEl.style.bottom = 'auto';
+      miniEl.style.transform = 'none';
+      miniEl.style.animation = 'none';
+    }
+    if (e && e.cancelable && typeof e.preventDefault === 'function') e.preventDefault();
+    var c = miniClampPos(miniEl, miniDrag.ox + dx, miniDrag.oy + dy);
+    miniPos = { x: c.x, y: c.y };
+    miniEl.style.left = Math.round(c.x) + 'px';
+    miniEl.style.top = Math.round(c.y) + 'px';
+  }
+  function miniDragEnd(e) {
+    if (!miniDrag) return;
+    var d = miniDrag;
+    miniDrag = null;
+    miniDragUnbind();
+    if (d.pointerId != null && miniEl) {
+      try { miniEl.releasePointerCapture(d.pointerId); } catch (err) {}
+    }
+    if (miniEl) miniEl.classList.remove('is-dragging');
+    if (d.moved) {
+      miniSavePos();
+      miniSuppressClick = Date.now() + 500;
+      if (e && e.cancelable && typeof e.preventDefault === 'function') e.preventDefault();
+    }
+  }
+  function miniDragAbort() {
+    if (!miniDrag) return;
+    miniDragEnd(null);
+  }
+  function miniReflow() {
+    if (miniEl && !miniEl.hidden && miniLoadPos()) miniApplyPos(miniEl);
   }
   function ensureMini() {
     if (miniEl && miniEl.isConnected) return miniEl;
@@ -831,9 +1032,17 @@
         '<button type="button" class="mc-mini-btn" data-mini-act="prev" aria-label="上一首">' + miniSvg('prev') + '</button>' +
         '<button type="button" class="mc-mini-btn mc-mini-toggle" data-mini-act="toggle" aria-label="播放或暂停"><span data-mini-icon>' + miniSvg('play') + '</span></button>' +
         '<button type="button" class="mc-mini-btn" data-mini-act="next" aria-label="下一首">' + miniSvg('next') + '</button>' +
-        '<button type="button" class="mc-mini-x" data-mini-act="close" aria-label="收起播放器">×</button>' +
+        '<button type="button" class="mc-mini-x" data-mini-act="close" aria-label="收起悬浮框（音乐继续播放）">×</button>' +
       '</div>' +
       '<span class="mc-mini-prog"><i data-mini-fill></i></span>';
+    miniEl.addEventListener('click', function (e) {
+      if (miniSuppressClick && Date.now() < miniSuppressClick) {
+        miniSuppressClick = 0;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+    miniDragBind(miniEl);
     document.body.appendChild(miniEl);
     return miniEl;
   }
@@ -876,7 +1085,7 @@
       return;
     }
     if (st.playing || st.loading) miniShown = true;
-    /* 收起时暂停并记住 dismiss；之后从控制中心 / 音乐页重新播同一首时自动恢复悬浮小框 */
+    /* 收起只隐藏并记住 dismiss；之后暂停再续播同一首或切换下一首时自动恢复悬浮小框 */
     if (st.playing && !miniWasPlaying && miniDismissId && miniDismissId === st.id) miniDismissId = '';
     miniWasPlaying = !!st.playing;
     if (st.id !== miniLastId) {
@@ -889,7 +1098,9 @@
     }
     var el = ensureMini();
     if (!el) return;
+    var wasHidden = el.hidden;
     el.hidden = false;
+    if (wasHidden) miniApplyPos(el);
     var titleEl = el.querySelector('[data-mini-title]');
     var artistEl = el.querySelector('[data-mini-artist]');
     if (titleEl) titleEl.textContent = st.title || '正在播放';
@@ -934,14 +1145,16 @@
       var st = null;
       try { st = (typeof M.state === 'function') ? M.state() : null; } catch (e) {}
       if (st && st.id) miniDismissId = st.id;
-      if (st && st.playing && typeof M.toggle === 'function') M.toggle();
       if (miniEl) miniEl.hidden = true;
+      /* 收起只隐藏悬浮小框，不暂停音乐 */
     }
   }
   try {
     window.addEventListener('yanio:music', function () { miniUpdate(); });
     window.addEventListener('yanio:panel-close', function () { miniUpdate(); });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) miniUpdate(); });
+    window.addEventListener('resize', function () { miniReflow(); });
+    window.addEventListener('orientationchange', function () { setTimeout(miniReflow, 180); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { miniReflow(); miniUpdate(); } });
     if (!miniTimer) miniTimer = setInterval(miniUpdate, 1000);
     setTimeout(miniUpdate, 700);
   } catch (e) {}

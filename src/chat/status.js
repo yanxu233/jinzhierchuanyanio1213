@@ -73,6 +73,14 @@
   var ME_ID = 'me';
   /* 真实预览：照常渲染当前状态，但绝不改写状态存储 */
   var PREVIEW = !!window.YANIO_PREVIEW;
+  /* 桌面应用中心卸载「聊天」后：停止联系人到期换状态、换我的状态与申请弹窗 */
+  function appOffChat(){
+    try {
+      var top = window.top || window.parent || window;
+      var H = top && top.Home;
+      return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('chat'));
+    } catch(e) { return false; }
+  }
 
   function readJSON(key, fallback){
     try {
@@ -432,7 +440,7 @@
   }
   /* 状态变化通知：前台桌面横幅 + 后台系统通知都交给顶层 Y.system.notify */
   function notifyStatusChange(body, at){
-    if(PREVIEW || !body) return;
+    if(PREVIEW || appOffChat() || !body) return;
     try {
       var sc = window.Y && window.Y.statusConfig;
       if(sc && typeof sc.notifyChange === 'function'){
@@ -441,6 +449,7 @@
     } catch(e) {}
   }
   function directChange(){
+    if(appOffChat()) return;
     var c = pickChat(allChatCards());
     var m = pickMood(allMoodCards());
     setMe(Object.assign({}, c, { by: 'ta' }), Object.assign({}, m, { by: 'ta' }));
@@ -511,7 +520,7 @@
     return placeStatusNote(line, ts);
   }
   function showStatusNote(text, at){
-    if(!text) return;
+    if(appOffChat() || !text) return;
     var ts = Number(at) || Date.now();
     if(!PREVIEW){
       try {
@@ -525,7 +534,7 @@
     appendStatusNote(text, ts);
   }
   function renderStatusNote(){
-    if(POV || PREVIEW) return;
+    if(POV || PREVIEW || appOffChat()) return;
     var all = readJSON(STATE_KEY, {});
     var note = noteOf(all);
     if(!note || !note.text) return;
@@ -542,7 +551,7 @@
     if(appendStatusNote(note.text, note.at)) noteShown = key;
   }
   function showRequest(){
-    if(PREVIEW) return;
+    if(PREVIEW || appOffChat()) return;
     if(!requestSheet) requestSheet = buildRequest();
     requestSheet.hidden = false;
   }
@@ -555,7 +564,7 @@
     return !!(chatEl && chatEl.getBoundingClientRect().width > 0 && !document.hidden);
   }
   function checkAuto(){
-    if(POV) return;
+    if(POV || appOffChat()) return;
     if(!chatVisible()) return;
     var cfg = autoCfg();
     if(!cfg.enabled) return;
@@ -676,9 +685,14 @@
     return i;
   }
 
+  /* 卸载「聊天」后收起可能还开着的弹层 */
+  function closeSheets(){
+    [sheet, meSheet, requestSheet, historySheet].forEach(function(el){ if(el) el.hidden = true; });
+  }
   /* ---------- 顶栏渲染 ---------- */
   function render(){
     if(!status) return;
+    if(appOffChat()){ closeSheets(); return; }
     if(status.classList.contains('st-typing')) return;
     var info = ensure();
     status.innerHTML = '';
@@ -760,7 +774,7 @@
   }
 
   function openSheet(){
-    if(PREVIEW) return;
+    if(PREVIEW || appOffChat()) return;
     if(!sheet) sheet = buildSheet();
     var info = ensure();
     var vChat = sheet.querySelector('#st-v-chat');
@@ -1023,7 +1037,7 @@
   }
 
   function openMeSheet(){
-    if(PREVIEW) return;
+    if(PREVIEW || appOffChat()) return;
     if(!meSheet) meSheet = buildMeSheet();
     renderMeSheet();
     meSheet.hidden = false;

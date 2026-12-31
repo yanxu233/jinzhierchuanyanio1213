@@ -4586,6 +4586,12 @@
       stopVoicePlay();
       if(recording) finishRecord(true);
       releaseMic();
+      try {
+        if(window.Y && Y.store){
+          if(typeof Y.store.dropChatCache === 'function') Y.store.dropChatCache();
+          if(Y.store.media && typeof Y.store.media.releaseMemory === 'function') Y.store.media.releaseMemory();
+        }
+      } catch(err) {}
     }
   });
   function initScroll(){

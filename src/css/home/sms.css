@@ -771,6 +771,8 @@ html.night .srp-link{color:#0a84ff}
   border-radius:14px 14px 0 0;
   box-shadow:0 -12px 30px -24px rgba(0,0,0,.35);
 }
+/* display:flex 会盖掉浏览器默认的 [hidden]，必须显式兜底，否则收起时面板还会占位 */
+.sms-emojis[hidden]{display:none!important}
 .sms-emojis::before{
   content:"";position:absolute;left:50%;top:6px;
   width:36px;height:4px;margin-left:-18px;border-radius:999px;
@@ -1708,6 +1710,7 @@ html.night .sms-decor-toggle.on i{background:#0a84ff}
   animation:seUp .2s ease both;
   scrollbar-width:none;
 }
+.sms-plus-panel[hidden]{display:none!important}
 .sms-plus-panel::-webkit-scrollbar{display:none}
 .sms-plus-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 0}
 .sms-plus-grid .sms-plus-item{flex:0 0 25%;max-width:25%}

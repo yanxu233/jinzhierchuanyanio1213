@@ -582,7 +582,7 @@ body.night .vc-app:not(.is-light) .vc-msg.them.kind-family .vc-msg-body::after, 
 .vc-emoji-panel{
   display:flex;flex-direction:column;height:calc(302px + var(--safe-b,0px));
   max-height:50vh;background:var(--wx-bar);
-  animation:vcEpIn .18s ease both;
+  /* 打开 / 切换分类都直接换内容，不播入场动画，避免连按时面板上下抽动 */
 }
 .vc-emoji-panel[hidden]{display:none!important}
 @keyframes vcEpIn{from{opacity:.55;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -1058,6 +1058,17 @@ body.night .vc-app:not(.is-light) .vc-ep-src.on, .vc-app.is-dark .vc-ep-src.on{b
 .vc-modal-body{padding:4px 16px 6px}
 .vc-post-input{display:block;width:100%;min-height:118px;padding:18px 16px 6px;border:0;border-radius:0;background:transparent;color:var(--wx-text);font-family:inherit;font-size:17px;line-height:1.55;resize:none;outline:none;overflow:hidden;box-sizing:border-box;-webkit-appearance:none;appearance:none}
 .vc-post-input::placeholder{color:var(--wx-text3)}
+.vc-compose-tools{display:flex;align-items:center;gap:8px;padding:4px 16px 0;background:var(--wx-card)}
+.vc-compose-tool{
+  display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 10px;border-radius:15px;
+  border:.5px solid var(--wx-border);background:var(--wx-card);color:var(--wx-text2);
+  font-family:inherit;font-size:12px;line-height:1;cursor:pointer;-webkit-appearance:none;appearance:none;
+}
+.vc-compose-tool svg{width:18px;height:18px}
+.vc-compose-tool.on{background:#e7f6ee;border-color:transparent;color:var(--wx-green)}
+.vc-compose-emoji-panel{height:min(280px,46vh);border-top:.5px solid var(--wx-divider);border-radius:0}
+.vc-compose-emoji-panel .vc-ep-tabs{min-height:44px;padding-bottom:0}
+.vc-compose-emoji-panel .vc-ep-tab{height:44px}
 .vc-compose-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 16px;margin-top:8px}
 .vc-compose-img{position:relative;display:block;aspect-ratio:1/1;border-radius:4px;overflow:hidden;background:var(--wx-bar)}
 .vc-compose-img img{display:block;width:100%;height:100%;object-fit:cover}

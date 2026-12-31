@@ -1543,6 +1543,11 @@
       }
       /* 桌面端纯前台省电待命：没有音频在跑，不计入真实保活时段 */
       if (!document.hidden && kaFgSilent) { kaBreakAlive('进入前台省电待命'); return; }
+      /* 后台保活期间顺手把提示音 AudioContext 叫醒：系统可能把它挂起，
+         挂起状态下的提示音 / 来电铃声会没声，这里每秒补一次 resume */
+      if (document.hidden && ac && (ac.state === 'suspended' || ac.state === 'interrupted')) {
+        try { ac.resume(); } catch (e) {}
+      }
       const src = kaClockSource();
       if (!src) { kaBreakAlive('保活音频停止'); return; }
       const add = kaClockStep(src);
@@ -2625,7 +2630,7 @@
       '系统通知：' + (p.notifApi ? '支持' : '不支持'),
       'Service Worker：' + (p.swApi ? '支持' : '不支持'),
       '通知动作：' + (p.supportsActions ? '回复 / 标已读' : '降级为点击直达'),
-      '会话合并：' + (p.supportsFixedTag ? '固定 tag 替换' : '逐条提醒 + 读后清理'),
+      '会话合并：' + ((p.android || p.harmony) ? '同会话新通知替换旧通知' : (p.supportsFixedTag ? '固定 tag 替换' : '逐条提醒 + 读后清理')),
       '通知图标：' + (p.supportsBadge ? '头像缩略图 + 角标' : '按系统支持显示'),
       '独立应用：' + (p.standalone ? '已安装' : '建议添加到主屏幕')
     ].join(' · ');
@@ -2655,15 +2660,18 @@
     }
     if (p.android || p.harmony) {
       const br = p.browser || '浏览器';
+      const appEntry = p.standalone ? ('已安装的「yanio」应用（系统设置里通常显示为 yanio 或桌面图标同名，不是 ' + br + '）') : br;
       steps.push('在' + br + '打开本站并允许通知；若被拒绝，去' + br + '设置 → 网站设置 / 隐私 → 通知 → 找到本站改为允许。');
-      steps.push('手机设置 → 应用管理 → ' + br + ' → 通知，确认系统通知总开关已打开。');
-      if (/华为|荣耀/.test(p.brand)) steps.push('华为 / 荣耀后台限制：手机设置 → 应用 → 应用启动管理 → ' + br + ' → 关闭自动管理，允许自启动、关联启动和后台活动。');
-      else if (/小米|红米/.test(p.brand)) steps.push('小米 / 红米后台限制：手机设置 → 应用设置 → 应用管理 → ' + br + ' → 省电策略 → 无限制，并允许自启动。');
-      else if (/OPPO|一加|realme/i.test(p.brand)) steps.push('OPPO / 一加 / realme 后台限制：手机设置 → 电池 → 应用耗电管理 → ' + br + ' → 允许完全后台行为 / 允许自启动。');
-      else if (/vivo|iQOO/i.test(p.brand)) steps.push('vivo / iQOO 后台限制：手机设置 → 电池 → 后台耗电管理 → ' + br + ' → 允许后台高耗电，并在 i 管家允许自启动。');
-      else if (/三星/.test(p.brand)) steps.push('三星后台限制：手机设置 → 电池 → 后台使用限制 → 从不休眠的应用 → 加入' + br + '。');
-      else steps.push('安卓后台限制：手机设置 → 电池 → 关闭对' + br + '的电池优化 / 允许后台活动，否则锁屏后可能收不到通知。');
+      steps.push('手机设置 → 应用管理 → ' + appEntry + ' → 通知：打开通知总开关，并单独开启「悬浮通知 / 横幅通知」「锁屏通知」「声音」「振动」；点进通知类别（如 站点 / Sites / 默认）把重要程度设为「高 / 紧急」，关闭「静默通知 / 静音」。');
+      if (p.standalone) steps.push('如果系统里同时有 Chrome 和 yanio 两个应用通知项，两个都要允许通知：独立应用的通知归 yanio，普通标签页归 ' + br + '。');
+      if (/华为|荣耀/.test(p.brand)) steps.push('华为 / 荣耀后台限制：手机设置 → 应用 → 应用启动管理 → ' + br + '（及 yanio）→ 关闭自动管理，允许自启动、关联启动和后台活动。');
+      else if (/小米|红米/.test(p.brand)) steps.push('小米 / 红米后台限制：手机设置 → 应用设置 → 应用管理 → ' + br + '（及 yanio）→ 省电策略 → 无限制，并允许自启动；通知管理里确认未开启「静默通知」。');
+      else if (/OPPO|一加|realme/i.test(p.brand)) steps.push('OPPO / 一加 / realme 后台限制：手机设置 → 电池 → 应用耗电管理 → ' + br + '（及 yanio）→ 允许完全后台行为 / 允许自启动。');
+      else if (/vivo|iQOO/i.test(p.brand)) steps.push('vivo / iQOO 后台限制：手机设置 → 电池 → 后台耗电管理 → ' + br + '（及 yanio）→ 允许后台高耗电，并在 i 管家允许自启动。');
+      else if (/三星/.test(p.brand)) steps.push('三星后台限制：手机设置 → 电池 → 后台使用限制 → 从不休眠的应用 → 加入' + br + '（及 yanio）。');
+      else steps.push('安卓后台限制：手机设置 → 电池 → 关闭对' + br + '（及 yanio）的电池优化 / 允许后台活动，否则锁屏后可能收不到通知。');
       steps.push('不要从聊天 App 的内置浏览器使用；建议用系统浏览器「添加到主屏幕」，并开启后台保活（推荐「自动」策略）。');
+      steps.push('自检：控制中心 → 通知弹窗 → 「后台通知测试」，切到后台后必须看到屏幕顶部弹出横幅才算悬浮通知成功；只在通知栏出现说明系统仍把它当静音 / 低优先级通知。');
       return steps;
     }
     if (p.safari) {
@@ -2681,7 +2689,7 @@
     if (p.limited) {
       steps.push('这个浏览器 / 系统组合对网页通知支持不完全一致：请在通知页点一次「后台通知测试」确认实际能弹；失败时换 Chrome / Edge / 系统认证浏览器。');
     }
-    steps.push('桌面端建议后台保活用「混音优先」：浏览器后台仍可运行 AudioContext 生成通知。');
+    if (!isPhoneUA()) steps.push('桌面端建议后台保活用「混音优先」：浏览器后台仍可运行 AudioContext 生成通知。');
     return steps;
   }
   /* 第一次点页面时顺手请求通知权限。
@@ -3647,9 +3655,12 @@
     if (Math.max(0, Number(S.sound.vol) || 0) <= 0) return false;
     const key = notifyEventKey(kind, route);
     if (key && !notifyEvCfgOn(kind, route)) return false;
-    /* 统一要求声音引擎的 AudioContext 在运行，页面才接管后台提示音。
-       自定义音频也走同一个引擎环境：后台 new Audio().play() 被拒时不会静音地把
-       提示音交给系统通知，而是直接让系统通知响，避免两边都没声。 */
+    /* 后台 AudioContext 常处于挂起：先主动恢复一次再判断能不能由页面自己出声。
+       上下文存在就认为能播（系统通知同时保留默认响铃，页面万一没响也不至于两边都没声）。 */
+    try {
+      const ctx = acGet();
+      return !!ctx && ctx.state !== 'closed';
+    } catch (e) {}
     return !!(ac && ac.state === 'running');
   }
   function bgNotifyWillTakeOver(kind, route) {
@@ -3662,11 +3673,15 @@
     return true;
   }
   /* 'system'=页面跳过音效交给系统通知；'page+silent'=页面播自定义音效、通知静音；
-     'page-only'=没有系统通知，页面自己播；'fg'=前台照常 */
+     'page'=页面自己出声、系统通知仍按默认响铃；'page-only'=没有系统通知，页面自己播；'fg'=前台照常 */
   function bgSoundMode(kind, route) {
     if (!bgActive()) return 'fg';
     if (!bgNotifyWillTakeOver(kind, route)) return 'page-only';
     const prof = deviceProfile();
+    /* 手机端后台：页面能出声就自己播（和言字卡一致），系统通知保持默认响铃不标静音——
+       静音通知在小米等系统上只会安静进通知栏、不弹悬浮横幅，系统通知本身也可能不出声；
+       页面自己播 + 系统通知不静音，两边总有一边响。 */
+    if (isPhoneUA()) return pageCanPlayEvent(kind, route) ? 'page' : 'system';
     /* 静音选项不被支持的平台不要让页面抢音效，否则可能系统通知也响 = 双响 */
     if (!prof.supportsSilent) return 'system';
     return pageCanPlayEvent(kind, route) ? 'page+silent' : 'system';
@@ -3815,8 +3830,23 @@
     }
     return wait;
   }
+  /* 通知来源 → 所属桌面应用：应用中心卸载后，对应横幅 / 系统通知 / 摘要一律停发。
+     汇总（home）与无归属的系统测试通知不按单一应用拦截。 */
+  const NOTIFY_ROUTE_APP = {
+    chat: 'chat', sms: 'sms', moments: 'moments', dm: 'moments',
+    vchat: 'vchat', 'vchat-chat': 'vchat', qchat: 'qchat', 'qchat-chat': 'qchat',
+    tchat: 'tchat', 'tchat-chat': 'tchat', music: 'music', 'music-dm': 'music',
+    reading: 'reading', cards: 'cards', touch: 'touch', xueji: 'xueji',
+    phone: 'phone', mailbox: 'mailbox', gift: 'gift', calls: 'calls'
+  };
+  function notifyRouteOff(route) {
+    const app = NOTIFY_ROUTE_APP[String(route || '')];
+    if (!app) return false;
+    try { return !!(H.appInstalled && !H.appInstalled(app)); } catch (e) { return false; }
+  }
   function systemNotify(title, body, tag, opts) {
     opts = opts || {};
+    if (opts.route && notifyRouteOff(opts.route)) return Promise.resolve(false);
     const route = String(opts.route || 'chat');
     const dmId = String(opts.dmId || '');
     const cid = String(opts.cid || opts.contactId || '');
@@ -3840,6 +3870,9 @@
       return Promise.resolve(false);
     }
     const prof = deviceProfile();
+    /* 安卓 / 鸿蒙上同会话固定 tag 更新时，部分系统（小米 / OPPO 等）不会重置提醒，只安静替换旧通知。
+       这些平台改用每条唯一 tag，弹新通知后再关掉同会话旧通知，确保新消息能触发悬浮横幅。 */
+    const useFixedTag = prof.supportsFixedTag && !(prof.android || prof.harmony);
     /* 只对确定不可能的环境硬拦截（非 HTTPS、iOS 非独立应用 / 旧版本）；
        WebView / 应用内浏览器 / 缺 SW 放宽为可尝试（失败再落到页面 Notification 或记录原因） */
     if (!opts.force && deviceHardBlock(prof)) {
@@ -3911,13 +3944,12 @@
         ? ('共 ' + total + ' 条新消息 · ' + rawBody).slice(0, prof.bodyMax)
         : rawBody.slice(0, prof.bodyMax);
       const uniqueTag = baseTag + '-' + now.toString(36) + '-' + Math.floor(Math.random() * 1e4).toString(36);
-      const notifTag = conv && prof.supportsFixedTag ? conv.tag : uniqueTag;
+      const notifTag = conv && useFixedTag ? conv.tag : uniqueTag;
       const payload = {
         body: showBody,
         tag: notifTag,
         icon: iconUrl,
         timestamp: stampedAt,
-        silent: silentBase,
         data: {
           url: (route === 'chat' && !cid) ? './#chat' : ('./#notify=' + encodeURIComponent(route) +
             (dmId ? '&dm=' + encodeURIComponent(dmId) : '') +
@@ -3925,11 +3957,12 @@
           route: route, dmId: dmId, cid: cid, at: stampedAt, count: total, conv: conv ? 1 : 0
         }
       };
-      if (prof.chromiumEngine) {
-        payload.badge = absAsset(NOTIFY_BADGE);
-        payload.urgency = 'high';
-      }
-      if (prof.supportsRenotify) payload.renotify = true;
+      /* 只有确实要静音时才带 silent：默认响铃时不写这个键（和言字卡一致），
+         避免个别安卓系统把显式 silent:false 也归进安静通知、不弹悬浮横幅 */
+      if (silentBase) payload.silent = true;
+      if (prof.chromiumEngine) payload.badge = absAsset(NOTIFY_BADGE);
+      payload.urgency = 'high';
+      if (prof.supportsRenotify && !silentBase) payload.renotify = true;
       if (!opts.force && conv && prof.supportsActions && (route === 'chat' || route === 'sms' || route === 'dm' || route === 'tchat-chat')) {
         payload.actions = [
           { action: 'reply', title: '回复' },
@@ -3943,7 +3976,7 @@
       const done = function (ok) {
         if (ok && conv) {
           notifyConvCommit(conv, stampedAt, now, total);
-          if (!prof.supportsFixedTag && staleNotes.length) {
+          if (!useFixedTag && staleNotes.length) {
             staleNotes.forEach(function (n) { try { n.close(); } catch (e) {} });
             staleNotes = [];
           }
@@ -3954,7 +3987,8 @@
         }
         if (!ok) notifySuppress('系统通知发送失败', '已尝试到：' + (via || '完整字段') + '，请检查系统通知权限 / 勿扰 / 电池优化', false);
         logNotifyEvent(ok
-          ? ('已发送' + (conv ? ' · 共 ' + total + ' 条' : '') + (via ? ' · ' + via : '') + (payload.actions ? ' · 带动作' : ''))
+          ? ('已发送' + (conv ? ' · 共 ' + total + ' 条' : '') + (via ? ' · ' + via : '') +
+            (payload.actions ? ' · 带动作' : '') + (payload.silent ? ' · 静音' : ' · 响铃'))
           : '发送未成功（降级链全部失败或已失效）');
         return !!ok;
       };
@@ -3973,18 +4007,22 @@
          去掉 renotify 的最小字段 → 只剩正文 / tag / 时间 / 跳转数据 → 页面 Notification 兜底 */
       const mid = {
         body: payload.body, tag: payload.tag, icon: payload.icon,
-        timestamp: payload.timestamp, data: payload.data, silent: payload.silent
+        timestamp: payload.timestamp, data: payload.data, urgency: 'high'
       };
+      if (silentBase) mid.silent = true;
       if (payload.badge) mid.badge = payload.badge;
-      if (prof.supportsRenotify) mid.renotify = true;
+      if (prof.supportsRenotify && !silentBase) mid.renotify = true;
       if (payload.actions) mid.actions = payload.actions;
       const minimal = {
         body: payload.body, tag: payload.tag, icon: payload.icon,
-        timestamp: payload.timestamp, data: payload.data, silent: payload.silent
+        timestamp: payload.timestamp, data: payload.data, urgency: 'high'
       };
+      if (silentBase) minimal.silent = true;
       if (payload.badge) minimal.badge = payload.badge;
-      const bare = { body: payload.body, tag: payload.tag, timestamp: payload.timestamp, data: payload.data, silent: payload.silent };
+      const bare = { body: payload.body, tag: payload.tag, timestamp: payload.timestamp, data: payload.data, urgency: 'high' };
+      if (silentBase) bare.silent = true;
       const tiny = { body: payload.body, tag: payload.tag, data: payload.data };
+      if (silentBase) tiny.silent = true;
       return show(payload).then(function (ok) {
         if (ok) { via = '完整字段'; return true; }
         return show(mid).then(function (ok2) {
@@ -4053,7 +4091,7 @@
                   /* 按联系人分开计数：另一位联系人的短信 / 聊天通知不算进这一位的条数 */
                   if (conv.cid && String(nd.cid || '') && String(nd.cid) !== conv.cid) return;
                   /* 不支持固定 tag 的平台：记下旧通知，等新通知成功弹出后再关掉，避免同会话堆叠 */
-                  if (!prof.supportsFixedTag) staleNotes.push(n);
+                  if (!useFixedTag) staleNotes.push(n);
                   const at = Number(nd.at) || 0;
                   if (at && now - at > NOTIFY_MERGE_MS) return;
                   found = true;
@@ -4467,6 +4505,7 @@
     const key = String(route || 'msg') + '|' + String(cid || '') + '|' + String(at || 0) + '|' + String(text || '').slice(0, 60);
     if (digestSeen[key]) return;
     digestSeen[key] = Date.now();
+    if (notifyRouteOff(route)) return;
     const now = Date.now();
     Object.keys(digestSeen).forEach(function (k) { if (now - digestSeen[k] > 5 * 60e3) delete digestSeen[k]; });
     digest.count += n;
@@ -4757,6 +4796,8 @@
     const msgAt = Number(last.at) || Date.now();
     /* 回到前台后才补到的旧事件（后台积压的 storage / 定时回调）：不补响、不补横幅、不补通知 */
     const stale = !hiddenNow && visSince > 0 && msgAt < visSince;
+    /* 水位已在上面推进：卸载「聊天」时不弹横幅 / 系统通知，重新下载也不会补弹旧消息 */
+    if (notifyRouteOff('chat')) return;
     if (hiddenNow || dndActive() || stale || justReturned()) {
       const dn = String((d.profile && d.profile.name) || '').trim() || peerName();
       addDigest('chat', chatCid, msgAt, dn, msgText(last), freshTa.length);
@@ -4814,13 +4855,17 @@
     if (alreadyRead(kind, rid, msgAt)) return;
     /* 回到前台后才补到的旧事件（后台积压的回调）：不补响、不补横幅、不补通知 */
     const stale = !hiddenNow && visSince > 0 && msgAt < visSince;
+    const routeOff = notifyRouteOff(isSms ? 'sms' : 'moments');
     if (hiddenNow || dndActive() || stale || justReturned()) {
-      const cid0 = String(d.contactId || threadContactId(id) || '');
-      let nm0 = '';
-      try { const C0 = contactsLink(); if (cid0 && C0 && C0.name) nm0 = C0.name(cid0, isSms ? 'sms' : 'moments') || ''; } catch (e) {}
-      if (!nm0) nm0 = String(d.name || '').trim() || '联系人';
-      addDigest(isSms ? 'sms' : 'dm', id, msgAt, nm0, contactMsgText(d, cid0), 1);
+      if (!routeOff) {
+        const cid0 = String(d.contactId || threadContactId(id) || '');
+        let nm0 = '';
+        try { const C0 = contactsLink(); if (cid0 && C0 && C0.name) nm0 = C0.name(cid0, isSms ? 'sms' : 'moments') || ''; } catch (e) {}
+        if (!nm0) nm0 = String(d.name || '').trim() || '联系人';
+        addDigest(isSms ? 'sms' : 'dm', id, msgAt, nm0, contactMsgText(d, cid0), 1);
+      }
     }
+    if (routeOff) return;
     const soundMode = bgSoundMode(isSms ? 'sms' : 'dm', isSms ? 'sms' : 'dm');
     if (!stale && soundMode !== 'system') playEvent(isSms ? 'smsMsg' : 'dmMsg');
     if (dndActive()) return;
@@ -4939,11 +4984,13 @@
     if (chatBoxNotifySeen[dk]) return false;
     chatBoxNotifySeen[dk] = now;
     const route = box === 'qchat' ? 'qchat-chat' : (box === 'vchat' ? 'vchat-chat' : (box === 'tchat' ? 'tchat-chat' : (box === 'music' ? 'music-dm' : 'chat')));
+    const routeOff = notifyRouteOff(route);
     const stale = !hiddenNow && visSince > 0 && msgAt < visSince;
-    if (hiddenNow || dndActive() || stale || justReturned()) {
+    if (!routeOff && (hiddenNow || dndActive() || stale || justReturned())) {
       addDigest(box, cid, msgAt, chatBoxPeerName(cid, d.name),
         contactMsgText({ kind: kind, text: d.text, img: d.img, sticker: d.sticker, giftName: d.giftName, trackTitle: d.trackTitle, from: 'ta' }, cid), 1);
     }
+    if (routeOff) return false;
     const soundKey = notifyEventKey('msg', route) || 'chatMsg';
     const soundMode = bgSoundMode('msg', route);
     if (!stale && soundMode !== 'system') playEvent(soundKey);
@@ -7516,6 +7563,7 @@
     const hiddenNow = bgActive();
     const stamp = Number(opts && opts.at) || Date.now();
     const route = (opts && opts.route) || (kind === 'social' ? 'moments' : kind === 'sms' ? 'sms' : kind === 'dm' ? 'dm' : 'chat');
+    if (notifyRouteOff(route)) return false;
     const isMsgKind = !kind || kind === 'msg' || kind === 'sms' || kind === 'dm';
     if (isMsgKind && !(opts && opts.noDigest) &&
         (hiddenNow || dndActive() || (!hiddenNow && visSince > 0 && stamp < visSince) || justReturned())) {

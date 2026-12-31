@@ -2988,6 +2988,7 @@
     catch (e) { return false; }
   }
   function fallbackStatusDirect(targetCid) {
+    if (appOff('chat')) return;
     const all = statusStateRead();
     const SS = window.Y && window.Y.statusState;
     const cid = targetCid || dataCid || (SS ? SS.activeId() : 'ta');
@@ -3033,6 +3034,7 @@
     } catch (e) {}
   }
   function statusDirectNow(targetCid) {
+    if (appOff('chat')) return;
     const cid = targetCid || dataCid || activeCid();
     if (cid === activeCid()) {
       const cf = document.getElementById('chat-frame');
@@ -3045,6 +3047,7 @@
     fallbackStatusDirect(cid);
   }
   function statusRequestNow(ci, targetCid) {
+    if (appOff('chat')) return;
     const cid = targetCid || dataCid || activeCid();
     const chatView = document.getElementById('view-chat');
     const visible = cid === activeCid() && !!(chatView && !chatView.hidden && !document.hidden);
@@ -3085,6 +3088,7 @@
     }
   }
   function rollCheckStatus(work, ci) {
+    if (appOff('chat')) return;
     try {
       const S = window.Y && window.Y.statusConfig;
       if (!S) return;

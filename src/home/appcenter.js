@@ -192,6 +192,15 @@
         }
       } catch (e) {}
       try {
+        /* 卸载「通话」或通话来源应用时，一并收掉全屏来电页 / 独立挂机小框 */
+        const cc = window.YanioChatCall;
+        if (cc && typeof cc.end === 'function') {
+          const live = typeof cc.active === 'function' ? cc.active() : null;
+          const src = live && (live.app === 'dm' ? 'moments' : live.app);
+          if (id === 'calls' || (live && src === id)) cc.end();
+        }
+      } catch (e) {}
+      try {
         if (id === 'chat') {
           const vc = document.getElementById('view-chat');
           if (vc && !vc.hidden && window.YanioShell && typeof window.YanioShell.home === 'function') window.YanioShell.home();

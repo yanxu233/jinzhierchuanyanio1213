@@ -130,6 +130,12 @@
     fileTab: '',
     postText: '',
     postImgs: [],
+    postPickerOpen: false,
+    postPickerTab: 'sticker',
+    commentText: '',
+    commentPickerOpen: false,
+    commentPickerTab: 'emoji',
+    sheetStkFlat: {},
     statusPick: '',
     statusPage: 0,
     statusBattery: null,
@@ -144,6 +150,187 @@
   };
   let DB = null;
 
+  /* 联系人手机视角（src/phone/home-host.js 声明 H.pov='ta'）：
+     读写同一份 yanio.qchat.v1，只在读写边界把「手机机主（联系人）」摆成 me、
+     「对面（用户）」摆成 ta；私信草稿 / 联系人手机收藏存进 TA 手机数据，不覆盖桌面用户那份。 */
+  const POV = !!(H && H.pov === 'ta');
+  function povSwap(from) {
+    if (from === 'me') return 'ta';
+    if (from === 'ta') return 'me';
+    return from;
+  }
+  function povCid() {
+    try {
+      const C = Y.contacts;
+      if (C && typeof C.activeId === 'function') {
+        const id = String(C.activeId() || '');
+        if (id) return id;
+      }
+    } catch (e) {}
+    return 'ta';
+  }
+  function povUserName() {
+    try {
+      const ID = window.Y && Y.store && Y.store.identity;
+      const v = ID && typeof ID.get === 'function' ? ID.get('chat') : null;
+      let n = v && v.me ? String(v.me).trim() : '';
+      if (n && n !== '我' && n !== '序') return n.slice(0, 24);
+    } catch (e) {}
+    try {
+      const p = Y.chat && typeof Y.chat.profile === 'function' ? Y.chat.profile() : null;
+      let n = p && p.me ? String(p.me).trim() : '';
+      if (n && n !== '我' && n !== '序') return n.slice(0, 24);
+    } catch (e) {}
+    return '用户';
+  }
+  function povUserAvatar() {
+    try {
+      const ID = window.Y && Y.store && Y.store.identity;
+      const v = ID && typeof ID.get === 'function' ? ID.get('chat') : null;
+      if (v) return String(v.meAvatar || v.meAvatarRef || '');
+    } catch (e) {}
+    return '';
+  }
+  function povOwnerName(cid) {
+    try {
+      const C = Y.contacts;
+      const n = C && typeof C.name === 'function' ? C.name(cid || povCid(), 'chat') : '';
+      if (n) return String(n);
+    } catch (e) {}
+    return '联系人';
+  }
+  function povOwnerAvatar(cid) {
+    const id = cid || povCid();
+    try {
+      const C = Y.contacts;
+      if (C && typeof C.avatarSrc === 'function') { const u = C.avatarSrc(id); if (u) return String(u); }
+    } catch (e) {}
+    try {
+      const ID = identityApi();
+      const v = ID && typeof ID.get === 'function' ? ID.get('chat', id) : null;
+      if (v && v.peerAvatar) return String(v.peerAvatar);
+    } catch (e) {}
+    return '';
+  }
+  function povPhoneDoc() {
+    try { return window.Y && window.Y.phoneData && typeof window.Y.phoneData.get === 'function' ? window.Y.phoneData.get() : null; } catch (e) { return null; }
+  }
+  function povFavKey(cid, id) { return 'qchat:' + String(cid) + ':' + String(id); }
+  function povFavs() {
+    const d = povPhoneDoc();
+    if (!d) return null;
+    if (!d.boxFavs || typeof d.boxFavs !== 'object' || Array.isArray(d.boxFavs)) d.boxFavs = {};
+    return d.boxFavs;
+  }
+  function povReadDraft(cid) {
+    const d = povPhoneDoc();
+    if (!d || !d.boxDrafts || typeof d.boxDrafts !== 'object') return '';
+    return String(d.boxDrafts['qchat:' + cid] || '');
+  }
+  function povWriteDraft(cid, val) {
+    const d = povPhoneDoc();
+    if (!d) return;
+    if (!d.boxDrafts || typeof d.boxDrafts !== 'object' || Array.isArray(d.boxDrafts)) d.boxDrafts = {};
+    const key = 'qchat:' + cid;
+    const next = String(val || '').slice(0, 600);
+    const cur = String(d.boxDrafts[key] || '');
+    if (cur === next) return;
+    if (next) d.boxDrafts[key] = next; else delete d.boxDrafts[key];
+    try { if (Y.phoneData && typeof Y.phoneData.save === 'function') Y.phoneData.save(); } catch (e) {}
+  }
+  function povMaybeCaught() {
+    if (!POV) return;
+    if (Math.random() > 0.28) return;
+    const lines = ['梦角好像看到了…', '手机被拿走了？', '锁屏亮了一下', '有人往这边看了一眼'];
+    try { toast(lines[Math.floor(Math.random() * lines.length)]); } catch (e) {}
+    try { if (window.Y && Y.phoneData && typeof Y.phoneData.catchUsingPhone === 'function') Y.phoneData.catchUsingPhone('有人用你的手机发了消息'); } catch (e) {}
+  }
+  function povApplyView() {
+    if (!POV || !DB) return;
+    const cid = povCid();
+    const th = DB.threads && DB.threads[cid];
+    const favs = povFavs() || {};
+    if (th) {
+      th.msgs = (Array.isArray(th.msgs) ? th.msgs : []).map(function (m) {
+        if (!m || typeof m !== 'object') return m;
+        const o = Object.assign({}, m);
+        o.from = povSwap(o.from);
+        if (o.quote && o.quote.from) o.quote = Object.assign({}, o.quote, { from: povSwap(o.quote.from) });
+        if (o.react && o.react.from) o.react = Object.assign({}, o.react, { from: povSwap(o.react.from) });
+        if (o.music && o.music.inviteBy) o.music = Object.assign({}, o.music, { inviteBy: povSwap(o.music.inviteBy) });
+        const fe = o.id ? favs[povFavKey(cid, o.id)] : null;
+        if (fe && fe.at) o.fav = fe.at; else delete o.fav;
+        return o;
+      });
+      th.draft = povReadDraft(cid);
+      th.unread = 0;
+      th.pending = [];
+    }
+  }
+  function povBuildOut() {
+    if (!POV || !DB) return DB;
+    const cid = povCid();
+    let raw = null;
+    try { const r = localStorage.getItem(KEY); raw = r ? JSON.parse(r) : null; } catch (e) { raw = null; }
+    const rawTh = raw && raw.threads && raw.threads[cid] ? raw.threads[cid] : null;
+    const origMsgs = {};
+    if (rawTh && Array.isArray(rawTh.msgs)) rawTh.msgs.forEach(function (m) { if (m && m.id) origMsgs[String(m.id)] = m; });
+    const out = Object.assign({}, DB);
+    const outThreads = Object.assign({}, DB.threads || {});
+    const th = DB.threads && DB.threads[cid];
+    if (th) {
+      const thOut = Object.assign({}, th);
+      povWriteDraft(cid, th.draft);
+      thOut.draft = rawTh && rawTh.draft ? String(rawTh.draft) : '';
+      thOut.pending = rawTh && Array.isArray(rawTh.pending) ? rawTh.pending.slice() : [];
+      thOut.unread = rawTh && Number(rawTh.unread) ? Number(rawTh.unread) : 0;
+      const favs = povFavs();
+      let favChanged = false;
+      thOut.msgs = (Array.isArray(th.msgs) ? th.msgs : []).map(function (v) {
+        if (!v || typeof v !== 'object') return v;
+        const o = Object.assign({}, v);
+        const orig = v.id ? origMsgs[String(v.id)] : null;
+        const storedFrom = povSwap(v.from);
+        o.from = storedFrom;
+        if (v.quote && v.quote.from) o.quote = Object.assign({}, v.quote, { from: povSwap(v.quote.from) });
+        if (v.react && v.react.from) o.react = Object.assign({}, v.react, { from: povSwap(v.react.from) });
+        if (v.music && v.music.inviteBy) o.music = Object.assign({}, v.music, { inviteBy: povSwap(v.music.inviteBy) });
+        if (orig && orig.fav) o.fav = orig.fav; else delete o.fav;
+        if (storedFrom === 'ta') {
+          if (orig) { if (orig.viaPhone) o.viaPhone = 1; else delete o.viaPhone; }
+          else o.viaPhone = 1;
+        } else if (orig && orig.viaPhone) o.viaPhone = 1;
+        else if (!orig) delete o.viaPhone;
+        if (favs && v.id) {
+          const key = povFavKey(cid, v.id);
+          const cur = favs[key];
+          const viewFav = v.fav ? (Number(v.fav) || Date.now()) : 0;
+          if (viewFav && (!cur || Number(cur.at) !== viewFav)) {
+            let pv = '';
+            try { pv = Q.previewOf(Object.assign({}, v), { peerName: povUserName() }) || ''; } catch (e) { pv = v.text || ''; }
+            favs[key] = {
+              box: 'qchat', cid: String(cid), id: String(v.id), at: viewFav,
+              msgAt: Number(v.at) || Date.now(), mine: storedFrom === 'ta',
+              viaPhone: !!o.viaPhone,
+              text: String(pv || v.text || '[消息]').slice(0, 160)
+            };
+            favChanged = true;
+          } else if (!viewFav && cur) {
+            delete favs[key];
+            favChanged = true;
+          }
+        }
+        return o;
+      });
+      if (favChanged) {
+        try { if (Y.phoneData && typeof Y.phoneData.save === 'function') Y.phoneData.save(); } catch (e) {}
+      }
+      outThreads[cid] = thOut;
+    }
+    out.threads = outThreads;
+    return out;
+  }
+
   /* 桌面设置 → 聊天框：统一权限（缺省放行，老数据不变） */
   function chatPermCan(cap, box, cid) {
     try {
@@ -153,6 +340,7 @@
     } catch (e) { return true; }
   }
   function markQchatActive(cid) {
+    if (POV) return;
     try {
       if (!cid) return;
       const R = window.Y && window.Y.reply;
@@ -160,6 +348,7 @@
     } catch (e) {}
   }
   function relayOutgoing(cid, m) {
+    if (POV) return;
     if (!m || m.from !== 'me' || m.kind === 'poke') return;
     try {
       if (H && H.relay && typeof H.relay.outgoing === 'function') {
@@ -252,6 +441,7 @@
     try { raw = localStorage.getItem(KEY); } catch (e) {}
     if (!raw) DB = Q.normDb(null);
     else { try { DB = Q.normDb(JSON.parse(raw)); } catch (e) { DB = Q.normDb(null); } }
+    if (POV) { povApplyView(); return; }
     /* 旧版资料迁到全局名片属于打开应用时的后台整理，静音写盘，别误弹「已保存」 */
     (function () {
       const run = function () { if (syncIdentityProfile()) saveDb(); };
@@ -261,13 +451,14 @@
   }
   function saveDb() {
     if (!DB) return false;
+    const data = POV ? povBuildOut() : DB;
     try {
       if (Y.store && typeof Y.store.saveRaw === 'function') {
-        const ok = Y.store.saveRaw(KEY, DB) !== false;
+        const ok = Y.store.saveRaw(KEY, data) !== false;
         if (!ok) warnSave();
         return ok;
       }
-      localStorage.setItem(KEY, JSON.stringify(DB));
+      localStorage.setItem(KEY, JSON.stringify(data));
       return true;
     } catch (e) {
       warnSave();
@@ -291,6 +482,7 @@
 
   /* ---------------- 联系人 ---------------- */
   function contactsRaw() {
+    if (POV) return [{ id: povCid(), name: povUserName() }];
     try {
       const C = Y.contacts;
       if (C && typeof C.list === 'function') {
@@ -309,6 +501,7 @@
   function contactIds() { return contactsRaw().map(function (c) { return c.id; }); }
   function contactExists(cid) { return !!cid && contactIds().indexOf(cid) >= 0; }
   function contactName(cid) {
+    if (POV) return povUserName();
     try {
       const C = Y.contacts;
       if (C && typeof C.name === 'function') {
@@ -320,6 +513,7 @@
     return (hit && hit.name) || '联系人';
   }
   function contactAvatar(cid) {
+    if (POV) return povUserAvatar();
     try {
       const C = Y.contacts;
       if (C && typeof C.avatarSrc === 'function') {
@@ -343,15 +537,18 @@
     try { return ID.get('chat') || null; } catch (e) { return null; }
   }
   function identityMeName() {
+    if (POV) return povOwnerName();
     const v = identityMe();
     const n = v && v.me ? String(v.me).trim() : '';
     return (n && n !== '用户' && n !== '我' && n !== '序') ? n : '';
   }
   function identityMeAvatar() {
+    if (POV) return povOwnerAvatar();
     const v = identityMe();
     return v ? String(v.meAvatar || v.meAvatarRef || '') : '';
   }
   function syncIdentityProfile() {
+    if (POV) return false;
     const ID = identityApi();
     if (!ID || typeof ID.get !== 'function' || !DB) return false;
     const v = identityMe() || {};
@@ -955,12 +1152,16 @@
     const th = threadOf(cid, true);
     const m = Q.normMsg(Object.assign({}, payload, { at: payload.at || Date.now() }));
     if (!m) return null;
-    if (m.from === 'me' && m.kind === 'image' && m.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
+    if (!POV && m.from === 'me' && m.kind === 'image' && m.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(m.src, m.text || '图片'); } catch (e) {}
     }
     th.msgs.push(m);
     if (th.msgs.length > Q.MAX_MSGS) th.msgs.splice(0, th.msgs.length - Q.MAX_MSGS);
     th.updatedAt = Math.max(th.updatedAt || 0, m.at);
+    if (POV) {
+      if (m.from === 'me' && m.kind !== 'sys') povMaybeCaught();
+      return m;
+    }
     if (m.from === 'me') {
       markQchatActive(cid);
       relayOutgoing(cid, m);
@@ -983,7 +1184,8 @@
   function markMyRead(cid, th) {
     if (!th) th = threadOf(cid, false);
     if (!th) return;
-    th.msgs.forEach(function (m) { if (m.from === 'me' && !m.recalled) m.read = true; });
+    const own = POV ? 'ta' : 'me';
+    th.msgs.forEach(function (m) { if (m.from === own && !m.recalled) m.read = true; });
   }
   function sortPending(th) {
     if (!th || !Array.isArray(th.pending)) return;
@@ -1097,6 +1299,7 @@
   }
   function scheduleReply(cid, text, opts) {
     opts = opts || {};
+    if (POV) return;
     if (appOff('qchat')) return;
     if (!DB.prefs.autoReply) return;
     if (!chatPermCan('reply', 'qchat', cid)) return;
@@ -1132,6 +1335,7 @@
     }
   }
   function scheduleQchatWenxinAnswer(cid, th, wq) {
+    if (POV) return;
     const W = window.YanioWenxinAnswer;
     if (!W || !wq) return;
     if (!chatPermCan('reply', 'qchat', cid)) return;
@@ -1180,6 +1384,7 @@
     }
   };
   function schedulePokeBack(cid) {
+    if (POV) return;
     if (appOff('qchat')) return;
     if (!DB.prefs.autoReply) return;
     if (!chatPermCan('reply', 'qchat', cid)) return;
@@ -1191,6 +1396,7 @@
     if (alive()) { renderChatMessages({}); renderPane(); }
   }
   function schedulePacketOpen(cid, mid) {
+    if (POV) return;
     if (appOff('qchat')) return;
     if (!DB.prefs.autoReply) return;
     if (!chatPermCan('reply', 'qchat', cid)) return;
@@ -1200,6 +1406,7 @@
     saveSoon();
   }
   function scheduleTransferAccept(cid, mid) {
+    if (POV) return;
     if (appOff('qchat')) return;
     if (!DB.prefs.autoReply) return;
     if (!chatPermCan('reply', 'qchat', cid)) return;
@@ -2066,7 +2273,7 @@
     const th = threadOf(cid, true);
     th.unread = 0;
     const meta = metaOf(cid);
-    if (DB.prefs.readReceipt && meta.presence !== 'offline' && th.msgs.some(function (m) { return m.from === 'me' && !m.read && !m.recalled; })) {
+    if (DB.prefs.readReceipt && meta.presence !== 'offline' && th.msgs.some(function (m) { return m.from === (POV ? 'ta' : 'me') && !m.read && !m.recalled; })) {
       markMyRead(cid, th);
     }
     th.lastReadAt = Date.now();
@@ -2503,7 +2710,7 @@
     if (!panel) return;
     if (UI.panel !== 'plus') { panel.hidden = true; panel.innerHTML = ''; return; }
     panel.hidden = false;
-    const items = [
+    const allItems = [
       { act: 'transfer', label: '转账', ic: IC.plusTransfer },
       { act: 'poke', label: '拍一拍', ic: IC.plusPoke },
       { act: 'gift', label: '礼物', ic: IC.plusGift },
@@ -2513,6 +2720,7 @@
       { act: 'wenxin', label: '问心', ic: IC.plusWenxin },
       { act: 'touch', label: '触碰', ic: IC.plusTouch }
     ];
+    const items = POV ? allItems.filter(function (it) { return it.act === 'transfer' || it.act === 'poke'; }) : allItems;
     panel.innerHTML = '<div class="qc-plus-grid">' + items.map(function (it) {
       return '<button type="button" class="qc-plus-item" data-qc="plus-item" data-act="' + it.act + '">' +
         '<span class="qc-plus-ic">' + it.ic + '</span><em>' + it.label + '</em></button>';
@@ -2554,7 +2762,7 @@
     UI.quote = null;
     updateQuoteBar();
     saveSoon();
-    if (msg.from === 'me') {
+    if (!POV && msg.from === 'me') {
       try {
         if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('qchat', msg, th.msgs.slice(), cid);
       } catch (e) {}
@@ -2952,6 +3160,79 @@
     closeSheet();
     renderChatMessages({});
     renderPane();
+  }
+  function sheetStkCats() {
+    const cid = UI.activeCid || 'ta';
+    const M = window.Y && window.Y.materials;
+    const out = { sticker: [], image: [], emoji: [], kao: [] };
+    if (!M || typeof M.pool !== 'function') return out;
+    try { if (M.invalidate) M.invalidate(); } catch (e) {}
+    const pool = function (path) {
+      try { return M.pool(cid, path) || []; } catch (e) { return []; }
+    };
+    const addImgs = function (path, kind) {
+      const seen = {};
+      pool(path).forEach(function (x) {
+        const src = String((x && x.src) || '').trim();
+        if (!src || seen[src] || (!/^mref:/i.test(src) && !/^data:image/i.test(src))) return;
+        seen[src] = 1;
+        out[kind].push({ src: src, text: String((x && x.text) || (kind === 'sticker' ? '表情包' : '图片')) });
+      });
+    };
+    const addTexts = function (path, kind) {
+      const seen = {};
+      pool(path).forEach(function (x) {
+        if (x && x.src) return;
+        const t = String((x && (x.text || x.title || x.name)) || '').trim();
+        if (!t || seen[t]) return;
+        seen[t] = 1;
+        out[kind].push({ src: '', text: t.slice(0, 120) });
+      });
+    };
+    addImgs('import.表情包', 'sticker');
+    addImgs('import.图片', 'image');
+    addTexts('import.emoji', 'emoji');
+    addTexts('import.颜文字', 'kao');
+    return out;
+  }
+  function sheetStkPickerHtml(mode) {
+    const isComment = mode === 'comment';
+    const tabs = isComment
+      ? [{ k: 'emoji', label: 'emoji' }, { k: 'kao', label: '颜文字' }]
+      : [{ k: 'sticker', label: '表情包' }, { k: 'emoji', label: 'emoji' }, { k: 'kao', label: '颜文字' }, { k: 'image', label: '图片' }];
+    let tab = isComment ? UI.commentPickerTab : UI.postPickerTab;
+    if (!tabs.some(function (t) { return t.k === tab; })) tab = isComment ? 'emoji' : 'sticker';
+    if (isComment) UI.commentPickerTab = tab; else UI.postPickerTab = tab;
+    const cats = sheetStkCats();
+    const items = cats[tab] || [];
+    if (!UI.sheetStkFlat || typeof UI.sheetStkFlat !== 'object') UI.sheetStkFlat = {};
+    UI.sheetStkFlat[mode] = items;
+    const tabHtml = tabs.map(function (t) {
+      const on = t.k === tab;
+      const n = (cats[t.k] || []).length;
+      return '<button type="button" class="qc-sheet-stk-tab' + (on ? ' on' : '') + '" data-qc="sheet-stk-tab" data-mode="' + mode + '" data-tab="' + t.k + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        esc(t.label) + (n ? ' <em>' + n + '</em>' : '') + '</button>';
+    }).join('');
+    let body = '';
+    if (!items.length) {
+      const name = tab === 'sticker' ? '表情包' : (tab === 'image' ? '图片' : (tab === 'emoji' ? 'emoji' : '颜文字'));
+      body = '<div class="qc-sheet-stk-empty"><b>还没有' + name + '</b><span>去桌面「字卡库 → 自行添加字卡」选「' + name + '」添加，这里就会出现。</span></div>';
+    } else {
+      body = '<div class="qc-sheet-stk-grid' + (tab === 'sticker' || tab === 'image' ? ' is-img' : (tab === 'kao' ? ' is-kao' : ' is-text')) + '">' +
+        items.map(function (it, i) {
+          if (it.src) {
+            return '<button type="button" class="qc-sheet-stk-cell is-img" data-qc="sheet-stk-pick" data-mode="' + mode + '" data-i="' + i + '" aria-label="插入' + esc(it.text || '表情包') + '">' +
+              (imgTag(it.src, 'qc-sheet-stk-img', it.text || '表情包') || '') + '</button>';
+          }
+          const txt = String(it.text || '');
+          const cls = tab === 'kao' ? ' is-kao' : (txt.length > 2 ? ' is-small' : '');
+          return '<button type="button" class="qc-sheet-stk-cell is-text' + cls + '" data-qc="sheet-stk-pick" data-mode="' + mode + '" data-i="' + i + '" aria-label="插入' + esc(txt.slice(0, 24)) + '">' + esc(txt) + '</button>';
+        }).join('') + '</div>';
+    }
+    return '<div class="qc-sheet-stk" data-mode="' + mode + '">' +
+      '<div class="qc-sheet-stk-tabs" role="tablist" aria-label="表情分类">' + tabHtml + '</div>' +
+      '<div class="qc-sheet-stk-body">' + body + '</div>' +
+    '</div>';
   }
   function renderLayer() {
     if (!UI.app) return;
@@ -3616,7 +3897,9 @@
             ((UI.postImgs || []).length < 9
               ? '<button type="button" class="qc-pe-btn" data-qc="post-img">' + ((UI.postImgs || []).length ? '添加图片（' + UI.postImgs.length + '/9）' : '添加图片') + '</button>'
               : '<span class="qc-post-full">已选 9 张</span>') +
+            '<button type="button" class="qc-pe-btn' + (UI.postPickerOpen ? ' on' : '') + '" data-qc="sheet-stk-toggle" data-mode="post" aria-expanded="' + (UI.postPickerOpen ? 'true' : 'false') + '">' + (UI.postPickerOpen ? '收起表情' : '表情包') + '</button>' +
           '</div>' +
+          (UI.postPickerOpen ? sheetStkPickerHtml('post') : '') +
           '<button type="button" class="qc-dlg-primary" data-qc="post-submit">发表</button>' +
         '</div>';
     } else if (sh.type === 'zone-comment') {
@@ -3624,7 +3907,11 @@
       html = '<div class="qc-mask" data-qc="sheet-close"></div>' +
         '<div class="qc-dialog qc-post-dlg" role="dialog" aria-label="评论">' +
           '<div class="qc-dlg-head"><b>评论</b><button type="button" class="qc-dlg-x" data-qc="sheet-close" aria-label="关闭">' + IC.close + '</button></div>' +
-          '<textarea id="qc-comment-text" class="qc-post-text" rows="3" maxlength="120" placeholder="写评论..."></textarea>' +
+          '<textarea id="qc-comment-text" class="qc-post-text" rows="3" maxlength="120" placeholder="写评论...">' + esc(UI.commentText || '') + '</textarea>' +
+          '<div class="qc-post-tools">' +
+            '<button type="button" class="qc-pe-btn' + (UI.commentPickerOpen ? ' on' : '') + '" data-qc="sheet-stk-toggle" data-mode="comment" aria-expanded="' + (UI.commentPickerOpen ? 'true' : 'false') + '">' + (UI.commentPickerOpen ? '收起表情' : '表情包') + '</button>' +
+          '</div>' +
+          (UI.commentPickerOpen ? sheetStkPickerHtml('comment') : '') +
           '<button type="button" class="qc-dlg-primary" data-qc="zone-comment-submit">发送</button>' +
         '</div>';
     } else if (sh.type === 'profile-edit') {
@@ -3743,6 +4030,7 @@
   }
   /* 只在有到期待办时才挂一次性定时器；面板没打开也照常跑（后台收回复 / 领红包） */
   function scheduleTick() {
+    if (POV) return;
     clearTick();
     if (!DB && !alive()) { try { loadDb(); } catch (e) {} }
     if (!DB) return;
@@ -3768,6 +4056,7 @@
     }, delay);
   }
   function tick() {
+    if (POV) return;
     const L = window.YanioBgLock;
     if (L && typeof L.run === 'function') {
       L.run('qchat', tickLocked).then(function (ran) { if (ran === false) scheduleTick(); }, function () { scheduleTick(); });
@@ -3776,6 +4065,7 @@
     tickLocked();
   }
   function tickLocked() {
+    if (POV) return;
     const uiAlive = alive();
     if (!uiAlive && !DB) { try { loadDb(); } catch (e) {} }
     if (!DB) { scheduleTick(); return; }
@@ -4210,11 +4500,15 @@
       case 'zone-compose':
         UI.postText = '';
         UI.postImgs = [];
+        UI.postPickerOpen = false;
+        UI.postPickerTab = 'sticker';
         openSheet('post');
         break;
       case 'zone-photo':
         UI.postText = '';
         UI.postImgs = [];
+        UI.postPickerOpen = false;
+        UI.postPickerTab = 'sticker';
         UI.fileMode = 'zone-img';
         uiFilePick('image/*', true);
         break;
@@ -4228,6 +4522,9 @@
       }
       case 'zone-comment-focus': {
         const pid = el.getAttribute('data-pid') || '';
+        UI.commentText = '';
+        UI.commentPickerOpen = false;
+        UI.commentPickerTab = 'emoji';
         if (UI.sheet) closeSheet();
         openSheet('zone-comment', { pid: pid });
         break;
@@ -4235,7 +4532,11 @@
       case 'zone-comment-submit': {
         const pid = (UI.sheet && UI.sheet.pid) || '';
         const inp = UI.app.querySelector('#qc-comment-text');
-        if (addZoneComment(pid, inp ? inp.value : '')) closeSheet();
+        if (addZoneComment(pid, inp ? inp.value : '')) {
+          UI.commentText = '';
+          UI.commentPickerOpen = false;
+          closeSheet();
+        }
         break;
       }
       case 'zone-menu':
@@ -4253,6 +4554,56 @@
           renderZonePane();
           toast('已删除');
         });
+        break;
+      }
+      case 'sheet-stk-toggle': {
+        const mode = el.getAttribute('data-mode') === 'comment' ? 'comment' : 'post';
+        const layer = UI.app.querySelector('#qc-layer');
+        const cur = layer ? layer.querySelector(mode === 'comment' ? '#qc-comment-text' : '#qc-post-text') : null;
+        if (cur) {
+          if (mode === 'comment') UI.commentText = String(cur.value || '').slice(0, 120);
+          else UI.postText = String(cur.value || '').slice(0, 500);
+        }
+        if (mode === 'comment') UI.commentPickerOpen = !UI.commentPickerOpen;
+        else UI.postPickerOpen = !UI.postPickerOpen;
+        renderLayer();
+        break;
+      }
+      case 'sheet-stk-tab': {
+        const mode = el.getAttribute('data-mode') === 'comment' ? 'comment' : 'post';
+        const tab = el.getAttribute('data-tab') || '';
+        if (mode === 'comment') UI.commentPickerTab = tab;
+        else UI.postPickerTab = tab;
+        const box = UI.app.querySelector('.qc-sheet-stk[data-mode="' + mode + '"]');
+        if (box) box.outerHTML = sheetStkPickerHtml(mode);
+        break;
+      }
+      case 'sheet-stk-pick': {
+        const mode = el.getAttribute('data-mode') === 'comment' ? 'comment' : 'post';
+        const list = (UI.sheetStkFlat && UI.sheetStkFlat[mode]) || [];
+        const it = list[Number(el.getAttribute('data-i'))];
+        if (!it) break;
+        if (it.src) {
+          if (mode !== 'post') break;
+          if (!Array.isArray(UI.postImgs)) UI.postImgs = [];
+          if (UI.postImgs.length >= 9) { toast('最多 9 张图片'); break; }
+          UI.postImgs.push(it.src);
+          renderLayer();
+          break;
+        }
+        const txt = String(it.text || '').slice(0, 120);
+        if (!txt) break;
+        const ta = UI.app.querySelector(mode === 'comment' ? '#qc-comment-text' : '#qc-post-text');
+        if (!ta) break;
+        const max = mode === 'comment' ? 120 : 500;
+        const focused = document.activeElement === ta;
+        const st = focused && typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+        const en = focused && typeof ta.selectionEnd === 'number' ? ta.selectionEnd : ta.value.length;
+        const next = (String(ta.value || '').slice(0, st) + txt + String(ta.value || '').slice(en)).slice(0, max);
+        ta.value = next;
+        if (mode === 'comment') UI.commentText = next; else UI.postText = next;
+        const pos = Math.min(next.length, st + txt.length);
+        try { ta.focus(); ta.setSelectionRange(pos, pos); } catch (e) {}
         break;
       }
       case 'post-img': {
@@ -4283,6 +4634,7 @@
         if (DB.zonePosts.length > 50) DB.zonePosts.splice(0, DB.zonePosts.length - 50);
         UI.postText = '';
         UI.postImgs = [];
+        UI.postPickerOpen = false;
         saveNow();
         try {
           if (H.social && typeof H.social.onMyQchatPost === 'function') H.social.onMyQchatPost(post);
@@ -4644,6 +4996,10 @@
         break;
       }
       case 'chat-back':
+        if (POV) {
+          if (typeof H.closePanel === 'function') H.closePanel();
+          break;
+        }
         closeChat();
         break;
       case 'peer-info':
@@ -4780,6 +5136,7 @@
         openSheet('chat-menu');
         break;
       case 'chat-edit-peer':
+        if (POV) { closeSheet(); toast('请到桌面 qchat 里修改账号资料'); break; }
         if (UI.activeCid) openSheet('peer-edit', { cid: UI.activeCid });
         break;
       case 'peer-avatar': {
@@ -5066,6 +5423,10 @@
             sendPoke(UI.activeCid, 'me');
             toast('你戳了戳 ' + contactName(UI.activeCid));
           }
+        } else if (POV && ['gift', 'fav', 'music', 'snow', 'wenxin', 'touch'].indexOf(act) >= 0) {
+          closePanels();
+          const names = { gift: '礼物', fav: '收藏', music: '音乐', snow: '雪迹', wenxin: '问心', touch: '触碰' };
+          toast('请到桌面 qchat 里使用' + (names[act] || ''));
         } else if (act === 'gift') {
           const cid = UI.activeCid;
           closePanels();
@@ -5317,6 +5678,10 @@
       UI.postText = String(t.value || '').slice(0, 500);
       return;
     }
+    if (t.id === 'qc-comment-text') {
+      UI.commentText = String(t.value || '').slice(0, 120);
+      return;
+    }
     if (t.id === 'qc-input') {
       autoGrow(t);
       updateComposerState();
@@ -5362,25 +5727,33 @@
     if (t && t.id === 'qc-input' && UI.panel) closePanels();
   }
   function onContextMenu(e) {
+    /* 长按计时器和 contextmenu 会先后触发：先取消计时器，同一目标弹层已开就不重开 */
+    clearPress();
     const row = e.target.closest && e.target.closest('.qc-row[data-cid]');
     if (row && UI.tab === 'msg') {
       e.preventDefault();
-      openSheet('thread-menu', { cid: row.getAttribute('data-cid') });
+      const cid = row.getAttribute('data-cid');
       UI.suppressClickUntil = Date.now() + 300;
+      if (UI.sheet && UI.sheet.type === 'thread-menu' && UI.sheet.cid === cid) return;
+      openSheet('thread-menu', { cid: cid });
       return;
     }
     const crow = e.target.closest && e.target.closest('.qc-crow[data-cid]');
     if (crow && UI.tab === 'contacts') {
       e.preventDefault();
-      openSheet('contact-info', { cid: crow.getAttribute('data-cid') });
+      const cid = crow.getAttribute('data-cid');
       UI.suppressClickUntil = Date.now() + 300;
+      if (UI.sheet && UI.sheet.type === 'contact-info' && UI.sheet.cid === cid) return;
+      openSheet('contact-info', { cid: cid });
       return;
     }
     const msg = e.target.closest && e.target.closest('.qc-msg[data-mid]');
     if (msg && UI.activeCid) {
       e.preventDefault();
-      openSheet('msg-menu', { mid: msg.getAttribute('data-mid') });
+      const mid = msg.getAttribute('data-mid');
       UI.suppressClickUntil = Date.now() + 300;
+      if (UI.sheet && UI.sheet.type === 'msg-menu' && UI.sheet.mid === mid) return;
+      openSheet('msg-menu', { mid: mid });
     }
   }
   function onPointerDown(e) {
@@ -5402,6 +5775,7 @@
           UI.press = null;
           if (!alive() || !p) return;
           UI.suppressClickUntil = Date.now() + 420;
+          if (UI.sheet && UI.sheet.type === 'thread-menu' && UI.sheet.cid === p.cid) return;
           openSheet('thread-menu', { cid: p.cid });
         }, 520),
         x: Number(e.clientX) || 0,
@@ -5419,6 +5793,7 @@
           UI.press = null;
           if (!alive() || !p) return;
           UI.suppressClickUntil = Date.now() + 420;
+          if (UI.sheet && UI.sheet.type === 'contact-info' && UI.sheet.cid === p.cid) return;
           openSheet('contact-info', { cid: p.cid });
         }, 520),
         x: Number(e.clientX) || 0,
@@ -5436,6 +5811,7 @@
           UI.press = null;
           if (!alive() || !p) return;
           UI.suppressClickUntil = Date.now() + 420;
+          if (UI.sheet && UI.sheet.type === 'msg-menu' && UI.sheet.mid === p.mid) return;
           openSheet('msg-menu', { mid: p.mid });
         }, 480),
         x: Number(e.clientX) || 0,
@@ -5584,6 +5960,12 @@
     renderTabs();
     renderPane();
     scheduleTick();
+    if (POV) {
+      if (UI.app) UI.app.classList.add('qc-pov');
+      const pcid = povCid();
+      if (contactExists(pcid)) openChat(pcid);
+      return;
+    }
     const hubT = H && H._hubAccountTarget;
     if (hubT && hubT.app === 'qchat') {
       H._hubAccountTarget = null;

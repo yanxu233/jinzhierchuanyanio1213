@@ -53,6 +53,25 @@
   var CHUNK_SIZE_MIN = 4096;
   var CHUNK_SIZE_MAX = 65536;
   var CHUNK_MASK = 0x7fff;
+  /* IndexedDB 落盘前对文本做大文本无损压缩（deflate-raw，浏览器原生 CompressionStream）：
+     内存里仍是原串（同步 API 不改），只压缩真正存进 IndexedDB 的内容，减少本地占用；
+     小文本不压（省 CPU），浏览器不支持时自动按原样存，旧数据原样可读。 */
+  var STORED_COMPRESS_MIN_CHARS = 2048;
+  var STORED_COMPRESS_CONCURRENCY = 2;
+  /* 冷数据内存压缩：不常访问的大键（其他联系人归档 / 手机 / 旧历史等）在内存中以
+     LZ 字节保存，读取时同步解压到有上限的 LRU 缓存；热键仍保留原串，接口保持同步。 */
+  var MEM_LZ_MIN_CHARS = 65536;
+  var MEM_DECODE_BUDGET = 2000000;
+  var decodedCache = new Map();
+  var decodedCacheChars = 0;
+  var memLzBusy = false;
+  var memLzTimer = 0;
+  var COLD_MEM_KEYS = {
+    'yanio.snow.v1': 1, 'yanio.touch.v1': 1, 'yanio.wenxin.v1': 1, 'yanio.music.v1': 1,
+    'yanio.vchat.v1': 1, 'yanio.qchat.v1': 1, 'yanio.tchat.v1': 1, 'yanio.mailbox.v1': 1,
+    'yanio.compass.v1': 1, 'yanio.reading.v1': 1, 'yanio.ddz.v1': 1, 'yanio.monopoly.v1': 1,
+    'yanio.flychess.v1': 1, 'yanio.maze.v1': 1, 'yanio.minigames.v1': 1, 'yanio.gift.v1': 1
+  };
   var chunkGear = null;
   /* key -> { hashes: [], lens: [] } 已落盘分块清单；chunkLastRaw 存对应已落盘完整字符串，
      便于下次写入只对改动区间重新分块，未变的前后块直接复用哈希。 */
@@ -362,6 +381,34 @@
     },
     gcChunks: function () { return gcOrphanChunks(); },
     mode: function () { return mode; },
+    compression: function () { return canCompressStored(); },
+    /* 只读一次、不进解压缓存：给启动扫描 / 引用收集这类一次性遍历用，避免把冷键又拷进内存 */
+    getUncached: function (key) {
+      var v = mem.get(String(key));
+      if (v == null) return null;
+      if (typeof v === 'string') return v;
+      var dec = decodeMemValueSync(v);
+      return dec == null ? null : dec;
+    },
+    compressExisting: function (opts) { return compressExistingStored(opts); },
+    memoryStats: function () {
+      var rawKeys = 0, compressedKeys = 0, approxChars = 0;
+      mem.forEach(function (v) {
+        if (typeof v === 'string') { rawKeys++; approxChars += v.length; }
+        else if (v && (v.__memLz || v.__memDeflate)) {
+          compressedKeys++;
+          approxChars += (v.data && v.data.length) || 0;
+        } else if (v && v.__memChunks) {
+          compressedKeys++;
+          var parts = v.parts || [];
+          for (var i = 0; i < parts.length; i++) {
+            var p = parts[i];
+            approxChars += typeof p === 'string' ? p.length : ((p && p.data && p.data.length) || 0);
+          }
+        }
+      });
+      return { rawKeys: rawKeys, compressedKeys: compressedKeys, approxChars: approxChars, decodedChars: decodedCacheChars };
+    },
     dbName: DB_NAME,
     /* 纯逻辑测试钩子（tools/test-storage.js 用） */
     __test: {
@@ -370,6 +417,18 @@
       chunkHash: function (s) { return chunkHash(s); },
       diffValueChunks: function (oldRaw, oldEntry, newStr) { return diffValueChunks(oldRaw, oldEntry, newStr); },
       isRelaxedKey: function (k) { return isRelaxedKey(k); },
+      canCompressStored: function () { return canCompressStored(); },
+      compressStoredText: function (s) { return compressStoredText(s); },
+      decodeStoredValue: function (v) { return decodeStoredValue(v); },
+      isCompressedStored: function (v) { return isCompressedStored(v); },
+      storedApproxSize: function (v) { return storedApproxSize(v); },
+      lzEncodeString: function (s) { return lzEncodeString(s); },
+      lzDecodeString: function (b) { return lzDecodeString(b); },
+      lzEncodeBytes: function (b) { return lzEncodeBytes(b); },
+      lzDecodeBytes: function (b) { return lzDecodeBytes(b); },
+      inflateRawBytes: function (b) { return inflateRawBytes(b); },
+      inflateToString: function (b) { return inflateToString(b); },
+      isColdMemKey: function (k) { return isColdMemKey(k); },
       writeWal: function (key, value, ts, force) { return writeWal(key, value, ts, force); },
       dropWal: function (key, ts) { return dropWal(key, ts); },
       readWal: function (key) {
@@ -512,7 +571,7 @@
     retryMap.forEach(function (rec, k) {
       retryMap.delete(k);
       if (pending.has(k)) return; /* 已有更新的待写值 */
-      var cur = mem.has(k) ? mem.get(k) : null;
+      var cur = memGet(k);
       var val = rec.value;
       var nextBase = rec.base;
       if (val != null && cur != null) {
@@ -527,9 +586,9 @@
       pendingBase.set(k, nextBase);
       pendingSignal.set(k, { quiet: false, baseTs: Number(rec.baseTs) || 0 });
       if (val != null) {
-        if (cur !== val) { mem.set(k, val); memKeysCache = null; }
+        if (cur !== val) { memStore(k, val); memKeysCache = null; }
       } else if (cur != null) {
-        mem.delete(k);
+        memDrop(k);
         memKeysCache = null;
       }
       moved = true;
@@ -726,6 +785,663 @@
     return items;
   }
 
+  /* ---------- 落盘文本无损压缩 ----------
+     压缩后的记录是 { __yanio_comp: 1, data: Uint8Array }；普通字符串保持原样，
+     两种格式在读取端透明兼容。 */
+  function canCompressStored() {
+    return typeof CompressionStream === 'function' &&
+      typeof DecompressionStream === 'function' &&
+      typeof Blob === 'function' &&
+      typeof Response === 'function' &&
+      typeof TextDecoder === 'function';
+  }
+  function isCompressedStored(v) {
+    return !!(v && typeof v === 'object' && v.__yanio_comp === 1 && v.data);
+  }
+  function storedApproxSize(v) {
+    if (isCompressedStored(v)) {
+      return v.data.byteLength != null ? v.data.byteLength : (v.data.length || 0);
+    }
+    return v == null ? 0 : String(v).length;
+  }
+  function compressStoredText(text) {
+    var s = String(text == null ? '' : text);
+    if (!canCompressStored() || s.length < STORED_COMPRESS_MIN_CHARS) return Promise.resolve(s);
+    return new Promise(function (resolve) {
+      try {
+        var blob = new Blob([s], { type: 'text/plain' });
+        var stream = blob.stream().pipeThrough(new CompressionStream('deflate-raw'));
+        new Response(stream).arrayBuffer().then(function (buf) {
+          try {
+            var bytes = new Uint8Array(buf);
+            /* 只有明确变小时才替换；压缩后和原字符数差不多就不压，避免反增 */
+            if (bytes.length + 16 < s.length) resolve({ __yanio_comp: 1, data: bytes });
+            else resolve(s);
+          } catch (e) { resolve(s); }
+        }, function () { resolve(s); });
+      } catch (e) { resolve(s); }
+    });
+  }
+  function decodeStoredValue(v) {
+    if (!isCompressedStored(v)) return Promise.resolve(v == null ? '' : String(v));
+    return new Promise(function (resolve, reject) {
+      try {
+        if (typeof DecompressionStream !== 'function' || typeof Response !== 'function' || typeof TextDecoder !== 'function') {
+          reject(new Error('decompression unavailable'));
+          return;
+        }
+        var blob = new Blob([v.data]);
+        var stream = blob.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        new Response(stream).arrayBuffer().then(function (buf) {
+          try { resolve(new TextDecoder().decode(buf)); }
+          catch (e) { reject(e); }
+        }, function (e) { reject(e); });
+      } catch (e) { reject(e); }
+    });
+  }
+
+  /* ---------- 冷数据内存压缩（同步编解码，仅用于内存缓存） ---------- */
+  function lzHash3(a, b, c) {
+    var v = (((a << 16) | (b << 8) | c) >>> 0);
+    return (Math.imul(v, 2654435761) >>> 16) & 0xffff;
+  }
+  function lzVarintLen(n) {
+    var len = 1;
+    while (n >= 128) { n = Math.floor(n / 128); len++; }
+    return len;
+  }
+  function lzWriteVarint(out, pos, n) {
+    while (n >= 128) {
+      out[pos++] = (n & 127) | 128;
+      n = Math.floor(n / 128);
+    }
+    out[pos++] = n & 127;
+    return pos;
+  }
+  function lzReadVarint(src, state) {
+    var n = 0, shift = 0, b;
+    while (true) {
+      if (state.p >= src.length) return -1;
+      b = src[state.p++];
+      n += (b & 127) * Math.pow(2, shift);
+      if (!(b & 128)) break;
+      shift += 7;
+      if (shift > 40) return -1;
+    }
+    return n;
+  }
+  function lzEncodeBytes(src) {
+    var n = src.length;
+    if (!n) return new Uint8Array(0);
+    var cap = n + (n >> 2) + 64;
+    var out = new Uint8Array(cap);
+    var pos = lzWriteVarint(out, 0, n);
+    var table = new Int32Array(65536);
+    for (var ti = 0; ti < 65536; ti++) table[ti] = -1;
+    var i = 0, litStart = 0;
+    function emit(litEnd, matchLen, offset) {
+      var litLen = litEnd - litStart;
+      var need = lzVarintLen(litLen) + litLen + lzVarintLen(matchLen) + (matchLen ? 2 : 0);
+      if (pos + need > cap) return false;
+      pos = lzWriteVarint(out, pos, litLen);
+      if (litLen) { out.set(src.subarray(litStart, litEnd), pos); pos += litLen; }
+      pos = lzWriteVarint(out, pos, matchLen);
+      if (matchLen) {
+        out[pos++] = offset & 255;
+        out[pos++] = (offset >> 8) & 255;
+      }
+      return true;
+    }
+    while (i + 3 < n) {
+      var h = lzHash3(src[i], src[i + 1], src[i + 2]);
+      var prev = table[h];
+      table[h] = i;
+      if (prev >= 0 && i - prev <= 65535 && prev < i &&
+          src[prev] === src[i] && src[prev + 1] === src[i + 1] && src[prev + 2] === src[i + 2]) {
+        var maxLen = Math.min(65535, n - i);
+        var len = 3;
+        while (len < maxLen && src[prev + len] === src[i + len]) len++;
+        if (!emit(i, len, i - prev)) return null;
+        var end = i + len;
+        for (var j = i + 1; j < end && j + 2 < n; j++) {
+          table[lzHash3(src[j], src[j + 1], src[j + 2])] = j;
+        }
+        i = end;
+        litStart = i;
+        continue;
+      }
+      i++;
+    }
+    if (!emit(n, 0, 0)) return null;
+    var res = new Uint8Array(pos);
+    res.set(out.subarray(0, pos));
+    return res;
+  }
+  function lzDecodeBytes(src) {
+    try {
+      var state = { p: 0 };
+      var n = lzReadVarint(src, state);
+      if (n < 0 || n > 200000000) return null;
+      var out = new Uint8Array(n);
+      var op = 0;
+      while (true) {
+        var litLen = lzReadVarint(src, state);
+        if (litLen < 0 || op + litLen > n || state.p + litLen > src.length) return null;
+        for (var k = 0; k < litLen; k++) out[op++] = src[state.p++];
+        var matchLen = lzReadVarint(src, state);
+        if (matchLen < 0) return null;
+        if (matchLen === 0) break;
+        if (state.p + 2 > src.length) return null;
+        var offset = src[state.p] | (src[state.p + 1] << 8);
+        state.p += 2;
+        if (offset <= 0 || offset > op) return null;
+        for (var m = 0; m < matchLen; m++) {
+          if (op >= n) return null;
+          out[op] = out[op - offset];
+          op++;
+        }
+      }
+      if (op !== n) return null;
+      return out;
+    } catch (e) { return null; }
+  }
+  function lzEncodeString(s) {
+    if (typeof TextEncoder !== 'function' || typeof TextDecoder !== 'function') return null;
+    try {
+      var bytes = new TextEncoder().encode(s);
+      var packed = lzEncodeBytes(bytes);
+      if (!packed) return null;
+      if (packed.length + 16 >= s.length) return null;
+      return packed;
+    } catch (e) { return null; }
+  }
+  function lzDecodeString(bytes) {
+    if (typeof TextDecoder !== 'function') return null;
+    try {
+      var raw = lzDecodeBytes(bytes);
+      if (!raw) return null;
+      return new TextDecoder().decode(raw);
+    } catch (e) { return null; }
+  }
+
+  /* 同步 inflate（RFC1951 raw deflate）：启动时冷键直接保留磁盘压缩字节，访问时同步解压，
+     不用先把所有冷数据解成明文再压回去。 */
+  var INFLATE_LEN_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+  var INFLATE_LEN_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+  var INFLATE_DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+  var INFLATE_DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+  var INFLATE_CL_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+  function inflateBuildHuff(lengths) {
+    var counts = new Uint16Array(16);
+    var i;
+    for (i = 0; i < lengths.length; i++) counts[lengths[i]]++;
+    counts[0] = 0;
+    var offs = new Uint16Array(16);
+    var sum = 0;
+    for (i = 1; i <= 15; i++) { offs[i] = sum; sum += counts[i]; }
+    var symbols = new Uint16Array(sum);
+    for (i = 0; i < lengths.length; i++) {
+      var len = lengths[i];
+      if (len) symbols[offs[len]++] = i;
+    }
+    return { counts: counts, symbols: symbols };
+  }
+  function inflateRawBytes(src) {
+    if (!src || !src.length) return new Uint8Array(0);
+    var pos = 0, bitBuf = 0, bitCnt = 0;
+    function bits(n) {
+      while (bitCnt < n) {
+        if (pos >= src.length) return -1;
+        bitBuf |= (src[pos++] << bitCnt);
+        bitCnt += 8;
+      }
+      var v = bitBuf & ((1 << n) - 1);
+      bitBuf >>>= n;
+      bitCnt -= n;
+      return v;
+    }
+    function decodeHuff(h) {
+      var code = 0, first = 0, index = 0;
+      for (var len = 1; len <= 15; len++) {
+        var b = bits(1);
+        if (b < 0) return -1;
+        code |= b;
+        var count = h.counts[len];
+        if (code - first < count) return h.symbols[index + (code - first)];
+        index += count;
+        first = (first + count) << 1;
+        code <<= 1;
+      }
+      return -1;
+    }
+    var out = new Uint8Array(Math.max(256, src.length * 3));
+    var op = 0;
+    function ensure(extra) {
+      if (op + extra <= out.length) return;
+      var next = Math.max(out.length * 2, op + extra);
+      var nb = new Uint8Array(next);
+      nb.set(out.subarray(0, op));
+      out = nb;
+    }
+    try {
+      var fixedLit = null, fixedDist = null;
+      var bfinal = 0;
+      while (!bfinal) {
+        bfinal = bits(1);
+        var btype = bits(2);
+        if (bfinal < 0 || btype < 0) return null;
+        if (btype === 0) {
+          bitBuf = 0; bitCnt = 0;
+          if (pos + 4 > src.length) return null;
+          var len = src[pos] | (src[pos + 1] << 8);
+          var nlen = src[pos + 2] | (src[pos + 3] << 8);
+          pos += 4;
+          if ((len ^ 0xffff) !== nlen || pos + len > src.length) return null;
+          ensure(len);
+          out.set(src.subarray(pos, pos + len), op);
+          pos += len; op += len;
+          continue;
+        }
+        var litH, distH;
+        if (btype === 1) {
+          if (!fixedLit) {
+            var fl = new Uint8Array(288);
+            var i;
+            for (i = 0; i <= 143; i++) fl[i] = 8;
+            for (i = 144; i <= 255; i++) fl[i] = 9;
+            for (i = 256; i <= 279; i++) fl[i] = 7;
+            for (i = 280; i <= 287; i++) fl[i] = 8;
+            fixedLit = inflateBuildHuff(fl);
+            var fd = new Uint8Array(32);
+            for (i = 0; i < 32; i++) fd[i] = 5;
+            fixedDist = inflateBuildHuff(fd);
+          }
+          litH = fixedLit; distH = fixedDist;
+        } else if (btype === 2) {
+          var hlit = bits(5), hdist = bits(5), hclen = bits(4);
+          if (hlit < 0 || hdist < 0 || hclen < 0) return null;
+          hlit += 257; hdist += 1; hclen += 4;
+          var clLens = new Uint8Array(19);
+          for (var ci = 0; ci < hclen; ci++) {
+            var c = bits(3);
+            if (c < 0) return null;
+            clLens[INFLATE_CL_ORDER[ci]] = c;
+          }
+          var clH = inflateBuildHuff(clLens);
+          var lens = [];
+          while (lens.length < hlit + hdist) {
+            var sym = decodeHuff(clH);
+            if (sym < 0) return null;
+            if (sym < 16) lens.push(sym);
+            else if (sym === 16) {
+              if (!lens.length) return null;
+              var rep16 = bits(2);
+              if (rep16 < 0) return null;
+              var prev = lens[lens.length - 1];
+              for (var r16 = 0; r16 < rep16 + 3; r16++) lens.push(prev);
+            } else if (sym === 17) {
+              var rep17 = bits(3);
+              if (rep17 < 0) return null;
+              for (var r17 = 0; r17 < rep17 + 3; r17++) lens.push(0);
+            } else if (sym === 18) {
+              var rep18 = bits(7);
+              if (rep18 < 0) return null;
+              for (var r18 = 0; r18 < rep18 + 11; r18++) lens.push(0);
+            } else return null;
+          }
+          if (lens.length !== hlit + hdist) return null;
+          var litLens = new Uint8Array(hlit);
+          var distLens = new Uint8Array(hdist);
+          for (var li = 0; li < hlit; li++) litLens[li] = lens[li];
+          for (var di = 0; di < hdist; di++) distLens[di] = lens[hlit + di];
+          litH = inflateBuildHuff(litLens);
+          distH = inflateBuildHuff(distLens);
+        } else {
+          return null;
+        }
+        while (true) {
+          var s = decodeHuff(litH);
+          if (s < 0) return null;
+          if (s < 256) {
+            ensure(1);
+            out[op++] = s;
+          } else if (s === 256) {
+            break;
+          } else {
+            if (s > 285) return null;
+            var lenIdx = s - 257;
+            var extraL = bits(INFLATE_LEN_EXTRA[lenIdx]);
+            if (extraL < 0) return null;
+            var copyLen = INFLATE_LEN_BASE[lenIdx] + extraL;
+            var ds = decodeHuff(distH);
+            if (ds < 0 || ds > 29) return null;
+            var extraD = bits(INFLATE_DIST_EXTRA[ds]);
+            if (extraD < 0) return null;
+            var dist = INFLATE_DIST_BASE[ds] + extraD;
+            if (dist <= 0 || dist > op) return null;
+            ensure(copyLen);
+            for (var cm = 0; cm < copyLen; cm++) {
+              out[op] = out[op - dist];
+              op++;
+            }
+          }
+        }
+      }
+      return out.subarray(0, op);
+    } catch (e) { return null; }
+  }
+  function inflateToString(bytes) {
+    try {
+      if (typeof TextDecoder !== 'function') return null;
+      var raw = inflateRawBytes(bytes);
+      if (!raw) return null;
+      return new TextDecoder().decode(raw);
+    } catch (e) { return null; }
+  }
+  function isColdMemKey(key) {
+    key = String(key);
+    if (key.indexOf('yanio.chat.v1.archive.') === 0) return true;
+    if (key.indexOf('yanio.phone.v1.') === 0 || key.indexOf('yanio.phone.shots.v1.') === 0) return true;
+    if (key.indexOf('yanio.materials.v1.') === 0) return true;
+    return !!COLD_MEM_KEYS[key];
+  }
+  function memEvictDecoded(key) {
+    if (!decodedCache.has(key)) return;
+    var old = decodedCache.get(key);
+    decodedCacheChars = Math.max(0, decodedCacheChars - (old ? old.length : 0));
+    decodedCache.delete(key);
+  }
+  function memGet(key) {
+    var v = mem.get(key);
+    if (v == null) return null;
+    if (typeof v === 'string') return v;
+    if (isMemWrapper(v)) {
+      if (decodedCache.has(key)) {
+        var hit = decodedCache.get(key);
+        decodedCache.delete(key);
+        decodedCache.set(key, hit);
+        return hit;
+      }
+      var dec = decodeMemValueSync(v);
+      if (dec == null) return '';
+      decodedCache.set(key, dec);
+      decodedCacheChars += dec.length;
+      while (decodedCacheChars > MEM_DECODE_BUDGET && decodedCache.size > 1) {
+        var first = decodedCache.keys().next();
+        if (first.done || first.value === key) break;
+        var old = decodedCache.get(first.value);
+        decodedCacheChars = Math.max(0, decodedCacheChars - (old ? old.length : 0));
+        decodedCache.delete(first.value);
+      }
+      return dec;
+    }
+    return null;
+  }
+  function memStore(key, value) {
+    memEvictDecoded(key);
+    mem.set(key, value);
+  }
+  function decodeMemValueSync(v) {
+    if (typeof v === 'string') return v;
+    if (!v || typeof v !== 'object') return null;
+    if (v.__memLz) return lzDecodeString(v.data);
+    if (v.__memDeflate) return inflateToString(v.data);
+    if (v.__memChunks) {
+      var parts = v.parts || [];
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        var p = parts[i];
+        var s = typeof p === 'string' ? p
+          : (p && p.__yanio_comp ? inflateToString(p.data) : decodeMemValueSync(p));
+        if (s == null) return null;
+        out.push(s);
+      }
+      return out.join('');
+    }
+    if (v.__yanio_comp) return inflateToString(v.data);
+    return null;
+  }
+  function isMemWrapper(v) {
+    return !!(v && typeof v === 'object' && (v.__memLz || v.__memDeflate || v.__memChunks));
+  }
+  function storedRawString(v) {
+    if (isMemWrapper(v) || (v && typeof v === 'object' && v.__yanio_comp)) {
+      var dec = decodeMemValueSync(v);
+      return dec == null ? null : dec;
+    }
+    return v == null ? null : String(v);
+  }
+  function memDrop(key) {
+    memEvictDecoded(key);
+    mem.delete(key);
+  }
+  function memClear() {
+    mem.clear();
+    decodedCache.clear();
+    decodedCacheChars = 0;
+  }
+  function sweepMemColdData() {
+    if (memLzBusy) return;
+    if (typeof TextEncoder !== 'function' || typeof TextDecoder !== 'function') return;
+    var keys = [];
+    mem.forEach(function (v, k) {
+      if (typeof v === 'string' && v.length >= MEM_LZ_MIN_CHARS && isColdMemKey(k)) keys.push(k);
+    });
+    if (!keys.length) return;
+    memLzBusy = true;
+    var idx = 0;
+    function next() {
+      if (idx >= keys.length) { memLzBusy = false; return; }
+      var k = keys[idx++];
+      var cur = mem.get(k);
+      if (typeof cur === 'string' && cur.length >= MEM_LZ_MIN_CHARS &&
+          !pending.has(k) && !inflightBase.has(k) && !retryMap.has(k)) {
+        var packed = lzEncodeString(cur);
+        if (packed) {
+          memEvictDecoded(k);
+          /* 分块 diff 用的旧原文引用也要一起放掉，否则内存里还压着同一份大串；
+             下次写入改为整份重新切块，结果正确 */
+          chunkLastRaw.delete(k);
+          var packedObj = { __memLz: 1, data: packed };
+          mem.set(k, packedObj);
+          /* 基线 / 最后一次写入若还是同一份原串，也改指向共享的压缩对象，别留一份明文副本 */
+          if (viewBase.has(k) && viewBase.get(k) === cur) viewBase.set(k, packedObj);
+          var lw0 = lastWrite.get(k);
+          if (lw0 && lw0.raw === cur) lw0.raw = packedObj;
+          if (lw0 && lw0.base === cur) lw0.base = packedObj;
+        }
+      }
+      setTimeout(next, 0);
+    }
+    next();
+  }
+  function scheduleMemColdSweep(delay) {
+    try { if (window.parent !== window) return; } catch (e) { return; }
+    if (memLzTimer || memLzBusy) return;
+    memLzTimer = setTimeout(function () {
+      memLzTimer = 0;
+      sweepMemColdData();
+    }, delay == null ? 5000 : delay);
+  }
+  /* 把已有库里还没压缩的大文本/分块分批改成压缩格式（不改键名、不改内容、无损） */
+  var existingCompressDone = false;
+  var existingCompressRunning = false;
+  var existingCompressSkipped = null;
+  function compressExistingStored(opts) {
+    opts = opts || {};
+    if (mode !== 'idb' || !db || existingCompressRunning) {
+      return Promise.resolve({ ok: false, compressed: 0, scanned: 0, savedChars: 0, remaining: -1 });
+    }
+    if (!canCompressStored()) return Promise.resolve({ ok: true, compressed: 0, scanned: 0, savedChars: 0, remaining: 0, done: true });
+    existingCompressRunning = true;
+    var maxCount = Math.max(1, Number(opts.maxCount) || 12);
+    var maxChars = Math.max(1000000, Number(opts.maxChars) || 4000000);
+    var database = db;
+    var candidates = [];
+    var scanned = 0;
+    var collected = 0;
+    return new Promise(function (resolve) {
+      var done = false;
+      function fail() {
+        if (done) return;
+        done = true;
+        existingCompressRunning = false;
+        resolve({ ok: false, compressed: 0, scanned: scanned, savedChars: 0, remaining: -1 });
+      }
+      try {
+        var tx = database.transaction(STORE, 'readonly');
+        var store = tx.objectStore(STORE);
+        var req = store.openCursor();
+        req.onsuccess = function () {
+          var cur = req.result;
+          if (cur) {
+            var k = String(cur.key);
+            var v = cur.value;
+            scanned++;
+            if (!existingCompressSkipped) existingCompressSkipped = new Set();
+            if (typeof v === 'string' && v.length >= STORED_COMPRESS_MIN_CHARS &&
+                !existingCompressSkipped.has(k) &&
+                (k.indexOf('yanio.') === 0 || k.indexOf(CHUNK_PREFIX) === 0)) {
+              candidates.push({ key: k, raw: v });
+              collected += v.length;
+            }
+            if (candidates.length >= maxCount || collected >= maxChars) {
+              done = true;
+              resolve({ ok: true, phase: 'scan', candidates: candidates, scanned: scanned });
+              return;
+            }
+            try { cur.continue(); } catch (e) { done = true; resolve({ ok: true, phase: 'scan', candidates: candidates, scanned: scanned }); }
+          } else {
+            done = true;
+            resolve({ ok: true, phase: 'scan', candidates: candidates, scanned: scanned });
+          }
+        };
+        req.onerror = fail;
+        tx.onabort = fail;
+      } catch (e) { fail(); }
+    }).then(function (scan) {
+      if (!scan || !scan.ok) return scan;
+      var list = scan.candidates || [];
+      if (!list.length) {
+        existingCompressDone = true;
+        existingCompressRunning = false;
+        return { ok: true, compressed: 0, scanned: scan.scanned || scanned, savedChars: 0, remaining: 0, done: true };
+      }
+      var idx = 0;
+      function compressNext() {
+        if (idx >= list.length) return Promise.resolve();
+        var c = list[idx++];
+        return compressStoredText(c.raw).then(function (stored) {
+          if (isCompressedStored(stored)) c.stored = stored;
+          else if (existingCompressSkipped) existingCompressSkipped.add(c.key);
+          return compressNext();
+        });
+      }
+      return compressNext().then(function () {
+        var todo = list.filter(function (c) { return c.stored; });
+        if (!todo.length) {
+          existingCompressRunning = false;
+          return { ok: true, compressed: 0, scanned: scan.scanned || scanned, savedChars: 0, remaining: 0, done: false };
+        }
+        return new Promise(function (resolve) {
+          try {
+            var tx2 = database.transaction(STORE, 'readwrite');
+            var st2 = tx2.objectStore(STORE);
+            var keep = todo.length;
+            var changed = 0;
+            var savedChars = 0;
+            var failed = false;
+            todo.forEach(function (c) {
+              var g = st2.get(c.key);
+              g.onsuccess = function () {
+                if (failed) return;
+                if (g.result === c.raw) {
+                  st2.put(c.stored, c.key);
+                  changed++;
+                  savedChars += Math.max(0, c.raw.length - storedApproxSize(c.stored));
+                }
+                if (--keep === 0) {
+                  failed = true;
+                  resolve({ ok: true, compressed: changed, scanned: scan.scanned || scanned, savedChars: savedChars, remaining: -1 });
+                }
+              };
+              g.onerror = function () {
+                if (failed) return;
+                failed = true;
+                resolve({ ok: false, compressed: changed, scanned: scan.scanned || scanned, savedChars: savedChars, remaining: -1 });
+              };
+            });
+            tx2.onerror = function () {
+              if (failed) return;
+              failed = true;
+              resolve({ ok: false, compressed: changed, scanned: scan.scanned || scanned, savedChars: savedChars, remaining: -1 });
+            };
+            tx2.onabort = function () {
+              if (!failed) { failed = true; resolve({ ok: false, compressed: 0, scanned: scan.scanned || scanned, savedChars: 0, remaining: -1 }); }
+            };
+          } catch (e) {
+            resolve({ ok: false, compressed: 0, scanned: scan.scanned || scanned, savedChars: 0, remaining: -1 });
+          }
+        });
+      });
+    }).then(function (res) {
+      existingCompressRunning = false;
+      return res;
+    }, function () {
+      existingCompressRunning = false;
+      return { ok: false, compressed: 0, scanned: scanned, savedChars: 0, remaining: -1 };
+    });
+  }
+  function scheduleExistingCompress(delay) {
+    try { if (window.parent !== window) return; } catch (e) { return; }
+    if (existingCompressDone || existingCompressRunning || !canCompressStored()) return;
+    setTimeout(function () {
+      if (existingCompressDone || existingCompressRunning) return;
+      compressExistingStored({ maxCount: 8, maxChars: 3000000 }).then(function (r) {
+        if (!r || !r.ok) return;
+        if (r.done) return;
+        scheduleExistingCompress(1200);
+      }, function () {});
+    }, delay == null ? 6000 : delay);
+  }
+
+  function encodeStoredPlans(plans) {
+    if (!canCompressStored()) return Promise.resolve();
+    var jobs = [];
+    plans.forEach(function (p) {
+      if (p.kind === 'chunk') {
+        for (var i = 0; i < p.puts.length; i++) {
+          if (p.puts[i].text.length < STORED_COMPRESS_MIN_CHARS) continue;
+          (function (item) {
+            jobs.push(function () {
+              return compressStoredText(item.text).then(function (stored) {
+                item.stored = stored;
+                item.storedLen = storedApproxSize(stored);
+              });
+            });
+          })(p.puts[i]);
+        }
+      } else if (p.kind === 'set' && p.value.length >= STORED_COMPRESS_MIN_CHARS) {
+        jobs.push(function () {
+          return compressStoredText(p.value).then(function (stored) {
+            p.stored = stored;
+          });
+        });
+      }
+    });
+    if (!jobs.length) return Promise.resolve();
+    var next = 0;
+    function worker() {
+      if (next >= jobs.length) return Promise.resolve();
+      var job = jobs[next++];
+      return job().then(worker, worker);
+    }
+    var workers = [];
+    var n = Math.min(STORED_COMPRESS_CONCURRENCY, jobs.length);
+    for (var wi = 0; wi < n; wi++) workers.push(worker());
+    return Promise.all(workers).then(function () {}, function () {});
+  }
+
   /* 启动时一次性把所有键与分块在同一个只读事务里读完：
      - 同一事务=同一快照，不会出现「旧 manifest + 已被并发提交删掉的新块」的撕裂；
      - 每块只读一次（旧实现 cursor 扫一遍再逐 manifest 重读一遍）；
@@ -750,7 +1466,29 @@
         function settleIfDone() {
           if (reading && outstanding <= 0) finish(out);
         }
-        function readManifest(key, hashes) {
+        var nativeOverlayKeys = null;
+        function hasNativeOverlay(key) {
+          if (!nativeLS) return false;
+          if (!nativeOverlayKeys) {
+            nativeOverlayKeys = Object.create(null);
+            try {
+              for (var ni = 0; ni < nativeLS.length; ni++) {
+                var nk = nativeLS.key(ni);
+                if (!nk) continue;
+                if (nk.indexOf('yanio.') === 0) nativeOverlayKeys[nk] = 1;
+                else if (nk.indexOf(WAL_PREFIX) === 0) {
+                  try { nativeOverlayKeys[decodeURIComponent(nk.slice(WAL_PREFIX.length))] = 1; } catch (e) {}
+                }
+              }
+            } catch (e) {}
+          }
+          return !!nativeOverlayKeys[key];
+        }
+        /* 冷键启动时保留压缩态：非分块保留磁盘 deflate 字节，分块保留块数组；等真正访问再同步解压 */
+        function coldKeepFor(key) {
+          return isColdMemKey(key) && !hasNativeOverlay(key) && typeof TextDecoder === 'function';
+        }
+        function readManifest(key, hashes, cold, lensHint) {
           if (!hashes.length) {
             out.set(key, '');
             chunkIndex.set(key, { hashes: [], lens: [] });
@@ -769,6 +1507,37 @@
             }
             positions.push(posByHash[h]);
           }
+          if (cold) {
+            var cparts = new Array(uniq.length);
+            var cleft = uniq.length;
+            outstanding++;
+            uniq.forEach(function (h, idx) {
+              var rq;
+              try { rq = store.get(chunkKeyFor(key, h)); }
+              catch (e) { fail(); return; }
+              rq.onsuccess = function () {
+                if (done) return;
+                if (rq.result == null) { fail(); return; }
+                cparts[idx] = rq.result;
+                if (--cleft === 0) {
+                  var arr = [];
+                  for (var pi = 0; pi < positions.length; pi++) arr.push(cparts[positions[pi]]);
+                  out.set(key, { __memChunks: 1, parts: arr });
+                  var ln = (Array.isArray(lensHint) && lensHint.length === hashes.length) ? lensHint.slice() : null;
+                  if (!ln) {
+                    ln = [];
+                    for (var li = 0; li < hashes.length; li++) ln.push(0);
+                  }
+                  chunkIndex.set(key, { hashes: hashes, lens: ln });
+                  chunkLastRaw.delete(key);
+                  outstanding--;
+                  settleIfDone();
+                }
+              };
+              rq.onerror = fail;
+            });
+            return;
+          }
           var parts = new Array(uniq.length);
           var left = uniq.length;
           outstanding++;
@@ -778,28 +1547,44 @@
             catch (e) { fail(); return; }
             rq.onsuccess = function () {
               if (done) return;
-              if (rq.result == null) { fail(); return; }
-              parts[idx] = String(rq.result);
-              if (--left === 0) {
-                var all = [];
-                for (var pi = 0; pi < positions.length; pi++) all.push(parts[positions[pi]]);
-                var lens = [];
-                for (var li = 0; li < all.length; li++) lens.push(all[li].length);
-                var raw = all.join('');
-                out.set(key, raw);
-                chunkIndex.set(key, { hashes: hashes, lens: lens });
-                chunkLastRaw.set(key, raw);
-                outstanding--;
-                settleIfDone();
+              var rv = rq.result;
+              if (rv == null) { fail(); return; }
+              var applyPart = function (text) {
+                if (done) return;
+                parts[idx] = String(text == null ? '' : text);
+                if (--left === 0) {
+                  var all = [];
+                  for (var pi = 0; pi < positions.length; pi++) all.push(parts[positions[pi]]);
+                  var lens = [];
+                  for (var li = 0; li < all.length; li++) lens.push(all[li].length);
+                  var raw = all.join('');
+                  out.set(key, raw);
+                  chunkIndex.set(key, { hashes: hashes, lens: lens });
+                  chunkLastRaw.set(key, raw);
+                  outstanding--;
+                  settleIfDone();
+                }
+              };
+              if (isCompressedStored(rv)) {
+                decodeStoredValue(rv).then(applyPart, fail);
+              } else {
+                applyPart(String(rv));
               }
             };
             rq.onerror = fail;
           });
         }
-        function handleValue(key, value) {
+        function handleValue(key, value, cold, lensHint) {
           if (value && typeof value === 'object' && value.__yanio_chunks) {
             var hashes = Array.isArray(value.hashes) ? value.hashes.slice() : [];
-            readManifest(key, hashes);
+            var ln = Array.isArray(lensHint) ? lensHint : (Array.isArray(value.lens) ? value.lens : null);
+            readManifest(key, hashes, !!cold, ln);
+          } else if (cold && isCompressedStored(value)) {
+            out.set(key, { __memDeflate: 1, data: value.data });
+          } else if (cold && typeof value === 'string' && value.length >= MEM_LZ_MIN_CHARS) {
+            var packed = lzEncodeString(value);
+            if (packed) out.set(key, { __memLz: 1, data: packed });
+            else out.set(key, value);
           } else {
             out.set(key, value == null ? '' : String(value));
           }
@@ -821,16 +1606,48 @@
             catch (e) { outstanding--; fail(); return; }
             rq.onsuccess = function () {
               if (done) return;
-              handleValue(key, rq.result);
-              outstanding--;
-              settleIfDone();
+              var rv = rq.result;
+              var cold = coldKeepFor(key);
+              if (cold) {
+                if (isCompressedStored(rv)) {
+                  out.set(key, { __memDeflate: 1, data: rv.data });
+                  outstanding--;
+                  settleIfDone();
+                  return;
+                }
+                if (rv && typeof rv === 'object' && rv.__yanio_chunks) {
+                  var hs = Array.isArray(rv.hashes) ? rv.hashes.slice() : [];
+                  var ln = Array.isArray(rv.lens) ? rv.lens : null;
+                  readManifest(key, hs, true, ln);
+                  outstanding--;
+                  settleIfDone();
+                  return;
+                }
+                handleValue(key, rv, true, null);
+                outstanding--;
+                settleIfDone();
+                return;
+              }
+              if (isCompressedStored(rv)) {
+                decodeStoredValue(rv).then(function (text) {
+                  if (done) return;
+                  handleValue(key, text, false, null);
+                  outstanding--;
+                  settleIfDone();
+                }, fail);
+              } else {
+                handleValue(key, rv, false, null);
+                outstanding--;
+                settleIfDone();
+              }
             };
             rq.onerror = fail;
           });
         }
         tx.onabort = fail;
         tx.onerror = fail;
-        tx.oncomplete = function () { if (!done) finish(null); };
+        /* 异步解压进行中时事务会先完成：只有没有未完成读取/解压时才收口 */
+        tx.oncomplete = function () { if (!done && reading && outstanding <= 0) finish(out); };
         if (typeof store.getAllKeys === 'function') {
           var keysReq = store.getAllKeys();
           keysReq.onsuccess = function () { startWithKeys(keysReq.result || []); };
@@ -1164,7 +1981,7 @@
         var cur = [];
         var chars = 0;
         allPuts.forEach(function (item) {
-          var len = item.text.length + item.key.length + 48;
+          var len = (item.storedLen != null ? item.storedLen : item.text.length) + item.key.length + 48;
           if (cur.length && (chars + len > TX_MAX_CHARS || cur.length >= 120)) {
             groups.push(cur);
             cur = [];
@@ -1180,7 +1997,8 @@
           var group = groups[idx++];
           return runWriteTx(database, allRelaxed, function (store) {
             for (var gi = 0; gi < group.length; gi++) {
-              store.put(group[gi].text, chunkKeyFor(group[gi].key, group[gi].hash));
+              var item = group[gi];
+              store.put(item.stored !== undefined ? item.stored : item.text, chunkKeyFor(item.key, item.hash));
             }
           }).then(function (ok) {
             if (!ok) return false;
@@ -1214,7 +2032,7 @@
               if (p.kind === 'del') {
                 store.delete(p.key);
               } else if (p.kind === 'set') {
-                store.put(p.value, p.key);
+                store.put(p.stored !== undefined ? p.stored : p.value, p.key);
               } else {
                 store.put({ __yanio_chunks: 1, hashes: p.hashes, lens: p.lens }, p.key);
               }
@@ -1226,7 +2044,9 @@
         }
         return step();
       }
-      writeChunkGroups().then(function (ok) {
+      encodeStoredPlans(plans).then(function () {
+        return writeChunkGroups();
+      }).then(function (ok) {
         if (!ok) return finish(false);
         return writeMetaGroups().then(function (ok2) {
           if (!ok2) return finish(false);
@@ -1262,8 +2082,11 @@
           if (cur) {
             var k = String(cur.key);
             if (k.indexOf(CHUNK_PREFIX) === 0) {
-              var sv = cur.value == null ? '' : String(cur.value);
-              chunkRecs.push({ k: k, bytes: (k.length + sv.length) * 2 });
+              var cv = cur.value;
+              var cbytes = isCompressedStored(cv)
+                ? (k.length * 2 + (cv.data.byteLength || cv.data.length || 0))
+                : (k.length + (cv == null ? '' : String(cv)).length) * 2;
+              chunkRecs.push({ k: k, bytes: cbytes });
             } else {
               var v = cur.value;
               if (v && typeof v === 'object' && v.__yanio_chunks && Array.isArray(v.hashes)) {
@@ -1800,17 +2623,26 @@
               catch (e) { finish({ ok: false }); return; }
               rq.onsuccess = function () {
                 if (done) return;
-                if (rq.result == null) { finish({ ok: false }); return; }
-                parts[idx] = String(rq.result);
-                if (--left === 0) {
-                  var all = [];
-                  for (var pi = 0; pi < positions.length; pi++) all.push(parts[positions[pi]]);
-                  var raw = all.join('');
-                  var lens = [];
-                  for (var li = 0; li < all.length; li++) lens.push(all[li].length);
-                  chunkIndex.set(key, { hashes: hashes, lens: lens });
-                  chunkLastRaw.set(key, raw);
-                  finish({ ok: true, value: raw });
+                var rv = rq.result;
+                if (rv == null) { finish({ ok: false }); return; }
+                var applyPart = function (text) {
+                  if (done) return;
+                  parts[idx] = String(text == null ? '' : text);
+                  if (--left === 0) {
+                    var all = [];
+                    for (var pi = 0; pi < positions.length; pi++) all.push(parts[positions[pi]]);
+                    var raw = all.join('');
+                    var lens = [];
+                    for (var li = 0; li < all.length; li++) lens.push(all[li].length);
+                    chunkIndex.set(key, { hashes: hashes, lens: lens });
+                    chunkLastRaw.set(key, raw);
+                    finish({ ok: true, value: raw });
+                  }
+                };
+                if (isCompressedStored(rv)) {
+                  decodeStoredValue(rv).then(applyPart, function () { finish({ ok: false }); });
+                } else {
+                  applyPart(String(rv));
                 }
               };
               rq.onerror = function () { finish({ ok: false }); };
@@ -1820,6 +2652,12 @@
           /* 远端把它从大值改回了普通字符串：本地旧分块清单作废 */
           chunkIndex.delete(key);
           chunkLastRaw.delete(key);
+          if (isCompressedStored(v)) {
+            decodeStoredValue(v).then(function (text) {
+              finish({ ok: true, value: text });
+            }, function () { finish({ ok: false }); });
+            return;
+          }
           finish({ ok: true, value: v == null ? null : String(v) });
         };
         req.onerror = function () { finish({ ok: false }); };
@@ -1895,15 +2733,15 @@
 
   function applyRemoteValue(d, rawValue) {
     var key = String(d.key);
-    var old = mem.has(key) ? mem.get(key) : null;
+    var old = memGet(key);
     var next = rawValue == null ? null : String(rawValue);
     /* quiet（聊天草稿）只同步内存，不推进版本号，避免其它页面缓存失效后重解析整份聊天 */
     if (old !== next && !d.quiet) bumpKeyRev(key);
     if (next == null) {
-      if (mem.has(key)) { mem.delete(key); memKeysCache = null; }
+      if (mem.has(key)) { memDrop(key); memKeysCache = null; }
     } else {
       if (old == null) memKeysCache = null;
-      mem.set(key, next);
+      memStore(key, next);
     }
     /* quiet 写入（例如聊天草稿）只同步内存，不触发其它窗口的 storage 监听大解析 */
     if (!d.quiet) notifyClients('remote', key, old, next, false, false);
@@ -1921,8 +2759,8 @@
     pendingBase.set(key, baseRaw);
     keyTs.set(key, newTs);
     pendingSignal.set(key, { quiet: false, baseTs: rts || 0 });
-    var oldMem = mem.has(key) ? mem.get(key) : null;
-    mem.set(key, merged);
+    var oldMem = memGet(key);
+    memStore(key, merged);
     if (oldMem !== merged) {
       bumpKeyRev(key);
       notifyClients('remote', key, oldMem, merged, false, false);
@@ -1955,8 +2793,8 @@
       if (!pendingSignal.has(key)) {
         pendingSignal.set(key, { quiet: quiet, baseTs: rts });
       }
-      var oldMem1 = mem.has(key) ? mem.get(key) : null;
-      mem.set(key, merged);
+      var oldMem1 = memGet(key);
+      memStore(key, merged);
       if (oldMem1 !== merged) {
         if (!quiet) bumpKeyRev(key);
         if (!quiet) notifyClients('remote', key, oldMem1, merged, false, false);
@@ -1983,11 +2821,12 @@
       return;
     }
     var lw = lastWrite.get(key);
-    if (lw && remoteRaw != null && mem.has(key) && mem.get(key) === lw.raw &&
+    var lwRaw = lw ? storedRawString(lw.raw) : null;
+    if (lw && remoteRaw != null && mem.has(key) && memGet(key) === lwRaw &&
         baseTsValid && baseTs < lw.ts) {
       /* 远端写入的基线早于本帧刚落盘的那次写 → 两边是并发写的，合并后回写保证双方改动都在 */
-      var merged3 = mergeRawValues(lw.base, lw.raw, remoteRaw);
-      if (merged3 !== lw.raw || remoteRaw !== lw.raw) {
+      var merged3 = mergeRawValues(storedRawString(lw.base), lwRaw, remoteRaw);
+      if (merged3 !== lwRaw || remoteRaw !== lwRaw) {
         queueMergedPending(key, merged3, remoteRaw, rts);
         return;
       }
@@ -2027,7 +2866,7 @@
         try { dropWal(k, pendingTs.get(k) || 0); } catch (e) {}
       });
       mem.forEach(function (v, k) { bumpKeyRev(k); });
-      mem.clear();
+      memClear();
       memKeysCache = null;
       pending.clear();
       pendingTs.clear();
@@ -2209,6 +3048,10 @@
       try { writeProxy(key, value, true); } catch (e) {}
     };
     window.YanioStorage.mode = function () { return 'idb'; };
+    window.YanioStorage.compression = function () { return typeof rootYS.compression === 'function' ? rootYS.compression() : false; };
+    window.YanioStorage.getUncached = function (key) { return typeof rootYS.getUncached === 'function' ? rootYS.getUncached(key) : null; };
+    window.YanioStorage.compressExisting = function (opts) { return typeof rootYS.compressExisting === 'function' ? rootYS.compressExisting(opts) : Promise.resolve({ ok: false, compressed: 0, scanned: 0, savedChars: 0, remaining: -1 }); };
+    window.YanioStorage.memoryStats = function () { return typeof rootYS.memoryStats === 'function' ? rootYS.memoryStats() : { rawKeys: 0, compressedKeys: 0, approxChars: 0, decodedChars: 0 }; };
     window.YanioStorage.rev = function (key) { return typeof rootYS.rev === 'function' ? rootYS.rev(key) : 0; };
     window.YanioStorage.walStats = function () { return typeof rootYS.walStats === 'function' ? rootYS.walStats() : { count: 0, bytes: 0 }; };
     window.YanioStorage.flush = function () { return rootYS.flush(); };
@@ -2231,17 +3074,21 @@
   function installShim(initial) {
     mem = initial;
     memKeysCache = null;
+    decodedCache.clear();
+    decodedCacheChars = 0;
     const keysList = function () {
       if (!memKeysCache) memKeysCache = Array.from(mem.keys());
       return memKeysCache;
     };
     function writeKey(key, value, quiet, baseOverride, srcOwner) {
+      /* baseRawStored 若被内存冷压缩包成 {__memLz}，会解成明文再用 */
       key = String(key);
       value = String(value);
-      const old = mem.has(key) ? mem.get(key) : null;
+      const old = memGet(key);
       const baseSeen = baseOverride ? !!baseOverride.seen : viewBase.has(key);
-      const baseRaw = baseOverride ? (baseOverride.raw == null ? null : String(baseOverride.raw))
+      const baseRawStored = baseOverride ? (baseOverride.raw == null ? null : String(baseOverride.raw))
         : (baseSeen ? viewBase.get(key) : null);
+      const baseRaw = baseRawStored && typeof baseRawStored === 'object' ? storedRawString(baseRawStored) : baseRawStored;
       const baseTs = baseOverride ? (Number(baseOverride.ts) || 0)
         : (viewTs.has(key) ? (Number(viewTs.get(key)) || 0)
           : (keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0));
@@ -2261,10 +3108,14 @@
       const ts = nextStamp();
       retryMap.delete(key);
       if (old == null) memKeysCache = null;
-      mem.set(key, value);
+      memStore(key, value);
+      if (key.indexOf('yanio.') === 0 && value.length >= MEM_LZ_MIN_CHARS && isColdMemKey(key) && !bulkDepth) {
+        scheduleMemColdSweep(3500);
+      }
       pending.set(key, value);
       pendingTs.set(key, ts);
       pendingBase.set(key, baseSeen ? baseRaw : null);
+      /* 注意：baseRaw 上面已解成明文字符串，供合并与重试使用 */
       keyTs.set(key, ts);
       if (!baseOverride) {
         viewBase.set(key, intended);
@@ -2292,13 +3143,14 @@
       key = String(key);
       if (!mem.has(key) && !retryMap.has(key)) return 0;
       retryMap.delete(key);
-      const old = mem.has(key) ? mem.get(key) : null;
+      const old = memGet(key);
       const ts = nextStamp();
       const baseTs = viewTs.has(key) ? (Number(viewTs.get(key)) || 0)
         : (keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0);
-      const baseRaw = viewBase.has(key) ? viewBase.get(key) : null;
+      const baseRawStored = viewBase.has(key) ? viewBase.get(key) : null;
+      const baseRaw = baseRawStored && typeof baseRawStored === 'object' ? storedRawString(baseRawStored) : baseRawStored;
       bumpKeyRev(key);
-      mem.delete(key);
+      memDrop(key);
       memKeysCache = null;
       pending.set(key, null);
       pendingTs.set(key, ts);
@@ -2324,7 +3176,7 @@
       const keys = Array.from(mem.keys());
       const ts = nextStamp();
       keys.forEach(function (k) { bumpKeyRev(k); });
-      mem.clear();
+      memClear();
       memKeysCache = null;
       pendingSignal.clear();
       pendingBase.clear();
@@ -2355,8 +3207,16 @@
       },
       getItem: function (key) {
         key = String(key);
-        const v = mem.has(key) ? mem.get(key) : null;
-        viewBase.set(key, v);
+        const mv = mem.get(key);
+        let v;
+        if (isMemWrapper(mv)) {
+          /* 冷数据基线直接存共享的压缩对象，避免 viewBase 又留一份明文大串 */
+          v = memGet(key);
+          viewBase.set(key, mv);
+        } else {
+          v = mv == null ? null : String(mv);
+          viewBase.set(key, v);
+        }
         viewTs.set(key, keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0);
         lastWrite.delete(key);
         return v;
@@ -2369,7 +3229,7 @@
       read: function (key) {
         key = String(key);
         return {
-          value: mem.has(key) ? mem.get(key) : null,
+          value: memGet(key),
           ts: keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0
         };
       },
@@ -2383,7 +3243,7 @@
       cas: function (ownerId, key, baseRaw, nextRaw, quiet) {
         key = String(key);
         var base = baseRaw == null ? null : String(baseRaw);
-        var cur = mem.has(key) ? mem.get(key) : null;
+        var cur = memGet(key);
         if (cur !== base) return false;
         var baseTsVal = keyTs.has(key) ? (Number(keyTs.get(key)) || 0) : 0;
         writeKey(key, nextRaw == null ? '' : String(nextRaw), !!quiet,
@@ -2397,7 +3257,7 @@
        顺手 getItem 把并发写的三方合并基线冲掉 */
     window.YanioStorage.peek = function (key) {
       key = String(key);
-      return mem.has(key) ? mem.get(key) : null;
+      return memGet(key);
     };
     /* 安静写入：同步内存 / 落 IDB / 同步其它窗口内存，但不派发 storage 事件，
        用于聊天草稿这类高频、其它页面无需重解析整份聊天记录的小改动。 */
@@ -2739,6 +3599,8 @@
             } catch (e) {}
           }
         });
+        scheduleExistingCompress();
+        scheduleMemColdSweep(5000);
       } catch (e) {}
     } else {
       mode = 'native';

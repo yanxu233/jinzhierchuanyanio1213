@@ -668,9 +668,12 @@
     }).join('') + moreListHtml(key, items.length);
   }
   function topicOf(text) {
-    const seg = String(text || '').split(/[，。！？、,.!?…\s]+/).filter(Boolean);
+    /* 热门话题取最长的一小句：保留整句，不再按 10 个字硬截断（会截掉句子尾巴） */
+    const raw = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return '生活';
+    const seg = raw.split(/[，。！？、,.!?…]+/).map(function (x) { return x.trim(); }).filter(Boolean);
     seg.sort((a, b) => b.length - a.length);
-    return (seg[0] || '生活').slice(0, 10);
+    return (seg[0] || raw).replace(/^[\s"'“”‘’【】\[\]]+|[\s"'“”‘’【】\[\]]+$/g, '') || '生活';
   }
   const HANDLES = { '妈妈': '@mama', '小林': '@xiaolin', 'TA': '@ta' };
   function handleFor(name, id) {
@@ -784,6 +787,108 @@
       src: svgData('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="#101418"/><text x="60" y="80" font-size="56" text-anchor="middle"><animate attributeName="opacity" values="1;1;.15;1" keyTimes="0;.84;.9;1" dur="3.4s" repeatCount="indefinite"/>🐱</text></svg>')
     }
   ];
+
+  /* 自己添加的 GIF：图片进媒体库，只在 yanio.x.ui.v1.customGifs 记 id + mref */
+  const CUSTOM_GIF_MAX = 40;
+  function customGifs() {
+    const ui = uiDoc();
+    const arr = Array.isArray(ui.customGifs) ? ui.customGifs : [];
+    return arr.filter(function (g) {
+      return g && typeof g.id === 'string' && typeof g.ref === 'string' && g.ref;
+    }).slice(0, CUSTOM_GIF_MAX);
+  }
+  function saveCustomGifs(list) {
+    const cur = readStore(UI_KEY) || {};
+    list = Array.isArray(list) ? list.slice(0, CUSTOM_GIF_MAX) : [];
+    if (list.length) cur.customGifs = list; else delete cur.customGifs;
+    try { localStorage.setItem(UI_KEY, JSON.stringify(cur)); return true; } catch (e) { return false; }
+  }
+  function allDmGifs() {
+    return GIFS.concat(customGifs().map(function (g) {
+      return { id: g.id, label: '自定义 GIF', src: g.ref, custom: true };
+    }));
+  }
+  function gifPanelCardsHtml() {
+    const builtin = GIFS.map(function (g) {
+      return '<button type="button" class="x-gif-cell" data-xgif="' + esc(g.id) + '" aria-label="发送 ' + esc(g.label) + '">' +
+        '<img src="' + g.src + '" alt="' + esc(g.label) + '"></button>';
+    }).join('');
+    const mine = customGifs().map(function (g) {
+      const src = mediaDisplaySrc(g.ref) || '';
+      return '<span class="x-gif-item">' +
+        '<button type="button" class="x-gif-cell" data-xgif="' + esc(g.id) + '" aria-label="发送自定义 GIF">' +
+          (src ? '<img src="' + esc(src) + '" alt="自定义 GIF">' : '<img data-mref="' + esc(g.ref) + '" alt="自定义 GIF">') +
+        '</button>' +
+        (POV ? '' : '<button type="button" class="x-gif-del" data-xgif-del="' + esc(g.id) + '" aria-label="删除这个 GIF">×</button>') +
+      '</span>';
+    }).join('');
+    const add = POV ? '' : '<button type="button" class="x-gif-add" data-xgif-add aria-label="添加自己的 GIF">' +
+      '<span>＋</span><em>添加 GIF</em></button>' +
+      '<input type="file" id="x-gif-file" accept="image/gif,image/webp,image/*" class="x-file-off" tabindex="-1" aria-hidden="true">';
+    return builtin + mine + add;
+  }
+  function refreshGifPanelDom() {
+    const panel = bodyEl && bodyEl.querySelector('.x-gif-panel');
+    if (!panel) return;
+    const left = panel.scrollLeft;
+    panel.innerHTML = gifPanelCardsHtml();
+    panel.scrollLeft = left;
+    try { const M = window.Y && window.Y.store && window.Y.store.media; if (M && M.hydrate) M.hydrate(panel); } catch (e) {}
+    bindGifFileInput();
+  }
+  function bindGifFileInput() {
+    const inp = bodyEl && $('#x-gif-file', bodyEl);
+    if (!inp || inp.__yanioGifBound) return;
+    inp.__yanioGifBound = 1;
+    inp.addEventListener('change', function () {
+      const f = inp.files && inp.files[0];
+      try { inp.value = ''; } catch (e) {}
+      if (!f) return;
+      if (f.size > 3 * 1024 * 1024) { if (H.toast) H.toast('GIF 太大了，请选 3MB 以内的'); return; }
+      if (customGifs().length >= CUSTOM_GIF_MAX) { if (H.toast) H.toast('最多添加 ' + CUSTOM_GIF_MAX + ' 个 GIF'); return; }
+      const reader = new FileReader();
+      reader.onload = function () {
+        const buf = reader.result;
+        if (!buf || typeof buf.byteLength !== 'number' || buf.byteLength < 6) {
+          if (H.toast) H.toast('这个 GIF 打不开，换一张试试');
+          return;
+        }
+        const b = new Uint8Array(buf);
+        const ascii = function (at, n) {
+          let out = '';
+          for (let i = 0; i < n && at + i < b.length; i++) out += String.fromCharCode(b[at + i]);
+          return out;
+        };
+        /* 有些安卓机型选 GIF 时 file.type 为空：直接按文件头认格式，跨浏览器判断一致 */
+        let mime = '';
+        const head6 = ascii(0, 6);
+        if (head6 === 'GIF87a' || head6 === 'GIF89a') mime = 'image/gif';
+        else if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') mime = 'image/webp';
+        if (!mime) { if (H.toast) H.toast('请选择 GIF 动图'); return; }
+        const r2 = new FileReader();
+        r2.onload = function () {
+          const dataUrl = String(r2.result || '');
+          if (dataUrl.indexOf('data:' + mime + ';base64,') !== 0) { if (H.toast) H.toast('这个 GIF 打不开，换一张试试'); return; }
+          let ref = '';
+          const M = window.Y && window.Y.store && window.Y.store.media;
+          try { if (M && typeof M.hold === 'function') ref = M.hold(dataUrl, 'xgif') || ''; } catch (e) { ref = ''; }
+          if (!ref) {
+            if (dataUrl.length > 200000) { if (H.toast) H.toast('GIF 太大了，当前浏览器存不下'); return; }
+            ref = dataUrl;
+          }
+          const list = customGifs();
+          list.push({ id: 'cg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), ref: ref, at: Date.now() });
+          if (!saveCustomGifs(list)) { if (H.toast) H.toast('GIF 没存上，换一张小一点的试试'); return; }
+          refreshGifPanelDom();
+          if (H.toast) H.toast('GIF 已添加');
+        };
+        r2.onerror = function () { if (H.toast) H.toast('读取 GIF 失败'); };
+        r2.readAsDataURL(new Blob([buf], { type: mime }));
+      };
+      reader.onerror = function () { if (H.toast) H.toast('读取 GIF 失败'); };
+      reader.readAsArrayBuffer(f);
+    });
+  }
 
   /* ---------------- 表情面板：和聊天 / 短信同一套分类与字卡来源 ----------------
      私信的表情按钮打开完整表情页，不再是只插入一颗 🙂 */
@@ -2918,7 +3023,8 @@
       const cardSticker = dmIsSticker(m);
       if ((m.kind === 'image' || m.kind === 'gif') && !cardSticker) {
         const ref = m.img || m.src || '';
-        let src = m.kind === 'gif' ? ref : (H.photoSrc ? H.photoSrc({ src: ref }) : ref);
+        let src = mediaDisplaySrc(ref);
+        if (!src) src = H.photoSrc ? H.photoSrc({ src: ref }) : ref;
         if (!src && ref && window.Y && window.Y.store && window.Y.store.media) {
           src = window.Y.store.media.raw(ref) || '';
         }
@@ -3236,11 +3342,14 @@
     const m = line && t && t.msgs ? t.msgs[Number(line.dataset.mi)] : null;
     const text = String(bub.textContent || '').trim();
     if (!m && !text) return;
+    /* 长按计时器与浏览器 contextmenu 可能先后各触发一次：同一气泡已弹出就不重开 */
+    if (dmFwdMenu && dmFwdMenu.__bub === bub) return;
     /* 长按菜单弹出来了：松手别顺手把链接卡点开 */
     if (window.Y && window.Y.links) window.Y.links.mute(600);
     closeDmFwd();
     dmFwdMenu = document.createElement('div');
     dmFwdMenu.className = 'x-dm-menu';
+    dmFwdMenu.__bub = bub;
     const addBtn = function (label, fn) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -3462,6 +3571,7 @@
       if (dmFwdPress) { clearTimeout(dmFwdPress.timer); dmFwdPress = null; }
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', cancel);
+      window.removeEventListener('pointercancel', cancel);
     }
     bodyEl.addEventListener('click', function (e) {
       const vb = e.target.closest('[data-dm-voice]');
@@ -3497,11 +3607,15 @@
         timer: setTimeout(function () {
           const p = dmFwdPress;
           dmFwdPress = null;
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', cancel);
+          window.removeEventListener('pointercancel', cancel);
           if (p) openDmFwd(bub, p.x, p.y);
         }, 480)
       };
       window.addEventListener('pointermove', move, { passive: true });
       window.addEventListener('pointerup', cancel, { once: true });
+      window.addEventListener('pointercancel', cancel);
     });
     bodyEl.addEventListener('contextmenu', function (e) {
       if (dmSelectCtl && dmSelectCtl.active()) return;
@@ -3509,6 +3623,9 @@
       const bub = e.target.closest('.x-dm-bubble, .x-dm-bigemoji');
       if (!bub || bub.classList.contains('x-dm-typing')) return;
       e.preventDefault();
+      /* contextmenu 先到就取消长按计时器；同一气泡已开菜单不重开 */
+      cancel();
+      if (dmFwdMenu && dmFwdMenu.__bub === bub) return;
       openDmFwd(bub, e.clientX, e.clientY);
     });
     bodyEl.addEventListener('scroll', closeDmFwd, true);
@@ -4110,10 +4227,7 @@
   }
 
   function gifPanelHtml() {
-    return '<div class="x-gif-panel">' + GIFS.map(g =>
-      '<button type="button" data-xgif="' + g.id + '" aria-label="发送 ' + g.label + '">' +
-        '<img src="' + g.src + '" alt="' + g.label + '"></button>'
-    ).join('') + '</div>';
+    return '<div class="x-gif-panel">' + gifPanelCardsHtml() + '</div>';
   }
 
   /* ---- 私信表情页：同源四类 + 字卡库分组，点一下真发出 ---- */
@@ -4879,13 +4993,22 @@
     }
   }
 
+  function dmQuickIsOpen() { return !!(dmQuickEl && dmQuickEl.parentNode); }
   function closeDmQuick() {
     if (dmQuickEl && dmQuickEl.parentNode) dmQuickEl.parentNode.removeChild(dmQuickEl);
     dmQuickEl = null;
     document.removeEventListener('pointerdown', onDmQuickDown, true);
   }
+  function toggleDmQuick(anchor) {
+    if (dmQuickIsOpen()) { closeDmQuick(); return; }
+    openDmQuick(anchor);
+  }
   function onDmQuickDown(e) {
-    if (dmQuickEl && !dmQuickEl.contains(e.target)) closeDmQuick();
+    if (!dmQuickEl) return;
+    /* 点在「+」按钮上交给 click 去切换开关：pointerdown 先关、click 再开会导致永远关不掉、一直闪 */
+    const t = e.target;
+    if (t && t.closest && t.closest('[data-xdm-quick]')) return;
+    if (!dmQuickEl.contains(t)) closeDmQuick();
   }
   function toggleDmVoice() {
     if (dmRec) dmFinishRec(false);
@@ -4977,7 +5100,7 @@
     if (top < 8) top = ar.bottom - br.top + 8;
     menu.style.left = left + 'px';
     menu.style.top = top + 'px';
-    setTimeout(function () { document.addEventListener('pointerdown', onDmQuickDown, true); }, 0);
+    document.addEventListener('pointerdown', onDmQuickDown, true);
   }
   function dmFormHtml() {
     const t = threadOf(dmId);
@@ -5210,6 +5333,7 @@
   /* ---------------- 渲染 ---------------- */
   function render() {
     if (!bodyEl || !bodyEl.isConnected || H.current !== 'moments' || (H.panel && H.panel.hidden)) return;
+    if (dmQuickEl) closeDmQuick();
     renderGen++;
     cancelFeedJobs();
     resetShotRenderCache();
@@ -5652,7 +5776,7 @@
       return;
     }
     if (e.target.closest('[data-xdm-quick]')) {
-      openDmQuick(e.target.closest('[data-xdm-quick]'));
+      toggleDmQuick(e.target.closest('[data-xdm-quick]'));
       return;
     }
     if (e.target.closest('[data-xdm-back]')) { if (dmRec) dmFinishRec(false); dmVoiceOn = false; if (stkOpen) saveStkPos(); dmId = null; dmQuote = null; stkOpen = false; gifOpen = false; render(); return; }
@@ -5788,10 +5912,24 @@
       render();
       return;
     }
+    if (e.target.closest('[data-xgif-add]')) {
+      const f = $('#x-gif-file', bodyEl);
+      if (f) { try { f.value = ''; } catch (err) {} f.click(); }
+      return;
+    }
+    const gifDel = e.target.closest('[data-xgif-del]');
+    if (gifDel) {
+      const id = gifDel.dataset.xgifDel;
+      if (saveCustomGifs(customGifs().filter(function (x) { return x.id !== id; }))) {
+        refreshGifPanelDom();
+        if (H.toast) H.toast('已删除 GIF');
+      }
+      return;
+    }
     const gif = e.target.closest('[data-xgif]');
     if (gif) {
       const t = threadOf(dmId);
-      const g = GIFS.filter(x => x.id === gif.dataset.xgif)[0];
+      const g = allDmGifs().filter(x => x.id === gif.dataset.xgif)[0];
       if (t && g) sendDmMedia(t, 'gif', g.src, '[GIF]');
       return;
     }
@@ -6072,6 +6210,7 @@
       paintHighlightDom(searchRk, searchQ);
     }
     dmWatchImages();
+    bindGifFileInput();
     const dfile = $('#x-dm-file', bodyEl);
     if (dfile) {
       dfile.addEventListener('change', function () {

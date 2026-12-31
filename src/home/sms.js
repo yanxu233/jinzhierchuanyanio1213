@@ -3313,6 +3313,7 @@
 
     /* 长按 / 右键短信气泡：引用 / 复制 / 朗读 / 存相册 / 撤回 / 删除 / 多选（收藏、转发走多选底栏） */
     let fwdMenu = null;
+    let fwdOpenedAt = 0;
     function closeFwdMenu() {
       if (fwdMenu) { fwdMenu.remove(); fwdMenu = null; }
       document.removeEventListener('pointerdown', onFwdDown, true);
@@ -3338,6 +3339,9 @@
       const row = bub && bub.closest('.sms-row');
       const m = row && active && active.msgs && active.msgs[Number(row.dataset.i)];
       if (!m) return;
+      /* 长按计时器与浏览器 contextmenu 可能先后各触发一次：同一气泡已弹出就不重开 */
+      if (fwdMenu && fwdMenu.__bub === bub) return;
+      fwdOpenedAt = Date.now();
       /* 长按菜单弹出来了：松手别顺手把链接卡点开 */
       if (window.Y && window.Y.links) window.Y.links.mute(600);
       closeFwdMenu();
@@ -3378,6 +3382,7 @@
         addBtn('撤回', function () { smsRecallMsg(m); });
       }
       addBtn('删除', function () { smsDeleteMsg(m); });
+      fwdMenu.__bub = bub;
       el.appendChild(fwdMenu);
       const box = el.getBoundingClientRect();
       const w = fwdMenu.offsetWidth, h = fwdMenu.offsetHeight;
@@ -3391,7 +3396,6 @@
     }
 
     let fwdPress = null;
-    let fwdOpenedAt = 0;
     function openSmsMediaView(src) {
       if (!src) return;
       const host = (log && log.closest && log.closest('.sms-app')) || document.body;
@@ -3420,6 +3424,7 @@
       if (fwdPress) { clearTimeout(fwdPress.timer); fwdPress = null; }
       window.removeEventListener('pointermove', fwdMove);
       window.removeEventListener('pointerup', fwdCancel);
+      window.removeEventListener('pointercancel', fwdCancel);
     }
     function fwdMove(e) {
       if (!fwdPress) return;
@@ -3436,12 +3441,15 @@
         timer: setTimeout(function () {
           const p = fwdPress;
           fwdPress = null;
-          fwdOpenedAt = Date.now();
+          window.removeEventListener('pointermove', fwdMove);
+          window.removeEventListener('pointerup', fwdCancel);
+          window.removeEventListener('pointercancel', fwdCancel);
           if (p) openFwdMenu(bub, p.x, p.y);
         }, 480)
       };
       window.addEventListener('pointermove', fwdMove, { passive: true });
       window.addEventListener('pointerup', fwdCancel, { once: true });
+      window.addEventListener('pointercancel', fwdCancel);
     });
     log.addEventListener('contextmenu', function (e) {
       if (active && active.selectCtl && active.selectCtl.active()) return;
@@ -3458,6 +3466,9 @@
       const bub = e.target.closest('.sms-bubble, .sms-bigemoji, .sms-sticker, .sms-sticker-img');
       if (!bub) return;
       e.preventDefault();
+      /* contextmenu 先到就取消长按计时器，避免 480ms 后再弹一次；同一气泡已开菜单也不重开 */
+      fwdCancel();
+      if (fwdMenu && fwdMenu.__bub === bub) return;
       openFwdMenu(bub, e.clientX, e.clientY);
     });
     log.addEventListener('scroll', function () {

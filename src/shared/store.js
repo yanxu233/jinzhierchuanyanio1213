@@ -345,6 +345,8 @@
     }
     return ok;
   };
+  /* 离开聊天视图 / 页面切后台时放掉解析后的聊天对象副本，下次用到再按需解析 */
+  S.dropChatCache = function () { chatParseCache = null; };
 
   /* ---------- 聊天记录的 IndexedDB 兜底 ----------
      localStorage 每个源只有约 10MB，同域其它站点 / 旧应用把配额占满时，
@@ -987,8 +989,7 @@
     return {
       mode: mode,
       lastAt: Number(ac && ac.lastAt) || 0,
-      lastFreed: Number(ac && ac.lastFreed) || 0,
-      quotaAt: Number(ac && ac.quotaAt) || 0
+      lastFreed: Number(ac && ac.lastFreed) || 0
     };
   }
   function autoCleanMode() {
@@ -1002,13 +1003,11 @@
       const next = {
         mode: norm,
         lastAt: Number(old.lastAt) || 0,
-        lastFreed: Number(old.lastFreed) || 0,
-        quotaAt: Number(old.quotaAt) || 0
+        lastFreed: Number(old.lastFreed) || 0
       };
       if (extra && typeof extra === 'object') {
         if (extra.lastAt != null) next.lastAt = Number(extra.lastAt) || 0;
         if (extra.lastFreed != null) next.lastFreed = Number(extra.lastFreed) || 0;
-        if (extra.quotaAt != null) next.quotaAt = Number(extra.quotaAt) || 0;
       }
       p.autoClean = next;
       S.savePrefs(p);
@@ -1377,12 +1376,34 @@
     if (!mediaChannel || !names || !names.length) return;
     try { mediaChannel.postMessage({ v: 1, type: type, names: names }); } catch (e) {}
   }
+  const MEM_RAW_MAX_CHARS = 800000;
+  const MEM_URL_MAX = 160;
   function revokeMemUrl(name) {
     const u = memUrl.get(name);
     if (u && typeof u === 'string' && u.indexOf('blob:') === 0) {
       try { URL.revokeObjectURL(u); } catch (e) {}
     }
     memUrl.delete(name);
+  }
+  function touchMemUrl(name) {
+    if (!name || !memUrl.has(name)) return;
+    const u = memUrl.get(name);
+    memUrl.delete(name);
+    memUrl.set(name, u);
+  }
+  function setMemUrl(name, url) {
+    if (!name) return;
+    if (memUrl.has(name)) {
+      const old = memUrl.get(name);
+      if (old === url) { touchMemUrl(name); return; }
+      revokeMemUrl(name);
+    }
+    memUrl.set(name, url);
+    while (memUrl.size > MEM_URL_MAX) {
+      const first = memUrl.keys().next();
+      if (first.done || first.value === name) break;
+      revokeMemUrl(first.value);
+    }
   }
   function dropMediaCache(name) {
     revokeMemUrl(name);
@@ -1392,6 +1413,13 @@
       memRaw.delete(name);
     }
   }
+  function touchRawValue(name) {
+    if (!memRaw.has(name)) return null;
+    const v = memRaw.get(name);
+    memRaw.delete(name);
+    memRaw.set(name, v);
+    return v;
+  }
   function cacheRawValue(name, data) {
     if (typeof data !== 'string' || !data || data.length > 400000) return;
     if (memRaw.has(name)) {
@@ -1400,7 +1428,7 @@
     }
     memRaw.set(name, data);
     rawCacheChars += data.length;
-    while (rawCacheChars > 2000000 && memRaw.size > 1) {
+    while (rawCacheChars > MEM_RAW_MAX_CHARS && memRaw.size > 1) {
       const it = memRaw.keys().next();
       if (it.done || it.value === name) break;
       const old = memRaw.get(it.value);
@@ -1412,16 +1440,16 @@
   function setDisplayFromValue(name, value) {
     if (!name) return;
     if (value && typeof value === 'object' && typeof value.size === 'number' && typeof URL !== 'undefined' && URL.createObjectURL) {
-      try { const u = URL.createObjectURL(value); memUrl.set(name, u); return; } catch (e) {}
+      try { const u = URL.createObjectURL(value); setMemUrl(name, u); return; } catch (e) {}
     }
     if (typeof value === 'string' && value) {
       if (value.indexOf('data:') === 0) {
         const blob = dataUrlToBlob(value);
         if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
-          try { const u = URL.createObjectURL(blob); memUrl.set(name, u); return; } catch (e) {}
+          try { const u = URL.createObjectURL(blob); setMemUrl(name, u); return; } catch (e) {}
         }
       }
-      memUrl.set(name, value);
+      setMemUrl(name, value);
     }
   }
 
@@ -1708,7 +1736,11 @@
         /* 只认本站 yanio.* 数据：旧版本/其它页面留在同源里的非 yanio 键不算引用，
            它们各自的旧图会被自动回收掉，启动时也不会再占内存。 */
         if (!k || k.indexOf('yanio.') !== 0 || k.indexOf('yanio.media.') === 0) continue;
-        const v = localStorage.getItem(k);
+        let v;
+        try {
+          if (window.YanioStorage && typeof window.YanioStorage.getUncached === 'function') v = window.YanioStorage.getUncached(k);
+          else v = localStorage.getItem(k);
+        } catch (e) { v = null; }
         if (v) collectMrefsFromText(v, refs);
       }
     } catch (e) {}
@@ -1754,7 +1786,7 @@
     if (memUrl.has(name)) return Promise.resolve(memUrl.get(name));
     try {
       const v = localStorage.getItem('yanio.media.' + name);
-      if (v) { memUrl.set(name, v); return Promise.resolve(v); }
+      if (v) { setMemUrl(name, v); return Promise.resolve(v); }
     } catch (e) {}
     if (pendingDisplay.has(name)) return pendingDisplay.get(name);
     const p = readMediaFromDB(name).then(function (v) {
@@ -2251,7 +2283,7 @@
       if (!ref) return '';
       if (!this.isRef(ref)) return String(ref);
       const name = this.nameFrom(ref);
-      if (memUrl.has(name)) return memUrl.get(name);
+      if (memUrl.has(name)) { touchMemUrl(name); return memUrl.get(name); }
       return await loadDisplayValue(name);
     },
 
@@ -2275,7 +2307,7 @@
       const mainName = this.nameFrom(s);
       if (!mainName || mainName.indexOf('thumb-') === 0) return '';
       const thumbName = 'thumb-' + mainName;
-      if (memUrl.has(thumbName)) return 'mref:' + thumbName;
+      if (memUrl.has(thumbName)) { touchMemUrl(thumbName); return 'mref:' + thumbName; }
       const db = await openDB();
       if (!db) return '';
       const existing = await new Promise(function (resolve) {
@@ -2320,15 +2352,25 @@
       if (name) dropMediaCache(name);
     },
 
+    /* 离开页面 / 面板收起时收紧图片内存缓存：清 raw dataURL 同步缓存；
+       hard=true 时连对象 URL 一起收回（只用于确认页面已卸载/隐藏到不需要显示的场景） */
+    releaseMemory(opts) {
+      memRaw.clear();
+      rawCacheChars = 0;
+      if (opts && opts.hard) {
+        Array.from(memUrl.keys()).forEach(function (k) { revokeMemUrl(k); });
+      }
+    },
+
     src(ref) {
       if (!ref) return '';
       const s = String(ref);
       if (s.indexOf('mref:') === 0) {
         const n = s.slice(5);
-        if (memUrl.has(n)) return memUrl.get(n);
+        if (memUrl.has(n)) { touchMemUrl(n); return memUrl.get(n); }
         try {
           const v = localStorage.getItem('yanio.media.' + n);
-          if (v) { memUrl.set(n, v); return v; }
+          if (v) { setMemUrl(n, v); return v; }
         } catch (e) {}
         lazyLoadMedia(n);
         return '';
@@ -2343,7 +2385,8 @@
       const s = String(ref);
       if (s.indexOf('mref:') === 0) {
         const n = s.slice(5);
-        if (memRaw.has(n)) return memRaw.get(n);
+        const rv = touchRawValue(n);
+        if (rv != null) return rv;
         const u = memUrl.get(n);
         if (u && u.indexOf('data:') === 0) return u;
         try {
@@ -2361,7 +2404,8 @@
 
     /* 按名字取原始 dataURL：不依赖 boot，桌面上导出也能拿到 IndexedDB 里的图片 */
     async getRaw(name) {
-      if (memRaw.has(name)) return memRaw.get(name);
+      const cachedRaw = touchRawValue(name);
+      if (cachedRaw != null) return cachedRaw;
       /* hold() 是同步返回 mref、异步落盘：导出 / 读原图前先等它写完，避免刚换的头像 / 背景图漏进备份 */
       if (pendingMediaWrites.has(name)) {
         try { await pendingMediaWrites.get(name); } catch (e) {}
@@ -2370,7 +2414,7 @@
       try { v = localStorage.getItem('yanio.media.' + name) || ''; } catch (e) {}
       if (v) {
         cacheRawValue(name, v);
-        if (!memUrl.has(name)) memUrl.set(name, v);
+        if (!memUrl.has(name)) setMemUrl(name, v);
         return v;
       }
       const db = await openDB();
@@ -4887,6 +4931,23 @@
   })();
 
   Y.store = S;
+
+  /* 离页 / 收起面板 / 切后台时释放已经不需要的内存缓存：图片 raw dataURL 与解析后的聊天对象 */
+  try {
+    window.addEventListener('yanio:panel-close', function () {
+      try { if (S.media && typeof S.media.releaseMemory === 'function') S.media.releaseMemory(); } catch (e) {}
+      try { S.dropChatCache(); } catch (e) {}
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'hidden') return;
+      try { if (S.media && typeof S.media.releaseMemory === 'function') S.media.releaseMemory(); } catch (e) {}
+      try { S.dropChatCache(); } catch (e) {}
+    });
+    window.addEventListener('pagehide', function () {
+      try { if (S.media && typeof S.media.releaseMemory === 'function') S.media.releaseMemory(); } catch (e) {}
+      try { S.dropChatCache(); } catch (e) {}
+    });
+  } catch (e) {}
 
   /* 数据一有改动就安排一次空闲回收：删字卡 / 删动态 / 删聊天图之后不用再逐个入口手动清，
      15 秒没新改动后自动删掉没人引用的旧图（刚写入的图由 recentPuts 保护）。 */

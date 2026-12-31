@@ -80,7 +80,8 @@
   }
   function safeToast(text) {
     try {
-      if (window.Home && typeof window.Home.toast === 'function') { window.Home.toast(text); return; }
+      var HH = hostHome();
+      if (HH && typeof HH.toast === 'function') { HH.toast(text); return; }
     } catch (e) {}
     try {
       if (window.Y && window.Y.util && typeof window.Y.util.toast === 'function') { window.Y.util.toast(text); return; }
@@ -89,7 +90,43 @@
   function contacts() {
     try { return (window.Y && window.Y.contacts) || null; } catch (e) { return null; }
   }
+  /* 手机 iframe 的 window.Home 后面会被相机宿主覆盖，原生页宿主固定从 YanioPhoneHome 取 */
+  function hostHome() {
+    try { if (window.YanioPhoneHome && window.YanioPhoneHome.pov === 'ta') return window.YanioPhoneHome; } catch (e) {}
+    try { return window.Home || null; } catch (e) { return null; }
+  }
+  /* 联系人手机视角（phone-host 注入 H.pov='ta'）：对面是用户，机主是联系人 */
+  function isPov() {
+    try {
+      var H = hostHome();
+      return !!(H && H.pov === 'ta');
+    } catch (e) { return false; }
+  }
+  function povUser() {
+    try {
+      var ID = window.Y && window.Y.store && window.Y.store.identity;
+      var v = ID && typeof ID.get === 'function' ? ID.get('chat') : null;
+      var n = v && v.me ? String(v.me).trim() : '';
+      if (!n || n === '我' || n === '序') n = '用户';
+      return { name: n.slice(0, 32), avatar: v ? String(v.meAvatar || v.meAvatarRef || '') : '' };
+    } catch (e) { return { name: '用户', avatar: '' }; }
+  }
+  function povOwnerAvatar() {
+    try {
+      var ID = window.Y && window.Y.store && window.Y.store.identity;
+      var C = contacts();
+      var id = C && typeof C.activeId === 'function' ? String(C.activeId() || '') : 'ta';
+      if (C && typeof C.avatarSrc === 'function') { var av = C.avatarSrc(id); if (av) return av; }
+      var v = ID && typeof ID.get === 'function' ? ID.get('chat', id) : null;
+      if (v && v.peerAvatar) return String(v.peerAvatar);
+    } catch (e) {}
+    return '';
+  }
   function resolveContact(cid, app, fallbackName) {
+    if (isPov()) {
+      var u = povUser();
+      return { name: String(fallbackName || u.name || '用户').trim().slice(0, 32) || '用户', avatar: u.avatar || '' };
+    }
     var C = contacts();
     var name = '', avatar = '';
     try {
@@ -115,6 +152,7 @@
     try { return document.body.classList.contains('night') || document.documentElement.classList.contains('night'); } catch (e) { return false; }
   }
   function myAvatar() {
+    if (isPov()) return povOwnerAvatar();
     try {
       var st = JSON.parse(localStorage.getItem('yanio.chat.style.v1') || '{}');
       var av = st && typeof st.meAvatar === 'string' ? st.meAvatar : '';
@@ -315,6 +353,10 @@
       miniBound = true;
       miniLayer.addEventListener('click', onLayerClick);
       miniLayer.addEventListener('pointerdown', onLayerPointerDown);
+      if (!window.PointerEvent) {
+        miniLayer.addEventListener('touchstart', onMiniTouchStart, { passive: true });
+        miniLayer.addEventListener('mousedown', onMiniMouseDown, false);
+      }
     }
     return miniLayer;
   }
@@ -814,7 +856,7 @@
   }
   function recordCall(info) {
     try {
-      var H = window.Home;
+      var H = hostHome();
       if (!H || H.pov || !H.S) return;
       var rec = {
         id: 'cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
@@ -891,7 +933,8 @@
       return true;
     }
     try {
-      if (window.Home && typeof window.Home.isInCall === 'function' && window.Home.isInCall()) {
+      var HH = hostHome();
+      if (HH && typeof HH.isInCall === 'function' && HH.isInCall()) {
         safeToast('通话中，请先点击挂断');
         return true;
       }
@@ -902,6 +945,7 @@
     opts = opts || {};
     var app = String(opts.app || 'chat');
     if (!APPS[app]) app = 'chat';
+    if (appOff('calls') || appOff(APP_ACCOUNT[app] || app)) return false;
     if (checkBusy()) return false;
     closeChoose();
     rememberFocus();
@@ -934,8 +978,10 @@
   }
   function incoming(opts) {
     opts = opts || {};
+    if (isPov()) return false;
     var app = String(opts.app || 'chat');
     if (!APPS[app]) app = 'chat';
+    if (appOff('calls') || appOff(APP_ACCOUNT[app] || app)) return false;
     if (checkBusy()) return false;
     closeChoose();
     rememberFocus();
@@ -958,7 +1004,9 @@
     var bg = false;
     try { bg = !!document.hidden; } catch (e) {}
     call.bgHidden = bg;
-    if (!bg) ringSound(mode === 'video');
+    /* 后台来电也照常摇铃：系统通知在部分安卓 / 小米机型上不弹悬浮也不出声，
+       铃声和言字卡一样由页面自己播；前台仍然只走整页来电。 */
+    ringSound(mode === 'video');
     var wait = bg ? 3 * 60000 : Math.round(rand(cfg.incomingRingMin * 1000, cfg.incomingRingMax * 1000));
     call.incomingTimer = setTimeout(function () {
       if (!call || call.state !== 'ringing') return;
@@ -968,7 +1016,7 @@
     return true;
   }
   function notifyIncoming(c) {
-    if (!c || !c.incoming) return;
+    if (!c || !c.incoming || appOff('calls')) return;
     try {
       var S = window.Y && window.Y.system;
       if (S && typeof S.notify === 'function') {
@@ -986,7 +1034,8 @@
     if (hidden && !call.bgHidden) {
       call.bgHidden = true;
       if (call.incomingTimer) { clearTimeout(call.incomingTimer); call.incomingTimer = 0; }
-      stopRingSound();
+      /* 切到后台不掐铃声：页面保活下继续响，同时补一条系统通知 */
+      ringSound(call.mode === 'video');
       call.incomingTimer = setTimeout(function () {
         if (!call || call.state !== 'ringing') return;
         showBad('miss');
@@ -1200,15 +1249,47 @@
       window.addEventListener('resize', closeMiniMenu);
     }, 0);
   }
+  function ccTouchById(list, id) {
+    if (!list) return null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].identifier === id) return list[i];
+    }
+    return null;
+  }
   function onLayerPointerDown(e) {
     if (!call || !call.minimized || !miniLayer) return;
+    if (e.isPrimary === false) return;
+    if (drag) return;
     var mini = e.target.closest ? e.target.closest('.cc-mini') : null;
     if (!mini) return;
     if (e.target.closest && e.target.closest('button')) return;
     if (e.button != null && e.button !== 0) return;
+    beginMiniDrag(mini, e.clientX, e.clientY, e.pointerId, 'pointer', null);
+    try { mini.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  function onMiniTouchStart(e) {
+    if (!call || !call.minimized || drag) return;
+    if (!e.touches || e.touches.length !== 1) return;
+    var mini = e.target && e.target.closest ? e.target.closest('.cc-mini') : null;
+    if (!mini) return;
+    if (e.target.closest && e.target.closest('button')) return;
+    var t = e.touches[0];
+    if (!t) return;
+    beginMiniDrag(mini, t.clientX, t.clientY, null, 'touch', t.identifier);
+  }
+  function onMiniMouseDown(e) {
+    if (!call || !call.minimized || drag) return;
+    if (e.button !== 0) return;
+    var mini = e.target && e.target.closest ? e.target.closest('.cc-mini') : null;
+    if (!mini) return;
+    if (e.target.closest && e.target.closest('button')) return;
+    beginMiniDrag(mini, e.clientX, e.clientY, null, 'mouse', null);
+  }
+  function beginMiniDrag(mini, x, y, pointerId, mode, touchId) {
     closeMiniMenu();
     drag = {
-      id: e.pointerId, sx: e.clientX, sy: e.clientY,
+      id: pointerId, mode: mode, touchId: touchId,
+      sx: x, sy: y,
       ox: miniPos ? miniPos.x : mini.offsetLeft,
       oy: miniPos ? miniPos.y : mini.offsetTop,
       moved: false, mini: mini
@@ -1222,10 +1303,44 @@
       mini.classList.add('holding');
       openMiniMenu(mini);
     }, MINI_HOLD_MS);
-    try { mini.setPointerCapture(e.pointerId); } catch (err) {}
-    window.addEventListener('pointermove', onDragMove);
-    window.addEventListener('pointerup', onDragEnd);
-    window.addEventListener('pointercancel', onDragEnd);
+    if (mode === 'pointer') {
+      window.addEventListener('pointermove', onDragMove);
+      window.addEventListener('pointerup', onDragEnd);
+      window.addEventListener('pointercancel', onDragEnd);
+    } else if (mode === 'touch') {
+      window.addEventListener('touchmove', onTouchDragMove, { passive: false });
+      window.addEventListener('touchend', onTouchDragEnd);
+      window.addEventListener('touchcancel', onTouchDragEnd);
+    } else {
+      window.addEventListener('mousemove', onMouseDragMove);
+      window.addEventListener('mouseup', onMouseDragEnd);
+    }
+    window.addEventListener('blur', onDragBlur);
+  }
+  function onTouchDragMove(e) {
+    if (!drag || drag.mode !== 'touch') return;
+    var t = ccTouchById(e.touches, drag.touchId);
+    if (!t) return;
+    onDragMove({
+      clientX: t.clientX, clientY: t.clientY, pointerId: null,
+      preventDefault: function () { if (e.cancelable) e.preventDefault(); }
+    });
+  }
+  function onTouchDragEnd(e) {
+    if (!drag || drag.mode !== 'touch') return;
+    if (e.type === 'touchend' && e.touches && ccTouchById(e.touches, drag.touchId)) return;
+    onDragEnd(e);
+  }
+  function onMouseDragMove(e) {
+    if (!drag || drag.mode !== 'mouse') return;
+    onDragMove(e);
+  }
+  function onMouseDragEnd(e) {
+    if (!drag || drag.mode !== 'mouse') return;
+    onDragEnd(e);
+  }
+  function onDragBlur() {
+    if (drag) onDragEnd({ type: 'blur' });
   }
   function onDragMove(e) {
     if (!drag || (drag.id != null && e.pointerId !== drag.id)) return;
@@ -1237,41 +1352,54 @@
       clearMiniHold();
       closeMiniMenu();
     }
-    var W = miniLayer ? miniLayer.clientWidth : 390, H = miniLayer ? miniLayer.clientHeight : 844;
+    var W = (miniLayer && miniLayer.clientWidth) || window.innerWidth || 390;
+    var H = (miniLayer && miniLayer.clientHeight) || window.innerHeight || 844;
     var w = drag.mini.offsetWidth || 200, h = drag.mini.offsetHeight || 58;
     var x = Math.max(8, Math.min(Math.max(8, W - w - 8), drag.ox + dx));
     var y = Math.max(8, Math.min(Math.max(8, H - h - 8), drag.oy + dy));
     miniPos = { x: x, y: y };
     drag.mini.style.left = Math.round(x) + 'px';
     drag.mini.style.top = Math.round(y) + 'px';
-    e.preventDefault();
+    if (e.preventDefault && e.cancelable !== false) e.preventDefault();
   }
   function onDragEnd(e) {
     if (!drag) return;
     var moved = drag.moved;
     var fired = miniHoldFired;
     var miniEl = drag.mini;
-    var cancelled = e && e.type === 'pointercancel';
+    var mode = drag.mode;
+    var pid = drag.id;
+    var type = e && e.type;
+    var cancelled = type === 'pointercancel' || type === 'touchcancel' || type === 'blur';
     clearMiniHold();
     miniHoldFired = false;
     if (miniEl) {
       miniEl.classList.remove('holding');
-      try { miniEl.releasePointerCapture(drag.id); } catch (err) {}
+      if (mode === 'pointer' && pid != null) {
+        try { miniEl.releasePointerCapture(pid); } catch (err) {}
+      }
     }
     drag = null;
     window.removeEventListener('pointermove', onDragMove);
     window.removeEventListener('pointerup', onDragEnd);
     window.removeEventListener('pointercancel', onDragEnd);
+    window.removeEventListener('touchmove', onTouchDragMove);
+    window.removeEventListener('touchend', onTouchDragEnd);
+    window.removeEventListener('touchcancel', onTouchDragEnd);
+    window.removeEventListener('mousemove', onMouseDragMove);
+    window.removeEventListener('mouseup', onMouseDragEnd);
+    window.removeEventListener('blur', onDragBlur);
     if (fired) {
       suppressClickUntil = Date.now() + 420;
       return;
     }
-    if (cancelled) return;
     if (moved) {
       suppressClickUntil = Date.now() + 320;
       saveMiniPos(miniPos);
       if (call) persistLive();
-    } else expand();
+      return;
+    }
+    if (!cancelled) expand();
   }
 
   /* ---------------- 通话方式选择卡（居中 · 参考序字卡 call-pick） ---------------- */
@@ -1348,7 +1476,7 @@
   /* ---------------- TA 主动来电（停在聊天框、未忙线、非免打扰时才有机会） ---------------- */
   function activeBoxCid(app, C) {
     var list = C && typeof C.list === 'function' ? (C.list() || []) : [];
-    var view = window.Home && window.Home.chatboxView;
+    var view = hostHome() && hostHome().chatboxView;
     if (view && typeof view[app] === 'function') {
       for (var i = 0; i < list.length; i++) {
         var id = list[i] && list[i].id;
@@ -1411,9 +1539,19 @@
     cfg = cfg || getConfig('');
     nextIncomingAt = Date.now() + Math.round(rand(cfg.incomingMin * 60000, cfg.incomingMax * 60000));
   }
+  /* 应用中心卸载「通话」或某个聊天框后，不再弹全屏来电 / 挂机小框 / 来电通知 */
+  function appOff(id) {
+    try {
+      var top = window.top || window.parent || window;
+      var H = top && top.Home;
+      return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled(id));
+    } catch (e) { return false; }
+  }
   function maybeIncoming() {
+    if (isPov()) return;
     if (call) return;
-    try { if (window.Home && typeof window.Home.isInCall === 'function' && window.Home.isInCall()) return; } catch (e) {}
+    if (appOff('calls')) return;
+    try { var HH = hostHome(); if (HH && typeof HH.isInCall === 'function' && HH.isInCall()) return; } catch (e) {}
     try { var vp = document.getElementById('view-phone'); if (vp && !vp.hidden) return; } catch (e) {}
     try { if (window.Y && window.Y.system && typeof window.Y.system.isDnd === 'function' && window.Y.system.isDnd()) return; } catch (e) {}
     var gate = document.getElementById('beta-gate');
@@ -1423,6 +1561,7 @@
     var ctx = activeChatContext();
     if (!ctx) ctx = homeChatContext();
     if (!ctx) return;
+    if (appOff(APP_ACCOUNT[ctx.app] || ctx.app)) return;
     var cfg = getConfig(ctx.cid);
     if (!cfg.incomingOn || cfg.incomingPct <= 0) return;
     if (Math.random() * 100 > cfg.incomingPct) return;
@@ -1430,6 +1569,7 @@
   }
   scheduleNextIncoming();
   setInterval(function () {
+    if (isPov()) return;
     if (Date.now() < nextIncomingAt) return;
     var ctx = activeChatContext();
     var cfg = ctx ? getConfig(ctx.cid) : getConfig('');

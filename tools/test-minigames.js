@@ -82,6 +82,15 @@ console.log('连连看');
   const p2 = M.linkFindPath(k2, rows, cols, 0, 10);
   ok('同牌被围但与外界仍可绕行', !!p2 && p2.turns === 2);
 
+  /* 回归：运行期消除后写的是 null，null >= 0 为 true 会被当成障碍，
+     导致清掉的格子挡路、只能连相邻牌 */
+  const kN = new Array(rows * cols).fill(null);
+  kN[0] = 0; kN[15] = 0;
+  const pN = M.linkFindPath(kN, rows, cols, 0, 15);
+  ok('null 空格不算障碍（消除后远处同牌可连）', !!pN && pN.turns <= 2);
+  const kMix = [0, null, null, 0, null, null, null, null, null, null, null, null, null, null, null, null];
+  ok('同排穿过 null 空格直线可连', !!M.linkFindPath(kMix, rows, cols, 0, 3));
+
   /* 回归：旧实现按格子记转折会剪掉“同格更少转折但方向不同”的后续两折路径 */
   const k3 = [0, 0, -1, 1, -1, 1, -1, -1, -1, -1, -1, 0, -1, 1, -1, -1];
   const p3 = M.linkFindPath(k3, rows, cols, 11, 1);

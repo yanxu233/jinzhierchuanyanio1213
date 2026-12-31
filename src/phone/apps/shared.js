@@ -197,9 +197,84 @@
     }).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
   }
 
+  /* ---------------- 原生桌面聊天页（POV 联系人视角）外壳 ----------------
+     七个聊天框里 qchat / vchat / tchat / 音乐私信 在手机里也直接复用桌面原生页面：
+     由 home-host.js 注入的 Home.pov='ta' 负责视角，这里只做账号未开通引导 + 原生页容器。 */
+  function boxInfo() {
+    let cid = '', name = '';
+    try {
+      const C = Y.contacts;
+      if (C) {
+        if (typeof C.activeId === 'function') cid = String(C.activeId() || '');
+        if (typeof C.active === 'function') {
+          const c = C.active();
+          if (c && c.id) { cid = cid || String(c.id); name = String(c.name || ''); }
+        }
+        if (cid && typeof C.name === 'function') name = String(C.name(cid, 'chat') || name || '');
+      }
+    } catch (e) {}
+    const p = chatProfile();
+    if (!cid) cid = String((p && p.id) || 'ta');
+    if (!name) name = String((p && p.name) || '联系人');
+    return { id: cid, name: name };
+  }
+  function boxAccountOn(cid, acc) {
+    try {
+      const C = Y.contacts;
+      if (C && typeof C.accountOn === 'function') return !!C.accountOn(cid, acc);
+    } catch (e) {}
+    return true;
+  }
+  function boxGateHtml(key, acc, label, title, info) {
+    return '<div class="pbox-app" data-box="' + esc(key) + '">' +
+      '<header class="pbox-top">' +
+        '<button class="app-back" type="button" data-app-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+        '<span class="pbox-top-main"><b class="pbox-title">' + esc(title || label) + '</b></span>' +
+      '</header>' +
+      '<div class="pbox-gate" role="status">' +
+        '<b>' + esc('「' + info.name + '」没有开通' + label) + '</b>' +
+        '<span>去桌面「联系人 → 详情」里可以随时开启这个账号，开启后这里就能收发了。</span>' +
+      '</div>' +
+    '</div>';
+  }
+  function nativeBoxApp(key, opts) {
+    opts = opts || {};
+    const acc = opts.account || key;
+    const label = opts.label || key;
+    const title = opts.title || label;
+    if (!Y || !Y.phoneApps) return;
+    Y.phoneApps.register(key, {
+      render: function () {
+        const info = boxInfo();
+        if (!boxAccountOn(info.id, acc)) {
+          return { bare: true, title: title, body: boxGateHtml(key, acc, label, title, info) };
+        }
+        return {
+          bare: true, title: title,
+          body: '<div class="phone-native phone-native-box phone-native-' + esc(key) + '" id="phone-' + esc(key) + '-root"></div>'
+        };
+      },
+      bind: function (ctx, root) {
+        const el = root && root.querySelector ? root.querySelector('#phone-' + key + '-root') : null;
+        /* 账号未开通时渲染的是引导页，没有原生容器：不要覆盖引导 */
+        if (!el) return;
+        const H = window.YanioPhoneHome || window.Home;
+        if (!H || typeof H.openPanel !== 'function') {
+          root.innerHTML = '<div class="app-empty"><b>' + esc(title) + '还没准备好</b></div>';
+          return;
+        }
+        H.openPanel(key, el);
+      },
+      stop: function () {
+        try { if (window.YanioPhoneHome && window.YanioPhoneHome.unmount) window.YanioPhoneHome.unmount(); } catch (e) {}
+      }
+    });
+  }
+
   window.Y.phoneAppsShared = {
     HOME_KEY, esc, empty, tabbar, photoArt, dayShort, typeLabel,
     durText, totalText, photosAll, home, saveHome, chatProfile, taName, meName,
-    smsThread, homeCalls, moments, mediaSrc
+    smsThread, homeCalls, moments, mediaSrc,
+    boxInfo, boxAccountOn, nativeBoxApp
   };
 })();

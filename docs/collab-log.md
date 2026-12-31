@@ -1,3 +1,18 @@
+- 2026-12-31 发版 0.4.17（20261231g）：原生手机聊天 POV、存储压缩优化、通知与悬浮小框修复等 19 条公告；改 version/notice/入口；全部单测+自检绿
+- 2026-12-31 加固通话挂机小框拖动：Pointer/Touch/Mouse 兜底、失焦/取消收尾、取消也落位置并防多点误触；改 shared/chat-call；test-chatcall+自检绿
+- 2026-12-31 修短信表情面板隐藏兜底、vchat分类原地换内容不播动画、xchat加号菜单可开关、趋势整句、自定义GIF；改 sms/moments/vchat 与入口哈希；自检+无头实测绿
+- 2026-12-31 补 qchat 聊天/联系人/消息长按、站内浏览器观看页消息长按、字卡库单卡长按的计时器与 contextmenu 去重；改 qchat/browser/cards；自检绿
+- 2026-12-31 冷键启动保留压缩态+同步inflate按需解压；全量引用扫描改无缓存读取；存储页加冷数据内存读数；改idb-storage/store/storage；单测+无头+自检绿
+- 2026-12-31 修短信/私信长按双弹；手机后台通知去静音+逐条tag促悬浮，改安装态通知引导；改sms/moments/msg-actions/actions/control；自检绿
+- 2026-12-31 修字卡库分组弹层滑穿底层：弹层锁背景滚动+内层独立惯性滚动+边界不回传（iOS/Android 通用）；改 cards.js/css；无头触屏实测+自检绿
+- 2026-12-31 查手机 qchat/vchat/tchat/音乐私信改跑桌面原生页 POV：镜像视角、viaPhone、草稿/收藏存手机、停自动回复；改四模块+phone apps/入口/native-pages/文档；自检+单测+无头四框绿
+- 2026-12-31 修信箱草稿无入口、写信不能夹表情包：列表加草稿卡、写信加表情包/emoji/颜文字/图片面板与草稿图持久；改 mailbox.js/css、AGENTS；单测+浏览器实测+自检绿
+- 2026-12-31 旧大文本迁移压缩、冷数据内存LZ按需解压、媒体/聊天缓存离页释放、音乐后台进度局部写；改idb-storage/store/storage/chat core/phone ui/music；单测+无头+自检绿
+- 2026-12-31 修聊天页音乐悬浮小框：支持整条拖动并按视口夹紧记住位置（Pointer/Touch/Mouse 兜底防盗点）、收起只隐藏不暂停音乐；改 chatbox/chat-quick.css/AGENTS；自检绿
+- 2026-12-31 修连连看只能连相邻牌：消除后写 null，路径占用判断 null>=0 误当障碍；改 minigames-core 并加回归单测；单测+20局模拟+自检绿
+- 2026-12-31 取消自动清理85%配额触发；IndexedDB大文本无损deflate压缩（旧数据兼容）；改idb-storage/store/storage；单测+无头+自检绿
+- 2026-12-31 修卸载应用仍弹通知/来电同类漏网：通知层按 route 对应应用统一闸门（含直发与摘要），来电/拨号与卸载时收挂机框同步拦截；改 control/chat-call/appcenter 与哈希；自检/17单测/无头14组实测绿
+- 2026-12-31 修卸载「聊天」后仍弹联系人状态通知/申请窗：通知出口、聊天页定时与查岗/雪迹联动统一按 appInstalled('chat') 停发；改 shared/status-config、chat/status、home/{checkin,xueji} 与入口哈希；自检/17单测/无头实测绿
 - 2026-12-31 发版 0.4.16（20261231f）：相册缩略图分页、存储自动清理、七框通话重设计等 10 条公告；改 version/notice/入口；全部单测+自检绿
 - 2026-12-31 相册内存优化：写入走 Blob 管线+360px 缩略图、宫格 36 张分页、旧图后台逐张补缩略图；删除改引用检查、保存失败回滚；改 store/album+css/camera/phone 宿主；自检+单测+无头实测绿
 - 2026-12-31 存储自动清理可选：默认关闭全保留、轻度清临时无引用、深度含大图压缩；后台压缩/孤儿回收受开关控制；改 store/storage/data.css；无头+自检绿

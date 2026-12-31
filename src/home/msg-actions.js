@@ -136,6 +136,8 @@
     let suppressEl = null;
     let suppressTimer = null;
     let lastPointer = 'mouse';
+    let lastOpenEl = null;
+    let lastOpenAt = 0;
 
     function ptrKind(e) {
       const t = e && e.pointerType ? e.pointerType : '';
@@ -191,6 +193,10 @@
         const el = pressEl;
         pressEl = null;
         if (!el || !el.isConnected) return;
+        /* contextmenu 已经为同一条消息弹过菜单：不再重复触发 */
+        if (lastOpenEl === el && Date.now() - lastOpenAt < 700) return;
+        lastOpenEl = el;
+        lastOpenAt = Date.now();
         suppress = true;
         suppressEl = el;
         try { if (navigator.vibrate) navigator.vibrate(8); } catch (err) {}
@@ -226,7 +232,16 @@
       if (opts.skip && opts.skip(item, e)) return;
       if (!isTouch(e) && hasSelectionIn(item)) return;
       e.preventDefault();
-      if (suppress) return;
+      /* contextmenu 先到就取消长按计时器，避免 480ms 后再弹一次 */
+      cancelPress();
+      if (suppress && suppressEl === item) return;
+      if (lastOpenEl === item && Date.now() - lastOpenAt < 700) return;
+      lastOpenEl = item;
+      lastOpenAt = Date.now();
+      if (isTouch(e)) {
+        suppress = true;
+        suppressEl = item;
+      }
       if (typeof opts.onOpen === 'function') opts.onOpen(item, e.clientX, e.clientY, e);
     }
     container.addEventListener('pointerdown', onDown, { passive: true });

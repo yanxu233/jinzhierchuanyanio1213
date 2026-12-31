@@ -898,7 +898,7 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
 }
 .x-trend:hover{background:var(--x-hover)}
 .x-trend small{font-size:13px;color:var(--x-dim)}
-.x-trend b{display:block;margin-top:2px;font-size:15px;font-weight:700;color:var(--x-text)}
+.x-trend b{display:block;margin-top:2px;font-size:15px;font-weight:700;line-height:1.45;color:var(--x-text);white-space:normal;overflow-wrap:anywhere}
 .x-trend span{display:block;margin-top:3px;font-size:13px;color:var(--x-dim)}
 
 /* ---- 通知 ---- */
@@ -1459,16 +1459,34 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
   padding:2px 8px 0;font-size:12px;color:var(--x-dim);
 }
 .x-gif-panel{
-  flex:none;display:flex;gap:8px;
+  flex:none;display:flex;align-items:center;gap:8px;
   padding:10px 12px;border-top:1px solid var(--x-line);
   background:var(--x-bg);overflow-x:auto;scrollbar-width:none;
 }
 .x-gif-panel::-webkit-scrollbar{display:none}
-.x-gif-panel button{
-  width:64px;height:64px;flex:none;border-radius:14px;
-  overflow:hidden;background:var(--x-ava);
+.x-gif-panel .x-gif-cell{
+  width:64px;height:64px;flex:none;border-radius:14px;padding:0;
+  overflow:hidden;background:var(--x-ava);display:block;
 }
-.x-gif-panel img{width:100%;height:100%;object-fit:cover;display:block}
+.x-gif-panel .x-gif-cell img{width:100%;height:100%;object-fit:cover;display:block}
+.x-gif-item{position:relative;flex:none;width:64px;height:64px}
+.x-gif-item .x-gif-cell{width:100%;height:100%}
+.x-gif-panel .x-gif-del{
+  position:absolute;right:-5px;top:-5px;z-index:1;
+  width:20px;height:20px;padding:0;border-radius:50%;
+  display:grid;place-items:center;font-size:13px;line-height:1;
+  color:var(--x-bg);background:var(--x-text);
+  box-shadow:0 0 0 1.5px var(--x-bg);
+}
+.x-gif-add{
+  width:64px;height:64px;flex:none;border-radius:14px;padding:0;
+  border:1px dashed var(--x-line);background:var(--x-chip);color:var(--x-dim);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  font-size:10.5px;line-height:1.2;
+}
+.x-gif-add span{font-size:20px;line-height:1}
+.x-gif-add em{font-style:normal}
+.x-gif-ph{display:grid;place-items:center;width:100%;height:100%;font-size:10px;color:var(--x-dim)}
 
 @media (max-width:380px){
   .x-item{padding:11px 12px}

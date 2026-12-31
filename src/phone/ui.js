@@ -729,6 +729,10 @@
         if (!UIX.open) return;
         if (UIX.app === 'chat') markChatSeen();
         stopApp();
+        try {
+          if (window.Y && Y.store && Y.store.media && typeof Y.store.media.releaseMemory === 'function') Y.store.media.releaseMemory();
+          if (window.Y && Y.store && typeof Y.store.dropChatCache === 'function') Y.store.dropChatCache();
+        } catch (errMem) {}
         UIX.open = false;
         UIX.chatUnread = false;
         UIX.unlocked = false;

@@ -642,6 +642,8 @@
             '<div class="rp-line"><span class="rp-k">写入保护日志（临时）</span><b id="d-wal">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">会话临时数据</span><b id="d-session">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">整站已用 / 配额</span><b id="d-quota">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">大文本压缩</span><b id="d-comp">…</b></div>' +
+            '<div class="rp-line"><span class="rp-k">冷数据内存</span><b id="d-mem">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">持久存储</span><b id="d-persist">…</b></div>' +
             '<div class="rp-line"><span class="rp-k">写入状态</span><b id="d-health">…</b></div>' +
             '<div class="store-sub">业务键占用排行（从大到小，前 10 项）</div>' +
@@ -709,6 +711,8 @@
       const sessionEl = $('#d-session', el);
       const matidb = $('#d-matidb', el);
       const quota = $('#d-quota', el);
+      const compEl = $('#d-comp', el);
+      const memEl = $('#d-mem', el);
       const persist = $('#d-persist', el);
       const healthEl = $('#d-health', el);
       const lastEl = $('#d-lastbackup', el);
@@ -718,6 +722,19 @@
       if (lastEl) {
         const at = backupAt();
         lastEl.textContent = at ? backupDayText(at) : '还没有备份过';
+      }
+      if (compEl) {
+        let on = false;
+        try { on = !!(window.YanioStorage && typeof window.YanioStorage.compression === 'function' && window.YanioStorage.compression()); } catch (e) {}
+        compEl.textContent = on ? '已开启（无损，自动压缩 IndexedDB 大文本）' : '浏览器不支持（按原文保存）';
+      }
+      if (memEl) {
+        try {
+          const ms = window.YanioStorage && typeof window.YanioStorage.memoryStats === 'function' ? window.YanioStorage.memoryStats() : null;
+          if (!ms) memEl.textContent = '未知';
+          else if (!ms.compressedKeys) memEl.textContent = '暂未压缩（热键保持明文）';
+          else memEl.textContent = ms.compressedKeys + ' 项已压缩 · 估算 ' + fmt(ms.approxChars * 2) + ' · 按需解压缓存 ' + fmt(ms.decodedChars * 2);
+        } catch (e) { memEl.textContent = '读不到'; }
       }
 
       const ls = localStats();
@@ -1521,7 +1538,6 @@
 
   /* ---------------- 自动清理（可选模式；默认关闭 = 所有数据原样保留） ---------------- */
   const AUTO_CLEAN_WEEK = 7 * 86400000;
-  const AUTO_CLEAN_QUOTA_GAP = 24 * 3600000;
   let autoCleanTimer = 0;
   let autoCleanBusy = false;
 
@@ -1541,9 +1557,9 @@
       if (st.mode === 'off') {
         desc = '关闭（默认）：不自动删除、不自动压缩，所有数据完整保留；只做无损的本地格式迁移。';
       } else if (st.mode === 'light') {
-        desc = '轻度清理：只清临时与无引用数据（旧内联图迁入媒体库、无引用图片/截图、旧版离线缓存、孤立分块），不动聊天 / 字卡 / 动态 / 相册 / 书 / 设置，也不压缩图片。';
+        desc = '轻度清理：只清临时与无引用数据（旧内联图迁入媒体库、无引用图片/截图、旧版离线缓存、孤立分块），不动聊天 / 字卡 / 动态 / 相册 / 书 / 设置，也不压缩图片；开启后每周空闲执行一次。';
       } else {
-        desc = '深度整理：包含轻度清理的全部内容，并把仍在用的大图转成 WebP（最长边 1080，清晰度略降）。';
+        desc = '深度整理：包含轻度清理的全部内容，并把仍在用的大图转成 WebP（最长边 1080，清晰度略降）；开启后每周空闲执行一次。';
       }
       const last = st.lastAt
         ? ('上次自动清理：' + backupDayText(st.lastAt) + (st.lastFreed ? '，释放约 ' + fmt(st.lastFreed) : ''))
@@ -1585,7 +1601,6 @@
     const freed = (leg.savedBytes || 0) + (orph.removedBytes || 0) + (oc.bytes || 0) +
       (cgc.bytes || 0) + (cmp.savedBytes || 0);
     const extra = { lastAt: Date.now(), lastFreed: freed };
-    if (trigger === 'quota') extra.quotaAt = extra.lastAt;
     const cur = S.autoCleanState();
     S.setAutoCleanMode(cur.mode || st.mode, extra);
     try { syncAutoCleanUI(document); } catch (e) {}
@@ -1611,18 +1626,9 @@
       const st = S.autoCleanState();
       if (st.mode === 'off' || autoCleanBusy || autoCleanTimer) return;
       const now = Date.now();
+      /* 只按每周节奏触发，不看存储配额百分比（本地存储按需扩容，不该因比例触发清理） */
       if (!st.lastAt || now - st.lastAt >= AUTO_CLEAN_WEEK) {
         scheduleAutoClean(6000, 'auto');
-        return;
-      }
-      if (navigator.storage && navigator.storage.estimate) {
-        navigator.storage.estimate().then(function (q) {
-          if (!q || !(q.quota > 0) || q.usage / q.quota < 0.85) return;
-          const cur = S.autoCleanState();
-          if (cur.mode === 'off' || autoCleanBusy || autoCleanTimer) return;
-          if (Date.now() - (cur.quotaAt || 0) < AUTO_CLEAN_QUOTA_GAP) return;
-          scheduleAutoClean(4000, 'quota');
-        }, function () {});
       }
     } catch (e) {}
   }

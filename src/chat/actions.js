@@ -396,6 +396,7 @@
 
   /* ---------- 操作菜单：贴着被按的消息上方弹出（不是整页面板） ---------- */
   var menuPop = null;
+  var menuOpenedAt = 0;
 
   function closeMenu(){
     if(!menuPop) return;
@@ -439,6 +440,7 @@
   function openMenu(item){
     if(!item) return;
     closeMenu();
+    menuOpenedAt = Date.now();
     var host = document.createElement('div');
     host.className = 'ma-pop';
     host.innerHTML =
@@ -731,6 +733,8 @@
       var it = msgOf(pressEl);
       pressEl = null;
       if(!it) return;
+      /* contextmenu 已经弹出同一消息的菜单：不再重复弹一次 */
+      if(menuPop && menuPop.anchor === it.el && Date.now() - menuOpenedAt < 700) return;
       suppressClick = true;
       try { if(navigator.vibrate) navigator.vibrate(8); } catch(err) {}
       openMenu(it);
@@ -763,6 +767,9 @@
        触屏长按统一弹站内操作菜单 */
     if(!isTouchPointer(e) && hasSelectionIn(art)) return;
     e.preventDefault();
+    /* contextmenu 先到就取消长按计时器；同一消息已开菜单不重开 */
+    cancelPress();
+    if(menuPop && menuPop.anchor === art && Date.now() - menuOpenedAt < 700) return;
     var it = msgOf(art);
     if(it) openMenu(it);
   });

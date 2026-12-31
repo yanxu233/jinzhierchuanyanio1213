@@ -45,10 +45,176 @@
   ];
   const FALLBACK_REPLY = ['嗯，我在。', '然后呢？', '我在听。', '这样啊。', '慢慢说，不着急。'];
 
+  /* 联系人手机视角（src/phone/home-host.js 声明 H.pov='ta'）：
+     读写同一份 yanio.tchat.v1，只在读/写边界把「手机机主（联系人）」摆成 me、
+     「对面（用户）」摆成 ta，原生渲染 / 长按 / 表情包 / 语音都原样复用。 */
+  const POV = !!(H && H.pov === 'ta');
+  function povOwnerCid() {
+    try {
+      const CC = C();
+      if (CC && typeof CC.activeId === 'function') {
+        const id = String(CC.activeId() || '');
+        if (id) return id;
+      }
+    } catch (e) {}
+    return 'ta';
+  }
+  function povUserName() {
+    try {
+      const ID = window.Y && window.Y.store && window.Y.store.identity;
+      const v = ID && typeof ID.get === 'function' ? ID.get('chat') : null;
+      let n = v && v.me ? String(v.me).trim() : '';
+      if (n && n !== '我' && n !== '序') return n.slice(0, 24);
+    } catch (e) {}
+    try {
+      const p = window.Y && window.Y.chat && typeof window.Y.chat.profile === 'function' ? window.Y.chat.profile() : null;
+      let n = p && p.me ? String(p.me).trim() : '';
+      if (n && n !== '我' && n !== '序') return n.slice(0, 24);
+    } catch (e) {}
+    return '用户';
+  }
+  function povUserAvatar() {
+    try {
+      const ID = window.Y && window.Y.store && window.Y.store.identity;
+      const v = ID && typeof ID.get === 'function' ? ID.get('chat') : null;
+      if (v) return String(v.meAvatar || v.meAvatarRef || '');
+    } catch (e) {}
+    return '';
+  }
+  function povOwnerName(cid) {
+    try {
+      const CC = C();
+      const n = CC && typeof CC.name === 'function' ? CC.name(cid || povOwnerCid(), 'chat') : '';
+      if (n) return String(n);
+    } catch (e) {}
+    return '联系人';
+  }
+  function povSwapSide(from) {
+    if (from === 'me') return 'ta';
+    if (from === 'ta') return 'me';
+    if (from === 'them') return 'me';
+    return from;
+  }
+  function povViewDoc(d, cid) {
+    if (!d || typeof d !== 'object') return d;
+    const favs = povFavs() || {};
+    if (Array.isArray(d.messages)) {
+      d.messages = d.messages.map(function (m) {
+        if (!m || typeof m !== 'object') return m;
+        const o = Object.assign({}, m);
+        o.from = povSwapSide(o.from);
+        if (o.quote && o.quote.from) o.quote = Object.assign({}, o.quote, { from: povSwapSide(o.quote.from) });
+        const fe = o.id ? favs[povFavKey(cid, o.id)] : null;
+        if (fe && fe.at) o.fav = fe.at; else delete o.fav;
+        return o;
+      });
+    }
+    d.unread = 0;
+    return d;
+  }
+  function povRawStore() {
+    try {
+      const raw = localStorage.getItem(TC_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      return o && typeof o === 'object' ? o : null;
+    } catch (e) { return null; }
+  }
+  function povStoreOut(s) {
+    if (!s || typeof s !== 'object') return s;
+    const raw = povRawStore();
+    const cid = povOwnerCid();
+    const och = raw && raw.chats && raw.chats[cid] ? raw.chats[cid] : null;
+    const orig = {};
+    if (och && Array.isArray(och.messages)) och.messages.forEach(function (m) { if (m && m.id) orig[String(m.id)] = m; });
+    const ch = s.chats && s.chats[cid];
+    if (ch && typeof ch === 'object') {
+      povWriteDraft(cid, ch.draft);
+      ch.draft = och && och.draft ? och.draft : '';
+      ch.unread = och && Number(och.unread) ? Number(och.unread) : 0;
+      if (!Array.isArray(ch.messages)) ch.messages = [];
+      const favs = povFavs();
+      let favChanged = false;
+      ch.messages = ch.messages.map(function (v) {
+        if (!v || typeof v !== 'object') return v;
+        const out = Object.assign({}, v);
+        const o = v.id ? orig[String(v.id)] : null;
+        const storedFrom = povSwapSide(v.from);
+        out.from = storedFrom;
+        if (v.quote && v.quote.from) out.quote = Object.assign({}, v.quote, { from: povSwapSide(v.quote.from) });
+        if (o && o.fav) out.fav = o.fav; else delete out.fav;
+        if (storedFrom === 'ta') {
+          if (o) { if (o.viaPhone) out.viaPhone = 1; else delete out.viaPhone; }
+          else out.viaPhone = 1;
+        } else if (o && o.viaPhone) out.viaPhone = 1;
+        else if (!o) delete out.viaPhone;
+        if (favs && v.id) {
+          const key = povFavKey(cid, v.id);
+          const cur = favs[key];
+          const viewFav = v.fav ? (Number(v.fav) || Date.now()) : 0;
+          if (viewFav && (!cur || Number(cur.at) !== viewFav)) {
+            favs[key] = {
+              box: 'tchat', cid: String(cid), id: String(v.id), at: viewFav,
+              msgAt: Number(v.at) || Date.now(), mine: storedFrom === 'ta',
+              viaPhone: !!out.viaPhone,
+              text: String(previewOf(v) || v.text || '[消息]').slice(0, 160)
+            };
+            favChanged = true;
+          } else if (!viewFav && cur) {
+            delete favs[key];
+            favChanged = true;
+          }
+        }
+        return out;
+      });
+      if (favChanged) { try { if (Y.phoneData && typeof Y.phoneData.save === 'function') Y.phoneData.save(); } catch (e) {} }
+    }
+    if (raw) {
+      s.active = raw.active != null ? raw.active : '';
+      s.pending = raw.pending && typeof raw.pending === 'object' ? raw.pending : {};
+      s.topSearch = raw.topSearch;
+    }
+    return s;
+  }
+  function povMaybeCaught() {
+    if (!POV) return;
+    if (Math.random() > 0.28) return;
+    const lines = ['梦角好像看到了…', '手机被拿走了？', '锁屏亮了一下', '有人往这边看了一眼'];
+    try { toast(lines[Math.floor(Math.random() * lines.length)]); } catch (e) {}
+    try { if (window.Y && Y.phoneData && typeof Y.phoneData.catchUsingPhone === 'function') Y.phoneData.catchUsingPhone('有人用你的手机发了消息'); } catch (e) {}
+  }
+  function povPhoneDoc() {
+    try { return window.Y && Y.phoneData && typeof Y.phoneData.get === 'function' ? Y.phoneData.get() : null; } catch (e) { return null; }
+  }
+  function povReadDraft(cid) {
+    const d = povPhoneDoc();
+    if (!d || !d.boxDrafts || typeof d.boxDrafts !== 'object') return '';
+    return String(d.boxDrafts['tchat:' + cid] || '');
+  }
+  function povWriteDraft(cid, val) {
+    const d = povPhoneDoc();
+    if (!d) return;
+    if (!d.boxDrafts || typeof d.boxDrafts !== 'object' || Array.isArray(d.boxDrafts)) d.boxDrafts = {};
+    const key = 'tchat:' + cid;
+    const next = String(val || '').slice(0, 4000);
+    const cur = String(d.boxDrafts[key] || '');
+    if (cur === next) return;
+    if (next) d.boxDrafts[key] = next; else delete d.boxDrafts[key];
+    try { if (Y.phoneData && typeof Y.phoneData.save === 'function') Y.phoneData.save(); } catch (e) {}
+  }
+  function povFavKey(cid, id) { return 'tchat:' + String(cid) + ':' + String(id); }
+  function povFavs() {
+    const d = povPhoneDoc();
+    if (!d) return null;
+    if (!d.boxFavs || typeof d.boxFavs !== 'object' || Array.isArray(d.boxFavs)) d.boxFavs = {};
+    return d.boxFavs;
+  }
+
   function C() {
     try { return (window.Y && window.Y.contacts) || (H && H.contacts) || null; } catch (e) { return null; }
   }
   function chatContacts() {
+    if (POV) return [{ id: povOwnerCid(), name: povUserName(), avatarSrc: povUserAvatar() }];
     const CC = C();
     let list = (CC && CC.list && CC.list()) || [];
     if (CC && typeof CC.accountOn === 'function') {
@@ -75,6 +241,7 @@
     } catch (e) { return true; }
   }
   function markTchatActive(cid) {
+    if (POV) return;
     try {
       const R0 = window.Y && window.Y.reply;
       if (R0 && typeof R0.markActiveBox === 'function') R0.markActiveBox('tchat', cid || UI.cid || undefined);
@@ -132,9 +299,11 @@
     return '';
   }
   function avatarUrl(cid) {
+    if (POV) return povUserAvatar();
     try { const CC = C(); return CC && CC.avatarSrc ? CC.avatarSrc(cid) : ''; } catch (e) { return ''; }
   }
   function contactName(cid) {
+    if (POV) return povUserName();
     try { const CC = C(); return (CC && CC.name && CC.name(cid, 'chat')) || '联系人'; } catch (e) { return '联系人'; }
   }
   function personGlyph() {
@@ -155,10 +324,17 @@
     if (!o.pending || typeof o.pending !== 'object' || Array.isArray(o.pending)) o.pending = {};
     if (!o.v) o.v = 1;
     if (typeof o.active !== 'string') o.active = '';
+    if (POV) {
+      const cid = povOwnerCid();
+      if (o.chats[cid] && typeof o.chats[cid] === 'object') povViewDoc(o.chats[cid], cid);
+      else o.chats[cid] = { messages: [] };
+      o.chats[cid].draft = povReadDraft(cid);
+    }
     return o;
   }
   function writeStore(s) {
     try {
+      if (POV) s = povStoreOut(s);
       if (window.Y && Y.store && typeof Y.store.saveRaw === 'function') return Y.store.saveRaw(TC_KEY, s) !== false;
       localStorage.setItem(TC_KEY, JSON.stringify(s));
       return true;
@@ -219,6 +395,7 @@
     }
     d.messages.push(m);
     const silent = !!(fields && (fields.silent || fields.fwd));
+    if (POV && from === 'me' && !silent) povMaybeCaught();
     const viewing = from === 'ta' && !silent && viewingChat(cid);
     if (from === 'ta' && !silent) {
       if (viewing) d.unread = 0;
@@ -380,6 +557,7 @@
     if (alive() && UI.cid === cid) renderMessages(false);
   }
   async function runReply(cid, text) {
+    if (POV) return;
     if (!appInstalled()) return;
     const CC = C();
     if (!CC || !CC.get(cid)) return;
@@ -468,6 +646,7 @@
     tchatBgRunLocked();
   }
   function tchatBgRunLocked() {
+    if (POV) return;
     if (!appInstalled()) {
       try { const st = readStore(); st.pending = {}; writeStore(st); } catch (e) {}
       return;
@@ -529,10 +708,11 @@
     scheduleTchatBg();
   }
   function tchatBgKick() {
-    if (typeof window === 'undefined' || !H) return;
+    if (POV || typeof window === 'undefined' || !H) return;
     try { tchatBgRun(); } catch (e) { try { scheduleTchatBg(); } catch (e2) {} }
   }
   function scheduleTchatWenxinAnswer(cid, wq) {
+    if (POV) return;
     if (!cid || !appInstalled()) return;
     if (!permCan('reply', cid)) return;
     const W = window.YanioWenxinAnswer;
@@ -576,6 +756,7 @@
     }
   };
   function scheduleReply(cid, text) {
+    if (POV) return;
     if (!cid) return;
     if (!appInstalled()) return;
     if (!permCan('reply', cid)) return;
@@ -635,6 +816,7 @@
     saveDoc(cid, d);
   }
   function relayOutgoing(cid, m) {
+    if (POV) return;
     try {
       if (!cid || !m || !H.relay || typeof H.relay.outgoing !== 'function') return;
       const kind = m.kind || 'text';
@@ -713,7 +895,7 @@
       markTchatActive(cid);
       if (sent) {
         relayOutgoing(cid, sent);
-        try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
+        if (!POV) try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
       }
       renderMessages(true);
       try { if (H.msgActions && H.msgActions.autoSaveToAlbum) H.msgActions.autoSaveToAlbum(ref, '聊天图片'); } catch (e) {}
@@ -723,6 +905,7 @@
     });
   }
   function plusPanelHtml() {
+    const POV_OK = { 'plus-image': 1, 'plus-camera': 1, 'plus-voice': 1, 'plus-call': 1 };
     const items = [
       { act: 'plus-image', label: '相册',
         ic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="8.5" cy="9.8" r="1.3"/><path d="M5 16.5l4.5-4.4 3 3 2.3-2.2 4 3.8"/></svg>' },
@@ -743,7 +926,8 @@
       { act: 'plus-touch', label: '触碰',
         ic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/><path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/><path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-2 0-3.5-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>' }
     ];
-    return '<div class="tc-plus-grid" role="group" aria-label="更多功能">' + items.map(function (it) {
+    const shown = POV ? items.filter(function (it) { return POV_OK[it.act]; }) : items;
+    return '<div class="tc-plus-grid" role="group" aria-label="更多功能">' + shown.map(function (it) {
       return '<button type="button" class="tc-plus-item" data-tc="' + it.act + '" aria-label="' + it.label + '">' +
         '<span class="tc-plus-ic">' + it.ic + '</span><span>' + it.label + '</span></button>';
     }).join('') + '</div>';
@@ -776,6 +960,11 @@
     const cid = UI.cid;
     if (!cid) return;
     setPlusOpen(false);
+    if (POV) {
+      const names = { gift: '礼物', music: '音乐', snow: '雪迹', wenxin: '问心', touch: '触碰' };
+      toast('请到桌面 tchat 里使用' + (names[tool] || ''));
+      return;
+    }
     const Q = window.YanioChatQuick;
     if (!Q || typeof Q.open !== 'function') { toast('快捷功能还没准备好'); return; }
     Q.open(tool, { box: 'tchat', cid: cid, name: contactName(cid) });
@@ -857,7 +1046,7 @@
     markTchatActive(cid);
     if (sent) {
       relayOutgoing(cid, sent);
-      try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
+      if (!POV) try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
     }
     renderMessages(true);
     scheduleReply(cid, fields.text || '图片');
@@ -1717,7 +1906,7 @@
     markTchatActive(cid);
     if (sent) {
       relayOutgoing(cid, sent);
-      try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
+      if (!POV) try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
     }
     renderMessages(true);
     scheduleReply(cid, item.src ? (item.catKey === 'sticker' ? '表情' : '图片') : (item.kind === 'emoji' ? '表情' : String(item.text || '').slice(0, 200)));
@@ -1765,6 +1954,7 @@
   function openContact(cid) {
     const CC = C();
     if (!CC || !cid) return;
+    if (POV) cid = povOwnerCid();
     if (UI.draftTimer) { clearTimeout(UI.draftTimer); UI.draftTimer = 0; }
     if (UI.selectCtl) { const old = UI.selectCtl; UI.selectCtl = null; try { old.stop(); } catch (e) {} }
     if (UI.voiceMode && tcRec) tcFinishHold(false);
@@ -1801,7 +1991,7 @@
     markTchatActive(cid);
     if (sent) {
       relayOutgoing(cid, sent);
-      try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
+      if (!POV) try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
     }
     renderMessages(true);
     syncComposerState();
@@ -2210,9 +2400,9 @@
     const list = chatContacts();
     const storedActive = readStore().active;
     let hasStored = storedActive && list.some(function (c) { return c.id === storedActive; });
-    UI.cid = hasStored ? storedActive
-      : ((list.some(function (c) { return c.id === (CC && CC.activeId && CC.activeId()); }) ? CC.activeId() : '') || (list[0] || {}).id || '');
-    const hubT = H && H._hubAccountTarget;
+    UI.cid = POV ? povOwnerCid() : (hasStored ? storedActive
+      : ((list.some(function (c) { return c.id === (CC && CC.activeId && CC.activeId()); }) ? CC.activeId() : '') || (list[0] || {}).id || ''));
+    const hubT = !POV && H && H._hubAccountTarget;
     if (hubT && hubT.app === 'tchat') {
       H._hubAccountTarget = null;
       const wantCid = String(hubT.cid || '');
@@ -2245,10 +2435,10 @@
     UI.selectCtl = null;
     UI.draftTimer = 0;
     try {
-      const rt = H._chatboxTarget;
+      const rt = !POV && H && H._chatboxTarget;
       if (rt && rt.box === 'tchat' && rt.cid && CC && typeof CC.get === 'function' && CC.get(rt.cid) &&
           (!Number(rt.at) || Date.now() - Number(rt.at) <= 60000)) {
-        UI.cid = String(rt.cid);
+        if (!POV) UI.cid = String(rt.cid);
         H._chatboxTarget = null;
       }
     } catch (e) {}
@@ -2286,7 +2476,7 @@
           renderSearch();
           return;
         }
-        if (a === 'manage') { try { H.openApp('contacts'); } catch (err) {} return; }
+        if (a === 'manage') { if (POV) { toast('请在桌面通讯录管理联系人'); return; } try { H.openApp('contacts'); } catch (err) {} return; }
         if (a === 'plus') { setPlusOpen(!UI.plusOpen); return; }
         if (a === 'plus-image' || a === 'plus-camera') {
           setPlusOpen(false);
@@ -2550,7 +2740,7 @@
       markTchatActive(cid);
       if (sent) {
         relayOutgoing(cid, sent);
-        try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
+        if (!POV) try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
       }
       if (fields.kind === 'wenxin' && fields.wenxin) scheduleTchatWenxinAnswer(cid, fields.wenxin);
       else if (fields.kind === 'music' && fields.music && (fields.music.invite || fields.music.inviteId)) { /* 一起听邀请由音乐模块答复 */ }
@@ -2586,23 +2776,28 @@
     }
   });
 
-  /* 后台收回复：脚本预热后就开始跑，不依赖面板打开；回前台 / 切页面 / 刷新都会补算 */
-  try { scheduleTchatBg(); } catch (e) {}
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) tchatBgKick();
-  });
-  window.addEventListener('focus', function () { tchatBgKick(); });
-  window.addEventListener('pageshow', function () { tchatBgKick(); });
-  window.addEventListener('yanio:panel-close', function () { try { scheduleTchatBg(true); } catch (e) {} });
-  window.addEventListener('storage', function (e) {
-    if (!e || e.key !== TC_KEY || alive()) return;
-    try { scheduleTchatBg(true); } catch (err) {}
-  });
-  window.addEventListener('yanio-state-write', function (e) {
-    if (!e || !e.detail || e.detail.key !== TC_KEY || alive()) return;
-    try { scheduleTchatBg(); } catch (err) {}
-  });
-  setTimeout(function () { try { tchatBgRun(); } catch (e) {} }, 1200);
+  /* 后台收回复：脚本预热后就开始跑，不依赖面板打开；回前台 / 切页面 / 刷新都会补算
+     联系人手机视角（POV）不跑自动回复队列，回复由桌面那边负责 */
+  if (!POV) {
+    try { scheduleTchatBg(); } catch (e) {}
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) tchatBgKick();
+    });
+    window.addEventListener('focus', function () { tchatBgKick(); });
+    window.addEventListener('pageshow', function () { tchatBgKick(); });
+    window.addEventListener('yanio:panel-close', function () { try { scheduleTchatBg(true); } catch (e) {} });
+    window.addEventListener('storage', function (e) {
+      if (!e || e.key !== TC_KEY || alive()) return;
+      try { scheduleTchatBg(true); } catch (err) {}
+    });
+    window.addEventListener('yanio-state-write', function (e) {
+      if (!e || !e.detail || e.detail.key !== TC_KEY || alive()) return;
+      try { scheduleTchatBg(); } catch (err) {}
+    });
+    setTimeout(function () { try { tchatBgRun(); } catch (e) {} }, 1200);
+  } else {
+    try { window.addEventListener('storage', function (e) { if (e && e.key === TC_KEY && alive()) renderAll(false); }); } catch (e) {}
+  }
 
   H.chatboxView = H.chatboxView || {};
   H.chatboxView.tchat = function (cid) { return viewingChat(cid); };

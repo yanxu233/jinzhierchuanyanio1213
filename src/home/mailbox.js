@@ -150,10 +150,36 @@
     } catch (e) {}
     return '';
   }
+  const MAX_LETTER_IMGS = 9;
+  function normLetterImgs(list) {
+    const out = [];
+    const seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (x) {
+      const s = String(x == null ? '' : x).trim();
+      if (!s || seen[s] || !validImgSrc(s)) return;
+      seen[s] = 1;
+      out.push(s);
+    });
+    return out.slice(0, MAX_LETTER_IMGS);
+  }
   function letterImgsOf(l) {
     if (!l) return [];
-    if (Array.isArray(l.imgs)) return l.imgs.filter(function (x) { return typeof x === 'string' && x; });
-    return l.img ? [String(l.img)] : [];
+    if (Array.isArray(l.imgs)) return normLetterImgs(l.imgs);
+    return l.img ? normLetterImgs([l.img]) : [];
+  }
+  function draftOf(box) {
+    const d = box && box.draft;
+    if (!d || typeof d !== 'object') return null;
+    const imgs = normLetterImgs(Array.isArray(d.imgs) ? d.imgs : (d.img ? [d.img] : []));
+    const out = {
+      title: String(d.title || '').slice(0, 40),
+      body: String(d.body || '').slice(0, 1600),
+      paper: PAPERS.some(function (p) { return p.id === d.paper; }) ? d.paper : 'ivory',
+      replyTo: String(d.replyTo || ''),
+      imgs: imgs
+    };
+    if (!out.title && !out.body && !imgs.length) return null;
+    return out;
   }
   function mediaImgHtml(ref, alt) {
     const s = String(ref || '');
@@ -665,11 +691,16 @@
       tab: 'in',
       openId: '',
       paper: 'ivory',
-      composeReplyTo: ''
+      composeReplyTo: '',
+      composeImgs: [],
+      stickerOpen: false,
+      stickerTab: 'sticker'
     };
     let draftTimer = 0;
     let dueTimer = 0;
     let rootEl = root;
+    let composeStkFlat = [];
+    let composeCaret = null;
 
     function mountHeadAct() {
       const acts = document.getElementById('panel-acts');
@@ -679,7 +710,12 @@
       const btn = acts.querySelector('#mb-head-set');
       if (btn) btn.addEventListener('click', function (e) {
         e.preventDefault();
-        if (state.view === 'compose') flushDraft();
+        if (state.view === 'compose') {
+          flushDraft();
+          state.composeImgs = [];
+          state.stickerOpen = false;
+          composeCaret = null;
+        }
         state.view = state.view === 'settings' ? 'list' : 'settings';
         state.openId = '';
         paint(true);
@@ -706,13 +742,15 @@
       const b = boxOf(doc, cid);
       const t = rootEl.querySelector('#mb-title');
       const body = rootEl.querySelector('#mb-body');
+      const imgs = normLetterImgs(state.composeImgs);
       const val = {
         title: String((t && t.value) || '').slice(0, 40),
         body: String((body && body.value) || '').slice(0, 1600),
         paper: state.paper,
-        replyTo: state.composeReplyTo || ''
+        replyTo: state.composeReplyTo || '',
+        imgs: imgs
       };
-      if (val.title || val.body) b.draft = val;
+      if (val.title || val.body || imgs.length) b.draft = val;
       else b.draft = null;
       saveDoc(doc);
     }
@@ -720,13 +758,16 @@
     function openCompose(replyTo) {
       const doc = readDoc();
       const b = boxOf(doc, cid);
-      const draft = b.draft || {};
+      const draft = draftOf(b);
       state.view = 'compose';
       state.composeReplyTo = replyTo || '';
-      const useDraft = String(draft.replyTo || '') === String(state.composeReplyTo);
+      const useDraft = !!draft && draft.replyTo === String(state.composeReplyTo);
       state.paper = (useDraft && draft.paper) || 'ivory';
+      state.composeImgs = useDraft ? draft.imgs.slice() : [];
+      state.stickerOpen = false;
+      composeCaret = null;
       state.openId = '';
-      let title = useDraft ? (draft.title || '') : '';
+      let title = useDraft ? draft.title : '';
       if (replyTo) {
         const orig = findLetter(replyTo);
         if (orig) title = '回信 · ' + (orig.title || '无题');
@@ -735,7 +776,7 @@
       const t = rootEl.querySelector('#mb-title');
       if (t) t.value = title || '';
       const body = rootEl.querySelector('#mb-body');
-      if (body) body.value = useDraft ? (draft.body || '') : '';
+      if (body) body.value = useDraft ? draft.body : '';
       updateCounter();
     }
 
@@ -745,12 +786,55 @@
       if (c) c.textContent = String(body ? body.value.length : 0) + ' / 1600';
     }
 
+    function rememberCaret() {
+      const body = rootEl.querySelector('#mb-body');
+      if (!body) return;
+      if (typeof body.selectionStart === 'number') {
+        composeCaret = { start: body.selectionStart, end: typeof body.selectionEnd === 'number' ? body.selectionEnd : body.selectionStart };
+      }
+    }
+
+    function pickComposeSticker(idx) {
+      const it = composeStkFlat[idx];
+      if (!it) return;
+      if (it.src) {
+        const imgs = normLetterImgs(state.composeImgs);
+        if (imgs.indexOf(it.src) >= 0) { H.toast && H.toast('这张表情包已经夹进信里了'); return; }
+        if (imgs.length >= MAX_LETTER_IMGS) { H.toast && H.toast('一封信最多夹 ' + MAX_LETTER_IMGS + ' 张表情包'); return; }
+        state.composeImgs = imgs.concat([it.src]);
+        paint(false);
+        flushDraft();
+        return;
+      }
+      const body = rootEl.querySelector('#mb-body');
+      if (!body) return;
+      const txt = String(it.text || '').slice(0, 120);
+      if (!txt) return;
+      const raw = String(body.value || '');
+      let start = composeCaret ? composeCaret.start : raw.length;
+      let end = composeCaret ? composeCaret.end : raw.length;
+      if (start < 0) start = 0;
+      if (start > raw.length) start = raw.length;
+      if (end < start) end = start;
+      if (end > raw.length) end = raw.length;
+      const next = raw.slice(0, start) + txt + raw.slice(end);
+      if (next.length > 1600) { H.toast && H.toast('正文最多 1600 字'); return; }
+      body.value = next;
+      const pos = start + txt.length;
+      composeCaret = { start: pos, end: pos };
+      updateCounter();
+      try { body.setSelectionRange(pos, pos); } catch (e) {}
+      clearTimeout(draftTimer);
+      flushDraft();
+    }
+
     function sendLetter() {
       const t = rootEl.querySelector('#mb-title');
       const body = rootEl.querySelector('#mb-body');
       const title = String((t && t.value) || '').trim().slice(0, 40) || '无题';
       const text = String((body && body.value) || '').trim().slice(0, 1600);
-      if (!text) { H.toast && H.toast('先写一点想说的话吧'); if (body) body.focus(); return; }
+      const imgs = normLetterImgs(state.composeImgs);
+      if (!text && !imgs.length) { H.toast && H.toast('先写一点想说的话吧'); if (body) body.focus(); return; }
       const doc = readDoc();
       const b = boxOf(doc, cid);
       const now = Date.now();
@@ -770,6 +854,7 @@
         noReply: plan.noReply,
         replyDue: plan.due
       };
+      if (imgs.length) { letter.imgs = imgs; letter.img = imgs[0]; }
       b.letters.push(letter);
       b.draft = null;
       saveDoc(doc);
@@ -778,6 +863,9 @@
       state.tab = 'out';
       state.openId = letter.id;
       state.composeReplyTo = '';
+      state.composeImgs = [];
+      state.stickerOpen = false;
+      composeCaret = null;
       paint(true);
       H.toast && H.toast('信已经寄出了');
     }
@@ -908,6 +996,21 @@
         ? '还没有来信。<br>写一封过去，等 TA 慢慢回。'
         : (state.tab === 'out' ? '还没有寄出的信。<br>把想说的话折进信里吧。' : '还没有星标的信。<br>读信时点右上角的星，就能收藏在这里。');
 
+      const draft = draftOf(boxOf(doc, cid));
+      const draftHtml = draft ? (function () {
+        const dv = draft.body.replace(/\s+/g, ' ').trim();
+        const extra = draft.imgs.length ? (dv ? ' · ' : '') + '夹了 ' + draft.imgs.length + ' 张表情包' : '';
+        const prev = (dv ? dv.slice(0, 46) : '还没写正文') + extra;
+        return '<button type="button" class="mb-draft" data-mb-draft-open>' +
+          '<span class="mb-draft-ico" aria-hidden="true">✎</span>' +
+          '<span class="mb-draft-main">' +
+            '<b>' + (draft.replyTo ? '回信草稿' : '草稿') + ' · ' + esc(draft.title || '无题') + '</b>' +
+            '<em>' + esc(prev) + '</em>' +
+          '</span>' +
+          '<span class="mb-draft-go">继续写 ›</span>' +
+        '</button>';
+      })() : '';
+
       return '<div class="mb-app">' +
         '<div class="mb-head">' +
           '<div class="mb-head-row">' +
@@ -928,6 +1031,7 @@
           '<button type="button" class="' + (state.tab === 'out' ? 'on' : '') + '" data-mb-tab="out">寄出' + (cnt.outN ? '<em>' + cnt.outN + '</em>' : '') + '</button>' +
           '<button type="button" class="' + (state.tab === 'fav' ? 'on' : '') + '" data-mb-tab="fav">星标' + (cnt.favN ? '<em>' + cnt.favN + '</em>' : '') + '</button>' +
         '</div>' +
+        draftHtml +
         '<div class="mb-list">' + (items || '<div class="mb-empty"><span class="mb-empty-ico">✉</span><b>信箱里空空的</b><em>' + emptyText + '</em></div>') + '</div>' +
         '<p class="mb-note">' + BOX_NOTE + '</p>' +
       '</div>';
@@ -1058,14 +1162,108 @@
     }
 
     /* ---------------- 写信视图 ---------------- */
+    function composeStickerCats() {
+      const out = { sticker: [], image: [], emoji: [], kao: [] };
+      const M = window.Y && window.Y.materials;
+      try { if (M && M.invalidate) M.invalidate(); } catch (e) {}
+      const pool = function (path) {
+        if (!M || typeof M.pool !== 'function') return [];
+        try { return M.pool(cid, path) || []; } catch (e) { return []; }
+      };
+      const addImgs = function (path, kind) {
+        const seen = {};
+        pool(path).forEach(function (x) {
+          const src = String((x && x.src) || '').trim();
+          if (!validImgSrc(src) || seen[src]) return;
+          seen[src] = 1;
+          out[kind].push({ src: src, text: String((x && x.text) || (kind === 'sticker' ? '表情包' : '图片')) });
+        });
+      };
+      const addTexts = function (path, kind) {
+        const seen = {};
+        pool(path).forEach(function (x) {
+          if (x && x.src) return;
+          const txt = String((x && (x.text || x.title || x.name)) || '').trim();
+          if (!txt || seen[txt]) return;
+          seen[txt] = 1;
+          out[kind].push({ src: '', text: txt.slice(0, 120) });
+        });
+      };
+      addImgs('import.表情包', 'sticker');
+      addImgs('import.图片', 'image');
+      addTexts('import.emoji', 'emoji');
+      addTexts('import.颜文字', 'kao');
+      return out;
+    }
+
+    function composeImgsHtml() {
+      const imgs = normLetterImgs(state.composeImgs);
+      if (!imgs.length) return '';
+      return '<div class="mb-compose-imgs" aria-label="信里夹的表情包">' +
+        imgs.map(function (src, i) {
+          const img = mediaImgHtml(src, '信里夹的表情包') || '<span class="mb-comp-img-fail">图</span>';
+          return '<span class="mb-comp-img">' + img +
+            '<button type="button" class="mb-comp-img-del" data-mb-unimg="' + i + '" aria-label="移除这张表情包">×</button>' +
+          '</span>';
+        }).join('') +
+      '</div>';
+    }
+
+    function stickerPanelHtml() {
+      const cats = composeStickerCats();
+      const tabs = [
+        { k: 'sticker', label: '表情包' },
+        { k: 'emoji', label: 'emoji' },
+        { k: 'kao', label: '颜文字' },
+        { k: 'image', label: '图片' }
+      ];
+      let tab = state.stickerTab;
+      if (['sticker', 'emoji', 'kao', 'image'].indexOf(tab) < 0) tab = 'sticker';
+      if (!cats[tab]) tab = 'sticker';
+      state.stickerTab = tab;
+      const items = cats[tab] || [];
+      composeStkFlat = items;
+      const tabHtml = tabs.map(function (t) {
+        const on = t.k === tab;
+        const n = (cats[t.k] || []).length;
+        return '<button type="button" class="mb-stk-tab' + (on ? ' on' : '') + '" data-mb-stk-tab="' + t.k + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+          esc(t.label) + (n ? ' <em>' + n + '</em>' : '') + '</button>';
+      }).join('');
+      let bodyHtml = '';
+      if (!items.length) {
+        const name = tab === 'sticker' ? '表情包' : (tab === 'image' ? '图片' : (tab === 'emoji' ? 'emoji' : '颜文字'));
+        bodyHtml = '<div class="mb-stk-empty"><b>还没有' + name + '</b><span>去桌面「字卡库 → 自行添加字卡」选「' + name + '」添加，这里就会出现。</span></div>';
+      } else {
+        const cells = items.map(function (it, i) {
+          if (it.src) {
+            const img = mediaImgHtml(it.src, it.text || '表情包') || '<span class="mb-comp-img-fail">图</span>';
+            return '<button type="button" class="mb-stk-cell is-img" data-mb-stk-pick="' + i + '" aria-label="插入' + esc(it.text || '表情包') + '">' + img + '</button>';
+          }
+          const txt = String(it.text || '');
+          const cls = tab === 'kao' ? ' is-kao' : (txt.length > 2 ? ' is-small' : ' is-emoji');
+          return '<button type="button" class="mb-stk-cell is-text' + cls + '" data-mb-stk-pick="' + i + '" aria-label="插入' + esc(txt.slice(0, 24)) + '">' + esc(txt) + '</button>';
+        }).join('');
+        bodyHtml = '<div class="mb-stk-scroll"><div class="mb-stk-grid' + (tab === 'sticker' || tab === 'image' ? ' is-img' : (tab === 'kao' ? ' is-kao' : ' is-text')) + '">' + cells + '</div></div>';
+      }
+      return '<div class="mb-stk" role="group" aria-label="表情包面板">' +
+        '<div class="mb-stk-head">' +
+          '<div class="mb-stk-tabs" role="tablist" aria-label="表情分类">' + tabHtml + '</div>' +
+          '<button type="button" class="mb-stk-close" data-mb-stk-close>收起</button>' +
+        '</div>' +
+        bodyHtml +
+        '<p class="mb-stk-tip">点表情包直接夹进信里，点 emoji / 颜文字插到光标处；最多 ' + MAX_LETTER_IMGS + ' 张。</p>' +
+      '</div>';
+    }
+
     function composeHtml() {
-      const draft = boxOf(readDoc(), cid).draft || {};
+      const draft = draftOf(boxOf(readDoc(), cid));
       const replyOrig = state.composeReplyTo ? findLetter(state.composeReplyTo) : null;
       /* 草稿只在同一回复对象下恢复，避免给 A 写的半封信突然跑进给 B 的回信里 */
-      const useDraft = String(draft.replyTo || '') === String(state.composeReplyTo || '');
-      const titleVal = replyOrig ? '回信 · ' + (replyOrig.title || '无题') : (useDraft ? draft.title || '' : '');
-      const bodyVal = useDraft ? (draft.body || '') : '';
+      const useDraft = !!draft && draft.replyTo === String(state.composeReplyTo || '');
+      const titleVal = replyOrig ? '回信 · ' + (replyOrig.title || '无题') : (useDraft ? draft.title : '');
+      const bodyVal = useDraft ? draft.body : '';
       const paper = PAPERS.some(function (p) { return p.id === state.paper; }) ? state.paper : 'ivory';
+      if (!state.stickerOpen) composeStkFlat = [];
       return '<div class="mb-app mb-compose-app">' +
         '<div class="mb-read-top">' +
           '<button type="button" class="mb-back" data-mb-back>‹ 取消</button>' +
@@ -1081,8 +1279,16 @@
         '<div class="mb-compose paper-' + paper + '">' +
           '<input type="search" id="mb-title" class="mb-title-input" maxlength="40" placeholder="信的主题（可留空）" value="' + esc(titleVal) + '" autocomplete="off">' +
           '<textarea id="mb-body" class="mb-body-input" maxlength="1600" rows="9" placeholder="想对 ' + esc(contactName(cid)) + ' 说些什么…">' + esc(bodyVal) + '</textarea>' +
-          '<div class="mb-compose-foot"><span>来自 ' + esc(myName()) + '</span><em id="mb-count">0 / 1600</em></div>' +
+          composeImgsHtml() +
+          '<div class="mb-compose-foot">' +
+            '<span>来自 ' + esc(myName()) + '</span>' +
+            '<span class="mb-compose-tools">' +
+              '<em id="mb-count">0 / 1600</em>' +
+              '<button type="button" class="mb-stk-btn' + (state.stickerOpen ? ' on' : '') + '" data-mb-stk-toggle aria-expanded="' + (state.stickerOpen ? 'true' : 'false') + '">表情包</button>' +
+            '</span>' +
+          '</div>' +
         '</div>' +
+        (state.stickerOpen ? stickerPanelHtml() : '') +
         '<div class="mb-read-bottom">' +
           '<button type="button" class="mb-btn" data-mb-send>寄出这封信</button>' +
           '<button type="button" class="mb-btn ghost" data-mb-back>再想想</button>' +
@@ -1123,14 +1329,25 @@
 
     function paint(resetScroll) {
       const top = rootEl.scrollTop || 0;
+      let keep = null;
+      if (state.view === 'compose') {
+        const ot = rootEl.querySelector('#mb-title');
+        const ob = rootEl.querySelector('#mb-body');
+        if (ot || ob) keep = { title: ot ? ot.value : '', body: ob ? ob.value : '' };
+      }
       rootEl.innerHTML = render();
       rootEl.scrollTop = resetScroll ? 0 : top;
       syncHeadAct();
-      hydrateMedia(rootEl);
       if (state.view === 'compose') {
-        const body = rootEl.querySelector('#mb-body');
-        if (body) updateCounter();
+        if (keep) {
+          const nt = rootEl.querySelector('#mb-title');
+          const nb = rootEl.querySelector('#mb-body');
+          if (nt) nt.value = keep.title;
+          if (nb) nb.value = keep.body;
+        }
+        updateCounter();
       }
+      hydrateMedia(rootEl);
     }
 
     function syncCfgInputs(cfg) {
@@ -1142,11 +1359,18 @@
 
     /* ---------------- 交互 ---------------- */
     rootEl.onclick = function (e) {
+      if (state.view === 'compose' && e.target && e.target.id === 'mb-body') rememberCaret();
       const t = e.target.closest ? e.target.closest('button') : null;
       if (!t) return;
+      if (t.hasAttribute('data-mb-draft-open')) {
+        const d = draftOf(boxOf(readDoc(), cid));
+        if (d) openCompose(d.replyTo);
+        else paint(false);
+        return;
+      }
       const cidBtn = t.dataset && t.dataset.mbCid;
       if (cidBtn) {
-        flushDraft();
+        if (state.view === 'compose') { flushDraft(); state.composeImgs = []; state.stickerOpen = false; composeCaret = null; }
         const keepSettings = state.view === 'settings';
         cid = cidBtn;
         state.openId = '';
@@ -1212,7 +1436,12 @@
       const open = t.dataset && t.dataset.mbOpen;
       if (open) { openLetter(open); return; }
       if (t.hasAttribute('data-mb-back')) {
-        if (state.view === 'compose') flushDraft();
+        if (state.view === 'compose') {
+          flushDraft();
+          state.composeImgs = [];
+          state.stickerOpen = false;
+          composeCaret = null;
+        }
         state.view = 'list';
         state.openId = '';
         paint(true);
@@ -1230,22 +1459,48 @@
         if (l) openCompose(l.from === 'contact' ? l.id : '');
         return;
       }
+      if (t.hasAttribute('data-mb-stk-toggle')) {
+        state.stickerOpen = !state.stickerOpen;
+        paint(false);
+        if (state.stickerOpen) {
+          const panel = rootEl.querySelector('.mb-stk');
+          if (panel && panel.scrollIntoView) {
+            try { panel.scrollIntoView({ block: 'nearest' }); } catch (e) { try { panel.scrollIntoView(false); } catch (e2) {} }
+          }
+        }
+        return;
+      }
+      if (t.hasAttribute('data-mb-stk-close')) {
+        state.stickerOpen = false;
+        paint(false);
+        return;
+      }
+      const stkTab = t.dataset && t.dataset.mbStkTab;
+      if (stkTab) {
+        state.stickerTab = stkTab;
+        paint(false);
+        return;
+      }
+      if (t.hasAttribute('data-mb-stk-pick')) {
+        pickComposeSticker(Number(t.getAttribute('data-mb-stk-pick')));
+        return;
+      }
+      if (t.hasAttribute('data-mb-unimg')) {
+        const idx = Number(t.getAttribute('data-mb-unimg'));
+        const imgs = normLetterImgs(state.composeImgs);
+        if (idx >= 0 && idx < imgs.length) {
+          imgs.splice(idx, 1);
+          state.composeImgs = imgs;
+          paint(false);
+          flushDraft();
+        }
+        return;
+      }
       const paper = t.dataset && t.dataset.mbPaper;
       if (paper) {
         state.paper = paper;
         flushDraft();
-        const d2 = readDoc();
-        const b2 = boxOf(d2, cid);
-        if (b2.draft) { b2.draft.paper = paper; saveDoc(d2); }
-        const tEl = rootEl.querySelector('#mb-title');
-        const bEl = rootEl.querySelector('#mb-body');
-        const title = tEl ? tEl.value : '';
-        const body = bEl ? bEl.value : '';
-        rootEl.innerHTML = render();
-        const nt = rootEl.querySelector('#mb-title'), nb = rootEl.querySelector('#mb-body');
-        if (nt) nt.value = title;
-        if (nb) nb.value = body;
-        updateCounter();
+        paint(false);
         return;
       }
       if (t.hasAttribute('data-mb-save-draft')) {
@@ -1275,11 +1530,15 @@
     rootEl.oninput = function (e) {
       if (state.view !== 'compose') return;
       const id = e.target && e.target.id;
-      if (id === 'mb-body') updateCounter();
+      if (id === 'mb-body') { updateCounter(); rememberCaret(); }
       if (id === 'mb-title' || id === 'mb-body') {
         clearTimeout(draftTimer);
         draftTimer = setTimeout(flushDraft, 350);
       }
+    };
+
+    rootEl.onkeyup = function (e) {
+      if (state.view === 'compose' && e.target && e.target.id === 'mb-body') rememberCaret();
     };
 
     rootEl.onchange = function (e) {
@@ -1334,7 +1593,12 @@
         flushDraft();
         cid = live;
         state.openId = '';
-        if (state.view === 'compose') state.view = 'list';
+        if (state.view === 'compose') {
+          state.view = 'list';
+          state.composeImgs = [];
+          state.stickerOpen = false;
+          composeCaret = null;
+        }
         const doc = readDoc();
         seedBox(doc, cid);
         paint(true);

@@ -107,6 +107,14 @@
     try { while (w.parent && w.parent !== w) w = w.parent; } catch (e) {}
     return w;
   }
+  /* 聊天应用被应用中心卸载后：聊天状态属于「聊天」，不再弹状态变更横幅 / 系统通知 */
+  function chatOff() {
+    try {
+      const top = topWindow();
+      const H = top && top.Home;
+      return !!(H && typeof H.appInstalled === 'function' && !H.appInstalled('chat'));
+    } catch (e) { return false; }
+  }
   function isDefaultPeerName(n) {
     return !n || n === '联系人' || n === 'TA' || n === 'ta' || n === '梦角' || n === '言';
   }
@@ -159,7 +167,7 @@
   }
   function notifyChange(title, body, at, cid) {
     body = String(body || '').trim();
-    if (!body) return false;
+    if (!body || chatOff()) return false;
     const top = topWindow();
     let sys = null;
     try { sys = top && top.Y && top.Y.system; } catch (e) {}
@@ -183,6 +191,6 @@
 
   Y.statusConfig = {
     KEY: KEY, DEFAULT: DEFAULT, load: load, save: save, reset: reset, normalize: normalize,
-    peerName: peerDisplayName, notifyChange: notifyChange
+    peerName: peerDisplayName, notifyChange: notifyChange, chatOff: chatOff
   };
 })();

@@ -29,7 +29,8 @@ function loadStorage() {
   const sandbox = {
     console, Map, Set, Promise, Math, JSON, Date, Number, String, Array, Object, Error,
     encodeURIComponent, decodeURIComponent, isFinite, parseInt, parseFloat,
-    setTimeout, clearTimeout, Int32Array, Uint8Array,
+    setTimeout, clearTimeout, Int32Array, Uint8Array, Uint32Array,
+    Blob, Response, CompressionStream, DecompressionStream, TextDecoder, TextEncoder,
     location: { href: 'http://test.local/' },
     document: { addEventListener() {}, createEvent() { return { initStorageEvent() {} }; } },
     localStorage: ls,
@@ -187,8 +188,124 @@ section('非关键键 durability 分级');
 ok('prefs / stk / usage 为 relaxed', T.isRelaxedKey('yanio.prefs.v1') && T.isRelaxedKey('yanio.stk.v1') && T.isRelaxedKey('yanio.usage.v1'));
 ok('聊天 / 设置 / 内部元数据不是 relaxed', !T.isRelaxedKey('yanio.chat.v1') && !T.isRelaxedKey('yanio.reply.v1') && !T.isRelaxedKey('__yanio_store_meta'));
 
-if (failed) {
-  console.log('\n' + failed + ' 项失败');
-  process.exit(1);
-}
-console.log('\n全部通过');
+(async function asyncTests() {
+  section('落盘文本无损压缩');
+  ok('新格式以小字节压缩记录存储（标记 __yanio_comp）', await (async () => {
+    const payload = JSON.stringify({
+      v: 1,
+      messages: Array.from({ length: 900 }, (_, i) => ({
+        id: 'm' + i, from: i % 2 ? 'ta' : 'me', kind: 'text',
+        text: '今天天气不错，一起去散步吧 ' + (i * 7919 % 9973) + ' “引号” \\ 换行\n',
+        at: 1700000000000 + i
+      }))
+    });
+    const stored = await T.compressStoredText(payload);
+    const back = await T.decodeStoredValue(stored);
+    return T.canCompressStored() && T.isCompressedStored(stored) &&
+      T.storedApproxSize(stored) + 16 < payload.length &&
+      back === payload;
+  })());
+  ok('解压结果逐字符一致（中文 / emoji / 转义 / 控制符）', await (async () => {
+    const s = JSON.stringify({ t: '你好😀\u0000\u0008"\\\n', arr: [1, 2, 3], s: '𠮷'.repeat(3000) });
+    const big = s + JSON.stringify(Array.from({ length: 300 }, (_, i) => '内容' + i + '𠮷😀\\"'));
+    const stored = await T.compressStoredText(big);
+    const back = await T.decodeStoredValue(stored);
+    return T.isCompressedStored(stored) && back === big;
+  })());
+  ok('小文本保持原样字符串', await (async () => {
+    const small = '{"a":1}';
+    const stored = await T.compressStoredText(small);
+    return stored === small && !T.isCompressedStored(stored);
+  })());
+  ok('旧数据普通字符串仍能解码', await (async () => {
+    return await T.decodeStoredValue('plain-old-string') === 'plain-old-string';
+  })());
+  ok('压缩后没变小就回退原串', await (async () => {
+    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    let seed = 123456789;
+    let s = '';
+    for (let i = 0; i < 6000; i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      s += chars[seed % chars.length];
+    }
+    const stored = await T.compressStoredText(s);
+    return stored === s || (T.isCompressedStored(stored) && stored.data.byteLength + 16 < s.length);
+  })());
+
+  section('冷数据内存压缩（同步 LZ）');
+  ok('UTF-8 字节编码与解码还原一致', await (async () => {
+    const src = '{"id":"m1","text":"你好 🐈 𠮷 \\"q\\" \\n 内容内容内容内容"}';
+    const bytes = new TextEncoder().encode(src);
+    const packed = T.lzEncodeBytes(bytes);
+    if (!packed) return false;
+    const back = T.lzDecodeBytes(packed);
+    return !!back && new TextDecoder().decode(back) === src;
+  })());
+  ok('重复 JSON 压缩后明显小于原字符数且解压一致', await (async () => {
+    const big = JSON.stringify({
+      messages: Array.from({ length: 1200 }, (_, i) => ({
+        id: 'm' + i, from: i % 2 ? 'ta' : 'me', text: '重复的聊天内容 ' + (i % 37) + ' 测试一下', at: 1700000000000 + i
+      }))
+    });
+    const packed = T.lzEncodeString(big);
+    if (!packed) return false;
+    const back = T.lzDecodeString(packed);
+    return back === big && packed.length < big.length * 0.65;
+  })());
+  ok('随机字节压缩后遇到坏数据安全返回 null', (() => {
+    const bad = new Uint8Array([255, 255, 255, 255, 1, 2, 3]);
+    return T.lzDecodeBytes(bad) === null;
+  })());
+  ok('冷键判断覆盖归档 / 手机 / 雪迹，不误伤热键', (() => {
+    return T.isColdMemKey('yanio.chat.v1.archive.c2') &&
+      T.isColdMemKey('yanio.phone.v1.ta') &&
+      T.isColdMemKey('yanio.snow.v1') &&
+      !T.isColdMemKey('yanio.chat.v1') &&
+      !T.isColdMemKey('yanio.glass.home.v1') &&
+      !T.isColdMemKey('yanio.contacts.v1');
+  })());
+
+  section('同步 inflate（冷键磁盘压缩字节直接同步解压）');
+  ok('对 CompressionStream deflate-raw 结果逐字节还原（多种样本）', await (async () => {
+    const enc = new TextEncoder();
+    const samples = [
+      '',
+      'hello',
+      '你好，世界！'.repeat(2000),
+      JSON.stringify({ a: 1, b: ['x', 'y', 'z'], c: { deep: true, n: Array.from({ length: 500 }, (_, i) => i * i) } }),
+      'A'.repeat(100000),
+      Array.from({ length: 4000 }, (_, i) => '行' + i + '：内容内容内容\\"引号\\"\n').join('')
+    ];
+    for (const text of samples) {
+      const bytes = enc.encode(text);
+      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      const packed = new Uint8Array(await new Response(stream).arrayBuffer());
+      const got = T.inflateToString(packed);
+      if (got !== text) return false;
+    }
+    return true;
+  })());
+  ok('随机混合字节压缩后同步解压一致', await (async () => {
+    let seed = 987654321;
+    const bytes = new Uint8Array(12000);
+    for (let i = 0; i < bytes.length; i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      bytes[i] = seed & 255;
+    }
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const packed = new Uint8Array(await new Response(stream).arrayBuffer());
+    const got = T.inflateRawBytes(packed);
+    if (!got || got.length !== bytes.length) return false;
+    for (let i = 0; i < bytes.length; i++) if (got[i] !== bytes[i]) return false;
+    return true;
+  })());
+  ok('损坏的 deflate 数据安全返回 null', (() => {
+    return T.inflateRawBytes(new Uint8Array([0xff, 0xff, 0xff, 0xff])) === null;
+  })());
+
+  if (failed) {
+    console.log('\n' + failed + ' 项失败');
+    process.exit(1);
+  }
+  console.log('\n全部通过');
+})();

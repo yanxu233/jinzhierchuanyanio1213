@@ -2154,6 +2154,7 @@
       let watchBarrierHeld = false;
       let watchBarrierTimer = 0;
       let watchMenu = null;
+      let watchMenuAt = 0;
       let multiOn = false;
       const multiSel = {};
       let lastRenderedMsgs = [];
@@ -3020,6 +3021,7 @@
         renderMsgs(true);
       }
       function openWatchMenu(id) {
+        if (watchMenu && watchMenu.__mid === id && Date.now() - watchMenuAt < 700) return;
         closeWatchMenu();
         const m = findWatchMsg(id);
         if (!m) return;
@@ -3045,6 +3047,8 @@
         html += '<button type="button" class="danger" data-wmact="del">删除</button>';
         html += '<button type="button" class="wc-act-cancel" data-wmact="cancel">取消</button>';
         watchMenu = document.createElement('div');
+        watchMenu.__mid = id;
+        watchMenuAt = Date.now();
         watchMenu.className = 'wc-act-layer';
         watchMenu.innerHTML = '<div class="wc-act-back" data-wmact="cancel"></div>' +
           '<div class="wc-act-card" role="dialog" aria-label="消息操作">' + html + '</div>';
@@ -4391,6 +4395,8 @@
         const row = e.target.closest('.wc-row[data-mid]');
         if (!row || row.classList.contains('sys')) return;
         e.preventDefault();
+        clearLp();
+        if (watchMenu && watchMenu.__mid === row.dataset.mid && Date.now() - watchMenuAt < 700) return;
         openWatchMenu(row.dataset.mid);
       });
       if (multiBar) multiBar.addEventListener('click', function (e) {

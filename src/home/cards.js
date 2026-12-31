@@ -756,7 +756,7 @@
       const x = ov.querySelector('[data-lb-close]');
       if(x) setTimeout(function(){ try { x.focus(); } catch(e) {} }, 0);
     }
-    window.addEventListener('yanio:panel-close', function(){ stopPreviewAudio(); });
+    window.addEventListener('yanio:panel-close', function(){ stopPreviewAudio(); clearModalScroll(true); });
 
     /* ---------------- 顶部栏 ---------------- */
     function statusRow(kind, c, added){
@@ -2310,7 +2310,108 @@
     }
 
     /* ---------------- 编辑动作 / 留言字卡 ---------------- */
+    /* 弹层滚动隔离：.lib-modal 挂在 wrap（#panel-body 内）且是 position:fixed，
+       手指在弹层上滑动时部分内核（iOS Safari / 部分 Android）会把滚动链传给背后的
+       #panel-body，表现为「弹层没动、底下页面在滚」。按能力叠加三层，不依赖单一内核特性：
+       1) 弹层打开期间锁住背后滚动容器，关闭后恢复原滚动位置；
+       2) 弹层内只在可滚区域放行手势，其余区域拦掉 touchmove；
+       3) CSS 的 overscroll-behavior:contain 负责现代内核边界不回传。 */
+    const modalScrollOvs = new Set();
+    let modalBgLock = null;
+    let modalBgObserver = null;
+    function modalScrollable(target, stopEl){
+      let n = target && target.nodeType === 1 ? target : null;
+      while(n && n !== stopEl){
+        const tag = String(n.tagName || '').toLowerCase();
+        if(tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+        let cs = null;
+        try { cs = getComputedStyle(n); } catch(e) {}
+        if(cs){
+          const oy = cs.overflowY;
+          if((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && n.scrollHeight > n.clientHeight + 1) return true;
+        }
+        n = n.parentElement;
+      }
+      return false;
+    }
+    function lockModalScroll(ov){
+      if(!ov || modalScrollOvs.has(ov)) return;
+      modalScrollOvs.add(ov);
+      if(!ov._modalTouchMove){
+        const onMove = function(e){
+          if(!e.cancelable) return;
+          if(modalScrollable(e.target, ov)) return;
+          try { e.preventDefault(); } catch(err) {}
+        };
+        ov._modalTouchMove = onMove;
+        ov.addEventListener('touchmove', onMove, { passive: false });
+      }
+      if(!modalBgLock){
+        const locked = [];
+        let n = ov.parentElement;
+        while(n && n !== document.documentElement){
+          if(n.nodeType === 1){
+            let cs = null;
+            try { cs = getComputedStyle(n); } catch(e) {}
+            if(cs){
+              const oy = cs.overflowY, ox = cs.overflowX;
+              const freeY = oy === 'auto' || oy === 'scroll' || oy === 'overlay';
+              const freeX = ox === 'auto' || ox === 'scroll' || ox === 'overlay';
+              if(freeY || freeX){
+                locked.push({ el: n, top: n.scrollTop, left: n.scrollLeft, oy: n.style.overflowY, ox: n.style.overflowX });
+                if(freeY) n.style.overflowY = 'hidden';
+                if(freeX) n.style.overflowX = 'hidden';
+              }
+            }
+          }
+          n = n.parentElement;
+        }
+        modalBgLock = { locked: locked };
+        /* 面板被其它入口直接换掉时，别把 overflow:hidden 留在容器上 */
+        const host = wrap.parentElement;
+        if(host && window.MutationObserver){
+          modalBgObserver = new MutationObserver(function(){
+            if(!wrap.isConnected) clearModalScroll(true);
+          });
+          modalBgObserver.observe(host, { childList: true });
+        }
+      }
+    }
+    function unlockModalScroll(ov, skipRestore){
+      if(ov){
+        modalScrollOvs.delete(ov);
+        if(ov._modalTouchMove){
+          try { ov.removeEventListener('touchmove', ov._modalTouchMove); } catch(e) {}
+          ov._modalTouchMove = null;
+        }
+      }
+      if(modalScrollOvs.size) return;
+      if(modalBgObserver){ try { modalBgObserver.disconnect(); } catch(e) {} modalBgObserver = null; }
+      if(!modalBgLock) return;
+      const locked = modalBgLock.locked;
+      modalBgLock = null;
+      locked.forEach(function(it){
+        try {
+          it.el.style.overflowY = it.oy;
+          it.el.style.overflowX = it.ox;
+        } catch(e) {}
+        if(skipRestore) return;
+        const restore = function(){
+          try {
+            if(Math.abs(it.el.scrollTop - it.top) > 0.5) it.el.scrollTop = it.top;
+            if(Math.abs(it.el.scrollLeft - it.left) > 0.5) it.el.scrollLeft = it.left;
+          } catch(e) {}
+        };
+        restore();
+        requestAnimationFrame(restore);
+      });
+    }
+    function clearModalScroll(skipRestore){
+      Array.from(modalScrollOvs).forEach(function(ov){ unlockModalScroll(ov, skipRestore); });
+    }
     function setCardModalBg(ov, on){
+      if(on) lockModalScroll(ov);
+      else unlockModalScroll(ov);
       Array.prototype.forEach.call(wrap.children, function(ch){
         if(ch === ov) return;
         if(on){ ch.setAttribute('aria-hidden', 'true'); if('inert' in ch) ch.inert = true; }
@@ -3739,6 +3840,7 @@
       const card = isCardPressTarget(e);
       if(!card) return;
       e.preventDefault();
+      clearCardPress();
       if(batchOn) return;
       enterCardBatch(card.dataset.bkey || '');
     });

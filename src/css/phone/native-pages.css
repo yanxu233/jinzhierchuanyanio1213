@@ -152,3 +152,39 @@ body[data-app="moments"] .x-top{padding-right:46px}
   margin:0 0 12px;color:var(--ink-3);font-size:12px;letter-spacing:.05em;
 }
 .text-back svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------------- 原生聊天页（qchat / vchat / tchat / 音乐私信）在手机里铺满 ---------------- */
+.phone-native-box{
+  flex:1;min-height:0;width:100%;height:100%;position:relative;
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.phone-native-box .tc-app,
+.phone-native-box .qc-app,
+.phone-native-box .vc-app,
+.phone-native-box .mu-app{
+  flex:1;min-height:0;width:100%;height:auto;max-width:none;border-radius:0;box-shadow:none;
+}
+/* 这四个原生页自带返回键，手机屏右上角的 × 让位给原生顶栏 */
+body[data-app="qchat"] .phone-close,
+body[data-app="vchat"] .phone-close,
+body[data-app="tchat"] .phone-close,
+body[data-app="music"] .phone-close{display:none}
+/* 底部 Home 横条叠在原生输入栏上：给输入栏让出位置 */
+.phone-native-tchat .tc-input{padding-bottom:calc(10px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}
+
+/* 音乐私信：联系视角只显示和用户的私信会话，不显示音乐底栏和其它入口 */
+.phone-native-music .mu-app.mu-pov .mu-nav,
+.phone-native-music .mu-app.mu-pov .mu-mini{display:none!important}
+.phone-native-music .mu-app.mu-pov .mu-top{padding-top:calc(8px + var(--safe-t, env(safe-area-inset-top, 0px)))}
+.phone-native-music .mu-app.mu-pov .mu-body{padding-bottom:calc(26px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}
+.phone-native-music .mu-app.mu-pov .mu-dm-compose{padding-bottom:calc(8px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}
+
+/* qchat：联系人视角直接进和用户的聊天页，隐藏底部导航与桌面 home 条 */
+.phone-native-qchat .qc-app.qc-pov .qc-bottom-nav,
+.phone-native-qchat .qc-app.qc-pov .qc-homebar{display:none!important}
+.phone-native-qchat .qc-chat-page{padding-bottom:0}
+.phone-native-qchat .qc-compose{padding-bottom:calc(8px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}
+
+/* vchat：联系人视角只显示和用户的聊天页（原生 chat 视图本来就不渲染底部导航） */
+.phone-native-vchat .vc-app.is-chat{padding-bottom:0}
+.phone-native-vchat .vc-inputbar{padding-bottom:calc(8px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}

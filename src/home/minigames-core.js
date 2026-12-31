@@ -404,7 +404,7 @@
     const occ = new Uint8Array(R * C);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        if (kinds[r * cols + c] >= 0) occ[(r + 1) * C + (c + 1)] = 1;
+        if (kinds[r * cols + c] != null && kinds[r * cols + c] >= 0) occ[(r + 1) * C + (c + 1)] = 1;
       }
     }
     const ar = Math.floor(a / cols) + 1, ac = a % cols + 1;
