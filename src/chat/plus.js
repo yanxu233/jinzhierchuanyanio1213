@@ -60,6 +60,10 @@
     '</button>';
   }
 
+  var ICON_VIDEO_MSG = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<rect x="2.5" y="5" width="14" height="14" rx="3"/>' +
+    '<path d="M16.5 10.2 21 7.6v8.8l-4.5-2.6z"/></svg>';
+
   var sheet = document.createElement('section');
   sheet.id = 'plusSheet';
   sheet.className = 'plus-sheet' + (POV ? ' single' : '');
@@ -68,6 +72,7 @@
   sheet.setAttribute('aria-label', '更多功能');
   sheet.innerHTML = '<div class="plus-row" role="group" aria-label="更多功能">' +
     actHtml('image', ICON_IMAGE, '添加图片') +
+    actHtml('video', ICON_VIDEO_MSG, '发视频') +
     actHtml('poke', ICON_POKE, '拍一拍') +
     actHtml('packet', ICON_PACKET, '红包') +
     actHtml('gift', ICON_GIFT, '礼物') +
@@ -462,6 +467,12 @@
       if (f) {
         try { f.value = ''; } catch (err) {}
         f.click();
+      }
+    } else if (act === 'video') {
+      var vf = document.getElementById('chatVideo');
+      if (vf) {
+        try { vf.value = ''; } catch (err) {}
+        vf.click();
       }
     } else if (act === 'poke') {
       setTimeout(function () {

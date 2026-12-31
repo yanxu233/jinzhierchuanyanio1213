@@ -3308,7 +3308,8 @@
       draft: [], undo: [], redo: [], selectedId: null,
       tool: 'select', eraser: false, brush: 4, drawColor: 'snow',
       sheetOpen: false, boardOpen: false, focusWorkId: null, liveStroke: null,
-      editingTextId: null, editSlidePushed: false
+      editingTextId: null, editSlidePushed: false, editSlideRaf: 0, editSlidePending: null,
+      editingWorkId: null, editBarFold: false
     };
   }
   function findDraft(id) {
@@ -3504,6 +3505,7 @@
               (workTextOf(w) ? '<span class="xj-rec-sub xj-rec-text">' + RK.highlight(workTextOf(w).slice(0, 60), parsed) + '</span>' : '') +
             '</button>' +
             '<div class="xj-rec-acts">' +
+              (w.creator === 'user' ? '<button type="button" data-edit-work="' + esc(w.id) + '">编辑</button>' : '') +
               '<button type="button" data-open-work="' + esc(w.id) + '">查看</button>' +
               (w.creator === 'user' && !w.sent ? '<button type="button" class="pri" data-send-work="' + esc(w.id) + '">发送</button>' : '') +
               '<button type="button" data-fav-work="' + esc(w.id) + '">' + (w.fav ? '取消收藏' : '收藏') + '</button>' +
@@ -3723,11 +3725,14 @@
   /* ---------------- 画布界面 ---------------- */
   function renderCanvasView() {
     if (!appRoot) return;
+    cancelEditSlide();
     const t = T();
     const th = curTheme();
     const works = DATA.works.filter(function (w) { return w.canvasId === ui.canvasId; });
     const idx = DATA.canvases.findIndex(function (c) { return c.id === ui.canvasId; });
     const name = t.board + ' ' + (idx >= 0 ? idx + 1 : 1);
+    const editingWork = ui.editingWorkId ? findWork(ui.editingWorkId) : null;
+    const focusWork = (!editingWork && ui.focusWorkId) ? findWork(ui.focusWorkId) : null;
     const curCv = canvasOf(ui.canvasId) || { ratio: '9:13', size: 'medium' };
     const curRatio = normRatio(curCv.ratio);
     const curSize = normSize(curCv.size);
@@ -3779,7 +3784,8 @@
       contactBarHtml('xj-cid') +
       '<div class="xj-cv-bar">' +
         '<button type="button" class="xj-back" data-cv-back>‹ ' + (ui.canvasReturn === 'records' ? '记录' : (ui.canvasReturn === 'canvases' ? '列表' : t.board)) + '</button>' +
-        '<span class="xj-cv-title">' + esc(name) + (works.length ? ' · ' + works.length + ' 份' : '') + '</span>' +
+        '<span class="xj-cv-title">' + esc(name) + (editingWork ? ' · 编辑中' : (works.length ? ' · ' + works.length + ' 份' : '')) + '</span>' +
+        (focusWork && focusWork.creator === 'user' ? '<button type="button" class="xj-mini" data-edit-focus-work>编辑</button>' : '') +
         '<button type="button" class="xj-mini" data-open-board>画板 · ' + esc(curRatioLabel) + '</button>' +
         '<button type="button" class="xj-mini" data-cv-new>新' + esc(t.board) + '</button>' +
       '</div>' +
@@ -3803,7 +3809,7 @@
         '<button type="button" data-act="undo">撤销</button>' +
         '<button type="button" data-act="redo">重做</button>' +
         '<button type="button" data-act="clear">清空</button>' +
-        '<button type="button" data-act="save">保存</button>' +
+        '<button type="button" data-act="save">' + (editingWork ? '保存修改' : '保存') + '</button>' +
         '<button type="button" data-act="send" class="pri">发送</button>' +
       '</div>' +
       sheet +
@@ -3851,14 +3857,29 @@
     }
     return '';
   }
-  /* 选中草稿对象后的编辑条：滑杆调大小 / 旋转 / 笔画粗细，可直接改字、删除、完成 */
+  /* 选中草稿对象后的编辑条：滑杆 + 步进微调、颜色点、改字 / 复制 / 置顶置底 / 删除 / 完成 */
   function selectedDraft() {
     return ui && ui.selectedId ? findDraft(ui.selectedId) : null;
   }
-  function editRowHtml(prop, label, min, max, step, val, unit) {
-    return '<label class="xj-editrow"><span>' + label + '</span>' +
+  function textColorId(o) {
+    const val = o && o.color;
+    for (let i = 0; i < COLORS.length; i++) if (COLORS[i].value === val) return COLORS[i].id;
+    return 'snow';
+  }
+  function editRowHtml(prop, label, min, max, step, val, unit, stepDelta) {
+    return '<div class="xj-editrow"><span>' + label + '</span>' +
+      '<button type="button" class="xj-step" data-xjedit-step="' + prop + ':' + (-stepDelta) + '" aria-label="减少' + label + '">−</button>' +
       '<input type="range" data-xjedit-range="' + prop + '" data-unit="' + unit + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + val + '" aria-label="' + label + '">' +
-      '<em data-xjedit-val="' + prop + '">' + val + unit + '</em></label>';
+      '<button type="button" class="xj-step" data-xjedit-step="' + prop + ':' + stepDelta + '" aria-label="增加' + label + '">＋</button>' +
+      '<em data-xjedit-val="' + prop + '">' + val + unit + '</em></div>';
+  }
+  function editColorDotsHtml(o) {
+    if (!o || o.kind !== 'text') return '';
+    const active = textColorId(o);
+    return '<div class="xj-editbar-colors" role="group" aria-label="文字颜色">' + COLORS.map(function (c) {
+      return '<button type="button" data-xjedit-color="' + c.id + '"' + (c.id === active ? ' class="on"' : '') +
+        ' style="--c:' + colorCss(c, curTheme()) + '" aria-label="' + esc(colorLabel(c, curTheme())) + '"><i></i></button>';
+    }).join('') + '</div>';
   }
   function editBarHtml(o) {
     if (!o) return '';
@@ -3866,18 +3887,23 @@
     let rows = '';
     if (o.kind === 'text') {
       const sc = Math.round(clampNum(o.scale, 1, 0.4, 4) * 100);
-      rows += editRowHtml('size', '大小', 45, 300, 5, sc, '%');
-      rows += editRowHtml('rotate', '旋转', -180, 180, 1, Math.round(Number(o.rotation) || 0), '°');
+      rows += editRowHtml('size', '大小', 45, 300, 5, sc, '%', 5);
+      rows += editRowHtml('rotate', '旋转', -180, 180, 1, Math.round(Number(o.rotation) || 0), '°', 5);
     } else if (o.kind === 'pattern') {
-      rows += editRowHtml('size', '大小', 20, 240, 2, Math.round(Number(o.width) || 60), '');
-      rows += editRowHtml('rotate', '旋转', -180, 180, 1, Math.round(Number(o.rotation) || 0), '°');
+      rows += editRowHtml('size', '大小', 20, 240, 2, Math.round(Number(o.width) || 60), '', 4);
+      rows += editRowHtml('rotate', '旋转', -180, 180, 1, Math.round(Number(o.rotation) || 0), '°', 5);
     } else if (o.kind === 'stroke') {
-      rows += editRowHtml('width', '粗细', 1, 18, 0.5, Math.round((Number(o.strokeWidth) || 3.6) * 10) / 10, '');
+      rows += editRowHtml('width', '粗细', 1, 18, 0.5, Math.round((Number(o.strokeWidth) || 3.6) * 10) / 10, '', 0.5);
     }
     const acts = (o.kind === 'text' ? '<button type="button" data-xjedit="text">改字</button>' : '') +
+      '<button type="button" data-xjedit="duplicate">复制</button>' +
+      '<button type="button" data-xjedit="front">置顶</button>' +
+      '<button type="button" data-xjedit="back">置底</button>' +
       '<button type="button" data-xjedit="delete" class="danger">删除</button>' +
       '<button type="button" data-xjedit="done" class="pri">完成</button>';
-    return '<div class="xj-editbar-head"><b>编辑' + title + '</b><div class="xj-editbar-acts">' + acts + '</div></div>' +
+    return '<div class="xj-editbar-head"><b>编辑' + title + '</b>' + editColorDotsHtml(o) +
+        '<button type="button" class="xj-editbar-fold" data-xjedit="fold">' + (ui && ui.editBarFold ? '展开' : '收起') + '</button></div>' +
+      '<div class="xj-editbar-acts">' + acts + '</div>' +
       '<div class="xj-editbar-rows">' + rows + '</div>';
   }
   function syncEditBarValues(o) {
@@ -3892,6 +3918,10 @@
     if (o.kind === 'text') {
       set('size', Math.round(clampNum(o.scale, 1, 0.4, 4) * 100), '%');
       set('rotate', Math.round(Number(o.rotation) || 0), '°');
+      const cid = textColorId(o);
+      bar.querySelectorAll('[data-xjedit-color]').forEach(function (b) {
+        b.classList.toggle('on', b.dataset.xjeditColor === cid);
+      });
     } else if (o.kind === 'pattern') {
       set('size', Math.round(Number(o.width) || 60), '');
       set('rotate', Math.round(Number(o.rotation) || 0), '°');
@@ -3906,15 +3936,20 @@
     if (!o) {
       bar.hidden = true;
       bar.innerHTML = '';
+      bar.classList.remove('folded');
       bar.removeAttribute('data-oid');
       bar.removeAttribute('data-kind');
       return;
     }
     if (bar.getAttribute('data-oid') !== o.id || bar.getAttribute('data-kind') !== o.kind) {
+      ui.editBarFold = !!(typeof window !== 'undefined' && (window.innerHeight || 0) > 0 && (window.innerHeight || 0) <= 640);
       bar.innerHTML = editBarHtml(o);
       bar.setAttribute('data-oid', o.id);
       bar.setAttribute('data-kind', o.kind);
     }
+    bar.classList.toggle('folded', !!ui.editBarFold);
+    const foldBtn = bar.querySelector('[data-xjedit="fold"]');
+    if (foldBtn) foldBtn.textContent = ui.editBarFold ? '展开' : '收起';
     bar.hidden = false;
     syncEditBarValues(o);
   }
@@ -3931,7 +3966,9 @@
     return [ui.canvasId, curTheme(), ws.join('|'), ds, ui.selectedId || '', ui.focusWorkId || '', ui.liveStroke ? 'L' : ''].join('#');
   }
   function layerWorks() {
-    return DATA.works.filter(function (w) { return w.canvasId === ui.canvasId; });
+    return DATA.works.filter(function (w) {
+      return w && w.canvasId === ui.canvasId && w.id !== ui.editingWorkId;
+    });
   }
   function updateCanvasHint() {
     const hint = appRoot && appRoot.querySelector('#xj-hint');
@@ -4086,6 +4123,7 @@
     syncOpButtons();
   }
   function applyDraftSnapshot(s) {
+    cancelEditSlide();
     try { ui.draft = JSON.parse(s); } catch (e) { ui.draft = []; }
     if (!Array.isArray(ui.draft)) ui.draft = [];
     ui.selectedId = null;
@@ -4150,6 +4188,7 @@
   function onPointerDown(e) {
     if (!svgEl) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    cancelEditSlide();
     const pt = mapPt(e);
     rememberPtrMap();
     const handle = e.target.closest && e.target.closest('[data-xj-handle]');
@@ -4477,11 +4516,38 @@
       syncEditBar();
     }
   }
+  /* 滑杆高频 input 合并到下一帧再改 DOM：低配机拖大小 / 旋转时不必每个事件都重绘整段文字 */
+  function cancelEditSlide() {
+    if (!ui) return;
+    if (ui.editSlideRaf) { cancelAnimationFrame(ui.editSlideRaf); ui.editSlideRaf = 0; }
+    ui.editSlidePending = null;
+  }
+  function scheduleEditSlide(prop, val) {
+    if (!ui) return;
+    ui.editSlidePending = { prop: prop, val: val, oid: ui.selectedId };
+    if (ui.editSlideRaf) return;
+    ui.editSlideRaf = requestAnimationFrame(function () {
+      if (!ui) return;
+      ui.editSlideRaf = 0;
+      const p = ui.editSlidePending;
+      ui.editSlidePending = null;
+      if (!p || !ui.selectedId || ui.selectedId !== p.oid) return;
+      applyEditSlider(p.prop, p.val);
+    });
+  }
+  function flushEditSlide(val) {
+    if (!ui) return;
+    if (ui.editSlideRaf) { cancelAnimationFrame(ui.editSlideRaf); ui.editSlideRaf = 0; }
+    const p = ui.editSlidePending;
+    ui.editSlidePending = null;
+    if (p && ui.selectedId && ui.selectedId === p.oid) applyEditSlider(p.prop, val != null ? val : p.val);
+  }
   function deleteSelectedDraft() {
     const id = ui && ui.selectedId;
     if (!id) return false;
     const idx = ui.draft.findIndex(function (o) { return o && o.id === id; });
     if (idx < 0) { ui.selectedId = null; syncEditBar(); return false; }
+    cancelEditSlide();
     pushSnapshot();
     ui.draft.splice(idx, 1);
     const el = draftElOf(id);
@@ -4493,6 +4559,59 @@
     lastCanvasSig = canvasStateSig();
     updateCanvasHint();
     H.toast('已删除选中的内容');
+    return true;
+  }
+  function duplicateSelectedDraft() {
+    const src = selectedDraft();
+    if (!src) return false;
+    cancelEditSlide();
+    pushSnapshot();
+    const d = canvasDims(ui.canvasId);
+    const copy = clone(src);
+    copy.id = uid('o');
+    if (copy.kind === 'stroke') {
+      const dx = 16, dy = 16;
+      copy.points = (copy.points || []).map(function (p) {
+        return [clamp(p[0] + dx, 0, d.w), clamp(p[1] + dy, 0, d.h)];
+      });
+      finalizeStroke(copy);
+    } else {
+      copy.x = Number(copy.x || 0) + 16;
+      copy.y = Number(copy.y || 0) + 16;
+      fitObject(copy, d);
+    }
+    ui.draft.push(copy);
+    ui.selectedId = copy.id;
+    ui.editSlidePushed = false;
+    if (layerEl) {
+      const target = layerEl.querySelector('#xj-draft-layer') || layerEl;
+      target.insertAdjacentHTML('beforeend', renderObject(copy, { animate: false, draft: true }));
+      refreshSelection();
+    } else {
+      paintCanvas();
+    }
+    syncEditBar();
+    lastCanvasSig = canvasStateSig();
+    updateCanvasHint();
+    H.toast('已复制');
+    return true;
+  }
+  function moveSelectedDraft(toFront) {
+    const o = selectedDraft();
+    if (!o) return false;
+    const idx = ui.draft.indexOf(o);
+    if (idx < 0) return false;
+    const last = ui.draft.length - 1;
+    if ((toFront && idx >= last) || (!toFront && idx <= 0)) return false;
+    cancelEditSlide();
+    pushSnapshot();
+    ui.draft.splice(idx, 1);
+    if (toFront) ui.draft.push(o); else ui.draft.unshift(o);
+    paintCanvas();
+    syncEditBar();
+    lastCanvasSig = canvasStateSig();
+    updateCanvasHint();
+    H.toast(toFront ? '已置顶' : '已置底');
     return true;
   }
   function applyEditSlider(prop, rawVal) {
@@ -4542,29 +4661,46 @@
     const hasText = objs.some(function (o) { return o.kind === 'text'; });
     const hasDrawing = objs.some(function (o) { return o.kind === 'stroke' || o.kind === 'pattern'; });
     const type = hasText && hasDrawing ? 'mixed' : (hasText ? 'text' : 'drawing');
-    const work = {
-      id: uid('w'), creator: 'user', type: type, createdAt: Date.now(),
-      sent: !!send, read: true, canvasId: ui.canvasId, cw: curDims.w, ch: curDims.h,
-      objects: clone(objs).map(function (o) {
-        /* 只保留数据结构字段，运行时字段不落库 */
-        return {
-          id: o.id, kind: o.kind,
-          text: o.text, source: o.source || 'user_input', cardId: o.cardId || '',
-          x: o.x, y: o.y, size: o.size, scale: o.scale, rotation: o.rotation, style: o.style || 'snow', color: o.color || LINE,
-          points: o.points, pathData: o.pathData, strokeWidth: o.strokeWidth,
-          assetId: o.assetId, width: o.width, height: o.height,
-          decorations: o.decorations || [], aux: o.aux || []
-        };
-      }),
-      fav: false, trigger: ''
-    };
-    DATA.works.push(work);
-    trimSnowWorks();
-    if (send) DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: work.createdAt, read: true });
+    const storedObjects = clone(objs).map(function (o) {
+      /* 只保留数据结构字段，运行时字段不落库 */
+      return {
+        id: o.id, kind: o.kind,
+        text: o.text, source: o.source || 'user_input', cardId: o.cardId || '',
+        x: o.x, y: o.y, size: o.size, scale: o.scale, rotation: o.rotation, style: o.style || 'snow', color: o.color || LINE,
+        points: o.points, pathData: o.pathData, strokeWidth: o.strokeWidth,
+        assetId: o.assetId, width: o.width, height: o.height,
+        decorations: o.decorations || [], aux: o.aux || []
+      };
+    });
+    const editTarget = ui.editingWorkId ? findWork(ui.editingWorkId) : null;
+    let work;
+    if (editTarget) {
+      editTarget.type = type;
+      editTarget.canvasId = ui.canvasId;
+      editTarget.cw = curDims.w;
+      editTarget.ch = curDims.h;
+      editTarget.objects = storedObjects;
+      work = editTarget;
+      if (send) {
+        work.sent = true;
+        DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: Date.now(), read: true });
+      }
+    } else {
+      work = {
+        id: uid('w'), creator: 'user', type: type, createdAt: Date.now(),
+        sent: !!send, read: true, canvasId: ui.canvasId, cw: curDims.w, ch: curDims.h,
+        objects: storedObjects,
+        fav: false, trigger: ''
+      };
+      DATA.works.push(work);
+      if (send) DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: work.createdAt, read: true });
+    }
+    if (!editTarget) trimSnowWorks();
     save(['works','messages']);
     ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null; ui.tool = 'select';
     ui.editingTextId = null; ui.editSlidePushed = false;
-    H.toast(send ? '已发送给联系人' : '已保存到' + T().work + '记录');
+    ui.editingWorkId = null; ui.focusWorkId = null;
+    H.toast(editTarget ? (send ? '已更新并发送给联系人' : '已更新' + T().work) : (send ? '已发送给联系人' : '已保存到' + T().work + '记录'));
     renderCanvasView();
     if (send) {
       queueReply(work.id);
@@ -4573,7 +4709,7 @@
         if (labels) H.toast((res && res.check ? '查岗 · 已发到 ' : '已发到 ') + labels);
       });
     }
-    maybeSuggestNewCanvas();
+    if (!editTarget) maybeSuggestNewCanvas();
   }
   function sendSavedWork(id) {
     const w = findWork(id);
@@ -4747,7 +4883,7 @@
       save();
       ui.canvasId = id;
       ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null;
-      ui.focusWorkId = null; ui.tool = 'select'; ui.eraser = false; ui.sheetOpen = false; ui.boardOpen = false; ui.crowdAsked = '';
+      ui.focusWorkId = null; ui.editingWorkId = null; ui.tool = 'select'; ui.eraser = false; ui.sheetOpen = false; ui.boardOpen = false; ui.crowdAsked = '';
       H.toast('已开启一块新' + T().board);
       if (ui.screen === 'canvas') renderCanvasView(); else renderApp();
     }, function () {});
@@ -4764,6 +4900,7 @@
     ui.focusWorkId = null;
     ui.editingTextId = null;
     ui.editSlidePushed = false;
+    ui.editingWorkId = null;
     ui.tool = opts.tool === 'draw' ? 'draw' : 'select';
     ui.eraser = false;
     ui.sheetOpen = opts.tool === 'text';
@@ -4771,14 +4908,41 @@
     ui.screen = 'canvas';
     renderApp();
   }
+  function editSavedWork(id) {
+    const w = findWork(id);
+    if (!w) { H.toast('这份' + T().work + '已被清理'); return; }
+    if (w.creator !== 'user') { H.toast('只能编辑自己的' + T().work); return; }
+    cancelEditSlide();
+    const c = canvasOf(w.canvasId);
+    ui.canvasId = c ? w.canvasId : (canvasOf(DATA.currentCanvasId) ? DATA.currentCanvasId : (DATA.canvases[0] && DATA.canvases[0].id) || ui.canvasId);
+    ui.canvasReturn = ui.screen === 'records' ? 'records' : (ui.screen === 'canvases' ? 'canvases' : (ui.screen === 'canvas' ? ui.canvasReturn : 'home'));
+    ui.focusWorkId = null;
+    ui.editingWorkId = w.id;
+    const curC = canvasOf(ui.canvasId) || { ratio: '9:13', size: 'medium' };
+    ui.draft = normDraftObjects({ ratio: curC.ratio, objects: clone(w.objects || []) });
+    if (!ui.draft.length) {
+      ui.editingWorkId = null;
+      H.toast('这份' + T().work + '没有可编辑的内容');
+      return;
+    }
+    ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null;
+    ui.editingTextId = null; ui.editSlidePushed = false; ui.editBarFold = false;
+    ui.tool = 'select'; ui.sheetOpen = false; ui.boardOpen = false; ui.eraser = false;
+    ui.screen = 'canvas';
+    H.toast('已载入' + T().work + '，改完点「保存修改」');
+    renderApp();
+  }
   function openWork(id) {
     const w = findWork(id);
     if (!w) { H.toast('这份' + T().work + '已被清理'); return; }
     markReadForWork(w.id);
+    cancelEditSlide();
     ui.canvasId = w.canvasId;
     ui.canvasReturn = ui.screen === 'records' ? 'records' : 'home';
     ui.focusWorkId = w.id;
+    ui.editingWorkId = null;
     ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null;
+    ui.editingTextId = null; ui.editSlidePushed = false;
     ui.tool = 'select'; ui.sheetOpen = false; ui.boardOpen = false; ui.eraser = false;
     if (DATA.settings.animOn && w.creator === 'contact') animIds[w.id] = 1;
     ui.screen = 'canvas';
@@ -4789,6 +4953,7 @@
       ui.screen = ui.canvasReturn === 'records' ? 'records' : (ui.canvasReturn === 'canvases' ? 'canvases' : 'home');
       ui.sheetOpen = false; ui.boardOpen = false; ui.draft = []; ui.undo = []; ui.redo = [];
       ui.selectedId = null; ui.liveStroke = null; ui.focusWorkId = null;
+      ui.editingWorkId = null; ui.editingTextId = null; ui.editSlidePushed = false;
       renderApp();
     };
     const ctxCid = dataCid;
@@ -4803,7 +4968,7 @@
       const id = pushCanvas();
       ui.canvasId = id;
       ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null;
-      ui.focusWorkId = null; ui.tool = 'select'; ui.eraser = false; ui.sheetOpen = false; ui.boardOpen = false;
+      ui.focusWorkId = null; ui.editingWorkId = null; ui.tool = 'select'; ui.eraser = false; ui.sheetOpen = false; ui.boardOpen = false;
       save();
       H.toast('已开启一块新' + T().board);
       if (ui.screen === 'canvas') renderCanvasView(); else renderApp();
@@ -5073,6 +5238,14 @@
         openWork(el.dataset.openWork);
         return;
       }
+      if ((el = t.closest('[data-edit-work]'))) {
+        editSavedWork(el.dataset.editWork);
+        return;
+      }
+      if ((el = t.closest('[data-edit-focus-work]'))) {
+        if (ui.focusWorkId) editSavedWork(ui.focusWorkId);
+        return;
+      }
       if ((el = t.closest('[data-del-work]'))) {
         deleteWork(el.dataset.delWork);
         return;
@@ -5195,6 +5368,46 @@
         renderCanvasView();
         return;
       }
+      if ((el = t.closest('[data-xjedit-step]'))) {
+        const o = selectedDraft();
+        if (!o) return;
+        const parts = String(el.dataset.xjeditStep || '').split(':');
+        const prop = parts[0];
+        const delta = Number(parts[1]) || 0;
+        let cur = 0, min = 0, max = 0;
+        if (o.kind === 'text') {
+          if (prop === 'size') { cur = Math.round(clampNum(o.scale, 1, 0.4, 4) * 100); min = 45; max = 300; }
+          else if (prop === 'rotate') { cur = Math.round(Number(o.rotation) || 0); min = -180; max = 180; }
+        } else if (o.kind === 'pattern') {
+          if (prop === 'size') { cur = Math.round(Number(o.width) || 60); min = 20; max = 240; }
+          else if (prop === 'rotate') { cur = Math.round(Number(o.rotation) || 0); min = -180; max = 180; }
+        } else if (o.kind === 'stroke') {
+          if (prop === 'width') { cur = Math.round((Number(o.strokeWidth) || 3.6) * 10) / 10; min = 1; max = 18; }
+        }
+        const next = Math.round(clamp(cur + delta, min, max) * 10) / 10;
+        cancelEditSlide();
+        ui.editSlidePushed = false;
+        applyEditSlider(prop, next);
+        ui.editSlidePushed = false;
+        return;
+      }
+      if ((el = t.closest('[data-xjedit-color]'))) {
+        const o = selectedDraft();
+        if (!o || o.kind !== 'text') return;
+        const cid = el.dataset.xjeditColor;
+        const c = COLORS.filter(function (x) { return x.id === cid; })[0];
+        if (!c || o.color === c.value) return;
+        cancelEditSlide();
+        pushSnapshot();
+        o.color = c.value;
+        syncDraftEl(o, true);
+        refreshSelection();
+        syncEditBarValues(o);
+        lastCanvasSig = canvasStateSig();
+        updateCanvasHint();
+        ui.editSlidePushed = false;
+        return;
+      }
       if ((el = t.closest('[data-xjedit]'))) {
         const act = el.dataset.xjedit;
         if (act === 'done') {
@@ -5202,6 +5415,15 @@
           refreshSelection(); syncEditBar(); lastCanvasSig = canvasStateSig();
         } else if (act === 'delete') {
           deleteSelectedDraft();
+        } else if (act === 'duplicate') {
+          duplicateSelectedDraft();
+        } else if (act === 'front') {
+          moveSelectedDraft(true);
+        } else if (act === 'back') {
+          moveSelectedDraft(false);
+        } else if (act === 'fold') {
+          ui.editBarFold = !ui.editBarFold;
+          syncEditBar();
         } else if (act === 'text') {
           const o = selectedDraft();
           if (o && o.kind === 'text') openSheet(o.id);
@@ -5276,18 +5498,25 @@
       }
     });
     root.addEventListener('pointerdown', function (e) {
-      if (e.target && e.target.closest && e.target.closest('[data-xjedit-range]')) ui.editSlidePushed = false;
+      if (e.target && e.target.closest && e.target.closest('[data-xjedit-range]')) {
+        cancelEditSlide();
+        ui.editSlidePushed = false;
+      }
     });
     root.addEventListener('input', function (e) {
       const range = e.target && e.target.closest ? e.target.closest('[data-xjedit-range]') : null;
       if (range) {
-        applyEditSlider(range.dataset.xjeditRange, range.value);
+        scheduleEditSlide(range.dataset.xjeditRange, range.value);
         return;
       }
     });
     root.addEventListener('change', function (e) {
       const rangeEl = e.target && e.target.closest ? e.target.closest('[data-xjedit-range]') : null;
-      if (rangeEl) { ui.editSlidePushed = false; return; }
+      if (rangeEl) {
+        flushEditSlide(rangeEl.value);
+        ui.editSlidePushed = false;
+        return;
+      }
       const artEl = e.target && e.target.closest ? e.target.closest('[data-xjartnum]') : null;
       if (artEl) {
         const art = artCfg();

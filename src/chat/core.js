@@ -343,6 +343,53 @@
     if(box && !box.hidden){ e.preventDefault(); e.stopImmediatePropagation(); closeImageView(); }
   }, true);
 
+  /* 点聊天里的视频看播放层（挂在 body 上，Esc / 点空白关闭） */
+  function closeVideoView(){
+    const box = document.getElementById('chat-video-view');
+    if(!box) return;
+    const v = box.querySelector('video');
+    if(v){ try { v.pause(); } catch(e) {} v.removeAttribute('src'); try { v.load(); } catch(e) {} }
+    box.hidden = true;
+  }
+  function openVideoView(fig){
+    if(!fig) return;
+    let box = document.getElementById('chat-video-view');
+    if(!box){
+      box = document.createElement('div');
+      box.id = 'chat-video-view';
+      box.className = 'chat-video-view';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      box.setAttribute('aria-label', '视频播放');
+      box.innerHTML = '<video controls playsinline preload="metadata"></video><button type="button" class="chat-img-x" aria-label="关闭">×</button>';
+      box.addEventListener('click', function(ev){
+        if(ev.target === box || ev.target.closest('.chat-img-x')) closeVideoView();
+      });
+      document.body.appendChild(box);
+    }
+    const v = box.querySelector('video');
+    /* videoref 记在整条消息（article.dataset）上：新发的和从记录渲染的都在那里 */
+    const art = fig.closest ? fig.closest('article.msg') : null;
+    const ref = String((art && art.dataset.videoref) || fig.dataset.videoref || '');
+    if(v){
+      const sync = mediaSrcSync(ref);
+      if(sync){ v.src = sync; try { v.play(); } catch(e) {} }
+      else if(ref && /^mref:/.test(ref)){
+        camSrc({ src: ref }).then(function(src){
+          if(box.hidden || !src) return;
+          v.src = src;
+          try { v.play(); } catch(e) {}
+        });
+      }
+    }
+    box.hidden = false;
+  }
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    const box = document.getElementById('chat-video-view');
+    if(box && !box.hidden){ e.preventDefault(); e.stopImmediatePropagation(); closeVideoView(); }
+  }, true);
+
   document.addEventListener('click', function(e){
     if(PREVIEW) return;
     const mAns = e.target.closest('[data-music-inv-answer]');
@@ -378,6 +425,11 @@
       const img = picFig.querySelector('img');
       const src = img ? (img.currentSrc || img.getAttribute('src') || '') : '';
       if(src){ openImageView(src); return; }
+    }
+    const vfig = e.target.closest('.msg-video');
+    if(vfig){
+      openVideoView(vfig);
+      return;
     }
     const play = e.target.closest('.voice .play');
     if(play){
@@ -1332,8 +1384,8 @@
     const article = document.createElement('article');
     article.className = 'msg ' + (side === 'me' ? 'right' : 'left') + ' enter';
     if(side === 'me') article.dataset.own = 'true';
-    /* 图片与表情包不写进收藏数据层（那边只认文字/字卡/语音，空条目会亮成一片空白） */
-    if(item.kind === 'image' || item.kind === 'sticker' || item.kind === 'packet') article.dataset.yfReady = '1';
+    /* 图片 / 表情包 / 视频不写进收藏数据层（那边只认文字/字卡/语音，空条目会亮成一片空白） */
+    if(item.kind === 'image' || item.kind === 'sticker' || item.kind === 'packet' || item.kind === 'video') article.dataset.yfReady = '1';
     let inner = '';
     let pendingImg = '';
     if(item.fwdCard){
@@ -1350,6 +1402,17 @@
       if(raw && !pic && /^mref:/.test(raw)) pendingImg = raw;
       inner = '<figure class="msg-pic' + (item.sticker ? ' sticker' : '') + (item.snow ? ' snowwork' : '') + '"><img' + (pic ? ' src="' + escHtml(pic) + '"' : '') +
         (item.lazy ? ' loading="lazy"' : '') + ' decoding="async" alt="图片"></figure>';
+    } else if(item.kind === 'video'){
+      /* 视频消息：封面（首帧小图）+ 播放角标 + 时长；点开走独立播放层 */
+      const raw = String(item.src || item.poster || '');
+      const pic = /^mref:/.test(raw) ? mediaSrcSync(raw) : raw;
+      const dur = Number(item.dur) || 0;
+      const durTxt = dur > 0 ? (Math.floor(dur / 60) + ':' + ('0' + Math.round(dur % 60)).slice(-2)) : '';
+      inner = '<figure class="msg-video" role="button" tabindex="0" aria-label="播放视频">' +
+        '<img' + (pic ? ' src="' + escHtml(pic) + '"' : '') + ' decoding="async" alt="视频封面">' +
+        '<span class="msg-video-play" aria-hidden="true">▶</span>' +
+        (durTxt ? '<span class="msg-video-dur">' + escHtml(durTxt) + '</span>' : '') +
+      '</figure>';
     } else if(item.kind === 'sticker'){
       inner = '<div class="msg-sticker" role="img" aria-label="表情">' + escHtml(item.text) + '</div>';
     } else if(item.kind === 'emoji'){
@@ -3096,6 +3159,100 @@
     });
   }
 
+  /* ---------- 发视频：文件进媒体库换 mref，消息里只留封面与时长 ---------- */
+  function chatToast(t){
+    try { if(window.Y && window.Y.util) window.Y.util.toast(t); } catch(e) {}
+  }
+  function autoAlbumAddVideo(videoRef, thumb, dur){
+    videoRef = String(videoRef || '').trim();
+    if(!videoRef) return;
+    try {
+      var w = window;
+      for(var i = 0; i < 5 && w.parent && w.parent !== w; i++){
+        w = w.parent;
+        try {
+          var PH = w.Home;
+          if(PH && PH.msgActions && typeof PH.msgActions.autoSaveToAlbum === 'function'){
+            PH.msgActions.autoSaveToAlbum(videoRef, '聊天视频', { kind: 'video', thumb: String(thumb || '') });
+            return;
+          }
+        } catch(err){}
+      }
+    } catch(e) {}
+    try {
+      var doc = JSON.parse(localStorage.getItem('yanio.glass.home.v1') || 'null');
+      if(!doc || typeof doc !== 'object') return;
+      if(!Array.isArray(doc.photos)) doc.photos = [];
+      if(doc.photos.some(function(p){ return p && p.src === videoRef; })) return;
+      doc.photos.unshift({
+        id: 'from-chat-sent-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        src: videoRef, thumb: String(thumb || ''), kind: 'video',
+        cap: '聊天视频', cat: '', at: Date.now()
+      });
+      localStorage.setItem('yanio.glass.home.v1', JSON.stringify(doc));
+    } catch(e) {}
+  }
+  async function sendVideo(file){
+    const V = window.Y && window.Y.video;
+    const sess = activeSession();
+    const cid = sess.cid;
+    try {
+      if(!V || !V.mimeOk(file)){ chatToast('请选择视频文件'); return; }
+      const note = await V.roomNote(file.size);
+      if(note){ chatToast(note); return; }
+      chatToast('正在处理视频…', 1200);
+      const meta = await V.peek(file);
+      const saved = await V.save(file, meta && meta.poster, 'chat-video');
+      const at = Date.now();
+      const dur = meta ? Number(meta.dur) || 0 : 0;
+      const posterShow = mediaSrcSync(saved.poster) || (meta && meta.poster) || '';
+      const viewItem = { kind: 'video', src: posterShow, dur: dur, at: at };
+      const stored = { kind: 'video', img: saved.video, poster: saved.poster, dur: dur, text: '', at: at };
+      if(POV){ viewItem.viaPhone = 1; stored.viaPhone = 1; }
+      const active = isActiveCid(cid);
+      let el = null;
+      if(active){
+        el = POV ? makePovSent(viewItem, cid) : makeMsg('me', viewItem, cid);
+        el.dataset.videoref = String(saved.video);
+        if(el){
+          dropEmpty();
+          chat.insertBefore(el, typing);
+          const vimg = el.querySelector('.msg-video img');
+          const vpref = String(saved.poster || '');
+          if(vpref.indexOf('mref:') === 0 && vimg && !vimg.getAttribute('src')){
+            camSrc({ src: vpref }).then(function(src){
+              if(el.isConnected && vimg && src) vimg.src = src;
+            });
+          }
+        }
+      }
+      const rec = recordMessage(POV ? 'ta' : 'me', stored, el, at, cid);
+      if(!POV && !PREVIEW) autoAlbumAddVideo(saved.video, saved.poster, dur);
+      if(active) scrollBottom(true);
+      if(POV){
+        if(barrierActive(cid)) releaseBarrier(cid);
+        setTimeout(povCaught, 1200);
+        return;
+      }
+      markChatActive();
+      sess.lastMineText = '视频';
+      sess.turnSeq++;
+      enqueue({ type: 'image', text: '视频', seq: sess.turnSeq, mid: rec && rec.id }, sess);
+      maybeRecallAfterReply(replyCfg(cid), rec && rec.id, sess);
+    } catch(e) {
+      console.warn('[yanio] video error', e);
+      chatToast('这段视频没发出去，可能太大或格式不支持');
+    }
+  }
+  const videoInput = document.getElementById('chatVideo');
+  if(videoInput){
+    videoInput.addEventListener('change', function(){
+      const file = videoInput.files && videoInput.files[0];
+      videoInput.value = '';
+      if(file) sendVideo(file);
+    });
+  }
+
   /* ---------- 点名字，让 TA 接着说 ---------- */
   const nameEl = document.querySelector('.peer-name');
   function nameState(){
@@ -3705,6 +3862,7 @@
     if(item.audio) m.audio = item.audio;
     if(item.img) m.img = item.img;
     if(item.src) m.img = item.src;
+    if(item.poster) m.poster = item.poster;
     if(item.quote) m.quote = item.quote;
     if(item.kao) m.kao = item.kao;
     if(item.card) m.card = item.card;
@@ -3910,6 +4068,19 @@
       }
       return imageEl(side, m, ts, lazy, cid);
     }
+    if(m.kind === 'video'){
+      /* 视频消息：封面 mref 异步补；点开播放层按 mref 取原文件 */
+      const el = makeMsg(side, { kind: 'video', src: m.poster || '', dur: m.dur, at: ts, viaPhone: m.viaPhone, fwdVia: m.fwdVia, fwd: m.fwd }, cid);
+      el.dataset.videoref = String(m.img || '');
+      const img = el.querySelector('.msg-video img');
+      const pref = String(m.poster || '');
+      if(pref && pref.indexOf('mref:') === 0 && img && !img.getAttribute('src')){
+        camSrc({ src: pref }).then(function(src){
+          if(el.isConnected && img && src) img.src = src;
+        });
+      }
+      return el;
+    }
     const el = makeMsg(side, {
       kind: m.kind || 'text', text: m.text || '', dur: m.dur, audio: m.audio,
       quote: m.quote, kao: m.kao, card: m.card, packet: m.packet, gift: m.gift, url: m.url, big: m.big, at: ts,
@@ -3927,6 +4098,7 @@
   function recallHasBody(m){
     if(!m) return false;
     if(m.kind === 'pic' || m.kind === 'image') return !!(m.img || m.src || m.art);
+    if(m.kind === 'video') return !!m.img;
     if(m.kind === 'voice') return !!(m.dur || m.audio);
     if(m.kind === 'packet') return !!(m.packet && (Number(m.packet.amount) || m.packet.bless));
     if(m.kind === 'gift') return !!(String(m.text || '').trim() || (m.gift && m.gift.name));
@@ -4644,7 +4816,7 @@
       var t = msgAt(m);
       var who = isMineSearch(m) ? '我 我发的 发送' : 'TA 联系人 对方 对方发的 收到';
       var kind = String(m.kind || 'text');
-      var kindWords = kind === 'poke' ? '拍一拍' : /^(image|pic|gif)$/.test(kind) ? '图片' : kind === 'sticker' ? '表情包 表情' : kind === 'voice' ? '语音' : kind === 'packet' ? '红包' : kind === 'card' ? '字卡' : kind === 'link' ? '网页卡 链接' : '文字';
+      var kindWords = kind === 'poke' ? '拍一拍' : /^(image|pic|gif)$/.test(kind) ? '图片' : kind === 'video' ? '视频' : kind === 'sticker' ? '表情包 表情' : kind === 'voice' ? '语音' : kind === 'packet' ? '红包' : kind === 'card' ? '字卡' : kind === 'link' ? '网页卡 链接' : '文字';
       var fav = (m.fav || m.taFav || m.taSelfFav) ? '收藏 星标' : '';
       return [msgPreviewText(m), who, kindWords, fav, dayLabel(t), timeText(t), RK.dayLabel ? RK.dayLabel(t) : ''];
     }
@@ -4659,7 +4831,7 @@
       var arr = (chatList || []).slice();
       if(scope === 'mine') arr = arr.filter(function(m){ return m && isMineSearch(m); });
       else if(scope === 'ta') arr = arr.filter(function(m){ return m && !isMineSearch(m); });
-      else if(scope === 'pic') arr = arr.filter(function(m){ return m && /^(image|pic|gif|sticker|voice)$/.test(String(m.kind || '')); });
+      else if(scope === 'pic') arr = arr.filter(function(m){ return m && /^(image|pic|gif|sticker|voice|video)$/.test(String(m.kind || '')); });
       else if(scope === 'fav') arr = arr.filter(function(m){ return m && (m.fav || m.taFav || m.taSelfFav); });
       else if(scope === 'sys') arr = arr.filter(function(m){
         return m && (m.from === 'sys' || m.from === 'system' || m.kind === 'sys' || m.kind === 'poke' || m.recalled || m.sys);

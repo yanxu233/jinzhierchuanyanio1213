@@ -513,32 +513,55 @@
   flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   padding:4px 14px 2px;
 }
-/* 选中对象后的编辑条：滑杆 + 改字 / 删除 / 完成 */
+/* 选中对象后的编辑条：滑杆 + 步进 / 颜色点 / 改字 / 复制 / 置顶置底 / 删除 / 完成；可折叠 */
 .xj-editbar{
   flex:none;margin:2px 12px 0;padding:8px 10px 9px;border-radius:16px;
   background:rgba(255,255,255,.88);border:1px solid rgba(38,36,31,.08);
   box-shadow:0 10px 22px -20px rgba(20,24,30,.5),inset 0 1px 0 rgba(255,255,255,.95);
-  max-height:min(42vh,200px);overflow-y:auto;
+  max-height:min(42vh,210px);overflow-y:auto;
 }
 .xj-editbar[hidden]{display:none!important}
-.xj-editbar-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
-.xj-editbar-head b{font-family:var(--serif);font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--ink)}
-.xj-editbar-acts{display:flex;gap:5px}
+.xj-editbar.folded .xj-editbar-acts,
+.xj-editbar.folded .xj-editbar-rows,
+.xj-editbar.folded .xj-editbar-colors{display:none!important}
+.xj-editbar-head{display:flex;align-items:center;gap:8px;min-height:24px}
+.xj-editbar-head b{flex:none;font-family:var(--serif);font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--ink)}
+.xj-editbar-colors{display:flex;align-items:center;gap:5px;margin-left:auto}
+.xj-editbar-colors button{
+  width:22px;height:22px;padding:2px;border-radius:50%;border:2px solid transparent;background:none;
+  -webkit-appearance:none;appearance:none;
+}
+.xj-editbar-colors button i{display:block;width:100%;height:100%;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.5)}
+.xj-editbar-colors button.on{border-color:#5f8098}
+.xj-editbar-fold{
+  flex:none;height:24px;margin-left:auto;padding:0 9px;border-radius:999px;font-size:9.5px;font-weight:600;
+  color:var(--ink-2);background:rgba(38,36,31,.055);border:1px solid rgba(38,36,31,.08);
+  -webkit-appearance:none;appearance:none;
+}
+.xj-editbar-colors + .xj-editbar-fold{margin-left:0}
+.xj-editbar-acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .xj-editbar-acts button{
-  height:30px;padding:0 11px;border-radius:999px;font-size:10px;font-weight:600;
+  height:29px;padding:0 9px;border-radius:999px;font-size:10px;font-weight:600;
   color:var(--ink-2);background:rgba(38,36,31,.055);border:1px solid rgba(38,36,31,.08);
   -webkit-appearance:none;appearance:none;
 }
 .xj-editbar-acts button:active{transform:scale(.96)}
 .xj-editbar-acts button.danger{color:#a66055}
 .xj-editbar-acts button.pri{background:var(--ink);border-color:var(--ink);color:#fbfaf6}
-.xj-editbar-rows{margin-top:5px;display:flex;flex-direction:column;gap:1px}
-.xj-editrow{display:flex;align-items:center;gap:8px;min-height:32px}
+.xj-editbar-rows{margin-top:3px;display:flex;flex-direction:column;gap:1px}
+.xj-editrow{display:flex;align-items:center;gap:5px;min-height:32px}
 .xj-editrow > span{flex:none;width:28px;font-size:9.5px;color:var(--ink-3);letter-spacing:.04em}
 .xj-editrow > em{
-  flex:none;width:44px;text-align:right;font-style:normal;font-size:10px;
+  flex:none;width:40px;text-align:right;font-style:normal;font-size:10px;
   font-variant-numeric:tabular-nums;color:var(--ink-2);
 }
+.xj-step{
+  flex:none;width:28px;height:28px;padding:0;border-radius:9px;
+  display:grid;place-items:center;font-family:inherit;font-size:15px;line-height:1;font-weight:600;
+  color:var(--ink-2);background:rgba(38,36,31,.055);border:1px solid rgba(38,36,31,.08);
+  -webkit-appearance:none;appearance:none;
+}
+.xj-step:active{transform:scale(.94);background:rgba(38,36,31,.11)}
 .xj-editrow input[type=range]{
   -webkit-appearance:none;appearance:none;flex:1;min-width:0;height:30px;margin:0;
   background:transparent;touch-action:none;cursor:pointer;accent-color:#5f8098;
@@ -711,9 +734,12 @@ body.night .pg-xueji .xj-mini,
 body.night .pg-xueji .xj-opbar button,
 body.night .pg-xueji .xj-brushes button{background:#232630;border-color:rgba(255,255,255,.08);color:var(--ink-2)}
 body.night .pg-xueji .xj-editbar{background:#20232a;border-color:rgba(255,255,255,.08)}
-body.night .pg-xueji .xj-editbar-acts button{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.1);color:var(--ink-2)}
+body.night .pg-xueji .xj-editbar-acts button,
+body.night .pg-xueji .xj-editbar-fold,
+body.night .pg-xueji .xj-step{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.1);color:var(--ink-2)}
 body.night .pg-xueji .xj-editbar-acts button.danger{color:#d0a09a}
 body.night .pg-xueji .xj-editbar-acts button.pri{background:#ece9e1;border-color:#ece9e1;color:#17181d}
+body.night .pg-xueji .xj-editbar-colors button.on{border-color:#9cb7ce}
 body.night .pg-xueji .xj-editrow input[type=range]::-webkit-slider-runnable-track{background:rgba(255,255,255,.16)}
 body.night .pg-xueji .xj-editrow input[type=range]::-moz-range-track{background:rgba(255,255,255,.16)}
 body.night .pg-xueji .xj-editrow input[type=range]::-webkit-slider-thumb{background:#24262e;border-color:#9cb7ce}
@@ -755,6 +781,12 @@ body.night .pg-xueji .xj-theme-check{background:#8fb0c7;color:#151920}
   .xj-head h2{font-size:20px;margin:6px 0 4px}
   .xj-head p{font-size:10px}
   .xj-create-btn{padding:10px 12px}
+  .xj-editbar{padding:5px 8px 6px;margin:1px 9px 0}
+  .xj-editbar-acts{margin-top:4px;gap:3px}
+  .xj-editbar-acts button{height:26px;padding:0 8px}
+  .xj-editrow{min-height:28px}
+  .xj-editrow input[type=range]{height:26px}
+  .xj-step{width:25px;height:25px}
 }
 @media (max-width:350px){
   .xj-links{grid-template-columns:1fr}

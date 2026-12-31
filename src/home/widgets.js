@@ -1252,6 +1252,11 @@
       paintPost();
     }
   });
+  /* 媒体库（头像 / 桌面头像 / 壁纸）在 IndexedDB 读进内存或补读完成后重画头像位，
+     避免首帧先画出的人像 / 空白一直留到下一次定时刷新 */
+  ['yanio-media-hot-ready', 'yanio-media-ready', 'yanio-media-loaded', 'yanio-media-updated'].forEach(function (ev) {
+    window.addEventListener(ev, function () { paintWall(); });
+  });
   /* 素材库（今日留言）在 IndexedDB 读进内存 / 字卡改动后重画一次 */
   window.addEventListener('yanio-material-ready', function () { bumpNoteCache(); paintPost(); }, { once: true });
   window.addEventListener('yanio-materials-updated', function () { bumpNoteCache(); paintPost(); });

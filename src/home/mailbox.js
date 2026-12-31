@@ -167,19 +167,70 @@
     if (Array.isArray(l.imgs)) return normLetterImgs(l.imgs);
     return l.img ? normLetterImgs([l.img]) : [];
   }
-  function draftOf(box) {
-    const d = box && box.draft;
+  /* 多草稿：草稿存 box.drafts[]（每份带 id / at），box.draft 保留为最近一份的旧格式镜像，
+     老版本或旧数据仍可读写；首次读到旧单草稿会自动迁成 drafts 里的一份。 */
+  const MAX_DRAFTS = 50;
+  function normDraft(d, fallbackId) {
     if (!d || typeof d !== 'object') return null;
     const imgs = normLetterImgs(Array.isArray(d.imgs) ? d.imgs : (d.img ? [d.img] : []));
+    const id = String(d.id || fallbackId || '').slice(0, 40) || ('mb' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4));
     const out = {
+      id: id,
       title: String(d.title || '').slice(0, 40),
       body: String(d.body || '').slice(0, 1600),
       paper: PAPERS.some(function (p) { return p.id === d.paper; }) ? d.paper : 'ivory',
       replyTo: String(d.replyTo || ''),
-      imgs: imgs
+      imgs: imgs,
+      at: Number(d.at) || Date.now()
     };
-    if (!out.title && !out.body && !imgs.length) return null;
+    if (!out.title && !out.body && !out.imgs.length) return null;
     return out;
+  }
+  function normDraftList(list) {
+    const out = [];
+    const seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (d) {
+      const n = normDraft(d, '');
+      if (!n || seen[n.id]) return;
+      seen[n.id] = 1;
+      out.push(n);
+    });
+    return out;
+  }
+  function draftsOf(box) {
+    if (!box || typeof box !== 'object') return [];
+    let raw;
+    if (Array.isArray(box.drafts)) raw = box.drafts;
+    else raw = (box.draft && typeof box.draft === 'object') ? [box.draft] : [];
+    const out = [];
+    const seen = {};
+    raw.forEach(function (d) {
+      const n = normDraft(d, 'mbd-legacy');
+      if (!n || seen[n.id]) return;
+      seen[n.id] = 1;
+      out.push(n);
+    });
+    return out.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
+  }
+  function legacyDraftOf(list) {
+    const arr = Array.isArray(list) ? list : [];
+    if (!arr.length) return null;
+    const top = arr.slice().sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); })[0];
+    return {
+      title: String(top.title || ''),
+      body: String(top.body || ''),
+      paper: PAPERS.some(function (p) { return p.id === top.paper; }) ? top.paper : 'ivory',
+      replyTo: String(top.replyTo || ''),
+      imgs: normLetterImgs(top.imgs)
+    };
+  }
+  function syncBoxDrafts(box, list) {
+    const clean = normDraftList(list)
+      .sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); })
+      .slice(0, MAX_DRAFTS);
+    box.drafts = clean;
+    box.draft = legacyDraftOf(clean);
+    return clean;
   }
   function mediaImgHtml(ref, alt) {
     const s = String(ref || '');
@@ -229,7 +280,14 @@
     if (!b || typeof b !== 'object') b = doc.byContact[cid] = { letters: [], draft: null, seeded: false };
     if (!Array.isArray(b.letters)) b.letters = [];
     b.letters = b.letters.filter(function (x) { return x && typeof x === 'object' && x.id; });
+    if (!Array.isArray(b.drafts)) {
+      const legacy = normDraft(b.draft, 'mbd-legacy');
+      b.drafts = legacy ? [legacy] : [];
+    } else {
+      b.drafts = normDraftList(b.drafts);
+    }
     if (b.draft && typeof b.draft !== 'object') b.draft = null;
+    b.draft = legacyDraftOf(b.drafts);
     if (b.cfg && typeof b.cfg === 'object') b.cfg = normCfg(b.cfg);
     return b;
   }
@@ -408,6 +466,11 @@
     const name = opts.name != null ? String(opts.name) : contactName(cid);
     return greet + '\n\n' + text + '\n\n——' + name;
   }
+  function replyTitleOf(orig) {
+    const raw = String((orig && orig.title) || '').trim();
+    const base = raw.replace(/^回信\s*·\s*/, '') || '无题';
+    return '回信 · ' + base;
+  }
   function makeReply(doc, cid, orig, opts) {
     opts = opts || {};
     const b = boxOf(doc, cid);
@@ -418,7 +481,7 @@
       id: uid('ml'),
       kind: 'reply',
       from: 'contact',
-      title: '回信 · ' + (String(orig.title || '').trim() || '无题'),
+      title: replyTitleOf(orig),
       body: makeReplyBody(cid, orig, {
         cfg: cfg, rng: opts.rng, pool: opts.pool,
         name: opts.name != null ? String(opts.name) : undefined
@@ -557,7 +620,8 @@
   }
   const MailboxCore = {
     KEY: KEY, REPLY_MIN: 60000, REPLY_MAX: 480 * 60000, PAPERS: PAPERS,
-    DEFAULT_CFG: DEFAULT_CFG,
+    DEFAULT_CFG: DEFAULT_CFG, MAX_DRAFTS: MAX_DRAFTS,
+    draftsOf: draftsOf, normDraft: normDraft, syncBoxDrafts: syncBoxDrafts, replyTitleOf: replyTitleOf,
     normCfg: normCfg, boxCfg: boxCfg, replyDelayMs: replyDelayMs, writeDelayMs: writeDelayMs,
     scheduleReply: scheduleReply, joinLetterParts: joinLetterParts,
     composeLetterText: composeLetterText, cardsFor: cardsFor,
@@ -692,9 +756,11 @@
       openId: '',
       paper: 'ivory',
       composeReplyTo: '',
+      composeDraftId: '',
       composeImgs: [],
       composeTitle: '',
       composeBody: '',
+      composeDefaultTitle: '',
       stickerOpen: false,
       stickerTab: 'sticker'
     };
@@ -714,6 +780,7 @@
         e.preventDefault();
         if (state.view === 'compose') {
           flushDraft();
+          state.composeDraftId = '';
           state.composeImgs = [];
           state.stickerOpen = false;
           composeCaret = null;
@@ -756,32 +823,67 @@
         replyTo: state.composeReplyTo || '',
         imgs: imgs
       };
-      const cur = draftOf(b);
-      if (val.title || val.body || imgs.length) b.draft = val;
-      /* 空白写信只在原本就是同一写信对象时清草稿，别把另一位 / 回信对象的草稿误删 */
-      else if (!cur || cur.replyTo === val.replyTo) b.draft = null;
+      /* 回信自带「回信 · 原标题」默认主题，光开着回信页没写字不算草稿 */
+      const hasTitle = !!val.title && val.title !== (state.composeDefaultTitle || '');
+      const hasContent = !!(val.body || imgs.length || hasTitle);
+      const drafts = draftsOf(b);
+      const curId = state.composeDraftId || '';
+      if (hasContent) {
+        let id = curId;
+        if (!id) { id = uid('mbd'); state.composeDraftId = id; }
+        const rec = {
+          id: id, title: val.title, body: val.body, paper: val.paper,
+          replyTo: val.replyTo, imgs: val.imgs, at: Date.now()
+        };
+        const idx = drafts.map(function (d) { return d.id; }).indexOf(id);
+        if (idx >= 0) {
+          const prev = drafts[idx];
+          const same = prev.title === rec.title && prev.body === rec.body && prev.paper === rec.paper &&
+            prev.replyTo === rec.replyTo && prev.imgs.join('') === rec.imgs.join('');
+          if (same) rec.at = prev.at;
+          drafts[idx] = rec;
+        } else drafts.unshift(rec);
+        syncBoxDrafts(b, drafts);
+      } else if (curId) {
+        syncBoxDrafts(b, drafts.filter(function (d) { return d.id !== curId; }));
+        state.composeDraftId = '';
+      } else {
+        syncBoxDrafts(b, drafts);
+      }
       saveDoc(doc);
     }
 
-    function openCompose(replyTo) {
+    function openCompose(replyTo, draftId) {
       const doc = readDoc();
       const b = boxOf(doc, cid);
-      const draft = draftOf(b);
+      const drafts = draftsOf(b);
+      let draft = null;
+      if (draftId) {
+        draft = drafts.filter(function (d) { return d.id === String(draftId); })[0] || null;
+      } else if (replyTo) {
+        /* 给同一封信回信时，若已有回信草稿就接着写；写新信则总是开一张空白草稿 */
+        draft = drafts.filter(function (d) { return d.replyTo === String(replyTo); })[0] || null;
+      }
       state.view = 'compose';
-      state.composeReplyTo = replyTo || '';
-      const useDraft = !!draft && draft.replyTo === String(state.composeReplyTo);
-      state.paper = (useDraft && draft.paper) || 'ivory';
-      state.composeImgs = useDraft ? draft.imgs.slice() : [];
+      const effectiveReplyTo = draft ? draft.replyTo : (replyTo || '');
+      state.composeReplyTo = effectiveReplyTo;
+      state.composeDraftId = draft ? draft.id : '';
+      state.paper = (draft && draft.paper) || 'ivory';
+      state.composeImgs = draft ? draft.imgs.slice() : [];
       state.stickerOpen = false;
       composeCaret = null;
       state.openId = '';
-      let title = useDraft ? draft.title : '';
-      if (replyTo) {
-        const orig = findLetter(replyTo);
-        if (orig) title = '回信 · ' + (orig.title || '无题');
+      let title = draft ? draft.title : '';
+      state.composeDefaultTitle = '';
+      if (effectiveReplyTo) {
+        const orig = findLetter(effectiveReplyTo);
+        if (orig) {
+          state.composeDefaultTitle = replyTitleOf(orig);
+          if (!draft || !title) title = state.composeDefaultTitle;
+        }
       }
       state.composeTitle = String(title || '').slice(0, 40);
-      state.composeBody = useDraft ? String(draft.body || '').slice(0, 1600) : '';
+      state.composeBody = draft ? String(draft.body || '').slice(0, 1600) : '';
       paint(true);
       const t = rootEl.querySelector('#mb-title');
       if (t) t.value = state.composeTitle;
@@ -867,16 +969,20 @@
       };
       if (imgs.length) { letter.imgs = imgs; letter.img = imgs[0]; }
       b.letters.push(letter);
-      b.draft = null;
+      const drafts = draftsOf(b);
+      if (state.composeDraftId) syncBoxDrafts(b, drafts.filter(function (d) { return d.id !== state.composeDraftId; }));
+      else syncBoxDrafts(b, drafts);
       saveDoc(doc);
       scheduleDue();
       state.view = 'read';
       state.tab = 'out';
       state.openId = letter.id;
       state.composeReplyTo = '';
+      state.composeDraftId = '';
       state.composeImgs = [];
       state.composeTitle = '';
       state.composeBody = '';
+      state.composeDefaultTitle = '';
       state.stickerOpen = false;
       composeCaret = null;
       paint(true);
@@ -918,9 +1024,13 @@
         const idx = b.letters.indexOf(l);
         if (idx >= 0) b.letters.splice(idx, 1);
         b.letters.forEach(function (x) {
-          if (x.replyId === id) { x.replied = false; x.replyId = ''; x.repliedAt = 0; }
+          if (x.replyId === id) { x.replied = false; x.replyId = ''; x.repliedAt = 0; x.replyDue = 0; x.noReply = true; }
           if (x.replyTo === id) x.replyTo = '';
         });
+        const keptDrafts = draftsOf(b).map(function (d) {
+          return d.replyTo === id ? Object.assign({}, d, { replyTo: '' }) : d;
+        });
+        syncBoxDrafts(b, keptDrafts);
         saveDoc(doc);
         state.view = 'list';
         state.openId = '';
@@ -933,7 +1043,8 @@
     }
 
     function tabCounts(doc) {
-      const list = boxOf(doc, cid).letters;
+      const box = boxOf(doc, cid);
+      const list = box.letters;
       let inN = 0, outN = 0, favN = 0, unread = 0, pending = 0, silent = 0;
       list.forEach(function (l) {
         if (!l) return;
@@ -946,7 +1057,7 @@
         }
         if (l.fav) favN++;
       });
-      return { inN: inN, outN: outN, favN: favN, unread: unread, pending: pending, silent: silent };
+      return { inN: inN, outN: outN, favN: favN, unread: unread, pending: pending, silent: silent, draftN: draftsOf(box).length };
     }
 
     function contactBar(active) {
@@ -978,13 +1089,33 @@
     }
 
     /* ---------------- 列表视图 ---------------- */
+    function draftRowHtml(d) {
+      const dv = String(d.body || '').replace(/\s+/g, ' ').trim();
+      const extra = d.imgs.length ? (dv ? ' · ' : '') + '夹了 ' + d.imgs.length + ' 张表情包' : '';
+      const prev = (dv ? dv.slice(0, 46) : '还没写正文') + extra;
+      return '<div class="mb-draft-row">' +
+        '<button type="button" class="mb-draft" data-mb-draft-open="' + esc(d.id) + '">' +
+          '<span class="mb-draft-ico" aria-hidden="true">✎</span>' +
+          '<span class="mb-draft-main">' +
+            '<b>' + (d.replyTo ? '回信草稿' : '草稿') + ' · ' + esc(d.title || '无题') + '</b>' +
+            '<em>' + esc(prev) + '</em>' +
+            '<span class="mb-draft-meta">' + esc(dateLabel(d.at)) + '</span>' +
+          '</span>' +
+          '<span class="mb-draft-go">继续写 ›</span>' +
+        '</button>' +
+        '<button type="button" class="mb-draft-del" data-mb-draft-del="' + esc(d.id) + '" aria-label="删除草稿" title="删除草稿">删除</button>' +
+      '</div>';
+    }
+
     function listHtml() {
       const doc = readDoc();
       const cnt = tabCounts(doc);
+      const drafts = draftsOf(boxOf(doc, cid));
       let list = lettersOf(doc);
       if (state.tab === 'in') list = list.filter(function (l) { return l.from === 'contact'; });
       else if (state.tab === 'out') list = list.filter(function (l) { return l.from === 'me'; });
-      else list = list.filter(function (l) { return l.fav; });
+      else if (state.tab === 'fav') list = list.filter(function (l) { return l.fav; });
+      else if (state.tab === 'drafts') list = [];
 
       const items = list.length ? list.map(function (l) {
         const mine = l.from === 'me';
@@ -1009,20 +1140,14 @@
         ? '还没有来信。<br>写一封过去，等 TA 慢慢回。'
         : (state.tab === 'out' ? '还没有寄出的信。<br>把想说的话折进信里吧。' : '还没有星标的信。<br>读信时点右上角的星，就能收藏在这里。');
 
-      const draft = draftOf(boxOf(doc, cid));
-      const draftHtml = draft ? (function () {
-        const dv = draft.body.replace(/\s+/g, ' ').trim();
-        const extra = draft.imgs.length ? (dv ? ' · ' : '') + '夹了 ' + draft.imgs.length + ' 张表情包' : '';
-        const prev = (dv ? dv.slice(0, 46) : '还没写正文') + extra;
-        return '<button type="button" class="mb-draft" data-mb-draft-open>' +
-          '<span class="mb-draft-ico" aria-hidden="true">✎</span>' +
-          '<span class="mb-draft-main">' +
-            '<b>' + (draft.replyTo ? '回信草稿' : '草稿') + ' · ' + esc(draft.title || '无题') + '</b>' +
-            '<em>' + esc(prev) + '</em>' +
-          '</span>' +
-          '<span class="mb-draft-go">继续写 ›</span>' +
-        '</button>';
-      })() : '';
+      let listBlock = '';
+      if (state.tab === 'drafts') {
+        listBlock = drafts.length
+          ? drafts.map(draftRowHtml).join('')
+          : '<div class="mb-empty"><span class="mb-empty-ico">✎</span><b>还没有草稿</b><em>写信时点「存草稿」或直接退出，未寄出的内容会保存在这里。</em></div>';
+      } else {
+        listBlock = items || '<div class="mb-empty"><span class="mb-empty-ico">✉</span><b>信箱里空空的</b><em>' + emptyText + '</em></div>';
+      }
 
       return '<div class="mb-app">' +
         '<div class="mb-head">' +
@@ -1036,16 +1161,16 @@
         '<div class="mb-summary">' +
           '<div class="mb-sum-ava">' + avatarHtml(cid, 'mb-ava') + '</div>' +
           '<div class="mb-sum-main"><b>' + esc(contactName(cid)) + ' 的信箱</b>' +
-            '<em>' + (cnt.unread ? '有 ' + cnt.unread + ' 封未读来信' : (cnt.pending ? '有 ' + cnt.pending + ' 封信在路上' : (cnt.silent ? '有 ' + cnt.silent + ' 封信没有等到回音' : '信都读完了，安安静静的'))) + '</em></div>' +
+            '<em>' + (cnt.unread ? '有 ' + cnt.unread + ' 封未读来信' : (cnt.pending ? '有 ' + cnt.pending + ' 封信在路上' : (cnt.silent ? '有 ' + cnt.silent + ' 封信没有等到回音' : (cnt.draftN ? '有 ' + cnt.draftN + ' 份草稿还没寄出' : '信都读完了，安安静静的')))) + '</em></div>' +
           '<span class="mb-sum-mark" aria-hidden="true">✉</span>' +
         '</div>' +
         '<div class="mb-tabs" role="tablist" aria-label="信箱分类">' +
           '<button type="button" class="' + (state.tab === 'in' ? 'on' : '') + '" data-mb-tab="in">收件' + (cnt.inN ? '<em>' + cnt.inN + '</em>' : '') + '</button>' +
           '<button type="button" class="' + (state.tab === 'out' ? 'on' : '') + '" data-mb-tab="out">寄出' + (cnt.outN ? '<em>' + cnt.outN + '</em>' : '') + '</button>' +
           '<button type="button" class="' + (state.tab === 'fav' ? 'on' : '') + '" data-mb-tab="fav">星标' + (cnt.favN ? '<em>' + cnt.favN + '</em>' : '') + '</button>' +
+          '<button type="button" class="' + (state.tab === 'drafts' ? 'on' : '') + '" data-mb-tab="drafts">草稿' + (cnt.draftN ? '<em>' + cnt.draftN + '</em>' : '') + '</button>' +
         '</div>' +
-        draftHtml +
-        '<div class="mb-list">' + (items || '<div class="mb-empty"><span class="mb-empty-ico">✉</span><b>信箱里空空的</b><em>' + emptyText + '</em></div>') + '</div>' +
+        '<div class="mb-list">' + listBlock + '</div>' +
         '<p class="mb-note">' + BOX_NOTE + '</p>' +
       '</div>';
     }
@@ -1269,12 +1394,14 @@
     }
 
     function composeHtml() {
-      const draft = draftOf(boxOf(readDoc(), cid));
+      const drafts = draftsOf(boxOf(readDoc(), cid));
+      const draft = state.composeDraftId
+        ? drafts.filter(function (d) { return d.id === state.composeDraftId; })[0] || null
+        : null;
       const replyOrig = state.composeReplyTo ? findLetter(state.composeReplyTo) : null;
-      /* 草稿只在同一回复对象下恢复，避免给 A 写的半封信突然跑进给 B 的回信里 */
-      const useDraft = !!draft && draft.replyTo === String(state.composeReplyTo || '');
-      const titleVal = replyOrig ? '回信 · ' + (replyOrig.title || '无题') : (useDraft ? draft.title : '');
-      const bodyVal = useDraft ? draft.body : '';
+      const replyDefaultTitle = replyOrig ? replyTitleOf(replyOrig) : '';
+      const titleVal = draft ? (draft.title || replyDefaultTitle) : replyDefaultTitle;
+      const bodyVal = draft ? draft.body : '';
       const paper = PAPERS.some(function (p) { return p.id === state.paper; }) ? state.paper : 'ivory';
       if (!state.stickerOpen) composeStkFlat = [];
       return '<div class="mb-app mb-compose-app">' +
@@ -1306,7 +1433,7 @@
           '<button type="button" class="mb-btn" data-mb-send>寄出这封信</button>' +
           '<button type="button" class="mb-btn ghost" data-mb-back>再想想</button>' +
         '</div>' +
-        '<p class="mb-note">寄出后 TA 会按信箱设置里的概率与延迟回信，回信会落到收件箱；可在右上角设置里调整。</p>' +
+        '<p class="mb-note">离开时未寄出的内容会自动存进「草稿」页签；寄出后 TA 会按信箱设置里的概率与延迟回信，回信会落到收件箱。</p>' +
       '</div>';
     }
 
@@ -1379,15 +1506,27 @@
       if (state.view === 'compose' && e.target && e.target.id === 'mb-body') rememberCaret();
       const t = e.target.closest ? e.target.closest('button') : null;
       if (!t) return;
-      if (t.hasAttribute('data-mb-draft-open')) {
-        const d = draftOf(boxOf(readDoc(), cid));
-        if (d) openCompose(d.replyTo);
-        else paint(false);
+      const draftOpen = t.dataset && t.dataset.mbDraftOpen;
+      if (draftOpen) {
+        const d = draftsOf(boxOf(readDoc(), cid)).filter(function (x) { return x.id === draftOpen; })[0];
+        if (d) openCompose(d.replyTo, d.id);
+        else { H.toast && H.toast('这份草稿已经没有了'); paint(false); }
+        return;
+      }
+      const draftDel = t.dataset && t.dataset.mbDraftDel;
+      if (draftDel) {
+        const doc = readDoc();
+        const b = boxOf(doc, cid);
+        const list = draftsOf(b).filter(function (d) { return d.id !== draftDel; });
+        syncBoxDrafts(b, list);
+        saveDoc(doc);
+        paint(false);
+        H.toast && H.toast('草稿已删除');
         return;
       }
       const cidBtn = t.dataset && t.dataset.mbCid;
       if (cidBtn) {
-        if (state.view === 'compose') { flushDraft(); state.composeImgs = []; state.stickerOpen = false; composeCaret = null; }
+        if (state.view === 'compose') { flushDraft(); state.composeDraftId = ''; state.composeImgs = []; state.stickerOpen = false; composeCaret = null; }
         const keepSettings = state.view === 'settings';
         cid = cidBtn;
         state.openId = '';
@@ -1455,6 +1594,7 @@
       if (t.hasAttribute('data-mb-back')) {
         if (state.view === 'compose') {
           flushDraft();
+          state.composeDraftId = '';
           state.composeImgs = [];
           state.stickerOpen = false;
           composeCaret = null;
@@ -1522,13 +1662,16 @@
       }
       if (t.hasAttribute('data-mb-save-draft')) {
         flushDraft();
+        const savedDraft = !!state.composeDraftId;
+        state.composeDraftId = '';
         state.composeImgs = [];
         state.stickerOpen = false;
         composeCaret = null;
         state.view = 'list';
+        state.tab = 'drafts';
         state.openId = '';
         paint(true);
-        H.toast && H.toast('草稿已保存，可随时回来继续写');
+        H.toast && H.toast(savedDraft ? '草稿已保存，可在「草稿」页签继续写' : '还没有写内容，草稿已清空');
         return;
       }
       if (t.hasAttribute('data-mb-send')) { sendLetter(); return; }
@@ -1541,11 +1684,14 @@
           l.noReply = false;
           l.replyDue = Date.now();
           saveDoc(doc);
-          processDue(readDoc());
+          const doc2 = readDoc();
+          processDue(doc2);
           scheduleDue();
-          paint(false);
-          const r = findLetter(l.replyId);
+          const b2 = boxOf(doc2, cid);
+          const l2 = b2.letters.filter(function (x) { return x.id === nudge; })[0];
+          const r = l2 && l2.replyId ? b2.letters.filter(function (x) { return x.id === l2.replyId; })[0] : null;
           if (r) { openLetter(r.id); H.toast && H.toast('收到 TA 的回信了'); }
+          else paint(false);
         }
       }
     };
@@ -1620,6 +1766,7 @@
         state.openId = '';
         if (state.view === 'compose') {
           state.view = 'list';
+          state.composeDraftId = '';
           state.composeImgs = [];
           state.stickerOpen = false;
           composeCaret = null;
@@ -1643,6 +1790,13 @@
     window.addEventListener('yanio:contacts-changed', onStateChange);
     window.addEventListener('yanio:contact-switched', onContactSwitch);
     window.addEventListener('yanio:mailbox-changed', onMailboxChanged);
+    const onPageHide = function () {
+      if (H.current !== 'mailbox') return;
+      clearTimeout(draftTimer);
+      draftTimer = 0;
+      flushDraft();
+    };
+    window.addEventListener('pagehide', onPageHide);
     const onClose = function () {
       clearTimeout(draftTimer);
       draftTimer = 0;
@@ -1654,6 +1808,7 @@
       window.removeEventListener('yanio:contacts-changed', onStateChange);
       window.removeEventListener('yanio:contact-switched', onContactSwitch);
       window.removeEventListener('yanio:mailbox-changed', onMailboxChanged);
+      window.removeEventListener('pagehide', onPageHide);
       bgKick(false);
     };
     window.addEventListener('yanio:panel-close', onClose, { once: true });

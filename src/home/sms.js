@@ -1837,6 +1837,7 @@
         '<div class="sms-typing" id="sms-typing" hidden>' +
           '<span class="sms-typing-bubble" role="status" aria-label="正在输入"><i></i><i></i><i></i></span>' +
         '</div>' +
+        '<div class="sms-dock">' +
         '<div class="sms-emojis" id="sms-emojis" hidden>' +
           '<header class="se-head">' +
             '<button class="se-mode" type="button" id="se-mode" aria-pressed="true">发送后关闭</button>' +
@@ -1898,6 +1899,7 @@
                 '<span class="sms-plus-ic">' + it.ic + '</span><em>' + it.label + '</em></button>';
             }).join('') +
           '</div>' +
+        '</div>' +
         '</div>' +
         '<input type="file" id="sms-file" accept="image/*" hidden>' +
         '<input type="file" id="sms-cam" accept="image/*" capture="environment" hidden>' +
@@ -4304,6 +4306,12 @@
         if (e.target && e.target.closest && e.target.closest('#sms-plus')) return;
         if (sheet && !sheet.hidden) hideEmoji();
         if (plusPanel && !plusPanel.hidden) hidePlus();
+      });
+    }
+    /* 个别内核在面板收起 / 布局变化后不把点击算作聚焦：click 里补一次 focus，仍在用户手势内弹键盘 */
+    if (input) {
+      input.addEventListener('click', function () {
+        if (document.activeElement !== input) { try { input.focus(); } catch (e) {} }
       });
     }
 

@@ -1915,3 +1915,17 @@ html.night .sms-dlg-infosub{color:rgba(235,235,245,.55)}
 .sms-bubble.them.sms-touch .sms-qc-badge{background:var(--sms-me-bg,#0a84ff);color:var(--sms-me-fg,#fff)}
 .sms-bubble.me.sms-touch .sms-qc-badge{background:rgba(255,255,255,.34);color:inherit}
 .sms-touch .sms-qc-note{opacity:.84}
+
+/* 输入栏底座：表情 / 「+」面板改为覆盖层，展开收起时输入栏本身不再上下位移 */
+.sms-dock{position:relative;flex:none;min-width:0;z-index:6}
+.sms-dock .sms-emojis,
+.sms-dock .sms-plus-panel{
+  position:absolute;left:0;right:0;bottom:100%;z-index:7;
+}
+.sms-dock .sms-plus-panel{
+  border-radius:16px 16px 0 0;
+  box-shadow:0 -12px 30px -24px rgba(0,0,0,.35);
+  padding-bottom:12px;
+}
+.sms-dock .sms-emojis .se-foot{padding-bottom:8px}
+html.night .sms-dock .sms-plus-panel{box-shadow:0 -12px 30px -24px rgba(0,0,0,.7)}

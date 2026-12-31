@@ -85,6 +85,23 @@ doc.byContact.ta.letters.push({ id: 'e', from: 'me', replyDue: 200, replied: fal
 ok('nextDueAt 随新增提前', B.nextDueAt(doc) === 200);
 ok('nextDueAt 没有待回返回 0', B.nextDueAt({ byContact: { ta: { letters: [{ id: 'x', from: 'me', replied: true, replyDue: 5 }] } } }) === 0);
 
+console.log('多草稿与旧单草稿迁移');
+const legacyDoc = { byContact: { ta: { letters: [], draft: { title: '旧草稿', body: '旧内容', paper: 'rose', replyTo: '', imgs: ['data:image/png;base64,' + 'x'.repeat(700)] }, seeded: false } } };
+const legacyBox = B.boxOf(legacyDoc, 'ta');
+const legacyList = B.draftsOf(legacyBox);
+ok('旧单草稿自动迁入多草稿', legacyList.length === 1 && legacyList[0].title === '旧草稿' && legacyList[0].id && legacyList[0].paper === 'rose' && legacyList[0].imgs.length === 1 && legacyBox.drafts.length === 1);
+ok('旧草稿迁移后保留旧字段镜像', legacyBox.draft && legacyBox.draft.title === '旧草稿' && legacyBox.draft.body === '旧内容' && legacyBox.draft.imgs.length === 1);
+const multiBox = B.boxOf({ byContact: { ta: { letters: [], seeded: false } } }, 'ta');
+const multiList = B.syncBoxDrafts(multiBox, [
+  { id: 'd1', title: '新信草稿', body: '第一封', paper: 'ivory', replyTo: '', imgs: [], at: 100 },
+  { id: 'd2', title: '回信草稿', body: '第二封', paper: 'mist', replyTo: 'ml1', imgs: [], at: 200 },
+  { id: 'd3', title: '', body: '', paper: 'ivory', replyTo: '', imgs: [], at: 300 }
+]);
+ok('多草稿保留并过滤空草稿与按时间倒序', multiList.length === 2 && multiList[0].id === 'd2' && multiList[1].id === 'd1');
+ok('多草稿镜像最近一份到旧 draft 字段', multiBox.draft && multiBox.draft.body === '第二封' && multiBox.draft.paper === 'mist' && multiBox.draft.replyTo === 'ml1');
+ok('draftsOf 同时兼容只有旧 draft 的对象', B.draftsOf({ draft: { title: '只有旧档', body: 'x', paper: 'ivory', replyTo: '' } }).length === 1);
+ok('回复标题不重复叠加前缀', B.replyTitleOf({ title: '回信 · 测试来信' }) === '回信 · 测试来信' && B.replyTitleOf({ title: '测试来信' }) === '回信 · 测试来信');
+
 console.log('到点回信');
 const dueDoc = { byContact: { ta: { cfg: c22, letters: [
   { id: 'past', from: 'me', title: '晚安', body: '睡啦', paper: 'rose', replyDue: Date.now() - 10, replied: false },

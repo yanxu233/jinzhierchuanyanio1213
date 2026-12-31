@@ -4296,8 +4296,10 @@
     if (identityEl && H.current === 'settings') syncIdentity(identityEl);
     try { if (H.widgets && H.widgets.refresh) H.widgets.refresh(); } catch (e) {}
   }
+  window.addEventListener('yanio-media-hot-ready', onMediaSync);
   window.addEventListener('yanio-media-ready', onMediaSync);
   window.addEventListener('yanio-media-updated', onMediaSync);
+  window.addEventListener('yanio-media-loaded', onMediaSync);
   /* 字卡库改完字卡后，设置 → 动态里已渲染的可用数量 / 空池提示立即重算，不用重开面板 */
   function refreshMomentsPoolInfo() {
     const root = document.querySelector('.mm-sec');

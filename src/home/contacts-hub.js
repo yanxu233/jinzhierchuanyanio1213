@@ -2014,6 +2014,9 @@
   window.addEventListener('storage', function (e) {
     if (!e || !e.key || String(e.key).indexOf('yanio.') === 0) hubSchedule(80);
   });
+  ['yanio-media-hot-ready', 'yanio-media-ready', 'yanio-media-loaded', 'yanio-media-updated'].forEach(function (ev) {
+    window.addEventListener(ev, function () { hubSchedule(60); });
+  });
   window.addEventListener('yanio:panel-close', function () {
     if (live && live.stop) { try { live.stop(); } catch (e) {} }
     live = null;

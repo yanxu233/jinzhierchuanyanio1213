@@ -324,9 +324,11 @@
   }
 
   /* 我在聊天框里发出的图片自动进相册：静默去重，不弹提示 */
-  function autoSaveToAlbum(ref, caption) {
+  function autoSaveToAlbum(ref, caption, opts) {
     ref = String(ref || '').trim();
     if (!ref) return false;
+    const o = (opts && typeof opts === 'object') ? opts : {};
+    const isVideo = o.kind === 'video';
     let doc = null;
     try {
       doc = H.S && typeof H.S === 'object' ? H.S : JSON.parse(localStorage.getItem(HOME_KEY) || 'null');
@@ -335,7 +337,13 @@
     if (!Array.isArray(doc.photos)) doc.photos = [];
     if (doc.photos.some(function (p) { return p && p.src === ref; })) return false;
     const id = 'from-sent-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    doc.photos.unshift({ id: id, src: ref, cap: caption || '聊天图片', cat: '', at: Date.now() });
+    const entry = { id: id, src: ref, cap: caption || '聊天图片', cat: '', at: Date.now() };
+    if (isVideo) {
+      entry.kind = 'video';
+      const thumb = String(o.thumb || '');
+      if (thumb) entry.thumb = thumb;
+    }
+    doc.photos.unshift(entry);
     try {
       if (doc === H.S && typeof H.save === 'function') return H.save() !== false;
       localStorage.setItem(HOME_KEY, JSON.stringify(doc));

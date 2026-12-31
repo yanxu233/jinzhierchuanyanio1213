@@ -128,6 +128,10 @@
     fileMode: 'chat-img',
     fileCid: '',
     fileTab: '',
+    camOpen: false,
+    camShot: '',
+    camFacing: 'environment',
+    camError: '',
     postText: '',
     postImgs: [],
     postPickerOpen: false,
@@ -4166,6 +4170,183 @@
   }
 
   /* ---------------- 语音 / 图片 文件 ---------------- */
+  let qcCamStream = null;
+  function stopQcCam() {
+    if (qcCamStream) {
+      try { qcCamStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      qcCamStream = null;
+    }
+  }
+  function qcCamGum(constraints, ms) {
+    return new Promise(function (resolve, reject) {
+      let done = false;
+      const timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error('camera-timeout'));
+      }, ms || 8000);
+      try {
+        navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
+          if (done) {
+            try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+            return;
+          }
+          done = true;
+          clearTimeout(timer);
+          resolve(stream);
+        }, function (err) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          reject(err);
+        });
+      } catch (e) {
+        if (!done) { done = true; clearTimeout(timer); reject(e); }
+      }
+    });
+  }
+  function qcCamFallback() {
+    if (!UI.camOpen) return;
+    stopQcCam();
+    UI.camError = '无法打开相机';
+    renderQcCam();
+  }
+  function renderQcCam() {
+    if (!UI.app) return;
+    let el = UI.app.querySelector('#qc-cam-layer');
+    if (!UI.camOpen) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'qc-cam-layer';
+      el.className = 'qc-cam';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.setAttribute('aria-label', '拍摄');
+      UI.app.appendChild(el);
+    }
+    const shot = UI.camShot || '';
+    const err = UI.camError || '';
+    const topRight = shot || err
+      ? '<span class="qc-cam-sp" aria-hidden="true"></span>'
+      : '<button type="button" class="qc-cam-btn" data-qc="cam-flip" aria-label="切换镜头">' + IC.camera + '</button>';
+    let body;
+    if (shot) {
+      body = '<div class="qc-cam-preview"><img src="' + esc(shot) + '" alt="拍摄预览"></div>' +
+        '<div class="qc-cam-actions"><button type="button" class="qc-cam-act" data-qc="cam-retake">重拍</button><button type="button" class="qc-cam-act primary" data-qc="cam-send">发送</button></div>';
+    } else if (err) {
+      body = '<div class="qc-cam-view qc-cam-error">' +
+          '<span class="qc-cam-err-ic" aria-hidden="true">' + IC.camera + '</span>' +
+          '<b>' + esc(err) + '</b>' +
+          '<p>可以重新尝试打开相机，或改用系统相机 / 从相册选一张图片发送。</p>' +
+        '</div>' +
+        '<div class="qc-cam-actions">' +
+          '<button type="button" class="qc-cam-act" data-qc="cam-retry">重试</button>' +
+          '<button type="button" class="qc-cam-act" data-qc="cam-pick-file">相册</button>' +
+          '<button type="button" class="qc-cam-act primary" data-qc="cam-fallback">系统相机</button>' +
+        '</div>';
+    } else {
+      body = '<div class="qc-cam-view"><video class="qc-cam-video' + (UI.camFacing === 'user' ? ' is-front' : '') + '" autoplay playsinline muted></video></div>' +
+        '<div class="qc-cam-actions"><button type="button" class="qc-cam-shutter" data-qc="cam-shot" aria-label="拍照"><i></i></button></div>';
+    }
+    el.innerHTML = '<div class="qc-cam-top">' +
+        '<button type="button" class="qc-cam-btn" data-qc="cam-close" aria-label="关闭相机">' + IC.close + '</button>' +
+        '<b>拍摄</b>' + topRight +
+      '</div>' + body;
+  }
+  function startQcCam() {
+    stopQcCam();
+    if (!UI.camOpen || UI.camShot || UI.camError || !UI.app) return;
+    const video = UI.app.querySelector('.qc-cam-video');
+    if (!video) return;
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') { qcCamFallback(); return; }
+    const want = UI.camFacing === 'user' ? 'user' : 'environment';
+    const onOk = function (stream) {
+      if (!UI.app || !UI.camOpen || UI.camShot || UI.camError) {
+        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        return;
+      }
+      qcCamStream = stream;
+      const v = UI.app.querySelector('.qc-cam-video');
+      if (!v) return;
+      try { v.srcObject = stream; } catch (e) {}
+      try { const pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    };
+    const onErr = function () {
+      if (!UI.camOpen) return;
+      if (want !== 'user') {
+        qcCamGum({ video: true, audio: false }, 8000).then(onOk).catch(qcCamFallback);
+        return;
+      }
+      qcCamFallback();
+    };
+    qcCamGum({ video: { facingMode: want }, audio: false }, 8000).then(onOk).catch(onErr);
+  }
+  function openQcCam() {
+    closePanels();
+    if (!UI.app) return;
+    /* 浏览器完全不给 getUserMedia（例如非安全上下文）时，直接退回 capture 文件框 */
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      const ti = UI.app.querySelector('#qc-cam');
+      if (ti) { ti.value = ''; ti.click(); }
+      return;
+    }
+    stopQcCam();
+    UI.camOpen = true;
+    UI.camShot = '';
+    UI.camError = '';
+    UI.camFacing = 'environment';
+    renderQcCam();
+    startQcCam();
+  }
+  function closeQcCam() {
+    stopQcCam();
+    UI.camOpen = false;
+    UI.camShot = '';
+    UI.camError = '';
+    UI.camFacing = 'environment';
+    renderQcCam();
+  }
+  function qcCamTakeShot() {
+    const video = UI.app && UI.app.querySelector('.qc-cam-video');
+    if (!video || !video.videoWidth) { toast('相机还没准备好'); return; }
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const max = 1280;
+    const k = Math.min(1, max / Math.max(vw, vh));
+    const w = Math.max(1, Math.round(vw * k));
+    const h = Math.max(1, Math.round(vh * k));
+    let data = '';
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(video, 0, 0, w, h);
+      data = cv.toDataURL('image/jpeg', 0.82);
+    } catch (e) { data = ''; }
+    if (!data || data.indexOf('data:image/') !== 0) { toast('拍照失败，请重试'); return; }
+    stopQcCam();
+    UI.camShot = data;
+    renderQcCam();
+  }
+  function qcCamSendShot() {
+    if (!UI.camShot || !alive() || !UI.activeCid) return;
+    const data = UI.camShot;
+    const targetCid = UI.activeCid;
+    stopQcCam();
+    UI.camOpen = false;
+    UI.camShot = '';
+    UI.camError = '';
+    UI.camFacing = 'environment';
+    renderQcCam();
+    if (UI.activeCid !== targetCid) return;
+    const ref = holdMedia(data, 'qchat-img');
+    if (!ref) { toast('图片保存失败，请重试'); return; }
+    closeSheet();
+    closePanels();
+    sendPayload({ kind: 'image', src: ref, text: '图片', sticker: 0 }, '', {});
+    saveSoon();
+  }
   function uiFileAccept(v) {
     if (!UI.app) return;
     const inp = UI.app.querySelector('#qc-file');
@@ -5411,18 +5592,54 @@
           setPanel('emoji');
         }
         break;
-      case 'tool-image':
-      case 'tool-camera': {
-        const isCam = el.getAttribute('data-qc') === 'tool-camera';
+      case 'cam-close':
+        closeQcCam();
+        break;
+      case 'cam-flip':
+        if (UI.camOpen && !UI.camShot && !UI.camError) {
+          UI.camFacing = UI.camFacing === 'user' ? 'environment' : 'user';
+          stopQcCam();
+          renderQcCam();
+          startQcCam();
+        }
+        break;
+      case 'cam-shot':
+        qcCamTakeShot();
+        break;
+      case 'cam-retake':
+        if (UI.camOpen) { UI.camShot = ''; UI.camError = ''; renderQcCam(); startQcCam(); }
+        break;
+      case 'cam-retry':
+        if (UI.camOpen) { UI.camShot = ''; UI.camError = ''; renderQcCam(); startQcCam(); }
+        break;
+      case 'cam-send':
+        qcCamSendShot();
+        break;
+      case 'cam-fallback': {
+        closeQcCam();
+        const ci = UI.app && UI.app.querySelector('#qc-cam');
+        if (ci) { UI.fileMode = 'chat-img'; ci.value = ''; ci.click(); }
+        break;
+      }
+      case 'cam-pick-file': {
+        closeQcCam();
         UI.fileMode = 'chat-img';
-        if (!isCam) uiFileAccept('image/*');
+        uiFileAccept('image/*');
+        const cf = UI.app && UI.app.querySelector('#qc-file');
+        if (cf) { cf.value = ''; cf.click(); }
+        break;
+      }
+      case 'tool-image': {
+        UI.fileMode = 'chat-img';
+        uiFileAccept('image/*');
         closePanels();
-        /* 拍摄单独走带 capture 的文件框：安卓 Chrome 直接调起相机，
-           相册仍走普通文件框，避免把「拍摄」做成系统图片选择器 */
-        const ti = UI.app.querySelector(isCam ? '#qc-cam' : '#qc-file');
+        const ti = UI.app.querySelector('#qc-file');
         if (ti) { ti.value = ''; ti.click(); }
         break;
       }
+      case 'tool-camera':
+        openQcCam();
+        break;
       case 'tool-packet':
         closePanels();
         openSheet('packet');
@@ -5913,6 +6130,11 @@
   }
   function onWinKeyDown(e) {
     if (e.key !== 'Escape' || !alive()) return;
+    if (UI.camOpen) {
+      e.preventDefault(); e.stopPropagation();
+      closeQcCam();
+      return;
+    }
     if (UI.sheet) {
       e.preventDefault(); e.stopPropagation();
       closeSheet();
@@ -5973,6 +6195,15 @@
     clearPress();
     stopVoicePlay();
     stopCallRing();
+    stopQcCam();
+    if (UI.app) {
+      const camEl = UI.app.querySelector('#qc-cam-layer');
+      if (camEl) camEl.remove();
+    }
+    UI.camOpen = false;
+    UI.camShot = '';
+    UI.camError = '';
+    UI.camFacing = 'environment';
     if (UI.recording) endRec(false);
     if (DB) saveDb();
     if (UI.audioCtx) { try { UI.audioCtx.close(); } catch (e) {} UI.audioCtx = null; }

@@ -647,7 +647,7 @@
   }
 
   function blankCompose() {
-    return { text: '', imgs: [], loc: '', remind: [], vis: 'public', visIds: [] };
+    return { text: '', imgs: [], video: '', vposter: '', vdur: 0, loc: '', remind: [], vis: 'public', visIds: [] };
   }
   function normCompose(raw) {
     const c = (raw && typeof raw === 'object') ? raw : {};
@@ -658,6 +658,9 @@
       }).slice(0, 9) : [],
       loc: String(c.loc == null ? '' : c.loc).replace(/\s+/g, ' ').trim().slice(0, 40),
       remind: Array.isArray(c.remind) ? c.remind.map(String).filter(Boolean).slice(0, 10) : [],
+      video: (typeof c.video === 'string' && /^(data:video\/|mref:)/i.test(c.video)) ? c.video : '',
+      vposter: (typeof c.vposter === 'string' && /^(data:image\/|mref:)/i.test(c.vposter)) ? c.vposter : '',
+      vdur: Number(c.vdur) || 0,
       vis: ['private', 'only', 'exclude'].indexOf(c.vis) >= 0 ? c.vis : 'public',
       visIds: Array.isArray(c.visIds) ? c.visIds.map(String).filter(Boolean).slice(0, 100) : []
     };
@@ -1018,7 +1021,8 @@
     out.posts = out.posts.filter(function (p) {
       const hasImgs = p && Array.isArray(p.imgs) && p.imgs.some(function (x) { return typeof x === 'string' && /^(data:image\/|mref:)/i.test(x); });
       const hasShots = p && postShotsOf(p).length > 0;
-      return p && p.id && (p.text || hasImgs || hasShots) && (p.cid === 'me' || known(p.cid));
+      const hasVideo = p && typeof p.video === 'string' && /^(data:video\/|mref:)/i.test(p.video);
+      return p && p.id && (p.text || hasImgs || hasShots || hasVideo) && (p.cid === 'me' || known(p.cid));
     }).map(function (p) {
       const imgs = Array.isArray(p.imgs) ? p.imgs.filter(function (x) {
         return typeof x === 'string' && /^(data:image\/|mref:)/i.test(x);
@@ -1051,6 +1055,13 @@
         liked: liked,
         comments: comments
       };
+      if (typeof p.video === 'string' && /^(data:video\/|mref:)/i.test(p.video)) {
+        post.video = String(p.video);
+        const vposter = (typeof p.vposter === 'string' && /^(data:image\/|mref:)/i.test(p.vposter)) ? p.vposter : '';
+        if (vposter) post.vposter = vposter;
+        const vdur = Number(p.vdur) || 0;
+        if (vdur) post.vdur = vdur;
+      }
       const shots = postShotsOf(p);
       if (shots.length) {
         post.shot = shots[0];
@@ -1131,10 +1142,13 @@
     function cleanDraft(d) {
       if (!d || typeof d !== 'object') return null;
       const text = String(d.text == null ? '' : d.text).slice(0, 280);
-      const imgs = Array.isArray(d.imgs) ? d.imgs.filter(function (x) {
+      const video = (typeof d.video === 'string' && /^(data:video\/|mref:)/i.test(d.video)) ? d.video : '';
+      const imgs = video ? [] : (Array.isArray(d.imgs) ? d.imgs.filter(function (x) {
         return typeof x === 'string' && /^(data:image\/|mref:)/i.test(x);
-      }).slice(0, 9) : [];
-      if (!text.trim() && !imgs.length) return null;
+      }).slice(0, 9) : []);
+      const vposter = (video && typeof d.vposter === 'string' && /^(data:image\/|mref:)/i.test(d.vposter)) ? d.vposter : '';
+      const vdur = video ? (Number(d.vdur) || 0) : 0;
+      if (!text.trim() && !imgs.length && !video) return null;
       const loc = String(d.loc == null ? '' : d.loc).replace(/\s+/g, ' ').trim().slice(0, 40);
       const remind = Array.isArray(d.remind) ? d.remind.map(String).filter(function (x, i, arr) {
         return x && known(x) && arr.indexOf(x) === i;
@@ -1146,7 +1160,7 @@
           }).slice(0, 100)
         : [];
       if ((vis === 'only' || vis === 'exclude') && !visIds.length) { vis = 'public'; visIds = []; }
-      return { text: text, imgs: imgs, loc: loc, remind: remind, vis: vis, visIds: visIds, at: Number(d.at) || Date.now() };
+      return { text: text, imgs: imgs, video: video, vposter: vposter, vdur: vdur, loc: loc, remind: remind, vis: vis, visIds: visIds, at: Number(d.at) || Date.now() };
     }
     const pd = cleanDraft(out.postDraft);
     if (pd) out.postDraft = pd; else delete out.postDraft;
@@ -2028,6 +2042,26 @@
       } catch (e) { safeToast('语音播放失败'); }
     });
   }
+  /* 视频标签：src / 封面是 mref 时先空着，交给 hydratePostMedia 异步补 */
+  function vcVideoTag(comp) {
+    const v = String((comp && comp.video) || '');
+    const vp = String((comp && comp.vposter) || '');
+    const srcAttr = /^mref:/i.test(v) ? ' data-vc-mref="' + esc(v) + '"' : ' src="' + esc(v) + '"';
+    const posAttr = !vp ? '' : (/^mref:/i.test(vp) ? ' data-vc-poster="' + esc(vp) + '"' : ' poster="' + esc(vp) + '"');
+    return '<video controls playsinline preload="metadata" muted' + srcAttr + posAttr + '></video>';
+  }
+  function vcPostVideoHtml(p) {
+    const v = String((p && p.video) || '');
+    const vp = String((p && p.vposter) || '');
+    const dur = Number((p && p.vdur) || 0);
+    const durTxt = dur > 0 ? (Math.floor(dur / 60) + ':' + ('0' + Math.round(dur % 60)).slice(-2)) : '';
+    const srcAttr = /^mref:/i.test(v) ? ' data-vc-mref="' + esc(v) + '"' : ' src="' + esc(v) + '"';
+    const posAttr = !vp ? '' : (/^mref:/i.test(vp) ? ' data-vc-poster="' + esc(vp) + '"' : ' poster="' + esc(vp) + '"');
+    return '<div class="vc-post-video">' +
+      '<video controls playsinline preload="metadata"' + srcAttr + posAttr + '></video>' +
+      (durTxt ? '<span class="vc-post-video-dur">' + esc(durTxt) + '</span>' : '') +
+    '</div>';
+  }
   function postImgTag(src) {
     const r = String(src || '');
     const direct = resolveMediaRef(r);
@@ -2038,21 +2072,30 @@
   function hydratePostMedia(root) {
     if (!root || !root.querySelectorAll) return;
     const m = window.Y && window.Y.store && window.Y.store.media;
-    Array.prototype.forEach.call(root.querySelectorAll('img[data-vc-mref]'), function (img) {
-      if (img.dataset.vcHydrated === '1') return;
-      const ref = img.getAttribute('data-vc-mref') || '';
+    Array.prototype.forEach.call(root.querySelectorAll('img[data-vc-mref], video[data-vc-mref]'), function (el) {
+      if (el.dataset.vcHydrated === '1') return;
+      const ref = el.getAttribute('data-vc-mref') || '';
       let s = '';
       try { s = m && m.src ? (m.src(ref) || '') : ''; } catch (e) {}
-      if (s) { img.src = s; img.dataset.vcHydrated = '1'; return; }
-      if (m && m.getRaw && m.nameFrom && ref.indexOf('mref:') === 0) {
+      if (s) { el.src = s; el.dataset.vcHydrated = '1'; }
+      else if (m && m.getRaw && m.nameFrom && ref.indexOf('mref:') === 0) {
         m.getRaw(m.nameFrom(ref)).then(function (v) {
-          if (!v || !img.isConnected) return;
+          if (!v || !el.isConnected) return;
           let url = '';
           if (typeof v === 'string') url = v;
           else if (window.URL && v instanceof Blob) url = URL.createObjectURL(v);
-          if (url) { img.src = url; img.dataset.vcHydrated = '1'; }
+          if (url) { el.src = url; el.dataset.vcHydrated = '1'; }
         }).catch(function () {});
       }
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('video[data-vc-poster]'), function (vid) {
+      if (vid.dataset.vcPosterDone === '1') return;
+      const ref = vid.getAttribute('data-vc-poster') || '';
+      resolveMediaRefAsync(ref).then(function (url) {
+        if (!url || !vid.isConnected) return;
+        vid.setAttribute('poster', url);
+        vid.dataset.vcPosterDone = '1';
+      });
     });
     Array.prototype.forEach.call(root.querySelectorAll('[data-vc-bgref]'), function (el) {
       if (el.dataset.vcBgHydrated === '1') return;
@@ -2101,6 +2144,7 @@
           return H.shotCardHtml(sh, shotList[0].look || null, 'vc-' + p.id + '|' + i, p.cid);
         }).join('') + '</div>'
       : '';
+    const videoHtml = (typeof p.video === 'string' && /^(data:video\/|mref:)/i.test(p.video)) ? vcPostVideoHtml(p) : '';
     const foldable = p.text ? postTextFoldable(p.text) : false;
     const expanded = !!UI.expandedPosts[p.id];
     const textCls = 'vc-post-text' + (foldable && !expanded ? ' is-fold' : '');
@@ -2134,6 +2178,7 @@
         (p.text ? '<p class="' + textCls + '">' + esc(p.text) + '</p>' : '') +
         unfold +
         shotsHtml +
+        videoHtml +
         grid +
         locHtml +
         '<div class="vc-post-meta">' +
@@ -3801,13 +3846,18 @@
       if (!Array.isArray(comp.remind)) comp.remind = [];
       if (!Array.isArray(comp.visIds)) comp.visIds = [];
       const imgs = Array.isArray(comp.imgs) ? comp.imgs : [];
-      const canPub = String(comp.text || '').trim().length > 0 || imgs.length > 0;
+      const hasVideo = !!comp.video;
+      const canPub = String(comp.text || '').trim().length > 0 || imgs.length > 0 || hasVideo;
+      const videoCell = hasVideo
+        ? '<span class="vc-compose-img vc-compose-video">' + vcVideoTag(comp) +
+            '<button type="button" class="vc-compose-del" data-vc="compose-video-del" aria-label="移除视频">' + ICO.close + '</button></span>'
+        : '';
       const cells = imgs.map(function (src, i) {
         const tag = postImgTag(src) || '<img src="' + esc(src) + '" alt="">';
         return '<span class="vc-compose-img" data-idx="' + i + '" title="按住拖动排序">' + tag +
           '<button type="button" class="vc-compose-del" data-vc="compose-del" data-i="' + i + '" aria-label="移除图片">' + ICO.close + '</button></span>';
       }).join('');
-      const add = imgs.length < 9
+      const add = (!hasVideo && imgs.length < 9)
         ? '<button type="button" class="vc-compose-add" data-vc="compose-add" aria-label="添加图片">' + ICO.plusSmall + '</button>'
         : '';
       const remindNames = comp.remind.map(function (id) {
@@ -3828,8 +3878,9 @@
           '<textarea id="vc-post-text" class="vc-post-input" rows="1" maxlength="280" placeholder="这一刻的想法..." aria-label="动态内容">' + esc(comp.text || '') + '</textarea>' +
           '<div class="vc-compose-tools">' +
             '<button type="button" class="vc-compose-tool' + (UI.composeEmojiOpen ? ' on' : '') + '" data-vc="compose-emoji" aria-label="表情" aria-expanded="' + (UI.composeEmojiOpen ? 'true' : 'false') + '">' + ICO.smile + '<span>表情</span></button>' +
+            (!hasVideo ? '<button type="button" class="vc-compose-tool" data-vc="compose-video" aria-label="添加视频">' + ICO.video + '<span>视频</span></button>' : '') +
           '</div>' +
-          '<div class="vc-compose-grid">' + cells + add + '</div>' +
+          (hasVideo ? '<div class="vc-compose-grid">' + videoCell + '</div>' : '<div class="vc-compose-grid">' + cells + add + '</div>') +
           (UI.composeEmojiOpen ? '<div class="vc-panel vc-emoji-panel vc-compose-emoji-panel" data-vc-panel="emoji">' + epPanelHtml() + '</div>' : '') +
           '<div class="vc-compose-opts">' +
             '<button type="button" class="vc-compose-opt" data-vc="compose-opt" data-opt="location"><span>所在位置</span><span class="vc-compose-opt-r">' + (locText ? '<em>' + esc(locText) + '</em>' : '') + ICO.chev + '</span></button>' +
@@ -5431,6 +5482,7 @@
       UI.camMode = 'chat';
       const comp = UI.compose || (UI.compose = blankCompose());
       if (!Array.isArray(comp.imgs)) comp.imgs = [];
+      if (comp.video) { safeToast('一条朋友圈只能带一段视频，先移除视频再拍'); return; }
       if (comp.imgs.length >= 9) {
         safeToast('最多只能添加 9 张图片');
         paint();
@@ -5508,6 +5560,7 @@
       '<input type="file" accept="image/*" capture="environment" data-vc-camera tabindex="-1" aria-hidden="true">' +
       '<input type="file" data-vc-file-doc tabindex="-1" aria-hidden="true">' +
       '<input type="file" accept="image/*" multiple data-vc-post-imgs tabindex="-1" aria-hidden="true">' +
+      '<input type="file" accept="video/*" data-vc-post-video tabindex="-1" aria-hidden="true">' +
       '<input type="file" accept="image/*" data-vc-cover tabindex="-1" aria-hidden="true">' +
       '<input type="file" accept="image/*" data-vc-peer-cover tabindex="-1" aria-hidden="true">' +
       '<input type="file" accept="image/*" data-vc-peer-avatar tabindex="-1" aria-hidden="true">' +
@@ -5602,6 +5655,7 @@
 
   function onFileChange(e) {
     const input = e.target;
+    const isPostVideo = input.matches && input.matches('[data-vc-post-video]');
     const isCover = input.matches && input.matches('[data-vc-cover]');
     const isPeerCover = input.matches && input.matches('[data-vc-peer-cover]');
     const isDoc = input.matches && input.matches('[data-vc-file-doc]');
@@ -5609,12 +5663,37 @@
     const isPeerAvatar = input.matches && input.matches('[data-vc-peer-avatar]');
     const isProfileAvatar = input.matches && input.matches('[data-vc-profile-avatar]');
     const isChatBg = input.matches && input.matches('[data-vc-chatbg]');
+    if (isPostVideo) {
+      const file = input.files && input.files[0];
+      try { input.value = ''; } catch (err) {}
+      if (!file) return;
+      const V = window.Y && window.Y.video;
+      if (!V || !V.mimeOk(file)) { safeToast('请选择视频文件'); return; }
+      safeToast('正在处理视频…', 1200);
+      V.roomNote(file.size).then(function (note) {
+        if (note) { safeToast(note); return null; }
+        return V.peek(file).then(function (meta) {
+          return V.save(file, meta && meta.poster, 'moment-video').then(function (saved) {
+            if (!UI.root) return;
+            const comp = UI.compose || (UI.compose = blankCompose());
+            comp.video = saved.video;
+            comp.vposter = saved.poster;
+            comp.vdur = meta ? (Number(meta.dur) || 0) : 0;
+            comp.imgs = [];
+            if (UI.modal && UI.modal.type === 'new-post') paint();
+            safeToast('视频已加上');
+          });
+        });
+      }).catch(function () { safeToast('这段视频没读出来，换一段试试'); });
+      return;
+    }
     if (isPostImgs) {
       const files = Array.prototype.slice.call(input.files || []);
       try { input.value = ''; } catch (err) {}
       if (!files.length) return;
       const comp = UI.compose || (UI.compose = blankCompose());
       if (!Array.isArray(comp.imgs)) comp.imgs = [];
+      if (comp.video) { safeToast('一条朋友圈只能带一段视频，先移除视频再选图'); return; }
       const remain = 9 - comp.imgs.length;
       const take = files.slice(0, Math.max(0, remain)).filter(isImageFile);
       if (!take.length) { safeToast(remain <= 0 ? '最多只能添加 9 张图片' : '请选择图片文件'); return; }
@@ -5925,7 +6004,7 @@
   }
   function composeDirty() {
     const c = syncComposeFromUi();
-    return String(c.text || '').trim().length > 0 || (Array.isArray(c.imgs) && c.imgs.length > 0);
+    return String(c.text || '').trim().length > 0 || (Array.isArray(c.imgs) && c.imgs.length > 0) || !!c.video;
   }
   function resetComposeUi() {
     UI.compose = blankCompose();
@@ -5951,7 +6030,10 @@
     const imgs = Array.isArray(c.imgs) ? c.imgs.slice(0, 9).map(function (s) { return vcHoldMedia(s, 'moment'); }) : [];
     DB.postDraft = {
       text: String(c.text || '').slice(0, 280),
-      imgs: imgs,
+      imgs: c.video ? [] : imgs,
+      video: c.video ? vcHoldMedia(c.video, 'moment-video') : '',
+      vposter: c.vposter ? vcHoldMedia(c.vposter, 'moment-video') : '',
+      vdur: Number(c.vdur) || 0,
       loc: String(c.loc || '').replace(/\s+/g, ' ').trim().slice(0, 40),
       remind: Array.isArray(c.remind) ? c.remind.slice(0, 10) : [],
       vis: ['private', 'only', 'exclude'].indexOf(c.vis) >= 0 ? c.vis : 'public',
@@ -5994,13 +6076,20 @@
       .replace(/\n{3,}/g, '\n\n')
       .trim().slice(0, 280);
     const imgs = Array.isArray(comp.imgs) ? comp.imgs.slice(0, 9).map(function (s) { return vcHoldMedia(s, 'moment'); }) : [];
-    if (!text && !imgs.length) {
+    const video = comp.video ? vcHoldMedia(comp.video, 'moment-video') : '';
+    if (!text && !imgs.length && !video) {
       safeToast('写点什么或加张图片吧');
       if (ta) { try { ta.focus(); } catch (e) {} }
       return;
     }
     const from = UI.view;
-    const post = { id: uid('p'), cid: 'me', text: text, imgs: imgs, at: Date.now(), likes: [], liked: false, comments: [] };
+    const post = { id: uid('p'), cid: 'me', text: text, imgs: video ? [] : imgs, at: Date.now(), likes: [], liked: false, comments: [] };
+    if (video) {
+      post.video = video;
+      const vp = comp.vposter ? vcHoldMedia(comp.vposter, 'moment-video') : '';
+      if (vp) post.vposter = vp;
+      if (comp.vdur) post.vdur = Number(comp.vdur) || 0;
+    }
     const loc = String(comp.loc || '').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (loc) post.loc = loc;
     const remind = Array.isArray(comp.remind) ? comp.remind.filter(function (id) { return !!findContact(id); }).slice(0, 10) : [];
@@ -7162,6 +7251,7 @@
       }
       case 'compose-add': {
         syncComposeFromUi();
+        if (UI.compose && UI.compose.video) { safeToast('一条朋友圈只能带一段视频，先移除视频再选图'); return; }
         if (UI.compose && Array.isArray(UI.compose.imgs) && UI.compose.imgs.length >= 9) {
           safeToast('最多只能添加 9 张图片');
           return;
@@ -7170,11 +7260,24 @@
         paint();
         return;
       }
+      case 'compose-video': {
+        syncComposeFromUi();
+        pickFile('[data-vc-post-video]');
+        return;
+      }
+      case 'compose-video-del': {
+        syncComposeFromUi();
+        if (UI.compose) { UI.compose.video = ''; UI.compose.vposter = ''; UI.compose.vdur = 0; }
+        paint();
+        return;
+      }
       case 'compose-photo-camera':
+        if (UI.compose && UI.compose.video) { safeToast('一条朋友圈只能带一段视频，先移除视频再拍'); return; }
         openCamera('moment');
         return;
       case 'compose-photo-album': {
         syncComposeFromUi();
+        if (UI.compose && UI.compose.video) { safeToast('一条朋友圈只能带一段视频，先移除视频再选图'); return; }
         UI.sheet = '';
         paint();
         pickFile('[data-vc-post-imgs]');

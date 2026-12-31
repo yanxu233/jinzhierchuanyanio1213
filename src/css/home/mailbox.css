@@ -79,7 +79,7 @@
 
 /* 分页 */
 .mb-tabs{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;
   margin-top:11px;padding:3px;border-radius:14px;
   background:rgba(38,36,31,.055);border:1px solid rgba(38,36,31,.04);
 }
@@ -367,6 +367,16 @@
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .mb-draft-go{flex:none;font-size:10px;font-weight:600;color:var(--ink-2);white-space:nowrap}
+.mb-draft-row{display:flex;align-items:stretch;gap:6px;min-width:0}
+.mb-draft-row > .mb-draft{margin-top:0;flex:1;min-width:0}
+.mb-draft-meta{display:block;font-size:9px;line-height:1.4;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.mb-draft-del{
+  flex:none;min-width:48px;padding:0 10px;border-radius:14px;
+  font-size:10px;font-weight:600;color:#b15549;
+  background:rgba(255,255,255,.62);border:1px solid rgba(38,36,31,.12);
+  touch-action:manipulation;transition:transform .12s ease,background .14s ease;
+}
+.mb-draft-del:active{transform:scale(.95)}
 
 /* 写信夹的表情包 */
 .mb-compose-foot{flex-wrap:wrap}
@@ -531,6 +541,7 @@ body.night .mb-draft,body.night .mb-stk{
   box-shadow:0 12px 28px -26px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,255,255,.06);
 }
 body.night .mb-draft-ico{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.08);color:rgba(236,233,225,.72)}
+body.night .mb-draft-del{color:#e59a8e;background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}
 body.night .mb-stk-tab{background:rgba(255,255,255,.07);color:rgba(236,233,225,.62)}
 body.night .mb-stk-tab.on{background:#ece9e1;color:#1d1e22}
 body.night .mb-stk-close{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.1);color:rgba(236,233,225,.76)}

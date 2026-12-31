@@ -543,6 +543,52 @@
   min-height:132px;
   background:rgba(20,20,18,.05);
 }
+/* 视频消息：封面 + 播放角标 + 时长，点开独立播放层 */
+.msg .body .msg-video{
+  position:relative;
+  margin:0;width:min(232px,100%);
+  border-radius:17px;overflow:hidden;
+  border:1px solid rgba(255,255,255,.72);
+  background:rgba(255,255,255,.35);
+  box-shadow:0 16px 34px -18px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.8);
+  cursor:pointer;
+}
+.msg .body .msg-video img{
+  display:block;width:100%;height:auto;max-height:300px;
+  object-fit:cover;
+}
+.msg .body .msg-video img:not([src]){
+  min-height:132px;
+  background:rgba(20,20,18,.05);
+}
+.msg .body .msg-video .msg-video-play{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:44px;height:44px;border-radius:50%;
+  background:rgba(0,0,0,.42);color:#fff;
+  display:grid;place-items:center;
+  font-size:16px;text-indent:2px;
+  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+}
+.msg .body .msg-video .msg-video-dur{
+  position:absolute;right:7px;bottom:7px;
+  padding:2px 7px;border-radius:8px;
+  background:rgba(0,0,0,.45);color:#fff;
+  font-size:10.5px;font-variant-numeric:tabular-nums;
+}
+/* 视频播放层 */
+.chat-video-view{
+  position:fixed;inset:0;z-index:190;
+  display:flex;align-items:center;justify-content:center;
+  padding:18px;box-sizing:border-box;
+  background:rgba(0,0,0,.94);
+  touch-action:manipulation;
+}
+.chat-video-view[hidden]{display:none!important}
+.chat-video-view video{
+  display:block;max-width:100%;max-height:100%;width:auto;height:auto;
+  border-radius:10px;background:#000;
+  box-shadow:0 18px 50px rgba(0,0,0,.5);
+}
 
 /* 图片表情包（字卡库导入的表情）：比普通照片小一号，单独一档尺寸。
    尺寸上限直接写死在这里（不再用 max-width:100% 依赖父级宽度）：

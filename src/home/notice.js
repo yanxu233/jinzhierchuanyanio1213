@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.22', build: '20261231l', date: '2026-12-31', name: '初雪内测' };
+  const APP = { version: '0.4.23', build: '20261231m', date: '2026-12-31', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,15 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.23", d: "2026-12-31", name: "聊天 / 朋友圈 / 动态支持发视频",
+      items: [
+        "聊天「+」面板新增「发视频」：选本机视频按消息发送，气泡显示首帧封面、播放角标与时长，点开直接播放，视频自动收进相册",
+        "vchat 发朋友圈新增「视频」：图和视频二选一，视频带首帧封面与时长，发表后朋友圈里直接播放，可保存草稿",
+        "xchat 发帖新增「视频」：图和视频二选一，时间线里带封面与时长，可直接播放",
+        "三处发视频共用一套本机管线：原视频进本机存储换引用、封面单独存小图，不发任何网络请求；剩余空间装不下会先提示，不写一半失败"
+      ]
+    },
     {
       v: "0.4.22", d: "2026-12-31", name: "截图默认也发 qchat 动态",
       items: [

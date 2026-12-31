@@ -1377,7 +1377,42 @@
     try { mediaChannel.postMessage({ v: 1, type: type, names: names }); } catch (e) {}
   }
   const MEM_RAW_MAX_CHARS = 800000;
-  const MEM_URL_MAX = 160;
+  const MEM_URL_MAX = 200;
+  /* 超过上限时一次淘汰到低水位，减少频繁扫描 DOM 与反复撤销地址 */
+  const MEM_URL_LOW = 180;
+  /* 头像 / 桌面头像（小图、首屏常驻）不参与 LRU 回收：
+     以前按数量回收时，启动加载一多就先撤掉按名称排在最前的 ava-* 地址，
+     桌面留言卡和通讯录头像就出现破图 / 空白。其余大图仍按需回收，避免占太多内存。 */
+  function isHotMediaName(name) {
+    const s = String(name || '');
+    return s.indexOf('ava-') === 0 || s.indexOf('wall-') === 0;
+  }
+  /* 正在页面 DOM 里显示的 blob 地址绝不能撤销：撤销后 <img> / 背景图会直接变破图。
+     只在需要淘汰缓存时才扫一次，开销很小。 */
+  function collectDomMediaUrls() {
+    const used = new Set();
+    try {
+      if (typeof document === 'undefined' || !document.querySelectorAll) return used;
+      const nodes = document.querySelectorAll('img[src^="blob:"], video[src^="blob:"], audio[src^="blob:"], [style*="blob:"]');
+      for (let i = 0; i < nodes.length; i++) {
+        const el = nodes[i];
+        if (!el) continue;
+        if (el.tagName === 'IMG' || el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
+          const src = el.getAttribute('src') || '';
+          if (src.indexOf('blob:') === 0) used.add(src);
+          const poster = el.getAttribute('poster') || '';
+          if (poster.indexOf('blob:') === 0) used.add(poster);
+        }
+        const bg = el.style && el.style.backgroundImage;
+        if (bg && bg.indexOf('blob:') >= 0) {
+          const re = /blob:[^"')]+/g;
+          let m;
+          while ((m = re.exec(bg))) used.add(m[0]);
+        }
+      }
+    } catch (e) {}
+    return used;
+  }
   function revokeMemUrl(name) {
     const u = memUrl.get(name);
     if (u && typeof u === 'string' && u.indexOf('blob:') === 0) {
@@ -1399,10 +1434,28 @@
       revokeMemUrl(name);
     }
     memUrl.set(name, url);
-    while (memUrl.size > MEM_URL_MAX) {
-      const first = memUrl.keys().next();
-      if (first.done || first.value === name) break;
-      revokeMemUrl(first.value);
+    /* 显示缓存回收只在用户主动开启「自动清理模式」后执行；默认关闭时全部保留，
+       不撤销任何 blob 地址，也不删除本地图片本体。 */
+    if (autoCleanMode() === 'off') return;
+    if (memUrl.size <= MEM_URL_MAX) return;
+    const keys = Array.from(memUrl.keys());
+    let evictable = 0;
+    for (let i = 0; i < keys.length; i++) {
+      if (!isHotMediaName(keys[i])) evictable++;
+    }
+    if (evictable <= MEM_URL_MAX) return;
+    let used = null;
+    for (let i = 0; i < keys.length && evictable > MEM_URL_LOW; i++) {
+      const k = keys[i];
+      if (k === name || isHotMediaName(k)) continue;
+      const u = memUrl.get(k);
+      if (!u) continue;
+      if (u.indexOf('blob:') === 0) {
+        if (!used) used = collectDomMediaUrls();
+        if (used.has(u)) continue;
+      }
+      revokeMemUrl(k);
+      evictable--;
     }
   }
   function dropMediaCache(name) {
@@ -1938,33 +1991,63 @@
           /* 只把当前数据还引用着的图读进内存：旧版本删字卡/动态留下的几千张孤儿不再
              在启动时全部装进内存，交给后台自动回收清理。 */
           const refs = collectAllMediaRefs();
+          let allKeys = [];
           await new Promise((resolve) => {
-            const tx = db.transaction(DB_STORE, 'readonly');
-            const st = tx.objectStore(DB_STORE);
-            const keysReq = st.getAllKeys();
-            keysReq.onsuccess = () => {
-              const keys = (keysReq.result || []).filter(function (k) {
-                const name = String(k);
-                /* 缩略图很小、只在相册宫格用到，不随启动全量建 object URL，按需加载即可 */
-                return refs.has(name) && name.indexOf('thumb-') !== 0;
-              });
-              if (!keys.length) return resolve();
-              let left = keys.length;
-              const done = () => { if (--left === 0) resolve(); };
-              keys.forEach((key) => {
-                const r = st.get(key);
-                r.onsuccess = () => {
-                  const v = r.result;
-                  if (v) setDisplayFromValue(String(key), v);
-                  done();
-                };
-                r.onerror = done;
-              });
-            };
-            keysReq.onerror = () => resolve();
-            tx.onerror = () => resolve();
-            tx.onabort = () => resolve();
+            try {
+              const tx = db.transaction(DB_STORE, 'readonly');
+              const keysReq = tx.objectStore(DB_STORE).getAllKeys();
+              keysReq.onsuccess = () => {
+                allKeys = (keysReq.result || []).map(String).filter(function (name) {
+                  /* 缩略图很小、只在相册宫格用到，不随启动全量建 object URL，按需加载即可 */
+                  return refs.has(name) && name.indexOf('thumb-') !== 0;
+                });
+                resolve();
+              };
+              keysReq.onerror = () => resolve();
+              tx.onerror = () => resolve();
+              tx.onabort = () => resolve();
+            } catch (e) { resolve(); }
           });
+          /* 头像 / 桌面头像 / 壁纸优先少量批量读出：先让首屏头像位有图可画，
+             其余图片分块读取并让出主线程，避免旧设备一次建几百个 object URL 造成内存尖峰。 */
+          const hotKeys = [], otherKeys = [];
+          allKeys.forEach(function (name) {
+            if (isHotMediaName(name)) hotKeys.push(name); else otherKeys.push(name);
+          });
+          const loadMediaKeys = async function (list) {
+            const BATCH = 24;
+            for (let off = 0; off < list.length; off += BATCH) {
+              const chunk = list.slice(off, off + BATCH);
+              await new Promise((resolve) => {
+                let left = chunk.length;
+                if (!left) return resolve();
+                const done = () => { if (--left === 0) resolve(); };
+                try {
+                  const tx = db.transaction(DB_STORE, 'readonly');
+                  const st = tx.objectStore(DB_STORE);
+                  chunk.forEach(function (name) {
+                    try {
+                      const r = st.get(name);
+                      r.onsuccess = () => {
+                        const v = r.result;
+                        if (v) setDisplayFromValue(String(name), v);
+                        done();
+                      };
+                      r.onerror = done;
+                    } catch (e) { done(); }
+                  });
+                  tx.onerror = resolve;
+                  tx.onabort = resolve;
+                } catch (e) { resolve(); }
+              });
+              if (off + BATCH < list.length) await new Promise(function (r) { setTimeout(r, 0); });
+            }
+          };
+          if (hotKeys.length) {
+            await loadMediaKeys(hotKeys);
+            try { window.dispatchEvent(new CustomEvent('yanio-media-hot-ready')); } catch (e) {}
+          }
+          if (otherKeys.length) await loadMediaKeys(otherKeys);
         } catch (e) {}
         try { window.dispatchEvent(new CustomEvent('yanio-media-ready')); } catch (e) {}
         try { scheduleMediaGc(6000); } catch (e) {}
@@ -1992,9 +2075,14 @@
       recentPuts.set(name, Date.now());
       notifyMediaChange('pin', [name]);
       const blob = dataUrlToBlob(dataUrl);
-      revokeMemUrl(name);
-      if (memRaw.has(name)) { const old = memRaw.get(name); rawCacheChars = Math.max(0, rawCacheChars - ((old && old.length) || 0)); memRaw.delete(name); }
-      setDisplayFromValue(name, blob || dataUrl);
+      /* 同内容哈希同名再次写入（重复上传 / 头像库首张又设为当前）：沿用已有地址，
+         不要撤销正在显示的 blob: URL，否则页面上的头像会立刻破图。 */
+      if (memUrl.has(name)) {
+        touchMemUrl(name);
+      } else {
+        if (memRaw.has(name)) { const old = memRaw.get(name); rawCacheChars = Math.max(0, rawCacheChars - ((old && old.length) || 0)); memRaw.delete(name); }
+        setDisplayFromValue(name, blob || dataUrl);
+      }
       /* 同步返回 ref 先显示原图；后台和 put() 一样先优化（大图转 WebP / SVG 栅格化 / WAV 降采样）再落盘 */
       const writeP = (async function () {
         const noIdb = !('indexedDB' in window);
@@ -2050,9 +2138,15 @@
       recentPuts.set(nm, Date.now());
       notifyMediaChange('pin', [nm]);
       const storedVal = mediaStorageValue(data);
-      revokeMemUrl(nm);
-      if (memRaw.has(nm)) { const old = memRaw.get(nm); rawCacheChars = Math.max(0, rawCacheChars - ((old && old.length) || 0)); memRaw.delete(nm); }
-      setDisplayFromValue(nm, storedVal);
+      /* 按内容哈希去重的普通写入：同名即同一张图，保留已在显示的地址；
+         keepName（备份还原）可能覆盖不同内容，才重建显示地址。 */
+      if (!opts.keepName && memUrl.has(nm)) {
+        touchMemUrl(nm);
+      } else {
+        revokeMemUrl(nm);
+        if (memRaw.has(nm)) { const old = memRaw.get(nm); rawCacheChars = Math.max(0, rawCacheChars - ((old && old.length) || 0)); memRaw.delete(nm); }
+        setDisplayFromValue(nm, storedVal);
+      }
       const db = await openDB();
       if (db) {
         try {
@@ -2358,7 +2452,13 @@
       memRaw.clear();
       rawCacheChars = 0;
       if (opts && opts.hard) {
-        Array.from(memUrl.keys()).forEach(function (k) { revokeMemUrl(k); });
+        /* 页面里仍在显示的 blob 地址保留，避免收回后界面直接变破图 */
+        const used = collectDomMediaUrls();
+        Array.from(memUrl.keys()).forEach(function (k) {
+          const u = memUrl.get(k);
+          if (u && u.indexOf('blob:') === 0 && used.has(u)) return;
+          revokeMemUrl(k);
+        });
       }
     },
 

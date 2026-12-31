@@ -219,6 +219,8 @@
   }
   function closePanel(){
     stopVoice();
+    lazySeq++;
+    lazyOpening = '';
     panel.hidden = true;
     panel.classList.remove('panel-x', 'x-dark', 'x-light');
     panel.removeAttribute('data-app');
@@ -235,6 +237,7 @@
   /* 这些应用打开前需要先把带后台挂钩的 settings 加载好（H.identity / 自动换头像等） */
   const LAZY_DEPS = { calls: ['settings'], ddz: ['settings'], monopoly: [], compass: [], reading: [], music: [], vchat: [], qchat: [], tchat: [], calendar: [], maze: [], mailbox: [], browser: ['settings'], camera: ['settings'], wenxin: ['settings'], settings: [], merge: [], g2048: [], pop: [], link: [] };
   let lazyOpening = '';
+  let lazySeq = 0;   // 每次打开 / 关闭 / 切换应用递增：作废之前还在路上的懒加载回调，避免重复 build
   function lazyPlan(id){
     const L = window.YanioLazy;
     if(!L || typeof L.load !== 'function') return null;
@@ -249,11 +252,53 @@
     });
     return keys.length ? { keys: keys } : null;
   }
+  const LOADING_HTML = '<div class="panel-loading" style="padding:56px 20px;text-align:center;color:#9a968e;' +
+    'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">正在打开…</div>';
+  function reloadFresh(){
+    try { location.replace(location.pathname + '?fresh=' + Date.now() + (location.hash || '')); }
+    catch(e) { try { location.reload(); } catch(e2) {} }
+  }
+  /* 应用打不开时绝不把一张空白面板留给用户：给原因 + 重新打开 / 刷新页面两个出口 */
+  function showOpenError(id, msg){
+    if(current !== id || panel.hidden) return;
+    panelBody.innerHTML = '<div class="panel-error" style="padding:48px 20px;text-align:center;color:#9a968e;' +
+      'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">' +
+      '<div style="margin-bottom:14px">' + esc(msg || '这个应用没能打开') + '</div>' +
+      '<button type="button" class="panel-retry" data-open-act="retry" style="display:inline-block;margin:0 6px;border:0;' +
+      'background:none;color:#2b2925;text-decoration:underline;text-underline-offset:3px;cursor:pointer;' +
+      'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">重新打开</button>' +
+      '<button type="button" class="panel-reload" data-open-act="reload" style="display:inline-block;margin:0 6px;border:0;' +
+      'background:none;color:#9a968e;cursor:pointer;' +
+      'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">刷新页面</button>' +
+      '</div>';
+    panelBody.onclick = function(e){
+      const b = e.target && e.target.closest ? e.target.closest('[data-open-act]') : null;
+      if(!b) return;
+      if(b.getAttribute('data-open-act') === 'reload'){ reloadFresh(); return; }
+      lazyOpening = '';
+      openApp(id);
+    };
+  }
   function openLazy(id){
     const plan = lazyPlan(id);
     if(!plan) return null;
-    if(plan.error){ try { window.Home.toast && window.Home.toast('这个应用没有加载成功，刷新后再试'); } catch(e) {} return true; }
+    if(plan.error){
+      lazyOpening = '';
+      lazySeq++;
+      stopVoice();
+      current = id;
+      panel.hidden = false;
+      panel.dataset.app = id;
+      panel.classList.remove('panel-x', 'x-dark', 'x-light');
+      panelTitle.textContent = LAZY_TITLES[id] || '';
+      clearPanelActs();
+      panelBody.scrollTop = 0;
+      panelBody.innerHTML = '';
+      showOpenError(id, '这个应用没有加载成功');
+      return true;
+    }
     if(lazyOpening === id && current === id && !panel.hidden) return true;
+    const token = ++lazySeq;
     lazyOpening = id;
     stopVoice();
     current = id;
@@ -265,33 +310,32 @@
     panelBody.scrollTop = 0;
     panelBody.onclick = null;
     panelBody.onpointerdown = null;
-    panelBody.innerHTML = '';
-    /* 已预热的模块通常 100ms 内就注册完，先不画「正在打开…」避免每次点开闪一下加载；
-       超过 160ms 还没好（冷启动 / 弱网 / 正在下载）再显示加载提示。 */
-    let loadingTimer = setTimeout(function(){
-      loadingTimer = 0;
-      if(lazyOpening !== id || current !== id || panel.hidden) return;
-      panelBody.innerHTML = '<div class="panel-loading" style="padding:56px 20px;text-align:center;color:#9a968e;' +
-        'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">正在打开…</div>';
-    }, 160);
+    /* 未预热的模块本来就要等下载 / 执行：立刻显示「正在打开…」，别先给一片空白再补提示 */
+    panelBody.innerHTML = LOADING_HTML;
+    let openTimer = setTimeout(function(){
+      openTimer = 0;
+      if(token !== lazySeq || lazyOpening !== id || current !== id || panel.hidden) return;
+      lazyOpening = '';
+      showOpenError(id, '加载超时了');
+    }, 25000);
     const L = window.YanioLazy;
     Promise.all(plan.keys.map(function(k){ return L.load(k); })).then(function(){
-      if(loadingTimer){ clearTimeout(loadingTimer); loadingTimer = 0; }
+      if(openTimer){ clearTimeout(openTimer); openTimer = 0; }
+      if(token !== lazySeq) return;
       if(lazyOpening === id) lazyOpening = '';
       if(current !== id || panel.hidden) return;
-      if(!apps[id]){
-        panelBody.innerHTML = '<div class="panel-loading" style="padding:56px 20px;text-align:center;color:#9a968e;' +
-          'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">没能打开，刷新后再试</div>';
-        return;
+      if(!apps[id]){ showOpenError(id, '这个应用没有加载成功'); return; }
+      try { openApp(id); }
+      catch(err){
+        try { console.error('[yanio] 应用打开失败：' + id, err); } catch(e) {}
+        showOpenError(id, '打开时出错了');
       }
-      openApp(id);
     }, function(){
-      if(loadingTimer){ clearTimeout(loadingTimer); loadingTimer = 0; }
+      if(openTimer){ clearTimeout(openTimer); openTimer = 0; }
+      if(token !== lazySeq) return;
       if(lazyOpening === id) lazyOpening = '';
       if(current !== id || panel.hidden) return;
-      panelBody.innerHTML = '<button type="button" class="panel-retry" style="display:block;margin:48px auto;border:0;' +
-        'background:none;color:#9a968e;font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">没打开成功，点这里重试</button>';
-      panelBody.onclick = function(){ openApp(id); };
+      showOpenError(id, '没打开成功');
     });
     return true;
   }
@@ -321,12 +365,17 @@
   }
 
   function openApp(id){
+    if(lazyOpening === id && current === id && !panel.hidden) return;
+    lazySeq++;
+    lazyOpening = '';
     /* 应用已被卸载：不加载、不打开，提示去应用中心重新下载 */
     if(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)){
       try {
         const nm = typeof window.Home.appName === 'function' ? window.Home.appName(id) : id;
         window.Home.toast && window.Home.toast('「' + nm + '」已卸载，请到应用中心重新下载');
       } catch(e) {}
+      /* 懒加载结束后才发现已卸载：别把「正在打开…」留在面板上 */
+      if(current === id) closePanel();
       return;
     }
     /* 打开任何应用前先退出桌面装修模式，否则装修中的点击拦截会盖在面板上导致无法操作 / 返回 */
@@ -335,7 +384,19 @@
     if(id === 'phone'){ stopVoice(); if(window.YanioShell) window.YanioShell.open('phone'); return; }
     if(openLazy(id)) return;
     const def = apps[id];
-    if(!def) return;
+    if(!def){
+      /* 不是延迟应用却也没注册（脚本缺失 / 加载失败）：也给一张可重试的说明，不留空白 */
+      stopVoice();
+      current = id;
+      panel.hidden = false;
+      panel.dataset.app = id;
+      panelTitle.textContent = LAZY_TITLES[id] || '';
+      clearPanelActs();
+      panelBody.scrollTop = 0;
+      panelBody.innerHTML = '';
+      showOpenError(id, '这个应用没能加载');
+      return;
+    }
     stopVoice();
     current = id;
     panel.hidden = false;
@@ -343,13 +404,19 @@
     panel.dataset.app = id;
     panel.classList.toggle('panel-x', def.theme === 'x');
     if(def.theme !== 'x') panel.classList.remove('x-dark', 'x-light');
-    panelTitle.textContent = def.title;
+    panelTitle.textContent = def.title || LAZY_TITLES[id] || '';
     clearPanelActs();
     panelBody.innerHTML = '';
     panelBody.onclick = null;
     panelBody.onpointerdown = null;
     panelBody.scrollTop = 0;
-    def.build(panelBody);
+    try {
+      if(typeof def.build !== 'function') throw new Error('missing build');
+      def.build(panelBody);
+    } catch (err) {
+      try { console.error('[yanio] 应用打开失败：' + id, err); } catch(e) {}
+      showOpenError(id, '打开「' + (def.title || LAZY_TITLES[id] || '这个应用') + '」时出错了');
+    }
   }
 
   $('#panel-back').addEventListener('click', closePanel);

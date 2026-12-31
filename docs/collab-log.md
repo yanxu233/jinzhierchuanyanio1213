@@ -1,8 +1,20 @@
+- 2026-12-31 聊天/手机视图入口同样非阻塞：存储 defer、样式 media=print+onload/onerror 即时生效、等样式就绪再报就绪；首页样式加 onerror 免早失败等 6 秒；改三入口；自检+无头双视图绿
+- 2026-12-31 媒体显示缓存回收改为仅在用户主动开启自动清理模式后生效，默认关闭全部保留并明确不删图片本体；改 store/storage 文案；自检绿
+- 2026-12-31 媒体启动优化：头像/桌面头像分批优先加载并提前通知重画，其余图片分块让出主线程，缓存一次淘汰到低水位并保留显示中地址；改 store/widgets/contacts-hub/settings；自检+单测绿
+- 2026-12-31 补应用打开竞态：切应用/关面板作废旧懒加载回调防重复 build；加载中卸载即关面板；懒加载超时摘脚本；改 core/index；自检+核心单测+无头绿
+- 2026-12-31 信箱再补漏：删信时清掉对应回信草稿的 replyTo、摘要显示未寄草稿数、未改动草稿不刷新时间；改 mailbox.js；单测+自检绿
+- 2026-12-31 qchat 内置实时相机兜底；雪迹编辑条加颜色步进复制层级折叠并支持重编辑作品；短信面板改覆盖层不移输入栏；改 qchat/sms/xueji+CSS；自检+单测+无头绿
+- 2026-12-31 修打开空白：index 存储脚本改 defer、55 份样式非阻塞加载（首帧即亮开屏进度）、开屏锁滚动；应用打开即刻显示正在打开、超时与报错兜底可重试/刷新；改 index/core；自检+核心单测+无头首帧/报错实测绿
+- 2026-12-31 修导入后/上传后头像空白破图：媒体URL缓存不再撤销热图与DOM在用地址、同名图保留地址、媒体就绪补画留言卡/通讯录/设置；改 store/widgets/contacts-hub/settings；自检+单测绿
+- 2026-12-31 信箱补全：多份草稿 drafts[]（旧单草稿自动迁移、box.draft 镜像兼容）+ 独立草稿页签与一键删除；信箱脚本改首屏加载保低配后台调度；改 mailbox.js/css、index、AGENTS/FILEMAP、单测；单测+无头实测+自检绿
+- 2026-12-31 信箱补修：回信草稿保留自定义主题、避免空白回信覆盖草稿、催回信自动打开回信、删回信标未回信、pagehide 补存；改 mailbox.js；单测+无头实测+自检绿
+- 2026-12-31 补短信输入框 click 聚焦兜底；雪迹滑杆 rAF 合并重绘降低低配拖动卡顿；改 sms/xueji；自检+无头实测绿
 - 2026-12-31 修 qchat 拍摄走 capture 相机；短信点输入框不再提前收面板抢焦点；雪迹选中加大小/旋转/粗细滑杆与改字/删除；改 qchat/sms/xueji；自检+无头绿
 - 2026-12-31 修信箱草稿离开面板就丢（外壳先清 DOM 导致存档被覆盖为空）：读内存缓存、存草稿回列表、保留其他对象草稿；改 mailbox.js；单测+无头实测+自检绿
 - 2026-12-31 发版 0.4.21（20261231k）：长会话 40 条分页、曲库 80 首分页、iOS 不预热手机 iframe、闲置释放缓存、桌游速度胶囊等 7 条公告；改 version/notice/入口；自检绿
 - 2026-12-31 iOS 优化：iPhone 不再自动预热手机 iframe；iframe idle/后台释放媒体与聊天缓存；vchat/qchat/tchat 消息 40 条分页与上滑加载，音乐曲库 80 首分页；自检+单测绿
 - 2026-12-31 实测修迷宫欢迎页 d0DailyText 报错；斗地主对局顶栏加速度胶囊，四款桌游切速度免整页重绘并注明共享；补触屏尺寸/焦点样式；跑大富翁/飞行棋/迷宫平衡模拟；单测+无头实测+自检绿
+- 2026-12-31 三处发视频（0.4.23，参考言字卡）：新增 shared/video.js（Y.video peek/roomNote/save：剩余空间拦截+480px 封面+原文件进媒体库换 mref）挂三入口；聊天「+」加发视频（msg-video 气泡+播放层 chat-video-view+自动进相册带 kind/thumb）、vchat 朋友圈图文视频二选一（compose/post/normalize/草稿/信息流播放块）、xchat 发帖同样支持（sheet 预览+时间线 x-post-video+paintPostVideos 水合）；msg-actions.autoSaveToAlbum 支持 {kind,thumb}；改 chat core/plus、views/chat、vchat、moments、三 css、三入口、FILEMAP；单测+自检+无头实测（录制真 webm 走三处 UI 全链路）绿
 - 2026-12-31 截图默认也发 qchat 动态（0.4.22）：shotQchatEnabled 默认开（25%），defaultsRev 5 迁移老档关→开、自改不动；核对七聊天框截图来源全覆盖（聊天/短信/私信/vchat/qchat/tchat/音乐私信）；改 moments-config/social/settings；单测+自检+无头迁移与试发实测绿
 - 2026-12-31 截图每日上限调大（0.4.20）：按截图次数计一次后旧默认 3 太紧，默认改 10 次；设置单位「条」改「次」并在提示写明多平台只算一次；defaultsRev 4 只迁旧档 3→10、自改值不动；改 moments-config/social/settings；单测+自检+无头迁移实测绿
 - 2026-12-31 截图多平台补全（0.4.19）：vchat/qchat 截图卡点开放大（moments 导出共享 lightbox）、截图发圈带「发了新动态/朋友圈」通知、每日上限改按截图事件计一次、发到 vchat 朋友圈默认开（defaultsRev 3 老档迁移）、试发截图改用聊天/vchat/qchat 最近会话、外发写盘失败重试一次；改 social/moments-config/settings/moments/vchat/qchat；单测+自检+无头实测绿
