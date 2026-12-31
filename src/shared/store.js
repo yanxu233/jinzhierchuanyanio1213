@@ -972,6 +972,53 @@
     return S.save(K.prefs, p);
   };
 
+  /* ---------- 自动清理模式（存 yanio.prefs.v1.autoClean） ----------
+     off   默认：全部保留，不自动删无引用媒体、不自动压缩大图（无损迁移照常）
+     light 轻度：自动清无引用媒体 / 旧离线缓存 / 孤立分块，无损、不压缩仍在使用的内容
+     deep  深度：轻度清理 + 仍在使用的大图自动转 WebP（有损、略降清晰度） */
+  const AUTO_CLEAN_MODES = { off: 1, light: 1, deep: 1 };
+  function autoCleanState() {
+    let ac = null;
+    try {
+      const p = S.load(K.prefs, {}) || {};
+      ac = p.autoClean;
+    } catch (e) {}
+    const mode = ac && typeof ac === 'object' && AUTO_CLEAN_MODES[ac.mode] ? ac.mode : 'off';
+    return {
+      mode: mode,
+      lastAt: Number(ac && ac.lastAt) || 0,
+      lastFreed: Number(ac && ac.lastFreed) || 0,
+      quotaAt: Number(ac && ac.quotaAt) || 0
+    };
+  }
+  function autoCleanMode() {
+    return autoCleanState().mode;
+  }
+  function setAutoCleanMode(mode, extra) {
+    const norm = AUTO_CLEAN_MODES[mode] ? mode : 'off';
+    try {
+      const p = S.load(K.prefs, {}) || {};
+      const old = p.autoClean && typeof p.autoClean === 'object' ? p.autoClean : {};
+      const next = {
+        mode: norm,
+        lastAt: Number(old.lastAt) || 0,
+        lastFreed: Number(old.lastFreed) || 0,
+        quotaAt: Number(old.quotaAt) || 0
+      };
+      if (extra && typeof extra === 'object') {
+        if (extra.lastAt != null) next.lastAt = Number(extra.lastAt) || 0;
+        if (extra.lastFreed != null) next.lastFreed = Number(extra.lastFreed) || 0;
+        if (extra.quotaAt != null) next.quotaAt = Number(extra.quotaAt) || 0;
+      }
+      p.autoClean = next;
+      S.savePrefs(p);
+      return next;
+    } catch (e) { return null; }
+  }
+  S.autoCleanState = autoCleanState;
+  S.autoCleanMode = autoCleanMode;
+  S.setAutoCleanMode = setAutoCleanMode;
+
   /* ---------- 媒体库：Images 存 IndexedDB，JSON 里只留 mref ---------- */
   const DB_NAME = 'yanio-media';
   const DB_STORE = 'blobs';
@@ -1312,6 +1359,7 @@
   const recentPuts = new Map(); // name -> 最近写入时间，避免自动回收误删刚写入还没落进数据的图
   const pendingMediaLoads = new Set();
   const pendingRawLoads = new Set();
+  const pendingDisplay = new Map(); // name -> 正在从 IndexedDB 取显示地址的 Promise
   const pendingMediaWrites = new Map(); // name -> hold() 还没落盘的写入 Promise
   function trackMediaWrite(name, p) {
     pendingMediaWrites.set(name, p);
@@ -1422,6 +1470,101 @@
   }
   function mediaStorageValue(dataUrl) {
     return dataUrlToBlob(dataUrl) || dataUrl;
+  }
+  function loadImageElement(url, timeout) {
+    return new Promise(function (resolve, reject) {
+      const img = new Image();
+      let done = false;
+      const timer = setTimeout(function () { finish(new Error('timeout')); }, timeout || 20000);
+      function finish(err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+        if (err) reject(err); else resolve(img);
+      }
+      img.onload = function () { finish(null); };
+      img.onerror = function () { finish(new Error('image load failed')); };
+      try { img.src = url; } catch (e) { finish(e); }
+    });
+  }
+  function canvasToBlob(cv, type, quality) {
+    return new Promise(function (resolve) {
+      try { cv.toBlob(function (b) { resolve(b || null); }, type, quality); } catch (e) { resolve(null); }
+    });
+  }
+  async function encodeCanvasBlob(cv, quality) {
+    let b = await canvasToBlob(cv, 'image/webp', quality);
+    if (b && /^image\/webp/i.test(b.type || '')) return b;
+    const j = await canvasToBlob(cv, 'image/jpeg', quality);
+    if (j) return j;
+    return b || null;
+  }
+  async function blobContentName(prefix, blob) {
+    let bytes = null;
+    try { bytes = new Uint8Array(await blob.arrayBuffer()); } catch (e) {}
+    let hash = '';
+    if (bytes && typeof crypto !== 'undefined' && crypto.subtle && crypto.subtle.digest) {
+      try {
+        const d = await crypto.subtle.digest('SHA-256', bytes);
+        const u = new Uint8Array(d);
+        for (let i = 0; i < 8; i++) hash += u[i].toString(16).padStart(2, '0');
+      } catch (e) { hash = ''; }
+    }
+    if (!hash) {
+      let h1 = 2166136261, h2 = (0x9e3779b9 ^ blob.size) >>> 0;
+      if (bytes) {
+        for (let i = 0; i < bytes.length; i++) {
+          h1 = Math.imul(h1 ^ bytes[i], 16777619);
+          h2 = Math.imul(h2 ^ bytes[i], 2246822519);
+        }
+      } else {
+        h2 = (Math.floor(Math.random() * 0xffffffff)) >>> 0;
+      }
+      hash = (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
+    }
+    return (prefix || 'img') + '-' + hash + '-' + blob.size.toString(36);
+  }
+  async function makeThumbBlobFromImage(img, maxSide, quality) {
+    try {
+      const w = img.naturalWidth || img.width || 0;
+      const h = img.naturalHeight || img.height || 0;
+      if (!w || !h) return null;
+      const s = Math.min(1, maxSide / Math.max(w, h));
+      const tw = Math.max(1, Math.round(w * s));
+      const th = Math.max(1, Math.round(h * s));
+      const cv = document.createElement('canvas');
+      cv.width = tw; cv.height = th;
+      const ctx = cv.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, tw, th);
+      const out = await encodeCanvasBlob(cv, quality || 0.72);
+      cv.width = cv.height = 0;
+      return out;
+    } catch (e) { return null; }
+  }
+  async function makeThumbBlobFromBlob(blob) {
+    if (!blob) return null;
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await loadImageElement(url, 20000);
+      return await makeThumbBlobFromImage(img, 360, 0.72);
+    } catch (e) { return null; }
+    finally { try { URL.revokeObjectURL(url); } catch (e) {} }
+  }
+  function readMediaFromDB(name) {
+    return openDB().then(function (db) {
+      if (!db) return '';
+      return new Promise(function (resolve) {
+        try {
+          const tx = db.transaction(DB_STORE, 'readonly');
+          const r = tx.objectStore(DB_STORE).get(name);
+          r.onsuccess = function () { resolve(r.result == null ? '' : r.result); };
+          r.onerror = function () { resolve(''); };
+        } catch (e) { resolve(''); }
+      });
+    });
   }
   /* 上传的未压缩 WAV（PCM）压成 16kHz 单声道 16-bit：语音够用，体积通常省 5 倍以上。
      MP3 / WebM / Opus 等已压缩格式不动（浏览器端没有无依赖转码器，Blob 存储已省掉 base64 的 1/3）。 */
@@ -1605,29 +1748,35 @@
     recentPuts.delete(name);
     return false;
   }
+  /* 把一个 mref 的显示地址读出来（本地兜底键 / IndexedDB），同名字共享一次读取 */
+  function loadDisplayValue(name) {
+    if (!name) return Promise.resolve('');
+    if (memUrl.has(name)) return Promise.resolve(memUrl.get(name));
+    try {
+      const v = localStorage.getItem('yanio.media.' + name);
+      if (v) { memUrl.set(name, v); return Promise.resolve(v); }
+    } catch (e) {}
+    if (pendingDisplay.has(name)) return pendingDisplay.get(name);
+    const p = readMediaFromDB(name).then(function (v) {
+      pendingDisplay.delete(name);
+      if (!v) return '';
+      setDisplayFromValue(name, v);
+      if (!memUrl.has(name)) return '';
+      try { window.dispatchEvent(new CustomEvent('yanio-media-loaded', { detail: { name: name, ref: 'mref:' + name } })); } catch (e) {}
+      try { window.dispatchEvent(new CustomEvent('yanio-media-updated', { detail: { name: name, ref: 'mref:' + name } })); } catch (e) {}
+      try { if (S.media && S.media.hydrate) S.media.hydrate(document); } catch (e) {}
+      return memUrl.get(name) || '';
+    }, function () { pendingDisplay.delete(name); return ''; });
+    pendingDisplay.set(name, p);
+    return p;
+  }
   /* 同步接口遇到还没加载的图：后台从 IDB 读出来，读完广播事件并补一次 hydrate */
   function lazyLoadMedia(name) {
     if (!name || memUrl.has(name) || pendingMediaLoads.has(name)) return;
     pendingMediaLoads.add(name);
-    openDB().then(function (db) {
-      if (!db) return '';
-      return new Promise(function (resolve) {
-        try {
-          const tx = db.transaction(DB_STORE, 'readonly');
-          const r = tx.objectStore(DB_STORE).get(name);
-          r.onsuccess = function () { resolve(r.result == null ? '' : r.result); };
-          r.onerror = function () { resolve(''); };
-        } catch (e) { resolve(''); }
-      });
-    }).then(function (v) {
+    loadDisplayValue(name).then(function () {}, function () {}).then(function () {
       pendingMediaLoads.delete(name);
-      if (!v) return;
-      setDisplayFromValue(name, v);
-      if (!memUrl.has(name)) return;
-      try { window.dispatchEvent(new CustomEvent('yanio-media-loaded', { detail: { name: name, ref: 'mref:' + name } })); } catch (e) {}
-      try { window.dispatchEvent(new CustomEvent('yanio-media-updated', { detail: { name: name, ref: 'mref:' + name } })); } catch (e) {}
-      try { if (S.media && S.media.hydrate) S.media.hydrate(document); } catch (e) {}
-    }).catch(function () { pendingMediaLoads.delete(name); });
+    });
   }
   function lazyLoadRaw(name) {
     if (!name || memRaw.has(name) || pendingRawLoads.has(name)) return;
@@ -1638,6 +1787,7 @@
   }
   function scheduleMediaGc(delay) {
     try { if (window.parent !== window) return; } catch (e) {}
+    if (autoCleanMode() === 'off') return;
     const wait = typeof delay === 'number' ? delay : 15000;
     const since = Date.now() - lastGcAt;
     const actual = Math.max(wait, since < 30000 ? 30000 - since : 0);
@@ -1645,6 +1795,7 @@
     gcTimer = setTimeout(function () {
       gcTimer = 0;
       lastGcAt = Date.now();
+      if (autoCleanMode() === 'off') return;
       try {
         if (S.media && typeof S.media.cleanOrphans === 'function') {
           S.media.cleanOrphans().catch(function () {});
@@ -1760,7 +1911,11 @@
             const st = tx.objectStore(DB_STORE);
             const keysReq = st.getAllKeys();
             keysReq.onsuccess = () => {
-              const keys = (keysReq.result || []).filter((k) => refs.has(String(k)));
+              const keys = (keysReq.result || []).filter(function (k) {
+                const name = String(k);
+                /* 缩略图很小、只在相册宫格用到，不随启动全量建 object URL，按需加载即可 */
+                return refs.has(name) && name.indexOf('thumb-') !== 0;
+              });
               if (!keys.length) return resolve();
               let left = keys.length;
               const done = () => { if (--left === 0) resolve(); };
@@ -1972,6 +2127,197 @@
       });
       notifyMediaChange('refresh', names);
       return refs;
+    },
+
+    /* 直接写 Blob（相册上传 / 相机 / 录像走这里，避免大图先转 base64 字符串占内存） */
+    async putBlob(name, blob) {
+      if (!name || !blob) throw new Error('empty blob');
+      const nm = String(name);
+      recentPuts.set(nm, Date.now());
+      notifyMediaChange('pin', [nm]);
+      dropMediaCache(nm);
+      setDisplayFromValue(nm, blob);
+      const db = await openDB();
+      if (!db) { dropMediaCache(nm); throw new Error('IndexedDB 不可用'); }
+      try {
+        await new Promise(function (resolve, reject) {
+          const tx = db.transaction(DB_STORE, 'readwrite');
+          tx.objectStore(DB_STORE).put(blob, nm);
+          tx.oncomplete = resolve;
+          tx.onerror = function () { reject(tx.error || new Error('write failed')); };
+          tx.onabort = function () { reject(tx.error || new Error('write abort')); };
+        });
+      } catch (e) {
+        dropMediaCache(nm);
+        throw e;
+      }
+      notifyMediaChange('refresh', [nm]);
+      return 'mref:' + nm;
+    },
+
+    /* 相册 / 相机统一写图入口：输入可以是 File / Blob / dataURL。
+       图片按最大边缩放并转 WebP（GIF 小动图保留原片），同时生成 360px 缩略图；
+       返回 { ref, thumb }，不把大图 base64 留在文字数据里。 */
+    async savePhoto(name, input, opts) {
+      opts = opts || {};
+      const prefix = mediaPrefixOf(String(name || 'photo'));
+      let blob = null;
+      if (typeof input === 'string') {
+        if (!input) throw new Error('empty input');
+        if (input.indexOf('data:') !== 0) return { ref: input, thumb: '' };
+        blob = dataUrlToBlob(input);
+      } else if (input && typeof input.size === 'number') {
+        blob = input;
+      } else if (input && input.file && typeof input.file.size === 'number') {
+        blob = input.file;
+      }
+      if (!blob || !blob.size) throw new Error('empty image');
+      if (!blob.type) {
+        const nm = String((input && input.name) || opts.filename || '');
+        const ext = ((/\.(jpe?g|png|gif|webp|bmp|svg)$/i.exec(nm) || [])[1] || '').toLowerCase();
+        const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml' }[ext] || '';
+        if (mime) { try { blob = new Blob([blob], { type: mime }); } catch (e) {} }
+      }
+      const typ = String(blob.type || '').toLowerCase();
+      if (/^video\//.test(typ) || opts.video) {
+        const nm = await blobContentName(prefix, blob);
+        const ref = await this.putBlob(nm, blob);
+        let thumb = '';
+        if (opts.poster) {
+          try {
+            const pb = dataUrlToBlob(String(opts.poster));
+            const tb = pb ? await makeThumbBlobFromBlob(pb) : null;
+            if (tb && tb.size) {
+              const tr = await this.putBlob('thumb-' + nm, tb);
+              if (tr) thumb = tr;
+            }
+          } catch (e) {}
+        }
+        return { ref: ref, thumb: thumb };
+      }
+      if (!/^image\//.test(typ) && !/\.(jpe?g|png|gif|webp|bmp|svg)$/i.test(String(opts.filename || ''))) {
+        throw new Error('不是图片');
+      }
+      const srcUrl = URL.createObjectURL(blob);
+      try {
+        let img = null;
+        try { img = await loadImageElement(srcUrl, 20000); }
+        catch (e) { throw new Error('图片解析失败'); }
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (!w || !h) throw new Error('图片解析失败');
+        const isGif = /^image\/gif/.test(typ);
+        const isSvg = /^image\/svg\+xml/.test(typ);
+        const maxSide = Math.max(320, Number(opts.maxSide) || 1280);
+        const quality = Math.min(0.95, Math.max(0.5, Number(opts.quality) || 0.82));
+        const forceSlimGif = isGif && blob.size > GIF_MAX_BYTES;
+        let outBlob = blob;
+        if (!isGif || forceSlimGif) {
+          let scale = Math.min(1, maxSide / Math.max(w, h));
+          if (isSvg) scale = Math.min(2, maxSide / Math.max(w, h));
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          try {
+            const cv = document.createElement('canvas');
+            cv.width = cw; cv.height = ch;
+            const ctx = cv.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, cw, ch);
+              const enc = await encodeCanvasBlob(cv, quality);
+              if (enc && enc.size && (forceSlimGif || enc.size < blob.size)) outBlob = enc;
+            }
+            cv.width = cv.height = 0;
+          } catch (e) {}
+        }
+        const nm = await blobContentName(prefix, outBlob);
+        const ref = await this.putBlob(nm, outBlob);
+        let thumb = '';
+        try {
+          const tb = await makeThumbBlobFromImage(img, 360, 0.72);
+          if (tb && tb.size) {
+            const tr = await this.putBlob('thumb-' + nm, tb);
+            if (tr) thumb = tr;
+          }
+        } catch (e) {}
+        if (forceSlimGif) { try { notifySlimGif(); } catch (e) {} }
+        return { ref: ref, thumb: thumb };
+      } finally {
+        try { URL.revokeObjectURL(srcUrl); } catch (e) {}
+      }
+    },
+
+    /* 按需读显示地址（Blob object URL / 旧 dataURL）；用于缩略图或未在启动预载的图 */
+    async ensureDisplay(ref) {
+      if (!ref) return '';
+      if (!this.isRef(ref)) return String(ref);
+      const name = this.nameFrom(ref);
+      if (memUrl.has(name)) return memUrl.get(name);
+      return await loadDisplayValue(name);
+    },
+
+    async getBlob(name) {
+      const nm = String(name || '');
+      if (!nm) return null;
+      const v = await readMediaFromDB(nm);
+      if (v && typeof v === 'object' && typeof v.size === 'number') return v;
+      if (typeof v === 'string' && v.indexOf('data:') === 0) return dataUrlToBlob(v);
+      try {
+        const lv = localStorage.getItem('yanio.media.' + nm) || '';
+        if (lv) return lv.indexOf('data:') === 0 ? dataUrlToBlob(lv) : new Blob([lv]);
+      } catch (e) {}
+      return null;
+    },
+
+    /* 为已有原图补一张缩略图：优先复用已存的 thumb-<name>，没有就现场压一张存起来 */
+    async ensureThumb(ref) {
+      const s = String(ref || '');
+      if (!this.isRef(s)) return '';
+      const mainName = this.nameFrom(s);
+      if (!mainName || mainName.indexOf('thumb-') === 0) return '';
+      const thumbName = 'thumb-' + mainName;
+      if (memUrl.has(thumbName)) return 'mref:' + thumbName;
+      const db = await openDB();
+      if (!db) return '';
+      const existing = await new Promise(function (resolve) {
+        try {
+          const tx = db.transaction(DB_STORE, 'readonly');
+          const r = tx.objectStore(DB_STORE).get(thumbName);
+          r.onsuccess = function () { resolve(r.result || null); };
+          r.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+      if (existing) {
+        setDisplayFromValue(thumbName, existing);
+        recentPuts.set(thumbName, Date.now());
+        return 'mref:' + thumbName;
+      }
+      const blob = await this.getBlob(mainName);
+      if (!blob) return '';
+      const tb = await makeThumbBlobFromBlob(blob);
+      if (!tb || !tb.size) return '';
+      try {
+        const tr = await this.putBlob(thumbName, tb);
+        return tr || '';
+      } catch (e) { return ''; }
+    },
+
+    /* 只在没有任何 yanio.* 数据引用它时才删；相册删图用它，避免误删聊天 / 素材共用的图 */
+    async removeIfUnused(ref) {
+      if (!ref) return false;
+      const name = this.isRef(ref) ? this.nameFrom(ref) : String(ref);
+      if (!name) return false;
+      let refs = null;
+      try { refs = collectAllMediaRefs(); } catch (e) { refs = null; }
+      if (!refs || refs.has(name)) return false;
+      await this.remove(name);
+      return true;
+    },
+
+    /* 释放显示地址缓存（对象 URL），下次用会按需重读 */
+    release(ref) {
+      if (!ref) return;
+      const name = this.isRef(ref) ? this.nameFrom(ref) : String(ref);
+      if (name) dropMediaCache(name);
     },
 
     src(ref) {
@@ -2627,12 +2973,15 @@
   let autoCompressBatches = 0;
   function scheduleAutoMediaCompress(delay) {
     try { if (window.parent !== window) return; } catch (e) { return; }
+    /* 有损压缩只在用户明确选择「深度清理」时自动跑；默认 / 轻度都不动在用图片 */
+    if (autoCleanMode() !== 'deep') return;
     if (autoCompressScheduled) return;
     autoCompressScheduled = true;
     const run = function () {
       try {
         if (document.hidden) { setTimeout(run, 6000); return; }
       } catch (e) {}
+      if (autoCleanMode() !== 'deep') { autoCompressScheduled = false; return; }
       if (!S.media || typeof S.media.compress !== 'function') return;
       S.media.compress({
         minChars: AUTO_COMPRESS_MIN_CHARS, maxSide: 1080, quality: 0.78,
@@ -2651,6 +3000,7 @@
   /* 按媒体文件名前缀归类，存储页显示分布用（不认识的老数据归到「其它 / 旧版遗留」） */
   function mediaKindOf(name) {
     const s = String(name || '');
+    if (s.indexOf('thumb-') === 0) return '相册缩略图';
     if (s.indexOf('card-audio-') === 0) return '语音字卡';
     if (s.indexOf('card-') === 0) return '字卡图片';
     if (s.indexOf('phone-shot-') === 0) return 'TA 手机截图';
@@ -4563,6 +4913,7 @@
                 const names = new Set();
                 collectMrefsFromText(val, names);
                 names.forEach(function (name) {
+                  if (String(name).indexOf('thumb-') === 0) return;
                   if (!memUrl.has(name) && !pendingMediaLoads.has(name)) lazyLoadMedia(name);
                 });
               } catch (err) {}

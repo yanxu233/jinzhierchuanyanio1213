@@ -1314,16 +1314,36 @@
       burst = null;
       if(n) H.toast('连拍 ' + n + ' 张 · 已存进相册');
     }
+    /* 写入相册统一走媒体库 Blob 管线：生成缩略图并检查保存结果，失败就回滚 */
+    async function storeShotPhoto(input, meta, opts){
+      const M = window.Y && window.Y.store && window.Y.store.media;
+      if(!M || typeof M.savePhoto !== 'function') throw new Error('media');
+      const res = await M.savePhoto('photo', input, opts || {});
+      if(!res || !res.ref) throw new Error('empty');
+      const photo = { id: meta.id, src: res.ref, cap: meta.cap || '新照片', cat: meta.cat || '', at: Date.now() };
+      if(meta.kind) photo.kind = meta.kind;
+      if(res.thumb) photo.thumb = res.thumb;
+      H.S.photos.unshift(photo);
+      if(H.save() === false){
+        try {
+          const arr = H.S.photos;
+          for(let i = arr.length - 1; i >= 0; i--){ if(arr[i] && arr[i].id === photo.id){ arr.splice(i, 1); break; } }
+          if(M.removeIfUnused){
+            Promise.resolve(M.removeIfUnused(res.ref)).catch(function(){});
+            if(res.thumb) Promise.resolve(M.removeIfUnused(res.thumb)).catch(function(){});
+          }
+        } catch(e){}
+        H.toast('相册没有保存成功，可能是本地存储空间不足');
+        return null;
+      }
+      return photo;
+    }
     async function saveBurst(shot, n){
       const id = uid('p');
-      let src = shot.src;
       try {
-        const M = window.Y && window.Y.store && window.Y.store.media;
-        if(M) src = await M.put('photo-' + id, src);
+        const saved = await storeShotPhoto(shot.src, { id: id, cap: '连拍 ' + n }, { maxSide: 1280 });
+        if(saved && alive()) updateThumb();
       } catch(e){}
-      H.S.photos.unshift({ id, src, cap: '连拍 ' + n, cat: '', at: Date.now() });
-      H.save();
-      if(alive()) updateThumb();
     }
     /* ---------------- 录像 ---------------- */
     function paintMode(){
@@ -1402,17 +1422,15 @@
         let blob = null;
         try { blob = new Blob(chunks, { type: 'video/webm' }); } catch(e){}
         if(!blob || !blob.size){ H.toast('这段没录上'); if(alive()) paintMode(); return; }
-        let dataUrl = '';
-        try { dataUrl = await blobToDataUrl(blob); } catch(e){}
-        if(!dataUrl){ H.toast('录像保存失败'); return; }
         const id = uid('p');
-        let src = dataUrl;
+        /* 录完直接以 Blob 写库，不再把整段录像转成 base64；同时截当前画面当宫格封面 */
+        let poster = '';
+        try { poster = c.toDataURL('image/jpeg', .78); } catch(e){}
+        let saved = null;
         try {
-          const M = window.Y && window.Y.store && window.Y.store.media;
-          if(M) src = await M.put('photo-' + id, dataUrl);
-        } catch(e){}
-        H.S.photos.unshift({ id, src, cap: '录像', cat: '', kind: 'video', at: Date.now() });
-        H.save();
+          saved = await storeShotPhoto(blob, { id: id, cap: '录像', kind: 'video' }, { video: true, poster: poster });
+        } catch(e){ H.toast('录像保存失败'); }
+        if(!saved){ if(alive()) paintMode(); return; }
         if(alive()){
           updateThumb();
           paintMode();
@@ -1592,15 +1610,11 @@
       try {
         let src = await shotOutputSrc();
         if(state.shot !== shot) return;
-        try {
-          const M = window.Y && window.Y.store && window.Y.store.media;
-          if(M) src = await M.put('photo-' + id, src);
-        } catch(e){}
-        if(state.shot !== shot) return;
         const cap = capValue() || (shot.together ? '和 TA 的合照' : ('刚刚 · ' + (state.live ? '相机' : state.sceneLabel)));
         const cat = pickedCat();
-        H.S.photos.unshift({ id, src, cap, cat, at: Date.now() });
-        H.save();
+        const photo = await storeShotPhoto(src, { id: id, cap: cap, cat: cat }, { maxSide: 1280 });
+        if(state.shot !== shot) return;
+        if(!photo) return;
         state.saved = true;
         if(!alive()) return;
         paintReview();

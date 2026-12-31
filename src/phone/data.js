@@ -384,11 +384,11 @@
 
   /* ---------------- 存取 ---------------- */
   function save() {
-    if (!D) return;
+    if (!D) return false;
     /* 手机数据永远写回当前加载的联系人，避免旧档缺/错 id 时覆盖到别的联系人 */
     const want = String((curProfile && curProfile.id) || D.id || 'ta');
     if (D.id !== want) D.id = want;
-    S.savePhone(want, D);
+    return S.savePhone(want, D) !== false;
   }
   function chatIsPhone(profile) {
     try {

@@ -335,14 +335,22 @@
   /* ---------------- 相册（联系人手机相册 → 原生 album.js） ---------------- */
   const DEFAULT_ALBUM_CATS = ['日常', '风景', '食物', '有趣的东西', '人物', '截图', '收藏', '隐藏'];
   let albumState = null;
+  const artCache = new Map();
   function artOf(art) {
     try {
-      const raw = (Y.art && Y.art.photo) ? String(Y.art.photo(art || 1) || '') : '';
+      const key = art || 1;
+      if (artCache.has(key)) return artCache.get(key);
+      const raw = (Y.art && Y.art.photo) ? String(Y.art.photo(key) || '') : '';
       if (!raw) return '';
-      if (raw.indexOf('data:') === 0) return raw;
-      let markup = raw;
-      if (!/\bxmlns=/.test(markup)) markup = markup.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
-      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+      let out = raw;
+      if (raw.indexOf('data:') !== 0) {
+        let markup = raw;
+        if (!/\bxmlns=/.test(markup)) markup = markup.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
+        out = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+      }
+      if (artCache.size > 240) artCache.clear();
+      artCache.set(key, out);
+      return out;
     } catch (e) { return ''; }
   }
   function albumLoad() {
@@ -381,6 +389,7 @@
         id: p.id,
         src: displaySrc,
         ref: refSrc,
+        thumb: p.thumb || '',
         cap: p.name || p.cap || '一张照片',
         name: p.name || p.cap || '',
         note: p.note || '',
@@ -408,7 +417,7 @@
   function albumPersist() {
     const st = albumStateEnsure();
     const d = phoneData();
-    if (!d) return;
+    if (!d) return false;
     const alive = {};
     const nextPhone = [];
     const nextCatsMap = {};
@@ -428,9 +437,11 @@
       o.name = p.cap || p.name || '一张照片';
       if (!o.note && p.note) o.note = p.note;
       o.at = Number(p.at) || o.at || Date.now();
+      if (p.thumb) o.thumb = p.thumb;
       if (!p._orig) {
         // 原生相册里新加 / 滤镜 / 裁切 / 链接导入生成的新照片
         const src = String(p.src || '');
+        if (p.thumb) o.thumb = p.thumb;
         if (src.indexOf('mref:') === 0) { o.ref = src; o.src = ''; }
         else if (/^data:image\/svg\+xml/i.test(src) && p.art) { o.art = p.art; o.ref = ''; o.src = ''; }
         else { o.src = src; o.ref = ''; }
@@ -459,6 +470,7 @@
         if (hit) {
           const nextAlbum = hit.cat || '截图';
           if ((sp.album || '截图') !== nextAlbum) { sp.album = nextAlbum; changed = true; }
+          if (hit.thumb && sp.thumb !== hit.thumb) { sp.thumb = hit.thumb; changed = true; }
         }
         nextShots.push(sp);
       });
@@ -470,11 +482,13 @@
     d.photoCats = st.cats.slice();
     d.albumDeleted = nextDeleted;
     d.albumCats = nextCatsMap;
-    try { Y.phoneData.save(); } catch (e) {}
+    let saved = true;
+    try { saved = Y.phoneData.save() !== false; } catch (e) { saved = false; }
     st.d = d;
     st.allSource = {};
     st.photos.forEach(function (p) { if (p && p.id) st.allSource[p.id] = p._source || 'phone'; });
     albumState = null;
+    return saved;
   }
   const povAlbum = {
     photos: function () { return albumStateEnsure().photos; },
@@ -488,7 +502,7 @@
       const st = albumStateEnsure();
       st.cats = Array.isArray(arr) ? arr.slice() : [];
     },
-    save: function () { albumPersist(); },
+    save: function () { return albumPersist(); },
     addCard: function () {
       const st = albumStateEnsure();
       const d = phoneData();
@@ -545,11 +559,13 @@
         if (!Array.isArray(home.photos)) home.photos = [];
         const dup = home.photos.some(function (x) { return x && (x.src === stored || x.ref === stored); });
         if (dup) { toast('你的相册里已经有这张了'); return; }
-        home.photos.unshift({
+        const made = {
           id: U.uid('p'), src: stored,
           cap: p.cap && p.cap !== '一张照片' ? p.cap : '从 TA 手机存的',
           cat: '', at: Date.now()
-        });
+        };
+        if (p.thumb && M && M.isRef && M.isRef(p.thumb)) made.thumb = p.thumb;
+        home.photos.unshift(made);
         S = home;
         if (!saveHome()) { toast('空间不够，没存成功'); return; }
         toast('已存进你的桌面相册');

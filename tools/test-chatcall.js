@@ -87,6 +87,15 @@ const raw = JSON.parse(w.localStorage.getItem('yanio.chatcall.v1') || 'null');
 ok('持久化键 yanio.chatcall.v1', !!(raw && raw.def && raw.byContact));
 ok('默认读取带 v=1', raw.v === 1);
 
+ok('小框默认卡片 / 中号', A.miniPrefs().style === 'card' && A.miniPrefs().size === 'm');
+A.setMiniPrefs({ style: 'pill', size: 'l' });
+ok('小框样式与大小持久化', A.miniPrefs().style === 'pill' && A.miniPrefs().size === 'l');
+A.setMiniPrefs({ style: 'nope', size: 'xx' });
+ok('非法小框样式回退保持', A.miniPrefs().style === 'pill' && A.miniPrefs().size === 'l');
+const rawMini = JSON.parse(w.localStorage.getItem('yanio.chatcall.v1') || 'null');
+ok('小框偏好写进 chatcall 文档', rawMini && rawMini.miniStyle === 'pill' && rawMini.miniSize === 'l');
+A.setMiniPrefs({ style: 'card', size: 'm' });
+
 ok('语音/视频文案', true);
 ok('重置全局默认值', A.setDefaultConfig(A.defaults()).ringMax === 5);
 

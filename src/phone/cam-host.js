@@ -54,6 +54,8 @@
               art: U.hash(ref + Date.now()) % 997,
               ref: isRef ? ref : '',
               src: isRef ? '' : ref,
+              thumb: p.thumb || '',
+              kind: p.kind || '',
               fromCam: 1
             };
           });
@@ -69,16 +71,18 @@
 
   function persist() {
     /* 手机数据先落盘；动态 / 分类写回桌面同源数据，顶层靠 storage 事件同步 */
-    PD.save();
+    let ok = true;
+    try { ok = PD.save() !== false; } catch (e) { ok = false; }
     try {
       const fresh = PHS.home();
       const seen = {};
       fresh.moments.forEach(function (m) { seen[m.id] = 1; });
       homeCache.moments.forEach(function (m) { if (!seen[m.id]) fresh.moments.unshift(m); });
       fresh.photoCats = cats.slice();
-      PHS.saveHome(fresh);
+      if (PHS.saveHome(fresh) === false) ok = false;
       homeCache = fresh;
-    } catch (e) {}
+    } catch (e) { ok = false; }
+    return ok;
   }
 
   function sheetPick(opts) {
@@ -165,8 +169,13 @@
 
   async function camSend(o) {
     const dataUrl = String(o.src || '');
-    let ref = dataUrl;
-    try { if (M && M.put) ref = await M.put('ta-cam-' + uid('i'), dataUrl); } catch (e) {}
+    let ref = dataUrl, thumb = '';
+    try {
+      if (M && typeof M.savePhoto === 'function') {
+        const res = await M.savePhoto('ta-cam', dataUrl, { maxSide: 1280 });
+        if (res && res.ref) { ref = res.ref; thumb = res.thumb || ''; }
+      } else if (M && M.put) ref = await M.put('ta-cam-' + uid('i'), dataUrl);
+    } catch (e) {}
     /* 同一张照片也留在梦角相册里，和桌面相机的分享行为一致 */
     const d = PD.get();
     const inAlbum = (d.photos || []).some(function (p) { return p && (p.ref === ref || p.src === ref); });
@@ -175,7 +184,8 @@
         id: uid('ph'), album: '日常', name: o.text || '刚拍的', note: '梦角拍下后发给你',
         at: Date.now(), art: U.hash(ref + Date.now()) % 997,
         ref: String(ref).indexOf('mref:') === 0 ? ref : '',
-        src: String(ref).indexOf('mref:') === 0 ? '' : ref, fromCam: 1
+        src: String(ref).indexOf('mref:') === 0 ? '' : ref,
+        thumb: thumb || '', fromCam: 1
       });
     }
     PD.save();

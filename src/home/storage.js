@@ -653,7 +653,14 @@
               '<button class="id-btn" id="d-slim" type="button">存储瘦身</button>' +
               '<button class="id-btn" id="d-retry" type="button" hidden>重试保存</button>' +
             '</div>' +
-            '<div class="rp-hint" id="d-slim-note">会清理旧版本遗留键、删除没有引用的图片、压缩仍在使用的大图、清掉旧版离线缓存；不会删聊天记录、字卡文字和设置。</div>' +
+            '<div class="rp-hint" id="d-slim-note">手动瘦身：清旧版本遗留键、迁出旧内联图片、删除没有引用的图片、压缩仍在使用的大图、清掉旧版离线缓存；不会删聊天记录、字卡文字和设置。</div>' +
+            '<div class="store-sub">自动清理模式</div>' +
+            '<div class="rp-seg" id="d-ac-seg" role="group" aria-label="自动清理模式">' +
+              '<button type="button" data-ac="off">关闭</button>' +
+              '<button type="button" data-ac="light">轻度清理</button>' +
+              '<button type="button" data-ac="deep">深度整理</button>' +
+            '</div>' +
+            '<div class="rp-hint" id="d-ac-note"></div>' +
           '</div>' +
         '</div>' +
 
@@ -867,6 +874,26 @@
       paintStorage();
       H.toast('已刷新');
     });
+
+    /* ---------- 自动清理模式（默认关闭，所有数据原样保留） ---------- */
+    const acSeg = $('#d-ac-seg', el);
+    if (acSeg) {
+      acSeg.addEventListener('click', function (ev) {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-ac]') : null;
+        if (!btn) return;
+        const mode = btn.getAttribute('data-ac');
+        S.setAutoCleanMode(mode);
+        syncAutoCleanUI(el);
+        if (mode === 'off') {
+          if (autoCleanTimer) { clearTimeout(autoCleanTimer); autoCleanTimer = 0; }
+          H.toast('已关闭自动清理，所有数据完整保留');
+        } else {
+          H.toast('已开启' + (mode === 'deep' ? '深度整理' : '轻度清理'));
+          scheduleAutoClean(1200, 'manual');
+        }
+      });
+    }
+    syncAutoCleanUI(el);
 
     /* ---------- 存储瘦身：清旧键 → 迁旧内联图 → 清孤儿图片 → 压缩大图 → 清旧版离线缓存 ---------- */
     $('#d-slim', el).addEventListener('click', async function () {
@@ -1492,6 +1519,114 @@
     document.addEventListener('click', onRemindOutside, true);
   }
 
+  /* ---------------- 自动清理（可选模式；默认关闭 = 所有数据原样保留） ---------------- */
+  const AUTO_CLEAN_WEEK = 7 * 86400000;
+  const AUTO_CLEAN_QUOTA_GAP = 24 * 3600000;
+  let autoCleanTimer = 0;
+  let autoCleanBusy = false;
+
+  function syncAutoCleanUI(root) {
+    const scope = root && root.querySelector ? root : document;
+    const seg = scope.querySelector('#d-ac-seg');
+    const note = scope.querySelector('#d-ac-note');
+    const st = S.autoCleanState();
+    if (seg) {
+      const btns = seg.querySelectorAll('button[data-ac]');
+      for (let i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('on', btns[i].getAttribute('data-ac') === st.mode);
+      }
+    }
+    if (note) {
+      let desc;
+      if (st.mode === 'off') {
+        desc = '关闭（默认）：不自动删除、不自动压缩，所有数据完整保留；只做无损的本地格式迁移。';
+      } else if (st.mode === 'light') {
+        desc = '轻度清理：只清临时与无引用数据（旧内联图迁入媒体库、无引用图片/截图、旧版离线缓存、孤立分块），不动聊天 / 字卡 / 动态 / 相册 / 书 / 设置，也不压缩图片。';
+      } else {
+        desc = '深度整理：包含轻度清理的全部内容，并把仍在用的大图转成 WebP（最长边 1080，清晰度略降）。';
+      }
+      const last = st.lastAt
+        ? ('上次自动清理：' + backupDayText(st.lastAt) + (st.lastFreed ? '，释放约 ' + fmt(st.lastFreed) : ''))
+        : '还没有自动清理记录';
+      note.textContent = desc + ' ' + last + '。';
+    }
+  }
+
+  async function runAutoCleanNow(trigger) {
+    const st = S.autoCleanState();
+    if (st.mode === 'off' || autoCleanBusy) return { ok: false, skipped: true };
+    autoCleanBusy = true;
+    const deep = st.mode === 'deep';
+    let leg = { migrated: 0, savedBytes: 0 };
+    let orph = { removed: 0, removedBytes: 0 };
+    let oc = { removed: 0, bytes: 0 };
+    let cgc = { removed: 0, bytes: 0 };
+    let cmp = { compressed: 0, savedBytes: 0 };
+    try {
+      try { if (S.media && typeof S.media.migrateLegacyInline === 'function') leg = await S.media.migrateLegacyInline(); } catch (e) {}
+      try { if (S.media && typeof S.media.cleanOrphans === 'function') orph = await S.media.cleanOrphans(); } catch (e) {}
+      try { oc = await pruneOfflineCache(); } catch (e) {}
+      try {
+        if (window.YanioStorage && typeof window.YanioStorage.gcChunks === 'function') {
+          if (typeof window.YanioStorage.flush === 'function') await window.YanioStorage.flush();
+          cgc = await window.YanioStorage.gcChunks();
+        }
+      } catch (e) {}
+      if (deep) {
+        try {
+          if (S.media && typeof S.media.compress === 'function') {
+            cmp = await S.media.compress({ minChars: 48000, maxSide: 1080, quality: 0.78 });
+          }
+        } catch (e) {}
+      }
+    } finally {
+      autoCleanBusy = false;
+    }
+    const freed = (leg.savedBytes || 0) + (orph.removedBytes || 0) + (oc.bytes || 0) +
+      (cgc.bytes || 0) + (cmp.savedBytes || 0);
+    const extra = { lastAt: Date.now(), lastFreed: freed };
+    if (trigger === 'quota') extra.quotaAt = extra.lastAt;
+    const cur = S.autoCleanState();
+    S.setAutoCleanMode(cur.mode || st.mode, extra);
+    try { syncAutoCleanUI(document); } catch (e) {}
+    return { ok: true, freed: freed, mode: st.mode, deep: deep };
+  }
+
+  function scheduleAutoClean(delay, trigger) {
+    if (autoCleanTimer) return;
+    if (S.autoCleanState().mode === 'off') return;
+    const trig = trigger || 'auto';
+    autoCleanTimer = setTimeout(function () {
+      autoCleanTimer = 0;
+      try {
+        if (document.visibilityState === 'hidden') { scheduleAutoClean(20000, trig); return; }
+      } catch (e) {}
+      if (S.autoCleanState().mode === 'off') return;
+      runAutoCleanNow(trig).catch(function () {});
+    }, delay == null ? 8000 : delay);
+  }
+
+  function checkAutoClean() {
+    try {
+      const st = S.autoCleanState();
+      if (st.mode === 'off' || autoCleanBusy || autoCleanTimer) return;
+      const now = Date.now();
+      if (!st.lastAt || now - st.lastAt >= AUTO_CLEAN_WEEK) {
+        scheduleAutoClean(6000, 'auto');
+        return;
+      }
+      if (navigator.storage && navigator.storage.estimate) {
+        navigator.storage.estimate().then(function (q) {
+          if (!q || !(q.quota > 0) || q.usage / q.quota < 0.85) return;
+          const cur = S.autoCleanState();
+          if (cur.mode === 'off' || autoCleanBusy || autoCleanTimer) return;
+          if (Date.now() - (cur.quotaAt || 0) < AUTO_CLEAN_QUOTA_GAP) return;
+          scheduleAutoClean(4000, 'quota');
+        }, function () {});
+      }
+    } catch (e) {}
+  }
+
   function checkBackupRemind(tries) {
     tries = tries || 0;
     if (remindLayer && !remindLayer.hidden) return;
@@ -1536,7 +1671,13 @@
   /* 进站 3 秒后检查一次；在开屏 / 公告 / 面板让路后，再从桌面底部停出便签。
      之后每 15 分钟（页面可见时）复查一次配额与备份提醒。 */
   setTimeout(function () { checkBackupRemind(0); }, 3000);
+  setTimeout(function () { checkAutoClean(); }, 7000);
   setInterval(function () {
-    try { if (document.visibilityState !== 'hidden') checkBackupRemind(0); } catch (e) {}
+    try {
+      if (document.visibilityState !== 'hidden') {
+        checkBackupRemind(0);
+        checkAutoClean();
+      }
+    } catch (e) {}
   }, 15 * 60 * 1000);
 })();

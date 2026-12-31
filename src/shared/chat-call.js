@@ -1315,7 +1315,7 @@
           '<button type="button" class="cc-pick-opt" data-cc-mode="voice"><span class="cc-pick-ic">' + ICON_PHONE + '</span><b>语音通话</b><em>打个电话给 ' + esc(info.name) + '</em></button>' +
           '<button type="button" class="cc-pick-opt" data-cc-mode="video"><span class="cc-pick-ic">' + ICON_VIDEO + '</span><b>视频通话</b><em>面对面聊一会儿</em></button>' +
         '</div>' +
-        '<button type="button" class="cc-pick-hang" data-cc-hang="1"><span class="cc-pick-hang-ic">' + ICON_MIN + '</span><span><b>挂机通话</b><em>收起为悬浮小框，不占屏</em></span></button>' +
+        '<button type="button" class="cc-pick-hang" data-cc-hang="1"><span class="cc-pick-hang-ic">' + ICON_MIN + '</span><span><b>挂机通话</b><em>小框可拖动 · 长按换样式</em></span></button>' +
         '<button type="button" class="cc-pick-cancel" data-cc-pick-close>取消</button>' +
       '</div>';
     document.body.appendChild(el);

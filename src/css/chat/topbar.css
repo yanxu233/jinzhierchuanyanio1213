@@ -26,7 +26,12 @@
    三颗按钮底下那条「虚化/断层」就是它。 */
 .app:not(.has-bg) .topbar::before{
   content:"";position:absolute;inset:0;z-index:-1;
-  background:var(--cs-head-flat,rgba(253,253,253,1));
+  /* 底边 14px 渐隐：纸面本身从顶部的 253 往下慢慢变灰，整块实心 253 会在栏下沿
+     切出一条横向白带（空聊天尤其明显）；下沿淡出后与纸面渐变接上，不再有断层。 */
+  background:linear-gradient(180deg,
+    var(--cs-head-flat,rgba(253,253,253,1)) 0,
+    var(--cs-head-flat,rgba(253,253,253,1)) calc(100% - 14px),
+    rgba(253,253,253,0) 100%);
   -webkit-backdrop-filter:blur(18px) saturate(150%);
   backdrop-filter:blur(18px) saturate(150%);
 }

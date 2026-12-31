@@ -16,23 +16,35 @@
   function cats(){ return PA ? PA.cats() : (Array.isArray(H.S.photoCats) ? H.S.photoCats : []); }
   function setCats(arr){ if (PA) PA.setCats(arr); else H.S.photoCats = arr; }
   function catOf(p){ return p && typeof p.cat === 'string' ? p.cat : ''; }
-  function save(){ if (PA) { PA.save(); return true; } return H.save() !== false; }
+  function save(){ if (PA) { return PA.save() !== false; } return H.save() !== false; }
 
-  /* 手机分享过来的大图是 mref：桌面启动后又写进 IndexedDB 的，异步补一下 */
-  function photoImg(p, extra){
-    const src = H.photoSrc(p);
+  /* 宫格只加载 360px 缩略图，大图在打开大图时才用；旧照片没有 thumb 时退回原图 */
+  function photoImg(p, extra, full){
     const M = window.Y && window.Y.store && window.Y.store.media;
-    const ref = (!src && M && p && p.src && M.isRef(p.src)) ? p.src : '';
+    let ref = p && p.src;
+    if(!full && p && p.thumb) ref = p.thumb;
+    const src = H.photoSrc(ref ? { src: ref } : p);
+    const mref = (!src && M && M.isRef && ref && M.isRef(ref)) ? ref : '';
     return '<img ' + (src ? 'src="' + esc(src) + '" ' : '') +
-      (ref ? 'data-mref="' + esc(ref) + '" ' : '') + 'alt="" ' + (extra || '') + '>';
+      (mref ? 'data-mref="' + esc(mref) + '" ' : '') +
+      (full ? '' : 'data-photo-img="1" ') +
+      'alt="" ' + (extra || '') + '>';
   }
   function hydratePhotos(root){
     const M = window.Y && window.Y.store && window.Y.store.media;
-    if(!M || !M.getRaw) return;
+    if(!M) return;
     root.querySelectorAll('img[data-mref]').forEach(function(im){
       const ref = im.getAttribute('data-mref');
-      const direct = M.src(ref);
+      const direct = M.src ? M.src(ref) : '';
       if(direct){ im.src = direct; im.removeAttribute('data-mref'); return; }
+      if(M.ensureDisplay){
+        /* 只取 Blob 的 object URL，不再把整张 dataURL 塞回 DOM 属性 */
+        M.ensureDisplay(ref).then(function(u){
+          if(u && im.isConnected){ im.src = u; im.removeAttribute('data-mref'); }
+        }, function(){});
+        return;
+      }
+      if(!M.getRaw) return;
       M.getRaw(M.nameFrom(ref)).then(function(v){
         if(v && im.isConnected){ im.src = v; im.removeAttribute('data-mref'); }
       }, function(){});
@@ -58,22 +70,40 @@
   }
 
   /* ---------------- 相册 ---------------- */
-  /* 删照片时一起清掉存在 IndexedDB 的大图 */
+  /* 删照片时清掉 IndexedDB 大图与缩略图；只回收没有任何数据再引用的媒体，
+     避免误删聊天 / 素材库共用的 mref 或重复照片共用的同一张图 */
   function dropMedia(list){
     try {
       const M = window.Y && window.Y.store && window.Y.store.media;
-      if(!M || !M.remove) return;
-      list.forEach(function(p){
-        if(p && M.isRef && M.isRef(p.src) && M.nameFrom) M.remove(M.nameFrom(p.src));
+      if(!M) return;
+      const seen = {};
+      const refs = [];
+      (list || []).forEach(function(p){
+        if(!p) return;
+        [p.src, p.thumb, p.ref].forEach(function(v){
+          if(typeof v === 'string' && M.isRef && M.isRef(v) && !seen[v]) { seen[v] = 1; refs.push(v); }
+        });
+      });
+      refs.forEach(function(ref){
+        const job = M.removeIfUnused ? M.removeIfUnused(ref) : Promise.resolve();
+        if(job && job.catch) job.catch(function(){});
       });
     } catch(e){}
   }
+
+  const ALBUM_PAGE_SIZE = 36;
 
   function buildAlbum(el){
     let filter = ALL;
     let mode = '';
     let batch = false;
     let sel = {};
+    let page = 1;
+    let thumbQueue = [];
+    let thumbQueued = {};
+    let thumbBusy = false;
+    let thumbDirty = 0;
+    let thumbSaveTimer = 0;
 
     function listFor(key){
       const all = photos();
@@ -89,6 +119,7 @@
         .concat(cats().map(function(c){
           return '<button class="album-chip' + (filter === c ? ' on' : '') + '" type="button" data-acat="' + esc(c) + '">' + esc(c) + '</button>';
         })).join('');
+      const allCount = photos().length;
       return '<div class="rp-card album-sum">' +
           '<div class="rp-top"><span class="rp-name">' + list.length + ' 张照片</span>' +
             '<span class="rp-badge">' + cats().length + ' 个分类</span></div>' +
@@ -100,7 +131,9 @@
             (batch || photos().length
               ? '<button class="id-btn' + (batch ? ' dark' : '') + '" type="button" id="a-batch">' + (batch ? '退出批量' : '批量管理') + '</button>'
               : '') +
-          '</div></div>' +
+          '</div>' +
+          (allCount > 200 ? '<div class="rp-hint album-hint">已经有 ' + allCount + ' 张照片，照片多会占内存；建议按分类整理并删掉不需要的。</div>' : '') +
+          '</div>' +
         '</div>' +
         '<div class="album-cats">' + chipList + '</div>';
     }
@@ -155,7 +188,9 @@
         (batch ? ' aria-pressed="' + (on ? 'true' : 'false') + '"' : '') + '>' +
         (batch ? '<i class="photo-check" aria-hidden="true"></i>' : '') +
         (p.kind === 'video'
-          ? '<video src="' + esc(H.photoSrc(p)) + '" muted playsinline preload="metadata"></video><em class="photo-play">▶</em>'
+          ? (p.thumb
+              ? photoImg(p, 'loading="lazy"') + '<em class="photo-play">▶</em>'
+              : '<video src="' + esc(H.photoSrc(p)) + '" muted playsinline preload="metadata"></video><em class="photo-play">▶</em>')
           : photoImg(p, 'loading="lazy"')) +
         (catOf(p) ? '<em class="photo-cat">' + hi(catOf(p)) + '</em>' : '') +
         '<span>' + hi(p.cap || '') + '</span></button>';
@@ -172,11 +207,41 @@
       }
       const parsed = RK.parseQuery(albumState.query);
       const groups = RK.groups(res.list, { ts: function(p){ return p.at || 0; }, state: albumState });
-      return RK.groupsHtml(groups, {
+      const limit = page * ALBUM_PAGE_SIZE;
+      const shownGroups = trimGroups(groups, limit);
+      let html = RK.groupsHtml(shownGroups, {
         state: albumState,
         dayItemsClass: 'album-grid',
         renderItem: function(p){ return photoBtnHtml(p, parsed); }
       });
+      if(shownGroups.length && res.list.length > limit){
+        html += '<div class="album-more"><button class="id-btn" type="button" id="a-more">加载更多（还有 ' +
+          (res.list.length - limit) + ' 张）</button></div>';
+      } else if(res.list.length > ALBUM_PAGE_SIZE){
+        html += '<div class="album-end">已显示全部 ' + res.list.length + ' 张</div>';
+      }
+      return html;
+    }
+    function trimGroups(groups, limit){
+      let left = limit;
+      const out = [];
+      (groups || []).forEach(function(g){
+        if(left <= 0) return;
+        const days = [];
+        (g.days || []).forEach(function(d){
+          if(left <= 0) return;
+          const items = (d.items || []).slice(0, left);
+          if(!items.length) return;
+          left -= items.length;
+          days.push({ key: d.key, label: d.label, count: d.count, items: items });
+        });
+        if(days.length) out.push({ key: g.key, label: g.label, count: g.count, items: days.reduce(function(a, d){ return a.concat(d.items); }, []), days: days });
+      });
+      return out;
+    }
+    function shownList(){
+      const res = filteredAlbum();
+      return res.list.slice(0, page * ALBUM_PAGE_SIZE);
     }
     function gridHtml(){
       const res = filteredAlbum();
@@ -216,6 +281,70 @@
       const res = filteredAlbum();
       const cnt = el.querySelector('.pg-album [data-rk-count]');
       if (cnt) cnt.textContent = RK.countText(res.list.length, res.base.length, RK.stateHasFilter(albumState) || filter !== ALL);
+      queueThumbs(shownList());
+    }
+
+    /* 老照片没有 thumb：按顺序一张张补，读完一张再读下一张，避免一次解码很多大图 */
+    function enqueueThumb(p){
+      if(!p || !p.id || p.kind === 'video' || p.thumb) return;
+      if(!p.src || String(p.src).indexOf('mref:') !== 0) return;
+      /* 手机里派生自聊天 / 素材的图不单独存缩略图，避免改动源数据 */
+      if(POV && p._source && p._source !== 'phone' && p._source !== 'shot') return;
+      if(thumbQueued[p.id]) return;
+      thumbQueued[p.id] = 1;
+      thumbQueue.push(p.id);
+      pumpThumbs();
+    }
+    function queueThumbs(list){
+      (list || []).forEach(enqueueThumb);
+    }
+    function markThumbDirty(){
+      thumbDirty++;
+      if(POV){
+        if(thumbDirty >= 4 || !thumbQueue.length){ thumbDirty = 0; save(); }
+        return;
+      }
+      if(thumbSaveTimer) clearTimeout(thumbSaveTimer);
+      thumbSaveTimer = setTimeout(function(){
+        thumbSaveTimer = 0;
+        thumbDirty = 0;
+        save();
+      }, 700);
+    }
+    async function pumpThumbs(){
+      if(thumbBusy) return;
+      const M = window.Y && window.Y.store && window.Y.store.media;
+      if(!M || typeof M.ensureThumb !== 'function') return;
+      thumbBusy = true;
+      try {
+        while(thumbQueue.length && alive()){
+          const id = thumbQueue.shift();
+          const p = photos().find(function(x){ return x && x.id === id; });
+          if(!p || p.kind === 'video' || p.thumb) continue;
+          if(POV && p._source && p._source !== 'phone' && p._source !== 'shot') continue;
+          let tr = '';
+          try { tr = await M.ensureThumb(p.src); } catch(e){ tr = ''; }
+          if(!tr) continue;
+          const cur = photos().find(function(x){ return x && x.id === id; });
+          if(!cur){
+            if(M.removeIfUnused) Promise.resolve(M.removeIfUnused(tr)).catch(function(){});
+            continue;
+          }
+          cur.thumb = tr;
+          const active = (M.src && M.src(tr)) || '';
+          el.querySelectorAll('[data-photo]').forEach(function(btn){
+            if(btn.dataset.photo !== id) return;
+            const im = btn.querySelector('img[data-photo-img]');
+            if(!im) return;
+            if(active){ im.src = active; im.removeAttribute('data-mref'); }
+            else im.setAttribute('data-mref', tr);
+          });
+          markThumbDirty();
+        }
+      } finally {
+        thumbBusy = false;
+      }
+      if(thumbQueue.length && alive()) pumpThumbs();
     }
 
     function alive(){
@@ -223,6 +352,7 @@
     }
     function draw(){
       if(!alive()) return;
+      page = 1;
       el.innerHTML = '<div class="rp-sec rp-page pg-album">' +
         H.hero('ALBUM', '照片都在这',
           '拍下的、导入的照片都收在这里；点一张可以看大图、加滤镜或换分类。') +
@@ -232,8 +362,12 @@
       bindBatch();
       bindGrid();
       hydratePhotos(el);
+      queueThumbs(shownList());
       const albumRoot = el.querySelector('.pg-album');
-      if (RK.bind && albumRoot) RK.bind(albumRoot, { state: albumState, onChange: refreshAlbumGrid });
+      if (RK.bind && albumRoot) RK.bind(albumRoot, { state: albumState, onChange: function(){
+        page = 1;
+        refreshAlbumGrid();
+      } });
     }
 
     function bindHead(){
@@ -263,28 +397,61 @@
         H.toast('从字卡里加了一张照片 · ' + cat);
       });
       const f = $('#a-file', el);
-      if(f) f.addEventListener('change', function(e){
+      if(f) f.addEventListener('change', async function(e){
         const file = e.target.files && e.target.files[0];
         e.target.value = '';
         if(!file) return;
         if(file.size > 25e6){ H.toast('照片太大了，请选 25MB 以内的'); return; }
-        const r = new FileReader();
-        r.onerror = function(){ H.toast('读取图片失败'); };
-        r.onload = async function(){
-          const cat = filter === ALL || filter === NONE ? '' : filter;
-          const id = uid('p');
-          let src = String(r.result || '');
-          try {
-            const M = window.Y && window.Y.store && window.Y.store.media;
-            if(M) src = await M.put('photo-' + id, src);
-          } catch(err){}
-          photos().unshift({ id: id, src: src, cap: '新照片', cat: cat, at: Date.now() });
-          save();
+        const typ = String(file.type || '').toLowerCase();
+        if(typ && !/^image\//.test(typ) && !/\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|svg)$/i.test(String(file.name || ''))){
+          H.toast('请选择图片文件'); return;
+        }
+        const cat = filter === ALL || filter === NONE ? '' : filter;
+        const id = uid('p');
+        const M = window.Y && window.Y.store && window.Y.store.media;
+        try {
+          if(!M || typeof M.savePhoto !== 'function') throw new Error('media');
+          const res = await M.savePhoto('photo', file, { maxSide: 1280, filename: file.name || '' });
+          if(!res || !res.ref) throw new Error('empty');
+          const photo = { id: id, src: res.ref, cap: '新照片', cat: cat, at: Date.now() };
+          if(res.thumb) photo.thumb = res.thumb;
+          const before = photos().slice();
+          photos().unshift(photo);
+          if(!save()){
+            setPhotos(before);
+            if(M.removeIfUnused){ Promise.resolve(M.removeIfUnused(res.ref)).catch(function(){}); if(res.thumb) Promise.resolve(M.removeIfUnused(res.thumb)).catch(function(){}); }
+            draw();
+            H.toast('相册没有保存成功，可能是本地存储空间不足');
+            return;
+          }
           draw();
           H.toast('已添加照片');
-        };
-        r.readAsDataURL(file);
+        } catch(err){
+          H.toast('这张图片没存进相册，请换一张或检查存储空间');
+        }
       });
+    }
+
+    /* 远端图片先尝试下载到本地媒体库，跨域失败再退回原链接 */
+    async function downloadImageUrl(u){
+      try {
+        if(typeof fetch !== 'function') return null;
+        const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctl ? setTimeout(function(){ try { ctl.abort(); } catch(e){} }, 5000) : 0;
+        let resp = null;
+        try {
+          resp = await fetch(u, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctl ? ctl.signal : undefined });
+        } finally {
+          if(timer) clearTimeout(timer);
+        }
+        if(!resp || !resp.ok) return null;
+        const ct = String((resp.headers && resp.headers.get && resp.headers.get('content-type')) || '').toLowerCase();
+        const blob = await resp.blob();
+        if(!blob || !blob.size || blob.size > 25e6) return null;
+        const typ = String(blob.type || ct || '').toLowerCase();
+        if(typ && !/^image\//.test(typ)) return null;
+        return blob;
+      } catch(e){ return null; }
     }
 
     function bindExtra(){
@@ -347,37 +514,49 @@
           photos().forEach(function(p){ if(p && p.src) seen[p.src] = 1; });
           const before = photos().slice();
           const addedRefs = [];
+          const M = window.Y && window.Y.store && window.Y.store.media;
           let added = 0, failed = 0;
           for(let i = 0; i < urls.length; i++){
             const u = urls[i];
             if(seen[u]) continue;
             seen[u] = 1;
             const id = uid('p');
-            let src = u;
-            /* data:image 整段 base64 不能塞进 localStorage：强制存进 IndexedDB，只留 mref；
+            let src = u, thumb = '';
+            /* data:image 整段 base64 不能塞进 localStorage：走媒体库压成 Blob + 缩略图，
                存不进去（IDB 不可用 / 写入失败）就跳过并计数，不能退回把超长 base64 塞进相册 */
             if(/^data:image\//i.test(u)){
-              let ok = false;
+              if(u.length > 36e6){ failed++; continue; }
               try {
-                const M = window.Y && window.Y.store && window.Y.store.media;
-                if(M && M.put && M.isRef){
-                  const ref = await M.put('photo-' + id, u, true);
-                  if(ref && M.isRef(ref)){ src = ref; addedRefs.push(ref); ok = true; }
+                if(M && typeof M.savePhoto === 'function'){
+                  const res = await M.savePhoto('photo', u, { maxSide: 1280 });
+                  if(res && res.ref && M.isRef && M.isRef(res.ref)){ src = res.ref; thumb = res.thumb || ''; }
                 }
               } catch(err){}
-              if(!ok){ failed++; continue; }
+              if(!M || !M.isRef || !M.isRef(src)){ failed++; continue; }
+            } else {
+              /* 远端图能读到就落到本地，离线也能看；跨域 / 失败退回原链接 */
+              const blob = await downloadImageUrl(u);
+              if(blob && M && typeof M.savePhoto === 'function'){
+                try {
+                  const res = await M.savePhoto('photo', blob, { maxSide: 1280, filename: u });
+                  if(res && res.ref && M.isRef && M.isRef(res.ref)){ src = res.ref; thumb = res.thumb || ''; }
+                } catch(err){}
+              }
             }
-            photos().unshift({ id: id, src: src, cap: urlName(u), cat: cat, at: Date.now() - i });
+            const photo = { id: id, src: src, cap: urlName(u), cat: cat, at: Date.now() - i };
+            if(thumb) photo.thumb = thumb;
+            photos().unshift(photo);
+            if(M && M.isRef && M.isRef(src)) addedRefs.push(src);
+            if(thumb && M && M.isRef && M.isRef(thumb)) addedRefs.push(thumb);
             added++;
           }
           const saved = added ? save() : true;
           if(!saved){
-            /* 保存失败：整批回滚并清掉这次刚写进 IndexedDB 的图，别让照片看着进来了刷新却没了 */
+            /* 保存失败：整批回滚并清掉这次刚写进 IndexedDB 的图和缩略图，别让照片看着进来了刷新却没了 */
             setPhotos(before);
             try {
-              const M = window.Y && window.Y.store && window.Y.store.media;
-              if(M && M.remove) addedRefs.forEach(function(ref){
-                M.remove(M.nameFrom ? M.nameFrom(ref) : String(ref).replace(/^mref:/, ''));
+              addedRefs.forEach(function(ref){
+                if(M && M.removeIfUnused) Promise.resolve(M.removeIfUnused(ref)).catch(function(){});
               });
             } catch(err){}
             mode = '';
@@ -465,11 +644,18 @@
         if(!ids.length){ H.toast('先选照片'); return; }
         H.confirm('批量删除', '删除选中的 ' + ids.length + ' 张照片？删除后不可恢复。').then(function(ok){
           if(!ok) return;
+          const before = photos().slice();
           const gone = photos().filter(function(p){ return sel[p.id]; });
           setPhotos(photos().filter(function(p){ return !sel[p.id]; }));
+          const saved = save();
+          if(!saved){
+            setPhotos(before);
+            draw();
+            H.toast('相册没有保存成功，可能是本地存储空间不足；没有删除');
+            return;
+          }
           dropMedia(gone);
           sel = {};
-          save();
           if(!photos().length) batch = false;
           draw();
           H.toast('已删除 ' + gone.length + ' 张照片');
@@ -483,6 +669,11 @@
           if(batch){ toggleSel(b.dataset.photo, b); return; }
           openPhoto(b.dataset.photo);
         });
+      });
+      const more = $('#a-more', el);
+      if(more) more.addEventListener('click', function(){
+        page++;
+        refreshAlbumGrid();
       });
     }
 
@@ -514,18 +705,30 @@
         x.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
         let out = '';
         try { out = c.toDataURL('image/jpeg', .88); } catch(e){}
+        c.width = c.height = 0;
         if(!out){ H.toast('处理失败'); return; }
         const id = uid('p');
-        let ref = out;
+        const M = window.Y && window.Y.store && window.Y.store.media;
         try {
-          const M = window.Y && window.Y.store && window.Y.store.media;
-          if(M) ref = await M.put('photo-' + id, out);
-        } catch(e){}
-        const tag = filterKey ? ' · 滤镜' : ' · 裁切 ' + ratioKey;
-        photos().unshift({ id: id, src: ref, cap: (p.cap || '照片') + tag, cat: catOf(p), at: Date.now() });
-        save();
-        openPhoto(id);
-        H.toast('已另存一张');
+          if(!M || typeof M.savePhoto !== 'function') throw new Error('media');
+          const res = await M.savePhoto('photo', out, { maxSide: 1280, quality: 0.86 });
+          if(!res || !res.ref) throw new Error('empty');
+          const tag = filterKey ? ' · 滤镜' : ' · 裁切 ' + ratioKey;
+          const photo = { id: id, src: res.ref, cap: (p.cap || '照片') + tag, cat: catOf(p), at: Date.now() };
+          if(res.thumb) photo.thumb = res.thumb;
+          const before = photos().slice();
+          photos().unshift(photo);
+          if(!save()){
+            setPhotos(before);
+            if(M.removeIfUnused){ Promise.resolve(M.removeIfUnused(res.ref)).catch(function(){}); if(res.thumb) Promise.resolve(M.removeIfUnused(res.thumb)).catch(function(){}); }
+            H.toast('相册没有保存成功，可能是本地存储空间不足');
+            return;
+          }
+          openPhoto(id);
+          H.toast('已另存一张');
+        } catch(e) {
+          H.toast('处理失败，请稍后再试');
+        }
       };
       img.src = src;
     }
@@ -540,7 +743,7 @@
         '<div class="viewer">' +
           (isVideo
             ? '<video class="viewer-video" src="' + esc(H.photoSrc(p)) + '" controls autoplay playsinline></video>'
-            : photoImg(p)) +
+            : photoImg(p, '', true)) +
           '<p>' + esc(p.cap || '') + '</p><time>' + esc(dayLabel(p.at)) + '</time>' +
           (isVideo ? '' :
             '<div class="viewer-edit" id="v-edit">' +
@@ -593,8 +796,13 @@
       if(del) del.addEventListener('click', function(){
         H.confirm('删除照片', '删除这张照片？').then(function(ok){
           if(!ok) return;
+          const before = photos().slice();
           setPhotos(photos().filter(function(x){ return x.id !== p.id; }));
-          save();
+          if(!save()){
+            setPhotos(before);
+            H.toast('相册没有保存成功，可能是本地存储空间不足；没有删除');
+            return;
+          }
           dropMedia([p]);
           draw();
           H.toast('已删除照片');

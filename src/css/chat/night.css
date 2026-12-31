@@ -32,7 +32,12 @@ html.night .chat-empty + *{border-color:rgba(255,255,255,.08)}
 /* 顶栏 / 底栏 */
 html.night .app.has-bg .topbar{background:var(--cs-head-bg-n,rgba(16,17,21,.9));border-bottom-color:rgba(255,255,255,.08)}
 html.night .app.has-bg.bars-clear .topbar{background:none;border-bottom-color:transparent}
-html.night .app:not(.has-bg) .topbar::before{background:var(--cs-head-bg-n,rgba(16,17,21,.92))}
+html.night .app:not(.has-bg) .topbar::before{
+  background:linear-gradient(180deg,
+    var(--cs-head-bg-n,rgba(16,17,21,.92)) 0,
+    var(--cs-head-bg-n,rgba(16,17,21,.92)) calc(100% - 14px),
+    rgba(16,17,21,0) 100%);
+}
 /* 中间联系人胶囊：夜间换成深纸底，和 pill 同一档，照样不透聊天记录 */
 html.night .peer{
   background:linear-gradient(150deg,#2b2d35 0%,#1b1d23 100%);

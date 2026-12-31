@@ -356,6 +356,7 @@ body.night .pg-stats .st-tl-item::before{background:#ece9e1;box-shadow:0 0 0 3px
   font-variant-numeric:tabular-nums;letter-spacing:.01em;
   font-size:12px;
 }
+.store-card .rp-seg{margin:8px 0 6px}
 .store-list{
   margin-top:10px;padding:6px 10px 4px;border-top:1px dashed rgba(38,36,31,.09);
   border-radius:10px;background:#f7f7f6;
