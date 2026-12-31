@@ -517,15 +517,19 @@
     }
     if (kind === 'wenxin') {
       const wq = (m.wenxin && typeof m.wenxin === 'object') ? m.wenxin : {};
-      const opts = (Array.isArray(wq.options) ? wq.options : []).slice(0, 8).map(function (x) { return String(x == null ? '' : x).slice(0, 60).trim(); }).filter(Boolean);
+      const opts = (Array.isArray(wq.options) ? wq.options : []).slice(0, 12).map(function (x) { return String(x == null ? '' : x).slice(0, 60).trim(); }).filter(Boolean);
+      const wx = {
+        id: String(wq.id == null ? '' : wq.id).slice(0, 60),
+        qtype: String(wq.qtype == null ? '' : wq.qtype).slice(0, 20),
+        qtext: String(wq.qtext == null ? '' : wq.qtext).slice(0, 200),
+        options: opts
+      };
+      if (wq.config && typeof wq.config === 'object') wx.config = wq.config;
+      if (wq.answer && typeof wq.answer === 'object') wx.answer = wq.answer;
+      if (wq.sentAt) wx.sentAt = Number(wq.sentAt) || 0;
       return {
         id: id, from: from, kind: 'wenxin', text: String(m.text == null ? '' : m.text).slice(0, 300), img: '', at: at,
-        wenxin: {
-          id: String(wq.id == null ? '' : wq.id).slice(0, 60),
-          qtype: String(wq.qtype == null ? '' : wq.qtype).slice(0, 20),
-          qtext: String(wq.qtext == null ? '' : wq.qtext).slice(0, 200),
-          options: opts
-        }
+        wenxin: wx
       };
     }
     if (kind === 'touch') {
@@ -790,15 +794,20 @@
       const clean = [];
       arr.forEach(function (p) {
         if (!p || typeof p !== 'object') return;
-        const type = p.type === 'ack' ? 'ack' : (p.type === 'cardPacket' ? 'cardPacket' : 'reply');
+        const type = p.type === 'ack' ? 'ack' : (p.type === 'cardPacket' ? 'cardPacket' : (p.type === 'wenxin' ? 'wenxin' : 'reply'));
         const due = Number(p.due) || 0;
         if (!(due > 0)) return;
         const item = { id: String(p.id || uid('vp')).slice(0, 60), type: type, due: due };
-        if (type === 'reply') {
+        if (type === 'reply' || type === 'wenxin') {
           if (!p.msg || typeof p.msg !== 'object') return;
           const m = normMessage(p.msg);
           if (!m) return;
           item.msg = m;
+          if (type === 'wenxin') {
+            if (p.wxqid) item.wxqid = String(p.wxqid).slice(0, 80);
+            if (p.wxans && typeof p.wxans === 'object') item.wxans = p.wxans;
+            if (p.wxwq && typeof p.wxwq === 'object') item.wxwq = p.wxwq;
+          }
         } else if (type === 'ack') {
           item.mid = String(p.mid || '').slice(0, 80);
           if (!item.mid) return;
@@ -2143,6 +2152,20 @@
       const f = Number(m && m.fav) || 0;
       return f > 100000 ? f : (Number(m && m.at) || 0);
     };
+    const giftOf = function (m) {
+      if (!m || !(m.kind === 'gift' || m.type === 'gift')) return null;
+      const g = (m.gift && typeof m.gift === 'object') ? m.gift : null;
+      if (!g) return null;
+      const img = vcFavSafeImg(g.img);
+      const out = {
+        gid: String(g.gid || '').slice(0, 40), name: String(g.name || '').slice(0, 20),
+        emoji: String(g.emoji || '🎁').slice(0, 8) || '🎁', fen: Math.max(0, Math.round(Number(g.fen) || 0)),
+        cat: String(g.cat || '').slice(0, 12), wish: String(g.wish || '').slice(0, 60),
+        note: String(g.note || '').slice(0, 120), recordId: String(g.recordId || '').slice(0, 40)
+      };
+      if (img) out.img = img;
+      return out;
+    };
     /* vchat 里收藏的消息 */
     Object.keys((DB && DB.chats) || {}).forEach(function (cid) {
       const arr = DB.chats[cid];
@@ -2157,7 +2180,7 @@
           cid: cid, at: favAtOf(m), preview: preview,
           sendText: isText ? String(m.text || '') : preview,
           kindSend: m.kind === 'emoji' ? 'emoji' : (img ? 'img' : 'text'),
-          emojiBig: !!m.big, img: img, sticker: m.sticker ? 1 : 0
+          emojiBig: !!m.big, img: img, sticker: m.sticker ? 1 : 0, gift: giftOf(m)
         });
       });
     });
@@ -2201,7 +2224,7 @@
             at: favAtOf(m), preview: preview,
             sendText: isText ? String(m.text || preview) : preview,
             kindSend: img ? 'img' : 'text', emojiBig: false, img: img,
-            sticker: (m.sticker || m.kind === 'sticker') ? 1 : 0
+            sticker: (m.sticker || m.kind === 'sticker') ? 1 : 0, gift: giftOf(m)
           });
         });
       });
@@ -2224,7 +2247,7 @@
             at: favAtOf(m), preview: preview,
             sendText: isText ? String(m.text || preview) : preview,
             kindSend: img ? 'img' : 'text', emojiBig: false, img: img,
-            sticker: (m.sticker || m.kind === 'sticker') ? 1 : 0
+            sticker: (m.sticker || m.kind === 'sticker') ? 1 : 0, gift: giftOf(m)
           });
         });
       });
@@ -2254,7 +2277,7 @@
           group: 'other', groupLabel: '其他收藏', sourceLabel: 'qchat', who: vcFavContactName(cid, remark), cid: cid,
           at: favAtOf(m), preview: preview,
           sendText: isText ? String(m.text || preview) : preview,
-          kindSend: img ? 'img' : 'text', emojiBig: false, img: img, sticker: m.sticker ? 1 : 0
+          kindSend: img ? 'img' : 'text', emojiBig: false, img: img, sticker: m.sticker ? 1 : 0, gift: giftOf(m)
         });
       });
     });
@@ -2272,7 +2295,7 @@
           group: 'other', groupLabel: '其他收藏', sourceLabel: '音乐私信', who: vcFavContactName(cid), cid: cid,
           at: favAtOf(m), preview: preview,
           sendText: isText ? String(m.text || preview) : preview,
-          kindSend: img ? 'img' : 'text', emojiBig: false, img: img, sticker: 0
+          kindSend: img ? 'img' : 'text', emojiBig: false, img: img, sticker: 0, gift: giftOf(m)
         });
       });
     });
@@ -2322,7 +2345,17 @@
     if (!it || !UI.cid) return;
     const cid = UI.cid;
     let payload = null;
-    if (it.img) payload = { from: 'me', kind: 'img', img: it.img, sticker: it.sticker ? 1 : 0 };
+    if (it.gift) {
+      const gg = it.gift;
+      const gift = {
+        gid: String(gg.gid || '').slice(0, 40), name: String(gg.name || '').slice(0, 20),
+        emoji: String(gg.emoji || '🎁').slice(0, 8) || '🎁', fen: Math.max(0, Math.round(Number(gg.fen) || 0)),
+        cat: String(gg.cat || '').slice(0, 12), wish: String(gg.wish || '').slice(0, 60),
+        note: String(gg.note || '').slice(0, 120), recordId: String(gg.recordId || '').slice(0, 40)
+      };
+      if (gg.img && /^(?:mref:|data:image\/)/i.test(gg.img)) gift.img = gg.img;
+      payload = { from: 'me', kind: 'gift', text: '', gift: gift };
+    } else if (it.img) payload = { from: 'me', kind: 'img', img: it.img, sticker: it.sticker ? 1 : 0 };
     else if (it.kindSend === 'emoji') payload = { from: 'me', kind: 'emoji', text: String(it.sendText || it.preview || '😊'), big: it.emojiBig ? 1 : 0 };
     else {
       const text = String(it.sendText || it.preview || '').trim();
@@ -2833,12 +2866,15 @@
       const wq = m.wenxin || {};
       const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
       const qtype = String(wq.qtype || '');
-      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
-      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
-      return '<div class="vc-qk-card vc-qk-wenxin">' +
-        '<span class="vc-qk-top"><span class="vc-qk-ic">?</span><b>问心 · ' + esc(qlabel) + '</b></span>' +
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问', match: '连线', order: '排序', relay: '接龙' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 12) : [];
+      const wans = wq.answer && typeof wq.answer === 'object' ? wq.answer : null;
+      const wpicks = wans && Array.isArray(wans.picks) ? wans.picks : [];
+      return '<div class="vc-qk-card vc-qk-wenxin" data-wxqid="' + esc(String(wq.id || '')) + '" data-wxbox="vchat" data-wxcid="' + esc(String(c && c.id || '')) + '">' +
+        '<span class="vc-qk-top"><span class="vc-qk-ic">?</span><b>问心 · ' + esc(qlabel) + '</b>' + (wans ? '<i class="wx-ans-tag">已答</i>' : '') + '</span>' +
         '<span class="vc-qk-q">' + esc(qtext) + '</span>' +
-        (opts.length ? '<span class="vc-qk-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+        (opts.length ? '<span class="vc-qk-opts">' + opts.map(function (o, oi) { return '<span' + (wpicks.indexOf(oi) >= 0 ? ' class="wx-picked"' : '') + '>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+        (wans ? '<span class="wx-answer">TA 回答：' + esc(String(wans.text || '')) + '</span>' : '') +
       '</div>';
     }
     if (m.kind === 'touch') {
@@ -3679,6 +3715,7 @@
           '<div class="vc-call-head"><b>' + esc(c ? c.name : '联系人') + '</b><span>选择通话方式</span></div>' +
           '<button type="button" class="vc-sheet-btn" data-vc="start-call" data-mode="video">视频通话</button>' +
           '<button type="button" class="vc-sheet-btn" data-vc="start-call" data-mode="voice">语音通话</button>' +
+          '<button type="button" class="vc-sheet-btn" data-vc="start-call" data-mode="hang">挂机通话（只挂小框）</button>' +
         '</div>' +
         '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
       '</div>';
@@ -4561,12 +4598,38 @@
     const ans = W.pick(wq, cid, 'vchat');
     if (!ans) return;
     pushPending(cid, [{
-      id: uid('vp'), type: 'reply', due: Math.round(W.dueOf(wq)),
-      msg: { from: 'them', kind: 'text', text: ans }
+      id: uid('vp'), type: 'wenxin', due: Math.round(W.dueOf(wq)),
+      msg: { from: 'them', kind: 'text', text: ans.text || '' },
+      wxqid: String(wq.id || ''), wxans: ans,
+      wxwq: { id: wq.id, qtype: wq.qtype, qtext: wq.qtext, options: wq.options || [], config: wq.config || {}, sentAt: wq.sentAt || Date.now() }
     }]);
-    showTyping(cid, true);
     saveNow();
     scheduleVcBg();
+  }
+  if (typeof window !== 'undefined') {
+    window.YanioWenxinReschedule = window.YanioWenxinReschedule || {};
+    window.YanioWenxinReschedule.vchat = {
+      get: function (cid, qid) {
+        const arr = DB && DB.pending && Array.isArray(DB.pending[cid]) ? DB.pending[cid] : [];
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i] && arr[i].type === 'wenxin' && String(arr[i].wxqid || '') === String(qid)) return Number(arr[i].due) || 0;
+        }
+        return null;
+      },
+      set: function (cid, qid, due) {
+        const arr = DB && DB.pending && Array.isArray(DB.pending[cid]) ? DB.pending[cid] : [];
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i] && arr[i].type === 'wenxin' && String(arr[i].wxqid || '') === String(qid)) {
+            arr[i].due = Math.round(due);
+            arr.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+            saveNow();
+            scheduleVcBg();
+            return true;
+          }
+        }
+        return false;
+      }
+    };
   }
   function scheduleReply(cid) {
     if (appOff('vchat')) return;
@@ -4713,9 +4776,31 @@
       if (!due.length) return;
       due.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
       due.forEach(function (p) {
-        if (p.type === 'reply') {
+        if (p.type === 'reply' || p.type === 'wenxin') {
           if (!chatPermCan('reply', 'vchat', cid)) return;
           const baseAt = Math.max(0, Math.min(now, Number(p.due) || now));
+          if (p.type === 'wenxin' && p.wxqid && p.wxans) {
+            let target = null;
+            const arrC = Array.isArray(DB.chats[cid]) ? DB.chats[cid] : [];
+            for (let xi = arrC.length - 1; xi >= 0; xi--) {
+              const mm = arrC[xi];
+              if (mm && mm.kind === 'wenxin' && mm.wenxin && String(mm.wenxin.id || '') === String(p.wxqid)) { target = mm; break; }
+            }
+            if (target) {
+              target.wenxin.answer = Object.assign({ at: baseAt }, p.wxans);
+              target.wenxin.answeredAt = baseAt;
+              if (!(uiAlive && UI.view === 'chat' && UI.cid === cid)) {
+                DB.unread[cid] = Math.min(999, (Number(DB.unread[cid]) || 0) + 1);
+              }
+              try {
+                const W = window.YanioWenxinAnswer;
+                if (W && typeof W.record === 'function') W.record(cid, p.wxwq || target.wenxin || {}, p.wxans);
+              } catch (e) {}
+              try { window.dispatchEvent(new CustomEvent('yanio:contact-message', { detail: { id: 'vchat-' + cid, name: contactName(cid), text: String(p.wxans.text || ''), at: baseAt, from: 'them', kind: 'wenxin', sticker: 0, pokeFmt: '', pokeTpl: '', img: '' } })); } catch (e) {}
+              changed = true; incomingAny = true; painted = true;
+              return;
+            }
+          }
           const m = appendMsg(cid, Object.assign({}, p.msg || {}, { at: baseAt }));
           if (!m) return;
           if (!(uiAlive && UI.view === 'chat' && UI.cid === cid)) {
@@ -6372,11 +6457,19 @@
         }
         return;
       }
-      case 'open-call':
+      case 'open-call': {
+        const callCid = UI.cid;
         UI.panel = '';
-        UI.sheet = 'call';
+        UI.sheet = '';
         paint();
+        if (window.YanioChatCall && typeof window.YanioChatCall.choose === 'function') {
+          window.YanioChatCall.choose(null, { app: 'vchat', cid: callCid, name: contactName(callCid) });
+        } else {
+          UI.sheet = 'call';
+          paint();
+        }
         return;
+      }
       case 'open-fav':
         UI.panel = '';
         UI.favItems = vcCollectFavorites();
@@ -6386,13 +6479,14 @@
         paint();
         return;
       case 'start-call': {
-        const mode = el.getAttribute('data-mode') === 'video' ? 'video' : 'voice';
+        const modeAttr = el.getAttribute('data-mode') || 'voice';
+        const mode = modeAttr === 'video' ? 'video' : 'voice';
         const callCid = UI.cid;
         UI.panel = '';
         UI.sheet = '';
         paint();
         if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
-          window.YanioChatCall.start({ app: 'vchat', cid: callCid, name: contactName(callCid), mode: mode });
+          window.YanioChatCall.start({ app: 'vchat', cid: callCid, name: contactName(callCid), mode: mode, hang: modeAttr === 'hang' });
         } else safeToast('通话功能还没准备好');
         return;
       }
@@ -7379,6 +7473,7 @@
       }
       const sent = appendMsg(cid, payload);
       if (!sent) return;
+      d.handled = true;
       if (from === 'them' && !(UI.view === 'chat' && UI.cid === cid)) {
         DB.unread[cid] = Math.min(999, (Number(DB.unread[cid]) || 0) + 1);
       }
@@ -7392,7 +7487,7 @@
       if (from === 'me') {
         if (raw.kind === 'wenxin' && raw.wenxin) scheduleVcWenxinAnswer(cid, raw.wenxin);
         else if (raw.kind === 'music' && raw.music && (raw.music.invite || raw.music.inviteId)) { /* 一起听邀请由音乐模块答复 */ }
-        else if (raw.kind !== 'touch') scheduleReply(cid);
+        else if (raw.kind !== 'touch' && raw.kind !== 'gift') scheduleReply(cid);
       }
     });
   }

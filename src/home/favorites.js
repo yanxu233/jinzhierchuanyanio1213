@@ -748,7 +748,26 @@
         const ref = it.ref || {};
         const st = it.store || '';
         let img = '';
+        let gift = null;
         if (it.type === 'msg') {
+          const gsrc = (st === 'music' && (ref.type === 'gift' || ref.kind === 'gift')) ? ref.gift
+            : (ref.kind === 'gift' ? ref.gift : null);
+          if (gsrc && typeof gsrc === 'object') {
+            const gimg = safeImg(gsrc.img);
+            gift = {
+              gid: String(gsrc.gid || '').slice(0, 40),
+              name: String(gsrc.name || '').slice(0, 20),
+              emoji: String(gsrc.emoji || '🎁').slice(0, 8) || '🎁',
+              fen: Math.max(0, Math.round(Number(gsrc.fen) || 0)),
+              cat: String(gsrc.cat || '').slice(0, 12),
+              wish: String(gsrc.wish || '').slice(0, 60),
+              note: String(gsrc.note || '').slice(0, 120),
+              recordId: String(gsrc.recordId || '').slice(0, 40)
+            };
+            if (gimg && (gimg.indexOf('mref:') === 0 || gimg.length <= 400000)) gift.img = gimg;
+          }
+        }
+        if (it.type === 'msg' && !gift) {
           if (st === 'vchat' && ref.kind === 'img') img = safeImg(ref.img);
           else if (st === 'qchat' && ref.kind === 'image') img = safeImg(ref.src || ref.img);
           else if (st === 'chat' && (ref.kind === 'image' || ref.kind === 'pic' || ref.kind === 'sticker')) img = safeImg(ref.img || ref.src);
@@ -761,16 +780,19 @@
           const t = String(ref.text == null ? '' : ref.text).trim();
           if (t) text = t;
         }
-        if (!img && !text) return;
         const at = Number(it.favAtUser) > 100000 ? Number(it.favAtUser) : (Number(it.at) || 0);
-        const key = [it.type, st, it.source, it.contactName, img, text, at].join('|');
+        const key = [it.type, st, it.source, it.contactName, img, text, at, gift ? (gift.recordId || gift.gid || gift.name || 'gift') : ''].join('|');
         if (seen[key]) return;
         seen[key] = 1;
+        const gname = gift ? String(gift.name || '').trim() : '';
+        if (!text && gname) text = '[礼物] ' + gname;
+        if (!img && !text) return;
         out.push({
           source: it.source || '', who: it.contactName || '', at: at,
           preview: String(it.text || text || '[图片]').slice(0, 160),
           text: text, img: img,
-          sticker: (st === 'chat' || st === 'qchat' || st === 'sms' || st === 'dm' || st === 'vchat' || st === 'tchat') && (ref.sticker || ref.kind === 'sticker') ? 1 : 0
+          gift: gift || undefined,
+          sticker: !gift && (st === 'chat' || st === 'qchat' || st === 'sms' || st === 'dm' || st === 'vchat' || st === 'tchat') && (ref.sticker || ref.kind === 'sticker') ? 1 : 0
         });
       });
     });
@@ -827,7 +849,17 @@
   function fvpSend(box, cid, it) {
     if (!it) return false;
     var payload = null;
-    if (it.img) payload = { kind: 'image', src: it.img, img: it.img, text: String(it.text || it.preview || '收藏图片').slice(0, 60), sticker: it.sticker ? 1 : 0 };
+    if (it.gift) {
+      var gg = it.gift;
+      payload = {
+        kind: 'gift', text: '[礼物] ' + String(gg.name || '一份礼物'),
+        gift: {
+          gid: gg.gid || '', name: gg.name || '', emoji: gg.emoji || '🎁', fen: gg.fen || 0,
+          cat: gg.cat || '', wish: gg.wish || '', note: gg.note || '', recordId: gg.recordId || ''
+        }
+      };
+      if (gg.img && /^(?:mref:|data:image\/)/i.test(gg.img)) payload.gift.img = gg.img;
+    } else if (it.img) payload = { kind: 'image', src: it.img, img: it.img, text: String(it.text || it.preview || '收藏图片').slice(0, 60), sticker: it.sticker ? 1 : 0 };
     else {
       var text = String(it.text || it.preview || '').trim();
       if (!text) return false;
@@ -841,7 +873,7 @@
           return true;
         }
         if (H.chatBox && typeof H.chatBox.deliver === 'function') {
-          return !!H.chatBox.deliver('chat', cid, { text: payload.text || '', img: payload.src || '', caption: payload.text || '' }, { from: 'me' });
+          return !!H.chatBox.deliver('chat', cid, payload, { from: 'me' });
         }
         return false;
       }

@@ -1061,7 +1061,7 @@ button.x-tool:hover,label.x-tool:hover{background:rgba(29,155,240,.1)}
   30%{opacity:1;transform:translateY(-2px)}
 }
 .x-hbtn[data-xpoke]{color:var(--x-blue)}
-/* 私信顶栏通话键：装饰挂机通话（不接底栏「通话」那套） */
+/* 私信顶栏通话键：七聊天框模拟通话（不接底栏「通话」那套） */
 .x-hbtn[data-xdm-call]{color:var(--x-blue)}
 .x-top-dm{gap:8px}
 .x-dm-head-ava{
@@ -2115,14 +2115,21 @@ button.x-dm-tool:hover{background:var(--x-press);color:var(--x-blue)}
 .x-dm-gift-tag{flex:none;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px;color:#a9463a;background:rgba(169,70,58,.12)}
 body.night .x-dm-bubble.x-dm-gift,
 body.night .x-dm-bubble.x-dm-gift.me,
-body.night .x-dm-bubble.x-dm-gift.them{
+body.night .x-dm-bubble.x-dm-gift.them,
+.panel-x.x-dark .x-dm-bubble.x-dm-gift,
+.panel-x.x-dark .x-dm-bubble.x-dm-gift.me,
+.panel-x.x-dark .x-dm-bubble.x-dm-gift.them{
   background:linear-gradient(135deg,#2a2220 0%,#231b19 100%);
   color:#f2dfd2;border-color:rgba(226,163,155,.16);box-shadow:none;
 }
-body.night .x-dm-gift-art{background:rgba(255,255,255,.06);border-color:rgba(226,163,155,.16)}
-body.night .x-dm-gift-main b{color:#f2dfd2}
-body.night .x-dm-gift-main em{color:rgba(242,223,210,.62)}
-body.night .x-dm-gift-tag{color:#f2c7b4;background:rgba(226,163,155,.14)}
+body.night .x-dm-gift-art,
+.panel-x.x-dark .x-dm-gift-art{background:rgba(255,255,255,.06);border-color:rgba(226,163,155,.16)}
+body.night .x-dm-gift-main b,
+.panel-x.x-dark .x-dm-gift-main b{color:#f2dfd2}
+body.night .x-dm-gift-main em,
+.panel-x.x-dark .x-dm-gift-main em{color:rgba(242,223,210,.62)}
+body.night .x-dm-gift-tag,
+.panel-x.x-dark .x-dm-gift-tag{color:#f2c7b4;background:rgba(226,163,155,.14)}
 .x-dm-wx-top{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.72}
 .x-dm-wx-top i{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;background:var(--x-blue,#1d9bf0);color:#fff;font-size:11px}
 .x-dm-wx-q{font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word}

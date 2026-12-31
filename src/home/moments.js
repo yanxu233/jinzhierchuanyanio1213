@@ -1289,6 +1289,15 @@
     });
   }
   function lastOf(t) { return t && t.msgs && t.msgs.length ? t.msgs[t.msgs.length - 1] : null; }
+  /* 未读只看「真实发言」：系统行（通话记录）不把对方的未读挤掉 */
+  function lastTalkOf(t) {
+    const arr = t && Array.isArray(t.msgs) ? t.msgs : [];
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const m = arr[i];
+      if (m && (m.from === 'me' || m.from === 'them')) return m;
+    }
+    return null;
+  }
   function threadOf(id) { return dmThreads().filter(t => t.id === id)[0] || null; }
   function msgPreview(m) {
     if (!m) return '还没有消息';
@@ -1549,7 +1558,7 @@
       }
     }
     return dmThreads().filter(t => {
-      const l = lastOf(t);
+      const l = lastTalkOf(t);
       const fromOther = POV ? l && l.from === 'me' : l && l.from === 'them';
       return fromOther && !l.viaPhone && !readThreads.has(t.id);
     }).length;
@@ -2514,7 +2523,7 @@
   }
   function dmUnreadCount(t) {
     if (!t) return 0;
-    const last = lastOf(t);
+    const last = lastTalkOf(t);
     const fromOther = POV ? last && last.from === 'me' : last && last.from === 'them';
     if (!fromOther || last.viaPhone || readThreads.has(t.id)) return 0;
     if (!POV) {
@@ -2620,7 +2629,7 @@
     const t = Number(m && m.at) || 0;
     const mine = POV ? m.from === 'them' : m.from === 'me';
     const k = String(m && m.kind || 'text');
-    const kw = k === 'poke' ? '拍一拍' : /^(image|pic|gif|sticker)$/.test(k) ? '图片 表情' : k === 'voice' ? '语音' : '文字';
+    const kw = k === 'poke' ? '拍一拍' : /^(image|pic|gif|sticker)$/.test(k) ? '图片 表情' : k === 'voice' ? '语音' : k === 'gift' ? '礼物 礼物卡' : '文字';
     return [dmMsgPreview(m), mine ? '我 我发的 发送' : 'TA 联系人 对方 收到', kw,
       (m && (m.fav || m.taFav || m.taSelfFav || (m.taFavByContact && Object.keys(m.taFavByContact).length))) ? '收藏 星标' : '',
       dayLabel(t), H.hm ? H.hm(t) : '', RK.dayLabel ? RK.dayLabel(t) : ''];
@@ -2843,13 +2852,19 @@
         const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
         const name = String(g.name || '').trim() || String(m.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
         const note = String(g.note || g.wish || '').trim();
-        const img = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
-        const art = img ? '<img src="' + esc(img) + '" alt="">' : esc(String(g.emoji || '🎁').trim() || '🎁');
+        const graw = typeof g.img === 'string' && /^(?:data:image\/|mref:)/i.test(g.img) ? g.img : '';
+        const gsync = graw ? shotBgSrc(graw) : '';
+        const art = gsync ? '<img src="' + esc(gsync) + '" alt="">'
+          : (graw.indexOf('mref:') === 0 ? '<img data-dm-sticker="' + esc(graw) + '" alt="" class="x-dm-gift-img x-dm-sticker-pending">' : esc(String(g.emoji || '🎁').trim() || '🎁'));
+        const hasImg = !!(gsync || graw);
+        const fen = Math.max(0, Math.round(Number(g.fen) || 0));
+        const tag = '礼物' + (fen > 0 ? ' · ¥' + (fen / 100).toFixed(2) : '');
+        const ga = window.YanioGiftCard && typeof window.YanioGiftCard.attr === 'function' ? window.YanioGiftCard.attr(g) : '';
         html += lineOpen(side, m, mi) +
-          '<div class="x-dm-bubble x-dm-gift ' + side + '">' +
-            '<span class="x-dm-gift-art' + (img ? ' has-img' : '') + '" aria-hidden="true">' + art + '</span>' +
+          '<div class="x-dm-bubble x-dm-gift ' + side + '"' + (ga ? ' data-ygift="' + esc(ga) + '" role="button" tabindex="0"' : '') + '>' +
+            '<span class="x-dm-gift-art' + (hasImg ? ' has-img' : '') + '" aria-hidden="true">' + art + '</span>' +
             '<span class="x-dm-gift-main"><b>' + esc(name) + '</b>' + (note ? '<em>' + esc(note) + '</em>' : '') + '</span>' +
-            '<span class="x-dm-gift-tag">礼物</span>' +
+            '<span class="x-dm-gift-tag">' + esc(tag) + '</span>' +
           '</div>' + dmFavMark(m) + '</div>';
         html += viaMark(m);
         return;
@@ -2871,13 +2886,16 @@
         const wq = (m.wenxin && typeof m.wenxin === 'object') ? m.wenxin : {};
         const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
         const qtype = String(wq.qtype || '');
-        const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
-        const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
+        const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问', match: '连线', order: '排序', relay: '接龙' })[qtype] || '题卡';
+        const opts = Array.isArray(wq.options) ? wq.options.slice(0, 12) : [];
+        const wans = wq.answer && typeof wq.answer === 'object' ? wq.answer : null;
+        const wpicks = wans && Array.isArray(wans.picks) ? wans.picks : [];
         html += lineOpen(side, m, mi) +
-          '<div class="x-dm-bubble x-dm-wenxin ' + side + '">' +
-            '<span class="x-dm-wx-top"><i>?</i><b>问心 · ' + esc(qlabel) + '</b></span>' +
+          '<div class="x-dm-bubble x-dm-wenxin ' + side + '" data-wxqid="' + esc(String(wq.id || '')) + '" data-wxbox="dm" data-wxcid="' + esc(String(m.wxcid || dmCid || '')) + '">' +
+            '<span class="x-dm-wx-top"><i>?</i><b>问心 · ' + esc(qlabel) + '</b>' + (wans ? '<i class="wx-ans-tag">已答</i>' : '') + '</span>' +
             '<span class="x-dm-wx-q">' + esc(qtext) + '</span>' +
-            (opts.length ? '<span class="x-dm-wx-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+            (opts.length ? '<span class="x-dm-wx-opts">' + opts.map(function (o, oi) { return '<span' + (wpicks.indexOf(oi) >= 0 ? ' class="wx-picked"' : '') + '>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+            (wans ? '<span class="wx-answer">TA 回答：' + esc(String(wans.text || '')) + '</span>' : '') +
           '</div>' + dmFavMark(m) + '</div>';
         html += viaMark(m);
         return;
@@ -6262,6 +6280,7 @@
       const img = String(p.src || p.img || '');
       if (!img) return;
       sendDmMedia(t, 'image', img, p.text || '[图片]', { snow: p.snow ? 1 : 0 });
+      if (d) d.handled = true;
       return;
     }
     const text = String(p.text || '').trim().slice(0, 300);
@@ -6287,6 +6306,7 @@
       if (H.relay && H.relay.autoSms) {
         try { H.relay.autoSms('私信', tm.text, cid); } catch (err) {}
       }
+      if (d) d.handled = true;
       return;
     }
     if (p.kind === 'gift') {
@@ -6307,7 +6327,7 @@
         },
         at: Date.now()
       };
-      if (typeof gf.img === 'string' && /^data:image\//i.test(gf.img) && gf.img.length <= 400000) wm.gift.img = gf.img;
+      if (typeof gf.img === 'string' && /^(?:data:image\/|mref:)/i.test(gf.img) && (gf.img.indexOf('mref:') === 0 || gf.img.length <= 400000)) wm.gift.img = gf.img;
       t.msgs.push(wm);
       t.xDraft = '';
       H.saveFields(['sms']);
@@ -6319,9 +6339,8 @@
       if (H.relay && H.relay.autoSms) {
         try { H.relay.autoSms('私信', wm.text, cid); } catch (err) {}
       }
-      if (isPrimaryThread(t) && typeof H.contactReply === 'function') {
-        H.contactReply(t, wm.text || '礼物', { onTyping: function (on) { setDmTyping(t.id, on); } });
-      }
+      /* 礼物不立刻回话：由开礼到点统一投递感谢 */
+      if (d) d.handled = true;
       return;
     }
     if (p.kind === 'music' && p.music && typeof p.music === 'object') {
@@ -6360,6 +6379,7 @@
       if (!isInv && isPrimaryThread(t) && typeof H.contactReply === 'function') {
         H.contactReply(t, mm.text, { onTyping: function (on) { setDmTyping(t.id, on); } });
       }
+      if (d) d.handled = true;
       return;
     }
     if (p.kind === 'wenxin') {
@@ -6367,14 +6387,19 @@
       if (!text && !wq.qtext) return;
       markDmActive(t.id);
       const wm = {
-        from: 'me', kind: 'wenxin',
+        from: 'me', kind: 'wenxin', wxcid: cid,
         text: text || ('[问心] ' + String(wq.qtext || '')),
-        wenxin: {
-          id: String(wq.id || '').slice(0, 60),
-          qtype: String(wq.qtype || '').slice(0, 20),
-          qtext: String(wq.qtext || '').trim().slice(0, 200),
-          options: (Array.isArray(wq.options) ? wq.options : []).slice(0, 8).map(function (x) { return String(x == null ? '' : x).trim().slice(0, 60); }).filter(Boolean)
-        },
+        wenxin: (function () {
+          var wx = {
+            id: String(wq.id || '').slice(0, 60),
+            qtype: String(wq.qtype || '').slice(0, 20),
+            qtext: String(wq.qtext || '').trim().slice(0, 200),
+            options: (Array.isArray(wq.options) ? wq.options : []).slice(0, 12).map(function (x) { return String(x == null ? '' : x).trim().slice(0, 60); }).filter(Boolean)
+          };
+          if (wq.config && typeof wq.config === 'object') wx.config = wq.config;
+          if (wq.sentAt) wx.sentAt = Number(wq.sentAt) || Date.now();
+          return wx;
+        })(),
         at: Date.now()
       };
       t.msgs.push(wm);
@@ -6392,6 +6417,7 @@
         if (typeof H.dmWenxinAnswer === 'function') H.dmWenxinAnswer(t, wm.wenxin, cid);
         else if (typeof H.contactReply === 'function') H.contactReply(t, wm.text, { onTyping: function (on) { setDmTyping(t.id, on); } });
       }
+      if (d) d.handled = true;
       return;
     }
     if (!text) return;
@@ -6411,6 +6437,7 @@
     if (isPrimaryThread(t) && typeof H.contactReply === 'function') {
       H.contactReply(t, text, { onTyping: function (on) { setDmTyping(t.id, on); } });
     }
+    if (d) d.handled = true;
   });
 
   /* 联系人账号 / 新消息：动态开着就实时更新；没在看这条会话就重新标成未读 */

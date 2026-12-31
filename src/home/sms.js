@@ -175,13 +175,21 @@
     const k = m && m.kind;
     if (k === 'gift') {
       const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
-      const gimg = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
-      const gart = gimg ? '<img src="' + esc(gimg) + '" alt="">' : esc(String(g.emoji || '🎁').slice(0, 8));
-      return '<span class="sms-qc-row">' +
-        '<span class="sms-qc-ic sms-qc-gift-art' + (gimg ? ' has-img' : '') + '">' + gart + '</span>' +
+      const graw = typeof g.img === 'string' && /^(?:data:image\/|mref:)/i.test(g.img) ? g.img : '';
+      let gsrc = graw;
+      if (gsrc.indexOf('mref:') === 0) gsrc = (H.photoSrc ? H.photoSrc({ src: gsrc }) : '') || '';
+      const gart = graw
+        ? (gsrc ? '<img src="' + esc(gsrc) + '"' + (graw.indexOf('mref:') === 0 ? ' data-gift-mref="' + esc(graw) + '"' : '') + ' alt="">'
+          : '<img data-gift-mref="' + esc(graw) + '" alt="">')
+        : esc(String(g.emoji || '🎁').slice(0, 8));
+      const gfen = Math.max(0, Math.round(Number(g.fen) || 0));
+      const gtag = '礼物' + (gfen > 0 ? ' · ¥' + (gfen / 100).toFixed(2) : '');
+      const ga = window.YanioGiftCard && typeof window.YanioGiftCard.attr === 'function' ? window.YanioGiftCard.attr(g) : '';
+      return '<span class="sms-qc-row"' + (ga ? ' data-ygift="' + esc(ga) + '" role="button" tabindex="0"' : '') + '>' +
+        '<span class="sms-qc-ic sms-qc-gift-art' + (graw ? ' has-img' : '') + '">' + gart + '</span>' +
         '<span class="sms-qc-main"><b>' + esc(g.name || '礼物') + '</b>' +
           (g.note ? '<em>' + esc(String(g.note).slice(0, 80)) + '</em>' : '') + '</span>' +
-        '<span class="sms-qc-tag">礼物</span></span>';
+        '<span class="sms-qc-tag">' + esc(gtag) + '</span></span>';
     }
     if (k === 'music') {
       const CB = H && H.chatBox && H.chatBox.music;
@@ -197,11 +205,17 @@
       const wq = m.wenxin && typeof m.wenxin === 'object' ? m.wenxin : {};
       const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
       const qtype = String(wq.qtype || '');
-      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
-      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
-      return '<span class="sms-qc-top"><span class="sms-qc-badge">?</span><b>问心 · ' + esc(qlabel) + '</b></span>' +
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问', match: '连线', order: '排序', relay: '接龙' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 12) : [];
+      const wans = wq.answer && typeof wq.answer === 'object' ? wq.answer : null;
+      const wpicks = wans && Array.isArray(wans.picks) ? wans.picks : [];
+      const wcid = String(m.wxcid || (contact() || {}).id || '');
+      return '<span class="wx-card-hit" data-wxqid="' + esc(String(wq.id || '')) + '" data-wxbox="sms" data-wxcid="' + esc(wcid) + '">' +
+        '<span class="sms-qc-top"><span class="sms-qc-badge">?</span><b>问心 · ' + esc(qlabel) + '</b>' + (wans ? '<i class="wx-ans-tag">已答</i>' : '') + '</span>' +
         '<span class="sms-qc-q">' + esc(qtext) + '</span>' +
-        (opts.length ? '<span class="sms-qc-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '');
+        (opts.length ? '<span class="sms-qc-opts">' + opts.map(function (o, oi) { return '<span' + (wpicks.indexOf(oi) >= 0 ? ' class="wx-picked"' : '') + '>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+        (wans ? '<span class="wx-answer">TA 回答：' + esc(String(wans.text || '')) + '</span>' : '') +
+      '</span>';
     }
     if (k === 'touch') {
       const tc = m.touch && typeof m.touch === 'object' ? m.touch : {};
@@ -520,6 +534,7 @@
         img.removeAttribute('data-sms-qref');
       });
     });
+    if (H && typeof H.hydrateGiftImgs === 'function') H.hydrateGiftImgs(root);
   }
   function copyText(text){
     text = String(text == null ? '' : text);
@@ -1522,6 +1537,43 @@
         const msg = Object.assign({}, p.msg);
         msg.from = 'them';
         msg.at = Math.max(0, Math.min(now, Number(p.due) || now));
+        const C0 = contactsApi();
+        const tcid = (C0 && C0.contactFromThreadId ? (C0.contactFromThreadId(live.id) || {}).id : '') || contact().id;
+        if (p.wxqid && p.wxans) {
+          try {
+            const P = window.YanioChatPerm || (window.Y && Y.chatPerm);
+            if (P && typeof P.can === 'function' && !P.can('reply', 'sms', tcid)) return;
+          } catch (e) {}
+          let target = null;
+          for (let xi = live.msgs.length - 1; xi >= 0; xi--) {
+            const mm = live.msgs[xi];
+            if (mm && mm.kind === 'wenxin' && mm.wenxin && String(mm.wenxin.id || '') === String(p.wxqid)) { target = mm; break; }
+          }
+          if (target) {
+            target.wenxin.answer = Object.assign({ at: msg.at }, p.wxans);
+            target.wenxin.answeredAt = msg.at;
+            if (!target.wxcid) target.wxcid = tcid;
+            H.saveFields(['sms']);
+            try {
+              window.dispatchEvent(new CustomEvent('yanio:contact-message', {
+                detail: {
+                  id: live.id, name: live.name, text: String(p.wxans.text || ''), at: msg.at,
+                  from: 'them', kind: 'wenxin', sticker: 0, pokeFmt: '', pokeTpl: '', img: ''
+                }
+              }));
+            } catch (e) {}
+            try {
+              const W = window.YanioWenxinAnswer;
+              const P = window.YanioChatPerm || (window.Y && Y.chatPerm);
+              if (W && typeof W.record === 'function' && (!P || typeof P.can !== 'function' || P.can('reply', 'sms', tcid))) W.record(tcid, p.wxwq || (target.wenxin || {}), p.wxans);
+            } catch (e) {}
+            if (active && active.thread && active.thread.id === live.id) {
+              active.forceBottom = true;
+              paintActive();
+            }
+            return;
+          }
+        }
         live.msgs.push(msg);
         if (!POV) {
           for (let k = live.msgs.length - 2; k >= 0; k--) {
@@ -4337,9 +4389,48 @@
     const ans = W.pick(wq, cid, 'sms');
     if (!ans) return;
     const due = W.dueOf(wq);
-    pushThreadPending(thread, [{ id: smsPendingId(), type: 'msg', due: Math.round(due), msg: { text: ans } }]);
-    if (active && active.thread && active.thread.id === thread.id) showTyping(thread, true);
+    pushThreadPending(thread, [{
+      id: smsPendingId(), type: 'msg', due: Math.round(due),
+      msg: { kind: 'text', text: ans.text || '' },
+      wxqid: String(wq.id || ''), wxans: ans,
+      wxwq: { id: wq.id, qtype: wq.qtype, qtext: wq.qtext, options: wq.options || [], config: wq.config || {}, sentAt: wq.sentAt || Date.now() }
+    }]);
   }
+  window.YanioWenxinReschedule = window.YanioWenxinReschedule || {};
+  window.YanioWenxinReschedule.sms = {
+    get: function (cid, qid) {
+      const list = H.S && Array.isArray(H.S.sms) ? H.S.sms : [];
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (!t || isDmThread(t) || !Array.isArray(t.replyPending)) continue;
+        if (cid && t.id !== 'sms-' + cid) continue;
+        for (let k = 0; k < t.replyPending.length; k++) {
+          const p = t.replyPending[k];
+          if (p && p.wxqid === qid) return Number(p.due) || 0;
+        }
+      }
+      return null;
+    },
+    set: function (cid, qid, due) {
+      const list = H.S && Array.isArray(H.S.sms) ? H.S.sms : [];
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (!t || isDmThread(t) || !Array.isArray(t.replyPending)) continue;
+        if (cid && t.id !== 'sms-' + cid) continue;
+        for (let k = 0; k < t.replyPending.length; k++) {
+          const p = t.replyPending[k];
+          if (p && p.wxqid === qid) {
+            p.due = Math.round(due);
+            t.replyPending.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+            H.saveFields(['sms']);
+            scheduleSmsBg();
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+  };
   function appendSmsQuick(detail) {
     if (!detail || !detail.payload) return false;
     const cid = String(detail.cid || (contact() || {}).id || 'ta');
@@ -4368,6 +4459,7 @@
     } else if (kind === 'wenxin') {
       msg.kind = 'wenxin';
       msg.text = String(p.text || '[问心]').slice(0, 160);
+      msg.wxcid = cid;
       if (p.wenxin && typeof p.wenxin === 'object') msg.wenxin = Object.assign({}, p.wenxin);
     } else if (kind === 'touch') {
       msg.kind = 'touch';
@@ -4404,7 +4496,7 @@
         scheduleSmsWenxinAnswer(thread, msg.wenxin, cid);
       } else if (msg.kind === 'music' && msg.music && (msg.music.invite || msg.music.inviteId)) {
         /* 一起听邀请由音乐模块按概率答复并更新卡片状态 */
-      } else if (msg.kind !== 'touch') {
+      } else if (msg.kind !== 'touch' && msg.kind !== 'gift') {
         const replyKey = msg.kind === 'image' ? '表情' : (msg.kind === 'text' ? msg.text : (msg.kind === 'packet' ? '红包' : (msg.kind === 'transfer' ? '转账' : kind)));
         replyTo(replyKey || '消息', thread);
       }
@@ -4423,7 +4515,7 @@
   window.addEventListener('yanio:sms-quick-send', function (e) {
     const d = e && e.detail;
     if (!d || !d.payload) return;
-    appendSmsQuick(d);
+    if (appendSmsQuick(d)) d.handled = true;
   });
 
   /* 后台到点补发：注册在 contacts.js 之后，模块常驻；关面板 / 刷新后按 replyPending 补落到对应线程 */

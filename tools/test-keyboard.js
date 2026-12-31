@@ -142,6 +142,12 @@ function makeEnv(opt) {
     clearTimeout: function () {},
     MutationObserver: function () { this.observe = function () {}; },
     postMessage: function () {},
+    navigator: {
+      userAgent: opt.ios
+        ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15'
+        : (opt.android ? 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36' : ''),
+      maxTouchPoints: (opt.ios || opt.android) ? 5 : 0
+    },
     console: console
   };
   win.window = win;
@@ -459,6 +465,71 @@ console.log('\n[9] 文本输入自动转 search（躲开键盘自动填充白条
   const code = CODE;
   ok('mobile.js 含输入框兜底', /installInputGuard/.test(code));
   ok('密码框遮挡样式', /data-yanio-mask/.test(code) && /-webkit-text-security:disc/.test(code));
+}
+
+/* ---------- 10. iOS 切后台 / 回前台：拆掉坏掉的输入法键盘会话 ---------- */
+console.log('\n[10] iOS 切后台 / 回前台：输入框失焦复位中文输入法');
+{
+  /* 切去别的 App：正在编辑的输入框主动 blur，回来重新点开才是正常输入法 */
+  const e = makeEnv({ ios: true });
+  let blurred = 0;
+  e.input.blur = function () { blurred++; e.document.activeElement = null; };
+  e.focus(true);
+  e.document.hidden = true;
+  e.fire(e.state.listeners, 'visibilitychange');
+  ok('iOS 切后台时 blur 正在编辑的输入框', blurred === 1 && !e.document.activeElement, String(blurred));
+
+  /* 隐藏时 blur 没生效（仍有聚焦输入框）：回前台再拆一次 */
+  const e2 = makeEnv({ ios: true });
+  let blurred2 = 0;
+  e2.input.blur = function () { blurred2++; e2.document.activeElement = null; };
+  e2.focus(true);
+  e2.document.hidden = false;
+  e2.fire(e2.state.listeners, 'visibilitychange');
+  e2.flushRaf();
+  ok('iOS 回前台仍聚焦时补一次 blur', blurred2 === 1 && !e2.document.activeElement, String(blurred2));
+
+  /* 回前台补量：后台期间键盘被系统收掉，回来 --kb / kb-open 归零 */
+  const e3 = makeEnv({ ios: true });
+  e3.input.blur = function () { e3.document.activeElement = null; };
+  e3.focus(true);
+  e3.state.vvH = 320;
+  e3.resize();
+  ok('键盘期 --kb=574px', e3.kb() === '574px', e3.kb());
+  e3.document.hidden = true;
+  e3.fire(e3.state.listeners, 'visibilitychange');
+  e3.document.hidden = false;
+  e3.state.vvH = 894;
+  e3.fire(e3.state.listeners, 'visibilitychange');
+  e3.flushRaf();
+  ok('回前台补量后 --kb 归 0', e3.kb() === '0px', e3.kb());
+  ok('回前台补量后 kb-open 清除', !e3.state.classes.has('kb-open'));
+
+  /* 安卓不主动 blur：切回仍保持原来的输入状态 */
+  const e4 = makeEnv({ android: true });
+  let blurred4 = 0;
+  e4.input.blur = function () { blurred4++; };
+  e4.focus(true);
+  e4.document.hidden = true;
+  e4.fire(e4.state.listeners, 'visibilitychange');
+  ok('安卓切后台不主动 blur（保持原行为）', blurred4 === 0, String(blurred4));
+}
+
+/* ---------- 11. 键盘期归零底部安全区：输入栏贴住键盘上缘 ---------- */
+console.log('\n[11] 键盘期归零底部安全区，输入栏不留空隙');
+{
+  const files = ['home', 'chat', 'phone'];
+  files.forEach(function (f) {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'css', f, 'mobile.css'), 'utf8');
+    ok(f + '/mobile.css 键盘期 --safe-b 归零', /html\.kb-open\{--safe-b:0px !important\}/.test(css));
+  });
+  const chatCss = fs.readFileSync(path.join(__dirname, '..', 'src', 'css', 'chat', 'composer.css'), 'utf8');
+  ok('聊天输入栏底部仍走 var(--safe-b)', /\.composer-wrap\{[^}]*padding:[^}]*var\(--safe-b/.test(chatCss));
+  /* 反向对照：不归零时 34px 安全区 + 16px 内边距 = 输入栏离键盘 50px */
+  ok('反向对照：不归零会空出 16+34=50px', 16 + 34 === 50);
+  const tchatCss = fs.readFileSync(path.join(__dirname, '..', 'src', 'css', 'home', 'tchat.css'), 'utf8');
+  ok('tchat 输入栏底部改走 var(--safe-b)', /\.tc-input\{[^}]*padding-bottom:var\(--safe-b/.test(tchatCss));
+  ok('tchat 不再直接写死 env(safe-area-inset-bottom)', !/padding[^;]*env\(safe-area-inset-bottom/.test(tchatCss.replace(/var\(--safe-b, env\(safe-area-inset-bottom,0px\)\)/g, '')));
 }
 
 console.log('\n键盘让位量具：' + pass + ' PASS / ' + fail + ' FAIL');

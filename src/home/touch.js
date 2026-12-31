@@ -57,8 +57,14 @@
   const CARD_MAX = 180;
   const MAX_ACTIONS = 5;
   const MAX_PENDING_IN = 8;
-  /* 聊天页快捷触碰创建的申请：到点由聊天框取回结果并回消息，避免再弹一遍触碰通知 */
+  /* 聊天页快捷触碰创建的申请：到点由触碰模块统一把同意 / 婉拒 / 反撩结果回投到来源聊天框；
+     viaBox 持久化在记录上，刷新 / 重开后仍能补发 */
   const quickRecordIds = Object.create(null);
+  const QUICK_BOXES = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
+  function validQuickBox(box) {
+    box = String(box || '');
+    return QUICK_BOXES.indexOf(box) >= 0 ? box : '';
+  }
 
   const TOUCH_ACT_PATH = 'import.触碰动作';
   const TOUCH_MSG_PATH = 'import.触碰留言';
@@ -652,6 +658,8 @@
         if (thread.length) recOut.cardThread = thread;
         if (snaps) recOut.actionSnaps = snaps;
         if (r.backfill) recOut.backfill = true;
+        const vb = validQuickBox(r.viaBox);
+        if (vb && kind === 'request' && from === 'user') recOut.viaBox = vb;
         out.records.push(recOut);
       });
       out.records.sort(function (a, b) { return b.at - a.at; });
@@ -1352,6 +1360,75 @@
       setTimeout(function () { processDecisionsFor(cid); }, wait);
     });
   }
+  function quickReplyAllowed(box, cid) {
+    try {
+      const P = window.YanioChatPerm || (window.Y && Y.chatPerm);
+      if (P && typeof P.can === 'function' && !P.can('reply', box, cid)) return false;
+    } catch (e) {}
+    if (box === 'qchat') {
+      try {
+        const raw = localStorage.getItem('yanio.qchat.v1');
+        const doc = raw ? JSON.parse(raw) : null;
+        if (doc && doc.prefs && doc.prefs.autoReply === false) return false;
+      } catch (e) {}
+    }
+    return true;
+  }
+  /* 在当前 DATA（withContactData 已切到目标联系人）里生成一条联系人反撩记录 */
+  function backTouchInData(note) {
+    const actions = enabledActions();
+    if (!actions.length) return null;
+    const chosen = pickActionSet(actions, DATA.settings.touchMin, DATA.settings.touchMax);
+    if (!chosen.length) return null;
+    const snaps = actionSnapshots(chosen);
+    const now = Date.now();
+    const rec = {
+      id: uid('tc'), kind: 'touch', from: 'contact',
+      action: chosen[0].id, actions: chosen.map(function (a) { return a.id; }),
+      card: String(note == null ? '' : note).trim().slice(0, 180),
+      cardSource: 'preset', status: 'done', at: now, decidedAt: now, due: 0,
+      read: false, reply: ''
+    };
+    if (snaps) rec.actionSnaps = snaps;
+    DATA.records.unshift(rec);
+    trimRecords();
+    save();
+    return {
+      id: rec.id,
+      labels: chosen.map(function (a) { return String((a && a.label) || '').trim(); }).filter(Boolean)
+    };
+  }
+  /* 把聊天页快捷触碰的判定结果投回来源聊天框：同意 -> 反撩触碰卡，婉拒 -> 婉拒文案；
+     该框关了自动回复或投递失败时退回触碰应用自己的通知 */
+  function deliverQuickOutcome(cid, rec) {
+    if (!rec) return false;
+    const box = validQuickBox(rec && rec.viaBox);
+    if (!box) return false;
+    if (!quickReplyAllowed(box, cid)) { notifyDecision(rec); return false; }
+    let payload = null;
+    if (rec.status === 'accepted') {
+      const reply = String(rec.reply || '').trim();
+      const back = backTouchInData(reply);
+      const acts = back && Array.isArray(back.labels) ? back.labels.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
+      if (acts.length) {
+        payload = {
+          kind: 'touch',
+          text: '[触碰] ' + acts.join('、') + (reply ? '：' + reply : ''),
+          touch: { actions: acts, note: reply }
+        };
+      } else {
+        payload = { kind: 'text', text: reply || '好呀。' };
+      }
+    } else {
+      payload = { kind: 'text', text: String(rec.reply || '这次先不要啦。').trim() };
+    }
+    let ok = false;
+    if (H.chatBox && typeof H.chatBox.deliver === 'function') {
+      try { ok = !!H.chatBox.deliver(box, cid, payload, { from: 'ta' }); } catch (e) { ok = false; }
+    }
+    if (!ok) notifyDecision(rec);
+    return ok;
+  }
   function processDecisions() {
     if (appOff('touch')) return false;
     const now = Date.now();
@@ -1374,9 +1451,14 @@
     });
     if (!changed) return false;
     save();
+    const cidNow = dataCid;
     notifyList.forEach(function (r) {
-      if (quickRecordIds[r.id]) { delete quickRecordIds[r.id]; return; }
-      notifyDecision(r);
+      if (r.viaBox) {
+        deliverQuickOutcome(cidNow, r);
+      } else if (!quickRecordIds[r.id]) {
+        notifyDecision(r);
+      }
+      delete quickRecordIds[r.id];
     });
     updateBadge();
     if (!notifyList.length) schedulePendingTimers();
@@ -1627,6 +1709,7 @@
     const rec = DATA.records.filter(function (r) { return r.id === String(id); })[0];
     if (!rec || rec.kind !== 'request' || rec.from !== 'user' || rec.status !== 'pending') return;
     DATA.records = DATA.records.filter(function (r) { return r.id !== rec.id; });
+    delete quickRecordIds[rec.id];
     save();
     if (H.toast) H.toast('已撤回这份申请');
     if (ui && ui.sheetEditId === rec.id) { ui.sheetOpen = false; ui.sheetEditId = ''; }
@@ -3471,9 +3554,10 @@
         });
       });
     },
-    quickRecord: function (cid, actIds, note) {
+    quickRecord: function (cid, actIds, note, box) {
       if (appOff('touch')) return false;
       const cidArg = String(cid || activeCid() || 'ta');
+      const qbox = validQuickBox(box);
       let out = null;
       const ok = withContactData(cidArg, function () {
         const list = (Array.isArray(actIds) ? actIds : []).slice(0, MAX_ACTIONS).map(function (id) {
@@ -3491,6 +3575,7 @@
           read: true, reply: ''
         };
         if (snaps) rec.actionSnaps = snaps;
+        if (qbox) rec.viaBox = qbox;
         quickRecordIds[rec.id] = 1;
         DATA.records.unshift(rec);
         trimRecords();
@@ -3516,6 +3601,7 @@
         const rec = DATA.records.filter(function (r) { return r.id === recId; })[0];
         if (!rec) return false;
         let ch = false;
+        let justDecided = false;
         if (rec.kind === 'request' && rec.from === 'user' && rec.status === 'pending') {
           const now = Date.now();
           let due = Number(rec.due) || 0;
@@ -3530,6 +3616,7 @@
             rec.decidedAt = now;
             rec.reply = pick(ok ? ACCEPT_REPLIES : REJECT_REPLIES);
             ch = true;
+            justDecided = true;
           }
         }
         if (ch) {
@@ -3537,6 +3624,10 @@
           if (rec.status !== 'pending') delete quickRecordIds[rec.id];
         }
         out = { id: rec.id, status: rec.status, reply: rec.reply || '', accepted: rec.status === 'accepted' };
+        if (justDecided) {
+          if (rec.viaBox) deliverQuickOutcome(cidArg, rec);
+          else notifyDecision(rec);
+        }
         return ch;
       });
       if (changed) {
@@ -3545,36 +3636,45 @@
       }
       return out;
     },
+    /* 聊天框没发出去 / 该框关了自动回复时，把触碰申请结果按触碰应用自己的通知提醒一次 */
+    quickNotify: function (cid, id) {
+      if (appOff('touch')) return false;
+      const cidArg = String(cid || activeCid() || 'ta');
+      const recId = String(id || '');
+      return withContactData(cidArg, function () {
+        const rec = DATA.records.filter(function (r) { return r.id === recId; })[0];
+        if (!rec) return false;
+        if (rec.kind === 'request' && rec.from === 'user' && (rec.status === 'accepted' || rec.status === 'rejected')) {
+          notifyDecision(rec);
+          return true;
+        }
+        return false;
+      });
+    },
+    /* 快捷触碰消息没发出去时撤回刚建的待回应申请，不留下一条永远等回应 / 静默判定的记录 */
+    quickCancel: function (cid, id) {
+      if (appOff('touch')) return false;
+      const cidArg = String(cid || activeCid() || 'ta');
+      const recId = String(id || '');
+      let ok = false;
+      withContactData(cidArg, function () {
+        const before = DATA.records.length;
+        DATA.records = DATA.records.filter(function (r) { return r.id !== recId; });
+        if (DATA.records.length !== before) {
+          delete quickRecordIds[recId];
+          save();
+          ok = true;
+        }
+      });
+      if (ok) updateBadge();
+      return ok;
+    },
     /* TA 同意后反撩：用当前开启的动作生成一条联系人触碰记录，并把动作标签返回给聊天框 */
     quickBackTouch: function (cid, note) {
       if (appOff('touch')) return null;
       const cidArg = String(cid || activeCid() || 'ta');
-      let out = null;
-      const ok = withContactData(cidArg, function () {
-        const actions = enabledActions();
-        if (!actions.length) return false;
-        const chosen = pickActionSet(actions, DATA.settings.touchMin, DATA.settings.touchMax);
-        if (!chosen.length) return false;
-        const snaps = actionSnapshots(chosen);
-        const now = Date.now();
-        const rec = {
-          id: uid('tc'), kind: 'touch', from: 'contact',
-          action: chosen[0].id, actions: chosen.map(function (a) { return a.id; }),
-          card: String(note == null ? '' : note).trim().slice(0, 180),
-          cardSource: 'preset', status: 'done', at: now, decidedAt: now, due: 0,
-          read: false, reply: ''
-        };
-        if (snaps) rec.actionSnaps = snaps;
-        DATA.records.unshift(rec);
-        trimRecords();
-        save();
-        out = {
-          id: rec.id,
-          labels: chosen.map(function (a) { return String((a && a.label) || '').trim(); }).filter(Boolean)
-        };
-        return true;
-      });
-      if (!ok || !out) return null;
+      const out = withContactData(cidArg, function () { return backTouchInData(note); });
+      if (!out) return null;
       updateBadge();
       try { if (dataCid === activeCid() && appRoot && appRoot.isConnected) renderApp({ keepScroll: true }); } catch (e) {}
       return out;

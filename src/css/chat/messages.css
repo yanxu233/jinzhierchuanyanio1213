@@ -1029,3 +1029,11 @@ html.night .mc-card{background:rgba(255,255,255,.07);border-color:rgba(255,255,2
 .qk-touch .qk-top b{color:rgba(120,66,74,.68);letter-spacing:.1em}
 .qk-touch .qk-acts span{color:#a64c5c;background:rgba(208,107,122,.12)}
 .qk-touch .qk-note{color:rgba(92,60,64,.72)}
+
+/* 问心题卡作答高亮 */
+.qk-wenxin .wx-ans-tag{font-style:normal;font-size:9px;font-weight:600;color:#3c8a5a;background:rgba(60,138,90,.12);padding:2px 6px;border-radius:999px;margin-left:auto}
+.qk-wenxin .wx-picked{background:rgba(60,138,90,.14);color:#2f6b48;font-weight:600}
+.qk-wenxin .wx-answer{display:block;font-size:11.5px;line-height:1.5;color:#2f6b48;font-weight:600;word-break:break-word}
+html.night .qk-wenxin .wx-ans-tag{color:#8fd3a8;background:rgba(143,211,168,.16)}
+html.night .qk-wenxin .wx-picked{background:rgba(143,211,168,.16);color:#bfe8ce}
+html.night .qk-wenxin .wx-answer{color:#9eddb5}

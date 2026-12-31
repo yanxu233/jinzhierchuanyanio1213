@@ -46,10 +46,12 @@ function loadStorage() {
   vm.createContext(sandbox);
   const code = fs.readFileSync(path.join(ROOT, 'src/shared/idb-storage.js'), 'utf8');
   vm.runInContext(code, sandbox, { filename: 'src/shared/idb-storage.js' });
-  return sandbox.YanioStorage.__test;
+  return { T: sandbox.YanioStorage.__test, ls };
 }
 
-const T = loadStorage();
+const loaded = loadStorage();
+const T = loaded.T;
+const ls = loaded.ls;
 
 section('并发写三方合并');
 ok('对象字段合并：本地改一个字段、远端改另一个字段都保留', (() => {
@@ -137,6 +139,49 @@ ok('中间删除一段：前后块复用且重拼正确', (() => {
 })());
 ok('旧清单缺少 lens 时返回 null 走全量切块', T.diffValueChunks(sample, { hashes: ['a'] }, sample + 'x') === null);
 ok('lens 与旧字符串长度不符时返回 null', T.diffValueChunks(sample, { hashes: ['a'], lens: [123] }, sample + 'x') === null);
+
+section('写前日志格式');
+ok('新格式：值原样单存，元数据只存时间戳与标记（不再整串 JSON 转义）', (() => {
+  const rawVal = '{"messages":[{"id":"m1","text":"你好 } ] \\"quoted\\""}]}';
+  ls.clear();
+  const wrote = T.writeWal('yanio.chat.v1', rawVal, 12345, false);
+  const r = T.readWal('yanio.chat.v1');
+  return wrote === true && r.raw === '12345:v' && r.valueRaw === rawVal &&
+    r.rec && r.rec.t === 12345 && r.rec.value === rawVal && r.rec.legacy === false;
+})());
+ok('删除标记解析为空值并清掉值键', (() => {
+  ls.clear();
+  T.writeWal('yanio.chat.v1', '{"a":1}', 100, false);
+  T.writeWal('yanio.chat.v1', null, 200, false);
+  const r = T.readWal('yanio.chat.v1');
+  return r.raw === '200:d' && r.valueRaw == null && r.rec && r.rec.t === 200 && r.rec.value === null;
+})());
+ok('超过阈值的值不写 WAL（普通上限与强制上限）', (() => {
+  ls.clear();
+  const big = 'x'.repeat(120001);
+  const huge = 'x'.repeat(400001);
+  return T.writeWal('yanio.chat.v1', big, 1, false) === false &&
+    T.writeWal('yanio.chat.v1', huge, 1, true) === false &&
+    T.writeWal('yanio.chat.v1', big, 1, true) === true;
+})());
+ok('旧格式 {t,v} 仍可解析', (() => {
+  ls.clear();
+  const metaKey = T.readWal('yanio.chat.v1').metaKey;
+  const valueKey = T.readWal('yanio.chat.v1').valueKey;
+  ls.setItem(metaKey, JSON.stringify({ t: 777, v: '旧值' }));
+  const r = T.readWal('yanio.chat.v1');
+  return r.rec && r.rec.t === 777 && r.rec.value === '旧值' && r.rec.legacy === true &&
+    r.valueRaw == null && valueKey.indexOf('__yanio_walv:') === 0;
+})());
+ok('dropWal 只删不晚于给定时间戳的记录', (() => {
+  ls.clear();
+  T.writeWal('yanio.chat.v1', 'v1', 100, false);
+  T.dropWal('yanio.chat.v1', 50);
+  const still = T.readWal('yanio.chat.v1');
+  T.dropWal('yanio.chat.v1', 100);
+  const gone = T.readWal('yanio.chat.v1');
+  return still.rec && still.rec.t === 100 && gone.raw == null && gone.valueRaw == null;
+})());
 
 section('非关键键 durability 分级');
 ok('prefs / stk / usage 为 relaxed', T.isRelaxedKey('yanio.prefs.v1') && T.isRelaxedKey('yanio.stk.v1') && T.isRelaxedKey('yanio.usage.v1'));

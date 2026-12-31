@@ -121,9 +121,6 @@
     voicePlay: null,
     audioCtx: null,
     tickTimer: 0,
-    call: null,
-    callTimer: 0,
-    callAnswerTimer: 0,
     ringTimer: 0,
     ringAudio: null,
     saveTimer: 0,
@@ -1140,7 +1137,12 @@
     if (!chatPermCan('reply', 'qchat', cid)) return;
     const ans = W.pick(wq, cid, 'qchat');
     if (!ans) return;
-    th.pending.push({ id: uid('qp'), kind: 'reply', due: Math.round(W.dueOf(wq)), items: [{ kind: 'text', text: ans }] });
+    th.pending.push({
+      id: uid('qp'), kind: 'wenxin', due: Math.round(W.dueOf(wq)),
+      items: [{ kind: 'text', text: ans.text || '' }],
+      wxqid: String(wq.id || ''), wxans: ans,
+      wxwq: { id: wq.id, qtype: wq.qtype, qtext: wq.qtext, options: wq.options || [], config: wq.config || {}, sentAt: wq.sentAt || Date.now() }
+    });
     sortPending(th);
     saveSoon();
     if (alive()) {
@@ -1150,6 +1152,33 @@
       updateNavBadge();
     }
   }
+  window.YanioWenxinReschedule = window.YanioWenxinReschedule || {};
+  window.YanioWenxinReschedule.qchat = {
+    get: function (cid, qid) {
+      const th = DB && DB.threads && DB.threads[cid];
+      if (!th || !Array.isArray(th.pending)) return null;
+      for (let i = 0; i < th.pending.length; i++) {
+        const p = th.pending[i];
+        if (p && p.kind === 'wenxin' && String(p.wxqid || '') === String(qid)) return Number(p.due) || 0;
+      }
+      return null;
+    },
+    set: function (cid, qid, due) {
+      const th = DB && DB.threads && DB.threads[cid];
+      if (!th || !Array.isArray(th.pending)) return false;
+      for (let i = 0; i < th.pending.length; i++) {
+        const p = th.pending[i];
+        if (p && p.kind === 'wenxin' && String(p.wxqid || '') === String(qid)) {
+          p.due = Math.round(due);
+          sortPending(th);
+          saveSoon();
+          try { scheduleTick(true); } catch (e) {}
+          return true;
+        }
+      }
+      return false;
+    }
+  };
   function schedulePokeBack(cid) {
     if (appOff('qchat')) return;
     if (!DB.prefs.autoReply) return;
@@ -1203,7 +1232,32 @@
     /* 后台补算 / 重开时按原定到点时间落消息，不把补到的回复都标成点开那一刻 */
     const due = Number(ev.due) || now;
     const at = Math.max(0, Math.min(now, due));
-    if (ev.kind === 'reply') {
+    if (ev.kind === 'reply' || ev.kind === 'wenxin') {
+      if (ev.kind === 'wenxin' && ev.wxqid && ev.wxans) {
+        if (!DB.prefs.autoReply) return { incoming: false, fresh: false };
+        if (!chatPermCan('reply', 'qchat', cid)) return { incoming: false, fresh: false };
+        let target = null;
+        for (let xi = (th.msgs || []).length - 1; xi >= 0; xi--) {
+          const mm = th.msgs[xi];
+          if (mm && mm.kind === 'wenxin' && mm.wenxin && String(mm.wenxin.id || '') === String(ev.wxqid)) { target = mm; break; }
+        }
+        if (target) {
+          target.wenxin.answer = Object.assign({ at: at }, ev.wxans);
+          target.wenxin.answeredAt = at;
+          markMyRead(cid, th);
+          try {
+            const W = window.YanioWenxinAnswer;
+            if (W && typeof W.record === 'function') W.record(cid, ev.wxwq || target.wenxin || {}, ev.wxans);
+          } catch (e) {}
+          try {
+            window.dispatchEvent(new CustomEvent('yanio:contact-message', {
+              detail: { id: cid, name: name, text: String(ev.wxans.text || ''), at: at, from: 'ta', kind: 'wenxin', sticker: 0, pokeFmt: '', pokeTpl: '', img: '' }
+            }));
+          } catch (e) {}
+          if (!visible) th.unread = Math.min(999, (th.unread || 0) + 1);
+          return { incoming: true, fresh: now - due < 5000 };
+        }
+      }
       (ev.items || []).forEach(function (it, idx) {
         appendMsg(cid, {
           from: 'ta', kind: it.kind, text: it.text, src: it.src, audio: it.audio,
@@ -1309,7 +1363,9 @@
     for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
+  let qcRingOn = false;
   function stopCallRing() {
+    qcRingOn = false;
     if (UI.ringTimer) { clearInterval(UI.ringTimer); UI.ringTimer = 0; }
     if (UI.ringAudio) {
       try { UI.ringAudio.pause(); UI.ringAudio.currentTime = 0; } catch (e) {}
@@ -1318,12 +1374,14 @@
   }
   function startCallRing() {
     stopCallRing();
+    qcRingOn = true;
+    if (!DB) { try { loadDb(); } catch (e) {} }
     const cr = (DB && DB.look && DB.look.callRing) || {};
     if (cr.on === false) return;
     const item = callRingItem(cr.list || [], cr.activeId || '');
     if (item && item.ref) {
       mediaSrcAsync(item.ref).then(function (src) {
-        if (!src || !UI.call || UI.call.state !== 'ringing') return;
+        if (!src || !qcRingOn) return;
         try {
           const a = new Audio(src);
           a.loop = true;
@@ -1336,7 +1394,7 @@
     }
     playBlipTone();
     UI.ringTimer = setInterval(function () {
-      if (!UI.call || UI.call.state !== 'ringing') { stopCallRing(); return; }
+      if (!qcRingOn) { stopCallRing(); return; }
       playBlipTone();
     }, 1300);
   }
@@ -1350,66 +1408,14 @@
     }
     playBlipTone();
   }
-  function callTimeText(ms) {
-    const sec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
-    const m = Math.floor(sec / 60), s = sec % 60;
-    return (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
-  }
-  function renderCall() {
-    if (!UI.app) return;
-    const layer = UI.app.querySelector('#qc-call-layer');
-    if (!layer) return;
-    if (!UI.call) { layer.hidden = true; layer.innerHTML = ''; return; }
-    const c = UI.call;
-    layer.hidden = false;
-    layer.innerHTML = '<div class="qc-call">' +
-      '<div class="qc-call-kicker">' + (c.mode === 'video' ? 'QQ视频通话' : 'QQ语音通话') + '</div>' +
-      '<div class="qc-call-ava">' + avatarHtml('peer', c.cid, 'xxl') + '</div>' +
-      '<b class="qc-call-name">' + esc(contactName(c.cid)) + '</b>' +
-      '<span class="qc-call-state" id="qc-call-state">' + (c.state === 'ringing' ? '正在呼叫…' : '通话中') + '</span>' +
-      '<span class="qc-call-time" id="qc-call-time">00:00</span>' +
-      '<div class="qc-call-opts">' +
-        '<button type="button" class="qc-call-opt' + (c.muted ? ' on' : '') + '" data-qc="call-mute"><span>' + IC.mic + '</span><em>' + (c.muted ? '已静音' : '静音') + '</em></button>' +
-        '<button type="button" class="qc-call-opt' + (c.speaker ? ' on' : '') + '" data-qc="call-speaker"><span>' + IC.speaker + '</span><em>' + (c.speaker ? '免提中' : '免提') + '</em></button>' +
-      '</div>' +
-      '<button type="button" class="qc-call-hang" data-qc="call-hangup" aria-label="挂断">' + IC.hang + '</button>' +
-      '<div class="qc-call-tip">' + (c.mode === 'video' ? '视频通话为本地模拟，不会采集摄像头与麦克风' : '语音通话为本地模拟，不会采集麦克风') + '</div>' +
-    '</div>';
-    hydrateMedia(layer);
-    updateCallTimer();
-  }
-  function updateCallTimer() {
-    if (!UI.call || !UI.app) return;
-    const el = UI.app.querySelector('#qc-call-time');
-    if (!el) return;
-    el.textContent = UI.call.state === 'active' ? callTimeText(Date.now() - UI.call.activeAt) : '00:00';
-  }
-  function startCall(cid, mode) {
+  function startCall(cid, mode, hang) {
     if (!cid || !contactExists(cid)) return;
     closeSheet(); closePanels();
     if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
-      window.YanioChatCall.start({ app: 'qchat', cid: cid, name: contactName(cid), mode: mode === 'video' ? 'video' : 'voice' });
+      window.YanioChatCall.start({ app: 'qchat', cid: cid, name: contactName(cid), mode: mode === 'video' ? 'video' : 'voice', hang: !!hang });
       return;
     }
     toast('通话功能还没准备好');
-  }
-  function endCall() {
-    if (!UI.call) return;
-    const c = UI.call;
-    stopCallRing();
-    if (UI.callTimer) { clearInterval(UI.callTimer); UI.callTimer = 0; }
-    if (UI.callAnswerTimer) { clearTimeout(UI.callAnswerTimer); UI.callAnswerTimer = 0; }
-    UI.call = null;
-    renderCall();
-    const th = threadOf(c.cid, false);
-    if (th) {
-      const label = c.mode === 'video' ? '视频通话' : '语音通话';
-      const line = c.state === 'active' ? (label + ' · ' + callTimeText(Date.now() - c.activeAt)) : ('未接通的' + label);
-      appendMsg(c.cid, { from: 'sys', kind: 'text', text: line, at: Date.now() });
-      saveSoon();
-      if (UI.activeCid === c.cid && UI.chatEl) renderChatMessages({});
-      renderPane();
-    }
   }
 
   /* ---------------- 壳 ---------------- */
@@ -1460,7 +1466,6 @@
       '<section class="qc-chat-page" id="qc-chat-page" aria-hidden="true"></section>' +
       '<div class="qc-drawer-layer" id="qc-drawer-layer" hidden></div>' +
       '<div class="qc-layer" id="qc-layer" hidden></div>' +
-      '<div class="qc-call-layer" id="qc-call-layer" hidden></div>' +
       '<input type="file" id="qc-file" accept="image/*,audio/*" hidden>' +
       '</div>';
   }
@@ -2203,12 +2208,15 @@
       const g = m.gift && typeof m.gift === 'object' ? m.gift : {};
       const name = String(g.name || '').trim() || String(m.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
       const note = String(g.note || g.wish || '').trim();
-      const img = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
-      const art = img ? '<img src="' + esc(img) + '" alt="">' : esc(String(g.emoji || '🎁').trim() || '🎁');
-      return '<div class="qc-qk-card qc-qk-gift">' +
+      const img = typeof g.img === 'string' && /^(?:data:image\/|mref:)/i.test(g.img) ? g.img : '';
+      const art = img ? imgTag(img, 'qc-qk-gift-img', name) : esc(String(g.emoji || '🎁').trim() || '🎁');
+      const fen = Math.max(0, Math.round(Number(g.fen) || 0));
+      const tag = '礼物' + (fen > 0 ? ' · ¥' + (fen / 100).toFixed(2) : '');
+      const ga = window.YanioGiftCard && typeof window.YanioGiftCard.attr === 'function' ? window.YanioGiftCard.attr(g) : '';
+      return '<div class="qc-qk-card qc-qk-gift"' + (ga ? ' data-ygift="' + esc(ga) + '" role="button" tabindex="0"' : '') + '>' +
         '<span class="qc-qk-ic qc-qk-gift-art' + (img ? ' has-img' : '') + '">' + art + '</span>' +
         '<span class="qc-qk-main"><b>' + esc(name) + '</b>' + (note ? '<em>' + esc(note) + '</em>' : '') + '</span>' +
-        '<span class="qc-qk-tag">礼物</span>' +
+        '<span class="qc-qk-tag">' + esc(tag) + '</span>' +
       '</div>';
     }
     if (m.kind === 'music') {
@@ -2227,12 +2235,15 @@
       const wq = m.wenxin && typeof m.wenxin === 'object' ? m.wenxin : {};
       const qtext = String(wq.qtext || m.text || '').trim().replace(/^\[问心\]\s*/, '');
       const qtype = String(wq.qtype || '');
-      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
-      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
-      return '<div class="qc-qk-card qc-qk-wenxin">' +
-        '<span class="qc-qk-top"><span class="qc-qk-ic">?</span><b>问心 · ' + esc(qlabel) + '</b></span>' +
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问', match: '连线', order: '排序', relay: '接龙' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 12) : [];
+      const wans = wq.answer && typeof wq.answer === 'object' ? wq.answer : null;
+      const wpicks = wans && Array.isArray(wans.picks) ? wans.picks : [];
+      return '<div class="qc-qk-card qc-qk-wenxin" data-wxqid="' + esc(String(wq.id || '')) + '" data-wxbox="qchat" data-wxcid="' + esc(String(cid || '')) + '">' +
+        '<span class="qc-qk-top"><span class="qc-qk-ic">?</span><b>问心 · ' + esc(qlabel) + '</b>' + (wans ? '<i class="wx-ans-tag">已答</i>' : '') + '</span>' +
         '<span class="qc-qk-q">' + esc(qtext) + '</span>' +
-        (opts.length ? '<span class="qc-qk-opts">' + opts.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+        (opts.length ? '<span class="qc-qk-opts">' + opts.map(function (o, oi) { return '<span' + (wpicks.indexOf(oi) >= 0 ? ' class="wx-picked"' : '') + '>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
+        (wans ? '<span class="wx-answer">TA 回答：' + esc(String(wans.text || '')) + '</span>' : '') +
       '</div>';
     }
     if (m.kind === 'touch') {
@@ -2980,6 +2991,7 @@
       html = sheetWrap(contactName(c), [
         sheetAction('视频通话', 'chat-call-video'),
         sheetAction('语音通话', 'chat-call'),
+        sheetAction('挂机通话（只挂小框）', 'chat-call-hang'),
         sheetAction('查看资料', 'chat-info'),
         sheetAction('修改账号昵称和头像', 'chat-edit-peer'),
         sheetAction(specialOn(c) ? '取消特别关心' : '设为特别关心', 'chat-special'),
@@ -3491,8 +3503,8 @@
       const th = threadOf(UI.activeCid, false);
       const m = findMsg(th, sh.mid);
       if (!m) { UI.sheet = null; layer.hidden = true; layer.innerHTML = ''; return; }
-      const canQuote = m.kind === 'text' || m.kind === 'emoji' || m.kind === 'voice' || m.kind === 'image';
-      const canCopy = m.kind === 'text' || m.kind === 'emoji';
+      const canQuote = m.kind === 'text' || m.kind === 'emoji' || m.kind === 'voice' || m.kind === 'image' || m.kind === 'gift';
+      const canCopy = m.kind === 'text' || m.kind === 'emoji' || m.kind === 'gift';
       const speakTxt = (m.kind === 'text' || m.kind === 'emoji') ? String(m.text || '') : '';
       const md = H.msgActions || {};
       const keys = [];
@@ -4406,25 +4418,11 @@
         if (c) startCall(c, 'video');
         break;
       }
-      case 'call-mute':
-        if (UI.call) {
-          UI.call.muted = !UI.call.muted;
-          const btn = el.closest('.qc-call-opt') || el;
-          btn.classList.toggle('on', UI.call.muted);
-          const em = btn.querySelector('em'); if (em) em.textContent = UI.call.muted ? '已静音' : '静音';
-        }
+      case 'chat-call-hang': {
+        const c = UI.activeCid;
+        if (c) startCall(c, 'voice', true);
         break;
-      case 'call-speaker':
-        if (UI.call) {
-          UI.call.speaker = !UI.call.speaker;
-          const btn = el.closest('.qc-call-opt') || el;
-          btn.classList.toggle('on', UI.call.speaker);
-          const em = btn.querySelector('em'); if (em) em.textContent = UI.call.speaker ? '免提中' : '免提';
-        }
-        break;
-      case 'call-hangup':
-        endCall();
-        break;
+      }
       case 'look-theme': {
         const th = el.getAttribute('data-theme') || 'blue';
         const pal = LOOK_THEMES[th];
@@ -5539,9 +5537,6 @@
     clearPress();
     stopVoicePlay();
     stopCallRing();
-    if (UI.callTimer) { clearInterval(UI.callTimer); UI.callTimer = 0; }
-    if (UI.callAnswerTimer) { clearTimeout(UI.callAnswerTimer); UI.callAnswerTimer = 0; }
-    UI.call = null;
     if (UI.recording) endRec(false);
     if (DB) saveDb();
     if (UI.audioCtx) { try { UI.audioCtx.close(); } catch (e) {} UI.audioCtx = null; }
@@ -5712,6 +5707,7 @@
     const payload = Object.assign({}, d.payload, { from: from });
     const m = appendMsg(cid, payload);
     if (!m) return;
+    d.handled = true;
     const th = threadOf(cid, true);
     th.updatedAt = Math.max(Number(th.updatedAt) || 0, m.at);
     if (from === 'me') {
@@ -5722,7 +5718,7 @@
         renderChatMessages({ force: true });
         renderPane();
         updateNavBadge();
-        if (payload.kind === 'wenxin' && wq) scheduleQchatWenxinAnswer(cid, th, wq);
+        if (payload.kind === 'wenxin' && wq && DB.prefs.autoReply) scheduleQchatWenxinAnswer(cid, th, wq);
         else if (payload.kind === 'music' && payload.music && (payload.music.invite || payload.music.inviteId)) { /* 一起听邀请由音乐模块答复 */ }
         else if (payload.kind !== 'touch' && DB.prefs.autoReply) scheduleReply(cid, '', {});
       } else {
@@ -5795,6 +5791,12 @@
     window.YanioChatCall.registerLogger('qchat', function (info) {
       if (info && info.cid) appendCallLine(info.cid, info.text, info.at);
     });
+    if (typeof window.YanioChatCall.registerRing === 'function') {
+      window.YanioChatCall.registerRing('qchat', {
+        start: function () { startCallRing(); return true; },
+        stop: function () { stopCallRing(); }
+      });
+    }
   }
   H.register('qchat', { title: 'qchat', build: build });
 })();

@@ -131,6 +131,24 @@
   } catch (e) {}
   if (touch) root.classList.add('touch');
 
+  /* ---------- iOS 输入法复位（切去别的 App 再切回） ----------
+     iOS（含主屏独立应用）在输入框仍保持焦点时切后台，回来系统会把键盘直接恢复，
+     但中文输入法的组字 / 候选状态是坏的：拼音打出来只有字母、不出候选，字上不了屏。
+     这是系统键盘 / WebKit 的既有问题，改 input 属性救不回来；可靠的做法是离开页面时
+     主动 blur 掉正在编辑的输入框，拆掉这次键盘会话，回来后再点输入框弹出新的正常键盘。
+     只对 Apple 触屏设备生效，安卓 / 桌面切回仍保持原样；也不动键盘让位口径。 */
+  var nav = (typeof navigator !== 'undefined') ? navigator : null;
+  var ua = (nav && nav.userAgent) || '';
+  var appleTouch = /iP(hone|ad|od)/.test(ua) ||
+    (/Macintosh/.test(ua) && (((nav && nav.maxTouchPoints) || 0) > 1 || ('ontouchstart' in window)));
+  function blurEditing() {
+    if (!appleTouch) return false;
+    var el = document.activeElement;
+    if (!editable(el)) return false;
+    try { el.blur(); } catch (e) {}
+    return true;
+  }
+
   /* 主题色跟着夜间模式走（序字卡同款）：深色页面配浅色地址栏在手机上很突兀 */
   var themeMeta = document.querySelector('meta[name="theme-color"]');
   function syncTheme() {
@@ -578,6 +596,9 @@
     window.addEventListener('resize', onSafeChange);
     window.addEventListener('orientationchange', function () { setTimeout(onSafeChange, 160); });
     window.addEventListener('pageshow', onSafeChange);
+    /* iOS 输入法复位不依赖 visualViewport：切后台 / 回前台都先试着拆掉旧键盘会话 */
+    document.addEventListener('visibilitychange', function () { blurEditing(); });
+    window.addEventListener('pagehide', function () { blurEditing(); });
     /* iframe：收顶层广播的键盘高；刚打开时先问一次当前值 */
     window.addEventListener('message', function (e) {
       var d = e.data;
@@ -648,8 +669,17 @@
       }, 0);
     });
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) stopTrack();
-      else if (editable(document.activeElement)) startTrack();
+      if (document.hidden) {
+        stopTrack();
+        return;
+      }
+      /* 回到前台补量可视区：切后台期间键盘可能被系统收掉 / 换高度，
+         不补量就会停在旧的 --app-h，输入栏和键盘之间空出一条。
+         （iOS 输入框失焦复位在上面的 visibilitychange 里，不依赖 vv。） */
+      if (editable(document.activeElement)) startTrack();
+      schedule();
+      setTimeout(schedule, 180);
+      setTimeout(schedule, 620);
     });
     window.addEventListener('orientationchange', function () {
       setTimeout(schedule, 250);

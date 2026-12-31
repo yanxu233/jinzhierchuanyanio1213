@@ -58,7 +58,7 @@ html:not(.real-fs) .panel[data-app="sms"] .panel-bar .sms-call-btn{
 .panel[data-app="sms"] .panel-bar .sms-search-btn:active{
   background:rgba(120,120,128,.24);transform:translateY(-50%) scale(.94);
 }
-/* 顶栏视频键：点开可选择语音 / 视频通话（真实通话页）与装饰挂机 */
+/* 顶栏视频键：点开选择语音 / 视频通话（七聊天框模拟通话） */
 .panel[data-app="sms"] .panel-bar .sms-call-btn{
   position:absolute;top:50%;right:8px;transform:translateY(-50%);z-index:15;
   width:40px;height:40px;padding:0;border:0;border-radius:50%;
@@ -471,26 +471,6 @@ html.night .srp-empty{color:rgba(235,235,245,.45)}
 html.night .srp-foot{border-top-color:rgba(255,255,255,.1)}
 html.night .srp-link{color:#0a84ff}
 
-/* 顶栏通话菜单（语音 / 视频 / 装饰挂机） */
-.sms-call-menu{
-  position:fixed;z-index:120;
-  min-width:136px;padding:4px;border-radius:12px;
-  background:rgba(250,250,250,.98);
-  border:.5px solid rgba(60,60,67,.14);
-  box-shadow:0 12px 30px -12px rgba(0,0,0,.45);
-  animation:stkMenuIn .14s ease both;
-}
-.sms-call-menu button{
-  display:block;width:100%;padding:10px 16px;border:0;border-radius:9px;
-  background:transparent;font:inherit;font-size:14px;font-weight:500;
-  color:#007aff;text-align:left;white-space:nowrap;cursor:pointer;
-}
-.sms-call-menu button+button{margin-top:1px}
-.sms-call-menu button.soft{color:rgba(60,60,67,.72);font-weight:400;font-size:13px}
-.sms-call-menu button:active{background:rgba(0,122,255,.08)}
-html.night .sms-call-menu{background:rgba(28,29,32,.98);border-color:rgba(255,255,255,.1)}
-html.night .sms-call-menu button{color:#0a84ff}
-html.night .sms-call-menu button.soft{color:rgba(235,235,245,.65)}
 .se-body{flex:1;min-height:0;display:flex}
 /* 两本书：系统预设字卡 / 自行添加字卡 */
 .se-books{flex:none;display:flex;gap:6px;padding:9px 10px 0}
@@ -1924,14 +1904,11 @@ html.night .sms-dlg-infosub{color:rgba(235,235,245,.55)}
 }
 .sms-media-x:active{background:rgba(255,255,255,.26)}
 
-/* 触碰卡片：iMessage 蓝 */
+/* 触碰卡片：iMessage 大圆角，跟随短信装修的自定义气泡色 */
 .sms-bubble.sms-qcard.sms-touch{border-radius:20px}
 .sms-touch .sms-qc-top b{font-weight:600;letter-spacing:.04em}
 .sms-touch .sms-qc-touch-ic svg{width:12px;height:12px;display:block;fill:currentColor}
 .sms-bubble.sms-touch .sms-qc-opts > span{font-weight:500}
-.sms-bubble.them.sms-touch{background:#eaf4ff;color:#1c1c1e;box-shadow:inset 0 0 0 1px rgba(10,132,255,.1)}
-.sms-bubble.them.sms-touch .sms-qc-badge{background:rgba(10,132,255,.14);color:#0a84ff}
-.sms-bubble.them.sms-touch .sms-qc-top b{color:#0a84ff}
-.sms-bubble.them.sms-touch .sms-qc-opts > span{background:rgba(10,132,255,.1);color:#0a6fdc}
-.sms-bubble.them.sms-touch .sms-qc-note{color:rgba(28,28,30,.68)}
-.sms-bubble.me.sms-touch .sms-qc-note{color:rgba(255,255,255,.88)}
+.sms-bubble.them.sms-touch .sms-qc-badge{background:var(--sms-me-bg,#0a84ff);color:var(--sms-me-fg,#fff)}
+.sms-bubble.me.sms-touch .sms-qc-badge{background:rgba(255,255,255,.34);color:inherit}
+.sms-touch .sms-qc-note{opacity:.84}

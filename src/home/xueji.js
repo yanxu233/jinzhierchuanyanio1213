@@ -5304,11 +5304,27 @@
   function quickInfo(cid) {
     const cidArg = String(cid || activeCid() || 'ta');
     return withContactData(cidArg, function () {
-      const c = canvasOf(DATA.currentCanvasId) || (DATA.canvases && DATA.canvases[0]) || { ratio: '9:13', size: 'medium' };
+      const canvases = Array.isArray(DATA.canvases) ? DATA.canvases : [];
+      const c = canvasOf(DATA.currentCanvasId) || canvases[0] || { ratio: '9:13', size: 'medium' };
+      const counts = {};
+      (DATA.works || []).forEach(function (w) {
+        if (w && w.canvasId) counts[w.canvasId] = (counts[w.canvasId] || 0) + 1;
+      });
       return {
+        canvasId: (c && c.id) ? String(c.id) : '',
         theme: curTheme(),
         ratio: normRatio(c.ratio),
         boardSize: normSize(c.size),
+        canvases: canvases.map(function (cv) {
+          return {
+            id: cv.id,
+            ratio: normRatio(cv.ratio),
+            size: normSize(cv.size),
+            ratioLabel: ratioCfg(cv.ratio).label,
+            sizeLabel: sizeCfg(cv.size).label,
+            works: counts[cv.id] || 0
+          };
+        }),
         themes: BOARD_THEMES.map(function (t) { return { id: t.id, name: t.name, note: t.note }; }),
         ratios: BOARD_RATIOS.map(function (r) { return { id: r.id, label: r.label, w: r.w, h: r.h }; }),
         sizes: BOARD_SIZES.map(function (sz) { return { id: sz.id, label: sz.label }; })
@@ -5399,6 +5415,9 @@
     fitObject(o, dims);
     return o;
   }
+  function quickFitObjects(draft) {
+    return normDraftObjects(draft);
+  }
   function quickHitText(draft, x, y) {
     const list = Array.isArray(draft && draft.objects) ? draft.objects : [];
     for (let i = list.length - 1; i >= 0; i--) {
@@ -5418,11 +5437,11 @@
     const defs = globalDefsMarkup().replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
     const inkRef = th === 'paper' ? 'url(#xjInkPaper)' : (th === 'kraft' ? 'url(#xjInkKraft)' : (th === 'night' ? 'url(#xjInkNight)' : 'url(#xjInk)'));
     const style = '<style>' +
-      '.xj-line{fill:none;stroke:' + inkRef + ';stroke-width:3;stroke-linecap:round;stroke-linejoin:round}' +
-      '.xj-strk{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:.96}' +
-      '.xj-deco .xj-line{stroke-width:3.1}' +
-      '.xj-txt{font-family:' + HAND_FONT + ';font-weight:400}' +
-      '.xj-obj{overflow:visible}' +
+      '.cq-xj-svg .xj-line{fill:none;stroke:' + inkRef + ';stroke-width:3;stroke-linecap:round;stroke-linejoin:round}' +
+      '.cq-xj-svg .xj-strk{fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:.96}' +
+      '.cq-xj-svg .xj-deco .xj-line{stroke-width:3.1}' +
+      '.cq-xj-svg .xj-txt{font-family:' + HAND_FONT + ';font-weight:400}' +
+      '.cq-xj-svg .xj-obj{overflow:visible}' +
       '</style>';
     const selId = draft.selectedId ? String(draft.selectedId) : '';
     const body = objs.map(function (o) {
@@ -5439,36 +5458,40 @@
     return '<svg class="cq-xj-svg xj-theme-' + th + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + dims.w + ' ' + dims.h + '" width="' + dims.w + '" height="' + dims.h + '" preserveAspectRatio="xMidYMid meet" aria-label="雪迹画板">' +
       defs + style + sceneMarkup(lite, {}, dims, th) + body + '</svg>';
   }
-  function quickPayload(input, cid, cb) {
+  function quickPayload(input, cid, cb, opts) {
+    opts = opts || {};
+    const defer = !!opts.deferCommit;
     const isDraft = !!(input && typeof input === 'object');
     const cidArg = String(cid || activeCid() || 'ta');
-    let work = null, cap = '', outOpts = null;
+    let work = null, cap = '', outOpts = null, commit = null;
     if (isDraft) {
       const theme = normTheme(input.theme);
       withContactData(cidArg, function () {
-        if (!Array.isArray(DATA.canvases) || !DATA.canvases.length) {
-          DATA.canvases = [{ id: 'c1', createdAt: Date.now(), ratio: '9:13', size: 'medium' }];
-        }
         const ratio = normRatio(input.ratio);
         const bsize = normSize(input.boardSize);
         const objs = normDraftObjects(input);
         if (!objs.length) return;
-        if (DATA.settings) DATA.settings.theme = theme;
-        let cur = canvasOf(DATA.currentCanvasId);
-        if (!cur) { cur = DATA.canvases[0]; DATA.currentCanvasId = cur.id; }
-        let canvasId = cur.id;
-        if (normRatio(cur.ratio) !== ratio || normSize(cur.size) !== bsize) {
-          let match = null;
-          for (let i = DATA.canvases.length - 1; i >= 0; i--) {
-            const c = DATA.canvases[i];
-            if (normRatio(c.ratio) === ratio && normSize(c.size) === bsize) { match = c; break; }
+        const canvases = Array.isArray(DATA.canvases) ? DATA.canvases : [];
+        const reqId = String(input.canvasId || '');
+        const forceNew = reqId === '__new';
+        let targetId = '';
+        let createNew = forceNew;
+        if (!forceNew && reqId) {
+          const picked = canvases.filter(function (c) { return c && c.id === reqId; })[0];
+          if (picked && normRatio(picked.ratio) === ratio && normSize(picked.size) === bsize) targetId = picked.id;
+        }
+        if (!createNew && !targetId) {
+          const curId = String(DATA.currentCanvasId || '');
+          const cur = canvases.filter(function (c) { return c && c.id === curId; })[0];
+          if (cur && normRatio(cur.ratio) === ratio && normSize(cur.size) === bsize) targetId = cur.id;
+          else {
+            let match = null;
+            for (let i = canvases.length - 1; i >= 0; i--) {
+              const c = canvases[i];
+              if (c && normRatio(c.ratio) === ratio && normSize(c.size) === bsize) { match = c; break; }
+            }
+            if (match) targetId = match.id; else createNew = true;
           }
-          if (!match) {
-            match = { id: newCanvasId(), createdAt: Date.now(), ratio: ratio, size: bsize };
-            DATA.canvases.push(match);
-          }
-          canvasId = match.id;
-          DATA.currentCanvasId = canvasId;
         }
         const d = dimsFromRatio(ratio);
         const hasText = objs.some(function (o) { return o.kind === 'text'; });
@@ -5477,7 +5500,7 @@
         const now = Date.now();
         work = {
           id: uid('w'), creator: 'user', type: type, createdAt: now,
-          sent: true, read: true, canvasId: canvasId, cw: d.w, ch: d.h,
+          sent: true, read: true, canvasId: targetId || '', cw: d.w, ch: d.h,
           objects: objs.map(function (o) {
             return {
               id: o.id, kind: o.kind,
@@ -5490,18 +5513,55 @@
           }),
           fav: false, trigger: ''
         };
-        DATA.works.push(work);
-        trimSnowWorks();
-        DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: now, read: true });
         const texts = [];
         objs.forEach(function (o) {
           if (o.kind !== 'text') return;
           const t = String(o.text || '').replace(/\s+/g, ' ').trim();
           if (t && texts.indexOf(t) < 0) texts.push(t);
         });
-        cap = texts.join(' / ').slice(0, 60) || ('在' + T().board + '上留了一份' + T().work);
+        const thCfg = BOARD_THEME_MAP[theme] || BOARD_THEMES[0];
+        cap = texts.join(' / ').slice(0, 60) || ('在' + thCfg.board + '上留了一份' + thCfg.work);
         outOpts = { theme: theme, px: workPixelSizeFor(d, bsize) };
-        save(['works', 'messages', 'canvases', 'settings']);
+        let committed = false;
+        const commitWork = function () {
+          if (committed) return true;
+          let ok = false;
+          withContactData(cidArg, function () {
+            if (!Array.isArray(DATA.canvases) || !DATA.canvases.length) {
+              DATA.canvases = [{ id: 'c1', createdAt: Date.now(), ratio: '9:13', size: 'medium' }];
+            }
+            if (DATA.settings) DATA.settings.theme = theme;
+            let finalId = '';
+            if (!forceNew && targetId) {
+              const picked = canvasOf(targetId);
+              if (picked && normRatio(picked.ratio) === ratio && normSize(picked.size) === bsize) finalId = picked.id;
+            }
+            if (!finalId && !forceNew) {
+              let match = null;
+              for (let i = DATA.canvases.length - 1; i >= 0; i--) {
+                const c = DATA.canvases[i];
+                if (c && normRatio(c.ratio) === ratio && normSize(c.size) === bsize) { match = c; break; }
+              }
+              if (match) finalId = match.id;
+            }
+            if (!finalId) {
+              const nc = { id: newCanvasId(), createdAt: Date.now(), ratio: ratio, size: bsize };
+              DATA.canvases.push(nc);
+              finalId = nc.id;
+            }
+            if (DATA.currentCanvasId !== finalId) DATA.currentCanvasId = finalId;
+            work.canvasId = finalId;
+            DATA.works.push(work);
+            trimSnowWorks();
+            DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: work.createdAt, read: true });
+            save(['works', 'messages', 'canvases', 'settings']);
+            committed = true;
+            ok = true;
+          });
+          return ok;
+        };
+        commit = commitWork;
+        if (!defer) commitWork();
       });
     } else {
       const text = String(input == null ? '' : input).replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -5533,10 +5593,11 @@
         DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: now, read: true });
         save();
       });
+      commit = function () { return true; };
     }
     if (!work) { if (cb) cb(null); return; }
     workImageDataUrl(work, function (dataUrl) {
-      if (cb) cb(dataUrl ? { kind: 'image', src: dataUrl, text: cap, snow: 1 } : null);
+      if (cb) cb(dataUrl ? { kind: 'image', src: dataUrl, text: cap, snow: 1 } : null, commit);
     }, outOpts);
   }
 
@@ -5547,11 +5608,17 @@
     quickInfo: quickInfo,
     quickPreview: quickPreviewSvg,
     quickAddText: quickAddText,
+    quickFitObjects: quickFitObjects,
     quickHitText: quickHitText,
     quickColors: quickColors,
     quickPaintColor: quickPaintColor,
     data: function () { return ensureData(); },
-    pool: function () { ensureData(); return poolCards(); },
+    pool: function (cid) {
+      const c = String(cid || '');
+      if (c && c !== dataCid) return withContactData(c, function () { return poolCards(); });
+      ensureData();
+      return poolCards();
+    },
     checkActive: function () { ensureData(); return activeTick(); },
     checkStart: checkStart,
     checkPending: checkPending,

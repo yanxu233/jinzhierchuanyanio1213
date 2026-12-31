@@ -150,6 +150,26 @@
   }
   function openCallChoice() {
     closeCallChoice();
+    if (POV) { toast('梦角视角不能发起通话'); return; }
+    var ucid = chatCid();
+    var uname = chatPeerName(ucid);
+    try {
+      var host = window.top || window.parent;
+      if (host && host !== window) {
+        if (host.YanioChatCall && typeof host.YanioChatCall.choose === 'function') {
+          host.YanioChatCall.choose(null, { app: 'chat', cid: ucid, name: uname });
+          return;
+        }
+        if (typeof host.postMessage === 'function') {
+          host.postMessage({ type: 'yanio:open-call-pick', cid: ucid, name: uname }, '*');
+          return;
+        }
+      }
+    } catch (e) {}
+    if (window.YanioChatCall && typeof window.YanioChatCall.choose === 'function') {
+      window.YanioChatCall.choose(null, { app: 'chat', cid: ucid, name: uname });
+      return;
+    }
     var layer = document.createElement('div');
     layer.className = 'plus-call-layer';
     layer.innerHTML =
@@ -157,6 +177,7 @@
       '<div class="plus-call-panel" role="dialog" aria-modal="true" aria-label="选择通话方式">' +
         '<button type="button" class="plus-call-btn" data-call-mode="voice">语音通话</button>' +
         '<button type="button" class="plus-call-btn" data-call-mode="video">视频通话</button>' +
+        '<button type="button" class="plus-call-btn" data-call-hang="1">挂机通话（只挂小框）</button>' +
       '</div>' +
       '<button type="button" class="plus-call-cancel" data-call-close>取消</button>';
     app.appendChild(layer);
@@ -165,6 +186,18 @@
       var t = ev.target;
       if (!t || !t.closest) return;
       if (t.closest('[data-call-close]')) { closeCallChoice(); return; }
+      if (t.closest('[data-call-hang]')) {
+        closeCallChoice();
+        if (POV) { toast('梦角视角不能发起通话'); return; }
+        var hcid = chatCid();
+        var hposted = postParent({ type: 'yanio:start-call', mode: 'voice', hang: true, cid: hcid, name: chatPeerName(hcid) });
+        if (!hposted) {
+          if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
+            window.YanioChatCall.start({ app: 'chat', cid: hcid, name: chatPeerName(hcid), mode: 'voice', hang: true });
+          } else toast('通话功能还没准备好');
+        }
+        return;
+      }
       var modeBtn = t.closest('[data-call-mode]');
       if (modeBtn) {
         var mode = modeBtn.getAttribute('data-call-mode') === 'video' ? 'video' : 'voice';

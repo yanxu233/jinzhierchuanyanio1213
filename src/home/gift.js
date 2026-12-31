@@ -549,10 +549,10 @@
       wish: String(rec.wish || '').slice(0, 60),
       gid: String(rec.gid || '').slice(0, 40),
       recordId: String(rec.id || '').slice(0, 40),
-      shop: 1,
-      needReply: 1
+      shop: 1
     };
-    if (typeof rec.img === 'string' && /^data:image\//i.test(rec.img) && rec.img.length <= 400000) gift.img = rec.img;
+    const imgRef = giftImgRef(rec.img);
+    if (imgRef) gift.img = imgRef;
     const msg = {
       id: 'g_' + String(rec.id || uid('gfr')),
       from: 'me', kind: 'gift', text: '', img: '', at: Number(rec.at) || Date.now(), gift: gift
@@ -567,6 +567,23 @@
   }
   function uid(p) { return (p || 'gf') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function round2(n) { const v = Number(n); return isFinite(v) ? Math.round(v * 100) / 100 : 0; }
+  /* 手作礼物配图落到媒体库，聊天消息里只存 mref，避免把 dataURL 重复塞进 7 个聊天存储 */
+  function giftImgRef(v) {
+    const s = typeof v === 'string' ? v : '';
+    if (!s) return '';
+    if (s.indexOf('mref:') === 0) return s;
+    if (!/^data:image\//i.test(s)) return '';
+    try {
+      const M = window.Y && Y.store && Y.store.media;
+      if (M && typeof M.hold === 'function') {
+        const ref = M.hold(s, 'gift');
+        if (ref && ref.indexOf('mref:') === 0) return ref;
+      }
+    } catch (e) {}
+    return s.length <= 400000 ? s : '';
+  }
+  const GIFT_BOXES = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
+  function giftBoxOk(b) { return GIFT_BOXES.indexOf(String(b || '')) >= 0; }
 
   function normalize(raw) {
     const out = { v: 1, wallet: { me: DEFAULT_WALLET }, myGoods: [], records: [], recentCats: [] };
@@ -610,7 +627,8 @@
           openDue: Number(r.openDue) || 0,
           status: r.status === 'opened' ? 'opened' : 'pending',
           reply: String(r.reply || '').slice(0, 60),
-          source: r.source === 'vchat' ? 'vchat' : 'gift'
+          source: r.source === 'vchat' ? 'vchat' : 'gift',
+          box: giftBoxOk(r.box) ? String(r.box) : ''
         });
       });
       out.records.sort(function (a, b) { return b.at - a.at; });
@@ -708,17 +726,46 @@
   }
 
   /* ---------------- 清理 / 待送达 ---------------- */
+  function giftReplyAllowed(box, cid) {
+    try {
+      const P = window.YanioChatPerm || (window.Y && Y.chatPerm);
+      if (P && typeof P.can === 'function') return !!P.can('reply', box, cid);
+    } catch (e) {}
+    return true;
+  }
+  /* 开礼后把随机感谢作为对方消息投到当初送礼的那个聊天框（7 框统一） */
+  function deliverGiftReply(d) {
+    if (!d || !d.cid || !giftBoxOk(d.box)) return false;
+    if (!giftReplyAllowed(d.box, d.cid)) return true;
+    if (!H || !H.chatBox || typeof H.chatBox.deliver !== 'function') {
+      if (!d._tries) d._tries = 0;
+      if (d._tries++ < 6) {
+        setTimeout(function () { try { deliverGiftReply(d); } catch (e) {} }, 700);
+      }
+      return false;
+    }
+    try {
+      return !!H.chatBox.deliver(d.box, d.cid, { text: d.text, at: Date.now() }, { from: 'ta' });
+    } catch (e) { return false; }
+  }
   function reconcile() {
     const now = Date.now();
     let count = 0;
+    const deliveries = [];
     DB.records.forEach(function (r) {
       if (r.from !== 'me' || r.status !== 'pending') return;
       if (!r.openDue || r.openDue > now) return;
       r.status = 'opened';
       r.reply = REPLIES[Math.floor(Math.random() * REPLIES.length)];
       count++;
+      if (giftBoxOk(r.box) && r.cid && r.reply) {
+        deliveries.push({ box: String(r.box), cid: String(r.cid), text: r.reply });
+      }
     });
-    if (count) save();
+    if (count) {
+      save();
+      deliveries.forEach(function (d) { setTimeout(function () { try { deliverGiftReply(d); } catch (e) {} }, 30); });
+    }
     return count;
   }
 
@@ -1024,7 +1071,8 @@
       cat: g.cat || '', wish: g.wish || '', note: String(note || '').trim() || g.wish || '一份小礼物',
       recordId: rec.id
     };
-    if (typeof rec.img === 'string' && /^data:image\//i.test(rec.img) && rec.img.length <= 400000) gf.img = rec.img;
+    const imgRef = giftImgRef(rec.img);
+    if (imgRef) gf.img = imgRef;
     /* 7 个聊天框统一发结构化礼物消息，由各聊天页渲染礼物卡片 */
     return deliverViaChatBox(box, cid, {
       kind: 'gift', text: '[礼物] ' + g.name, at: rec.at, gift: gf
@@ -1267,12 +1315,13 @@
     }
     DB.wallet.me -= g.fen;
     const now = Date.now();
+    const box = normalizeBox(state.box || state.fromBox || 'chat');
     const rec = {
       id: uid('gfr'), cid: String(state.cid), from: 'me', gid: g.id,
       name: g.name, emoji: g.emoji, img: g.img || '', fen: g.fen, cat: g.cat,
       wish: g.wish, note: note, at: now,
       openDue: now + 2600 + Math.random() * 4200,
-      status: 'pending', reply: '', source: 'gift'
+      status: 'pending', reply: '', source: 'gift', box: box
     };
     DB.records.unshift(rec);
     if (DB.records.length > 240) DB.records.length = 240;
@@ -1280,7 +1329,6 @@
     try { scheduleGiftBg(); } catch (e) {}
     const targetCid = String(state.cid);
     const nm = contactName(targetCid);
-    const box = normalizeBox(state.box || state.fromBox || 'chat');
     const delivered = deliverGift(box, targetCid, rec, g, note);
     state.tab = 'records';
     state.lastTab = 'records';
@@ -1548,6 +1596,7 @@
     }
     if (g.fen > DB.wallet.me) return { ok: false, error: '余额不足，先充值', low: true };
     const cleanNote = String(note == null ? '' : note).trim().slice(0, 120) || g.wish || '一份小礼物';
+    const targetBox = normalizeBox(box || 'chat');
     DB.wallet.me -= g.fen;
     const now = Date.now();
     const rec = {
@@ -1555,24 +1604,28 @@
       name: g.name, emoji: g.emoji || '🎁', img: g.img || '', fen: g.fen, cat: g.cat,
       wish: g.wish || '', note: cleanNote, at: now,
       openDue: now + 2600 + Math.random() * 4200,
-      status: 'pending', reply: '', source: 'gift'
+      status: 'pending', reply: '', source: 'gift', box: targetBox
     };
     DB.records.unshift(rec);
     if (DB.records.length > 240) DB.records.length = 240;
     save();
     try { scheduleGiftBg(); } catch (e) {}
     let delivered = false;
-    if (String(box || '') === 'vchat') delivered = appendVchatGift(rec);
+    if (targetBox === 'vchat') delivered = appendVchatGift(rec);
     return {
       ok: true,
       rec: rec,
       delivered: delivered,
-      gift: { id: g.id, name: g.name, emoji: g.emoji || '🎁', fen: g.fen, cat: g.cat || '', wish: g.wish || '', note: cleanNote }
+      gift: {
+        id: g.id, name: g.name, emoji: g.emoji || '🎁', fen: g.fen, cat: g.cat || '', wish: g.wish || '',
+        note: cleanNote, img: giftImgRef(g.img)
+      }
     };
   }
   window.YanioGift = {
     quickData: quickData,
-    quickSend: quickSend
+    quickSend: quickSend,
+    imgRef: giftImgRef
   };
 
   H.register('gift', { title: '商城', build: build });

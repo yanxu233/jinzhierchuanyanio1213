@@ -479,6 +479,22 @@
       audio: String(item.audio || v.audio || '')
     };
     if (item.card && typeof item.card === 'object') p.card = item.card;
+    if (rawKind === 'gift' && item.gift && typeof item.gift === 'object') {
+      const g = item.gift;
+      const gift = {
+        gid: String(g.gid || '').slice(0, 40),
+        name: String(g.name || '').slice(0, 20),
+        emoji: String(g.emoji || '🎁').slice(0, 8) || '🎁',
+        fen: Math.max(0, Math.round(Number(g.fen) || 0)),
+        cat: String(g.cat || '').slice(0, 12),
+        wish: String(g.wish || '').slice(0, 60),
+        note: String(g.note || '').slice(0, 120),
+        recordId: String(g.recordId || '').slice(0, 40)
+      };
+      const gi = typeof g.img === 'string' ? g.img : '';
+      if (/^mref:/i.test(gi) || (/^data:image\//i.test(gi) && gi.length <= 400000)) gift.img = gi;
+      p.gift = gift;
+    }
     if (item.alt) p.alt = String(item.alt);
     if (item.sticker || rawKind === 'sticker') p.sticker = 1;
     if (item.big) p.big = 1;
@@ -552,6 +568,11 @@
     const m = { id: uidOf('fwd-'), from: (who === 'them' || who === 'ta') ? 'ta' : 'me', at: Date.now(), fwd: source || '消息' };
     if (opts && opts.viaPhone) m.viaPhone = 1;
     if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard && p.fwdCard.kind === 'gift' && p.gift) {
+      m.kind = 'gift'; m.gift = p.gift;
+      m.text = p.text || ('[礼物] ' + (String(p.gift.name || '').trim() || '一份礼物'));
+      return m;
+    }
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'gif' || kind === 'pic') kind = 'image';
@@ -582,6 +603,11 @@
     const m = { from: who === 'me' ? 'me' : 'them', at: Date.now(), fwd: source || '消息' };
     if (opts && opts.viaPhone) m.viaPhone = 1;
     if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard && p.fwdCard.kind === 'gift' && p.gift) {
+      m.kind = 'gift'; m.gift = p.gift;
+      m.text = p.text || ('[礼物] ' + (String(p.gift.name || '').trim() || '一份礼物'));
+      return m;
+    }
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'pic' || kind === 'gif') kind = 'image';
@@ -612,6 +638,11 @@
     const m = { id: uidOf('fwd-q-'), from: who === 'me' ? 'me' : 'ta', at: Date.now(), read: who === 'me', fwd: source || '消息' };
     if (opts && opts.viaPhone) m.viaPhone = 1;
     if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard && p.fwdCard.kind === 'gift' && p.gift) {
+      m.kind = 'gift'; m.gift = p.gift;
+      m.text = p.text || ('[礼物] ' + (String(p.gift.name || '').trim() || '一份礼物'));
+      return m;
+    }
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'pic' || kind === 'gif') kind = 'image';
@@ -641,6 +672,11 @@
     const m = { id: uidOf('fwd-v-'), from: who === 'me' ? 'me' : 'them', at: Date.now(), fwd: source || '消息' };
     if (opts && opts.viaPhone) m.viaPhone = 1;
     if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard && p.fwdCard.kind === 'gift' && p.gift) {
+      m.kind = 'gift'; m.gift = p.gift;
+      m.text = p.text || ('[礼物] ' + (String(p.gift.name || '').trim() || '一份礼物'));
+      return m;
+    }
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'pic' || kind === 'gif') kind = 'image';
@@ -668,6 +704,11 @@
     const m = { id: uidOf('fwd-m-'), from: who === 'me' ? 'me' : 'ta', at: Date.now(), read: who === 'me', fwd: source || '消息' };
     if (opts && opts.viaPhone) m.viaPhone = 1;
     if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard && p.fwdCard.kind === 'gift' && p.gift) {
+      m.type = 'gift'; m.kind = 'gift'; m.gift = p.gift;
+      m.text = p.text || ('[礼物] ' + (String(p.gift.name || '').trim() || '一份礼物'));
+      return m;
+    }
     if (p.fwdCard) { m.type = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'image' || kind === 'pic' || kind === 'gif' || (kind === 'sticker' && p.img)) {
@@ -864,6 +905,11 @@
     const m = { id: uidOf('fwd-tc-'), from: who === 'me' ? 'me' : 'ta', at: Date.now(), fwd: source || '消息' };
     if (opts && opts.viaPhone) m.viaPhone = 1;
     if (p.fwdVia) m.fwdVia = p.fwdVia;
+    if (p.fwdCard && p.fwdCard.kind === 'gift' && p.gift) {
+      m.kind = 'gift'; m.gift = p.gift;
+      m.text = p.text || ('[礼物] ' + (String(p.gift.name || '').trim() || '一份礼物'));
+      return m;
+    }
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'pic' || kind === 'gif') kind = 'image';

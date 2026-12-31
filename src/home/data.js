@@ -183,7 +183,7 @@
     const out = [];
     allChatDocs().forEach(function (d) {
       (d.messages || []).forEach(function (m) {
-        if (m && typeof m === 'object' && (+m.at || 0) > 0 && m.kind !== 'quiet') out.push(m);
+        if (m && typeof m === 'object' && (+m.at || 0) > 0 && m.kind !== 'quiet' && m.kind !== 'call') out.push(m);
       });
     });
     return out;
@@ -275,7 +275,7 @@
     const list = [];
     docsWith.forEach(function (x) {
       (x.doc.messages || []).forEach(function (m) {
-        if (m && typeof m === 'object' && (+m.at || 0) > 0 && m.kind !== 'quiet') list.push(m);
+        if (m && typeof m === 'object' && (+m.at || 0) > 0 && m.kind !== 'quiet' && m.kind !== 'call') list.push(m);
       });
     });
     const p = doc.profile || {};

@@ -25,11 +25,18 @@
      - NATIVE_TS_KEY 存在原生 localStorage：IDB 不可用退回原生模式时记录每个键的写入时间。 */
   var META_KEY = '__yanio_store_meta';
   var WAL_PREFIX = '__yanio_wal:';
+  var WAL_VALUE_PREFIX = '__yanio_walv:';
   var NATIVE_TS_KEY = '__yanio_native_ts';
+  var NATIVE_TS_PREFIX = '__yanio_nts:';
   /* 单条写前日志上限：聊天存档 / 动态资料 / 雪迹等大值同步写进原生 localStorage 会
      卡主线程并很快顶满同源配额（之前导致后续小键 WAL 也写不进、退出后被回滚）。
      大值平时只走 IndexedDB 事务，切后台 / 关页面时再补一份 WAL 兜底。 */
   var WAL_MAX_CHARS = 120000;
+  /* 离开页面时强制补写的 WAL 上限：再大就只依赖 IndexedDB 事务，避免关闭页面时
+     JSON 转义 + 同步 localStorage 卡住主线程并必然撞配额 */
+  var WAL_FORCE_MAX_CHARS = 400000;
+  /* 已删除键的时间戳在 meta.ts 里保留 7 天，用来拦住旧原生副本 / 残留 WAL 把它复活 */
+  var META_TS_KEEP_MS = 7 * 24 * 3600 * 1000;
   /* 跨窗口广播内联值的上限：超过它只广播失效信号，其它窗口在事务落盘后按需从
      IndexedDB 回读，避免整份聊天 / 存档每次写入都结构化克隆给所有 iframe。 */
   var SYNC_MAX_CHARS = 65536;
@@ -88,7 +95,9 @@
   var staleInvalTimer = null;
   var staleInvalDelay = 2000;
   var health = { ok: true, failures: 0, retryCount: 0, lastFailAt: 0, lastOkAt: 0, message: '' };
-  var meta = { v: 1, ts: {} };
+  var meta = { v: 1, ts: {}, lc: 0 };
+  var hydrateFailReason = '';
+  var hydratePhase = 'open';
   var lastStamp = 0;
   var nativeTsHooked = false;
   var flushing = false;
@@ -119,21 +128,65 @@
     return typeof key === 'string' && key.indexOf('yanio.') === 0;
   }
   function walKeyFor(key) { return WAL_PREFIX + encodeURIComponent(String(key)); }
+  function walValueKeyFor(key) { return WAL_VALUE_PREFIX + encodeURIComponent(String(key)); }
+  /* 写前日志分两个原生键：值本身原样存（不再整串 JSON 转义一遍，省内存也省主线程），
+     元数据只存 "<时间戳>:v" / "<时间戳>:d" 的小字符串；兼容旧版 {"t","v"} 封装。 */
   function writeWal(key, value, ts, force) {
     if (!nativeLS) return false;
     if (!isYanioKey(key)) return false;
     var s = value == null ? null : String(value);
     if (!force && s != null && s.length > WAL_MAX_CHARS) return false;
+    if (force && s != null && s.length > WAL_FORCE_MAX_CHARS) return false;
     try {
-      nativeLS.setItem(walKeyFor(key), JSON.stringify({ t: ts, v: s }));
+      var metaRaw = ts + ':' + (s == null ? 'd' : 'v');
+      if (s == null) {
+        nativeLS.setItem(walKeyFor(key), metaRaw);
+        nativeLS.removeItem(walValueKeyFor(key));
+      } else {
+        nativeLS.setItem(walValueKeyFor(key), s);
+        try {
+          nativeLS.setItem(walKeyFor(key), metaRaw);
+        } catch (eMeta) {
+          /* 元数据没写进去时不能留下新值配旧时间戳的错配：清掉值键，按缺失跳过 */
+          try { nativeLS.removeItem(walValueKeyFor(key)); } catch (eVal) {}
+          return false;
+        }
+      }
       return true;
     } catch (e) {
       /* 原生 localStorage 配额不足时不阻塞内存 / IDB 写入；IDB 正常时不影响保存 */
       return false;
     }
   }
+  /* 解析一条 WAL 元数据；新格式值另存，旧格式把值内联在 JSON 里。 */
+  function parseWalRecord(key, rawMeta) {
+    if (rawMeta == null) return null;
+    var m = String(rawMeta);
+    if (m.charAt(0) === '{') {
+      try {
+        var rec = JSON.parse(m);
+        if (rec && typeof rec === 'object') {
+          var lt = Number(rec.t) || 0;
+          if (lt > 0) return { t: lt, value: rec.v == null ? null : String(rec.v), legacy: true };
+        }
+      } catch (e) {}
+      return null;
+    }
+    var idx = m.indexOf(':');
+    if (idx <= 0) return null;
+    var t = Number(m.slice(0, idx));
+    if (!(t > 0)) return null;
+    var flag = m.slice(idx + 1);
+    if (flag === 'd') return { t: t, value: null, legacy: false };
+    if (flag !== 'v') return null;
+    var rawVal = null;
+    try { rawVal = nativeLS ? nativeLS.getItem(walValueKeyFor(key)) : null; } catch (e) {}
+    if (rawVal == null) return { t: t, value: undefined, missing: true, legacy: false };
+    return { t: t, value: String(rawVal), legacy: false };
+  }
   function flushWalForUnflushed() {
-    /* 离开页面 / 切后台：把还没落盘的大值也同步补一份 WAL，尽量降低被系统杀掉时丢数据的概率 */
+    /* 离开页面 / 切后台：把还没落盘的值同步补一份 WAL，尽量降低被系统杀掉时丢数据的概率；
+       超过 WAL_FORCE_MAX_CHARS 的大值不硬写，避免关闭页面时卡死并必然撞配额 */
     try {
       if (inflightBatch && inflightBatch.length) {
         inflightBatch.forEach(function (entry) {
@@ -162,29 +215,41 @@
     if (!nativeLS) return out;
     try {
       var raw = nativeLS.getItem(NATIVE_TS_KEY);
-      if (!raw) return out;
-      var parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        Object.keys(parsed).forEach(function (k) {
-          var n = Number(parsed[k]);
-          if (isFinite(n) && n > 0) out[String(k)] = n;
-        });
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          Object.keys(parsed).forEach(function (k) {
+            var n = Number(parsed[k]);
+            if (isFinite(n) && n > 0) out[String(k)] = n;
+          });
+        }
+      }
+    } catch (e) {}
+    try {
+      for (var i = 0; i < nativeLS.length; i++) {
+        var pk = nativeLS.key(i);
+        if (!pk || pk.indexOf(NATIVE_TS_PREFIX) !== 0) continue;
+        var key = '';
+        try { key = decodeURIComponent(pk.slice(NATIVE_TS_PREFIX.length)); } catch (e) { continue; }
+        if (!isYanioKey(key)) continue;
+        var t = Number(nativeLS.getItem(pk));
+        if (isFinite(t) && t > 0 && !(out[key] > t)) out[key] = t;
       }
     } catch (e) {}
     return out;
   }
+  function setNativeTs(key, ts) {
+    if (!nativeLS) return;
+    try { nativeLS.setItem(NATIVE_TS_PREFIX + encodeURIComponent(String(key)), String(ts)); } catch (e) {}
+  }
   function markNativeTs(keys, tsMap) {
     if (!nativeLS || !keys || !keys.length) return;
-    try {
-      var map = readNativeTs();
-      keys.forEach(function (k) {
-        if (!isYanioKey(k)) return;
-        var t = tsMap && tsMap[k] ? Number(tsMap[k]) : 0;
-        if (!(t > 0)) t = nextStamp();
-        if (!(map[k] > t)) map[k] = t;
-      });
-      nativeLS.setItem(NATIVE_TS_KEY, JSON.stringify(map));
-    } catch (e) {}
+    keys.forEach(function (k) {
+      if (!isYanioKey(k)) return;
+      var t = tsMap && tsMap[k] ? Number(tsMap[k]) : 0;
+      if (!(t > 0)) t = nextStamp();
+      setNativeTs(k, t);
+    });
   }
   function dropWal(key, ts) {
     if (!nativeLS) return;
@@ -192,13 +257,37 @@
       var k = walKeyFor(key);
       var raw = nativeLS.getItem(k);
       if (!raw) return;
-      var rec = null;
-      try { rec = JSON.parse(raw); } catch (e) { rec = null; }
+      var rec = parseWalRecord(key, raw);
       /* 只删这次真正落盘的那一条：期间若同一键又更新过（t 更大），保留给下次启动恢复 */
-      if (!rec || !ts || Number(rec.t || 0) <= ts) nativeLS.removeItem(k);
+      if (!rec || !ts || rec.t <= ts) {
+        nativeLS.removeItem(k);
+        try { nativeLS.removeItem(walValueKeyFor(key)); } catch (e1) {}
+      }
     } catch (e) {
       try { nativeLS.removeItem(walKeyFor(key)); } catch (e2) {}
+      try { nativeLS.removeItem(walValueKeyFor(key)); } catch (e3) {}
     }
+  }
+  function cleanupOrphanWalValues() {
+    if (!nativeLS) return;
+    try {
+      var list = [];
+      for (var i = 0; i < nativeLS.length; i++) {
+        var k = nativeLS.key(i);
+        if (k && k.indexOf(WAL_VALUE_PREFIX) === 0) list.push(k);
+      }
+      list.forEach(function (vk) {
+        var enc = vk.slice(WAL_VALUE_PREFIX.length);
+        var metaK = WAL_PREFIX + enc;
+        var metaRaw = null;
+        try { metaRaw = nativeLS.getItem(metaK); } catch (e) {}
+        if (metaRaw == null) { try { nativeLS.removeItem(vk); } catch (e1) {} return; }
+        var key = '';
+        try { key = decodeURIComponent(enc); } catch (e) { key = ''; }
+        var rec = key ? parseWalRecord(key, metaRaw) : null;
+        if (!rec || rec.legacy || rec.value == null) { try { nativeLS.removeItem(vk); } catch (e2) {} }
+      });
+    } catch (e) {}
   }
   /* 粗略取一份 JSON 里最大的毫秒级时间戳（用于旧版没有元数据时判断 IDB / 原生哪份更新） */
   function freshnessOf(raw) {
@@ -280,7 +369,17 @@
       splitValueChunks: function (s) { return splitValueChunks(s); },
       chunkHash: function (s) { return chunkHash(s); },
       diffValueChunks: function (oldRaw, oldEntry, newStr) { return diffValueChunks(oldRaw, oldEntry, newStr); },
-      isRelaxedKey: function (k) { return isRelaxedKey(k); }
+      isRelaxedKey: function (k) { return isRelaxedKey(k); },
+      writeWal: function (key, value, ts, force) { return writeWal(key, value, ts, force); },
+      dropWal: function (key, ts) { return dropWal(key, ts); },
+      readWal: function (key) {
+        var metaKey = walKeyFor(key);
+        var valueKey = walValueKeyFor(key);
+        var raw = nativeLS ? nativeLS.getItem(metaKey) : null;
+        var valRaw = nativeLS ? nativeLS.getItem(valueKey) : null;
+        return { metaKey: metaKey, valueKey: valueKey, raw: raw, valueRaw: valRaw, rec: parseWalRecord(key, raw) };
+      },
+      parseWalRecord: function (key, raw) { return parseWalRecord(key, raw); }
     },
     /* 仅在 IndexedDB 内存 shim 生效时提供键版本号；退回原生模式返回 null，调用方走字符串指纹。 */
     rev: function (key) {
@@ -290,18 +389,22 @@
     },
     /* 原生 localStorage 里的写前日志（临时副本）占用：只做诊断展示，不暴露业务键 */
     walStats: function () {
-      var count = 0, bytes = 0;
+      var count = 0, bytes = 0, metaCount = 0;
       if (nativeLS) {
         try {
           for (var i = 0; i < nativeLS.length; i++) {
             var k = nativeLS.key(i);
-            if (k && k.indexOf(WAL_PREFIX) === 0) {
-              count++;
+            if (!k) continue;
+            if (k.indexOf(WAL_PREFIX) === 0) {
+              metaCount++;
+              bytes += (k.length + (nativeLS.getItem(k) || '').length) * 2;
+            } else if (k.indexOf(WAL_VALUE_PREFIX) === 0) {
               bytes += (k.length + (nativeLS.getItem(k) || '').length) * 2;
             }
           }
         } catch (e) {}
       }
+      count = metaCount;
       return { count: count, bytes: bytes };
     },
     flush: function () {
@@ -332,26 +435,35 @@
     bulkEnd: function () {
       if (bulkDepth > 0) bulkDepth--;
       if (bulkDepth > 0) return;
-      if (pending.size && !flushing) Promise.resolve().then(function () { runFlush(); });
-      /* 让其它 iframe / 标签页重新加载，避免它们拿旧内存快照覆盖刚导入的数据 */
-      try {
-        var reloadMsg = { id: tabId + ':' + (++syncSeq), tab: tabId, reload: true };
-        if (channel) {
-          channel.postMessage(reloadMsg);
-        } else {
-          if (window.parent && window.parent !== window) window.parent.postMessage({ __yanioSync: 1, d: reloadMsg }, '*');
-          var frames = document.querySelectorAll('iframe');
-          for (var i = 0; i < frames.length; i++) {
-            try { frames[i].contentWindow.postMessage({ __yanioSync: 1, d: reloadMsg }, '*'); } catch (e2) {}
+      function notifyReload() {
+        /* 让其它 iframe / 标签页重新加载，避免它们拿旧内存快照覆盖刚导入的数据 */
+        try {
+          var reloadMsg = { id: tabId + ':' + (++syncSeq), tab: tabId, reload: true };
+          if (channel) {
+            channel.postMessage(reloadMsg);
+          } else {
+            if (window.parent && window.parent !== window) window.parent.postMessage({ __yanioSync: 1, d: reloadMsg }, '*');
+            var frames = document.querySelectorAll('iframe');
+            for (var i = 0; i < frames.length; i++) {
+              try { frames[i].contentWindow.postMessage({ __yanioSync: 1, d: reloadMsg }, '*'); } catch (e2) {}
+            }
           }
+        } catch (e) {}
+        if (clientSubs.size) {
+          clientSubs.forEach(function (fn) {
+            try { fn({ reload: true }); } catch (e) {}
+          });
         }
-      } catch (e) {}
-      if (clientSubs.size) {
-        clientSubs.forEach(function (fn) {
-          try { fn({ reload: true }); } catch (e) {}
-        });
+        try { notifyLocalWrite(null); } catch (e) {}
       }
-      try { notifyLocalWrite(null); } catch (e) {}
+      /* 必须等这批写入真正落盘后再通知其它窗口重载，否则对方可能先读到旧数据；
+         IDB 写失败/重试期间也不阻塞通知（flush 会 resolve false） */
+      if (mode === 'idb' && (pending.size || flushing)) {
+        Promise.resolve(window.YanioStorage.flush()).then(notifyReload, notifyReload);
+      } else {
+        if (pending.size) Promise.resolve().then(function () { runFlush(); });
+        notifyReload();
+      }
     }
   };
 
@@ -402,14 +514,17 @@
       if (pending.has(k)) return; /* 已有更新的待写值 */
       var cur = mem.has(k) ? mem.get(k) : null;
       var val = rec.value;
-      if (val != null && cur != null && cur !== val) {
-        /* 失败期间其它窗口可能写过新值：合并后再重试，别把远端改动盖掉 */
-        val = mergeRawValues(rec.base, val, cur);
+      var nextBase = rec.base;
+      if (val != null && cur != null) {
+        /* 失败期间其它窗口可能写过新值：合并后再重试，别把远端改动盖掉；
+           合并后基线推进到远端最新值，后续冲突才不会总是偏向本地 */
+        if (cur !== val) val = mergeRawValues(rec.base, val, cur);
+        nextBase = cur;
       }
       /* 多段事务可能在中间失败：已写过的键也要重新补写，保证整批最终一致 */
       pending.set(k, val);
       pendingTs.set(k, nextStamp());
-      pendingBase.set(k, rec.base);
+      pendingBase.set(k, nextBase);
       pendingSignal.set(k, { quiet: false, baseTs: Number(rec.baseTs) || 0 });
       if (val != null) {
         if (cur !== val) { mem.set(k, val); memKeysCache = null; }
@@ -611,81 +726,130 @@
     return items;
   }
 
+  /* 启动时一次性把所有键与分块在同一个只读事务里读完：
+     - 同一事务=同一快照，不会出现「旧 manifest + 已被并发提交删掉的新块」的撕裂；
+     - 每块只读一次（旧实现 cursor 扫一遍再逐 manifest 重读一遍）；
+     - 任意 manifest 引用的分块缺失 / 读取失败都整体判失败，不再静默丢键后覆盖历史。 */
   function readAll(database) {
     return new Promise(function (resolve) {
+      var done = false;
+      function finish(v) {
+        if (done) return;
+        done = true;
+        resolve(v);
+      }
       try {
         var tx = database.transaction(STORE, 'readonly');
         var store = tx.objectStore(STORE);
         var out = new Map();
-        var manifests = new Map();
         chunkIndex.clear();
         chunkLastRaw.clear();
-        var req = store.openCursor();
-        req.onsuccess = function () {
-          var cur = req.result;
-          if (cur) {
-            var k = String(cur.key);
-            var v = cur.value;
-            if (k.indexOf(CHUNK_PREFIX) === 0) {
-              /* 分块记录先不装内存：下面对每个 manifest 逐个取块组装，降低启动时双份峰值 */
-            } else if (v && typeof v === 'object' && v.__yanio_chunks) {
-              manifests.set(k, Array.isArray(v.hashes) ? v.hashes.slice() : []);
-            } else {
-              out.set(k, v == null ? '' : String(v));
-            }
-            try { cur.continue(); } catch (e) { resolve(out); }
-          } else {
-            var keys = Array.from(manifests.keys());
-            function next(i) {
-              if (i >= keys.length) { resolve(out); return; }
-              var key = keys[i];
-              var hashes = manifests.get(key);
-              if (!hashes.length) {
-                out.set(key, '');
-                chunkIndex.set(key, { hashes: [], lens: [] });
-                chunkLastRaw.set(key, '');
-                next(i + 1);
-                return;
-              }
-              var finished = false;
-              var finishOne = function (ok) {
-                if (finished) return;
-                finished = true;
-                if (ok) {
-                  var lens = [];
-                  for (var li = 0; li < parts.length; li++) lens.push(parts[li].length);
-                  var raw = parts.join('');
-                  out.set(key, raw);
-                  chunkIndex.set(key, { hashes: hashes, lens: lens });
-                  chunkLastRaw.set(key, raw);
-                }
-                next(i + 1);
-              };
-              var parts = new Array(hashes.length);
-              try {
-                var tx2 = database.transaction(STORE, 'readonly');
-                var st2 = tx2.objectStore(STORE);
-                var left = hashes.length;
-                var failed = false;
-                hashes.forEach(function (h, idx) {
-                  var rq = st2.get(chunkKeyFor(key, h));
-                  rq.onsuccess = function () {
-                    if (finished || failed) return;
-                    if (rq.result == null) { failed = true; finishOne(false); return; }
-                    parts[idx] = String(rq.result);
-                    if (--left === 0) finishOne(true);
-                  };
-                  rq.onerror = function () { if (!finished && !failed) { failed = true; finishOne(false); } };
-                });
-                tx2.onabort = function () { if (!finished && !failed) { failed = true; finishOne(false); } };
-              } catch (e) { finishOne(false); }
-            }
-            next(0);
+        var outstanding = 0;
+        var reading = false;
+        function fail() { finish(null); }
+        function settleIfDone() {
+          if (reading && outstanding <= 0) finish(out);
+        }
+        function readManifest(key, hashes) {
+          if (!hashes.length) {
+            out.set(key, '');
+            chunkIndex.set(key, { hashes: [], lens: [] });
+            chunkLastRaw.set(key, '');
+            return;
           }
-        };
-        req.onerror = function () { resolve(null); };
-        tx.onabort = function () { resolve(null); };
-      } catch (e) { resolve(null); }
+          /* 同一文档里重复的分块哈希只取一次 */
+          var uniq = [];
+          var posByHash = Object.create(null);
+          var positions = [];
+          for (var i = 0; i < hashes.length; i++) {
+            var h = hashes[i];
+            if (posByHash[h] == null) {
+              posByHash[h] = uniq.length;
+              uniq.push(h);
+            }
+            positions.push(posByHash[h]);
+          }
+          var parts = new Array(uniq.length);
+          var left = uniq.length;
+          outstanding++;
+          uniq.forEach(function (h, idx) {
+            var rq;
+            try { rq = store.get(chunkKeyFor(key, h)); }
+            catch (e) { fail(); return; }
+            rq.onsuccess = function () {
+              if (done) return;
+              if (rq.result == null) { fail(); return; }
+              parts[idx] = String(rq.result);
+              if (--left === 0) {
+                var all = [];
+                for (var pi = 0; pi < positions.length; pi++) all.push(parts[positions[pi]]);
+                var lens = [];
+                for (var li = 0; li < all.length; li++) lens.push(all[li].length);
+                var raw = all.join('');
+                out.set(key, raw);
+                chunkIndex.set(key, { hashes: hashes, lens: lens });
+                chunkLastRaw.set(key, raw);
+                outstanding--;
+                settleIfDone();
+              }
+            };
+            rq.onerror = fail;
+          });
+        }
+        function handleValue(key, value) {
+          if (value && typeof value === 'object' && value.__yanio_chunks) {
+            var hashes = Array.isArray(value.hashes) ? value.hashes.slice() : [];
+            readManifest(key, hashes);
+          } else {
+            out.set(key, value == null ? '' : String(value));
+          }
+        }
+        function startWithKeys(keys) {
+          if (done) return;
+          var dataKeys = [];
+          for (var i = 0; i < keys.length; i++) {
+            var k = String(keys[i]);
+            if (k.indexOf(CHUNK_PREFIX) === 0) continue;
+            dataKeys.push(k);
+          }
+          reading = true;
+          if (!dataKeys.length) { settleIfDone(); return; }
+          dataKeys.forEach(function (key) {
+            outstanding++;
+            var rq;
+            try { rq = store.get(key); }
+            catch (e) { outstanding--; fail(); return; }
+            rq.onsuccess = function () {
+              if (done) return;
+              handleValue(key, rq.result);
+              outstanding--;
+              settleIfDone();
+            };
+            rq.onerror = fail;
+          });
+        }
+        tx.onabort = fail;
+        tx.onerror = fail;
+        tx.oncomplete = function () { if (!done) finish(null); };
+        if (typeof store.getAllKeys === 'function') {
+          var keysReq = store.getAllKeys();
+          keysReq.onsuccess = function () { startWithKeys(keysReq.result || []); };
+          keysReq.onerror = fail;
+        } else {
+          var keys = [];
+          var curReq = store.openKeyCursor();
+          curReq.onsuccess = function () {
+            var cur = curReq.result;
+            if (cur) {
+              keys.push(cur.key);
+              try { cur.continue(); } catch (e) { fail(); }
+            } else {
+              startWithKeys(keys);
+            }
+          };
+          curReq.onerror = fail;
+        }
+      } catch (e) { finish(null); }
     });
   }
 
@@ -712,16 +876,18 @@
     catch (e) { return database.transaction(STORE, modeName); }
   }
 
+  /* 探测旧 yanio-chat 库：返回 { ok, db }。
+     ok=true 表示确认了库存在或不存在；ok=false 表示超时/报错，不能据此认定“没有旧数据”。 */
   function openLegacyChat() {
     return new Promise(function (resolve) {
-      if (!window.indexedDB) return resolve(null);
+      if (!window.indexedDB) return resolve({ ok: true, db: null });
       var req;
-      try { req = indexedDB.open(LEGACY_CHAT_DB); } catch (e) { return resolve(null); }
+      try { req = indexedDB.open(LEGACY_CHAT_DB); } catch (e) { return resolve({ ok: false, db: null }); }
       var settled = false;
       var timer = setTimeout(function () {
         /* iOS 存储繁忙时旧库探测不能把整次启动拖到 8 秒超时（会退回空的原生存储） */
         try { if (req.result && req.result.close) req.result.close(); } catch (e) {}
-        done(null);
+        done({ ok: false, db: null });
       }, 1800);
       function done(v) {
         if (settled) return;
@@ -733,43 +899,46 @@
         /* 旧库不存在：不新建，中止这次建库并视为没有旧数据 */
         try { if (req.result && req.result.close) req.result.close(); } catch (e) {}
         try { if (req.transaction) req.transaction.abort(); } catch (e) {}
-        done(null);
+        done({ ok: true, db: null });
       };
-      req.onsuccess = function () { done(req.result); };
-      req.onerror = function () { done(null); };
-      req.onblocked = function () { done(null); };
+      req.onsuccess = function () { done({ ok: true, db: req.result }); };
+      req.onerror = function () { done({ ok: false, db: null }); };
+      req.onblocked = function () { done({ ok: false, db: null }); };
     });
   }
 
   function readLegacyChat() {
-    return openLegacyChat().then(function (database) {
-      if (!database) return null;
+    return openLegacyChat().then(function (res) {
+      if (!res || !res.ok) return { ok: false, raw: null };
+      var database = res.db;
+      if (!database) return { ok: true, raw: null };
       return new Promise(function (resolve) {
         var closed = false;
-        var timer = setTimeout(function () { done(null); }, 1800);
-        function done(v) {
+        var timer = setTimeout(function () { done({ ok: false, raw: null }); }, 1800);
+        function done(out) {
           if (closed) return;
           closed = true;
           clearTimeout(timer);
           try { database.close(); } catch (e) {}
-          resolve(v);
+          resolve(out);
         }
         try {
-          if (!database.objectStoreNames.contains(LEGACY_CHAT_STORE)) return done(null);
+          if (!database.objectStoreNames.contains(LEGACY_CHAT_STORE)) return done({ ok: true, raw: null });
           var tx = database.transaction(LEGACY_CHAT_STORE, 'readonly');
           var req = tx.objectStore(LEGACY_CHAT_STORE).get(LEGACY_CHAT_REC);
           req.onsuccess = function () {
-            done(typeof req.result === 'string' && req.result ? req.result : null);
+            done({ ok: true, raw: typeof req.result === 'string' && req.result ? req.result : null });
           };
-          req.onerror = function () { done(null); };
-          tx.onabort = function () { done(null); };
-        } catch (e) { done(null); }
+          req.onerror = function () { done({ ok: false, raw: null }); };
+          tx.onabort = function () { done({ ok: false, raw: null }); };
+        } catch (e) { done({ ok: false, raw: null }); }
       });
     });
   }
 
   function clearLegacyChat() {
-    return openLegacyChat().then(function (database) {
+    return openLegacyChat().then(function (res) {
+      var database = res && res.db;
       if (!database) return false;
       return new Promise(function (resolve) {
         try {
@@ -869,89 +1038,22 @@
     return JSON.stringify(merged);
   }
 
-  function applyBatch(database, batch) {
+  /* 跑一个写事务：带超时与完成/错误兜底 */
+  function runWriteTx(database, relaxed, work) {
     return new Promise(function (resolve) {
-      var done = false;
+      var settled = false;
       var timer = null;
       var tx = null;
-      var plan = [];
       function finish(ok) {
-        if (done) return;
-        done = true;
+        if (settled) return;
+        settled = true;
         if (timer) clearTimeout(timer);
-        if (ok) {
-          plan.forEach(function (p) {
-            if (p.hashes) {
-              chunkIndex.set(p.key, { hashes: p.hashes, lens: p.lens });
-              if (p.raw != null) chunkLastRaw.set(p.key, p.raw);
-              else chunkLastRaw.delete(p.key);
-            } else {
-              chunkIndex.delete(p.key);
-              chunkLastRaw.delete(p.key);
-            }
-          });
-        }
         resolve(ok);
       }
       try {
-        var allRelaxed = batch.length > 0;
-        if (allRelaxed) {
-          for (var ri = 0; ri < batch.length; ri++) {
-            if (!isRelaxedKey(batch[ri][0])) { allRelaxed = false; break; }
-          }
-        }
-        tx = makeTx(database, 'readwrite', allRelaxed);
+        tx = makeTx(database, 'readwrite', relaxed);
         var store = tx.objectStore(STORE);
-        batch.forEach(function (entry) {
-          var key = String(entry[0]);
-          var value = entry[1];
-          var oldEntry = chunkIndex.get(key) || null;
-          var oldHashes = oldEntry ? oldEntry.hashes : null;
-          if (value == null) {
-            if (oldHashes) {
-              var oldSet = Object.create(null);
-              oldHashes.forEach(function (h) {
-                if (!oldSet[h]) { oldSet[h] = 1; store.delete(chunkKeyFor(key, h)); }
-              });
-              plan.push({ key: key, hashes: null });
-            }
-            store.delete(key);
-            return;
-          }
-          var str = typeof value === 'string' ? value : String(value);
-          if (str.length >= CHUNK_MIN_CHARS) {
-            var oldRaw = chunkLastRaw.get(key);
-            var items = buildChunkItems(oldRaw, oldEntry, str);
-            var hashes = [];
-            var lens = [];
-            var newSet = Object.create(null);
-            var oldSet2 = Object.create(null);
-            if (oldHashes) oldHashes.forEach(function (h) { oldSet2[h] = 1; });
-            for (var i = 0; i < items.length; i++) {
-              var it = items[i];
-              hashes.push(it.hash);
-              lens.push(it.len);
-              newSet[it.hash] = 1;
-              if (!oldSet2[it.hash] && it.text != null) store.put(it.text, chunkKeyFor(key, it.hash));
-            }
-            if (oldHashes) {
-              oldHashes.forEach(function (oh) {
-                if (!newSet[oh]) store.delete(chunkKeyFor(key, oh));
-              });
-            }
-            store.put({ __yanio_chunks: 1, hashes: hashes, lens: lens }, key);
-            plan.push({ key: key, hashes: hashes, lens: lens, raw: str });
-          } else {
-            if (oldHashes) {
-              var oldSet3 = Object.create(null);
-              oldHashes.forEach(function (oh) {
-                if (!oldSet3[oh]) { oldSet3[oh] = 1; store.delete(chunkKeyFor(key, oh)); }
-              });
-              plan.push({ key: key, hashes: null });
-            }
-            store.put(str, key);
-          }
-        });
+        work(store);
         tx.oncomplete = function () { finish(true); };
         tx.onerror = function () { finish(false); };
         tx.onabort = function () { finish(false); };
@@ -960,7 +1062,178 @@
           try { if (tx) tx.abort(); } catch (e) {}
           finish(false);
         }, TX_TIMEOUT);
-      } catch (e) { finish(false); }
+      } catch (e) {
+        try { if (tx) tx.abort(); } catch (e2) {}
+        finish(false);
+      }
+    });
+  }
+
+  /* 提交一批写入。大值分块拆成两阶段：
+     1) 先把新增分块按体积上限分批写入（此时旧 manifest 仍指向旧块，可读）；
+     2) 最后一个/几个事务再原子地切换 manifest、写入普通值、删除旧块。
+     任一阶段失败都返回 false，旧 manifest 与旧块保持完整，重试可幂等覆盖。 */
+  function applyBatch(database, batch) {
+    return new Promise(function (resolve) {
+      var settled = false;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      }
+      var plans = [];
+      /* 同一 key 重复出现时只保留最后一条，避免基于旧 chunkIndex 生成多余分块 */
+      if (batch.length > 1) {
+        var dedup = new Map();
+        batch.forEach(function (entry) { dedup.set(String(entry[0]), entry); });
+        if (dedup.size !== batch.length) batch = Array.from(dedup.values());
+      }
+      var allRelaxed = batch.length > 0;
+      for (var ri = 0; ri < batch.length; ri++) {
+        if (!isRelaxedKey(batch[ri][0])) { allRelaxed = false; break; }
+      }
+      batch.forEach(function (entry) {
+        var key = String(entry[0]);
+        var value = entry[1];
+        var oldEntry = chunkIndex.get(key) || null;
+        var oldHashes = oldEntry ? oldEntry.hashes : null;
+        if (value == null) {
+          var delHashes = [];
+          if (oldHashes) {
+            var seenDel = Object.create(null);
+            oldHashes.forEach(function (h) { if (!seenDel[h]) { seenDel[h] = 1; delHashes.push(h); } });
+          }
+          plans.push({ kind: 'del', key: key, dels: delHashes });
+          return;
+        }
+        var str = typeof value === 'string' ? value : String(value);
+        if (str.length >= CHUNK_MIN_CHARS) {
+          var oldRaw = chunkLastRaw.get(key);
+          var items = buildChunkItems(oldRaw, oldEntry, str);
+          var hashes = [];
+          var lens = [];
+          var newSet = Object.create(null);
+          var oldSet2 = Object.create(null);
+          if (oldHashes) oldHashes.forEach(function (h) { oldSet2[h] = 1; });
+          var puts = [];
+          for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            hashes.push(it.hash);
+            lens.push(it.len);
+            if (newSet[it.hash]) continue;
+            newSet[it.hash] = 1;
+            if (!oldSet2[it.hash] && it.text != null) puts.push({ key: key, hash: it.hash, text: it.text });
+          }
+          var dels = [];
+          if (oldHashes) {
+            var seenDel2 = Object.create(null);
+            oldHashes.forEach(function (oh) {
+              if (!newSet[oh] && !seenDel2[oh]) { seenDel2[oh] = 1; dels.push(oh); }
+            });
+          }
+          plans.push({ kind: 'chunk', key: key, raw: str, hashes: hashes, lens: lens, puts: puts, dels: dels });
+        } else {
+          var delHashes2 = [];
+          if (oldHashes) {
+            var seenDel3 = Object.create(null);
+            oldHashes.forEach(function (oh) { if (!seenDel3[oh]) { seenDel3[oh] = 1; delHashes2.push(oh); } });
+          }
+          plans.push({ kind: 'set', key: key, value: str, dels: delHashes2 });
+        }
+      });
+      function markPlansDone() {
+        plans.forEach(function (p) {
+          if (p.kind === 'chunk') {
+            chunkIndex.set(p.key, { hashes: p.hashes, lens: p.lens });
+            chunkLastRaw.set(p.key, p.raw);
+          } else {
+            chunkIndex.delete(p.key);
+            chunkLastRaw.delete(p.key);
+          }
+        });
+      }
+      function writeChunkGroups() {
+        var allPuts = [];
+        plans.forEach(function (p) {
+          if (p.kind === 'chunk') {
+            for (var pi = 0; pi < p.puts.length; pi++) allPuts.push(p.puts[pi]);
+          }
+        });
+        if (!allPuts.length) return Promise.resolve(true);
+        var groups = [];
+        var cur = [];
+        var chars = 0;
+        allPuts.forEach(function (item) {
+          var len = item.text.length + item.key.length + 48;
+          if (cur.length && (chars + len > TX_MAX_CHARS || cur.length >= 120)) {
+            groups.push(cur);
+            cur = [];
+            chars = 0;
+          }
+          cur.push(item);
+          chars += len;
+        });
+        if (cur.length) groups.push(cur);
+        var idx = 0;
+        function step() {
+          if (idx >= groups.length) return Promise.resolve(true);
+          var group = groups[idx++];
+          return runWriteTx(database, allRelaxed, function (store) {
+            for (var gi = 0; gi < group.length; gi++) {
+              store.put(group[gi].text, chunkKeyFor(group[gi].key, group[gi].hash));
+            }
+          }).then(function (ok) {
+            if (!ok) return false;
+            return step();
+          });
+        }
+        return step();
+      }
+      function writeMetaGroups() {
+        var groups = [];
+        var cur = [];
+        var ops = 0;
+        plans.forEach(function (p) {
+          var count = 1 + (p.dels ? p.dels.length : 0);
+          if (cur.length && (ops + count > 800 || cur.length >= 120)) {
+            groups.push(cur);
+            cur = [];
+            ops = 0;
+          }
+          cur.push(p);
+          ops += count;
+        });
+        if (cur.length) groups.push(cur);
+        var idx = 0;
+        function step() {
+          if (idx >= groups.length) return Promise.resolve(true);
+          var group = groups[idx++];
+          return runWriteTx(database, allRelaxed, function (store) {
+            group.forEach(function (p) {
+              for (var di = 0; di < p.dels.length; di++) store.delete(chunkKeyFor(p.key, p.dels[di]));
+              if (p.kind === 'del') {
+                store.delete(p.key);
+              } else if (p.kind === 'set') {
+                store.put(p.value, p.key);
+              } else {
+                store.put({ __yanio_chunks: 1, hashes: p.hashes, lens: p.lens }, p.key);
+              }
+            });
+          }).then(function (ok) {
+            if (!ok) return false;
+            return step();
+          });
+        }
+        return step();
+      }
+      writeChunkGroups().then(function (ok) {
+        if (!ok) return finish(false);
+        return writeMetaGroups().then(function (ok2) {
+          if (!ok2) return finish(false);
+          markPlansDone();
+          finish(true);
+        }, function () { finish(false); });
+      }, function () { finish(false); });
     });
   }
 
@@ -1047,7 +1320,21 @@
         if (it && it.key) dropWal(it.key, it.ts);
       });
     }
+    cleanupOrphanWalValues();
+    clearNativeTsKeys();
+  }
+
+  function clearNativeTsKeys() {
+    if (!nativeLS) return;
     try { nativeLS.removeItem(NATIVE_TS_KEY); } catch (e) {}
+    try {
+      var list = [];
+      for (var i = 0; i < nativeLS.length; i++) {
+        var k = nativeLS.key(i);
+        if (k && k.indexOf(NATIVE_TS_PREFIX) === 0) list.push(k);
+      }
+      list.forEach(function (k) { try { nativeLS.removeItem(k); } catch (e1) {} });
+    } catch (e) {}
   }
 
   function fallbackNative(batch, tsMap) {
@@ -1121,13 +1408,19 @@
     batch.forEach(function (entry) { pendingTs.delete(entry[0]); });
     var nextTs = {};
     var curTs = (meta && meta.ts && typeof meta.ts === 'object') ? meta.ts : {};
-    Object.keys(curTs).forEach(function (k) { nextTs[k] = curTs[k]; });
+    var nowMeta = Date.now();
+    Object.keys(curTs).forEach(function (k) {
+      var t = Number(curTs[k]) || 0;
+      if (!(t > 0)) return;
+      /* 只保留还存在的键、本批刚写/删的键，以及 7 天内的删除墓碑（防旧原生副本复活） */
+      if (mem.has(k) || hasOwn(tsMap, k) || (nowMeta - t) < META_TS_KEEP_MS) nextTs[k] = curTs[k];
+    });
     Object.keys(tsMap).forEach(function (k) { nextTs[k] = tsMap[k]; });
     inflightBatch = batch;
     inflightTs = tsMap;
     var chunks = splitBatchForTx(batch);
     if (!chunks.length) chunks.push([]);
-    chunks[chunks.length - 1].push([META_KEY, JSON.stringify({ v: 1, ts: nextTs })]);
+    chunks[chunks.length - 1].push([META_KEY, JSON.stringify({ v: 1, ts: nextTs, lc: meta.lc ? 1 : 0 })]);
     function applyChunkWithRetry(records) {
       return applyBatch(db, records).then(function (ok) {
         if (ok) return true;
@@ -1163,7 +1456,13 @@
         Object.keys(latest).forEach(function (k) {
           if (!(merged[k] > latest[k])) merged[k] = latest[k];
         });
-        meta = { v: 1, ts: merged };
+        var nowMerge = Date.now();
+        Object.keys(merged).forEach(function (k) {
+          var t = Number(merged[k]) || 0;
+          if (!(t > 0)) { delete merged[k]; return; }
+          if (!mem.has(k) && !pending.has(k) && (nowMerge - t) >= META_TS_KEEP_MS) delete merged[k];
+        });
+        meta = { v: 1, ts: merged, lc: meta.lc ? 1 : 0 };
         batch.forEach(function (entry) {
           var k = entry[0];
           dropWal(k, tsMap[k] || 0);
@@ -1457,57 +1756,76 @@
     } catch (e) { return localRaw; }
   }
 
-  /* 大值 / 安静写入的失效信号：回读 IndexedDB 里的最新值（发送方在事务落盘后才发信号） */
+  /* 大值 / 安静写入的失效信号：回读 IndexedDB 里的最新值（发送方在事务落盘后才发信号）。
+     manifest 与分块必须在同一个只读事务里读，避免跨事务读到撕裂的版本。 */
   function readKeyFromDb(key) {
     return new Promise(function (resolve) {
       if (!db) return resolve({ ok: false });
+      var done = false;
+      function finish(v) {
+        if (done) return;
+        done = true;
+        resolve(v);
+      }
       try {
         var tx = db.transaction(STORE, 'readonly');
-        var req = tx.objectStore(STORE).get(key);
+        var store = tx.objectStore(STORE);
+        var req = store.get(key);
         req.onsuccess = function () {
+          if (done) return;
           var v = req.result;
           if (v && typeof v === 'object' && v.__yanio_chunks) {
             var hashes = Array.isArray(v.hashes) ? v.hashes : [];
-            if (!hashes.length) return resolve({ ok: true, value: '' });
-            var done = false;
-            var tx2;
-            try { tx2 = db.transaction(STORE, 'readonly'); } catch (e2) { return resolve({ ok: false }); }
-            var st2 = tx2.objectStore(STORE);
-            var parts = new Array(hashes.length);
-            var left = hashes.length;
-            var fail = function () {
-              if (done) return;
-              done = true;
-              resolve({ ok: false });
-            };
-            hashes.forEach(function (h, idx) {
-              var rq = st2.get(chunkKeyFor(key, h));
+            if (!hashes.length) {
+              chunkIndex.set(key, { hashes: [], lens: [] });
+              chunkLastRaw.set(key, '');
+              return finish({ ok: true, value: '' });
+            }
+            var uniq = [];
+            var posByHash = Object.create(null);
+            var positions = [];
+            for (var i = 0; i < hashes.length; i++) {
+              var h = hashes[i];
+              if (posByHash[h] == null) {
+                posByHash[h] = uniq.length;
+                uniq.push(h);
+              }
+              positions.push(posByHash[h]);
+            }
+            var parts = new Array(uniq.length);
+            var left = uniq.length;
+            uniq.forEach(function (h, idx) {
+              var rq;
+              try { rq = store.get(chunkKeyFor(key, h)); }
+              catch (e) { finish({ ok: false }); return; }
               rq.onsuccess = function () {
                 if (done) return;
-                if (rq.result == null) return fail();
+                if (rq.result == null) { finish({ ok: false }); return; }
                 parts[idx] = String(rq.result);
                 if (--left === 0) {
-                  done = true;
-                  var raw = parts.join('');
-                  var lens = parts.map(function (p) { return p.length; });
+                  var all = [];
+                  for (var pi = 0; pi < positions.length; pi++) all.push(parts[positions[pi]]);
+                  var raw = all.join('');
+                  var lens = [];
+                  for (var li = 0; li < all.length; li++) lens.push(all[li].length);
                   chunkIndex.set(key, { hashes: hashes, lens: lens });
                   chunkLastRaw.set(key, raw);
-                  resolve({ ok: true, value: raw });
+                  finish({ ok: true, value: raw });
                 }
               };
-              rq.onerror = fail;
+              rq.onerror = function () { finish({ ok: false }); };
             });
-            tx2.onabort = fail;
             return;
           }
           /* 远端把它从大值改回了普通字符串：本地旧分块清单作废 */
           chunkIndex.delete(key);
           chunkLastRaw.delete(key);
-          resolve({ ok: true, value: v == null ? null : String(v) });
+          finish({ ok: true, value: v == null ? null : String(v) });
         };
-        req.onerror = function () { resolve({ ok: false }); };
-        tx.onabort = function () { resolve({ ok: false }); };
-      } catch (e) { resolve({ ok: false }); }
+        req.onerror = function () { finish({ ok: false }); };
+        tx.onabort = function () { finish({ ok: false }); };
+        tx.onerror = function () { finish({ ok: false }); };
+      } catch (e) { finish({ ok: false }); }
     });
   }
 
@@ -1632,8 +1950,9 @@
       var newTs = nextStamp();
       pending.set(key, merged);
       pendingTs.set(key, newTs);
+      pendingBase.set(key, remoteRaw);
       keyTs.set(key, newTs);
-      if (merged.length > SYNC_MAX_CHARS && !pendingSignal.has(key)) {
+      if (!pendingSignal.has(key)) {
         pendingSignal.set(key, { quiet: quiet, baseTs: rts });
       }
       var oldMem1 = mem.has(key) ? mem.get(key) : null;
@@ -1656,7 +1975,7 @@
       if (remoteRaw == null) return;
       var merged2 = mergeRawValues(inf.base, inf.value, remoteRaw);
       if (merged2 !== inf.value || remoteRaw !== inf.value) {
-        queueMergedPending(key, merged2, inf.base, rts);
+        queueMergedPending(key, merged2, remoteRaw, rts);
       } else if (rts >= (Number(meta && meta.ts && meta.ts[key]) || 0)) {
         if (!meta.ts) meta.ts = {};
         meta.ts[key] = rts;
@@ -1669,7 +1988,7 @@
       /* 远端写入的基线早于本帧刚落盘的那次写 → 两边是并发写的，合并后回写保证双方改动都在 */
       var merged3 = mergeRawValues(lw.base, lw.raw, remoteRaw);
       if (merged3 !== lw.raw || remoteRaw !== lw.raw) {
-        queueMergedPending(key, merged3, lw.base, rts);
+        queueMergedPending(key, merged3, remoteRaw, rts);
         return;
       }
       return;
@@ -2089,13 +2408,23 @@
   }
 
   function hydrate() {
+    hydrateFailReason = '';
+    hydratePhase = 'open';
     return openDB().then(function (database) {
-      if (!database || finished) return false;
+      if (finished) return false;
+      if (!database) { hydrateFailReason = 'open'; return false; }
       db = database;
+      hydratePhase = 'read';
       return readAll(database).then(function (stored) {
-        if (!stored || finished) return false;
+        if (finished) return false;
+        if (!stored) {
+          /* 分块缺失 / 读取失败：宁可整次判失败重试，也不能带着缺键的“空库”继续启动 */
+          hydrateFailReason = 'read';
+          return false;
+        }
+        hydratePhase = 'write';
         /* 取出上次成功落盘的键时间戳（不暴露给应用） */
-        var loadMeta = { v: 1, ts: {} };
+        var loadMeta = { v: 1, ts: {}, lc: 0 };
         if (stored.has(META_KEY)) {
           try {
             var parsedMeta = JSON.parse(String(stored.get(META_KEY) || '{}'));
@@ -2105,6 +2434,7 @@
                 if (isFinite(n) && n > 0) loadMeta.ts[String(k)] = n;
               });
             }
+            if (parsedMeta && parsedMeta.lc) loadMeta.lc = 1;
           } catch (e) {}
           stored.delete(META_KEY);
         }
@@ -2139,7 +2469,9 @@
             }
           });
         }
-        return readLegacyChat().then(function (legacyChat) {
+        /* 旧 yanio-chat 探测只做一次：完成后在 meta 记 lc 标记，之后启动直接跳过 */
+        var legacyCheck = loadMeta.lc ? Promise.resolve({ ok: true, raw: null, skipped: true }) : readLegacyChat();
+        return legacyCheck.then(function (legacyInfo) {
           if (finished) return false;
           var nativeEntries = collectNative();
           var nativeChat = null;
@@ -2148,6 +2480,8 @@
           });
           var writes = foreignDeletes.slice();
           var metaDirty = metaHadForeign;
+          if (legacyInfo && legacyInfo.ok && !loadMeta.lc) { loadMeta.lc = 1; metaDirty = true; }
+          var legacyChat = legacyInfo ? legacyInfo.raw : null;
           var walApplied = [];
           /* 1) 先回放上次会话留下的写前日志：它们是同步记下的最新值，
                 即使 iOS 把页面杀掉时 IndexedDB 事务还没提交，也能在这里补回来。 */
@@ -2166,16 +2500,18 @@
               if (!key) { try { nativeLS.removeItem(wk); } catch (e) {} return; }
               /* 只回放本站键；别的页面 / 旧版残留的 WAL 直接清掉 */
               if (!isYanioKey(key)) { try { nativeLS.removeItem(wk); } catch (e) {} return; }
-              var rec = null;
-              try { rec = JSON.parse(nativeLS.getItem(wk) || 'null'); } catch (e) { rec = null; }
-              if (!rec || typeof rec !== 'object') {
+              var rawMeta = null;
+              try { rawMeta = nativeLS.getItem(wk); } catch (e) {}
+              var rec = parseWalRecord(key, rawMeta);
+              if (!rec || rec.missing || !(rec.t > 0)) {
                 try { nativeLS.removeItem(wk); } catch (e) {}
+                try { nativeLS.removeItem(walValueKeyFor(key)); } catch (e) {}
                 return;
               }
-              var t = Number(rec.t) || 0;
+              var t = rec.t;
               var curT = Number(loadMeta.ts[key]) || 0;
-              if (t > 0 && t >= curT) {
-                var val = rec.v == null ? null : String(rec.v);
+              if (t >= curT) {
+                var val = rec.value == null ? null : String(rec.value);
                 if (val == null) stored.delete(key);
                 else stored.set(key, val);
                 loadMeta.ts[key] = t;
@@ -2184,6 +2520,7 @@
               }
               walApplied.push({ key: key, ts: t });
             });
+            cleanupOrphanWalValues();
           }
           var legacyMerged = false;
           if (legacyChat) {
@@ -2196,22 +2533,8 @@
               if (!loadMeta.ts[CHAT_KEY]) { loadMeta.ts[CHAT_KEY] = Date.now(); metaDirty = true; }
             }
           }
-          /* 原生模式 / 写入失败兜底时记录的键时间戳 */
-          var nativeTs = {};
-          if (nativeLS) {
-            try {
-              var ntsRaw = nativeLS.getItem(NATIVE_TS_KEY);
-              if (ntsRaw) {
-                var nts = JSON.parse(ntsRaw);
-                if (nts && typeof nts === 'object') {
-                  Object.keys(nts).forEach(function (k) {
-                    var n = Number(nts[k]);
-                    if (isFinite(n) && n > 0) nativeTs[String(k)] = n;
-                  });
-                }
-              }
-            } catch (e) {}
-          }
+          /* 原生模式 / 写入失败兜底时记录的键时间戳（兼容旧的整份 map 与新的按 key 分存） */
+          var nativeTs = readNativeTs();
           /* 2) 合并原生 localStorage 里的本站键：按时间戳取新；旧版没时间戳时用内容里的
                 最新毫秒时间辅助判断，仍判断不出时优先保留原生（更可能是上次退回原生模式
                 或写入失败兜底的新数据）。这样旧版留在原生里的较新记录也能救回来。 */
@@ -2265,7 +2588,7 @@
           var prepare;
           if (writes.length || metaDirty) {
             var records = writes.slice();
-            records.push([META_KEY, JSON.stringify({ v: 1, ts: loadMeta.ts })]);
+            records.push([META_KEY, JSON.stringify({ v: 1, ts: loadMeta.ts, lc: loadMeta.lc ? 1 : 0 })]);
             var hchunks = splitBatchForTx(records);
             prepare = (function () {
               var ci = 0;
@@ -2282,8 +2605,11 @@
             prepare = Promise.resolve(true);
           }
           return prepare.then(function (ok) {
-            if (!ok || finished) return false;
-            meta = { v: 1, ts: loadMeta.ts };
+            if (!ok || finished) {
+              if (!ok) hydrateFailReason = 'write';
+              return false;
+            }
+            meta = { v: 1, ts: loadMeta.ts, lc: loadMeta.lc ? 1 : 0 };
             keyTs.clear();
             Object.keys(loadMeta.ts).forEach(function (k) { keyTs.set(k, Number(loadMeta.ts[k]) || 0); });
             /* 时钟回拨 / 旧存档时间戳超前时，新写入仍从已知最大时间戳往后递增 */
@@ -2296,7 +2622,7 @@
             /* 即将装好 shim：从这里起不再允许超时回退成 native，否则会
                「shim 已生效但 mode=native」，后续写入不再落 IndexedDB。 */
             if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
-            if (!installShim(stored)) return false;
+            if (!installShim(stored)) { hydrateFailReason = 'write'; return false; }
             cleanupNative(stored, nativeEntries, walApplied);
             if (!legacyMerged) return true;
             /* 旧聊天已并进 yanio-state：清掉原生副本与旧库，留存更早的旧数据 */
@@ -2319,7 +2645,6 @@
     if (nativeTsHooked || !nativeLS) return;
     var proto = window.Storage && window.Storage.prototype;
     if (!proto || typeof proto.setItem !== 'function' || typeof proto.removeItem !== 'function') return;
-    var rawGet = proto.getItem;
     var rawSet = proto.setItem;
     var rawRemove = proto.removeItem;
     function isNativeLS(self) {
@@ -2328,13 +2653,9 @@
     function markKey(k) {
       k = String(k);
       if (k.indexOf('yanio.') !== 0) return;
+      /* 每个键的时间戳单独存一个小项，写入是 O(1)，不再整份 map 读改写 */
       try {
-        var raw = rawGet.call(nativeLS, NATIVE_TS_KEY);
-        var map = {};
-        if (raw) { try { map = JSON.parse(raw) || {}; } catch (e) { map = {}; } }
-        if (!map || typeof map !== 'object') map = {};
-        map[k] = nextStamp();
-        rawSet.call(nativeLS, NATIVE_TS_KEY, JSON.stringify(map));
+        rawSet.call(nativeLS, NATIVE_TS_PREFIX + encodeURIComponent(k), String(nextStamp()));
       } catch (e) {}
     }
     proto.setItem = function (k, v) {
@@ -2354,14 +2675,7 @@
      避免这次会话看到旧值或空值；时间戳一并记下，下次正常启动再合并进 IDB。 */
   function replayWalToNative() {
     if (!nativeLS) return;
-    var map = {};
-    try {
-      var rawTs = nativeLS.getItem(NATIVE_TS_KEY);
-      if (rawTs) {
-        var parsed = JSON.parse(rawTs);
-        if (parsed && typeof parsed === 'object') map = parsed;
-      }
-    } catch (e) { map = {}; }
+    var map = readNativeTs();
     var keys = [];
     try {
       for (var i = 0; i < nativeLS.length; i++) {
@@ -2373,19 +2687,19 @@
       var key = '';
       try { key = decodeURIComponent(wk.slice(WAL_PREFIX.length)); }
       catch (e) { key = wk.slice(WAL_PREFIX.length); }
-      if (!key) return;
-      var rec = null;
-      try { rec = JSON.parse(nativeLS.getItem(wk) || 'null'); } catch (e) { rec = null; }
-      if (!rec || typeof rec !== 'object' || !(Number(rec.t) > 0)) return;
-      var t = Number(rec.t);
+      if (!key || !isYanioKey(key)) return;
+      var rawMeta = null;
+      try { rawMeta = nativeLS.getItem(wk); } catch (e) {}
+      var rec = parseWalRecord(key, rawMeta);
+      if (!rec || rec.missing || !(rec.t > 0)) return;
+      var t = rec.t;
       if ((Number(map[key]) || 0) > t) return;
       try {
-        if (rec.v == null) nativeLS.removeItem(key);
-        else nativeLS.setItem(key, String(rec.v));
-        map[key] = t;
+        if (rec.value == null) nativeLS.removeItem(key);
+        else nativeLS.setItem(key, String(rec.value));
+        setNativeTs(key, t);
       } catch (e) {}
     });
-    try { nativeLS.setItem(NATIVE_TS_KEY, JSON.stringify(map)); } catch (e) {}
   }
 
   function finish(ok) {
@@ -2447,12 +2761,41 @@
   }
 
   function bootNormal() {
-    readyTimer = setTimeout(function () { if (!finished) finish(false); }, READY_TIMEOUT);
+    var attempt = 0;
+    var timeoutExtended = false;
+    readyTimer = setTimeout(function () {
+      if (finished) return;
+      /* 已经打开库正在读/写说明不是卡死：给慢设备一次延展，避免中途超时退回空的原生存储 */
+      if ((hydratePhase === 'read' || hydratePhase === 'write') && !timeoutExtended) {
+        timeoutExtended = true;
+        readyTimer = setTimeout(function () { if (!finished) finish(false); }, 7000);
+        return;
+      }
+      finish(false);
+    }, READY_TIMEOUT);
     if (!window.indexedDB) {
       finish(false);
-    } else {
-      hydrate().then(function (ok) { finish(!!ok); }, function () { finish(false); });
+      return;
     }
+    function attemptHydrate() {
+      hydrateFailReason = '';
+      hydrate().then(function (ok) {
+        if (finished) return;
+        if (ok) { finish(true); return; }
+        /* 读完但读失败 / 写回失败多为瞬时（连接被挂起、事务被打断）：关库重开再试两次 */
+        if ((hydrateFailReason === 'read' || hydrateFailReason === 'write') && attempt < 2) {
+          attempt++;
+          try { if (db && typeof db.close === 'function') db.close(); } catch (e) {}
+          db = null;
+          setTimeout(function () { if (!finished) attemptHydrate(); }, 200 * attempt);
+          return;
+        }
+        finish(false);
+      }, function () {
+        if (!finished) finish(false);
+      });
+    }
+    attemptHydrate();
   }
 
   function finishProxy() {
@@ -2470,6 +2813,12 @@
       if (finished) return;
       if (ok && rootStorage.mode() === 'idb' && rootStorage.shim && installProxy(rootStorage)) {
         finishProxy();
+        return;
+      }
+      if (!ok || rootStorage.mode() !== 'idb') {
+        /* 顶层已退回原生模式：子页也直接走原生 localStorage，别自己启动 IDB 造成双写分裂 */
+        if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
+        finish(false);
         return;
       }
       if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }

@@ -3402,6 +3402,190 @@
     });
   }
 
+  /* ---------------- 七聊天框通话设置（全局默认 + 按联系人单独覆盖） ---------------- */
+  let callScope = 'global';
+  function callApi() { return window.YanioChatCall || null; }
+  function callScopeCid() {
+    if (callScope === 'global') return '';
+    const list = contactListSafe();
+    return list.some(function (c) { return c && c.id === callScope; }) ? callScope : '';
+  }
+  function callScopeName(cid) {
+    const list = contactListSafe();
+    const hit = list.filter(function (c) { return c && c.id === cid; })[0];
+    if (!hit) return '联系人';
+    return (window.Y && Y.contacts && Y.contacts.name) ? (Y.contacts.name(cid, 'sms') || hit.name || cid) : (hit.name || cid);
+  }
+  function callSettingsHtml() {
+    const A = callApi();
+    if (!A) return '<div class="rp-card"><p class="rp-hint">通话模块还没加载，刷新后再试。</p></div>';
+    const list = contactListSafe();
+    const cid = callScopeCid();
+    const ov = cid ? A.hasOverride(cid) : false;
+    const c = A.config(cid || undefined);
+    const def = A.defaults();
+    const bar = '<div class="set-contact-bar"><span class="set-contact-k">编辑范围</span><div class="set-contact-chips">' +
+      '<button type="button" class="set-contact-chip' + (!cid ? ' on' : '') + '" data-cc-scope="">全局默认</button>' +
+      list.map(function (x) {
+        return '<button type="button" class="set-contact-chip' + (cid === x.id ? ' on' : '') + '" data-cc-scope="' + esc(x.id) + '">' + esc(callScopeName(x.id)) + '</button>';
+      }).join('') +
+    '</div></div>';
+    const ovCard = !cid ? '' :
+      '<div class="rp-card" data-cc-ov-card>' +
+        '<div class="rp-top"><span class="rp-name">单独设置这位联系人</span>' + (ov ? '<span class="rp-badge">已开启</span>' : '') +
+          '<button type="button" class="rp-switch' + (ov ? ' on' : '') + '" role="switch" aria-checked="' + (ov ? 'true' : 'false') + '" data-cc-override><i></i></button>' +
+        '</div>' +
+        '<div class="rp-fields"><p class="rp-hint">关着＝跟随全局默认；打开后可单独调这位联系人的结局概率、响铃、来电频率与开关，不影响其他联系人。</p>' +
+          (ov ? '<div class="rp-actions"><button type="button" class="rp-reset" data-cc-reset-contact>恢复跟随全局默认</button></div>' : '') +
+        '</div>' +
+      '</div>';
+    const dis = (cid && !ov) ? ' disabled' : '';
+    function num(key, label, hint, min, max, step, unit) {
+      return '<div class="rp-tile"><span class="rp-tile-k">' + label + (hint ? '<small>' + hint + '</small>' : '') + '</span>' +
+        '<div class="rp-num"><input class="rp-input" type="number" inputmode="decimal" min="' + min + '" max="' + max + '"' +
+          (step ? ' step="' + step + '"' : '') + ' value="' + c[key] + '" data-cc-num="' + key + '" data-cc-def="' + def[key] + '"' + dis + '>' +
+        (unit ? '<em>' + unit + '</em>' : '') + '</div></div>';
+    }
+    return '<div class="rp-sec" data-cc-settings>' +
+      '<div class="rp-hero"><span class="rp-hero-k">CALL</span><h3 class="rp-hero-t">七聊天框通话</h3>' +
+        '<p class="rp-hero-p">聊天 / 短信 / 私信 / qchat / vchat / tchat / 音乐私信里的通话共用这套本地模拟；改完立即生效，通话记录进入桌面「通话」最近通话与统计。</p></div>' +
+      bar + ovCard +
+      '<div class="rp-card" data-cc-card>' +
+        '<div class="rp-top"><span class="rp-name">呼叫结局概率</span><span class="rp-badge" data-cc-sum></span></div>' +
+        '<div class="rp-fields">' +
+          '<div class="rp-grid">' +
+            num('answerPct', '接通', '', 0, 100, 1, '%') +
+            num('rejectPct', '拒绝', '', 0, 100, 1, '%') +
+            num('missPct', '未接', '', 0, 100, 1, '%') +
+            num('busyPct', '忙线', '', 0, 100, 1, '%') +
+          '</div>' +
+          '<p class="rp-hint">四项按权重随机，不必凑满 100；全为 0 时回退默认 60 / 15 / 15 / 10。</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="rp-card" data-cc-card>' +
+        '<div class="rp-top"><span class="rp-name">响铃</span><span class="rp-badge" data-cc-sum="ring"></span></div>' +
+        '<div class="rp-fields"><div class="rp-grid">' +
+          num('ringMin', '最短等待', '秒', 0.5, 60, 0.5) +
+          num('ringMax', '最长等待', '秒', 0.5, 60, 0.5) +
+        '</div><p class="rp-hint">拨出后在这段时间里等对方接起；上限会自动不小于下限。</p></div>' +
+      '</div>' +
+      '<div class="rp-card" data-cc-card>' +
+        '<div class="rp-top"><span class="rp-name">TA 主动来电</span><span class="rp-badge" data-cc-sum="incoming"></span>' +
+          '<button type="button" class="rp-switch' + (c.incomingOn ? ' on' : '') + '" role="switch" aria-checked="' + (c.incomingOn ? 'true' : 'false') + '" data-cc-switch="incomingOn"' + dis + '><i></i></button>' +
+        '</div>' +
+        '<div class="rp-fields">' +
+          '<div class="rp-grid">' +
+            num('incomingPct', '掷中概率', '', 0, 100, 1, '%') +
+            num('incomingMin', '最短间隔', '分钟', 1, 1440, 1) +
+            num('incomingMax', '最长间隔', '分钟', 1, 1440, 1) +
+            num('incomingRingMin', '响铃最短', '秒', 2, 120, 1) +
+            num('incomingRingMax', '响铃最长', '秒', 2, 120, 1) +
+          '</div>' +
+          '<p class="rp-hint">只在你停在某个聊天会话、没有通话、不是免打扰时才有机会打来；到间隔时掷一次概率，命中才响铃。</p>' +
+        '</div>' +
+      '</div>' +
+      (!cid ? '<button class="rp-reset" type="button" data-cc-reset-global>恢复全局默认值</button>' : '') +
+    '</div>';
+  }
+  function syncCallSettings(el) {
+    if (!el) return;
+    const box = el.querySelector('[data-cc-settings]');
+    if (!box) return;
+    const A = callApi();
+    if (!A) return;
+    const cid = callScopeCid();
+    const ov = cid ? A.hasOverride(cid) : false;
+    const c = A.config(cid || undefined);
+    const dis = !!(cid && !ov);
+    box.querySelectorAll('[data-cc-num]').forEach(function (i) {
+      i.disabled = dis;
+      if (document.activeElement !== i && c[i.dataset.ccNum] != null) i.value = c[i.dataset.ccNum];
+    });
+    box.querySelectorAll('[data-cc-switch]').forEach(function (b) {
+      const on = !!c[b.dataset.ccSwitch];
+      b.disabled = dis;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    const sum = box.querySelector('[data-cc-sum]:not([data-cc-sum="ring"]):not([data-cc-sum="incoming"])');
+    if (sum) sum.textContent = c.answerPct + ' / ' + c.rejectPct + ' / ' + c.missPct + ' / ' + c.busyPct + '%';
+    const ring = box.querySelector('[data-cc-sum="ring"]');
+    if (ring) ring.textContent = c.ringMin + '~' + c.ringMax + ' 秒';
+    const inc = box.querySelector('[data-cc-sum="incoming"]');
+    if (inc) inc.textContent = c.incomingOn ? (c.incomingPct + '% · ' + c.incomingMin + '~' + c.incomingMax + ' 分钟') : '关';
+    const ovSw = box.querySelector('[data-cc-override]');
+    if (ovSw) {
+      ovSw.classList.toggle('on', ov);
+      ovSw.setAttribute('aria-checked', ov ? 'true' : 'false');
+    }
+  }
+  function bindCallSettings(el) {
+    function saveCallNum(input, commit) {
+      const A = callApi();
+      if (!A) return;
+      const cid = callScopeCid();
+      const key = input.dataset.ccNum;
+      let v = Number(input.value);
+      if (!isFinite(v)) v = Number(input.dataset.ccDef);
+      if (cid && !A.hasOverride(cid)) A.setOverride(cid, true);
+      const out = cid ? A.setContactConfig(cid, { [key]: v }) : A.setDefaultConfig({ [key]: v });
+      const nv = out && out[key];
+      if (nv != null && (commit || String(v) !== String(nv))) input.value = nv;
+      syncCallSettings(el);
+    }
+    el.addEventListener('click', function (e) {
+      const scopeBtn = e.target.closest('[data-cc-scope]');
+      if (scopeBtn) {
+        callScope = scopeBtn.dataset.ccScope || 'global';
+        const top = el.scrollTop;
+        paintSettings(el);
+        el.scrollTop = top;
+        return;
+      }
+      const ovBtn = e.target.closest('[data-cc-override]');
+      if (ovBtn) {
+        const A = callApi(); const cid = callScopeCid();
+        if (!A || !cid) return;
+        A.setOverride(cid, !A.hasOverride(cid));
+        const top = el.scrollTop;
+        paintSettings(el);
+        el.scrollTop = top;
+        return;
+      }
+      if (e.target.closest('[data-cc-reset-contact]')) {
+        const A = callApi(); const cid = callScopeCid();
+        if (A && cid) { A.resetContactConfig(cid); const top = el.scrollTop; paintSettings(el); el.scrollTop = top; H.toast('已恢复跟随全局默认'); }
+        return;
+      }
+      if (e.target.closest('[data-cc-reset-global]')) {
+        const A = callApi();
+        if (A) { A.setDefaultConfig(A.defaults()); syncCallSettings(el); H.toast('已恢复全局默认通话设置'); }
+        return;
+      }
+      const sw = e.target.closest('[data-cc-switch]');
+      if (sw) {
+        const A = callApi();
+        if (!A || sw.disabled) return;
+        const cid = callScopeCid();
+        const key = sw.dataset.ccSwitch;
+        const cur = A.config(cid || undefined);
+        if (cid && !A.hasOverride(cid)) A.setOverride(cid, true);
+        if (cid) A.setContactConfig(cid, { [key]: !cur[key] });
+        else A.setDefaultConfig({ [key]: !cur[key] });
+        syncCallSettings(el);
+        return;
+      }
+    });
+    el.addEventListener('input', function (e) {
+      const i = e.target.closest('[data-cc-num]');
+      if (i && !i.disabled) saveCallNum(i, false);
+    });
+    el.addEventListener('change', function (e) {
+      const i = e.target.closest('[data-cc-num]');
+      if (i && !i.disabled) saveCallNum(i, true);
+    });
+  }
+
   /* ---------------- 聊天框：七个聊天框的统一权限 / 相关设置 ---------------- */
   function chatPermApi() { return window.YanioChatPerm || (Y && Y.chatPerm) || null; }
   function readDocJson(key, fallback) {
@@ -3973,7 +4157,7 @@
   let openingSettingsCid = '';
   H.openSettingsTab = function (tab, cid) {
     if (cid) settingsCid = cid;
-    const allowed = (tab === 'moments' || tab === 'identity' || tab === 'proactive' || tab === 'boxes') ? tab : 'reply';
+    const allowed = (tab === 'moments' || tab === 'identity' || tab === 'proactive' || tab === 'boxes' || tab === 'call') ? tab : 'reply';
     settingsTab = allowed;
     if (H.current === 'settings' && identityEl && identityEl.isConnected) {
       paintSettings(identityEl);
@@ -3993,6 +4177,7 @@
       '<button type="button" data-set-tab="proactive"' + (settingsTab === 'proactive' ? ' class="on"' : '') + '>主动</button>' +
       '<button type="button" data-set-tab="moments"' + (settingsTab === 'moments' ? ' class="on"' : '') + '>动态</button>' +
       '<button type="button" data-set-tab="boxes"' + (settingsTab === 'boxes' ? ' class="on"' : '') + '>聊天框</button>' +
+      '<button type="button" data-set-tab="call"' + (settingsTab === 'call' ? ' class="on"' : '') + '>通话</button>' +
     '</div>';
   }
 
@@ -4016,6 +4201,10 @@
       view.innerHTML = settingsContactBar() + boxesPageHtml();
       relayViewEl = null;
       syncBoxes(el);
+    } else if (settingsTab === 'call') {
+      view.innerHTML = callSettingsHtml();
+      relayViewEl = null;
+      syncCallSettings(el);
     } else {
       view.innerHTML = settingsContactBar() + replyHtml(R());
       relayViewEl = null;
@@ -4042,7 +4231,7 @@
       if (!btn) return;
       commitPendingName();
       const tab = btn.dataset.setTab;
-      settingsTab = (tab === 'moments' || tab === 'identity' || tab === 'proactive' || tab === 'boxes') ? tab : 'reply';
+      settingsTab = (tab === 'moments' || tab === 'identity' || tab === 'proactive' || tab === 'boxes' || tab === 'call') ? tab : 'reply';
       el.scrollTop = 0;
       paintSettings(el);
     });
@@ -4077,6 +4266,7 @@
       bindBoxes(el);
       bindMoments(el);
       bindStatus(el);
+      bindCallSettings(el);
       bindTabs(el);
     }
     paintSettings(el);

@@ -124,18 +124,18 @@
       if (C && typeof C.chatDoc === 'function') {
         const d = C.chatDoc(cid);
         /* 有联系人档案接口就不回落 active 的根聊天，避免把当前联系人的消息画到别的名字下 */
-        return d && Array.isArray(d.messages) ? d.messages : [];
+        return d && Array.isArray(d.messages) ? d.messages.filter(function (m) { return m && m.kind !== 'call'; }) : [];
       }
     } catch (e) { return []; }
     try {
       if (window.Y && Y.store && typeof Y.store.chat === 'function') {
         const d = Y.store.chat();
-        if (d && Array.isArray(d.messages)) return d.messages;
+        if (d && Array.isArray(d.messages)) return d.messages.filter(function (m) { return m && m.kind !== 'call'; });
       }
     } catch (e) {}
     try {
       const d = JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null');
-      return d && Array.isArray(d.messages) ? d.messages : [];
+      return d && Array.isArray(d.messages) ? d.messages.filter(function (m) { return m && m.kind !== 'call'; }) : [];
     } catch (e) { return []; }
   }
   function previewMsg(m) {

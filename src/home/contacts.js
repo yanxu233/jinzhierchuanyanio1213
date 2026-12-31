@@ -321,6 +321,35 @@
         if (!p.msg || appOff(threadAppOf(live))) return;
         const msg = Object.assign({}, p.msg);
         msg.at = Math.max(0, Math.min(now, Number(p.due) || now));
+        const C0 = contactsApi();
+        const tcid = (C0 && C0.contactFromThreadId ? (C0.contactFromThreadId(live.id) || {}).id : '') || activeCid();
+        if (p.wxqid && p.wxans) {
+          const P = window.YanioChatPerm || (window.Y && Y.chatPerm);
+          if (P && typeof P.can === 'function' && !P.can('reply', 'dm', tcid)) return;
+          let target = null;
+          for (let xi = (live.msgs || []).length - 1; xi >= 0; xi--) {
+            const mm = live.msgs[xi];
+            if (mm && mm.kind === 'wenxin' && mm.wenxin && String(mm.wenxin.id || '') === String(p.wxqid)) { target = mm; break; }
+          }
+          if (target) {
+            target.wenxin.answer = Object.assign({ at: msg.at }, p.wxans);
+            target.wenxin.answeredAt = msg.at;
+            if (!target.wxcid) target.wxcid = tcid;
+            if (H && typeof H.saveFields === 'function') H.saveFields(['sms']); else H.save();
+            emit('yanio:contact-message', {
+              id: live.id, name: live.name, at: msg.at, from: 'them', kind: 'wenxin',
+              sticker: 0, pokeFmt: '', pokeTpl: '', img: '', text: String(p.wxans.text || '')
+            });
+            if (tcid && live.id === 'dm-' + tcid) {
+              try { emit('yanio:dm-changed', { id: live.id }); } catch (e) {}
+            }
+            try {
+              const W = window.YanioWenxinAnswer;
+              if (W && typeof W.record === 'function') W.record(tcid, p.wxwq || (target.wenxin || {}), p.wxans);
+            } catch (e) {}
+            return;
+          }
+        }
         push(live, msg);
         if (p.afterSteal && typeof H.maybeStealPhone === 'function') {
           try {
@@ -911,8 +940,46 @@
     const live = resolveThread(thread) || thread;
     if (!live || !live.id) return false;
     return dmAppendPending(live, [{
-      id: dmPendingId(), type: 'msg', due: Math.round(W.dueOf(wq)), msg: { text: ans }
+      id: dmPendingId(), type: 'msg', due: Math.round(W.dueOf(wq)),
+      msg: { kind: 'text', text: ans.text || '' },
+      wxqid: String(wq.id || ''), wxans: ans,
+      wxwq: { id: wq.id, qtype: wq.qtype, qtext: wq.qtext, options: wq.options || [], config: wq.config || {}, sentAt: wq.sentAt || Date.now() }
     }]);
+  };
+  window.YanioWenxinReschedule = window.YanioWenxinReschedule || {};
+  window.YanioWenxinReschedule.dm = {
+    get: function (cid, qid) {
+      const list = H.S && Array.isArray(H.S.sms) ? H.S.sms : [];
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (!t || !dmIsThread(t) || !Array.isArray(t.dmReplyPending)) continue;
+        if (cid && t.id !== 'dm-' + cid) continue;
+        for (let k = 0; k < t.dmReplyPending.length; k++) {
+          const p = t.dmReplyPending[k];
+          if (p && p.wxqid === qid) return Number(p.due) || 0;
+        }
+      }
+      return null;
+    },
+    set: function (cid, qid, due) {
+      const list = H.S && Array.isArray(H.S.sms) ? H.S.sms : [];
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (!t || !dmIsThread(t) || !Array.isArray(t.dmReplyPending)) continue;
+        if (cid && t.id !== 'dm-' + cid) continue;
+        for (let k = 0; k < t.dmReplyPending.length; k++) {
+          const p = t.dmReplyPending[k];
+          if (p && p.wxqid === qid) {
+            p.due = Math.round(due);
+            t.dmReplyPending.sort(function (a, b) { return (Number(a.due) || 0) - (Number(b.due) || 0); });
+            if (H && typeof H.saveFields === 'function') H.saveFields(['sms']); else H.save();
+            scheduleDmBg();
+            return true;
+          }
+        }
+      }
+      return false;
+    }
   };
 
   /* 已读不回（私信同款）：上一轮没回，这一轮必回；按联系人各自记，互不串 */

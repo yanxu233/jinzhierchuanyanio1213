@@ -212,12 +212,11 @@
   }
 
   /* ---------------- 题型与回答行为元数据 ---------------- */
-  const TYPE_LIST = ['single', 'multi', 'text', 'match', 'order', 'rquestion', 'blank', 'judge', 'vote', 'relay'];
+  const TYPE_LIST = ['single', 'multi', 'text', 'match', 'order', 'blank', 'judge', 'vote'];
   const TYPE_GROUPS = [
     { key: 'pick', name: '选择与投票', sub: '联系人从你写下的选项里选', types: ['single', 'multi', 'judge', 'vote'] },
-    { key: 'word', name: '文字与接话', sub: '答案从字卡库或历史记录里抽出来', types: ['text', 'blank', 'rquestion'] },
-    { key: 'pair', name: '配对与顺序', sub: '连线、排序，可以预设标准答案', types: ['match', 'order'] },
-    { key: 'relay', name: '接龙', sub: '一句接一句，轮流接下去', types: ['relay'] }
+    { key: 'word', name: '文字与接话', sub: '答案从字卡库里抽出来', types: ['text', 'blank'] },
+    { key: 'pair', name: '配对与顺序', sub: '连线、排序，可以预设标准答案', types: ['match', 'order'] }
   ];
   const TYPE_INFO = {
     single: { name: '单选题', short: '单选', desc: '从你给的选项里随机选一个' },
@@ -277,6 +276,8 @@
   const DEFAULT_WEIGHTS = { normal: 56, naughty: 9, random: 12, all: 4, hesitate: 8, earnest: 7, reverse: 8 };
   const DEFAULT_SUPP_PCT = 12;
   const DEFAULT_REPLY = { mode: 'random', unit: 's', min: 1, max: 2, fixed: 2 };
+  /* 反问（对齐序字卡提问）：TA 答完你的题 / 你发出题卡时，有概率从历史题卡里挑一道反问回来。 */
+  const DEFAULT_BACK = { on: true, afterPct: 8, echoPct: 8, gapOn: false, gapMin: 60, lastAt: 0 };
   const RECENT_N = 3;
   const RECENT_FACTOR = 0.35;
 
@@ -564,6 +565,23 @@
     if (max < min) max = min;
     return { mode: mode, unit: unit, min: min, max: max, fixed: fixed };
   }
+  function normBackCfg(raw) {
+    const b = raw && typeof raw === 'object' ? raw : {};
+    function pct(v, fb) {
+      const n = Number(v);
+      if (!isFinite(n)) return fb;
+      return Math.max(0, Math.min(100, Math.round(n)));
+    }
+    const gapMin = Math.max(1, Math.min(1440, Math.round(Number(b.gapMin)) || DEFAULT_BACK.gapMin));
+    return {
+      on: b.on !== false,
+      afterPct: pct(b.afterPct, DEFAULT_BACK.afterPct),
+      echoPct: pct(b.echoPct, DEFAULT_BACK.echoPct),
+      gapOn: !!b.gapOn,
+      gapMin: gapMin,
+      lastAt: Math.max(0, Number(b.lastAt) || 0)
+    };
+  }
   function replySummary(r) {
     const u = r.unit === 'min' ? '分钟' : '秒';
     return r.mode === 'fixed'
@@ -648,7 +666,7 @@
       const map = raw.byContact && typeof raw.byContact === 'object' ? raw.byContact : null;
       raw = map && map[cid] ? map[cid] : null;
     }
-    const base = { v: 1, sessions: [], roomId: '', weights: normWeights(null), suppPct: DEFAULT_SUPP_PCT, reply: normReply(null), lastPools: {} };
+    const base = { v: 1, sessions: [], roomId: '', weights: normWeights(null), suppPct: DEFAULT_SUPP_PCT, reply: normReply(null), back: normBackCfg(null), lastPools: {} };
     if (!raw || typeof raw !== 'object') return base;
     if (Array.isArray(raw.sessions)) {
       raw.sessions.forEach(function (s) { if (s && typeof s === 'object' && s.id) { ensureSession(s); base.sessions.push(s); } });
@@ -658,6 +676,7 @@
     const sp = Number(raw.suppPct);
     base.suppPct = isFinite(sp) && sp >= 0 && sp <= 100 ? sp : DEFAULT_SUPP_PCT;
     base.reply = normReply(raw.reply);
+    base.back = normBackCfg(raw.back);
     base.lastPools = sanitizePoolMemo(raw.lastPools);
     if (Array.isArray(raw.lastTextPools)) {
       const rk = base.roomId || 'main';
@@ -831,14 +850,16 @@
     pairs.forEach(function (p) { s = s.split(p.from).join(p.to); });
     return s;
   }
+  const BACK_TYPES = { single: 1, multi: 1, text: 1, blank: 1, judge: 1 };
   function canBeBacked(q) {
-    if (!q || q.type === 'rquestion') return false;
+    if (!q || q.backQuestion || q.askedBy === 'peer') return false;
+    if (!BACK_TYPES[q.type]) return false;
     return !!String(q.text == null ? '' : q.text).trim();
   }
   function historyQuestionPool(excludeQid) {
     const out = [], seen = {};
     (DATA.sessions || []).forEach(function (s) {
-      if (!s || !Array.isArray(s.questions)) return;
+      if (!s || s.deleted || !Array.isArray(s.questions)) return;
       s.questions.forEach(function (q) {
         if (!q || q.id === excludeQid || !canBeBacked(q)) return;
         if (q.backOn === false) return;
@@ -849,6 +870,99 @@
       });
     });
     return out;
+  }
+  function backPoolQuestions(excludeQid) {
+    const out = [];
+    (DATA.sessions || []).forEach(function (s) {
+      if (!s || s.deleted || !Array.isArray(s.questions)) return;
+      s.questions.forEach(function (q) {
+        if (!q || q.id === excludeQid || !canBeBacked(q)) return;
+        if (q.backOn === false) return;
+        out.push(q);
+      });
+    });
+    return out;
+  }
+  function makeBackQuestion(srcQ) {
+    if (!srcQ || !canBeBacked(srcQ)) return null;
+    const type = srcQ.type;
+    if (!TYPE_INFO[type]) return null;
+    const text = swapBackNames(String(srcQ.text || '').replace(/\s+/g, ' ').trim()).slice(0, 120);
+    if (!text) return null;
+    let cfg = {};
+    try { cfg = clone(normalizeConfig(type, srcQ.config || {})); } catch (e) { cfg = {}; }
+    return {
+      id: uid('q'),
+      text: text,
+      images: cleanImgRefs(srcQ.images, MAX_Q_IMGS),
+      type: type,
+      config: cfg,
+      createdAt: Date.now(),
+      backQuestion: true,
+      askedBy: 'peer',
+      sourceQid: String(srcQ.id || ''),
+      userFirst: true
+    };
+  }
+  function pendingBackQuestion(s) {
+    if (!s || !Array.isArray(s.questions)) return null;
+    for (let i = 0; i < s.questions.length; i++) {
+      const q = s.questions[i];
+      if (!q || !q.backQuestion) continue;
+      const ua = s.userAnswers && s.userAnswers[q.id];
+      if (!(ua && ua.done)) return q;
+    }
+    return null;
+  }
+  function backGapOk(cfg) {
+    if (!cfg || !cfg.gapOn) return true;
+    const last = Number(cfg.lastAt) || 0;
+    if (!last) return true;
+    return Date.now() - last >= cfg.gapMin * 60000;
+  }
+  function spawnBackQuestion(s, srcQ) {
+    const q = makeBackQuestion(srcQ);
+    if (!q) return null;
+    s.questions.push(q);
+    const cfg = normBackCfg(DATA.back);
+    cfg.lastAt = Date.now();
+    DATA.back = cfg;
+    saveData();
+    try { if (H && H.toast) H.toast((peerName() || '联系人') + ' 反问你：' + trunc(q.text, 24), 2400); } catch (e) {}
+    return q;
+  }
+  function maybeEchoBackQuestion(s, currentQ) {
+    const cfg = normBackCfg(DATA.back);
+    if (!cfg.on || cfg.echoPct <= 0) return null;
+    if (!currentQ || currentQ.backQuestion) return null;
+    if (pendingBackQuestion(s)) return null;
+    if (!backGapOk(cfg)) return null;
+    if (Math.random() * 100 >= cfg.echoPct) return null;
+    let src = null;
+    if (Math.random() * 100 < 50) src = currentQ;
+    else {
+      const pool = backPoolQuestions(currentQ.id);
+      if (pool.length) src = pool[Math.floor(Math.random() * pool.length)];
+    }
+    if (!src) src = currentQ;
+    return spawnBackQuestion(s, src);
+  }
+  function maybeBackAfterAnswer(s, currentQ) {
+    const cfg = normBackCfg(DATA.back);
+    if (!cfg.on || cfg.afterPct <= 0) return null;
+    if (!currentQ || currentQ.backQuestion) return null;
+    if (pendingBackQuestion(s)) return null;
+    if (!backGapOk(cfg)) return null;
+    if (Math.random() * 100 >= cfg.afterPct) return null;
+    const pool = backPoolQuestions(currentQ.id);
+    if (!pool.length) return null;
+    return spawnBackQuestion(s, pool[Math.floor(Math.random() * pool.length)]);
+  }
+  function questionFullyAnswered(s, q) {
+    const ps = (s && s.participants) || [];
+    if (!ps.length) return false;
+    const map = (s.answers && s.answers[q.id]) || {};
+    return ps.every(function (p) { return !!map[p.id]; });
   }
   function hasRquestionCard() {
     if (rqCache.rev !== dataRev) {
@@ -1370,6 +1484,7 @@
     return (s.participants || []).filter(function (p) { return p.id === pid; })[0] || { id: pid, name: pid };
   }
   function questionNeedsUserFirst(s, q) {
+    if (q && (q.backQuestion || q.askedBy === 'peer')) return true;
     if (q.userFirst === true) return true;
     if (q.userFirst === false) return false;
     if (!s.allowUserFirst) return false;
@@ -1387,6 +1502,11 @@
   function computeNextStep(s) {
     for (let qi = 0; qi < s.questions.length; qi++) {
       const q = s.questions[qi];
+      if (q && (q.backQuestion || q.askedBy === 'peer')) {
+        const ua = s.userAnswers[q.id];
+        if (!(ua && ua.done)) return { kind: 'user', qi: qi, qid: q.id, back: true };
+        continue;
+      }
       if (q.type === 'relay') {
         const st = relayState(s, q);
         const total = relayTotal(s, q);
@@ -1417,6 +1537,12 @@
   function progressOf(s) {
     let done = 0, total = 0;
     (s.questions || []).forEach(function (q) {
+      if (q && (q.backQuestion || q.askedBy === 'peer')) {
+        total += 1;
+        const ub = s.userAnswers && s.userAnswers[q.id];
+        if (ub && ub.done) done++;
+        return;
+      }
       if (q.type === 'relay') {
         const t = relayTotal(s, q);
         total += t;
@@ -2243,7 +2369,7 @@
         '<button type="button" class="wx-rec-src" data-wx-rec-room="' + esc(s.id) + '">' + RK.highlight(roomLabel(s), parsed) + '</button>' +
         tag +
         '<span class="wx-rec-time">' + esc(fmtWhen(e.t)) + '</span>' +
-        (hasRquestionCard() ? backPickHtml(e.q) : '') +
+        backPickHtml(e.q) +
       '</div>' +
       renderResultQuestion(s, e.q, e.i, parsed) +
     '</article>';
@@ -2366,7 +2492,7 @@
       '<div class="wx-feed-foot">' +
         '<span class="wx-feed-when">' + esc(when) + '</span>' +
         '<span class="wx-feed-acts">' +
-          (hasRquestionCard() ? backPickHtml(q) : '') +
+          backPickHtml(q) +
           '<button type="button" class="wx-textlink" data-wx-redo="' + esc(q.id) + '">再抽一次</button>' +
           '<button type="button" class="wx-del" data-wx-delq="' + esc(q.id) + '">删除</button>' +
         '</span>' +
@@ -2565,6 +2691,26 @@
     '</section>';
   }
 
+  function backSettingsHtml() {
+    const b = normBackCfg(DATA.back);
+    return '<section class="rp-card wx-set-card wx-set-back">' +
+      '<div class="wx-set-head"><span class="wx-shelf-k">反问</span><em>联系人问回你</em></div>' +
+      '<p class="wx-invite-hint">联系人答完你的题、或你发出题卡时，有概率从互动记录里挑一道你写过的题反问回来（与历史记录里每道题的「可反问」开关配合；默认全部可反问）。</p>' +
+      '<div class="wx-reply-modes">' +
+        '<div class="wx-seg wx-reply-mode">' +
+          '<button type="button" data-wx-back-toggle="1" class="' + (b.on ? 'on' : '') + '">' + (b.on ? '已开启' : '已关闭') + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="wx-reply-row"><span class="wx-reply-k">答完题反问</span>' +
+        '<input type="search" inputmode="numeric" class="wx-in" data-wx-back-num="afterPct" value="' + esc(String(b.afterPct)) + '" aria-label="答完题后反问概率"><em>%</em></div>' +
+      '<div class="wx-reply-row"><span class="wx-reply-k">发出时反问</span>' +
+        '<input type="search" inputmode="numeric" class="wx-in" data-wx-back-num="echoPct" value="' + esc(String(b.echoPct)) + '" aria-label="发出题卡时反问概率"><em>%</em></div>' +
+      '<div class="wx-reply-row"><span class="wx-reply-k">最短间隔</span>' +
+        '<button type="button" class="rp-switch' + (b.gapOn ? ' on' : '') + '" data-wx-back-gap="1" aria-pressed="' + (b.gapOn ? 'true' : 'false') + '"><i></i></button>' +
+        '<input type="search" inputmode="numeric" class="wx-in" data-wx-back-num="gapMin" value="' + esc(String(b.gapMin)) + '" aria-label="两次自动反问最短间隔分钟"><em>分钟</em></div>' +
+      '<p class="wx-reply-now">当前：' + (b.on ? ('答完题 ' + b.afterPct + '% · 发出时 ' + b.echoPct + '%') : '已关闭') + (b.gapOn ? (' · 至少间隔 ' + b.gapMin + ' 分钟') : '') + '</p>' +
+    '</section>';
+  }
   /* ---------------- 互动室设置 ---------------- */
   function showSettings(el, keepScroll) {
     cancelRun();
@@ -2599,6 +2745,7 @@
         '<p class="wx-invite-hint wx-mode-hint">仅当桌边有 2 位及以上联系人时生效：轮流＝按顺序逐个抽卡作答；一起作答＝所有联系人同时抽卡、各自翻牌出结果。联系人只在问心里抽卡答题，不会在普通聊天里发言。</p>' +
       '</section>' : '') +
       replySettingsHtml() +
+      backSettingsHtml() +
       '<section class="rp-card wx-set-card wx-set-danger">' +
         '<div class="wx-set-head"><span class="wx-shelf-k">清空当前互动室记录</span><em>无法恢复</em></div>' +
         '<p class="wx-invite-hint">会删除当前互动室里的全部题卡和回答（互动室保留，历史记录里也会一起移除），联系人与设置保留。</p>' +
@@ -2636,6 +2783,24 @@
         showSettings(el, true);
         return;
       }
+      const btoggle = t.closest('[data-wx-back-toggle]');
+      if (btoggle) {
+        const cur = normBackCfg(DATA.back);
+        cur.on = !cur.on;
+        DATA.back = normBackCfg(cur);
+        saveData();
+        showSettings(el, true);
+        return;
+      }
+      const bgap = t.closest('[data-wx-back-gap]');
+      if (bgap) {
+        const cur = normBackCfg(DATA.back);
+        cur.gapOn = !cur.gapOn;
+        DATA.back = normBackCfg(cur);
+        saveData();
+        showSettings(el, true);
+        return;
+      }
       const rmode = t.closest('[data-wx-reply-mode]');
       if (rmode) {
         DATA.reply = normReply(Object.assign({}, DATA.reply, { mode: rmode.dataset.wxReplyMode }));
@@ -2645,7 +2810,14 @@
       }
       const runit = t.closest('[data-wx-reply-unit]');
       if (runit) {
-        DATA.reply = normReply(Object.assign({}, DATA.reply, { unit: runit.dataset.wxReplyUnit }));
+        const cur = normReply(DATA.reply);
+        const next = runit.dataset.wxReplyUnit === 'min' ? 'min' : 's';
+        if (next !== cur.unit) {
+          const factor = next === 'min' ? 1 / 60 : 60;
+          ['min', 'max', 'fixed'].forEach(function (k) { cur[k] = Math.round(Number(cur[k]) * factor * 100) / 100; });
+        }
+        cur.unit = next;
+        DATA.reply = normReply(cur);
         saveData();
         showSettings(el, true);
         return;
@@ -2666,6 +2838,20 @@
       }
     });
     root.addEventListener('change', function (e) {
+      const binp = e.target && e.target.closest ? e.target.closest('[data-wx-back-num]') : null;
+      if (binp) {
+        const cur = normBackCfg(DATA.back);
+        const key = binp.dataset.wxBackNum;
+        const n = Number(binp.value);
+        if (isFinite(n)) cur[key] = n;
+        DATA.back = normBackCfg(cur);
+        saveData();
+        binp.value = String(DATA.back[key]);
+        const nowEl = root.querySelector('.wx-set-back .wx-reply-now');
+        if (nowEl) nowEl.textContent = '当前：' + (DATA.back.on ? ('答完题 ' + DATA.back.afterPct + '% · 发出时 ' + DATA.back.echoPct + '%') : '已关闭') + (DATA.back.gapOn ? (' · 至少间隔 ' + DATA.back.gapMin + ' 分钟') : '');
+        H.toast('已保存反问设置');
+        return;
+      }
       const inp = e.target && e.target.closest ? e.target.closest('[data-wx-reply-num]') : null;
       if (!inp) return;
       const key = inp.dataset.wxReplyNum;
@@ -2836,6 +3022,7 @@
     room.status = 'active';
     room.completedAt = 0;
     saveData();
+    maybeEchoBackQuestion(room, q);
     draft = null;
     composeMode = false;
     startAnswer(el, room);
@@ -3889,6 +4076,7 @@
     if (!s.answers[q.id]) s.answers[q.id] = {};
     s.answers[q.id][step.pid] = ans;
     saveData();
+    if (questionFullyAnswered(s, q)) maybeBackAfterAnswer(s, q);
     await sleepAlive(reduceMotion() ? 80 : 520, token, root);
   }
   async function playBatch(root, el, s, step, token) {
@@ -3907,6 +4095,7 @@
       saveData();
     }));
     if (!alive(token, root)) return;
+    if (questionFullyAnswered(s, q)) maybeBackAfterAnswer(s, q);
     await sleepAlive(reduceMotion() ? 80 : 560, token, root);
   }
   function pushRelayEntry(s, q, pid, name, text, behavior, broken) {
@@ -3969,12 +4158,14 @@
     const entries = choice ? effectiveOptionEntries(q) : [];
     const opts = entries.map(function (e) { return e.text; });
     const allowRepeatVote = isVote && !!q.config.allowRepeat;
-    const userFirstOn = q.userFirst === true || (q.userFirst === undefined && !!s.allowUserFirst);
+    const isBack = !!(q.backQuestion || q.askedBy === 'peer');
+    const userFirstOn = isBack ? false : (q.userFirst === true || (q.userFirst === undefined && !!s.allowUserFirst));
     const k = isVote ? Math.max(1, Math.min(3, parseInt(q.config.votesPerPerson, 10) || 1)) : 1;
     const minPick = isVote ? k : (q.type === 'multi' ? Math.max(1, parseInt(q.config.min, 10) || 1) : 1);
     const maxPick = isVote ? k : (q.type === 'multi' ? Math.max(minPick, parseInt(q.config.max, 10) || 1) : 1);
-    const titleText = isVote ? (allowRepeatVote ? '我的投票（可重复选，共 ' + k + ' 票）' : '我的投票（选 ' + k + ' 项）')
-      : '我的回答' + (userFirstOn ? '（可跳过）' : '');
+    const titleText = isBack ? '回答 TA 的反问'
+      : (isVote ? (allowRepeatVote ? '我的投票（可重复选，共 ' + k + ' 票）' : '我的投票（选 ' + k + ' 项）')
+        : '我的回答' + (userFirstOn ? '（可跳过）' : ''));
     let pickerHtml = '';
     if (choice) {
       if (allowRepeatVote) {
@@ -3998,20 +4189,22 @@
     }
     const html = '<div class="rp-sec rp-page wx-screen wx-answer">' +
       '<div class="wx-abar wx-live-head"><button type="button" class="wx-back" data-wx-leave>‹ 离开</button><span class="wx-abar-room"><i aria-hidden="true"></i>' + esc(roomLabel(s)) + '</span>' +
-        '<span class="wx-step-pill">' + (isVote ? '我的投票' : '我先说') + '</span></div>' +
+        '<span class="wx-step-pill">' + (isBack ? 'TA 的反问' : (isVote ? '我的投票' : '我先说')) + '</span></div>' +
       '<div class="wx-progress"><span>第 ' + (step.qi + 1) + ' / ' + total + ' 张题卡 · ' + esc(info.name) + '</span><i><b style="width:' + Math.round((step.qi / Math.max(1, total)) * 100) + '%"></b></i></div>' +
       '<div class="wx-question-card"><span class="wx-qtape" aria-hidden="true"></span><span class="wx-qquote" aria-hidden="true">“</span>' +
         (q.text ? '<p class="wx-question">' + esc(q.text || '') + '</p>' : '') + questionImgsHtml(q) + '</div>' +
       '<div class="rp-card wx-userstep">' +
         '<span class="wx-userstep-tape" aria-hidden="true"></span>' +
         '<div class="wx-dhead">' + meAvaHtml() + '<b>' + esc(titleText) + '</b></div>' +
-        '<p class="wx-userhint">' + (isVote
-          ? (allowRepeatVote ? '一共 ' + k + ' 票，可以重复投给同一项。' : '请选择 ' + k + ' 项，再多投就超票了。')
-          : (userFirstOn ? '先写下你的回答或添加图片；也可以跳过，让联系人先答。' : '你的回答只保存在本次问心里。')) + '</p>' +
+        '<p class="wx-userhint">' + (isBack
+          ? '这道题是联系人反问你的，写下你的回答。'
+          : (isVote
+            ? (allowRepeatVote ? '一共 ' + k + ' 票，可以重复投给同一项。' : '请选择 ' + k + ' 项，再多投就超票了。')
+            : (userFirstOn ? '先写下你的回答或添加图片；也可以跳过，让联系人先答。' : '你的回答只保存在本次问心里。'))) + '</p>' +
         pickerHtml +
         '<div class="wx-usum" data-wx-usum>' + (allowRepeatVote ? '已投 0 / ' + k + ' 票' : (choice ? '已选 0 项' : '')) + '</div>' +
         '<div class="wx-useracts">' +
-          '<button type="button" class="wx-btn-main wx-btn-sm" data-wx-uconfirm disabled>' + (isVote ? '投进票箱' : '放到桌上') + '</button>' +
+          '<button type="button" class="wx-btn-main wx-btn-sm" data-wx-uconfirm disabled>' + (isBack ? '回答' : (isVote ? '投进票箱' : '放到桌上')) + '</button>' +
           (userFirstOn ? '<button type="button" class="wx-ghost-btn wx-ghost-sm" data-wx-uskip>跳过</button>' : '') +
         '</div>' +
       '</div>' +
@@ -4224,6 +4417,7 @@
   }
   function renderResultQuestion(s, q, qi, parsed) {
     const info = TYPE_INFO[q.type] || TYPE_INFO.single;
+    const isBack = !!(q && (q.backQuestion || q.askedBy === 'peer'));
     let meta = '';
     if (q.type === 'multi') meta = '最少选 ' + q.config.min + ' 项 · 最多选 ' + q.config.max + ' 项' + (q.config.allowAll ? ' · 允许全选' : '');
     else if (q.type === 'order' && q.config.ruleText) meta = '排序依据：' + q.config.ruleText;
@@ -4231,7 +4425,7 @@
     else if (q.type === 'vote') meta = '每人 ' + (q.config.votesPerPerson || 1) + ' 票' + (q.config.allowRepeat ? ' · 可重复' : '') + (q.config.userJoins ? ' · 我也参与' : '');
     else if (q.type === 'relay') meta = '共 ' + relayTotal(s, q) + ' 棒' + (q.config.userJoins ? ' · 我也参与' : '');
     const showText = function (v) { return parsed ? RK.highlight(v || '', parsed) : esc(v || ''); };
-    let inner = '<div class="wx-qsec-head"><span class="wx-qsec-no">题卡 ' + (qi + 1) + '</span><span class="wx-typebadge">' + typeIcon(q.type) + esc(info.name) + '</span></div>' +
+    let inner = '<div class="wx-qsec-head"><span class="wx-qsec-no">' + (isBack ? '反问' : ('题卡 ' + (qi + 1))) + '</span><span class="wx-typebadge">' + typeIcon(q.type) + (isBack ? '反问 · ' : '') + esc(info.name) + '</span></div>' +
       (q.text ? '<p class="wx-question">' + showText(q.text) + '</p>' : '') +
       questionImgsHtml(q) +
       (meta ? '<p class="wx-qmeta">' + showText(meta) + '</p>' : '') +
@@ -4252,6 +4446,11 @@
       return '<div class="rp-card wx-qsec">' + inner + '</div>';
     }
     const ua = s.userAnswers[q.id];
+    if (isBack) {
+      inner += '<div class="wx-resp wx-resp-me"><div class="wx-dhead">' + meAvaHtml() + '<b>我的回答</b>' + (ua && ua.done ? '' : '<span class="wx-btag">待回答</span>') + '</div>' +
+        (ua && ua.done ? userAnswerCueHtml(q, ua) : '<p class="wx-cue-note">这道反问还没有回答。</p>') + '</div>';
+      return '<div class="rp-card wx-qsec">' + inner + '</div>';
+    }
     if (q.type !== 'rquestion' && q.type !== 'vote' && q.type !== 'relay' && ua && ua.done && !ua.skipped) {
       inner += '<div class="wx-resp wx-resp-me"><div class="wx-dhead">' + meAvaHtml() + '<b>我的回答</b><span class="wx-btag">先作答</span></div>' + userAnswerCueHtml(q, ua) + '</div>';
     }
@@ -4293,7 +4492,13 @@
   /* ---------------- 注册桌面应用 ---------------- */
   H.register('wenxin', {
     title: '问心',
-    build: function (el) { draft = null; composeMode = false; showHome(el); }
+    build: function (el) {
+      dataCid = activeCid();
+      DATA = loadDataFor(dataCid);
+      dataRev++;
+      try { ensureSessions(); } catch (e) {}
+      draft = null; composeMode = false; showHome(el);
+    }
   });
 
   window.addEventListener('yanio:panel-close', function () {

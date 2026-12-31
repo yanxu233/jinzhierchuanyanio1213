@@ -1384,12 +1384,19 @@
       const gname = String(gf.name || '').trim() || String(item.text || '').replace(/^\[礼物\]\s*/, '').trim() || '一份礼物';
       const gnote = String(gf.note || gf.wish || '').trim();
       const gemoji = String(gf.emoji || '🎁').trim() || '🎁';
-      const gimg = typeof gf.img === 'string' && /^data:image\//i.test(gf.img) ? gf.img : '';
-      const gart = gimg ? '<img src="' + escHtml(gimg) + '" alt="">' : escHtml(gemoji);
-      inner = '<div class="bubble qk-card qk-gift">' +
+      const graw = typeof gf.img === 'string' && /^(?:data:image\/|mref:)/i.test(gf.img) ? gf.img : '';
+      const gsync = graw.indexOf('mref:') === 0 ? mediaSrcSync(graw) : graw;
+      const gimg = !!(gsync || graw.indexOf('mref:') === 0);
+      const gart = gsync ? '<img src="' + escHtml(gsync) + '" alt="">'
+        : (graw.indexOf('mref:') === 0 ? '<img data-gift-mref="' + escHtml(graw) + '" alt="">' : escHtml(gemoji));
+      const gfen = Math.max(0, Math.round(Number(gf.fen) || 0));
+      const gtag = '礼物' + (gfen > 0 ? ' · ¥' + (gfen / 100).toFixed(2) : '');
+      let gattr = '';
+      try { gattr = encodeURIComponent(JSON.stringify({ name: gname, emoji: gemoji, fen: gfen, cat: String(gf.cat || ''), wish: String(gf.wish || ''), note: gnote, img: (graw && (graw.indexOf('mref:') === 0 || graw.length <= 20000)) ? graw : '' })); } catch (e) {}
+      inner = '<div class="bubble qk-card qk-gift" data-ygift="' + escHtml(gattr) + '" role="button" tabindex="0">' +
         '<span class="qk-ic qk-gift-art' + (gimg ? ' has-img' : '') + '" aria-hidden="true">' + gart + '</span>' +
         '<span class="qk-main"><b>' + escHtml(gname) + '</b>' + (gnote ? '<em>' + escHtml(gnote) + '</em>' : '') + '</span>' +
-        '<span class="qk-tag">礼物</span>' +
+        '<span class="qk-tag">' + escHtml(gtag) + '</span>' +
       '</div>';
     } else if(item.kind === 'music'){
       inner = musicCardInner(item);
@@ -1397,12 +1404,15 @@
       const wq = item.wenxin && typeof item.wenxin === 'object' ? item.wenxin : {};
       const qtext = String(wq.qtext || item.text || '').trim().replace(/^\[问心\]\s*/, '');
       const qtype = String(wq.qtype || '');
-      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问' })[qtype] || '题卡';
-      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 6) : [];
-      inner = '<div class="bubble qk-card qk-wenxin">' +
-        '<span class="qk-top"><span class="qk-ic" aria-hidden="true">?</span><b>问心 · ' + escHtml(qlabel) + '</b></span>' +
+      const qlabel = ({ single: '单选', multi: '多选', judge: '判断', vote: '投票', text: '文字', blank: '填空', rquestion: '反问', match: '连线', order: '排序', relay: '接龙' })[qtype] || '题卡';
+      const opts = Array.isArray(wq.options) ? wq.options.slice(0, 12) : [];
+      const wans = wq.answer && typeof wq.answer === 'object' ? wq.answer : null;
+      const wpicks = wans && Array.isArray(wans.picks) ? wans.picks : [];
+      inner = '<div class="bubble qk-card qk-wenxin" data-wxqid="' + escHtml(String(wq.id || '')) + '" data-wxbox="chat" data-wxcid="' + escHtml(String(cid || '')) + '">' +
+        '<span class="qk-top"><span class="qk-ic" aria-hidden="true">?</span><b>问心 · ' + escHtml(qlabel) + '</b>' + (wans ? '<i class="wx-ans-tag">已答</i>' : '') + '</span>' +
         '<span class="qk-q">' + escHtml(qtext) + '</span>' +
-        (opts.length ? '<span class="qk-opts">' + opts.map(function(o){ return '<span>' + escHtml(o) + '</span>'; }).join('') + '</span>' : '') +
+        (opts.length ? '<span class="qk-opts">' + opts.map(function(o, oi){ return '<span' + (wpicks.indexOf(oi) >= 0 ? ' class="wx-picked"' : '') + '>' + escHtml(o) + '</span>'; }).join('') + '</span>' : '') +
+        (wans ? '<span class="wx-answer">TA 回答：' + escHtml(String(wans.text || '')) + '</span>' : '') +
       '</div>';
     } else if(item.kind === 'touch'){
       const tc = item.touch && typeof item.touch === 'object' ? item.touch : {};
@@ -1425,6 +1435,15 @@
     article.innerHTML = (side === 'me' ? AVA_ME : AVA_TA) +
       '<div class="body">' + inner + meta + '</div>';
     hydrateQuoteImgs(article);
+    const giftImgEl = article.querySelector('img[data-gift-mref]');
+    if(giftImgEl && !giftImgEl.getAttribute('src')){
+      const giftRef = giftImgEl.getAttribute('data-gift-mref') || '';
+      const MM = mediaStore();
+      if(MM && MM.getRaw && giftRef){
+        const nm = MM.nameFrom ? MM.nameFrom(giftRef) : String(giftRef).replace(/^mref:/, '');
+        MM.getRaw(nm).then(function(v){ if(v && giftImgEl.isConnected) giftImgEl.src = v; }, function(){});
+      }
+    }
     /* 普通文字里的网址：自动补链接卡（存进记录以后再进页面也照样出） */
     if(!item.kind || item.kind === 'text') decorateLink(article, item.text);
     if(item.sticker) lockStickerAR(article.querySelector('.msg-pic.sticker img'));
@@ -2161,14 +2180,45 @@
     hideTyping(s);
   }
 
-  /* 问心题卡：到约定的回答时间再由 TA 选答案回一句（不阻塞其他消息的回复队列） */
+  /* 问心题卡：到约定的回答时间由 TA 选答案写回题卡（不阻塞其他消息的回复队列） */
   const wenxinTimers = Object.create(null);
+  const wenxinTimerMeta = Object.create(null);
   function rootWenxinApi(){
     try {
       if(window.YanioWenxinAnswer) return window.YanioWenxinAnswer;
       if(window.parent && window.parent !== window && window.parent.YanioWenxinAnswer) return window.parent.YanioWenxinAnswer;
     } catch(e) {}
     return null;
+  }
+  function answerWenxinCard(cid, mid, wq, ans) {
+    let updated = false;
+    try {
+      const doc = readChatDocFor(cid);
+      if(doc && Array.isArray(doc.messages)){
+        const m = doc.messages.filter(function(x){ return x && x.id === mid; })[0];
+        if(m && m.wenxin && typeof m.wenxin === 'object'){
+          m.wenxin.answer = {
+            text: String(ans && ans.text || ''), picks: (ans && ans.picks) || [],
+            pairs: (ans && ans.pairs) || [], order: (ans && ans.order) || [],
+            cards: (ans && ans.cards) || [], blanks: (ans && ans.blanks) || [], at: Date.now()
+          };
+          m.wenxin.answeredAt = Date.now();
+          writeChatDocFor(cid, doc);
+          dispatchChatPersisted(cid);
+          updated = true;
+          if(isActiveCid(cid)){
+            const oldEl = msgElByMid(mid);
+            if(oldEl && oldEl.parentNode){
+              try {
+                const fresh = makeMsg('me', m, cid);
+                oldEl.parentNode.replaceChild(fresh, oldEl);
+              } catch(e) {}
+            }
+          }
+        }
+      }
+    } catch(e) {}
+    return updated;
   }
   function armWenxinAnswer(job, sess){
     if(!job || !job.id || !job.wenxin) return;
@@ -2179,24 +2229,28 @@
     const wq = job.wenxin;
     const due = W && W.dueOf ? W.dueOf(wq) : (Number(wq.dueAt) || (Date.now() + Math.max(0, Number(wq.delayMs) || 1200)));
     const waitMs = Math.max(0, due - Date.now());
+    wenxinTimerMeta[job.id] = { cid: cid, qid: String(wq.id || '') };
     const fire = function(){
       delete wenxinTimers[job.id];
+      delete wenxinTimerMeta[job.id];
       if(appOffChat() || POV || PREVIEW){ removeReplyJob(cid, job.id); return; }
       if(!chatReplyAllowed(cid)){ removeReplyJob(cid, job.id); return; }
       const ss = sessionFor(cid);
       const epoch = ss.epoch;
-      const ans = W && W.pick ? W.pick(wq, cid, 'chat') : ((Array.isArray(wq.options) && wq.options[0]) || '嗯，我想想。');
+      const ans = W && W.pick ? W.pick(wq, cid, 'chat') : { text: (Array.isArray(wq.options) && wq.options[0]) || '嗯，我想想。', picks: [] };
       hideTyping(ss);
-      if(epoch !== ss.epoch) return;
+      if(epoch !== ss.epoch){ removeReplyJob(cid, job.id); return; }
       markLastRead(cid);
       ss.silentRun = 0;
-      deliverItem({ kind: 'text', text: ans, wenxinAnsFor: job.mid || job.id }, ss);
+      const updated = answerWenxinCard(cid, job.mid, wq, ans);
+      if(!updated) deliverItem({ kind: 'text', text: String(ans.text || '嗯，我想想。'), wenxinAnsFor: job.mid || job.id }, ss);
+      if(W && typeof W.record === 'function'){ try { W.record(cid, wq, ans); } catch(e) {} }
       clearReplyStatus(ss);
       removeReplyJob(cid, job.id);
     };
     if(waitMs <= 1500){
       if(isActiveCid(cid)) showTyping(sessionFor(cid));
-      wenxinTimers[job.id] = setTimeout(fire, Math.max(250, waitMs));
+      wenxinTimers[job.id] = setTimeout(fire, Math.max(60, waitMs));
     } else {
       wenxinTimers[job.id] = setTimeout(function(){
         if(wenxinTimers[job.id] === undefined) return;
@@ -2205,6 +2259,56 @@
       }, waitMs - 900);
     }
   }
+  function rescheduleWenxinAnswer(cid, qid, dueAt) {
+    let found = false;
+    updateReplyJobsMeta(cid, function(arr){
+      return arr.map(function(x){
+        if(x && x.type === 'wenxin' && x.wenxin && String(x.wenxin.id || '') === String(qid)){
+          x.wenxin = Object.assign({}, x.wenxin, { dueAt: dueAt, delayMs: Math.max(0, dueAt - Date.now()) });
+          found = true;
+        }
+        return x;
+      });
+    });
+    Object.keys(wenxinTimerMeta).forEach(function(jid){
+      const meta = wenxinTimerMeta[jid];
+      if(!meta || meta.cid !== cid || meta.qid !== String(qid)) return;
+      if(wenxinTimers[jid]) clearTimeout(wenxinTimers[jid]);
+      delete wenxinTimers[jid];
+      delete wenxinTimerMeta[jid];
+      const doc = readChatDocFor(cid);
+      const jobs = doc && doc.meta && Array.isArray(doc.meta.replyJobs) ? doc.meta.replyJobs : [];
+      const job = jobs.filter(function(x){ return x && x.id === jid; })[0];
+      if(job){ armWenxinAnswer(Object.assign({}, job), sessionFor(cid)); found = true; }
+    });
+    return found;
+  }
+  window.__yanioWenxinHasPending = function(cid, qid){
+    try {
+      const doc = readChatDocFor(String(cid || '') || activeCid());
+      const jobs = doc && doc.meta && Array.isArray(doc.meta.replyJobs) ? doc.meta.replyJobs : [];
+      return jobs.some(function(j){ return j && j.type === 'wenxin' && j.wenxin && String(j.wenxin.id || '') === String(qid || ''); });
+    } catch(e) { return false; }
+  };
+  window.__yanioWenxinSetDue = function(cid, qid, due){
+    return rescheduleWenxinAnswer(String(cid || ''), String(qid || ''), Number(due) || Date.now());
+  };
+  window.addEventListener('message', function(e){
+    const d = e && e.data;
+    if(!d || typeof d !== 'object') return;
+    if(d.type === 'yanio:wx-reschedule-apply'){
+      const ok = rescheduleWenxinAnswer(String(d.cid || ''), String(d.qid || ''), Number(d.dueAt) || Date.now());
+      try { if(e.source) e.source.postMessage({ type: 'yanio:wx-reschedule-ack', req: d.req, ok: ok }, '*'); } catch(err) {}
+    }
+  });
+  document.addEventListener('click', function(e){
+    const card = e.target && e.target.closest ? e.target.closest('[data-wxqid]') : null;
+    if(!card) return;
+    const qid = card.getAttribute('data-wxqid');
+    if(!qid) return;
+    const cid = card.getAttribute('data-wxcid') || activeCid();
+    try { if(window.parent && window.parent !== window) window.parent.postMessage({ type: 'yanio:wx-reschedule', cid: cid, qid: qid }, '*'); } catch(err) {}
+  }, true);
 
   function enqueue(job, sess){
     const s = sess && sess.cid ? sess : activeSession();
@@ -2401,7 +2505,7 @@
     if(payload.kind === 'wenxin' && payload.wenxin && typeof payload.wenxin === 'object') qjob.wenxin = payload.wenxin;
     /* 触碰的同意 / 婉拒 / 反撩由触碰模块按概率判定后投递；一起听邀请由音乐模块判定，都不重复走普通回复 */
     const musicInvite = payload.kind === 'music' && payload.music && (payload.music.invite || payload.music.inviteId);
-    if(payload.kind !== 'touch' && !musicInvite){
+    if(payload.kind !== 'touch' && payload.kind !== 'gift' && !musicInvite){
       enqueue(qjob, sess);
       if(payload.kind === 'packet' && rec && rec.id) schedulePacketOpen(rec.id, sess);
       maybeRecallAfterReply(replyCfg(cid), rec && rec.id, sess);
@@ -2559,6 +2663,16 @@
       return rec;
     }
   };
+  document.addEventListener('click', function(e){
+    const el = e.target && e.target.closest ? e.target.closest('[data-ygift]') : null;
+    if(!el) return;
+    let g = null;
+    try { g = JSON.parse(decodeURIComponent(el.getAttribute('data-ygift') || '')); } catch(err) { g = null; }
+    if(!g) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    try { window.parent.postMessage({ type: 'yanio:gift-detail', gift: g }, '*'); } catch(err) {}
+  }, true);
   window.addEventListener('message', function(e){
     var d = e && e.data;
     if(!d || typeof d !== 'object' || d.type !== 'yanio:chat-quick-send') return;

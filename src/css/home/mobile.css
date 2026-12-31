@@ -7,6 +7,10 @@
 
 /* 键盘补偿量，由 src/shared/mobile.js 写进来；没弹键盘或浏览器自己让了位就是 0 */
 :root{--kb:0px}
+/* 键盘占着屏幕底部时 Home 横条藏在键盘后面，底部安全区不再需要：
+   统一归零，避免输入栏 / 底部弹层在键盘上方多垫 34px 空出一条。
+   !important 压过 mobile.js 写在根节点上的内联 --safe-b，键盘收起自动恢复。 */
+html.kb-open{--safe-b:0px !important}
 
 @media (hover:none),(pointer:coarse){
   /* 真机实时毛玻璃最吃帧（背景模糊要逐帧重算），触屏一律退回半透明底色；

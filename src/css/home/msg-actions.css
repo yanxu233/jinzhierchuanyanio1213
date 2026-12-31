@@ -25,7 +25,7 @@
 .ymm-card button.danger,.ymm-card button.danger i{color:#a5524c}
 
 .ymm-selbar{
-  position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:12000;
+  position:fixed;left:50%;bottom:calc(84px + var(--safe-b, env(safe-area-inset-bottom,0px)) + var(--kb, 0px));z-index:12000;
   transform:translateX(-50%);
   display:flex;align-items:center;gap:10px;
   padding:8px 10px 8px 14px;border-radius:999px;

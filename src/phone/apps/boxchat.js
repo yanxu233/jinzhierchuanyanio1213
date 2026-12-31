@@ -164,12 +164,14 @@
     if (k === 'gift') {
       const g = vm.gift || {};
       const nm = g.name || g.note || String(vm.text || '').replace(/^\[礼物\]\s*/, '') || '一份礼物';
-      const gi = typeof g.img === 'string' && /^data:image\//i.test(g.img) ? g.img : '';
-      const art = gi ? '<img src="' + esc(gi) + '" alt="">' : esc(String(g.emoji || '🎁').slice(0, 8));
-      return '<span class="pbox-gift"><span class="pbox-gift-art' + (gi ? ' has-img' : '') + '">' + art + '</span>' +
+      const graw = typeof g.img === 'string' && /^(?:data:image\/|mref:)/i.test(g.img) ? g.img : '';
+      const art = graw ? mediaHtml(graw, 'pbox-gift-img', nm) : esc(String(g.emoji || '🎁').slice(0, 8));
+      const fen = Math.max(0, Math.round(Number(g.fen) || 0));
+      const tag = '礼物' + (fen > 0 ? ' · ¥' + (fen / 100).toFixed(2) : '');
+      return '<span class="pbox-gift"><span class="pbox-gift-art' + (graw ? ' has-img' : '') + '">' + art + '</span>' +
         '<span class="pbox-gift-main"><b>' + esc(nm) + '</b>' +
           (g.note && g.name ? '<em>' + esc(g.note) + '</em>' : '') + '</span>' +
-        '<span class="pbox-gift-tag">礼物</span></span>';
+        '<span class="pbox-gift-tag">' + esc(tag) + '</span></span>';
     }
     if (k === 'file') {
       const f = vm.file || {};

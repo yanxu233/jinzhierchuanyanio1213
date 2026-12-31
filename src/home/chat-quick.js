@@ -118,6 +118,20 @@
     } catch (e) {}
     return 'chat';
   }
+  function chatWindowReady(win) {
+    if (!win) return false;
+    try {
+      if (win.YanioChat && typeof win.YanioChat.sendQuick === 'function') return true;
+      if (win.document) return false; /* 同源但脚本还没就绪 */
+      return null; /* 跨窗口读不到内部状态时按可投递处理 */
+    } catch (e) { return null; }
+  }
+  function dispatchQuickEvent(name, detail) {
+    try {
+      window.dispatchEvent(new CustomEvent(name, { detail: detail }));
+      return detail.handled === true;
+    } catch (e) { return false; }
+  }
   function sendToTarget(target, payload) {
     if (!target || !payload) return false;
     var box = target.box;
@@ -125,11 +139,11 @@
     if (box === 'chat') {
       var msg = { type: 'yanio:chat-quick-send', payload: payload, from: 'me' };
       var w = target.opener;
-      if (w && !w.closed) {
+      if (w && !w.closed && chatWindowReady(w) !== false) {
         try { w.postMessage(msg, '*'); return true; } catch (e) {}
       }
       var f = document.getElementById('chat-frame');
-      if (f && f.contentWindow) {
+      if (f && f.contentWindow && chatWindowReady(f.contentWindow) !== false) {
         try { f.contentWindow.postMessage(msg, '*'); return true; } catch (e) {}
       }
       if (H.chatBox && typeof H.chatBox.deliver === 'function') {
@@ -137,42 +151,13 @@
       }
       return false;
     }
-    if (box === 'qchat') {
-      try {
-        window.dispatchEvent(new CustomEvent('yanio:qchat-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
-        return true;
-      } catch (e) { return false; }
-    }
-    if (box === 'vchat') {
-      try {
-        window.dispatchEvent(new CustomEvent('yanio:vchat-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
-        return true;
-      } catch (e) { return false; }
-    }
-    if (box === 'sms') {
-      try {
-        window.dispatchEvent(new CustomEvent('yanio:sms-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
-        return true;
-      } catch (e) { return false; }
-    }
-    if (box === 'tchat') {
-      try {
-        window.dispatchEvent(new CustomEvent('yanio:tchat-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
-        return true;
-      } catch (e) { return false; }
-    }
-    if (box === 'music') {
-      try {
-        window.dispatchEvent(new CustomEvent('yanio:music-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
-        return true;
-      } catch (e) { return false; }
-    }
-    if (box === 'dm') {
-      try {
-        window.dispatchEvent(new CustomEvent('yanio:dm-quick-send', { detail: { cid: cid, payload: payload, from: 'me' } }));
-        return true;
-      } catch (e) { return false; }
-    }
+    var detail = { cid: cid, payload: payload, from: 'me' };
+    if (box === 'qchat') return dispatchQuickEvent('yanio:qchat-quick-send', detail);
+    if (box === 'vchat') return dispatchQuickEvent('yanio:vchat-quick-send', detail);
+    if (box === 'sms') return dispatchQuickEvent('yanio:sms-quick-send', detail);
+    if (box === 'tchat') return dispatchQuickEvent('yanio:tchat-quick-send', detail);
+    if (box === 'music') return dispatchQuickEvent('yanio:music-quick-send', detail);
+    if (box === 'dm') return dispatchQuickEvent('yanio:dm-quick-send', detail);
     return false;
   }
 
@@ -351,6 +336,13 @@
       var t = e.target;
       if (!t || !t.hasAttribute) return;
       if (t.hasAttribute('data-cq-stext')) {
+        if (t.tagName === 'TEXTAREA') {
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            snowAddText();
+          }
+          return;
+        }
         e.preventDefault();
         snowAddText();
       } else if (t.hasAttribute('data-cq-gnote')) {
@@ -589,7 +581,8 @@
     }
     var target = sheetTarget();
     if (s.box === 'vchat') {
-      toast('已将「' + gift.name + '」送给 ' + s.name);
+      var vcOk = !!(res && res.delivered);
+      toast(vcOk ? ('已将「' + gift.name + '」送给 ' + s.name) : '礼物已记下，但消息没发出去');
       closeSheet();
       return;
     }
@@ -602,7 +595,7 @@
         recordId: res.rec && res.rec.id
       }
     };
-    if (gift.img && /^data:image\//i.test(gift.img) && gift.img.length <= 400000) payload.gift.img = gift.img;
+    if (res.gift && res.gift.img) payload.gift.img = res.gift.img;
     var ok = sendToTarget(target, payload);
     if (!ok && H.chatBox && typeof H.chatBox.deliver === 'function') {
       ok = !!H.chatBox.deliver(s.box, s.cid, payload, { from: 'me' });
@@ -739,7 +732,7 @@
   }
 
   /* ---------- 雪迹（聊天里的小画板：写字 / 涂鸦 / 选画板与字号 / 预览后再发送） ---------- */
-  var SNOW_MAX = 60;
+  var SNOW_MAX = 120;
   var snowDrag = null;
 
   function snowUid() {
@@ -747,6 +740,7 @@
   }
   function snowFallbackInfo() {
     return {
+      canvasId: '', canvases: [],
       theme: 'snow', ratio: '9:13', boardSize: 'medium',
       themes: [
         { id: 'snow', name: '雪地', note: '' }, { id: 'paper', name: '白纸', note: '' },
@@ -846,6 +840,7 @@
       drawColor: 'snow',
       brush: 4,
       eraser: false,
+      canvasId: info.canvasId || '',
       theme: info.theme || 'snow',
       ratio: info.ratio || '9:13',
       boardSize: info.boardSize || 'medium',
@@ -856,10 +851,10 @@
       info: info
     };
   }
-  function snowSuggestions() {
+  function snowSuggestions(cid) {
     var out = [];
     try {
-      var pool = window.YanioSnow && typeof window.YanioSnow.pool === 'function' ? (window.YanioSnow.pool() || []) : [];
+      var pool = window.YanioSnow && typeof window.YanioSnow.pool === 'function' ? (window.YanioSnow.pool(cid || (qsheet && qsheet.cid)) || []) : [];
       pool.forEach(function (x) {
         var t = String(x && x.text != null ? x.text : (typeof x === 'string' ? x : '')).replace(/\s+/g, ' ').trim();
         if (!t || t.length > 30 || out.indexOf(t) >= 0) return;
@@ -877,7 +872,40 @@
     return out;
   }
   function snowSnap() {
-    try { return JSON.stringify((qsheet && qsheet.state && qsheet.state.objects) || []); } catch (e) { return '[]'; }
+    var st = qsheet && qsheet.state;
+    if (!st) return '[]';
+    try { return JSON.stringify({ ratio: st.ratio, canvasId: st.canvasId || '', objects: st.objects || [] }); }
+    catch (e) { return '[]'; }
+  }
+  function snowRestoreSnapshot(str) {
+    var st = qsheet && qsheet.state;
+    if (!st) return;
+    var data = null;
+    try { data = JSON.parse(str || '[]'); } catch (e) { data = null; }
+    if (Array.isArray(data)) { st.objects = data; return; }
+    if (!data || typeof data !== 'object') return;
+    if (Array.isArray(data.objects)) st.objects = data.objects;
+    if (data.ratio) st.ratio = data.ratio;
+    if (typeof data.canvasId === 'string') st.canvasId = data.canvasId;
+    st.selectedId = '';
+  }
+  function snowSyncBoardControls() {
+    if (!qsheet || !qsheet.state) return;
+    var st = qsheet.state;
+    var host = qsheet.host;
+    host.querySelectorAll('[data-cq-xjtheme]').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-cq-xjtheme') === st.theme);
+    });
+    host.querySelectorAll('[data-cq-xjratio]').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-cq-xjratio') === st.ratio);
+    });
+    host.querySelectorAll('[data-cq-xjbsize]').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-cq-xjbsize') === st.boardSize);
+    });
+    host.querySelectorAll('[data-cq-xjcanvas]').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-cq-xjcanvas') === (st.canvasId || ''));
+    });
+    snowSyncBoardLabel();
   }
   function snowPushSnapshot(snap) {
     if (!qsheet || !qsheet.state) return;
@@ -892,16 +920,16 @@
     var st = qsheet && qsheet.state;
     if (!st || !st.undo.length) return;
     st.redo.push(snowSnap());
-    try { st.objects = JSON.parse(st.undo.pop() || '[]'); } catch (e) { st.objects = []; }
-    st.selectedId = '';
+    snowRestoreSnapshot(st.undo.pop());
+    snowSyncBoardControls();
     paintSnowPreview();
   }
   function snowRedo() {
     var st = qsheet && qsheet.state;
     if (!st || !st.redo.length) return;
     st.undo.push(snowSnap());
-    try { st.objects = JSON.parse(st.redo.pop() || '[]'); } catch (e) { st.objects = []; }
-    st.selectedId = '';
+    snowRestoreSnapshot(st.redo.pop());
+    snowSyncBoardControls();
     paintSnowPreview();
   }
   function syncSnowControls() {
@@ -912,7 +940,9 @@
     if (u) u.disabled = !st.undo.length;
     if (r) r.disabled = !st.redo.length;
     var h2 = qsheet.host.querySelector('[data-cq-xjhint2]');
-    if (h2) h2.textContent = st.eraser ? '点按或划过笔迹把它擦掉' : '直接按住画板拖动就能涂鸦';
+    if (h2) h2.textContent = st.eraser ? '点按或划过笔迹擦掉，只擦碰到的部分' : '直接按住画板拖动就能涂鸦';
+    var selbar = qsheet.host.querySelector('[data-cq-xjselbar]');
+    if (selbar) selbar.hidden = !snowSelectedText();
   }
   function paintSnowPreview() {
     if (!qsheet || qsheet.app !== 'xueji' || !qsheet.state) return;
@@ -933,11 +963,20 @@
     }
     syncSnowControls();
   }
+  function snowRefitObjects() {
+    var st = qsheet && qsheet.state;
+    var SN = window.YanioSnow;
+    if (!st || !SN || typeof SN.quickFitObjects !== 'function') return;
+    try {
+      var fixed = SN.quickFitObjects({ ratio: st.ratio, objects: st.objects });
+      if (fixed) st.objects = fixed;
+    } catch (e) {}
+  }
   function snowAddText(at) {
     if (!qsheet || qsheet.app !== 'xueji' || !qsheet.state) return false;
     var st = qsheet.state;
     var inp = qsheet.host.querySelector('[data-cq-stext]');
-    var raw = String(inp ? inp.value : st.text || '').replace(/\s+/g, ' ').trim();
+    var raw = String(inp ? inp.value : st.text || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim();
     if (!raw) {
       toast('先写一句话');
       if (inp) { try { inp.focus(); } catch (e) {} }
@@ -1010,20 +1049,66 @@
     }
     return false;
   }
-  function snowEraseAt(pt) {
+  function snowEraseAt(pt, radius) {
     var st = qsheet && qsheet.state;
     if (!st) return;
-    var removed = false;
+    var changed = false;
     for (var i = st.objects.length - 1; i >= 0; i--) {
       var o = st.objects[i];
       if (!o || o.kind !== 'stroke') continue;
-      if (snowPointNearStroke(o, pt, 9)) {
-        if (snowDrag && !snowDrag.pushed) { snowPushSnapshot(snowDrag.before); snowDrag.pushed = true; }
-        st.objects.splice(i, 1);
-        removed = true;
+      var pts = Array.isArray(o.points) ? o.points : [];
+      if (!pts.length) continue;
+      var thr = (Number(radius) || 9) + (Number(o.strokeWidth) || 4.8) / 2;
+      /* 沿折线加密采样：即使两点间跨得很大，也能只擦掉碰到的一段 */
+      var dense = [];
+      var step = Math.max(1.5, thr / 3);
+      for (var k = 0; k < pts.length; k++) {
+        if (k === 0) { dense.push([pts[0][0], pts[0][1]]); continue; }
+        var ax = pts[k - 1][0], ay = pts[k - 1][1], bx = pts[k][0], by = pts[k][1];
+        var dist = Math.hypot(bx - ax, by - ay);
+        var n = Math.max(1, Math.ceil(dist / step));
+        for (var m = 1; m <= n; m++) {
+          var t = m / n;
+          dense.push([ax + (bx - ax) * t, ay + (by - ay) * t]);
+        }
       }
+      var runs = [];
+      var cur = [];
+      var removedAny = false;
+      for (var d = 0; d < dense.length; d++) {
+        if (Math.hypot(dense[d][0] - pt.x, dense[d][1] - pt.y) <= thr) {
+          removedAny = true;
+          if (cur.length) { runs.push(cur); cur = []; }
+        } else {
+          cur.push(dense[d]);
+        }
+      }
+      if (cur.length) runs.push(cur);
+      if (!removedAny) continue;
+      if (snowDrag) {
+        if (!snowDrag.pushed) { snowPushSnapshot(snowDrag.before); snowDrag.pushed = true; }
+      } else {
+        snowPushUndo();
+      }
+      if (runs.length) {
+        var repl = runs.map(function (run, idx) {
+          return {
+            id: idx === 0 ? o.id : snowUid(), kind: 'stroke', points: run,
+            pathData: '', color: o.color, strokeWidth: o.strokeWidth,
+            decorations: o.decorations || []
+          };
+        });
+        st.objects.splice.apply(st.objects, [i, 1].concat(repl));
+      } else {
+        st.objects.splice(i, 1);
+      }
+      changed = true;
     }
-    if (removed) paintSnowPreview();
+    if (changed) {
+      if (!snowDrag) snowRefitObjects();
+      if (st.selectedId) st.selectedId = '';
+      paintSnowPreview();
+    }
   }
   function snowEndPtr() {
     window.removeEventListener('pointermove', onSnowPointerMove);
@@ -1038,6 +1123,7 @@
   }
   function onSnowPointerDown(e) {
     if (!qsheet || qsheet.app !== 'xueji' || !qsheet.state) return;
+    if (snowDrag) return;
     var t = e.target;
     var svg = t && t.closest ? t.closest('.cq-xj-svg') : null;
     if (!svg) return;
@@ -1047,8 +1133,14 @@
     if (st.tool === 'draw') {
       e.preventDefault();
       if (st.eraser) {
-        snowDrag = { mode: 'erase', svg: svg, before: snowSnap(), pushed: false };
-        snowEraseAt(pt);
+        var erRect = svg.getBoundingClientRect();
+        var erDims = snowDims(st.ratio);
+        var eraseR = Math.max(6, 11 * erDims.w / Math.max(1, erRect.width));
+        snowDrag = {
+          mode: 'erase', svg: svg, pointerId: e.pointerId, eraseR: eraseR,
+          before: snowSnap(), pushed: false
+        };
+        snowEraseAt(pt, eraseR);
         if (snowDrag) snowBindWindowPtr();
         return;
       }
@@ -1074,7 +1166,7 @@
       path.setAttribute('d', stroke.pathData);
       g.appendChild(path);
       svg.appendChild(g);
-      snowDrag = { mode: 'draw', svg: svg, g: g, path: path };
+      snowDrag = { mode: 'draw', svg: svg, pointerId: e.pointerId, g: g, path: path };
       var hint = qsheet.host.querySelector('[data-cq-xjhint]');
       if (hint) hint.hidden = true;
       snowBindWindowPtr();
@@ -1099,11 +1191,15 @@
       qsheet.host.querySelectorAll('[data-cq-xjtcolordot]').forEach(function (b) {
         b.classList.toggle('on', b.getAttribute('data-cq-xjtcolordot') === pickCid);
       });
-      snowDrag = {
-        mode: 'move', svg: svg, index: hit, id: o.id, start: pt,
-        origX: Number(o.x) || 0, origY: Number(o.y) || 0, before: snowSnap(), pushed: false
-      };
       paintSnowPreview();
+      var newSvg = qsheet.host.querySelector('.cq-xj-svg');
+      var selBox = newSvg && newSvg.querySelector('.cq-xj-selbox');
+      snowDrag = {
+        mode: 'move', svg: newSvg || svg, pointerId: e.pointerId, index: hit, id: o.id, start: pt,
+        origX: Number(o.x) || 0, origY: Number(o.y) || 0, before: snowSnap(), pushed: false,
+        selBox: selBox, selX: selBox ? Number(selBox.getAttribute('x')) || 0 : 0,
+        selY: selBox ? Number(selBox.getAttribute('y')) || 0 : 0
+      };
       e.preventDefault();
       snowBindWindowPtr();
       return;
@@ -1119,6 +1215,7 @@
   }
   function onSnowPointerMove(e) {
     if (!snowDrag || !qsheet || !qsheet.state) return;
+    if (e && snowDrag.pointerId != null && e.pointerId != null && e.pointerId !== snowDrag.pointerId) return;
     var st = qsheet.state;
     var svg = snowDrag.svg;
     if (!svg || !svg.isConnected) svg = qsheet.host.querySelector('.cq-xj-svg');
@@ -1136,7 +1233,7 @@
       e.preventDefault();
       return;
     }
-    if (snowDrag.mode === 'erase') { snowEraseAt(pt); return; }
+    if (snowDrag.mode === 'erase') { snowEraseAt(pt, snowDrag.eraseR); return; }
     if (snowDrag.mode === 'move') {
       var o = st.objects[snowDrag.index];
       if (!o) return;
@@ -1152,17 +1249,35 @@
       var wrap = svg.querySelector('[data-cq-oid="' + snowDrag.id.replace(/"/g, '\\"') + '"]');
       var tg = wrap && wrap.querySelector('.xj-obj > g');
       if (tg) tg.setAttribute('transform', 'translate(' + Number(o.x).toFixed(1) + ' ' + Number(o.y).toFixed(1) + ') rotate(' + (Number(o.rotation) || 0).toFixed(1) + ')');
+      if (snowDrag.selBox && snowDrag.selBox.isConnected) {
+        snowDrag.selBox.setAttribute('x', (snowDrag.selX + (o.x - snowDrag.origX)).toFixed(1));
+        snowDrag.selBox.setAttribute('y', (snowDrag.selY + (o.y - snowDrag.origY)).toFixed(1));
+      }
       e.preventDefault();
     }
   }
-  function onSnowPointerUp() {
+  function onSnowPointerUp(e) {
     if (!snowDrag || !qsheet || !qsheet.state) { snowEndPtr(); return; }
+    if (e && snowDrag.pointerId != null && e.pointerId != null && e.pointerId !== snowDrag.pointerId) return;
     var st = qsheet.state;
     var drag = snowDrag;
+    var isCancel = !!(e && e.type === 'pointercancel');
     snowDrag = null;
     window.removeEventListener('pointermove', onSnowPointerMove);
     window.removeEventListener('pointerup', onSnowPointerUp);
     window.removeEventListener('pointercancel', onSnowPointerUp);
+    if (isCancel) {
+      if (drag.mode === 'draw') {
+        if (st.live) { st.live = null; st.undo.pop(); }
+        paintSnowPreview();
+      } else if ((drag.mode === 'move' || drag.mode === 'erase') && drag.pushed) {
+        snowRestoreSnapshot(drag.before);
+        st.undo.pop();
+        snowSyncBoardControls();
+        paintSnowPreview();
+      }
+      return;
+    }
     if (drag.mode === 'draw' && st.live) {
       var s = st.live;
       st.live = null;
@@ -1191,7 +1306,7 @@
     var st = qsheet.state;
     if (!st) st = qsheet.state = snowStateInit();
     var info = st.info || snowFallbackInfo();
-    var chips = snowSuggestions();
+    var chips = snowSuggestions(qsheet.cid);
     var bodyHtml =
       '<div class="cq-xj" data-cq-xj data-tool="' + st.tool + '">' +
         '<div class="cq-xj-top">' +
@@ -1206,6 +1321,15 @@
           '<div class="cq-xj-hint" data-cq-xjhint hidden></div>' +
         '</div>' +
         '<div class="cq-xj-board" data-cq-xjboard' + (st.boardOpen ? '' : ' hidden') + '>' +
+          '<div class="cq-xj-brow"><span>已有画板</span><div class="cq-xj-cvchips">' +
+            (info.canvases || []).map(function (cv, ci) {
+              return '<button type="button" class="cq-chip cq-xj-cvchip' + ((st.canvasId || '') === cv.id ? ' on' : '') +
+                '" data-cq-xjcanvas="' + esc(cv.id) + '">画板 ' + (ci + 1) + ' · ' + esc(cv.ratioLabel) + '·' + esc(cv.sizeLabel) +
+                (cv.works ? ' · ' + cv.works + ' 件' : '') + '</button>';
+            }).join('') +
+            '<button type="button" class="cq-chip cq-xj-cvchip' + (st.canvasId === '__new' ? ' on' : '') +
+              '" data-cq-xjcanvas="__new">＋新画板</button>' +
+          '</div></div>' +
           '<div class="cq-xj-brow"><span>画板主题</span><div class="cq-xj-seg cq-xj-wrap">' +
             info.themes.map(function (th) {
               return '<button type="button" data-cq-xjtheme="' + esc(th.id) + '"' + (th.id === st.theme ? ' class="on"' : '') + '>' + esc(th.name) + '</button>';
@@ -1226,7 +1350,7 @@
         '<div class="cq-xj-pane" data-cq-xjpane="text"' + (st.tool === 'text' ? '' : ' hidden') + '>' +
           '<label class="cq-field">' +
             '<span class="cq-field-top"><em>写在画板上的话</em><i id="cq-scount">' + String((st.text || '').length) + '/' + SNOW_MAX + '</i></span>' +
-            '<input class="cq-snowinput" data-cq-stext type="text" maxlength="' + SNOW_MAX + '" placeholder="写一句想对 ' + esc(qsheet.name) + ' 说的话…" autocomplete="off" value="' + esc(st.text || '') + '">' +
+            '<textarea class="cq-snowinput" data-cq-stext maxlength="' + SNOW_MAX + '" rows="2" placeholder="写一句想对 ' + esc(qsheet.name) + ' 说的话…" autocomplete="off">' + esc(st.text || '') + '</textarea>' +
           '</label>' +
           '<div class="cq-xj-row">' +
             '<span class="cq-xj-k">字号</span>' +
@@ -1238,7 +1362,15 @@
             '<div class="cq-xj-colors" data-cq-xjtcolor>' + snowColorDotsHtml('cq-xjtcolordot', st.textColor) + '</div>' +
             '<button type="button" class="cq-xj-addbtn" data-cq-xjadd>写到画板</button>' +
           '</div>' +
-          '<p class="cq-hint">点「写到画板」或直接在画板上点一下落笔，写好可以拖动文字调整位置。</p>' +
+          '<div class="cq-xj-selbar" data-cq-xjselbar hidden>' +
+            '<span>选中文字</span>' +
+            '<button type="button" class="cq-xj-tbtn" data-cq-xjrot="-15">左转</button>' +
+            '<button type="button" class="cq-xj-tbtn" data-cq-xjrot="15">右转</button>' +
+            '<button type="button" class="cq-xj-tbtn" data-cq-xjscale="0.9">缩小</button>' +
+            '<button type="button" class="cq-xj-tbtn" data-cq-xjscale="1.1">放大</button>' +
+            '<button type="button" class="cq-xj-tbtn" data-cq-xjdel>删除</button>' +
+          '</div>' +
+          '<p class="cq-hint">可换行，最多 ' + SNOW_MAX + ' 字；点「写到画板」落笔（Ctrl/⌘+Enter 也行），写好后可点选文字拖动、旋转、缩放。</p>' +
           (chips.length ? '<div class="cq-sec-k">随手挑一句</div><div class="cq-chips">' + chips.map(function (t) {
             return '<button type="button" class="cq-chip cq-schip" data-cq-schip="' + esc(t) + '">' + esc(t) + '</button>';
           }).join('') + '</div>' : '') +
@@ -1316,7 +1448,7 @@
     if (btn) { btn.disabled = true; btn.textContent = '正在画雪…'; }
     var target = sheetTarget();
     var draft = {
-      theme: st.theme, ratio: st.ratio, boardSize: st.boardSize,
+      theme: st.theme, ratio: st.ratio, boardSize: st.boardSize, canvasId: st.canvasId || '',
       objects: JSON.parse(JSON.stringify(st.objects))
     };
     function run() {
@@ -1326,7 +1458,7 @@
         toast('雪迹还没准备好，刷新后再试');
         return;
       }
-      SN.quickPayload(draft, target.cid, function (payload) {
+      SN.quickPayload(draft, target.cid, function (payload, commit) {
         if (!qsheet || qsheet.host !== s.host) return; /* 面板已关掉就取消发送 */
         if (!payload) {
           restore();
@@ -1343,13 +1475,16 @@
         } catch (e) {}
         var ok = sendToTarget(target, payload);
         if (ok) {
+          if (typeof commit === 'function') {
+            try { commit(); } catch (e) {}
+          }
           toast('雪迹已发送');
           closeSheet();
         } else {
           restore();
           toast('发送失败，请重试');
         }
-      });
+      }, { deferCommit: true });
     }
     if (window.YanioSnow && typeof window.YanioSnow.quickPayload === 'function') run();
     else ensureApp('xueji').then(function (ok) { if (ok) run(); else { restore(); toast('雪迹没打开成功，请重试'); } });
@@ -1361,9 +1496,13 @@
     { k: 'judge', label: '判断' },
     { k: 'single', label: '单选' },
     { k: 'multi', label: '多选' },
-    { k: 'vote', label: '投票' }
+    { k: 'vote', label: '投票' },
+    { k: 'blank', label: '填空' },
+    { k: 'match', label: '连线' },
+    { k: 'order', label: '排序' }
   ];
   var WX_TYPE_LABEL = { text: '文字', judge: '判断', single: '单选', multi: '多选', vote: '投票', blank: '填空', rquestion: '反问', match: '连线', order: '排序', relay: '接龙' };
+  var WX_TEXT_FALLBACK = ['嗯……我想了想，是这样。', '让我想想……大概是这样。', '我觉得是这样。', '这个问题我想认真回答你。'];
   /* 回答时间：与桌面「问心设置 → 联系人回复时间」共用 yanio.wenxin.v1 的 reply（按联系人各存一份）。
      默认随机 1~2 秒；单位秒（0–3600）/ 分钟（0–1440）。 */
   var WX_REPLY_DEFAULT = { mode: 'random', unit: 's', min: 1, max: 2, fixed: 2 };
@@ -1427,35 +1566,224 @@
     if (!isFinite(d) || d < 0) d = wenxinDelayMs(readWenxinReply('ta'));
     return Date.now() + Math.max(0, d);
   }
-  /* 联系人到点选答案：选择/判断/投票随机选一项；多选抽 2~3 项；文字题从字卡库抽一张（抽不到用白话）。 */
+  function wenxinTextCard(box, cid) {
+    try {
+      if (H && typeof H.smsCardFor === 'function') {
+        for (var i = 0; i < 12; i++) {
+          var card = H.smsCardFor(box || 'sms', cid);
+          if (typeof card === 'string') { var t = card.trim(); if (t) return t; }
+          else if (card && typeof card === 'object') {
+            if (card.src || card.audio || card.kind === 'image' || card.kind === 'voice' || card.kind === 'sticker') continue;
+            var tx = String(card.text || '').trim();
+            if (tx && !/^(图片|语音|表情包)$/.test(tx)) return tx;
+          }
+        }
+      }
+    } catch (e) {}
+    return '';
+  }
+  function wenxinHistoryQuestions(cid) {
+    var raw = readJSONKey('yanio.wenxin.v1') || {};
+    var data = (cid && cid !== 'ta' && raw.byContact && raw.byContact[cid]) ? raw.byContact[cid] : raw;
+    var out = [];
+    (Array.isArray(data.sessions) ? data.sessions : []).forEach(function (s) {
+      if (!s || !Array.isArray(s.questions)) return;
+      s.questions.forEach(function (q) {
+        if (!q || !String(q.text || '').trim()) return;
+        var qt = String(q.type || 'text');
+        if (qt === 'rquestion' || qt === 'relay') return;
+        out.push({ type: qt, text: String(q.text).trim() });
+      });
+    });
+    return out;
+  }
+  function pickRelayWord(text) {
+    var need = '';
+    try {
+      var core = String(text || '').replace(/[^0-9A-Za-z\u4e00-\u9fff]/g, '').toLowerCase();
+      need = core ? core.charAt(core.length - 1) : '';
+    } catch (e) {}
+    var words = [];
+    try {
+      if (window.Y && Y.materials && typeof Y.materials.relayWords === 'function') words = Y.materials.relayWords() || [];
+      else if (window.Y && Y.materials && typeof Y.materials.builtin === 'function') words = Y.materials.builtin('import.接龙') || [];
+    } catch (e) { words = []; }
+    var list = [];
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      var t = String(typeof w === 'string' ? w : (w && (w.text || w.title || w.name)) || '').trim();
+      if (t) list.push(t);
+    }
+    if (!list.length) return need ? (need + '开头接一个') : '接龙';
+    if (need) {
+      var hit = list.filter(function (w) {
+        var c = String(w || '').replace(/[^0-9A-Za-z\u4e00-\u9fff]/g, '').toLowerCase();
+        return c && c.charAt(0) === need;
+      });
+      if (hit.length) return hit[Math.floor(Math.random() * hit.length)];
+    }
+    return list[Math.floor(Math.random() * list.length)];
+  }
+  /* 联系人到点选答案：返回 { text, picks, pairs, order, cards, blanks }，picks 用于题卡高亮。 */
   function pickWenxinAnswer(wq, cid, box) {
     wq = wq && typeof wq === 'object' ? wq : {};
     var type = String(wq.qtype || 'text');
-    var opts = (Array.isArray(wq.options) ? wq.options : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+    var cfg = wq.config && typeof wq.config === 'object' ? wq.config : {};
+    var opts = (Array.isArray(wq.options) && wq.options.length ? wq.options : (Array.isArray(cfg.options) ? cfg.options : []))
+      .map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+    var out = { text: '', picks: [], pairs: [], order: [], cards: [], blanks: [] };
     if (type === 'judge' && opts.length < 2) opts = ['是', '不是', '不好说'];
-    if (opts.length && type !== 'text' && type !== 'blank' && type !== 'rquestion') {
-      if (type === 'multi') {
-        var bag = opts.slice();
-        var n = Math.min(bag.length, 2 + Math.floor(Math.random() * 2));
-        var picked = [];
-        for (var i = 0; i < n; i++) picked.push(bag.splice(Math.floor(Math.random() * bag.length), 1)[0]);
-        return picked.join('、');
-      }
-      return opts[Math.floor(Math.random() * opts.length)];
+    if (type === 'single' || type === 'judge' || type === 'vote') {
+      var idx = opts.length ? Math.floor(Math.random() * opts.length) : 0;
+      out.picks = [idx];
+      out.text = opts[idx] || WX_TEXT_FALLBACK[0];
+      return out;
     }
-    var text = '';
+    if (type === 'multi') {
+      var n = opts.length;
+      if (!n) { out.text = WX_TEXT_FALLBACK[0]; return out; }
+      var min = Math.max(1, Math.min(parseInt(cfg.min, 10) || 1, n));
+      var max = Math.max(min, Math.min(parseInt(cfg.max, 10) || Math.min(n, 3), n));
+      var k = min + Math.floor(Math.random() * (max - min + 1));
+      var bag = [];
+      for (var i = 0; i < n; i++) bag.push(i);
+      var picks = [];
+      while (picks.length < k && bag.length) picks.push(bag.splice(Math.floor(Math.random() * bag.length), 1)[0]);
+      picks.sort(function (a, b) { return a - b; });
+      out.picks = picks;
+      out.text = picks.map(function (x) { return opts[x]; }).filter(Boolean).join('、') || WX_TEXT_FALLBACK[0];
+      return out;
+    }
+    if (type === 'match') {
+      var left = (Array.isArray(cfg.left) && cfg.left.length ? cfg.left : opts).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+      var right = (Array.isArray(cfg.right) && cfg.right.length ? cfg.right : left).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+      var m = Math.min(left.length, right.length);
+      if (!m) { out.text = WX_TEXT_FALLBACK[0]; return out; }
+      out.pairs = left.slice(0, m).map(function (_, i) { return i; });
+      out.text = left.slice(0, m).map(function (l, i) { return l + ' → ' + right[i]; }).join('；');
+      return out;
+    }
+    if (type === 'order') {
+      var items = (Array.isArray(cfg.items) && cfg.items.length ? cfg.items : opts).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
+      if (!items.length) { out.text = WX_TEXT_FALLBACK[0]; return out; }
+      var ord = items.map(function (_, i) { return i; });
+      for (var j = ord.length - 1; j > 0; j--) { var q = Math.floor(Math.random() * (j + 1)); var tmp = ord[j]; ord[j] = ord[q]; ord[q] = tmp; }
+      out.order = ord;
+      out.text = ord.map(function (x) { return items[x]; }).join(' → ');
+      return out;
+    }
+    if (type === 'relay') {
+      var word = pickRelayWord(wq.qtext || '');
+      out.cards = [word];
+      out.text = word;
+      return out;
+    }
+    if (type === 'rquestion') {
+      var pool = wenxinHistoryQuestions(cid);
+      if (pool.length) {
+        var pick = pool[Math.floor(Math.random() * pool.length)];
+        out.cards = [pick.text];
+        out.text = '想问回你：' + pick.text;
+      } else {
+        out.cards = ['那你呢？'];
+        out.text = '那你呢？';
+      }
+      return out;
+    }
+    // text / blank：只从文字字卡里抽，不拿图片 / 语音占位文字
+    var count = 1;
+    if (type === 'text') count = Math.max(1, Math.min(3, parseInt(cfg.count, 10) || 1));
+    var cards = [];
+    for (var c = 0; c < count; c++) {
+      var t = wenxinTextCard(box, cid);
+      if (!t) t = WX_TEXT_FALLBACK[Math.floor(Math.random() * WX_TEXT_FALLBACK.length)];
+      if (cards.indexOf(t) >= 0) break;
+      cards.push(t);
+    }
+    if (!cards.length) cards.push(WX_TEXT_FALLBACK[0]);
+    out.cards = cards;
+    if (type === 'blank') {
+      out.blanks = [cards.slice()];
+    }
+    out.text = cards.join(' ');
+    return out;
+  }
+  function buildWenxinAnswerRecord(wq, ans) {
+    var type = String(wq && wq.qtype || 'text');
+    var base = { behavior: 'normal', at: Date.now() };
+    if (type === 'single' || type === 'multi' || type === 'judge' || type === 'vote') base.picks = (ans.picks || []).slice();
+    else if (type === 'match') base.pairs = (ans.pairs || []).slice();
+    else if (type === 'order') base.order = (ans.order || []).slice();
+    else if (type === 'blank') base.blanks = (ans.blanks || []).map(function (x) { return (x || []).slice(); });
+    else base.cards = (ans.cards || [ans.text || '']).slice();
+    return base;
+  }
+  function recordWenxinHistory(cid, wq, ans) {
     try {
-      if (H && typeof H.smsCardFor === 'function') {
-        var card = H.smsCardFor(box || 'sms', cid);
-        if (typeof card === 'string') text = card.trim();
-        else if (card && typeof card === 'object') text = String(card.text || '').trim();
+      if (!wq || !ans) return false;
+      var raw = readJSONKey('yanio.wenxin.v1');
+      if (!raw || typeof raw !== 'object') raw = { v: 1, sessions: [], roomId: '', lastPools: {} };
+      var target = raw;
+      if (cid && cid !== 'ta') {
+        if (!raw.byContact || typeof raw.byContact !== 'object') raw.byContact = {};
+        if (!raw.byContact[cid] || typeof raw.byContact[cid] !== 'object') raw.byContact[cid] = {};
+        target = raw.byContact[cid];
       }
-    } catch (e) {}
-    if (!text) {
-      var pool = ['嗯……我想了想，是这样。', '让我想想……大概是这样。', '我觉得是这样。', '这个问题我想认真回答你。'];
-      text = pool[Math.floor(Math.random() * pool.length)];
-    }
-    return text.slice(0, 200);
+      if (!Array.isArray(target.sessions)) target.sessions = [];
+      var room = null;
+      if (target.roomId) room = target.sessions.filter(function (s) { return s && s.id === target.roomId; })[0];
+      if (!room) room = target.sessions.filter(function (s) { return s && s.status !== 'done' && !s.deleted; })[0];
+      var now = Date.now();
+      if (!room) {
+        var nm = contactName(cid) || '联系人';
+        room = {
+          id: 'wx' + now.toString(36) + Math.random().toString(36).slice(2, 5), title: '', desc: '',
+          createdAt: now, completedAt: 0, status: 'active', savedAt: 0,
+          mode: 'oneByOne', allowUserFirst: false, allowRetry: true,
+          invites: [{ id: 'peer', name: nm, status: 'accepted', builtin: true, at: now, decidedAt: now }],
+          participants: [{ id: 'peer', name: nm }],
+          questions: [], answers: {}, userAnswers: {}, relay: {}, recent: {}, relayOrder: {}
+        };
+        target.sessions.unshift(room);
+        target.roomId = room.id;
+      }
+      if (!Array.isArray(room.questions)) room.questions = [];
+      if (!room.answers || typeof room.answers !== 'object') room.answers = {};
+      if (!room.relay || typeof room.relay !== 'object') room.relay = {};
+      var qtype = String(wq.qtype || 'text');
+      if (!WX_TYPE_LABEL[qtype]) qtype = 'text';
+      var qid = String(wq.id || ('qx' + now.toString(36)));
+      if (room.questions.some(function (x) { return x && x.id === qid; })) qid = qid + '_' + Math.random().toString(36).slice(2, 5);
+      var cfg = {};
+      try { cfg = (wq.config && typeof wq.config === 'object') ? JSON.parse(JSON.stringify(wq.config)) : {}; } catch (e) { cfg = {}; }
+      if (Array.isArray(wq.options) && wq.options.length && !cfg.options && !cfg.items) cfg.options = wq.options.slice();
+      if (qtype === 'multi') { cfg.min = cfg.min || 1; cfg.max = cfg.max || Math.min((wq.options || []).length || 3, 3); }
+      if (qtype === 'match') {
+        cfg.left = Array.isArray(cfg.left) ? cfg.left : [];
+        cfg.right = Array.isArray(cfg.right) ? cfg.right : [];
+        cfg.hasKey = true;
+        cfg.key = cfg.left.map(function (_, i) { return i; });
+        cfg.allowWrong = false;
+      }
+      if (qtype === 'order') {
+        cfg.items = Array.isArray(cfg.items) && cfg.items.length ? cfg.items : (wq.options || []);
+        cfg.hasKey = false;
+      }
+      if (qtype === 'relay') { cfg.roundsPerPerson = 1; cfg.userJoins = false; cfg.fixedOrder = true; }
+      var qobj = {
+        id: qid, type: qtype, text: String(wq.qtext || wq.text || '').replace(/^\[问心\]\s*/, ''),
+        createdAt: Number(wq.sentAt) || now, config: cfg
+      };
+      room.questions.push(qobj);
+      if (qtype === 'relay') {
+        room.relay[qid] = { entries: [{ pid: 'peer', name: contactName(cid) || '联系人', text: String(ans.text || ''), behavior: 'normal', at: now, isUser: false, broken: false }], wrapped: false };
+      } else {
+        room.answers[qid] = { peer: buildWenxinAnswerRecord(wq, ans) };
+      }
+      localStorage.setItem('yanio.wenxin.v1', JSON.stringify(raw));
+      try { window.dispatchEvent(new CustomEvent('yanio-state-write', { detail: { key: 'yanio.wenxin.v1' } })); } catch (e) {}
+      return true;
+    } catch (e) { return false; }
   }
   function wenxinRecentQuestions(cid) {
     var raw = readJSONKey('yanio.wenxin.v1') || {};
@@ -1468,17 +1796,29 @@
         if (!q || !String(q.text || '').trim()) return;
         var type = String(q.type || 'text');
         if (!WX_TYPE_LABEL[type]) return;
+        if (type === 'rquestion' || type === 'relay') return;
         var cfg = q.config && typeof q.config === 'object' ? q.config : {};
         var opts = [];
+        var wcfg = {};
         if (type === 'single' || type === 'multi' || type === 'vote' || type === 'judge') {
-          opts = (Array.isArray(cfg.options) ? cfg.options : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean).slice(0, 6);
+          opts = (Array.isArray(cfg.options) ? cfg.options : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean).slice(0, 12);
+          if (type === 'multi') wcfg.max = cfg.max || 3;
+        } else if (type === 'match') {
+          var lf = Array.isArray(cfg.left) ? cfg.left : [];
+          var rt = Array.isArray(cfg.right) ? cfg.right : [];
+          var mm = Math.min(lf.length, rt.length);
+          opts = lf.slice(0, mm).map(function (x, i) { return String(x) + '=' + String(rt[i] == null ? '' : rt[i]); });
+          wcfg.left = lf.slice(0, mm);
+          wcfg.right = rt.slice(0, mm);
+        } else if (type === 'order') {
+          opts = (Array.isArray(cfg.items) ? cfg.items : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean);
         }
         var text = String(q.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
         var key = type + '|' + text;
         if (seen[key]) return;
         seen[key] = 1;
         out.push({
-          id: String(q.id || ''), qtype: type, qtext: text, options: opts,
+          id: String(q.id || ''), qtype: type, qtext: text, options: opts, config: wcfg,
           at: Number(q.createdAt) || Number(s.createdAt) || 0
         });
       });
@@ -1487,7 +1827,17 @@
     return out.slice(0, 10);
   }
   function needsWenxinOptions(type) {
-    return type === 'single' || type === 'multi' || type === 'vote';
+    return type === 'single' || type === 'multi' || type === 'vote' || type === 'match' || type === 'order';
+  }
+  function wenxinOptLabel(type) {
+    if (type === 'match') return '配对（每行：左边=右边，至少 2 对）';
+    if (type === 'order') return '排序项目（每行一个，至少 2 个）';
+    return '选项（每行一个，至少 2 个）';
+  }
+  function wenxinOptPlaceholder(type) {
+    if (type === 'match') return '例如：天气=晴\n心情=开心';
+    if (type === 'order') return '例如：先吃饭\n再散步\n然后看剧';
+    return '例如：\n想见你\n想抱抱';
   }
   function syncWenxinTypes() {
     if (!qsheet) return;
@@ -1497,6 +1847,12 @@
     });
     var box = qsheet.host.querySelector('#cq-woptsbox');
     if (box) box.hidden = !needsWenxinOptions(st.wtype);
+    var lab = qsheet.host.querySelector('[data-cq-woptlabel]');
+    if (lab) lab.textContent = wenxinOptLabel(st.wtype);
+    var ta = qsheet.host.querySelector('[data-cq-wopts]');
+    if (ta) ta.setAttribute('placeholder', wenxinOptPlaceholder(st.wtype));
+    var maxBox = qsheet.host.querySelector('#cq-wmaxbox');
+    if (maxBox) maxBox.hidden = st.wtype !== 'multi';
   }
   function wenxinTimeFieldsHtml(r) {
     var maxN = r.unit === 'min' ? 1440 : 3600;
@@ -1574,7 +1930,7 @@
   function renderWenxinSheet() {
     if (!qsheet) return;
     qsheet.state = {
-      wtype: 'text', q: '', opts: '',
+      wtype: 'text', q: '', opts: '', wmax: 3,
       wreply: readWenxinReply(qsheet.cid),
       recent: wenxinRecentQuestions(qsheet.cid)
     };
@@ -1593,8 +1949,11 @@
         return '<button type="button" class="cq-chip' + (st.wtype === t.k ? ' on' : '') + '" data-cq-wtype="' + t.k + '">' + t.label + '</button>';
       }).join('') + '</div>' +
       '<div class="cq-woptsbox" id="cq-woptsbox" hidden>' +
-        '<label class="cq-field"><span>选项（每行一个，至少 2 个）</span>' +
-          '<textarea data-cq-wopts rows="3" maxlength="300" placeholder="例如：&#10;想见你&#10;想抱抱"></textarea>' +
+        '<label class="cq-field"><span data-cq-woptlabel>' + esc(wenxinOptLabel(st.wtype)) + '</span>' +
+          '<textarea data-cq-wopts rows="3" maxlength="400" placeholder="' + esc(wenxinOptPlaceholder(st.wtype)) + '"></textarea>' +
+        '</label>' +
+        '<label class="cq-field cq-wmaxbox" id="cq-wmaxbox" hidden><span>最多选几项</span>' +
+          '<input data-cq-wmax type="number" inputmode="numeric" min="1" max="12" value="3" aria-label="最多选几项">' +
         '</label>' +
       '</div>' +
       (st.recent.length ? '<div class="cq-sep"></div><div class="cq-sec-k">从问心记录里挑一张 <span>点一下填入上面</span></div><div class="cq-wlist">' +
@@ -1621,7 +1980,22 @@
       if (!v || out.indexOf(v) >= 0) return;
       out.push(v);
     });
-    return out.slice(0, 6);
+    return out.slice(0, 50);
+  }
+  function parseWenxinPairs(raw) {
+    var left = [], right = [];
+    String(raw == null ? '' : raw).split(/\r?\n/).forEach(function (line) {
+      var s = String(line || '').trim();
+      if (!s) return;
+      var m = s.split(/\s*[=|｜→]\s*/);
+      if (m.length < 2) return;
+      var l = String(m[0] || '').trim().slice(0, 30);
+      var r = String(m.slice(1).join('=') || '').trim().slice(0, 30);
+      if (!l || !r) return;
+      if (left.length >= 20) return;
+      left.push(l); right.push(r);
+    });
+    return { left: left, right: right };
   }
   function sendWenxinPayload(payload) {
     var s = qsheet;
@@ -1652,20 +2026,164 @@
     }
     var qtype = s.state.wtype || 'text';
     var options = [];
+    var config = {};
     if (qtype === 'judge') options = ['是', '不是', '不好说'];
-    else if (needsWenxinOptions(qtype)) {
+    else if (qtype === 'single' || qtype === 'multi' || qtype === 'vote') {
       options = parseWenxinOptions(optsEl ? optsEl.value : s.state.opts || '');
       if (options.length < 2) {
         toast('至少写两个选项，每行一个');
         if (optsEl) { try { optsEl.focus(); } catch (e) {} }
         return;
       }
+      if (qtype === 'multi') {
+        var maxEl = s.host.querySelector('[data-cq-wmax]');
+        var mx = parseInt(maxEl ? maxEl.value : (s.state.wmax || 3), 10);
+        if (!isFinite(mx) || mx < 1) mx = 3;
+        config = { min: 1, max: Math.min(options.length, Math.max(1, mx)) };
+      }
+    } else if (qtype === 'match') {
+      var pairs = parseWenxinPairs(optsEl ? optsEl.value : s.state.opts || '');
+      if (pairs.left.length < 2) {
+        toast('至少写两对配对，每行「左边=右边」');
+        if (optsEl) { try { optsEl.focus(); } catch (e) {} }
+        return;
+      }
+      options = pairs.left.map(function (l, i) { return l + '=' + pairs.right[i]; });
+      config = { left: pairs.left, right: pairs.right, hasKey: true, key: pairs.left.map(function (_, i) { return i; }), allowWrong: false };
+    } else if (qtype === 'order') {
+      options = parseWenxinOptions(optsEl ? optsEl.value : s.state.opts || '');
+      if (options.length < 2) {
+        toast('至少写两个排序项目，每行一个');
+        if (optsEl) { try { optsEl.focus(); } catch (e) {} }
+        return;
+      }
+      config = { items: options.slice(), hasKey: false };
+    } else if (qtype === 'blank') {
+      config = { template: qtext };
+    } else if (qtype === 'relay') {
+      config = { roundsPerPerson: 1, userJoins: false, fixedOrder: true };
     }
+    var qid = 'qx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     sendWenxinPayload({
       kind: 'wenxin', text: '[问心] ' + qtext,
-      wenxin: { id: 'qx' + Date.now().toString(36), qtype: qtype, qtext: qtext, options: options }
+      wenxin: { id: qid, qtype: qtype, qtext: qtext, options: options, config: config, sentAt: Date.now() }
     });
   }
+  /* ---------- 修改待作答题卡的回答时间 ---------- */
+  var wxEdit = null;
+  function closeWxEdit() {
+    if (!wxEdit) return;
+    var h = wxEdit;
+    wxEdit = null;
+    try { h.host.parentNode && h.host.parentNode.removeChild(h.host); } catch (e) {}
+  }
+  function openWenxinReschedule(box, cid, qid) {
+    if (!qid) return;
+    closeWxEdit();
+    var hooks = window.YanioWenxinReschedule || {};
+    var hook = hooks[box];
+    if (!hook || typeof hook.set !== 'function') { toast('这张题卡已经作答了，不能再改时间'); return; }
+    if (typeof hook.get === 'function') {
+      var cur = hook.get(cid, qid);
+      if (!cur && cur !== 0) { toast('这张题卡已经作答了，不能再改时间'); return; }
+    }
+    var host = document.createElement('div');
+    host.className = 'cq-pop cq-wxedit';
+    host.setAttribute('data-box', box || 'chat');
+    var r = normWenxinReply(readWenxinReply(cid));
+    host.innerHTML =
+      '<div class="cq-mask" data-cqe-close></div>' +
+      '<section class="cq-panel" role="dialog" aria-modal="true" aria-label="修改回答时间" tabindex="-1">' +
+        '<header class="cq-head"><button type="button" class="cq-x" data-cqe-close aria-label="关闭">×</button>' +
+          '<div class="cq-htext"><b class="cq-title">修改回答时间</b><span class="cq-sub">已发出的题卡还没作答，可以重设时间</span></div></header>' +
+        '<div class="cq-body"><div class="cq-wtime" data-cqe-time></div></div>' +
+        '<footer class="cq-foot"><span class="cq-foot-hint" data-cqe-tip></span>' +
+          '<button type="button" class="cq-primary" data-cqe-save>保存</button></footer>' +
+      '</section>';
+    document.body.appendChild(host);
+    wxEdit = { host: host, box: box, cid: cid, qid: qid, reply: r };
+    function paint() {
+      var t = host.querySelector('[data-cqe-time]');
+      var cur = wxEdit.reply;
+      t.innerHTML = '<div class="cq-wmode" role="group" aria-label="回答时间模式">' +
+        '<button type="button" class="cq-chip' + (cur.mode === 'random' ? ' on' : '') + '" data-cqe-mode="random">随机</button>' +
+        '<button type="button" class="cq-chip' + (cur.mode === 'fixed' ? ' on' : '') + '" data-cqe-mode="fixed">自定义</button>' +
+      '</div>' + wenxinTimeFieldsHtml(cur) +
+      '<p class="cq-hint">保存后 TA 会从当前时刻起按这个时间作答。</p>';
+      var tip = host.querySelector('[data-cqe-tip]');
+      if (tip) tip.textContent = '新的回答时间：' + wenxinDelaySummary(cur);
+    }
+    function readInputs() {
+      var cur = normWenxinReply(wxEdit.reply);
+      host.querySelectorAll('[data-cqe-time] [data-cq-wnum]').forEach(function (inp) {
+        var k = inp.getAttribute('data-cq-wnum');
+        var v = Number(inp.value);
+        if (isFinite(v)) cur[k] = v;
+      });
+      if (cur.min > cur.max) cur.max = cur.min;
+      wxEdit.reply = normWenxinReply(cur);
+    }
+    host.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('[data-cqe-close]')) { e.preventDefault(); closeWxEdit(); return; }
+      var mb = t.closest('[data-cqe-mode]');
+      if (mb) {
+        e.preventDefault();
+        readInputs();
+        var cur = normWenxinReply(wxEdit.reply);
+        cur.mode = mb.getAttribute('data-cqe-mode') === 'fixed' ? 'fixed' : 'random';
+        wxEdit.reply = cur;
+        paint();
+        return;
+      }
+      var ub = t.closest('[data-cqe-time] [data-cq-wunit]');
+      if (ub) {
+        e.preventDefault();
+        readInputs();
+        var c2 = normWenxinReply(wxEdit.reply);
+        var next = ub.getAttribute('data-cq-wunit') === 'min' ? 'min' : 's';
+        if (next !== c2.unit) {
+          var factor = next === 'min' ? 1 / 60 : 60;
+          ['min', 'max', 'fixed'].forEach(function (k) { c2[k] = Math.round(Number(c2[k]) * factor * 100) / 100; });
+        }
+        c2.unit = next;
+        wxEdit.reply = normWenxinReply(c2);
+        paint();
+        return;
+      }
+      if (t.closest('[data-cqe-save]')) {
+        e.preventDefault();
+        readInputs();
+        var due = Date.now() + wenxinDelayMs(wxEdit.reply);
+        var ok = false;
+        try { ok = !!hooks[wxEdit.box].set(wxEdit.cid, wxEdit.qid, due); } catch (err) { ok = false; }
+        if (ok) { toast('回答时间已更新：' + wenxinDelaySummary(wxEdit.reply)); closeWxEdit(); }
+        else toast('这张题卡已经作答了，不能再改时间');
+        return;
+      }
+    });
+    host.addEventListener('input', function (e) {
+      var t = e.target;
+      if (t && t.hasAttribute && t.hasAttribute('data-cq-wnum')) {
+        readInputs();
+        var tip = host.querySelector('[data-cqe-tip]');
+        if (tip) tip.textContent = '新的回答时间：' + wenxinDelaySummary(wxEdit.reply);
+      }
+    });
+    paint();
+    requestAnimationFrame(function () { try { host.classList.add('show'); } catch (e) {} });
+  }
+  document.addEventListener('click', function (e) {
+    var card = e.target && e.target.closest ? e.target.closest('[data-wxqid]') : null;
+    if (!card) return;
+    var qid = card.getAttribute('data-wxqid');
+    var box = card.getAttribute('data-wxbox') || '';
+    var cid = card.getAttribute('data-wxcid') || '';
+    if (!qid || !box) return;
+    e.preventDefault();
+    openWenxinReschedule(box, cid, qid);
+  }, true);
 
   /* ---------- 触碰 ---------- */
   var TOUCH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg>';
@@ -1699,7 +2217,7 @@
       group: groups.indexOf('常用') >= 0 ? '常用' : (groups[0] || '常用'),
       selected: [], note: ''
     };
-    sheetHead('触碰', '选动作轻轻碰碰 ' + qsheet.name);
+    sheetHead('触碰', '动作可多选，最多 5 个');
     if (!actions.length) {
       sheetBody('<div class="cq-empty"><b>还没有可用的触碰动作</b><span>到触碰完整应用里开启动作字卡后再试。</span><button type="button" class="cq-btn" data-cq-full>打开触碰</button></div>');
       sheetFoot('<span class="cq-foot-hint">也可以在完整应用里设置动作</span>');
@@ -1728,7 +2246,7 @@
         }).join('') + '</div>' +
         '<div class="cq-tgrid">' + inGroup.map(function (a) {
           var on = st.selected.indexOf(a.id) >= 0;
-          return '<button type="button" class="cq-tact' + (on ? ' on' : '') + '" data-cq-tact="' + esc(a.id) + '" data-cq-tgrp="' + esc(a.group || '常用') + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+          return '<button type="button" class="cq-tact' + (on ? ' on' : '') + '" data-cq-tact="' + esc(a.id) + '" data-cq-tgrp="' + esc(a.group || '常用') + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(a.label || a.id) + '">' +
             '<i class="cq-tact-ic" aria-hidden="true">' + TOUCH_SVG + '</i>' +
             '<span class="cq-tact-label">' + esc(a.label || a.id) + '</span>' +
             '<em class="cq-tact-check" aria-hidden="true">✓</em>' +
@@ -1775,68 +2293,20 @@
     if (prev) prev.textContent = labels.length ? ('已选 ' + labels.join('、')) : '挑一个动作，或混着来';
     paintTouchFoot();
   }
-  function touchBoxReplyAllowed(box, cid) {
-    try {
-      var P = window.YanioChatPerm || (window.Y && window.Y.chatPerm);
-      if (P && typeof P.can === 'function' && !P.can('reply', box, cid)) return false;
-    } catch (e) {}
-    if (box === 'qchat') {
-      try {
-        var raw = localStorage.getItem('yanio.qchat.v1');
-        var doc = raw ? JSON.parse(raw) : null;
-        if (doc && doc.prefs && doc.prefs.autoReply === false) return false;
-      } catch (e) {}
-    }
-    return true;
-  }
-  function deliverTouchBox(target, cid, payload) {
-    if (!target || !target.box || !payload) return false;
-    if (!touchBoxReplyAllowed(target.box, cid)) return false;
-    if (H.chatBox && typeof H.chatBox.deliver === 'function') {
-      try { return !!H.chatBox.deliver(target.box, cid, payload, { from: 'ta' }); } catch (e) { return false; }
-    }
-    return false;
-  }
-  /* 聊天页触碰：等触碰申请到点判定，把 TA 的同意 / 婉拒化为当前聊天框里的一条真实回复；
-     同意时还会让 TA 从开启的触碰动作里反撩（发回一张触碰卡并记进触碰记录）。 */
+  /* 聊天页触碰：申请上记 viaBox，到点由触碰模块统一判定并把同意 / 婉拒 / 反撩回投到当前聊天框；
+     这里只负责在等待期间轻推一次判定，刷新 / 关闭页面后触碰模块仍能补发。 */
   function scheduleTouchOutcome(target, rec) {
     if (!target || !rec || !rec.id) return;
     var cid = String(rec.cid || target.cid || activeCid());
     var due = Number(rec.due) || (Date.now() + 5000);
     var tries = 0;
-    function finish(res) {
-      if (!res || !res.status || res.status === 'pending') return;
-      if (!touchBoxReplyAllowed(target.box, cid)) return;
-      var T = window.YanioTouch;
-      if (res.status === 'accepted') {
-        var back = null;
-        try { if (T && typeof T.quickBackTouch === 'function') back = T.quickBackTouch(cid, res.reply || ''); } catch (e) { back = null; }
-        var acts = back && Array.isArray(back.labels) ? back.labels.filter(function (x) { return String(x || '').trim(); }).slice(0, 5) : [];
-        var reply = String(res.reply || '').trim();
-        if (acts.length) {
-          deliverTouchBox(target, cid, {
-            kind: 'touch',
-            text: '[触碰] ' + acts.join('、') + (reply ? '：' + reply : ''),
-            touch: { actions: acts, note: reply }
-          });
-        } else {
-          deliverTouchBox(target, cid, { kind: 'text', text: reply || '好呀。' });
-        }
-      } else {
-        deliverTouchBox(target, cid, { kind: 'text', text: String(res.reply || '这次先不要啦。').trim() });
-      }
-    }
     function step() {
       var T = window.YanioTouch;
       if (!T || typeof T.quickResolve !== 'function') return;
       var res = null;
       try { res = T.quickResolve(cid, rec.id); } catch (e) { res = null; }
       if (!res) return;
-      if (res.status === 'pending') {
-        if (++tries < 80) setTimeout(step, 450);
-        return;
-      }
-      finish(res);
+      if (res.status === 'pending' && ++tries < 80) setTimeout(step, 450);
     }
     setTimeout(step, Math.max(200, Math.min(30000, due - Date.now() + 140)));
   }
@@ -1853,7 +2323,7 @@
     var target = sheetTarget();
     var T = window.YanioTouch;
     var rec = null;
-    try { rec = (T && typeof T.quickRecord === 'function') ? T.quickRecord(s.cid, ids, note) : null; } catch (e) { rec = null; }
+    try { rec = (T && typeof T.quickRecord === 'function') ? T.quickRecord(s.cid, ids, note, target && target.box) : null; } catch (e) { rec = null; }
     if (!rec) {
       toast('触碰没记下来，请重试');
       return;
@@ -1869,6 +2339,7 @@
       closeSheet();
       scheduleTouchOutcome(target, rec);
     } else {
+      try { if (T && typeof T.quickCancel === 'function') T.quickCancel(s.cid, rec.id); } catch (e) {}
       toast('发送失败，请重试');
     }
   }
@@ -1880,9 +2351,9 @@
       '[data-cq-close],[data-cq-full],[data-cq-gcat],[data-cq-gopen],[data-cq-gback],[data-cq-gsend],[data-cq-gmore],' +
       '[data-cq-mshare],[data-cq-mmode],[data-cq-schip],[data-cq-ssend],[data-cq-wuse],[data-cq-wtype],[data-cq-wmode],[data-cq-wunit],[data-cq-wsend],' +
       '[data-cq-tgroup],[data-cq-tact],[data-cq-tsend],' +
-      '[data-cq-xjtool],[data-cq-xjboardbtn],[data-cq-xjtheme],[data-cq-xjratio],[data-cq-xjbsize],[data-cq-xjtsize],' +
+      '[data-cq-xjtool],[data-cq-xjboardbtn],[data-cq-xjcanvas],[data-cq-xjtheme],[data-cq-xjratio],[data-cq-xjbsize],[data-cq-xjtsize],' +
       '[data-cq-xjbrush],[data-cq-xjtcolordot],[data-cq-xjdcolordot],[data-cq-xjadd],[data-cq-xjerase],' +
-      '[data-cq-xjundo],[data-cq-xjredo],[data-cq-xjclear]'
+      '[data-cq-xjrot],[data-cq-xjscale],[data-cq-xjdel],[data-cq-xjundo],[data-cq-xjredo],[data-cq-xjclear]'
     ) : null;
     if (!t) return;
     if (t.hasAttribute('data-cq-close')) {
@@ -1968,6 +2439,7 @@
       var inpTool = qsheet.host.querySelector('[data-cq-stext]');
       if (inpTool) qsheet.state.text = inpTool.value || '';
       qsheet.state.tool = tool;
+      if (tool === 'draw') qsheet.state.selectedId = '';
       var xj = qsheet.host.querySelector('[data-cq-xj]');
       if (xj) xj.setAttribute('data-tool', tool);
       qsheet.host.querySelectorAll('[data-cq-xjtool]').forEach(function (b) {
@@ -1991,9 +2463,7 @@
       var thId = t.getAttribute('data-cq-xjtheme') || 'snow';
       if (thId !== qsheet.state.theme) {
         qsheet.state.theme = thId;
-        qsheet.host.querySelectorAll('[data-cq-xjtheme]').forEach(function (b) {
-          b.classList.toggle('on', b.getAttribute('data-cq-xjtheme') === thId);
-        });
+        snowSyncBoardControls();
         var tcBox = qsheet.host.querySelector('[data-cq-xjtcolor]');
         if (tcBox) tcBox.innerHTML = snowColorDotsHtml('cq-xjtcolordot', qsheet.state.textColor);
         var dcBox = qsheet.host.querySelector('[data-cq-xjdcolor]');
@@ -2002,19 +2472,49 @@
       }
       return;
     }
+    if (t.hasAttribute('data-cq-xjcanvas')) {
+      e.preventDefault();
+      var cvId = t.getAttribute('data-cq-xjcanvas') || '';
+      var stcv = qsheet.state;
+      if (cvId === '__new') {
+        stcv.canvasId = '__new';
+        snowSyncBoardControls();
+        return;
+      }
+      var infoCv = stcv.info || snowFallbackInfo();
+      var cv = null;
+      (infoCv.canvases || []).forEach(function (c) { if (c.id === cvId) cv = c; });
+      if (!cv) return;
+      if (cv.ratio !== stcv.ratio) {
+        var oldCvD = snowDims(stcv.ratio);
+        var newCvD = snowDims(cv.ratio);
+        snowPushUndo();
+        stcv.ratio = cv.ratio;
+        if (stcv.objects.length) {
+          scaleSnowObjects(stcv.objects, oldCvD, newCvD);
+          snowRefitObjects();
+        }
+      }
+      stcv.boardSize = cv.size;
+      stcv.canvasId = cv.id;
+      snowSyncBoardControls();
+      paintSnowPreview();
+      return;
+    }
     if (t.hasAttribute('data-cq-xjratio')) {
       e.preventDefault();
       var rid = t.getAttribute('data-cq-xjratio') || '9:13';
       if (rid !== qsheet.state.ratio) {
         var oldD = snowDims(qsheet.state.ratio);
-        qsheet.state.ratio = rid;
         var newD = snowDims(rid);
-        if (qsheet.state.objects.length) scaleSnowObjects(qsheet.state.objects, oldD, newD);
-        qsheet.state.undo = []; qsheet.state.redo = [];
-        qsheet.host.querySelectorAll('[data-cq-xjratio]').forEach(function (b) {
-          b.classList.toggle('on', b.getAttribute('data-cq-xjratio') === rid);
-        });
-        snowSyncBoardLabel();
+        snowPushUndo();
+        qsheet.state.ratio = rid;
+        if (qsheet.state.canvasId !== '__new') qsheet.state.canvasId = '';
+        if (qsheet.state.objects.length) {
+          scaleSnowObjects(qsheet.state.objects, oldD, newD);
+          snowRefitObjects();
+        }
+        snowSyncBoardControls();
         paintSnowPreview();
       }
       return;
@@ -2024,10 +2524,8 @@
       var bsid = t.getAttribute('data-cq-xjbsize') || 'medium';
       if (bsid !== qsheet.state.boardSize) {
         qsheet.state.boardSize = bsid;
-        qsheet.host.querySelectorAll('[data-cq-xjbsize]').forEach(function (b) {
-          b.classList.toggle('on', b.getAttribute('data-cq-xjbsize') === bsid);
-        });
-        snowSyncBoardLabel();
+        if (qsheet.state.canvasId !== '__new') qsheet.state.canvasId = '';
+        snowSyncBoardControls();
       }
       return;
     }
@@ -2042,6 +2540,7 @@
       if (selT) {
         selT.size = ts;
         selT.scale = 1;
+        snowRefitObjects();
         paintSnowPreview();
       }
       return;
@@ -2090,6 +2589,38 @@
       syncSnowControls();
       return;
     }
+    if (t.hasAttribute('data-cq-xjrot')) {
+      e.preventDefault();
+      var selRot = snowSelectedText();
+      if (!selRot) return;
+      var deg = Number(t.getAttribute('data-cq-xjrot')) || 0;
+      snowPushUndo();
+      selRot.rotation = (Number(selRot.rotation) || 0) + deg;
+      snowRefitObjects();
+      paintSnowPreview();
+      return;
+    }
+    if (t.hasAttribute('data-cq-xjscale')) {
+      e.preventDefault();
+      var selSc = snowSelectedText();
+      if (!selSc) return;
+      var k = Number(t.getAttribute('data-cq-xjscale')) || 1.1;
+      snowPushUndo();
+      selSc.scale = Math.max(0.4, Math.min(4, (Number(selSc.scale) || 1) * k));
+      snowRefitObjects();
+      paintSnowPreview();
+      return;
+    }
+    if (t.hasAttribute('data-cq-xjdel')) {
+      e.preventDefault();
+      var selDel = snowSelectedText();
+      if (!selDel) return;
+      snowPushUndo();
+      qsheet.state.objects = qsheet.state.objects.filter(function (o) { return o.id !== selDel.id; });
+      qsheet.state.selectedId = '';
+      paintSnowPreview();
+      return;
+    }
     if (t.hasAttribute('data-cq-xjundo')) {
       e.preventDefault();
       snowUndo();
@@ -2123,15 +2654,22 @@
       var qInp = qsheet.host.querySelector('[data-cq-wq]');
       var oInp = qsheet.host.querySelector('[data-cq-wopts]');
       var qt = q.qtype || 'text';
-      if (qt !== 'text' && qt !== 'judge' && qt !== 'single' && qt !== 'multi' && qt !== 'vote') qt = 'text';
+      if (!WX_TYPE_LABEL[qt]) qt = 'text';
       qsheet.state.wtype = qt;
       qsheet.state.q = q.qtext || '';
-      qsheet.state.opts = (q.options || []).join('\n');
+      var lines = (q.options || []).slice();
+      if (qt === 'match' && q.config && Array.isArray(q.config.left) && Array.isArray(q.config.right)) {
+        lines = q.config.left.map(function (l, i) { return l + '=' + (q.config.right[i] == null ? '' : q.config.right[i]); });
+      }
+      if (qt === 'judge') lines = ['是', '不是', '不好说'];
+      if (qt === 'blank' || qt === 'rquestion' || qt === 'relay' || qt === 'text') lines = [];
+      qsheet.state.opts = lines.join('\n');
+      if (q.config && q.config.max) qsheet.state.wmax = q.config.max;
       if (qInp) qInp.value = qsheet.state.q;
       if (oInp) oInp.value = qsheet.state.opts;
+      var maxInp = qsheet.host.querySelector('[data-cq-wmax]');
+      if (maxInp) maxInp.value = String(qsheet.state.wmax || 3);
       syncWenxinTypes();
-      if (qsheet.state.wtype === 'judge' && oInp) oInp.value = '是\n不是\n不好说';
-      qsheet.state.opts = oInp ? oInp.value : qsheet.state.opts;
       var bodyEl = qsheet.host.querySelector('.cq-body');
       if (bodyEl) bodyEl.scrollTop = 0;
       toast('已填入题卡，可在上方设置回答时间后发送');
@@ -2139,6 +2677,8 @@
     }
     if (t.hasAttribute('data-cq-wtype')) {
       e.preventDefault();
+      var oInp2 = qsheet.host.querySelector('[data-cq-wopts]');
+      if (oInp2) qsheet.state.opts = oInp2.value || '';
       qsheet.state.wtype = t.getAttribute('data-cq-wtype') || 'text';
       syncWenxinTypes();
       return;
@@ -2154,7 +2694,12 @@
     if (t.hasAttribute('data-cq-wunit')) {
       e.preventDefault();
       var runit = normWenxinReply(qsheet.state.wreply);
-      runit.unit = t.getAttribute('data-cq-wunit') === 'min' ? 'min' : 's';
+      var nextUnit = t.getAttribute('data-cq-wunit') === 'min' ? 'min' : 's';
+      if (nextUnit !== runit.unit) {
+        var factor = nextUnit === 'min' ? 1 / 60 : 60;
+        ['min', 'max', 'fixed'].forEach(function (k) { runit[k] = Math.round(Number(runit[k]) * factor * 100) / 100; });
+      }
+      runit.unit = nextUnit;
       qsheet.state.wreply = writeWenxinReply(qsheet.cid, runit);
       syncWenxinTime();
       return;
@@ -2221,6 +2766,9 @@
       qsheet.state.q = t.value || '';
     } else if (t.hasAttribute('data-cq-wopts')) {
       qsheet.state.opts = t.value || '';
+    } else if (t.hasAttribute('data-cq-wmax')) {
+      var wm = parseInt(t.value, 10);
+      if (isFinite(wm)) qsheet.state.wmax = Math.max(1, Math.min(50, wm));
     } else if (t.hasAttribute('data-cq-wnum')) {
       setWenxinReplyFromInput();
     } else if (t.hasAttribute('data-cq-tnote')) {
@@ -2236,10 +2784,21 @@
     else if (d.type === 'yanio:open-fav-picker') {
       if (H && typeof H.openFavPicker === 'function') H.openFavPicker({ box: 'chat', cid: d.cid, name: d.name });
     }
+    else if (d.type === 'yanio:wx-reschedule') {
+      openWenxinReschedule('chat', String(d.cid || activeCid()), String(d.qid || ''));
+    }
+    else if (d.type === 'yanio:open-call-pick') {
+      var pickCid = String(d.cid || activeCid());
+      if (window.YanioChatCall && typeof window.YanioChatCall.choose === 'function') {
+        window.YanioChatCall.choose(null, { app: 'chat', cid: pickCid, name: d.name || '' });
+      } else {
+        toast('通话功能还没准备好');
+      }
+    }
     else if (d.type === 'yanio:start-call') {
       var callCid = String(d.cid || activeCid());
       if (window.YanioChatCall && typeof window.YanioChatCall.start === 'function') {
-        window.YanioChatCall.start({ app: 'chat', cid: callCid, name: d.name || '', mode: d.mode === 'video' ? 'video' : 'voice' });
+        window.YanioChatCall.start({ app: 'chat', cid: callCid, name: d.name || '', mode: d.mode === 'video' ? 'video' : 'voice', hang: !!d.hang });
       } else {
         toast('通话功能还没准备好');
       }
@@ -2251,6 +2810,33 @@
     if (e && e.data === 'yanio:hidden') closeSheet();
   });
 
+  window.YanioWenxinReschedule = window.YanioWenxinReschedule || {};
+  if (!window.YanioWenxinReschedule.chat) {
+    window.YanioWenxinReschedule.chat = {
+      get: function (cid, qid) {
+        var f = document.getElementById('chat-frame');
+        try {
+          if (f && f.contentWindow && typeof f.contentWindow.__yanioWenxinHasPending === 'function') {
+            return f.contentWindow.__yanioWenxinHasPending(cid, qid) ? 1 : null;
+          }
+        } catch (e) {}
+        return 1;
+      },
+      set: function (cid, qid, due) {
+        var f = document.getElementById('chat-frame');
+        if (f && f.contentWindow) {
+          try {
+            if (typeof f.contentWindow.__yanioWenxinSetDue === 'function') {
+              return !!f.contentWindow.__yanioWenxinSetDue(cid, qid, due);
+            }
+            f.contentWindow.postMessage({ type: 'yanio:wx-reschedule-apply', cid: cid, qid: qid, dueAt: due }, '*');
+            return true;
+          } catch (e) {}
+        }
+        return false;
+      }
+    };
+  }
   window.YanioWenxinAnswer = {
     normReply: normWenxinReply,
     readReply: readWenxinReply,
@@ -2258,7 +2844,9 @@
     delayMs: wenxinDelayMs,
     delaySummary: wenxinDelaySummary,
     dueOf: wenxinDueOf,
-    pick: pickWenxinAnswer
+    pick: pickWenxinAnswer,
+    record: recordWenxinHistory,
+    openReschedule: openWenxinReschedule
   };
 
   window.YanioChatQuick = {

@@ -310,7 +310,7 @@
         recordId: str(gf.recordId, 40)
       };
       const rawImg = typeof gf.img === 'string' ? gf.img : '';
-      if (/^data:image\//i.test(rawImg) && rawImg.length <= 400000) msg.gift.img = rawImg;
+      if (/^(?:data:image\/|mref:)/i.test(rawImg) && (rawImg.indexOf('mref:') === 0 || rawImg.length <= 400000)) msg.gift.img = rawImg;
     }
     if (kind === 'music') {
       const mu = (raw.music && typeof raw.music === 'object') ? raw.music : {};
@@ -333,8 +333,11 @@
         id: str(wq.id, 60),
         qtype: str(wq.qtype, 20),
         qtext: str(wq.qtext, 200),
-        options: (Array.isArray(wq.options) ? wq.options : []).slice(0, 8).map(function (x) { return str(x, 60); }).filter(Boolean)
+        options: (Array.isArray(wq.options) ? wq.options : []).slice(0, 12).map(function (x) { return str(x, 60); }).filter(Boolean)
       };
+      if (wq.config && typeof wq.config === 'object') msg.wenxin.config = wq.config;
+      if (wq.answer && typeof wq.answer === 'object') msg.wenxin.answer = wq.answer;
+      if (wq.sentAt) msg.wenxin.sentAt = Number(wq.sentAt) || 0;
     }
     if (kind === 'touch') {
       const tc = (raw.touch && typeof raw.touch === 'object') ? raw.touch : {};
@@ -383,12 +386,12 @@
   }
   function normPending(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    const kind = ['reply', 'poke', 'packet', 'transfer'].indexOf(raw.kind) >= 0 ? raw.kind : '';
+    const kind = ['reply', 'wenxin', 'poke', 'packet', 'transfer'].indexOf(raw.kind) >= 0 ? raw.kind : '';
     if (!kind) return null;
     const due = Number(raw.due) || 0;
     if (!due) return null;
     const out = { id: str(raw.id, 60) || ('qp' + Math.random().toString(36).slice(2, 8)), kind: kind, due: due };
-    if (kind === 'reply') {
+    if (kind === 'reply' || kind === 'wenxin') {
       const items = [];
       (Array.isArray(raw.items) ? raw.items : []).forEach(function (it) {
         const n = normPendingItem(it);
@@ -396,6 +399,11 @@
       });
       if (!items.length) return null;
       out.items = items;
+      if (kind === 'wenxin') {
+        if (raw.wxqid) out.wxqid = str(raw.wxqid, 80);
+        if (raw.wxans && typeof raw.wxans === 'object') out.wxans = raw.wxans;
+        if (raw.wxwq && typeof raw.wxwq === 'object') out.wxwq = raw.wxwq;
+      }
     } else if (kind === 'packet' || kind === 'transfer') {
       out.mid = str(raw.mid, 60);
       if (!out.mid) return null;

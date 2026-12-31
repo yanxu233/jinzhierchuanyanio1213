@@ -557,14 +557,24 @@
   }
   function playMusicById(id) {
     if (!id) return;
+    if (H && typeof H.appInstalled === 'function' && !H.appInstalled('music')) {
+      if (typeof H.toast === 'function') H.toast('「音乐」已卸载，请到应用中心重新下载');
+      return;
+    }
     function run() {
       var M = window.YanioMusic;
-      if (M && typeof M.playById === 'function') {
-        var ok = M.playById(id);
+      var fn = M && (typeof M.playFromChat === 'function' ? M.playFromChat : (typeof M.playById === 'function' ? M.playById : null));
+      if (fn) {
+        var ok = fn.call(M, id);
         if (ok === false && H && typeof H.toast === 'function') H.toast('这首歌已经不在曲库了');
+        else {
+          miniShown = true;
+          miniDismissId = '';
+          setTimeout(miniUpdate, 30);
+        }
       } else if (H && typeof H.toast === 'function') H.toast('音乐还没准备好，刷新后再试');
     }
-    if (window.YanioMusic && typeof window.YanioMusic.playById === 'function') { run(); return; }
+    if (window.YanioMusic && (typeof window.YanioMusic.playFromChat === 'function' || typeof window.YanioMusic.playById === 'function')) { run(); return; }
     ensureMusicReady().then(function (ok) { if (ok) run(); else if (H && typeof H.toast === 'function') H.toast('音乐还没准备好，刷新后再试'); });
   }
   function inviteMusic(cid, trackId, cb) {
@@ -621,6 +631,15 @@
     document.addEventListener('click', function (e) {
       var t = e.target;
       if (!t || !t.closest) return;
+      var miniAct = t.closest('[data-mini-act]');
+      if (miniAct) {
+        e.preventDefault();
+        e.stopPropagation();
+        miniPlayerAction(miniAct.getAttribute('data-mini-act') || '');
+        return;
+      }
+      /* 多选模式让页面自己勾选消息，别把卡片点击当播放 / 应答 */
+      if (t.closest('.ymm-selecting')) return;
       var ans = t.closest('[data-music-inv-answer]');
       if (ans) {
         e.preventDefault();
@@ -657,6 +676,274 @@
         if (H && typeof H.openApp === 'function') H.openApp('music');
       }
     });
+  } catch (e) {}
+
+  /* ---------------- 礼物卡片详情 / 媒体补全 ----------------
+     7 个聊天框的礼物卡都带 data-ygift（encodeURIComponent(JSON)），点击统一在主页弹详情；
+     手作礼物配图在聊天消息里存 mref，这里补上异步加载。 */
+  function giftCardAttr(g) {
+    g = g || {};
+    const out = {
+      name: String(g.name || '').trim().slice(0, 40),
+      emoji: String(g.emoji || '🎁').trim().slice(0, 8),
+      fen: Math.max(0, Math.round(Number(g.fen) || 0)),
+      cat: String(g.cat || '').trim().slice(0, 20),
+      wish: String(g.wish || '').trim().slice(0, 120),
+      note: String(g.note || '').trim().slice(0, 160)
+    };
+    const img = typeof g.img === 'string' ? g.img : '';
+    if (/^mref:/i.test(img)) out.img = img;
+    else if (/^data:image\//i.test(img) && img.length <= 20000) out.img = img;
+    try { return encodeURIComponent(JSON.stringify(out)); } catch (e) { return ''; }
+  }
+  function giftCardImgSrc(ref) {
+    const s = String(ref || '');
+    if (!s) return '';
+    if (s.indexOf('mref:') !== 0) return /^data:image\//i.test(s) ? s : '';
+    try {
+      const M = window.Y && Y.store && Y.store.media;
+      return (M && M.src && M.src(s)) || '';
+    } catch (e) { return ''; }
+  }
+  function hydrateGiftImgs(root) {
+    const scope = root || document;
+    if (!scope || !scope.querySelectorAll) return;
+    Array.prototype.forEach.call(scope.querySelectorAll('img[data-gift-mref]'), function (img) {
+      const ref = img.getAttribute('data-gift-mref') || '';
+      if (!ref) return;
+      const direct = giftCardImgSrc(ref);
+      if (direct) { if (img.getAttribute('src') !== direct) img.src = direct; return; }
+      try {
+        const M = window.Y && Y.store && Y.store.media;
+        const name = M && M.nameFrom ? M.nameFrom(ref) : ref.slice(5);
+        if (M && M.getRaw) M.getRaw(name).then(function (v) {
+          if (!v || !img.isConnected) return;
+          let url = '';
+          if (typeof v === 'string') url = v;
+          else if (window.URL && v instanceof Blob) url = URL.createObjectURL(v);
+          if (url) img.src = url;
+        }, function () {});
+      } catch (e) {}
+    });
+  }
+  let giftDetailEl = null;
+  function closeGiftDetail() {
+    if (giftDetailEl && giftDetailEl.parentNode) giftDetailEl.parentNode.removeChild(giftDetailEl);
+    giftDetailEl = null;
+  }
+  function openGiftDetail(g) {
+    if (!g || typeof g !== 'object') return;
+    closeGiftDetail();
+    const name = String(g.name || '').trim() || '一份礼物';
+    const emoji = String(g.emoji || '🎁').trim() || '🎁';
+    const fen = Math.max(0, Math.round(Number(g.fen) || 0));
+    const price = fen > 0 ? ('¥' + (fen / 100).toFixed(2)) : '免费';
+    const imgRef = typeof g.img === 'string' && /^(?:mref:|data:image\/)/i.test(g.img) ? g.img : '';
+    const wrap = document.createElement('div');
+    wrap.className = 'ygift-layer';
+    wrap.innerHTML =
+      '<div class="ygift-mask" data-ygift-close></div>' +
+      '<div class="ygift-box" role="dialog" aria-modal="true" aria-label="礼物详情">' +
+        '<button type="button" class="ygift-x" data-ygift-close aria-label="关闭">×</button>' +
+        '<span class="ygift-art"></span>' +
+        '<b class="ygift-name"></b>' +
+        '<div class="ygift-meta"><em class="ygift-price"></em><span class="ygift-cat"></span></div>' +
+        '<p class="ygift-wish"></p>' +
+        '<p class="ygift-note"></p>' +
+        '<button type="button" class="ygift-ok" data-ygift-close>了解了</button>' +
+      '</div>';
+    const art = wrap.querySelector('.ygift-art');
+    if (imgRef) {
+      const img = document.createElement('img');
+      const direct = giftCardImgSrc(imgRef);
+      if (direct) img.src = direct;
+      if (imgRef.indexOf('mref:') === 0) img.setAttribute('data-gift-mref', imgRef);
+      img.alt = '';
+      art.appendChild(img);
+    } else {
+      art.textContent = emoji;
+    }
+    wrap.querySelector('.ygift-name').textContent = name;
+    wrap.querySelector('.ygift-price').textContent = price;
+    const cat = wrap.querySelector('.ygift-cat');
+    if (g.cat) cat.textContent = '# ' + String(g.cat); else cat.hidden = true;
+    const wish = wrap.querySelector('.ygift-wish');
+    if (g.wish) wish.textContent = '“' + String(g.wish) + '”'; else wish.hidden = true;
+    const note = wrap.querySelector('.ygift-note');
+    const nt = String(g.note || '').trim();
+    if (nt && nt !== g.wish) { note.textContent = '留言：' + nt; } else note.hidden = true;
+    wrap.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-ygift-close]')) { e.preventDefault(); closeGiftDetail(); }
+    });
+    document.body.appendChild(wrap);
+    giftDetailEl = wrap;
+    hydrateGiftImgs(wrap);
+  }
+  document.addEventListener('click', function (e) {
+    const el = e.target && e.target.closest ? e.target.closest('[data-ygift]') : null;
+    if (!el) return;
+    let g = null;
+    try { g = JSON.parse(decodeURIComponent(el.getAttribute('data-ygift') || '')); } catch (err) { g = null; }
+    if (!g) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openGiftDetail(g);
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e && e.key === 'Escape' && giftDetailEl) { e.preventDefault(); closeGiftDetail(); }
+  });
+  window.addEventListener('message', function (e) {
+    const d = e && e.data;
+    if (!d || typeof d !== 'object' || d.type !== 'yanio:gift-detail') return;
+    openGiftDetail(d.gift);
+  });
+  ['yanio-media-loaded', 'yanio-media-updated', 'yanio-media-ready'].forEach(function (ev) {
+    window.addEventListener(ev, function () { hydrateGiftImgs(document); });
+  });
+  setTimeout(function () { hydrateGiftImgs(document); }, 900);
+  if (H) H.hydrateGiftImgs = hydrateGiftImgs;
+  window.YanioGiftCard = { attr: giftCardAttr, open: openGiftDetail, hydrate: hydrateGiftImgs, imgSrc: giftCardImgSrc };
+
+  /* ---------------- 聊天页悬浮音乐小框 ----------------
+     7 个聊天页 / 主聊天里播放歌曲时不离开聊天，底部浮一个小播放框：
+     封面 + 歌名歌手 + 上一首 / 播放暂停 / 下一首 / 收起 + 进度；点主区进音乐页播放页。 */
+  var miniEl = null, miniShown = false, miniDismissId = '', miniLastId = '', miniTimer = 0, miniWasPlaying = false;
+  function miniSvg(kind) {
+    if (kind === 'prev') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 6v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17.6 6.4v11.2L9.7 12z"/></svg>';
+    if (kind === 'next') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.8 6v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.4 6.4v11.2L14.3 12z"/></svg>';
+    if (kind === 'pause') return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="6" width="3.4" height="12" rx="1.1"/><rect x="13.6" y="6" width="3.4" height="12" rx="1.1"/></svg>';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 5.8v12.4L18.6 12z"/></svg>';
+  }
+  function ensureMini() {
+    if (miniEl && miniEl.isConnected) return miniEl;
+    if (!document.body) return null;
+    miniEl = document.createElement('div');
+    miniEl.className = 'mc-mini';
+    miniEl.hidden = true;
+    miniEl.setAttribute('role', 'region');
+    miniEl.setAttribute('aria-label', '悬浮音乐播放器');
+    miniEl.innerHTML =
+      '<button type="button" class="mc-mini-hit" data-mini-act="open" aria-label="打开音乐播放页">' +
+        '<span class="mc-mini-cov" data-mini-cov aria-hidden="true">♪</span>' +
+        '<span class="mc-mini-txt"><b data-mini-title>—</b><em data-mini-artist></em></span>' +
+      '</button>' +
+      '<div class="mc-mini-ctrls">' +
+        '<button type="button" class="mc-mini-btn" data-mini-act="prev" aria-label="上一首">' + miniSvg('prev') + '</button>' +
+        '<button type="button" class="mc-mini-btn mc-mini-toggle" data-mini-act="toggle" aria-label="播放或暂停"><span data-mini-icon>' + miniSvg('play') + '</span></button>' +
+        '<button type="button" class="mc-mini-btn" data-mini-act="next" aria-label="下一首">' + miniSvg('next') + '</button>' +
+        '<button type="button" class="mc-mini-x" data-mini-act="close" aria-label="收起播放器">×</button>' +
+      '</div>' +
+      '<span class="mc-mini-prog"><i data-mini-fill></i></span>';
+    document.body.appendChild(miniEl);
+    return miniEl;
+  }
+  function miniChatVisible() {
+    try {
+      var vc = document.getElementById('view-chat');
+      if (vc && !vc.hidden) {
+        var vr = vc.getBoundingClientRect();
+        if (vr.width > 10 && vr.height > 10) return true;
+      }
+      var cur = String((H && H.current) || '');
+      if (!cur) return false;
+      if (cur === 'music') {
+        var muApp = document.querySelector('.mu-app[data-tab="dm"]');
+        var muInp = muApp && muApp.querySelector('#mu-dm-input');
+        if (!muInp) return false;
+        var mr = muInp.getBoundingClientRect();
+        return mr.width > 10 && mr.height > 10;
+      }
+      var sel = cur === 'sms' ? '.sms-app'
+        : cur === 'qchat' ? '.qc-app'
+        : cur === 'vchat' ? '.vc-app'
+        : cur === 'tchat' ? '.tc-app'
+        : cur === 'moments' ? '.x-dm-form'
+        : '';
+      if (!sel) return false;
+      var el = document.querySelector(sel);
+      if (!el) return false;
+      var r = el.getBoundingClientRect();
+      return r.width > 10 && r.height > 10;
+    } catch (e) { return false; }
+  }
+  function miniUpdate() {
+    if (!document.body || document.hidden) return;
+    var M = window.YanioMusic;
+    var st = null;
+    try { st = (M && typeof M.state === 'function') ? M.state() : null; } catch (e) { st = null; }
+    if (!st || !st.ready || !st.id) {
+      if (miniEl) miniEl.hidden = true;
+      return;
+    }
+    if (st.playing || st.loading) miniShown = true;
+    /* 收起时暂停并记住 dismiss；之后从控制中心 / 音乐页重新播同一首时自动恢复悬浮小框 */
+    if (st.playing && !miniWasPlaying && miniDismissId && miniDismissId === st.id) miniDismissId = '';
+    miniWasPlaying = !!st.playing;
+    if (st.id !== miniLastId) {
+      if (miniDismissId && miniDismissId !== st.id) miniDismissId = '';
+      miniLastId = st.id;
+    }
+    if (miniDismissId === st.id || !miniShown || !miniChatVisible()) {
+      if (miniEl) miniEl.hidden = true;
+      return;
+    }
+    var el = ensureMini();
+    if (!el) return;
+    el.hidden = false;
+    var titleEl = el.querySelector('[data-mini-title]');
+    var artistEl = el.querySelector('[data-mini-artist]');
+    if (titleEl) titleEl.textContent = st.title || '正在播放';
+    if (artistEl) artistEl.textContent = st.artist || '未知歌手';
+    var cov = el.querySelector('[data-mini-cov]');
+    if (cov) {
+      var cover = String(st.cover || '');
+      var okCover = /^(data:image\/|https?:\/\/|blob:)/i.test(cover);
+      var curSrc = cov.getAttribute('data-cover-src') || '';
+      if (okCover) {
+        if (curSrc !== cover) {
+          cov.innerHTML = '<img src="' + escMusic(cover) + '" alt="" referrerpolicy="no-referrer">';
+          cov.setAttribute('data-cover-src', cover);
+        }
+      } else if (curSrc !== '') {
+        cov.textContent = '♪';
+        cov.setAttribute('data-cover-src', '');
+      }
+    }
+    var ico = el.querySelector('[data-mini-icon]');
+    if (ico) ico.innerHTML = miniSvg(st.playing ? 'pause' : 'play');
+    var fill = el.querySelector('[data-mini-fill]');
+    if (fill) {
+      var dur = Number(st.dur) || 0, cur = Number(st.cur) || 0;
+      fill.style.width = (dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0).toFixed(1) + '%';
+    }
+    el.classList.toggle('is-paused', !st.playing);
+    el.setAttribute('data-track-id', st.id || '');
+  }
+  function miniPlayerAction(act) {
+    var M = window.YanioMusic;
+    if (!M) return;
+    if (act === 'open') {
+      if (typeof M.openPlayer === 'function') M.openPlayer();
+      else if (H && typeof H.openApp === 'function') H.openApp('music');
+      return;
+    }
+    if (act === 'prev') { if (typeof M.prev === 'function') M.prev(); setTimeout(miniUpdate, 30); return; }
+    if (act === 'next') { if (typeof M.next === 'function') M.next(); setTimeout(miniUpdate, 30); return; }
+    if (act === 'toggle') { if (typeof M.toggle === 'function') M.toggle(); setTimeout(miniUpdate, 30); return; }
+    if (act === 'close') {
+      var st = null;
+      try { st = (typeof M.state === 'function') ? M.state() : null; } catch (e) {}
+      if (st && st.id) miniDismissId = st.id;
+      if (st && st.playing && typeof M.toggle === 'function') M.toggle();
+      if (miniEl) miniEl.hidden = true;
+    }
+  }
+  try {
+    window.addEventListener('yanio:music', function () { miniUpdate(); });
+    window.addEventListener('yanio:panel-close', function () { miniUpdate(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) miniUpdate(); });
+    if (!miniTimer) miniTimer = setInterval(miniUpdate, 1000);
+    setTimeout(miniUpdate, 700);
   } catch (e) {}
 
   if (H) {

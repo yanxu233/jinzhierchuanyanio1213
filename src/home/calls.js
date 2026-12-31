@@ -69,6 +69,31 @@
     if (POV && H.povSaveCalls) { H.povSaveCalls(); return; }
     H.save();
   }
+  /* 七个聊天框的通话记录（S.calls 里 chatCall:1）：按结局给出比 已拨/未接 更准的文案 */
+  function chatCallLabel(x) {
+    if (!x || !x.chatCall) return '';
+    var o = String(x.outcome || '');
+    if (o === 'reject') return x.type === 'miss' ? '已拒接' : '已拒绝';
+    if (o === 'miss') return x.type === 'miss' ? '未接来电' : '未接听';
+    if (o === 'busy') return '忙线';
+    if (o === 'cancel') return '已取消';
+    if (o === 'drop') return '通话中断';
+    return '';
+  }
+  function chatCallBusy() {
+    try {
+      if (window.YanioChatCall && typeof window.YanioChatCall.busy === 'function' && window.YanioChatCall.busy()) return true;
+      if (window.YanioChatCall && typeof window.YanioChatCall.liveRecent === 'function') return !!window.YanioChatCall.liveRecent();
+    } catch (e) {}
+    try {
+      var raw = localStorage.getItem('yanio.chatcall.seen');
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && o.id && Date.now() - (Number(o.at) || 0) < 60000) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
   /* 通讯录（短信）场景的昵称 / 头像：和桌面设置「形象 → 通讯录（短信）」共用同一份 */
   function smsIdent() {
     try {
@@ -996,7 +1021,7 @@
       if (xcid) { try { xname = contactRowInfo(xcid).name || xname; } catch (e) {} }
       const isC = xcid ? (xcid === String(c.id)) : sameName(xname, c.name);
       const typ = x.type === 'in' ? 'in' : x.type === 'miss' ? 'miss' : 'out';
-      const txt = typ === 'out' ? '已拨' : typ === 'in' ? '已接' : '未接来电';
+      const txt = chatCallLabel(x) || (typ === 'out' ? '已拨' : typ === 'in' ? '已接' : '未接来电');
       let trans = '';
       if (Array.isArray(x.transcript)) {
         trans = x.transcript.map(function (t) { return t && (t.text || t.content || t.label || '') || ''; }).join(' ');
@@ -1027,7 +1052,7 @@
           }
           const isC = xcid ? (xcid === String(c.id)) : sameName(xname, c.name);
           const typ = x.type === 'in' ? 'in' : x.type === 'miss' ? 'miss' : 'out';
-          const txt = typ === 'out' ? '已拨' : typ === 'in' ? '已接' : '未接来电';
+          const txt = chatCallLabel(x) || (typ === 'out' ? '已拨' : typ === 'in' ? '已接' : '未接来电');
           const ico = typ === 'out' ? IC.out : IC.in;
           const hasLog = Array.isArray(x.transcript) && x.transcript.length > 0;
           const hiName = parsed ? RK.highlight(xname, parsed) : esc(xname);
@@ -1039,6 +1064,7 @@
                 '<small><i class="rcell-ico ' + typ + '">' + ico + '</i>' + txt +
                   (x.sec ? ' · ' + durText(x.sec) : '') +
                   (x.mode === 'video' ? ' · 视频' : '') +
+                  (x.chatCall ? ' · 聊天通话' : '') +
                   (hasLog ? ' · ' + x.transcript.length + ' 条消息' : '') + '</small>' +
               '</span>' +
               '<span class="rcell-time">' + esc(dayStamp(x.at)) + '</span>' +
@@ -1923,7 +1949,7 @@
 
   function startCall(mode, cidArg) {
     if (call) return false;
-    if (window.YanioChatCall && typeof window.YanioChatCall.busy === 'function' && window.YanioChatCall.busy()) {
+    if (chatCallBusy()) {
       H.toast('通话中，请先点击挂断');
       return false;
     }
@@ -2395,7 +2421,7 @@
     if (!rec || call) return;
     stopVoice();
     const modeText = rec.mode === 'video' ? '视频通话' : '语音通话';
-    const typ = rec.type === 'in' ? '已接' : rec.type === 'miss' ? '未接来电' : '已拨';
+    const typ = chatCallLabel(rec) || (rec.type === 'in' ? '已接' : rec.type === 'miss' ? '未接来电' : '已拨');
     const costCents = Math.max(0, Number(rec.cost) || 0);
     const freshCut = fresh ? callEndCut : '';
     if (fresh) callEndCut = '';
@@ -2453,6 +2479,7 @@
           '<button type="button" class="cl-close" data-log-close aria-label="关闭通话记录">×</button>' +
           '<b>' + (fresh ? '通话结束' : '通话记录') + '</b>' +
           '<span>' + esc(modeText) + ' · ' + esc(durText(rec.sec || 0)) +
+            (rec.chatCall ? ' · 聊天通话' : '') +
             (costCents ? ' · 话费 ' + esc(yuan(costCents)) : '') + '</span>' +
         '</div>' +
         '<div class="call-log-card">' +
@@ -2789,7 +2816,11 @@
     }
     return _closePanel.apply(H, arguments);
   };
-  H.isInCall = function () { return !!call; };
+  H.isInCall = function () {
+    if (call) return true;
+    try { return !!(window.YanioChatCall && typeof window.YanioChatCall.busy === 'function' && window.YanioChatCall.busy()); } catch (e) {}
+    return chatCallBusy();
+  };
   document.addEventListener('click', function (e) {
     if (!call) return;
     const t = e.target && e.target.closest ? e.target : null;
