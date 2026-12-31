@@ -9,6 +9,16 @@
   const esc = M.esc;
   const ROWS = 8, COLS = 10;
   const PAIR_PT = 10, COMBO_PT = 5, CLEAR_PT = 100;
+  const DIFF_CFG = {
+    easy: { kinds: 5, comboMs: 5000 },
+    normal: { kinds: 8, comboMs: 4000 },
+    hard: { kinds: 12, comboMs: 3000 }
+  };
+  const DIFF_DESC = {
+    easy: '只用 5 种图案，连对判定延长到 5 秒',
+    normal: '8 种图案，连对判定 4 秒',
+    hard: '12 种图案，连对判定缩短到 3 秒'
+  };
   const FACES = [
     { a: '#f5a39d', b: '#d8655b', svg: '<path d="M12 20S4.8 15.2 2.9 10.8A5.1 5.1 0 0 1 12 6.2a5.1 5.1 0 0 1 9.1 4.6C19.2 15.2 12 20 12 20Z"/>' },
     { a: '#f7c88e', b: '#de9a4c', svg: '<path d="M5 19C5 10.5 11.5 5 19 5c0 8-5.5 14-14 14Z"/><path d="M5 19c2.5-5 6-8 10-10"/>' },
@@ -37,6 +47,7 @@
             { id: 'mg-link-plays', val: String(st0.plays), label: '局数' }
           ]
         }) +
+        M.diffBarHtml('link', DIFF_DESC) +
         M.dailyBarHtml('link') +
         '<div class="mg-duo" id="mg-link-duo"></div>' +
         '<div class="yrand-bar" id="mg-link-rand"></div>' +
@@ -68,12 +79,15 @@
     let contrib = { me: 0, ta: 0 };
     let lastBy = 'me';
     let rnd = { rand: M.randomRoll('link', null) };
+    let diff = M.diffOf('link');
+    function diffCfg() { return DIFF_CFG[diff] || DIFF_CFG.easy; }
     let closed = false;
     const timers = new Set();
     function syncRand() {
       const el = root.querySelector('#mg-link-rand');
       if (el) el.innerHTML = M.randomHtml(rnd);
     }
+    M.bindDiff(root, 'link', DIFF_DESC, function (next) { diff = next; restart(); });
     function maybeRandSwap() {
       if (over) return false;
       const next = M.randomMaybe('link', rnd, { p: 0.32, minGap: 4000 });
@@ -135,6 +149,7 @@
         state: {
           kinds: kinds.map(function (k) { return (k == null || k < 0) ? -1 : k; }),
           score: score,
+          diff: diff,
           rand: rnd.rand,
           left: left,
           streakAt: streakAt,
@@ -151,7 +166,7 @@
       if (!kinds.length) return;
       M.soloSet('link', { at: Date.now(), state: {
         kinds: kinds.map(function (k) { return (k == null || k < 0) ? -1 : k; }),
-        score: score, left: left, streakAt: streakAt, reshuffles: reshuffles, rand: rnd.rand
+        score: score, diff: diff, left: left, streakAt: streakAt, reshuffles: reshuffles, rand: rnd.rand
       } });
     }
     function tryRestoreSolo() {
@@ -295,7 +310,7 @@
       updateHud();
       const g = geometry();
       if (g.W) floatText('全清 +' + clearGain, 0, ROWS * COLS - 1);
-      const rec = M.record('link', score, 0, { cleared: true });
+      const rec = M.record('link', score, 0, { cleared: true, diff: diff });
       bestEl.textContent = M.fmtScore(rec.best);
       playsEl.textContent = String(rec.plays);
       overEl.innerHTML =
@@ -303,7 +318,7 @@
         duo.noteHtml() +
         M.contribHtml(duo, contrib) +
         '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
-        (rec.newBest ? ' · 新纪录' : '') + (reshuffles ? ' · 洗牌 ' + reshuffles + ' 次' : '') + M.achText(rec.unlocked) + '</span>' +
+        (rec.newBest ? ' · 新纪录' : '') + ' · 本难度最高 ' + M.fmtScore(rec.diffBest) + ' 分' + (reshuffles ? ' · 洗牌 ' + reshuffles + ' 次' : '') + M.achText(rec.unlocked) + '</span>' +
         '<div class="mg-over-btns">' +
           '<button type="button" class="mg-btn primary" id="mg-link-again">再来一局</button>' +
           M.sendBtnHtml('mg-link-send', duo) +
@@ -334,7 +349,8 @@
       kinds[b] = null;
       left -= 2;
       const now = Date.now();
-      const chained = now - streakAt < (rnd.rand.modeId === 'slowCombo' ? 6000 : 4000);
+      const comboMs = diffCfg().comboMs;
+      const chained = now - streakAt < (rnd.rand.modeId === 'slowCombo' ? Math.max(6000, comboMs) : comboMs);
       streakAt = now;
       let pairGain = PAIR_PT + (chained ? (rnd.rand.modeId === 'combo' ? 10 : COMBO_PT) : 0);
       if (rnd.rand.modeId === 'double') pairGain *= 2;
@@ -423,7 +439,7 @@
     function restart() {
       rnd.rand = M.randomRoll('link', null);
       syncRand();
-      kinds = M.newLinkKinds(ROWS, COLS, FACES.length);
+      kinds = M.newLinkKinds(ROWS, COLS, diffCfg().kinds);
       if (!M.linkMatches(kinds, ROWS, COLS).length) kinds = M.shuffleLinkKinds(kinds, ROWS, COLS);
       score = rnd.rand.eventId === 'bonus' ? 120 : 0;
       left = ROWS * COLS;

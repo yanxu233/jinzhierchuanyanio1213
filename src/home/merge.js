@@ -7,8 +7,17 @@
   const M = window.YanioMini;
   if (!H || !M) return;
   const W = 340, HGT = 420;
-  const LINE_Y = 64;
   const FRUITS = M.FRUITS;
+  const DIFF_CFG = {
+    easy: { line: 46, grace: 4200, tiers: 3, gravity: 0.28 },
+    normal: { line: 64, grace: 2200, tiers: 5, gravity: 0.34 },
+    hard: { line: 82, grace: 1100, tiers: 6, gravity: 0.42 }
+  };
+  const DIFF_DESC = {
+    easy: '下落更慢，警戒线留出更多空间，只掉前 3 种小水果',
+    normal: '标准下落速度，掉落前 5 种水果',
+    hard: '下落更快，警戒线收紧，掉落前 6 种水果'
+  };
 
   function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
   function easeBack(k) {
@@ -29,6 +38,7 @@
             { id: 'mg-merge-plays', val: String(st0.plays), label: '局数' }
           ]
         }) +
+        M.diffBarHtml('merge', DIFF_DESC) +
         M.dailyBarHtml('merge') +
         '<div class="mg-duo" id="mg-merge-duo"></div>' +
         '<div class="yrand-bar" id="mg-merge-rand"></div>' +
@@ -67,6 +77,9 @@
     let lastDropBy = 'me';
     let saveTimer = 0;
     let rnd = { rand: M.randomRoll('merge', null) };
+    let diff = M.diffOf('merge');
+    function diffCfg() { return DIFF_CFG[diff] || DIFF_CFG.easy; }
+    M.bindDiff(root, 'merge', DIFF_DESC, function (next) { diff = next; restart(); });
 
     const duo = M.createDuo({
       root: root,
@@ -105,7 +118,8 @@
       const m = rnd.rand && rnd.rand.modeId;
       if (m === 'tiny') return Math.floor(Math.random() * 3);
       if (m === 'big') return 1 + Math.floor(Math.random() * 4);
-      return Math.floor(Math.random() * 5);
+      const tiers = Math.max(3, Math.min(FRUITS.length, diffCfg().tiers));
+      return Math.floor(Math.random() * tiers);
     }
     function maybeRandSwap() {
       if (over) return false;
@@ -132,6 +146,7 @@
             return { x: Math.round(b.x * 100) / 100, y: Math.round(b.y * 100) / 100, vx: Math.round((b.vx || 0) * 1000) / 1000, vy: Math.round((b.vy || 0) * 1000) / 1000, tier: b.tier, born: b.born || Date.now() };
           }),
           cur: cur, next: next, score: score,
+          diff: diff,
           rand: rnd.rand,
           contrib: { me: contrib.me, ta: contrib.ta },
           lastDropBy: lastDropBy
@@ -146,7 +161,7 @@
     function saveSolo() {
       if (over) { M.soloSet('merge', null); return; }
       if (duo.active()) { M.soloSet('merge', null); return; }
-      M.soloSet('merge', { at: Date.now(), state: { balls: soloBalls(), cur: cur, next: next, score: score, rand: rnd.rand } });
+      M.soloSet('merge', { at: Date.now(), state: { balls: soloBalls(), cur: cur, next: next, score: score, diff: diff, rand: rnd.rand } });
     }
     function queueSave() {
       if (saveTimer) return;
@@ -181,6 +196,7 @@
       cur = ((Math.floor(Number(st.cur) || 0) % 5) + 5) % 5;
       next = ((Math.floor(Number(st.next) || 0) % 5) + 5) % 5;
       score = Math.max(0, Math.floor(Number(st.score) || 0));
+      if (st.diff && M.normDiff(st.diff)) diff = st.diff;
       if (st.rand && st.rand.modeId) { rnd.rand = st.rand; syncRand(); }
       contrib = { me: 0, ta: 0 };
       lastDropBy = 'me';
@@ -226,6 +242,7 @@
         ta: Math.max(0, Math.floor(Number(st.contrib && st.contrib.ta) || 0))
       };
       lastDropBy = st.lastDropBy === 'ta' ? 'ta' : 'me';
+      if (st.diff && M.normDiff(st.diff)) diff = st.diff;
       if (st.rand && st.rand.modeId) { rnd.rand = st.rand; syncRand(); }
       over = false; dangerT = 0; dangerWarned = false; lastBounce = 0; cool = 0; aim = false; dropX = W / 2;
       forcedEnd = false;
@@ -322,6 +339,7 @@
       return false;
     }
     function physicsStep() {
+      const cfg = diffCfg();
       for (let i = 0; i < balls.length; i++) {
         const b = balls[i];
         b.gnd = supported(b);
@@ -331,7 +349,7 @@
         if (b.sq === undefined) { b.sq = 0; b.sqv = 0; b.sqA = 0; b.rot = 0; b.va = 0; }
         const r = radiusOf(b.tier);
         b.px = b.x;
-        b.vy += 0.34;
+        b.vy += cfg.gravity;
         b.x += b.vx; b.y += b.vy;
         if (!b.gnd) {
           b.rot += b.va;
@@ -432,12 +450,13 @@
       let danger = false;
       for (let i = 0; i < balls.length; i++) {
         const b = balls[i];
-        if (Date.now() - (b.born || 0) > 1200 && b.y - radiusOf(b.tier) < LINE_Y) danger = true;
+        if (Date.now() - (b.born || 0) > 1200 && b.y - radiusOf(b.tier) < cfg.line) danger = true;
       }
       if (danger) {
         if (!dangerWarned) { dangerWarned = true; M.sfx('invalid'); }
         dangerT += 16.67;
-        if (dangerT > (rnd.rand.eventId === 'slow' ? 3500 : 2000) && !over) finish();
+        const grace = rnd.rand.eventId === 'slow' ? Math.max(cfg.grace, 3500) : cfg.grace;
+        if (dangerT > grace && !over) finish();
       } else { dangerT = 0; dangerWarned = false; }
     }
 
@@ -483,6 +502,7 @@
     }
     function draw() {
       const now = Date.now();
+      const lineY = diffCfg().line;
       ctx.clearRect(0, 0, W, HGT);
       const danger = dangerT > 0;
       ctx.save();
@@ -490,15 +510,15 @@
       ctx.strokeStyle = danger ? 'rgba(190,84,72,.72)' : 'rgba(38,36,31,.16)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(8, LINE_Y);
-      ctx.lineTo(W - 8, LINE_Y);
+      ctx.moveTo(8, lineY);
+      ctx.lineTo(W - 8, lineY);
       ctx.stroke();
       ctx.restore();
       ctx.font = '9px sans-serif';
       ctx.fillStyle = danger ? 'rgba(178,72,62,.9)' : 'rgba(38,36,31,.38)';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(danger ? '警戒线 · 快满了' : '警戒线', W - 10, LINE_Y - 5);
+      ctx.fillText(danger ? '警戒线 · 快满了' : '警戒线', W - 10, lineY - 5);
       if (!over && now >= cool && duo.canPlay() && (!duo.active() || duo.who() === 'me')) {
         const r = radiusOf(cur);
         const x = clamp(dropX, r, W - r);
@@ -553,7 +573,7 @@
       M.duoSet('merge', null);
       M.soloSet('merge', null);
       M.sfx('over');
-      const rec = M.record('merge', score);
+      const rec = M.record('merge', score, 0, { diff: diff });
       savedBest = rec.best;
       playsEl.textContent = String(rec.plays);
       bestEl.textContent = M.fmtScore(rec.best);
@@ -562,7 +582,7 @@
         duo.noteHtml() +
         M.contribHtml(duo, contrib) +
         '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
-        (rec.newBest ? ' · 新纪录' : '') + M.achText(rec.unlocked) + '</span>' +
+        (rec.newBest ? ' · 新纪录' : '') + ' · 本难度最高 ' + M.fmtScore(rec.diffBest) + ' 分' + M.achText(rec.unlocked) + '</span>' +
         '<div class="mg-over-btns">' +
           '<button type="button" class="mg-btn primary" id="mg-merge-again">再来一罐</button>' +
           M.sendBtnHtml('mg-merge-send', duo) +

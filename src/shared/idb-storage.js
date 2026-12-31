@@ -8,6 +8,37 @@
    入口 HTML 里的其它脚本统一延迟到 window.YanioStorage.ready 后再按原顺序执行。 */
 (function () {
   'use strict';
+  /* 流畅模式 · 设备静态档：旧 iOS / 低配 / 省流量 / 减少动效偏好。
+     三个入口（桌面、聊天、手机）都要在首帧判定，统一放这里避免各写一份漏配；
+     window.__yanioPerfLite 仍可显式覆盖（true 强制精简 / false 关闭精简）。 */
+  window.YanioPerfDetect = window.YanioPerfDetect || {
+    deviceLow: function () {
+      try {
+        if (window.__yanioPerfLite === true) return true;
+        if (window.__yanioPerfLite === false) return false;
+        var ua = String(navigator.userAgent || '');
+        var ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
+        /* 主要是旧 iOS（iOS 15 及更早）的 WebKit 对 SVG 滤镜 / 离屏页合成更吃力；安卓低端机看核心 / 内存 */
+        if (ios) {
+          var m = /OS (\d+)[_.](\d+)/.exec(ua);
+          if (m && Number(m[1]) < 16) return true;
+          /* iPadOS 15 桌面版 UA 是 Macintosh，只能从 Version/15 取系统大版本 */
+          var vm = /Version\/(\d+)/.exec(ua);
+          if (!m && vm && Number(vm[1]) < 16) return true;
+        }
+        var hc = Number(navigator.hardwareConcurrency) || 0;
+        if (hc && hc <= 2) return true;
+        var dm = Number(navigator.deviceMemory) || 0;
+        if (dm && dm <= 2) return true;
+        var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if (c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || '')))) return true;
+        try {
+          if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+        } catch (e2) {}
+      } catch (e) {}
+      return false;
+    }
+  };
   var DB_NAME = 'yanio-state';
   var STORE = 'kv';
   var CHANNEL = 'yanio-state-sync';

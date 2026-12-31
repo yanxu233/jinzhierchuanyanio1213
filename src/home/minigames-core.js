@@ -52,7 +52,18 @@
     return y + '-' + m + '-' + day;
   }
   function blankStats() {
-    return { v: 1, sound: true, vol: 70, solo: {}, duo: {}, daily: {}, ach: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
+    return { v: 1, sound: true, vol: 70, diff: {}, solo: {}, duo: {}, daily: {}, ach: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
+  }
+  const DIFF_LEVELS = [
+    { id: 'easy', label: '简单' },
+    { id: 'normal', label: '普通' },
+    { id: 'hard', label: '困难' }
+  ];
+  const DIFF_DEFAULT = 'easy';
+  function normDiff(id) {
+    const v = String(id == null ? '' : id);
+    for (let i = 0; i < DIFF_LEVELS.length; i++) if (DIFF_LEVELS[i].id === v) return v;
+    return '';
   }
   function normStat(raw, id) {
     const src = raw && typeof raw === 'object' ? raw : {};
@@ -61,6 +72,19 @@
       plays: Math.max(0, Math.floor(Number(src.plays) || 0))
     };
     if (id === 'pop') out.lvl = Math.max(0, Math.floor(Number(src.lvl) || 0));
+    if (src.byDiff && typeof src.byDiff === 'object') {
+      out.byDiff = {};
+      DIFF_LEVELS.forEach(function (lv) {
+        const one = src.byDiff[lv.id];
+        if (!one || typeof one !== 'object') return;
+        const rec = {
+          best: Math.max(0, Math.floor(Number(one.best) || 0)),
+          plays: Math.max(0, Math.floor(Number(one.plays) || 0))
+        };
+        if (id === 'pop') rec.lvl = Math.max(0, Math.floor(Number(one.lvl) || 0));
+        out.byDiff[lv.id] = rec;
+      });
+    }
     return out;
   }
   function parseStats(raw) {
@@ -71,6 +95,12 @@
     if (d.sound != null) out.sound = !!d.sound;
     const vol = Number(d.vol);
     if (d.vol != null && isFinite(vol)) out.vol = clamp(Math.round(vol), 0, 100);
+    if (d.diff && typeof d.diff === 'object') {
+      MINI_IDS.forEach(function (id) {
+        const v = normDiff(d.diff[id]);
+        if (v) out.diff[id] = v;
+      });
+    }
     const soloRaw = d.solo && typeof d.solo === 'object' ? d.solo : null;
     if (soloRaw) {
       ['merge', 'g2048', 'pop', 'link'].forEach(function (id) {
@@ -135,6 +165,73 @@
   function stat(id) {
     return readStats().games[id] || normStat({}, id);
   }
+  function diffOf(game) {
+    const d = readStats();
+    return (d.diff && normDiff(d.diff[game])) || DIFF_DEFAULT;
+  }
+  function setDiff(game, id) {
+    const d = readStats();
+    const v = normDiff(id) || DIFF_DEFAULT;
+    if (!d.diff || typeof d.diff !== 'object') d.diff = {};
+    d.diff[game] = v;
+    writeStats(d);
+    return v;
+  }
+  function diffBarHtml(game, descs) {
+    const cur = diffOf(game);
+    const ds = descs || {};
+    const btns = DIFF_LEVELS.map(function (lv) {
+      const on = lv.id === cur;
+      return '<button type="button" class="mg-diff-btn' + (on ? ' on' : '') + '" data-mg-diff-level="' + lv.id + '" ' +
+        'role="radio" aria-checked="' + (on ? 'true' : 'false') + '">' + lv.label + '</button>';
+    }).join('');
+    return '<div class="mg-diff" data-mg-diff="' + esc(game) + '">' +
+      '<div class="mg-diff-head"><span class="mg-diff-title">挑战难度</span>' +
+        '<em class="mg-diff-desc" data-mg-diff-desc>' + esc(ds[cur] || '') + '</em></div>' +
+      '<div class="mg-diff-levels" role="radiogroup" aria-label="挑战难度">' + btns + '</div>' +
+    '</div>';
+  }
+  function bindDiff(root, game, descs, onChange) {
+    if (!root || !root.querySelector) return;
+    const bar = root.querySelector('[data-mg-diff="' + game + '"]');
+    if (!bar || bar.__mgDiffBound) return;
+    bar.__mgDiffBound = true;
+    const descEl = bar.querySelector('[data-mg-diff-desc]');
+    function paint() {
+      const cur = diffOf(game);
+      const btns = bar.querySelectorAll('[data-mg-diff-level]');
+      for (let i = 0; i < btns.length; i++) {
+        const on = btns[i].getAttribute('data-mg-diff-level') === cur;
+        btns[i].classList.toggle('on', on);
+        btns[i].setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+      if (descEl) descEl.textContent = (descs && descs[cur]) || '';
+    }
+    bar.addEventListener('click', function (e) {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-mg-diff-level]') : null;
+      if (!btn) return;
+      const next = normDiff(btn.getAttribute('data-mg-diff-level'));
+      if (!next) return;
+      const prev = diffOf(game);
+      if (next === prev) return;
+      setDiff(game, next);
+      paint();
+      sfx('select');
+      const lv = DIFF_LEVELS.filter(function (x) { return x.id === next; })[0];
+      try {
+        if (typeof window !== 'undefined' && window.YanioGamePrefs && window.YanioGamePrefs.say) {
+          window.YanioGamePrefs.say('挑战难度：' + (lv ? lv.label : next));
+        }
+      } catch (err) {}
+      try {
+        if (typeof window !== 'undefined' && window.Home && typeof window.Home.toast === 'function') {
+          window.Home.toast('挑战难度：' + (lv ? lv.label : next));
+        }
+      } catch (err) {}
+      if (typeof onChange === 'function') { try { onChange(next, prev); } catch (err) {} }
+    });
+    paint();
+  }
   function soloLoad(game) {
     const d = readStats();
     return d.solo && d.solo[game] && typeof d.solo[game] === 'object' ? d.solo[game] : null;
@@ -165,14 +262,22 @@
     opts = opts || {};
     const doc = readStats();
     const g = doc.games[id] || (doc.games[id] = normStat({}, id));
+    const diff = normDiff(opts.diff) || 'normal';
+    if (!g.byDiff || typeof g.byDiff !== 'object') g.byDiff = {};
+    let dg = g.byDiff[diff];
+    if (!dg || typeof dg !== 'object') dg = g.byDiff[diff] = normStat({}, id);
     const val = Math.max(0, Math.floor(Number(score) || 0));
     const prevBest = g.best;
-    if (!opts.noPlay) g.plays += 1;
+    const prevDiffBest = dg.best;
+    if (!opts.noPlay) { g.plays += 1; dg.plays += 1; }
     if (val > g.best) g.best = val;
+    if (val > dg.best) dg.best = val;
     if (id === 'pop') {
       const l = Math.max(0, Math.floor(Number(lvl) || 0));
       if (l > (g.lvl || 0)) g.lvl = l;
       if (lvl != null) g.lvl = Math.max(g.lvl || 0, l);
+      if (l > (dg.lvl || 0)) dg.lvl = l;
+      if (lvl != null) dg.lvl = Math.max(dg.lvl || 0, l);
     }
     const today = todayStr();
     if (!doc.daily || typeof doc.daily !== 'object') doc.daily = {};
@@ -186,12 +291,31 @@
     if (id === 'pop') day.lvl = Math.max(day.lvl || 0, g.lvl || 0);
     const unlocked = [];
     (ACH_DEFS[id] || []).forEach(function (a) {
-      if (a.test(g, { val: val, tile: opts.tile || 0, cleared: !!opts.cleared })) {
+      /* 简单难度只解锁「第一次」类成就；分数 / 关卡 / 通关类成就要在普通或困难完成 */
+      if (diff === 'easy' && a.id !== 'first') return;
+      if (a.test(dg, { val: val, tile: opts.tile || 0, cleared: !!opts.cleared })) {
         if (unachieved(doc, id + '.' + a.id, a.label)) unlocked.push(a.label);
       }
     });
     writeStats(doc);
-    return { best: g.best, plays: g.plays, lvl: g.lvl || 0, newBest: val > prevBest, dailyBest: day.best, dailyPlays: day.plays, unlocked: unlocked };
+    return {
+      best: g.best, plays: g.plays, lvl: g.lvl || 0, diff: diff,
+      diffBest: dg.best, diffPlays: dg.plays, diffLvl: dg.lvl || 0,
+      newBest: val > prevBest, newDiffBest: val > prevDiffBest,
+      dailyBest: day.best, dailyPlays: day.plays, unlocked: unlocked
+    };
+  }
+  function statForDiff(id, diff) {
+    const s = stat(id);
+    const d = normDiff(diff) || DIFF_DEFAULT;
+    const one = s.byDiff && s.byDiff[d] ? s.byDiff[d] : null;
+    return {
+      diff: d,
+      best: one ? (one.best || 0) : 0,
+      plays: one ? (one.plays || 0) : 0,
+      lvl: one ? (one.lvl || 0) : 0,
+      all: s
+    };
   }
   function daily(id) {
     const d = readStats();
@@ -353,8 +477,19 @@
 
   /* ---------------- 消灭星星纯规则 ---------------- */
   const POP_N = 10;
-  function popLevelTarget(l) { return 800 + (Math.max(1, l | 0) - 1) * 400; }
-  function popLevelColors(l) { return Math.min(5, 3 + Math.floor((Math.max(1, l | 0) - 1) / 3)); }
+  function popLevelTarget(l, diff) {
+    const lv = Math.max(1, l | 0);
+    const d = normDiff(diff) || 'normal';
+    const mul = d === 'easy' ? 0.6 : (d === 'hard' ? 1.35 : 1);
+    return Math.round((800 + (lv - 1) * 400) * mul / 10) * 10;
+  }
+  function popLevelColors(l, diff) {
+    const lv = Math.max(1, l | 0);
+    const d = normDiff(diff) || 'normal';
+    if (d === 'easy') return Math.min(4, 3 + Math.floor((lv - 1) / 4));
+    if (d === 'hard') return Math.min(5, 4 + Math.floor((lv - 1) / 3));
+    return Math.min(5, 3 + Math.floor((lv - 1) / 3));
+  }
   const POP_CLEAR_BONUS = 2000;
   function popGroups(grid, n) {
     n = n || POP_N;
@@ -1527,7 +1662,9 @@
     STATS_KEY: STATS_KEY,
     clamp: clamp, esc: esc, fmtScore: fmtScore,
     blankStats: blankStats, parseStats: parseStats, readStats: readStats, writeStats: writeStats,
-    stat: stat, record: record, fmtStats: fmtStats, daily: daily, dailyTasks: dailyTasks, achievements: achievements, achievementCount: achievementCount, dailyBarHtml: dailyBarHtml, achText: achText, recordOther: recordOther, todayStr: todayStr, soloLoad: soloLoad, soloSet: soloSet, duoLoad: duoLoad, duoSet: duoSet,
+    stat: stat, record: record, statForDiff: statForDiff, fmtStats: fmtStats, daily: daily, dailyTasks: dailyTasks, achievements: achievements, achievementCount: achievementCount, dailyBarHtml: dailyBarHtml, achText: achText, recordOther: recordOther, todayStr: todayStr, soloLoad: soloLoad, soloSet: soloSet, duoLoad: duoLoad, duoSet: duoSet,
+    DIFF_LEVELS: DIFF_LEVELS, DIFF_DEFAULT: DIFF_DEFAULT, normDiff: normDiff, diffOf: diffOf, setDiff: setDiff, diffBarHtml: diffBarHtml, bindDiff: bindDiff,
+    DIFF_LEVELS: DIFF_LEVELS, DIFF_DEFAULT: DIFF_DEFAULT, normDiff: normDiff, diffOf: diffOf, setDiff: setDiff, diffBarHtml: diffBarHtml, bindDiff: bindDiff,
     VOL_LEVELS: VOL_LEVELS, volTier: volTier, volLabel: volLabel, haptic: haptic,
     isSoundOn: isSoundOn, setSound: setSound, setSoundVol: setSoundVol, sfx: sfx,
     soundBtnHtml: soundBtnHtml, syncSound: syncSound, bindSound: bindSound,

@@ -348,7 +348,7 @@
   }
   /* 已经到点的补上，还没到点的排定时器 */
   function scheduleFavs(){
-    if(viewIdle()) return;
+    if(viewIdle() || document.hidden) return;
     var now = Date.now();
     var due = {};
     var changed = false;
@@ -374,12 +374,15 @@
   }
   scheduleFavs();
   setInterval(scheduleFavs, 30000);
+  document.addEventListener('visibilitychange', function(){
+    if(!document.hidden) scheduleFavs();
+  });
 
   /* 事后翻聊天记录：开着聊天时偶尔翻回旧消息，隔一会儿补一颗星；
      同样遵守收藏总开关与概率设置，关掉 / 概率 0 时绝不补星 */
   var reviewTimer = null;
   function reviewOld(){
-    if(viewIdle()) return;
+    if(viewIdle() || document.hidden) return;
     if(Math.random() > 0.35) return;
     var c = favCfg();
     if(!c.on) return;

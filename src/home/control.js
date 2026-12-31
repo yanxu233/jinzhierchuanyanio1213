@@ -814,16 +814,20 @@
     return '已开启 · ' + lv;
   }
   /* ---------------- 流畅模式（默认开，可关） ----------------
-     低配 / 旧版 WebKit 识别：旧 iOS（<16）或核心 / 内存很低的设备；
-     高配设备开启时只做离屏页面优化与缓存，不降低雪迹画面。 */
+     低配 / 旧版 WebKit 识别：旧 iOS（<16）、核心 / 内存偏低的设备、省流量 / 减少动效；
+     运行时再补省流量变化、低电量与首屏后掉帧自适应。高配设备开启时只做离屏页面优化与缓存。 */
+  let perfAdaptiveLow = false;
+  let perfBatteryLow = false;
+  let perfAdaptiveStarted = false;
   function perfDeviceLow() {
     try {
       if (window.__yanioPerfLite === true) return true;
       if (window.__yanioPerfLite === false) return false;
+      if (perfAdaptiveLow || perfBatteryLow) return true;
+      const D = window.YanioPerfDetect;
+      if (D && typeof D.deviceLow === 'function') return !!D.deviceLow();
       const ua = String(navigator.userAgent || '');
       const ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
-      /* 主要是旧 iOS（iOS 15 及更早）的 WebKit 对 SVG 滤镜 / 离屏页合成更吃力；
-         安卓 Chrome 与高配设备通常不卡，不做画面精简（只保留离屏页优化与缓存）。 */
       if (ios) {
         const m = /OS (\d+)[_.](\d+)/.exec(ua);
         if (m && Number(m[1]) < 16) return true;
@@ -832,9 +836,14 @@
         if (!m && vm && Number(vm[1]) < 16) return true;
       }
       const hc = Number(navigator.hardwareConcurrency) || 0;
-      if (hc && hc <= 1) return true;
+      if (hc && hc <= 2) return true;
       const dm = Number(navigator.deviceMemory) || 0;
-      if (dm && dm <= 1) return true;
+      if (dm && dm <= 2) return true;
+      const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || '')))) return true;
+      try {
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+      } catch (e2) {}
     } catch (e) {}
     return false;
   }
@@ -842,13 +851,99 @@
   function applyPerfMode() {
     const on = perfOn();
     const low = perfDeviceLow();
+    const lite = on && low;
     try { window.__yanioPerfOn = on; } catch (e) {}
-    try { document.documentElement.classList.toggle('perf-lite', on && low); } catch (e) {}
+    try { document.documentElement.classList.toggle('perf-lite', lite); } catch (e) {}
+    /* 聊天 / 手机是独立 iframe：把精简档同步进去（和夜间模式同款 postMessage；
+       新文档首帧也会自己读 yanio.system.v1；嵌套 iframe 一并转发） */
+    try {
+      (function walk(doc, depth) {
+        if (!doc || depth > 3) return;
+        Array.prototype.forEach.call(doc.querySelectorAll('iframe'), function (f) {
+          try {
+            if (f.contentWindow) f.contentWindow.postMessage({ type: 'yanio:perf', lite: lite, on: on, low: low }, '*');
+            if (f.contentDocument) walk(f.contentDocument, depth + 1);
+          } catch (e) {}
+        });
+      })(document, 0);
+    } catch (e) {}
     try { window.dispatchEvent(new CustomEvent('yanio:perf-changed', { detail: { on: on, low: low } })); } catch (e) {}
+  }
+  /* 运行时掉帧自适应：静态 UA 判不出来（例如 2–4 核安卓 / iOS 16 老机型）时，
+     首屏稳定后抽测 50 帧；平均帧间隔 > 26ms 或 90% 帧 > 48ms 就按低配精简本会话。
+     只在流畅模式开启且未手动关闭精简时跑一次；采样只是一圈 rAF，不读布局。 */
+  function watchPerfAdaptive() {
+    if (perfAdaptiveStarted || !perfOn()) return;
+    try {
+      if (window.__yanioPerfLite === false) return;
+    } catch (e) {}
+    if (perfDeviceLow()) return;
+    perfAdaptiveStarted = true;
+    const sample = function () {
+      setTimeout(function () {
+        try {
+          if (document.hidden) {
+            document.addEventListener('visibilitychange', function onVis() {
+              if (document.hidden) return;
+              document.removeEventListener('visibilitychange', onVis);
+              sample();
+            });
+            return;
+          }
+        } catch (e) { return; }
+        const frames = [];
+        let last = 0, count = 0;
+        const tick = function (ts) {
+          if (last) frames.push(ts - last);
+          last = ts;
+          count++;
+          if (count < 50) { try { requestAnimationFrame(tick); } catch (e) {} return; }
+          const ok = frames.filter(function (d) { return d > 0 && d < 400; });
+          if (ok.length < 20) return;
+          let sum = 0;
+          ok.forEach(function (d) { sum += d; });
+          const avg = sum / ok.length;
+          const sorted = ok.slice().sort(function (a, b) { return a - b; });
+          const p90 = sorted[Math.floor(sorted.length * 0.9)] || avg;
+          if (perfOn() && !perfDeviceLow() && (avg > 26 || p90 > 48)) {
+            perfAdaptiveLow = true;
+            applyPerfMode();
+          }
+        };
+        try { requestAnimationFrame(tick); } catch (e) {}
+      }, 1800);
+    };
+    sample();
+  }
+  /* 运行时信号：省流量开关变化 / 低电量（不插电且 ≤20%）临时按低配精简，不写存储 */
+  function watchPerfRuntime() {
+    try {
+      const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (c && typeof c.addEventListener === 'function') {
+        c.addEventListener('change', function () { if (perfOn()) applyPerfMode(); });
+      }
+    } catch (e) {}
+    const syncBat = function (b) {
+      const low = !!(b && !b.charging && b.level > 0 && b.level <= 0.2);
+      if (low === perfBatteryLow) return;
+      perfBatteryLow = low;
+      if (perfOn()) applyPerfMode();
+    };
+    try {
+      if (typeof navigator.getBattery === 'function') {
+        navigator.getBattery().then(function (b) {
+          try {
+            syncBat(b);
+            b.addEventListener('levelchange', function () { syncBat(b); });
+            b.addEventListener('chargingchange', function () { syncBat(b); });
+          } catch (e) {}
+        }, function () {});
+      }
+    } catch (e) {}
   }
   function perfHintText() {
     const on = perfOn(), low = perfDeviceLow();
-    if (low && on) return '检测到旧 iOS / 低配设备：建议保持开启。已关闭离屏页面绘制、雪迹重滤镜与飘雪 / 落笔动画、向日葵摆动，并把雪迹 / 触碰存档解析推迟到首屏后；如果仍觉得卡，可以在「后台保活」里关掉保活。';
+    if (low && on) return '检测到旧 iOS / 低配（或运行掉帧）：建议保持开启。已关闭离屏页面绘制、雪迹重滤镜与飘雪 / 落笔动画、向日葵摆动，并把雪迹 / 触碰存档解析推迟到首屏后；如果仍觉得卡，可以在「后台保活」里关掉保活。';
     if (low && !on) return '当前设备较旧，关闭流畅模式后会恢复完整雪迹滤镜 / 动画与全部页面绘制，可能更卡；如果出现卡顿，建议重新开启。';
     if (!low && on) return '当前设备（安卓 / 新设备）通常不会卡：流畅模式只做离屏页面优化与缓存，不会关闭雪迹滤镜、飘雪动画或向日葵摆动。如果想恢复全部页面绘制，或怀疑离屏优化有兼容问题，可以关闭。';
     return '已关闭流畅模式：恢复全部页面绘制；旧 iOS 设备上的完整雪迹滤镜 / 动画也会全部恢复。如果之后觉得卡顿，可以重新开启。';
@@ -7302,6 +7397,7 @@
       const v = !perfOn();
       S.perf.on = v;
       applyPerfMode();
+      watchPerfAdaptive();
       saveNow();
       paintGrid();
       toast(v
@@ -7807,6 +7903,7 @@
         if (p === 'notify.on' && !v) toast('后台通知已关闭，前台横幅不受影响');
         if (p === 'perf.on') {
           applyPerfMode();
+          watchPerfAdaptive();
           toast(v
             ? (perfDeviceLow() ? '流畅模式已开启：已精简重特效与离屏页面绘制' : '流畅模式已开启：离屏优化与缓存生效')
             : (perfDeviceLow() ? '已关闭流畅模式：恢复完整效果，旧设备可能更卡' : '已关闭流畅模式：恢复完整绘制与效果'));
@@ -9381,11 +9478,10 @@
           '<p class="rp-hint" data-perf-hint>' + esc(perfHintText()) + '</p>' +
           '<div class="rp-note">' +
             '<b>开启流畅模式会关闭 / 精简什么</b>' +
-            '<p>1. 桌面离屏页：只绘制当前页与相邻页，另外两页暂不绘制；图标、数据、点击和翻页都还在，翻过去立即显示，装修模式下全部显示。</p>' +
-            '<p>2. 雪迹（仅旧 iOS / 低配设备）：关闭雪地压痕与雪丘模糊滤镜、飘雪 / 闪点 / 落笔动画、夜间画布滤镜，画布改用轻量雪地背景；写字、画画、发送、记录、导出都不受影响。</p>' +
-            '<p>3. 首页（仅旧 iOS / 低配设备）：关闭向日葵卡片的持续摆动。</p>' +
-            '<p>4. 启动（仅旧 iOS / 低配设备）：雪迹 / 触碰大存档推迟约 1.5 秒解析，角标和后台补扫会稍晚一点出现。</p>' +
-            '<p>安卓 / 新设备通常不会卡：开启时只执行第 1 条离屏页优化与缓存，不会关闭雪迹滤镜、飘雪动画或首页效果。关闭流畅模式则全部恢复。</p>' +
+            '<p>1. 桌面离屏页：只绘制当前页与相邻页，另外两页暂不绘制并暂停内部动画；图标、数据、点击和翻页都还在，翻过去立即显示，装修模式下全部显示。</p>' +
+            '<p>2. 旧 iOS / 低配 / 省流量 / 减少动效（或运行掉帧、低电量时自动补判）：关闭纸面颗粒、实时毛玻璃、卡片重阴影 / 渐变与装饰性持续动画；雪迹改用轻量画布，聊天 / 手机 iframe 同步精简，长列表按需绘制。</p>' +
+            '<p>3. 启动与后台（仅精简档）：雪迹 / 触碰大存档推迟约 1.5 秒解析，缩小空闲预热范围，UI 轮询在不看或切后台时跳过。</p>' +
+            '<p>4. 运行时掉帧采样：安卓 / 新设备首屏后抽测 50 帧，明显掉帧才临时按精简档处理，不影响正常设备；关闭流畅模式则全部恢复。</p>' +
           '</div>')) +
       group('g-diag-check', '01', '自检',
         card('能力检查', { key: 'diagck', text: '读取中' }, null,
@@ -9667,6 +9763,8 @@
   }
   applyNight();
   applyPerfMode();
+  watchPerfRuntime();
+  watchPerfAdaptive();
   setTimeout(dndTick, 1500);
 
   window.YanioControl = {

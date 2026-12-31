@@ -1763,6 +1763,9 @@
       '<div class="vc-me-group">' +
         meRow('settings', '设置', ICO.settings, 'ic-settings') +
       '</div>' +
+      '<div class="vc-me-group vc-me-exit-group">' +
+        '<button type="button" class="vc-me-row vc-me-exit" data-vc="exit" aria-label="退出 vchat">退出 vchat</button>' +
+      '</div>' +
     '</div>';
   }
 
@@ -4133,6 +4136,7 @@
           '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="family">' + (card ? '重新设置亲属卡' : '赠送亲属卡') + '</button>' +
           '<button type="button" class="vc-sheet-btn" data-vc="sheet-act" data-act="chat-bg">设置聊天背景</button>' +
           '<button type="button" class="vc-sheet-btn danger" data-vc="sheet-act" data-act="clear-chat">清空聊天记录</button>' +
+          (POV ? '<button type="button" class="vc-sheet-btn danger" data-vc="exit">退出 vchat</button>' : '') +
         '</div>' +
         '<button type="button" class="vc-sheet-cancel" data-vc="close-sheet">取消</button>' +
       '</div>';
@@ -6555,6 +6559,16 @@
       const cp = UI.root.querySelector('.vc-comment-emoji-panel');
       if (cp) cp.remove();
     }
+    /* 朋友圈 / 作者页里的聊天截图卡：点开放大（独立 lightbox，多张可切换） */
+    if (t && t.closest && t.closest('[data-shotview]')) {
+      const svCard = t.closest('[data-shotview]');
+      const svHost = svCard.closest('[data-pid]');
+      const svPid = svHost ? svHost.getAttribute('data-pid') : '';
+      const svPost = svPid && DB ? (DB.posts || []).filter(function (x) { return x && x.id === svPid; })[0] : null;
+      const svList = svPost ? postShotsOf(svPost) : [];
+      const svIdx = Number(String(svCard.getAttribute('data-shotview') || '').split('|')[1]) || 0;
+      if (svList.length && H && typeof H.openShotViewer === 'function' && H.openShotViewer(svList, svIdx, svPost ? svPost.cid : '')) return;
+    }
     const el = t && t.closest ? t.closest('[data-vc]') : null;
     if (!el) return;
     const act = el.getAttribute('data-vc');
@@ -6563,10 +6577,6 @@
         if (typeof H.closePanel === 'function') H.closePanel();
         return;
       case 'back':
-        if (POV) {
-          if (typeof H.closePanel === 'function') H.closePanel();
-          return;
-        }
         goBack();
         return;
       case 'tab': {
@@ -7782,10 +7792,10 @@
     settlePendingCards();
     UI.root = root;
     mountFileHost();
-    UI.stack = POV ? ['chats'] : [];
+    UI.stack = [];
     UI.tab = 'chats';
-    UI.view = POV ? 'chat' : 'chats';
-    UI.cid = POV ? povCid() : '';
+    UI.view = 'chats';
+    UI.cid = '';
     UI.authorCid = '';
     UI.authorTab = 'posts';
     UI.statusCid = '';

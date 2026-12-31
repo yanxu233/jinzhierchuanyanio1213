@@ -600,6 +600,7 @@ body.night .tc-gift-tag{color:#f2c7b4;background:rgba(226,163,155,.14)}
   background:#1d2025;color:#fff;font-size:13px;font-weight:600;
 }
 .tc-sheet-manage:active{opacity:.85}
+.tc-sheet-exit{margin-top:8px;background:rgba(29,32,37,.06);color:#b3574d}
 
 /* ---------------- 搜索聊天记录 ---------------- */
 .tc-search-layer{

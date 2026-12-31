@@ -1917,7 +1917,6 @@
         '<button type="button" class="qc-me-card qc-me-card-btn" data-qc="me-profile" aria-label="编辑我的资料">' +
           '<span class="qc-me-head-row">' +
             '<span class="qc-me-ava-big" data-qc="me-avatar" role="button" aria-label="更换头像">' + avatarHtml('me', '', 'xxl') +
-              '<i class="qc-me-ava-edit" aria-hidden="true">' + IC.camera + '</i>' +
             '</span>' +
             '<span class="qc-me-name-wrap">' +
               '<b>' + esc(meName()) + '</b>' +
@@ -1938,6 +1937,9 @@
               '<span class="qc-me-fic">' + r.ic + '</span><span class="qc-me-flabel">' + r.label + '</span>' +
               '<i class="qc-me-farrow">' + IC.chevron + '</i></button>';
           }).join('') +
+        '</div>' +
+        '<div class="qc-me-list">' +
+          '<button type="button" class="qc-me-frow qc-me-exit" data-qc="exit">退出 qchat</button>' +
         '</div>' +
         '<div class="qc-me-about">qchat · 聊天与设置仅保存在本机</div>' +
       '</div>';
@@ -4397,6 +4399,16 @@
     if (UI.panel && tapTarget && tapTarget.closest && !tapTarget.closest('.qc-compose')) {
       closePanels();
     }
+    /* 动态里的聊天截图卡：点开放大（复用动态的独立 lightbox，多张可切换） */
+    if (tapTarget && tapTarget.closest && tapTarget.closest('[data-shotview]')) {
+      const svCard = tapTarget.closest('[data-shotview]');
+      const svHost = svCard.closest('[data-pid]');
+      const svPid = svHost ? svHost.getAttribute('data-pid') : '';
+      const svPost = svPid ? zonePostById(svPid) : null;
+      const svList = svPost ? (Array.isArray(svPost.shots) && svPost.shots.length ? svPost.shots : (svPost.shot && typeof svPost.shot === 'object' ? [svPost.shot] : [])).filter(function (x) { return x && Array.isArray(x.msgs) && x.msgs.length; }) : [];
+      const svIdx = Number(String(svCard.getAttribute('data-shotview') || '').split('|')[1]) || 0;
+      if (svList.length && H && typeof H.openShotViewer === 'function' && H.openShotViewer(svList, svIdx, svPost ? svPost.cid : '')) return;
+    }
     const el = e.target.closest('[data-qc]');
     if (!el) return;
     const qc = el.getAttribute('data-qc');
@@ -4996,10 +5008,6 @@
         break;
       }
       case 'chat-back':
-        if (POV) {
-          if (typeof H.closePanel === 'function') H.closePanel();
-          break;
-        }
         closeChat();
         break;
       case 'peer-info':
@@ -5962,8 +5970,6 @@
     scheduleTick();
     if (POV) {
       if (UI.app) UI.app.classList.add('qc-pov');
-      const pcid = povCid();
-      if (contactExists(pcid)) openChat(pcid);
       return;
     }
     const hubT = H && H._hubAccountTarget;

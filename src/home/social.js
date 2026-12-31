@@ -139,7 +139,10 @@
     shotEnabled: false, shotChatProb: 10, shotSmsProb: 8, shotDmProb: 8,
     shotVchatChatProb: 8, shotQchatChatProb: 8, shotTchatChatProb: 8, shotMusicChatProb: 8,
     shotCooldownMin: 45, shotCooldownUnit: 'min', shotDailyMax: 3, shotMinSec: 5, shotMaxSec: 60, shotUnit: 's',
-    shotAlbumEnabled: true, shotAlbumProb: 60
+    shotAlbumEnabled: true, shotAlbumProb: 60,
+    shotMomentEnabled: true, shotMomentProb: 100,
+    shotVchatEnabled: true, shotVchatProb: 25,
+    shotQchatEnabled: false, shotQchatProb: 25
   };
 
   /* 截图发出来的配文兜底：字卡库不可用时才用 */
@@ -354,10 +357,24 @@
             if (isFinite(Number(raw.nextVchatStatus[k]))) nextVchatStatus[k] = Number(raw.nextVchatStatus[k]);
           });
         }
-        return { v: 2, pending: pending, next: next, nextVchat: nextVchat, nextQchat: nextQchat, nextVchatStatus: nextVchatStatus, lastShotAt: Number(raw.lastShotAt) || 0, lastShotAtBy: lastShotBy };
+        const shotEventBy = {};
+        if (raw.shotEventBy && typeof raw.shotEventBy === 'object') {
+          Object.keys(raw.shotEventBy).forEach(function (k) {
+            const m = raw.shotEventBy[k];
+            if (m && typeof m === 'object') {
+              const clean = {};
+              Object.keys(m).forEach(function (d) {
+                const n = Number(m[d]);
+                if (isFinite(n) && n > 0) clean[String(d).slice(0, 20)] = Math.min(999, Math.floor(n));
+              });
+              if (Object.keys(clean).length) shotEventBy[String(k).slice(0, 40)] = clean;
+            }
+          });
+        }
+        return { v: 2, pending: pending, next: next, nextVchat: nextVchat, nextQchat: nextQchat, nextVchatStatus: nextVchatStatus, lastShotAt: Number(raw.lastShotAt) || 0, lastShotAtBy: lastShotBy, shotEventBy: shotEventBy };
       }
     } catch (e) {}
-    return { v: 2, pending: [], next: {}, nextVchat: {}, nextQchat: {}, nextVchatStatus: {}, lastShotAt: 0, lastShotAtBy: {} };
+    return { v: 2, pending: [], next: {}, nextVchat: {}, nextQchat: {}, nextVchatStatus: {}, lastShotAt: 0, lastShotAtBy: {}, shotEventBy: {} };
   }
   let state = load();
   function save() {
@@ -370,7 +387,8 @@
         nextQchat: state.nextQchat || {},
         nextVchatStatus: state.nextVchatStatus || {},
         lastShotAt: Number(state.lastShotAt) || 0,
-        lastShotAtBy: state.lastShotAtBy || {}
+        lastShotAtBy: state.lastShotAtBy || {},
+        shotEventBy: state.shotEventBy || {}
       }));
     } catch (e) {}
   }
@@ -629,10 +647,17 @@
     if (!list.length) return;
     const base = {
       byId: cid, by: ev.by, text: text, images: photos || [], shots: list, at: ev.due || Date.now(),
-      flags: { shot: 1 }, selfComment: true, notify: false, test: ev.test
+      flags: { shot: 1 }, selfComment: true, notify: !ev.test, test: ev.test
     };
-    if (targets.vchat && !appOff('vchat')) pushExternalPost('vchat', Object.assign({}, base));
-    if (targets.qchat && !appOff('qchat')) pushExternalPost('qchat', Object.assign({}, base));
+    if (targets.vchat && !appOff('vchat')) {
+      const vp = pushExternalPost('vchat', Object.assign({}, base));
+      /* 写盘偶发失败会静默丢帖：稍后用新一份 doc 重试一次（成功路径不会返回 null，不会重帖） */
+      if (!vp) setTimeout(function () { try { pushExternalPost('vchat', Object.assign({}, base)); } catch (e) {} }, 1500);
+    }
+    if (targets.qchat && !appOff('qchat')) {
+      const qp = pushExternalPost('qchat', Object.assign({}, base));
+      if (!qp) setTimeout(function () { try { pushExternalPost('qchat', Object.assign({}, base)); } catch (e) {} }, 1500);
+    }
     emit();
   }
 
@@ -719,7 +744,7 @@
       const photos = eventPhotos(ev);
       const text = String(ev.text || '').slice(0, 160);
       let did = false;
-      if (targets.moment) {
+      if (targets.moment && !appOff('moments')) {
         const shotPost = {
           id: H.uid(ev.test ? 'test' : 'm'),
           text: text,
@@ -740,6 +765,10 @@
         H.S.moments.unshift(shotPost);
         H.saveFields(['moments']);
         queueSelfComment(shotPost, ev);
+        /* 截图动态也按发圈口径提醒一条（测试发送不提醒），不然发了没人知道 */
+        if (!ev.test) {
+          try { notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条截图动态', Number(ev.due) || Date.now(), ev.byId); } catch (e) {}
+        }
         did = true;
       }
       if (ev.saveAlbum) { try { saveShotToAlbum(ev); } catch (e) {} did = true; }
@@ -1261,29 +1290,21 @@
     if (source === 'music') return Number(c.shotMusicChatProb != null ? c.shotMusicChatProb : c.shotChatProb) || 0;
     return Number(c.shotChatProb) || 0;
   }
+  /* 每日截图上限按「截图事件」计一次：同一张截图同时发到动态 / vchat 朋友圈 / qchat 动态
+     只算一条，不再按各平台帖子重复累加（旧版会把多平台命中算成多条，上限提前用光）。 */
   function shotCountToday(cid) {
-    const key = dayKey(Date.now());
     const who = String(cid || 'ta');
-    let done = (H.S.moments || []).filter(function (m) {
-      return m && m.shot && Array.isArray(m.shot.msgs) && dayKey(m.at) === key && String(m.byId || 'ta') === who && !/^test/i.test(String(m.id || ''));
-    }).length;
-    const vdoc = rawDoc(VCHAT_KEY);
-    if (vdoc && Array.isArray(vdoc.posts)) {
-      done += vdoc.posts.filter(function (m) {
-        return m && m.shot && dayKey(m.at) === key && String(m.cid || '') === who && !/^test/i.test(String(m.id || ''));
-      }).length;
-    }
-    const qdoc = rawDoc(QCHAT_KEY);
-    if (qdoc && Array.isArray(qdoc.zoneFeedPosts)) {
-      done += qdoc.zoneFeedPosts.filter(function (m) {
-        return m && m.shot && dayKey(m.at) === key && String(m.cid || '') === who && !/^test/i.test(String(m.id || ''));
-      }).length;
-    }
-    /* 还在队列里没发出来的也算，免得概率/冷却调成 0 时一次塞太多 */
-    const pending = (state.pending || []).filter(function (e) {
-      return e && e.kind === 'shot' && dayKey(e.createdAt || e.due) === key && String(e.byId || 'ta') === who;
-    }).length;
-    return done + pending;
+    const byDay = (state.shotEventBy && state.shotEventBy[who]) || null;
+    return byDay ? (Number(byDay[dayKey(Date.now())]) || 0) : 0;
+  }
+  function markShotEvent(cid) {
+    const who = String(cid || 'ta');
+    const k = dayKey(Date.now());
+    if (!state.shotEventBy || typeof state.shotEventBy !== 'object') state.shotEventBy = {};
+    const m = (state.shotEventBy[who] && typeof state.shotEventBy[who] === 'object') ? state.shotEventBy[who] : {};
+    Object.keys(m).forEach(function (x) { if (x !== k) delete m[x]; });
+    m[k] = Math.min(999, (Number(m[k]) || 0) + 1);
+    state.shotEventBy[who] = m;
   }
 
   function buildShots(source, msg, threadMsgs, c, cid) {
@@ -2504,6 +2525,8 @@
     };
     if (photos.length) ev.photos = photos;
     queue(ev);
+    /* 每日上限按事件计一次：同一次截图发多个平台也只算一条 */
+    markShotEvent(p.id);
     save();
     schedule();
     return true;
@@ -2756,6 +2779,38 @@
     schedule();
   }
 
+  /* 试发截图的素材：聊天 / vchat / qchat 里最近有文字消息的会话（与真实触发一样按来源截） */
+  function recentShotThread(cid) {
+    const id = String(cid || activeCid() || 'ta');
+    let best = null;
+    function consider(source, msgs) {
+      if (!Array.isArray(msgs) || !msgs.length) return;
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        if (isTextish(msgs[i])) {
+          const at = Number(msgs[i].at) || 0;
+          if (!best || at > best.at) best = { source: source, msgs: msgs.slice(), last: msgs[i], at: at };
+          return;
+        }
+      }
+    }
+    try {
+      const C = window.Y && window.Y.contacts;
+      const cd = C && typeof C.chatDoc === 'function' ? C.chatDoc(id) : null;
+      if (cd && Array.isArray(cd.messages)) consider('chat', cd.messages);
+    } catch (e) {}
+    try {
+      const vd = loadVchatDoc();
+      const th = vd.chats && vd.chats[id];
+      if (Array.isArray(th)) consider('vchat', th);
+    } catch (e) {}
+    try {
+      const qd = rawDoc(QCHAT_KEY);
+      const th = qd && qd.threads && qd.threads[id];
+      if (th && Array.isArray(th.msgs)) consider('qchat', th.msgs);
+    } catch (e) {}
+    return best;
+  }
+
   /* 设置里「立刻试发一条」：用当前设置立刻生成一条动态 / 截图动态，不等发圈节奏 */
   function testPost(kind, cid) {
     const p = contact(cid);
@@ -2785,16 +2840,11 @@
       if (!text) {
         return { ok: false, msg: '没有可用的截图配文，请到字卡库添加或启用字卡' };
       }
-      /* 试发截图必须用真实聊天记录，不能塞示例对话 */
-      let thread = [];
-      try {
-        const C = window.Y && window.Y.contacts;
-        const cd = C && typeof C.chatDoc === 'function' ? C.chatDoc(p.id) : null;
-        if (cd && Array.isArray(cd.messages)) thread = cd.messages.slice(-12);
-      } catch (e) { thread = []; }
-      if (!thread.length) return { ok: false, msg: '先在聊天里和 ' + p.name + ' 发几条消息，再试发截图' };
-      const shots = buildShots('chat', thread[thread.length - 1], thread, c, p.id);
-      if (!shots.length) return { ok: false, msg: '聊天里还没有可截图的文字消息' };
+      /* 试发截图必须用真实聊天记录，不能塞示例对话：聊天 / vchat / qchat 哪边最近聊过就用哪边 */
+      const th = recentShotThread(p.id);
+      if (!th) return { ok: false, msg: '先在聊天 / vchat / qchat 里和 ' + p.name + ' 发几条消息，再试发截图' };
+      const shots = buildShots(th.source, th.last, th.msgs, c, p.id);
+      if (!shots.length) return { ok: false, msg: '会话里还没有可截图的文字消息' };
       const targets = kind === 'shot-vchat' ? { vchat: 1 } : kind === 'shot-qchat' ? { qchat: 1 } : { moment: 1 };
       const ev = { kind: 'shot', by: p.name, byId: p.id, text: text, shots: shots, targets: targets, due: now, test: 1 };
       const photos = pickCardPhotos(p.id, c.shotImageProb, c.shotImageMax);

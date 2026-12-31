@@ -88,6 +88,8 @@
       return w;
     } catch (e) { return roll(); }
   }
+  /* 手机桌面天气小组件与天气应用共用同一份每日天气 */
+  Y.phoneWeather = daily;
 
   Y.phoneApps.register('weather', {
     render(ctx) {

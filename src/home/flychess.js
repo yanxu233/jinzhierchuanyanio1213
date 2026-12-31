@@ -71,6 +71,7 @@
     if (inviteTimer) { clearTimeout(inviteTimer); inviteTimer = null; }
   }
   function toast(msg) {
+    try { if (window.YanioGamePrefs && window.YanioGamePrefs.say) window.YanioGamePrefs.say(msg); } catch (e) {}
     if (!isActive()) return;
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
   }
@@ -154,10 +155,37 @@
   }
 
   /* ---------------- 存储 ---------------- */
+  const GP = window.YanioGamePrefs || null;
+  const SPEEDS = (GP && GP.SPEEDS) || { slow: { label: '慢', mul: 1.7 }, normal: { label: '正常', mul: 1 }, fast: { label: '快', mul: 0.45 } };
+  function normSpeed(id, legacyFast) {
+    if (GP) return GP.getSpeed(id, legacyFast);
+    if (SPEEDS[id]) return id;
+    if (legacyFast != null) return legacyFast ? 'fast' : 'slow';
+    return 'slow';
+  }
+  function speedMul() {
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    let m = GP ? GP.speedMul(sp) : SPEEDS[sp].mul;
+    try { if (randMode(currentGame()) === 'fast') m = Math.min(m, 0.45); } catch (e) {}
+    return m;
+  }
+  function speedCls() {
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    return ' fc-speed-' + sp;
+  }
+  window.addEventListener('yanio-board-speed', function (e) {
+    const sp = e && e.detail && SPEEDS[e.detail.speed] ? e.detail.speed : '';
+    if (!sp || !DB) return;
+    DB.speed = sp;
+    DB.fast = sp === 'fast';
+    if (isActive()) save();
+  });
   function defaultData() {
     return {
       v: 2,
       sound: true,
+      diff: 'easy',
+      speed: 'slow',
       fast: false,
       skin: 'classic',
       stats: { games: 0, wins: 0, losses: 0, streak: 0, bestStreak: 0 },
@@ -185,6 +213,7 @@
         code: String(x.code || '').slice(0, 8),
         winner: Math.max(-1, Math.min(3, Math.trunc(Number(x.winner) || 0))),
         winnerName: String(x.winnerName || '').slice(0, 16),
+        diff: (R.DIFFS && R.DIFFS[x.diff]) ? x.diff : '',
         userWin: !!x.userWin
       };
     });
@@ -214,7 +243,9 @@
     const out = defaultData();
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
-    out.fast = !!v.fast;
+    out.diff = (R.DIFFS && R.DIFFS[v.diff]) ? v.diff : 'easy';
+    out.speed = normSpeed(v.speed, v.fast);
+    out.fast = out.speed === 'fast';
     out.skin = ['classic', 'paper', 'night'].indexOf(v.skin) >= 0 ? v.skin : 'classic';
     const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
     out.stats = {
@@ -222,8 +253,22 @@
       wins: Math.max(0, Math.trunc(Number(st.wins) || 0)),
       losses: Math.max(0, Math.trunc(Number(st.losses) || 0)),
       streak: Math.max(0, Math.trunc(Number(st.streak) || 0)),
-      bestStreak: Math.max(0, Math.trunc(Number(st.bestStreak) || 0))
+      bestStreak: Math.max(0, Math.trunc(Number(st.bestStreak) || 0)),
+      byDiff: {}
     };
+    if (st.byDiff && typeof st.byDiff === 'object') {
+      ['easy', 'normal', 'hard'].forEach(function (id) {
+        const b = st.byDiff[id];
+        if (!b || typeof b !== 'object') return;
+        out.stats.byDiff[id] = {
+          games: Math.max(0, Math.trunc(Number(b.games) || 0)),
+          wins: Math.max(0, Math.trunc(Number(b.wins) || 0)),
+          losses: Math.max(0, Math.trunc(Number(b.losses) || 0)),
+          streak: Math.max(0, Math.trunc(Number(b.streak) || 0)),
+          bestStreak: Math.max(0, Math.trunc(Number(b.bestStreak) || 0))
+        };
+      });
+    }
     out.history = normHistory(v.history);
     if (v.room) out.room = normRoom(v.room);
     else if (v.game) {
@@ -454,8 +499,7 @@
     if (avatar) return '<span class="' + cls + '" style="background-image:url(\'' + esc(avatar) + '\')" role="img" aria-label="' + esc(name || '头像') + '"></span>';
     return '<span class="' + cls + '" aria-hidden="true">' + PERSON_SVG + '</span>';
   }
-  function fastMode() { return !!(DB && DB.fast) || randMode(currentGame()) === 'fast'; }
-  function inviteDelay() { return fastMode() ? randInt(600, 1200) : randInt(1200, 2500); }
+  function inviteDelay() { return Math.round(randInt(1200, 2500) * speedMul()); }
 
   /* ---------------- 聊天战报 ---------------- */
   function pushLineToChat(cid, line) {
@@ -692,7 +736,7 @@
     for (let i = 0; i < ROOM_SEATS; i++) {
       const s = r.seats[i];
       if (!s || s.kind !== 'contact' || s.state !== 'pending') continue;
-      if (!s.due) s.due = now + (fastMode() ? 900 : 1800);
+      if (!s.due) s.due = now + Math.round(1800 * speedMul());
       if (s.due <= now && resolveSeat(r, s)) changed = true;
     }
     return changed;
@@ -756,7 +800,7 @@
       names.push(seatName(s));
       contactIds.push(s.kind === 'contact' ? s.contactId : '');
     });
-    r.game = R.createGame({ names: names, contactIds: contactIds, now: Date.now() });
+    r.game = R.createGame({ names: names, contactIds: contactIds, now: Date.now(), diff: R.normalizeDiff(d.diff) });
     if (RAND.randomRoll) r.game.rand = RAND.randomRoll('flychess', null);
     if (r.game.rand && r.game.rand.eventId === 'startBoost') {
       r.game.players.forEach(function (pl) { if (pl && pl.planes && pl.planes[0] === -1) pl.planes[0] = 0; });
@@ -775,7 +819,11 @@
     const r = d.room;
     const win = g.winner === 0;
     const st = d.stats;
+    const gdiff = R.normalizeDiff(g.diff);
+    if (!st.byDiff || typeof st.byDiff !== 'object') st.byDiff = {};
+    const dst = st.byDiff[gdiff] || (st.byDiff[gdiff] = { games: 0, wins: 0, losses: 0, streak: 0, bestStreak: 0 });
     st.games += 1;
+    dst.games += 1;
     if (win) {
       st.wins += 1;
       st.streak = (st.streak || 0) + 1;
@@ -784,10 +832,18 @@
       st.losses += 1;
       st.streak = 0;
     }
+    if (win) {
+      dst.wins += 1;
+      dst.streak = (dst.streak || 0) + 1;
+      if (dst.streak > dst.bestStreak) dst.bestStreak = dst.streak;
+    } else {
+      dst.losses += 1;
+      dst.streak = 0;
+    }
     if (RAND.recordOther) {
       const ach = [];
       if (win) ach.push({ id: 'win', label: '飞行棋首胜' });
-      if (win && (st.streak || 0) >= 3) ach.push({ id: 'streak3', label: '三连胜' });
+      if (win && gdiff !== 'easy' && (st.streak || 0) >= 3) ach.push({ id: 'streak3', label: '三连胜' });
       const used = g.players && g.players[0] && g.players[0].items;
       if (used && used.shield === 0 && used.boost === 0 && used.intercept === 0) ach.push({ id: 'allitems', label: '道具全用上' });
       const rec = RAND.recordOther('flychess', win ? 100 : 0, { ach: ach });
@@ -797,6 +853,7 @@
     d.history.push({
       at: Date.now(),
       code: r ? r.code : '',
+      diff: gdiff,
       winner: g.winner,
       winnerName: R.playerName(g, g.winner),
       userWin: win
@@ -853,7 +910,7 @@
         ui.busy = true;
         render();
         const idx = res.moves[0].plane;
-        later(function () { ui.busy = false; applyMove(0, idx); }, 280);
+        later(function () { ui.busy = false; applyMove(0, idx); }, Math.max(80, Math.round(280 * speedMul())));
       } else {
         ui.busy = false;
         render();
@@ -874,7 +931,9 @@
     sfx('dice');
     render();
     let n = 0;
-    const total = fastMode() ? 4 : 7;
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const total = sp === 'fast' ? 4 : (sp === 'slow' ? 8 : 7);
+    const tickMs = Math.max(38, Math.round(62 * speedMul()));
     const tick = function () {
       n++;
       ui.spin = 1 + Math.floor(Math.random() * 6);
@@ -884,14 +943,14 @@
         const dice = appRoot.querySelector('.fc-dice');
         if (dice) dice.setAttribute('aria-label', '骰子 ' + ui.spin);
       }
-      if (n < total) later(tick, 62);
+      if (n < total) later(tick, tickMs);
       else {
         ui.rolling = false;
         ui.busy = false;
         doUserRoll();
       }
     };
-    later(tick, 62);
+    later(tick, tickMs);
   }
   function kickAi() {
     if (!ui.lockHeld || ui.readonly) return;
@@ -904,7 +963,7 @@
     if (ui.aiPending) return;
     scheduleAi();
   }
-  function aiPause(ms) { return fastMode() ? Math.max(140, Math.round(ms * 0.45)) : ms; }
+  function aiPause(ms) { return Math.max(100, Math.round(ms * speedMul())); }
   function scheduleAi() {
     const d = load();
     const g = d.room && d.room.game;
@@ -1068,8 +1127,19 @@
       '<span aria-hidden="true">' + (on ? '♪' : '×') + '</span><em>音效' + (on ? '开' : '关') + '</em></button>';
   }
   function fastBtnHtml() {
-    const on = !!(DB && DB.fast);
-    return '<button class="fc-op-btn fc-fast-btn' + (on ? ' on' : '') + '" type="button" data-fc-fast aria-label="快速模式">快速</button>';
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const label = SPEEDS[sp].label;
+    return '<button class="fc-op-btn fc-fast-btn' + (sp === 'fast' ? ' on' : '') + '" type="button" data-fc-speed-cycle aria-label="切换游戏速度，当前' + label + '" title="游戏速度：' + label + '（点击切换慢 / 正常 / 快）">速度·' + label + '</button>';
+  }
+  function prefRowsHtml() {
+    const diff = DB && R.DIFFS[DB.diff] ? DB.diff : 'easy';
+    const speed = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const diffSeg = GP ? GP.segHtml('fc', 'diff', diff, null, '挑战难度') : '';
+    const speedSeg = GP ? GP.segHtml('fc', 'speed', speed, null, '游戏速度') : '';
+    return '<div class="fc-pref-row"><span class="fc-pref-label">挑战难度</span>' + diffSeg + '</div>' +
+      '<div class="fc-pref-row"><span class="fc-pref-label">游戏速度</span>' + speedSeg + '</div>' +
+      '<p class="fc-tip fc-pref-note">简单难度联系人更常随机走子；速度影响掷骰动画、机器人行动和邀请回应节奏。</p>' +
+      '<button class="fc-reset-btn" type="button" data-fc-reset-prefs>恢复默认：简单 · 慢</button>';
   }
   function statBox(label, value) {
     return '<div class="fc-stat"><span>' + label + '</span><b>' + esc(String(value)) + '</b></div>';
@@ -1091,10 +1161,10 @@
       return '<div class="fc-hist">' +
         '<span class="fc-hist-res ' + (h.userWin ? 'win' : 'lose') + '">' + (h.userWin ? '胜' : '负') + '</span>' +
         '<div class="fc-hist-main"><b>' + esc(h.winnerName || '对局') + ' 获胜</b>' +
-          '<small>' + esc(dateLabel(h.at)) + (h.code ? ' · 房间 #' + esc(h.code) : '') + '</small></div>' +
+          '<small>' + esc(dateLabel(h.at)) + (h.code ? ' · 房间 #' + esc(h.code) : '') + (h.diff && R.DIFFS[h.diff] ? ' · ' + esc(R.DIFFS[h.diff].label) + '档' : '') + '</small></div>' +
       '</div>';
     }).join('') : '<p class="fc-tip">还没打完过一局，开个房间试试。</p>';
-    return '<div class="fc-lobby">' +
+    return '<div class="fc-lobby' + speedCls() + '">' +
       '<section class="fc-panel fc-hero">' +
         kicker('桌面第四页 · 飞行棋') +
         '<h2>飞行棋</h2>' +
@@ -1108,6 +1178,15 @@
         '<div class="fc-stats">' +
           statBox('对局', st.games) + statBox('胜', st.wins) + statBox('负', st.losses) + statBox('最高连胜', st.bestStreak) +
         '</div>' +
+        (function () {
+          const cur = d.diff && R.DIFFS[d.diff] ? d.diff : 'easy';
+          const ds = st.byDiff && st.byDiff[cur];
+          return '<p class="fc-tip fc-diff-stats">当前难度（' + esc(R.DIFFS[cur].label) + '）：' +
+            (ds && ds.games ? ds.wins + ' 胜 ' + ds.losses + ' 负 · 最高连胜 ' + (ds.bestStreak || 0) : '还没有战绩') + '</p>';
+        })() +
+      '</section>' +
+      '<section class="fc-panel fc-config-panel">' + kicker('挑战难度与速度') +
+        '<div class="fc-config">' + prefRowsHtml() + '</div>' +
       '</section>' +
       '<section class="fc-panel fc-rule-panel">' + kicker('玩法速览') +
         '<p class="fc-tip">红方（你）先手。掷出 6 才能起飞，掷出 6 可再摇一次；撞回对手或飞到终点也能再摇。归航道与终点不会被撞。</p>' +
@@ -1167,7 +1246,7 @@
         '<button class="fc-btn sm ghost" type="button" data-fc-ai>随机路人补位</button>' +
         '<button class="fc-btn sm ghost danger" type="button" data-fc-dissolve>关闭房间</button>' +
       '</div>';
-    return '<div class="fc-room">' +
+    return '<div class="fc-room' + speedCls() + '">' +
       '<section class="fc-panel fc-room-card">' +
         '<div class="fc-room-head"><div>' + kicker('我的房间') + '<b class="fc-room-code">#' + esc(r.code) + '</b></div>' +
           '<span class="fc-room-side">' + soundBtnHtml() + fastBtnHtml() + '<span class="fc-room-count">' + ready + ' / 4 人</span></span></div>' +
@@ -1175,6 +1254,7 @@
           '<div class="fc-seat-main"><span class="fc-seat-no">1 号位 · 红方</span><b>' + esc(myName()) + '</b><small>先手</small></div>' +
           '<span class="fc-badge host">房主</span></div>' +
         '<div class="fc-seats">' + seats + '</div>' +
+        '<div class="fc-config"><div class="fc-config-head">' + kicker('挑战难度与速度') + '</div>' + prefRowsHtml() + '</div>' +
         '<div class="fc-room-actions">' + actions + '</div>' +
       '</section>' +
       (logs ? '<section class="fc-panel fc-room-log">' + kicker('房间动态') + '<div class="fc-log-list">' + logs + '</div></section>' : '') +
@@ -1401,7 +1481,7 @@
   }
   function gameTopHtml(r, g) {
     return '<div class="fc-game-top">' +
-      '<div class="fc-game-meta"><span class="fc-roomcode">房间 #' + esc(r.code) + '</span><span class="fc-sep">·</span><span>4 人桌</span></div>' +
+      '<div class="fc-game-meta"><span class="fc-roomcode">房间 #' + esc(r.code) + '</span><span class="fc-sep">·</span><span>4 人桌</span><span class="fc-sep">·</span><span>难度 ' + esc((R.DIFFS[R.normalizeDiff(g.diff)] || R.DIFFS.normal).label) + '</span><span class="fc-sep">·</span><span>速度 ' + esc(SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'].label) + '</span></div>' +
       '<div class="fc-game-top-right">' + soundBtnHtml() + fastBtnHtml() +
         '<button class="fc-op-btn" type="button" data-fc-rules-open>规则</button>' +
         (g.over ? '' : '<button class="fc-op-btn danger" type="button" data-fc-endgame>结束本局</button>') +
@@ -1419,7 +1499,7 @@
     const moves = (g.rolled && isUserTurn) ? R.legalMoves(g, 0, g.dice) : [];
     const legalPlanes = {};
     moves.forEach(function (m) { legalPlanes[m.plane] = 1; });
-    return '<div class="fc-game">' +
+    return '<div class="fc-game' + speedCls() + '">' +
       gameTopHtml(r, g) +
       (RAND.randomHtml ? '<div class="yrand-bar">' + RAND.randomHtml(ensureRand(g)) + '</div>' : '') +
       confirmHtml() +
@@ -1484,7 +1564,7 @@
       (g.players || []).map(function (p) { return p.finished + ':' + (p.planes || []).join(','); }).join('|'),
       (g.log || []).slice(-4).map(function (x) { return String(x && x.text != null ? x.text : x); }).join('|'),
       ui.confirm, ui.busy ? 1 : 0, ui.rolling ? 1 : 0, ui.spin || 0,
-      DB && DB.sound !== false ? 1 : 0, DB && DB.fast ? 1 : 0
+      DB && DB.sound !== false ? 1 : 0, DB && DB.speed ? DB.speed : 'slow'
     ].join('§');
   }
   function patchGame(r, g) {
@@ -1633,10 +1713,42 @@
       ui.itemPick = '';
       sfx('click'); render(); return;
     }
-    if (ds.fcFast != null) {
-      DB.fast = !DB.fast;
+    if (ds.fcResetPrefs != null) {
+      DB.diff = 'easy';
+      if (GP) GP.setSpeed('slow');
+      DB.speed = 'slow';
+      DB.fast = false;
       save();
-      toast(DB.fast ? '快速模式已开：机器人和邀请回应更快' : '已切回标准节奏');
+      toast('已恢复默认：挑战难度简单 · 速度慢');
+      sfx('click');
+      render(); return;
+    }
+    if (ds.fcDiffOpt && R.DIFFS[ds.fcDiffOpt]) {
+      DB.diff = ds.fcDiffOpt;
+      save();
+      toast('挑战难度：' + R.DIFFS[DB.diff].label);
+      sfx('click');
+      render(); return;
+    }
+    if (ds.fcSpeedOpt && SPEEDS[ds.fcSpeedOpt]) {
+      const next = ds.fcSpeedOpt;
+      if (GP) GP.setSpeed(next);
+      DB.speed = next;
+      DB.fast = next === 'fast';
+      save();
+      toast('游戏速度：' + SPEEDS[next].label);
+      sfx('click');
+      render(); return;
+    }
+    if (ds.fcSpeedCycle != null) {
+      const order = ['slow', 'normal', 'fast'];
+      const cur = SPEEDS[DB.speed] ? DB.speed : 'slow';
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      if (GP) GP.setSpeed(next);
+      DB.speed = next;
+      DB.fast = next === 'fast';
+      save();
+      toast('游戏速度：' + SPEEDS[next].label);
       sfx('click');
       render(); return;
     }

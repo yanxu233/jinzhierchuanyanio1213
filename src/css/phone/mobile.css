@@ -78,14 +78,51 @@ html.kb-open{--safe-b:0px !important}
   .psms-log,.pcalls-scroll,.px-feed,.phone-body{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 }
 
-/* 加到主屏幕（独立应用）后系统自己会画底部横条：
-   隐藏网页里那条仿 Home 横条，避免叠出两条；底部留白仍由 --safe-b 让开 */
-@media (display-mode:standalone),(display-mode:fullscreen){
-  .phone-home-bar{display:none}
-}
+/* 底部 Home 横条是手机里唯一的固定退出入口：
+   即使加到主屏幕 / 全屏模式也保留（位置已在 --safe-b 安全区上方，不和系统手势条重叠），
+   避免部分手机型号或浏览器里横条消失后困在应用内退出不了。 */
 
 /* 键盘动画第一帧：根底 / 机身 / 屏幕保持当前主题底，不露 WebView 黑底 */
 html,body,html.kb-open,html.kb-open body{background-color:#f0f0f0}
 .phone-screen{background-color:#f3f2ee}
 html.night,html.night body,html.night.kb-open,html.night.kb-open body{background-color:#07080a}
 html.night .phone-screen{background-color:#101111}
+
+/* ============================================================
+   流畅模式（父页把 perf-lite 下发进手机 iframe；旧 iOS / 低配 / 省流量）
+   手机壳及其内部复用桌面应用样式：统一去实时毛玻璃、纸纹与装饰动画。
+   ============================================================ */
+html.perf-lite *,
+html.perf-lite *::before,
+html.perf-lite *::after{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+  will-change:auto!important;
+}
+html.perf-lite body::after{display:none!important}
+html.perf-lite .lock-sub i::after,
+html.perf-lite .unlock-pill i::after,
+html.perf-lite .pheart-heart svg{animation:none!important}
+html.perf-lite .lock-sub i::after,
+html.perf-lite .unlock-pill i::after{display:none!important}
+html.perf-lite .phone-backdrop{backdrop-filter:none!important}
+html.perf-lite .notif,
+html.perf-lite .lock-round,
+html.perf-lite .unlock-pill,
+html.perf-lite .sheet-root::before{box-shadow:none!important}
+
+/* 手机内复用的桌面应用：长列表按需绘制 + 装饰性持续动画停掉 */
+.ch-card,
+.gfs-card,
+.mu-row,
+.fav-msgs > *{content-visibility:auto;contain-intrinsic-size:auto 68px}
+.gfs-card{contain-intrinsic-size:auto 188px}
+html.perf-lite .vc-msg,
+html.perf-lite .qc-msg,
+html.perf-lite .tc-msg,
+html.perf-lite .sms-row{content-visibility:auto;contain-intrinsic-size:auto 64px}
+html.perf-lite .mu-row-eq i,
+html.perf-lite .mu-now-slim-eq i,
+html.perf-lite .vc-card.vc-card-gift::after,
+html.perf-lite .vc-status-page::before,
+html.perf-lite .vc-status-page::after{animation:none!important}

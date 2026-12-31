@@ -11,6 +11,57 @@
   let D = null;
   let curProfile = null;
 
+  /* 申请看手机冷却 / 被察觉后「只能申请」的时间窗 */
+  const APPLY_COOLDOWN_MS = 60 * 1000;
+  const GUARD_MS = 10 * 60 * 1000;
+  const GRANT_LINES = ['拿去看吧，别翻太久。', '给你，看完记得放回来。', '看吧，我没什么瞒着你的。'];
+  const REJECT_LINES = ['等下，我还没准备好。', '现在先不看了吧。', '我这边还有事，晚点再说。'];
+  const REJECT_CAUGHT_LINES = ['刚才好像被发现了，现在先不给你看。', '你刚刚是不是又碰我手机了？', '先不给了，我有点在意。'];
+  const REJECT_MANY_LINES = ['你今天已经翻过好几次了。', '先歇一会儿吧，晚点再说。'];
+  const CAUGHT_LINES = ['刚才是不是有人动了我手机？', '手机好像被人解锁过。', '你刚刚是不是看我手机了？'];
+
+  function pickLine(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function chatSnap() {
+    try { return JSON.parse(localStorage.getItem('yanio.chat.v1') || 'null'); } catch (e) { return null; }
+  }
+  /* 最近 30 分钟内我主动发过消息（且 TA 还没回）→ 申请看手机更容易被同意 */
+  function recentSweet() {
+    const doc = chatSnap();
+    const msgs = doc && Array.isArray(doc.messages) ? doc.messages : [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (!m || m.kind === 'quiet') continue;
+      if (m.from === 'ta' && !m.viaPhone) return false;
+      if (m.from === 'me' && !m.viaPhone) return Date.now() - (Number(m.at) || 0) < 30 * 60 * 1000;
+    }
+    return false;
+  }
+  function applyChance() {
+    if (!D) return 0.62;
+    const today = U.todayKey();
+    const caughtToday = D.caught && D.caught.day === today ? Number(D.caught.n) || 0 : 0;
+    let p = 0.62;
+    p -= Math.min(0.24, caughtToday * 0.08);
+    p -= Math.min(0.10, Math.max(0, (Number(D.peeks) || 0) - 10) * 0.004);
+    if (recentSweet()) p += 0.08;
+    return U.clamp(p, 0.28, 0.88);
+  }
+  function pushTaChat(text, extra) {
+    const line = String(text || '').trim();
+    if (!line) return false;
+    try {
+      const C = Y.chat;
+      if (!C || typeof C.push !== 'function') return false;
+      const doc = chatSnap();
+      const list = doc && Array.isArray(doc.messages) ? doc.messages : [];
+      const now = Date.now();
+      const dup = list.some((m) => m && m.from === 'ta' && String(m.text || '') === line && now - (Number(m.at) || 0) < 10 * 60 * 1000);
+      if (dup) return false;
+      C.push(Object.assign({ from: 'ta', kind: 'text', text: line, at: now, fav: false, taFav: 0 }, extra || {}));
+      return true;
+    } catch (e) { return false; }
+  }
+
   const RARE_SEARCH = [
     { cat: '关于你', q: '喜欢一个人 会有什么表现' },
     { cat: '关于你', q: '怎么知道对方是不是也在等消息' },
@@ -200,12 +251,15 @@
       lastOpen: now,
       battery: U.randInt(20, 96),
       signal: U.randInt(1, 4),
+      statusDay: U.todayKey(),
       wall: 1,
       theme: 'light',
       phoneName: profile.name + '的手机',
       model: 'YANIO P1',
       peeks: 0,
       caught: { day: '', n: 0, at: 0 },
+      guardUntil: 0,
+      apply: { day: '', n: 0, failUntil: 0, lastAt: 0, lastResult: '' },
       photos: [],
       search: [],
       calls: [],
@@ -248,12 +302,14 @@
     if (D.lastGenDay === today) return false;
     const cfg = Y.config.refresh;
     const fresh = [];
+    const genAt = Date.now();
 
     const nPhotos = randBetween(cfg.photos);
     for (let i = 0; i < nPhotos; i++) {
       const alb = ['日常', '风景', '食物', '有趣的东西'][U.randInt(0, 3)];
       const ph = takePhoto(alb, 0);
       ph.at = someTodayMin();
+      ph.genAt = genAt;
       D.photos.push(ph);
       fresh.push({ app: 'album', title: '相册', text: '拍下了「' + ph.name + '」', at: ph.at });
     }
@@ -264,13 +320,16 @@
       const s = takeSearch(cat, 0);
       if (s) {
         s.at = someTodayMin();
+        s.genAt = genAt;
         D.search.push(s);
         fresh.push({ app: 'browser', title: '浏览器', text: '搜索了「' + s.q + '」', at: s.at });
       }
     }
 
     if (Math.random() < 0.34) {
-      D.whispers.push(makeDraft(U.pick(['chat', 'sms', 'moments', 'calls']), 0));
+      const w = makeDraft(U.pick(['chat', 'sms', 'moments', 'calls']), 0);
+      w.genAt = genAt;
+      D.whispers.push(w);
       D.whispers.sort((a, b) => b.at - a.at);
       cap(D.whispers, 32);
     }
@@ -281,7 +340,10 @@
 
     fresh.sort((a, b) => b.at - a.at).slice(0, 3).forEach((n) => addNotif(n.app, n.title, n.text, n.at));
     D.lastGenDay = today;
-    D.battery = U.clamp(D.battery - U.randInt(0, 3), 12, 100);
+    if (D.battery < 18) D.battery = U.randInt(78, 100);
+    else D.battery = U.clamp(D.battery - U.randInt(0, 3), 12, 100);
+    D.signal = U.randInt(1, 4);
+    D.statusDay = today;
     D.dailyLog = { day: today, counts: dailyCounts() };
     save();
     return true;
@@ -294,15 +356,16 @@
     if (D.flags.discover[key]) return null;
     D.flags.discover[key] = 1;
     if (Math.random() > Y.config.discoverChance) { save(); return null; }
-    const at = Date.now() - U.randInt(30, 600) * 60000;
+    const now = Date.now();
+    const at = now - U.randInt(30, 600) * 60000;
     let toast = '';
     if (app === 'album') {
       const r = RARE_PHOTOS[U.randInt(0, RARE_PHOTOS.length - 1)];
-      D.photos.push({ id: U.uid('ph'), album: r.album, name: r.name, note: r.note, at, art: U.hash(r.name) % 997, ref: '', rare: 1, hidden: 1 });
+      D.photos.push({ id: U.uid('ph'), album: r.album, name: r.name, note: r.note, at, genAt: now, art: U.hash(r.name) % 997, ref: '', rare: 1, hidden: 1 });
       toast = '在相册最下面发现一张旧照片';
     } else if (app === 'browser') {
       const r = RARE_SEARCH[U.randInt(0, RARE_SEARCH.length - 1)];
-      D.search.push({ id: U.uid('se'), cat: r.cat, q: r.q, note: '看了很久', at, rare: 1, src: '' });
+      D.search.push({ id: U.uid('se'), cat: r.cat, q: r.q, note: '看了很久', at, genAt: now, rare: 1, src: '' });
       toast = '搜索记录里有一条被反复打开过';
     }
     if (toast) {
@@ -312,41 +375,96 @@
     return toast || null;
   }
 
-  /* 每次查看手机重新掷电量和信号，避免每个联系人永远固定同一组数值 */
+  /* 电量和信号按天稳定：同一天里反复打开手机不会每次重掷，隔天由 dailyRefresh 衰减 / 重抽 */
   function rollStatus() {
     if (!D) return;
-    D.battery = U.randInt(20, 96);
-    D.signal = U.randInt(1, 4);
-    save();
+    const today = U.todayKey();
+    let changed = false;
+    if (typeof D.battery !== 'number') { D.battery = U.randInt(20, 96); changed = true; }
+    if (!(D.signal >= 1 && D.signal <= 4)) { D.signal = U.randInt(1, 4); changed = true; }
+    if (D.statusDay !== today) { D.statusDay = today; changed = true; }
+    if (changed) save();
   }
 
-  function onUnlock() {
+  function onUnlock(opts) {
+    opts = opts || {};
+    const source = opts.source === 'apply' ? 'apply' : 'sneak';
     const today = U.todayKey();
+    const now = Date.now();
     D.peeks++;
-    D.lastOpen = Date.now();
+    D.lastOpen = now;
     D.unlockedOnce = true;
     D.battery = U.clamp(D.battery - (Math.random() < 0.25 ? 1 : 0), 10, 100);
     const pc = Y.config.peek;
     let caught = false;
-    if (pc.enabled && D.peeks >= pc.requirePeeks && D.caught.day !== today && D.flags.caughtNotice !== today) {
+    /* 申请看手机是 TA 同意的，不算偷看；只有偷偷解锁才掷被察觉 */
+    if (source !== 'apply' && pc.enabled && D.peeks >= pc.requirePeeks && D.caught.day !== today && D.flags.caughtNotice !== today) {
       const caughtToday = D.caught.day === today ? D.caught.n : 0;
       const chance = Math.min(pc.maxChance, pc.baseChance + caughtToday * pc.perCatch + Math.min(0.15, D.peeks * pc.perPeek));
       if (Math.random() < chance) {
         caught = true;
-        D.caught = { day: today, n: caughtToday + 1, at: Date.now() };
+        D.caught = { day: today, n: caughtToday + 1, at: now };
         D.flags.caughtNotice = today;
-        /* 只在 TA 的浏览器记录里留下一点痕迹 */
+        /* 被察觉反馈：换锁屏（一段时间内只能申请）、桌面聊天里 TA 发来一句质问、浏览器 / 备忘录 / 锁屏留下痕迹 */
+        D.guardUntil = now + GUARD_MS;
         D.search.push({
           id: U.uid('se'), cat: '好奇', q: '怎么知道手机有没有被人看过',
-          note: '翻了两页就关了', at: Date.now(), rare: 0, src: 'caught'
+          note: '翻了两页就关了', at: now, genAt: now, rare: 0, src: 'caught'
         });
         cap(D.search, Y.config.cap.search);
-        addNotif('browser', '锁屏记录', '有人在你不在的时候解锁过这台手机', Date.now());
+        addNotif('browser', '锁屏记录', '有人在你不在的时候解锁过这台手机', now);
+        D.whispers.push({
+          id: U.uid('wh'), app: 'chat', cat: '差点被发现',
+          text: '刚才好像有人动了我的手机…', at: now
+        });
+        cap(D.whispers, 32);
+        pushTaChat(pickLine(CAUGHT_LINES));
       }
     }
     save();
-    return { caught };
+    return { caught, source, guardUntil: Number(D.guardUntil) || 0 };
   }
+
+  /* 申请看手机状态：是否处于被察觉后的「只能申请」窗口、冷却剩余、本次同意概率 */
+  P.applyStatus = function () {
+    const now = Date.now();
+    const apply = (D && D.apply) || {};
+    const guardUntil = Number(D && D.guardUntil) || 0;
+    return {
+      guard: guardUntil > now,
+      guardLeft: Math.max(0, guardUntil - now),
+      cooldownLeft: Math.max(0, (Number(apply.failUntil) || 0) - now),
+      chance: applyChance()
+    };
+  };
+
+  /* 申请看手机：成功清掉 guard（TA 递给你），失败给拒绝理由 + 60 秒冷却 */
+  P.tryApply = function () {
+    if (!D) return { ok: false, line: '' };
+    const now = Date.now();
+    const prev = (D.apply && typeof D.apply === 'object') ? D.apply : {};
+    const left = Math.max(0, (Number(prev.failUntil) || 0) - now);
+    if (left > 0) return { ok: false, cooldown: true, cooldownLeft: left, line: '' };
+    const today = U.todayKey();
+    const chance = applyChance();
+    const ok = Math.random() < chance;
+    const apply = {
+      day: prev.day === today ? prev.day : today,
+      n: (prev.day === today ? Number(prev.n) || 0 : 0) + 1,
+      failUntil: 0, lastAt: now, lastResult: ok ? 'ok' : 'no'
+    };
+    D.apply = apply;
+    if (ok) {
+      D.guardUntil = 0;
+      save();
+      return { ok: true, line: pickLine(GRANT_LINES), chance: chance };
+    }
+    apply.failUntil = now + APPLY_COOLDOWN_MS;
+    const caughtToday = D.caught && D.caught.day === today ? Number(D.caught.n) || 0 : 0;
+    const line = caughtToday > 0 ? pickLine(REJECT_CAUGHT_LINES) : ((Number(D.peeks) || 0) > 12 ? pickLine(REJECT_MANY_LINES) : pickLine(REJECT_LINES));
+    save();
+    return { ok: false, line: line, cooldownLeft: APPLY_COOLDOWN_MS, chance: chance };
+  };
 
   /* ---------------- 收藏 ----------------
      TA 收藏的星标统一记在聊天消息的 taFav 上，
@@ -486,6 +604,14 @@
       D.whispers.sort((a, b) => (b.at || 0) - (a.at || 0));
       if (typeof D.battery !== 'number') D.battery = U.randInt(20, 96);
       if (!(D.signal >= 1 && D.signal <= 4)) D.signal = U.randInt(1, 4);
+      if (!D.apply || typeof D.apply !== 'object' || Array.isArray(D.apply)) D.apply = {};
+      D.apply = Object.assign({ day: '', n: 0, failUntil: 0, lastAt: 0, lastResult: '' }, D.apply);
+      D.apply.n = Number(D.apply.n) || 0;
+      D.apply.failUntil = Number(D.apply.failUntil) || 0;
+      D.apply.lastAt = Number(D.apply.lastAt) || 0;
+      if (!isFinite(Number(D.guardUntil))) D.guardUntil = 0;
+      if (!Number(D.lastOpen)) D.lastOpen = Number(D.createdAt) || Date.now();
+      if (!D.statusDay) D.statusDay = U.todayKey();
       dailyRefresh();
     }
     return D;
@@ -496,11 +622,13 @@
     if (!D) return false;
     const today = U.todayKey();
     const n = D.caught.day === today ? D.caught.n : 0;
-    D.caught = { day: today, n: n + 1, at: Date.now() };
-    addNotif('chat', '锁屏记录', text || '有人用你的手机发了消息', Date.now());
+    const now = Date.now();
+    D.caught = { day: today, n: n + 1, at: now };
+    D.guardUntil = Math.max(Number(D.guardUntil) || 0, now + GUARD_MS);
+    addNotif('chat', '锁屏记录', text || '有人用你的手机发了消息', now);
     D.whispers.push({
       id: U.uid('wh'), app: 'chat', cat: '差点被发现',
-      text: '刚才好像有人动了我的手机…', at: Date.now()
+      text: '刚才好像有人动了我的手机…', at: now
     });
     cap(D.whispers, 32);
     save();

@@ -500,3 +500,36 @@ body.night .mz-contact-state{color:var(--mz-muted)}
 .mz-items{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .mz-item{flex:1;min-width:92px;padding:7px 8px;border-radius:10px;border:1px solid rgba(160,140,110,.35);background:rgba(255,255,255,.55);color:#4a4337;font-size:12px;font-weight:600}
 .mz-item:disabled{opacity:.45}
+
+/* 挑战难度 / 游戏速度三段选择 */
+.mz-config{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.mz-config-card .mz-config{margin-top:4px}
+.mz-pref-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.mz-pref-label{font-size:10.5px;font-weight:600;color:var(--mz-muted);white-space:nowrap}
+.mzopt-seg{display:flex;gap:3px;padding:2px;border-radius:12px;border:1px solid var(--mz-line);background:rgba(38,36,31,.045)}
+.mzopt-seg-btn{min-height:28px;padding:0 11px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--mz-muted);font-size:10.5px;font-weight:600;line-height:1;cursor:pointer;-webkit-appearance:none;appearance:none}
+.mzopt-seg-btn.on{background:#2b2822;border-color:#2b2822;color:#fbfaf6}
+.mzopt-seg-btn:active{transform:scale(.95)}
+.mz-config .mz-tip{margin:2px 0 0;font-size:10px;line-height:1.5;opacity:.82}
+body.night .mzopt-seg{background:rgba(255,255,255,.055);border-color:rgba(236,233,225,.1)}
+body.night .mzopt-seg-btn.on{background:#ece9e1;border-color:#ece9e1;color:#1b1d23}
+
+/* 速度档：对局动画节奏统一缩放 */
+.mz-view{--gspd:1}
+.mz-view.mz-speed-slow{--gspd:1.7}
+.mz-view.mz-speed-normal{--gspd:1}
+.mz-view.mz-speed-fast{--gspd:.5}
+.mz-view .mz-dots i{animation-duration:calc(1s * var(--gspd))}
+.mz-view .mz-spin{animation-duration:calc(.8s * var(--gspd))}
+.mz-view .mz-result{animation-duration:calc(.22s * var(--gspd))}
+.mz-view .mz-sheet{animation-duration:calc(.2s * var(--gspd))}
+.mz-view .mz-mask{animation-duration:calc(.16s * var(--gspd))}
+@media (max-width:359px){
+  .mz-pref-row{flex-wrap:wrap;gap:6px}
+  .mzopt-seg{width:100%}
+  .mzopt-seg-btn{flex:1;padding:0 6px}
+}
+/* 恢复默认 */
+.mz-reset-btn{display:block;margin:8px auto 0;min-height:32px;padding:0 13px;border-radius:999px;border:1px solid var(--mz-line);background:#fff;color:var(--mz-muted);font-size:13px;font-weight:600;cursor:pointer;-webkit-appearance:none;appearance:none}
+.mz-reset-btn:active{transform:scale(.96)}
+body.night .mz-reset-btn{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:var(--mz-muted)}

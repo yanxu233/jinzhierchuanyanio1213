@@ -911,7 +911,7 @@
   window.addEventListener('pageshow', function () { scheduleRefresh(0); });
   window.addEventListener('focus', function () { scheduleRefresh(0); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) scheduleRefresh(0); });
-  setInterval(refresh, 60000);
+  setInterval(function () { if (!document.hidden) refresh(); }, 60000);
 
   H.page2 = { refresh: refresh };
 })();

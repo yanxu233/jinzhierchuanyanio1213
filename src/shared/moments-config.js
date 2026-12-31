@@ -98,10 +98,11 @@ window.Y = window.Y || {};
     shotAlbumProb: 60,
 
     /* 截图发到哪些平台：权限开关 + 独立概率（动态默认始终发，保持旧行为；
-       vchat 朋友圈 / qchat 动态默认关闭，打开后才会按概率一起发） */
+       vchat 朋友圈默认开 25%，老档里存过「关」的升级时迁移打开一次；
+       qchat 动态默认关闭，打开后才会按概率一起发） */
     shotMomentEnabled: true,
     shotMomentProb: 100,
-    shotVchatEnabled: false,
+    shotVchatEnabled: true,
     shotVchatProb: 25,
     shotQchatEnabled: false,
     shotQchatProb: 25,
@@ -332,7 +333,11 @@ window.Y = window.Y || {};
       if (Number(o.selfCommentProbability) === 55) out.selfCommentProbability = DEFAULTS.selfCommentProbability;
       if (o.shotEnabled === true) out.shotEnabled = DEFAULTS.shotEnabled;
     }
-    out.defaultsRev = 2;
+    /* rev 3：截图默认也发到 vchat 朋友圈——老档里存过「关」的一次性迁到新默认开 */
+    if (!(Number(o.defaultsRev) >= 3) && o.shotVchatEnabled === false) {
+      out.shotVchatEnabled = DEFAULTS.shotVchatEnabled;
+    }
+    out.defaultsRev = 3;
     return out;
   }
 

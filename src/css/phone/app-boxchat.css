@@ -221,3 +221,94 @@ html.night .tile[data-app] .tile-ico{color:#cfd3d6}
   .tile-label{font-size:9.5px}
 }
 
+/* ---------------- 手机桌面改版：对齐主站「我的桌面」----------------
+   状态栏 / 留言卡 / 天气·日历小组件 / 四列应用宫格 / 底部 Dock；矮屏可滚 */
+.home-wrap.ph-home{
+  position:relative;flex:1;min-height:0;overflow-y:auto;
+  padding:4px 20px calc(38px + var(--safe-b,0px));
+  display:flex;flex-direction:column;gap:12px;
+  --ph-ink:#2b2822;--ph-ink-2:rgba(38,36,31,.62);--ph-ink-3:rgba(38,36,31,.46);
+  --ph-card:radial-gradient(120% 90% at 18% -8%,rgba(255,255,255,.92),rgba(255,255,255,0) 62%),linear-gradient(152deg,rgba(255,255,255,.8),rgba(242,239,232,.5));
+  --ph-card-border:rgba(255,255,255,.86);
+  --ph-shadow:inset 0 1px 0 rgba(255,255,255,.98),inset 0 0 0 1px rgba(38,36,31,.02);
+}
+.phone-screen[data-theme=dark] .home-wrap.ph-home,html.night .home-wrap.ph-home{
+  --ph-ink:#e8e7e3;--ph-ink-2:rgba(236,233,225,.66);--ph-ink-3:rgba(236,233,225,.46);
+  --ph-card:radial-gradient(120% 90% at 18% -8%,rgba(255,255,255,.08),rgba(255,255,255,0) 62%),linear-gradient(152deg,rgba(52,53,54,.8),rgba(34,35,36,.72));
+  --ph-card-border:rgba(255,255,255,.08);
+  --ph-shadow:inset 0 1px 0 rgba(255,255,255,.07),inset 0 0 0 1px rgba(255,255,255,.02);
+}
+.ph-wall{
+  position:relative;flex:none;overflow:hidden;padding:14px 16px 13px;border-radius:24px;
+  background:var(--ph-card);border:1px solid var(--ph-card-border);box-shadow:var(--ph-shadow);
+  text-align:center;-webkit-backdrop-filter:blur(18px) saturate(1.12);backdrop-filter:blur(18px) saturate(1.12);
+}
+.ph-wall-avas{display:flex;justify-content:center;align-items:center}
+.ph-wall-avas .avatar{width:38px;height:38px;background:linear-gradient(155deg,#fbfaf6,#ecebe5);color:rgba(44,42,37,.42)}
+.ph-wall-avas .avatar + .avatar{margin-left:-10px}
+.phone-screen[data-theme=dark] .ph-wall-avas .avatar,html.night .ph-wall-avas .avatar{background:#2a2c33;color:rgba(240,240,238,.6);border-color:rgba(255,255,255,.08)}
+.ph-wall-handle{margin-top:8px;font-size:10px;letter-spacing:.06em;color:var(--ph-ink-3)}
+.ph-wall-quote{
+  margin:7px 0 0;font-family:var(--font-serif);font-size:13px;line-height:1.7;color:var(--ph-ink);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.ph-widgets{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ph-card{
+  position:relative;width:100%;aspect-ratio:1/1;overflow:hidden;
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;
+  padding:13px 14px 12px;border-radius:24px;text-align:left;
+  background:var(--ph-card);border:1px solid var(--ph-card-border);box-shadow:var(--ph-shadow);
+  color:var(--ph-ink);-webkit-backdrop-filter:blur(18px) saturate(1.12);backdrop-filter:blur(18px) saturate(1.12);
+  transition:transform .16s ease;
+}
+.ph-card:active{transform:scale(.975)}
+.ph-kicker{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;
+  font-size:10px;letter-spacing:.08em;color:var(--ph-ink-2);white-space:nowrap;overflow:hidden;
+}
+.ph-kicker em{font-style:normal;font-size:9.5px;color:var(--ph-ink-3);font-variant-numeric:tabular-nums}
+.ph-wmain{display:flex;align-items:center;gap:6px}
+.ph-temp{font-size:34px;font-weight:200;line-height:1;letter-spacing:-.02em;color:var(--ph-ink);font-variant-numeric:tabular-nums}
+.ph-wico{display:grid;place-items:center;width:28px;height:28px;color:var(--ph-ink-2)}
+.ph-wico svg{width:28px;height:28px}
+.ph-day{font-size:40px;font-weight:200;line-height:.92;letter-spacing:-.03em;color:var(--ph-ink);font-variant-numeric:tabular-nums}
+.ph-wfoot{
+  display:flex;align-items:baseline;justify-content:space-between;gap:6px;width:100%;
+  font-size:10.5px;letter-spacing:.03em;color:var(--ph-ink-2);white-space:nowrap;overflow:hidden;
+}
+.ph-wfoot em{font-style:normal;color:var(--ph-ink-3);font-variant-numeric:tabular-nums}
+.ph-apps{
+  flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  column-gap:10px;row-gap:14px;align-content:start;
+}
+.ph-apps .tile-ico{width:56px;height:56px;border-radius:16px}
+.ph-apps .tile-ico svg{width:25px;height:25px}
+.ph-apps .tile-label{font-size:10px;letter-spacing:.04em;color:var(--ph-ink-3)}
+.ph-apps .tile-badge{top:-3px;right:calc(50% - 29px)}
+.ph-apps .tile-off-mark{top:0;right:calc(50% - 28px)}
+.ph-home .dock{
+  margin-top:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;
+  padding:9px 8px;border-radius:26px;
+  background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(255,255,255,.46));
+  border:1px solid rgba(0,0,0,.045);box-shadow:inset 0 1px 0 rgba(255,255,255,.6);
+  -webkit-backdrop-filter:blur(18px) saturate(1.15);backdrop-filter:blur(18px) saturate(1.15);
+}
+.phone-screen[data-theme=dark] .ph-home .dock,html.night .ph-home .dock{
+  background:linear-gradient(180deg,rgba(44,45,46,.82),rgba(30,31,32,.66));
+  border-color:rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.07);
+}
+.ph-home .dock .tile{gap:0}
+.ph-home .dock .tile-ico{
+  width:50px;height:50px;border-radius:15px;border:1px solid rgba(255,255,255,.85);
+  background:linear-gradient(150deg,#fff 0%,#f2eee7 100%);
+  box-shadow:0 8px 20px -14px rgba(60,56,48,.55),inset 0 1px 0 rgba(255,255,255,.95);
+  color:#2f2d29;
+}
+.phone-screen[data-theme=dark] .ph-home .dock .tile-ico,html.night .ph-home .dock .tile-ico{
+  background:linear-gradient(160deg,#303132,#212223);border-color:rgba(255,255,255,.07);
+  box-shadow:0 6px 16px -12px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.05);color:#d9d9d5;
+}
+.ph-home .dock .tile-ico svg{width:23px;height:23px}
+.ph-home .dock .tile-label{display:none}
+.ph-home .dock .tile-badge{top:-3px;right:calc(50% - 25px)}
+

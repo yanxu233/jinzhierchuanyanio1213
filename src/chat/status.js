@@ -1123,6 +1123,7 @@
 
   /* 到期自动换一次；未到期不动（预览里不换，避免看到状态自己跳）；藏在后台预热时不跑 */
   if(!PREVIEW) setInterval(function(){
+    if(document.hidden) return;
     if(document.documentElement.classList.contains('yanio-view-idle')) return;
     if(status && status.classList.contains('st-typing')) return;
     var all = readJSON(STATE_KEY, {});

@@ -1289,6 +1289,7 @@
     return changed;
   }
   function tickSwap() {
+    if (document.hidden) return;
     const run = function () {
       ['peer', 'me'].forEach(function (w) {
         try { maybeSwap(w); } catch (e) {}
@@ -2630,7 +2631,7 @@
           '<div class="rp-line"><span class="rp-k">发到 qchat 动态<small>截图会画成图片发进说说</small></span>' +
             '<span class="rp-time">' + msw('shotQchatEnabled', o.shotQchatEnabled) +
             mnum('shotQchatProb', o.shotQchatProb, 0, 100) + '<em>%</em></span></div>' +
-          '<p class="rp-hint">先按上面「TA 会截图」的开关、来源概率、冷却与每日上限触发；命中后每个平台各自掷一次概率。开关是权限：关掉或概率填 0% 就不会发过去；同一张截图可以同时命中多个平台。站内动态默认开启 100% 保持旧行为；vchat 朋友圈 / qchat 动态默认关闭，需要先打开权限开关并调概率。截图在 vchat / qchat 里会渲染成截图图片卡并带上同一句配文与追加图片；如果所有去向都没命中且「同时存进 TA 相册」也没命中，这次截图不会发出去。</p>' +
+          '<p class="rp-hint">先按上面「TA 会截图」的开关、来源概率、冷却与每日上限触发；命中后每个平台各自掷一次概率，每天上限按截图次数计一次（同一次截图发多个平台只算一条）。开关是权限：关掉或概率填 0% 就不会发过去；同一张截图可以同时命中多个平台。站内动态默认开启 100% 保持旧行为；vchat 朋友圈默认开启 25%（老档存过「关」的升级时会自动打开一次），qchat 动态默认关闭。截图在 vchat / qchat 里会渲染成截图图片卡（可点开放大）并带上同一句配文与追加图片；发到哪个平台都会弹一条「发了新动态 / 新朋友圈」提醒。如果所有去向都没命中且「同时存进 TA 相册」也没命中，这次截图不会发出去。</p>' +
           '<div class="add-row"><span class="rp-hint add-note">单独测试发到 vchat / qchat 的截图效果：</span>' +
           '<button class="id-btn" type="button" id="mm-test-shot-vchat">试发 vchat 朋友圈</button>' +
           '<button class="id-btn" type="button" id="mm-test-shot-qchat">试发 qchat 动态</button></div>') +

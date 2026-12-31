@@ -68,6 +68,11 @@
 .apps-page::-webkit-scrollbar{width:0;height:0;display:none}
 /* 流畅模式：离屏页保留布局但不绘制；装修模式下全部显示，跨页拖图标不受影响 */
 .apps-page.is-parked{visibility:hidden}
+/* 离屏页里向日葵 / 音乐 EQ 等动画不再持续跑：暂停动画计时而不改布局 */
+.home:not(.decor-on) .apps-page.is-parked,
+.home:not(.decor-on) .apps-page.is-parked *,
+.home:not(.decor-on) .apps-page.is-parked *::before,
+.home:not(.decor-on) .apps-page.is-parked *::after{animation-play-state:paused!important}
 .home.decor-on .apps-page.is-parked{visibility:visible}
 .p1-apps{
   flex:none;margin-top:clamp(20px,3.8vh,36px);

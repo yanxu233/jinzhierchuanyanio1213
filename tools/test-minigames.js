@@ -277,5 +277,53 @@ console.log('每日记录与成就');
   ok('recordOther 记录其他游戏每日最佳与成就', other.best === 300 && other.unlocked.length === 1 && M.dailyBarHtml('ddz').indexOf('300') >= 0);
 }
 
+console.log('难度战绩分离');
+{
+  const mem = {};
+  global.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+    setItem: function (k, v) { mem[k] = String(v); }
+  };
+  const rEasy = M.record('merge', 1500, 0, { diff: 'easy' });
+  ok('简单档只解锁首次成就，不解锁分数成就', rEasy.unlocked.indexOf('第一罐') >= 0 && rEasy.unlocked.indexOf('合成千分') < 0);
+  const rHard = M.record('merge', 2000, 0, { diff: 'hard' });
+  ok('困难档写入独立最高分并解锁千分成就', rHard.diff === 'hard' && rHard.diffBest === 2000 && rHard.best === 2000 && rHard.unlocked.indexOf('合成千分') >= 0);
+  const rPop = M.record('pop', 900, 5, { diff: 'normal' });
+  ok('pop 按难度记录最高关', rPop.diffLvl >= 5 && rPop.diffBest === 900);
+  const s = M.parseStats(JSON.parse(mem['yanio.minigames.v1']));
+  ok('parseStats 保留按难度分桶', s.games.merge.byDiff.easy.best === 1500 && s.games.merge.byDiff.hard.best === 2000 && s.games.merge.byDiff.hard.plays === 1 && s.games.pop.byDiff.normal.lvl === 5);
+  const f = M.statForDiff('merge', 'easy');
+  ok('statForDiff 返回对应难度成绩与整体成绩', f.best === 1500 && f.plays === 1 && f.all.best === 2000);
+  delete global.localStorage;
+}
+
+console.log('挑战难度');
+{
+  eq('三档难度', M.DIFF_LEVELS.map(function (x) { return x.id; }), ['easy', 'normal', 'hard']);
+  eq('默认难度为简单', M.DIFF_DEFAULT, 'easy');
+  eq('normDiff 校验合法值', [M.normDiff('easy'), M.normDiff('hard'), M.normDiff('bad'), M.normDiff(null)], ['easy', 'hard', '', '']);
+  const d = M.parseStats({ v: 1, diff: { merge: 'hard', pop: 'bad', link: 'normal' } });
+  eq('parseStats 保留合法难度并丢弃非法值', [d.diff.merge, d.diff.link, d.diff.pop], ['hard', 'normal', undefined]);
+  eq('简单星星目标 6 折', M.popLevelTarget(1, 'easy'), 480);
+  eq('普通星星目标不变', M.popLevelTarget(1, 'normal'), 800);
+  eq('困难星星目标 +35%', M.popLevelTarget(1, 'hard'), 1080);
+  eq('简单星星颜色上限 4 种', M.popLevelColors(20, 'easy'), 4);
+  eq('困难星星开局 4 色', M.popLevelColors(1, 'hard'), 4);
+  eq('普通星星颜色规则不变', [M.popLevelColors(1), M.popLevelColors(4), M.popLevelColors(7)], [3, 4, 5]);
+  const html = M.diffBarHtml('merge', { easy: '轻松说明' });
+  ok('难度选择条渲染三档与说明', html.indexOf('挑战难度') >= 0 && html.indexOf('data-mg-diff-level="easy"') >= 0 && html.indexOf('data-mg-diff-level="normal"') >= 0 && html.indexOf('data-mg-diff-level="hard"') >= 0 && html.indexOf('轻松说明') >= 0);
+  const mem = {};
+  global.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+    setItem: function (k, v) { mem[k] = String(v); }
+  };
+  eq('diffOf 默认简单', M.diffOf('merge'), 'easy');
+  M.setDiff('merge', 'hard');
+  eq('setDiff 持久化', M.diffOf('merge'), 'hard');
+  M.setDiff('merge', 'bogus');
+  eq('setDiff 非法值回退默认', M.diffOf('merge'), 'easy');
+  delete global.localStorage;
+}
+
 console.log('\n' + (fail ? '失败 ' + fail + ' 项 / ' : '') + '全部通过（' + pass + ' 项）');
 process.exit(fail ? 1 : 0);

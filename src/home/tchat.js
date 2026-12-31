@@ -2347,6 +2347,7 @@
             '<div class="tc-sheet-label">联系人</div>' +
             '<div class="tc-sheet-list"></div>' +
             '<button type="button" class="tc-sheet-manage" data-tc="manage">管理联系人 →</button>' +
+            '<button type="button" class="tc-sheet-manage tc-sheet-exit" data-tc="exit">退出 tchat</button>' +
           '</section>' +
         '</div>' +
         '<div class="tc-search-layer" hidden>' +
@@ -2464,6 +2465,7 @@
       if (act) {
         const a = act.dataset.tc;
         if (a === 'back') { try { H.closePanel(); } catch (err) {} return; }
+        if (a === 'exit') { try { H.closePanel(); } catch (err) {} return; }
         if (a === 'contacts') { if (UI.emojiOpen) stkClose(); UI.sheetOpen = true; renderContactSheet(); const sl = root.querySelector('.tc-sheet-layer'); if (sl) sl.hidden = false; return; }
         if (a === 'close-sheet') { UI.sheetOpen = false; const sl = root.querySelector('.tc-sheet-layer'); if (sl) sl.hidden = true; return; }
         if (a === 'open-search') { openSearch(); return; }

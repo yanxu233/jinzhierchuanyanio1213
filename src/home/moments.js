@@ -6860,6 +6860,71 @@
     try { paintShotAssets(root || document); } catch (e) {}
   };
 
+  /* vchat 朋友圈 / qchat 动态里的截图卡点开放大：独立 lightbox（不依赖动态页挂载）。
+     样式复用 .x-shotview，点 × / 背景或 Esc 关闭，多张可左右切换，媒体 mref 异步补。 */
+  let shotViewer = null;
+  function shotViewerClose() {
+    if (!shotViewer) return;
+    try { shotViewer.host.remove(); } catch (e) {}
+    shotViewer = null;
+  }
+  function shotViewerPaint() {
+    if (!shotViewer) return;
+    const list = shotViewer.list, idx = shotViewer.idx;
+    const shot = list[idx];
+    if (!shot) { shotViewerClose(); return; }
+    const fl = (list[0] && list[0].look && typeof list[0].look === 'object') ? list[0].look : null;
+    const nav = list.length > 1
+      ? '<div class="x-shotview-nav">' +
+          '<button type="button" data-sv-step="-1"' + (idx <= 0 ? ' disabled' : '') + ' aria-label="上一张">‹</button>' +
+          '<span>' + (idx + 1) + ' / ' + list.length + '</span>' +
+          '<button type="button" data-sv-step="1"' + (idx >= list.length - 1 ? ' disabled' : '') + ' aria-label="下一张">›</button>' +
+        '</div>'
+      : '';
+    shotViewer.el.innerHTML =
+      '<div class="x-lightbox-top"><button class="x-lightbox-x" type="button" data-sv-close aria-label="关闭">' + IC.close + '</button></div>' +
+      '<div class="x-shotview-box">' + shotHtml(shot, fl, null, shotViewer.cid) + '</div>' + nav;
+    try { paintShotAssets(shotViewer.el); } catch (e) {}
+  }
+  H.openShotViewer = function (list, idx, cid) {
+    const shots = (Array.isArray(list) ? list : []).filter(function (x) { return x && Array.isArray(x.msgs) && x.msgs.length; });
+    if (!shots.length) return false;
+    shotViewerClose();
+    const host = document.createElement('div');
+    host.className = 'x-shotview-host';
+    host.innerHTML = '<div class="x-lightbox x-shotview"></div>';
+    document.body.appendChild(host);
+    shotViewer = {
+      list: shots,
+      idx: Math.max(0, Math.min(shots.length - 1, Number(idx) || 0)),
+      cid: String(cid || ''),
+      host: host,
+      el: host.firstChild
+    };
+    shotViewerPaint();
+    return true;
+  };
+  document.addEventListener('click', function (e) {
+    if (!shotViewer) return;
+    if (!shotViewer.el || !shotViewer.el.isConnected) { shotViewerClose(); return; }
+    const t = e.target;
+    if (!t || !shotViewer.el.contains(t)) return;
+    const step = t.closest ? t.closest('[data-sv-step]') : null;
+    if (step) {
+      shotViewer.idx = Math.max(0, Math.min(shotViewer.list.length - 1, shotViewer.idx + (Number(step.getAttribute('data-sv-step')) || 0)));
+      shotViewerPaint();
+      return;
+    }
+    if ((t.closest && t.closest('[data-sv-close]')) || t.classList.contains('x-lightbox')) shotViewerClose();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!shotViewer) return;
+    if (e.key === 'Escape') { shotViewerClose(); return; }
+    if (e.key === 'ArrowLeft' && shotViewer.idx > 0) { shotViewer.idx--; shotViewerPaint(); }
+    else if (e.key === 'ArrowRight' && shotViewer.idx < shotViewer.list.length - 1) { shotViewer.idx++; shotViewerPaint(); }
+  });
+  window.addEventListener('yanio:panel-close', function () { if (shotViewer) shotViewerClose(); });
+
   /* 通知层用：你是不是正好盯着这条私信（是就不弹横幅） */
   H.momentsDmOpen = function (id) {
     return H.current === 'moments' && page === 'dm' && !!dmId && String(dmId) === String(id);

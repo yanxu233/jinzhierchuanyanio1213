@@ -28,6 +28,7 @@
     return '<img ' + (src ? 'src="' + esc(src) + '" ' : '') +
       (mref ? 'data-mref="' + esc(mref) + '" ' : '') +
       (full ? '' : 'data-photo-img="1" ') +
+      (full ? 'decoding="async" ' : 'loading="lazy" decoding="async" ') +
       'alt="" ' + (extra || '') + '>';
   }
   function hydratePhotos(root){
@@ -189,9 +190,9 @@
         (batch ? '<i class="photo-check" aria-hidden="true"></i>' : '') +
         (p.kind === 'video'
           ? (p.thumb
-              ? photoImg(p, 'loading="lazy"') + '<em class="photo-play">▶</em>'
+              ? photoImg(p) + '<em class="photo-play">▶</em>'
               : '<video src="' + esc(H.photoSrc(p)) + '" muted playsinline preload="metadata"></video><em class="photo-play">▶</em>')
-          : photoImg(p, 'loading="lazy"')) +
+          : photoImg(p)) +
         (catOf(p) ? '<em class="photo-cat">' + hi(catOf(p)) + '</em>' : '') +
         '<span>' + hi(p.cap || '') + '</span></button>';
     }

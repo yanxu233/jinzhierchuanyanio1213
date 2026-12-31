@@ -44,7 +44,9 @@
     return key === 'yanio.chat.v1' || key.indexOf('yanio.chat.v1.archive.') === 0 ||
       key === UI_KEY || key === HOME_KEY || key === CONTACTS_KEY || key === 'yanio.chat.style.v1' ||
       key === 'yanio.mailbox.v1' || key === 'yanio.vchat.v1' || key === 'yanio.qchat.v1' ||
-      key === 'yanio.tchat.v1' || key === 'yanio.music.v1' || key === 'yanio.reading.v1';
+      key === 'yanio.tchat.v1' || key === 'yanio.music.v1' || key === 'yanio.reading.v1' ||
+      key === 'yanio.phone.v1' || key.indexOf('yanio.phone.v1.') === 0 ||
+      key.indexOf('yanio.phone.shots.v1.') === 0;
   }
   let writingUI = false;
   let uiCache = { rev: null, sig: '', val: null };
@@ -257,6 +259,31 @@
     return n;
   }
 
+  /* 查手机新内容：当前所有联系人手机里 lastOpen 之后新生成的照片 / 搜索 / 草稿 / 截图 */
+  function phoneNewCount() {
+    let n = 0;
+    const ids = [];
+    const C = contactsApi();
+    try {
+      if (C && typeof C.list === 'function') {
+        (C.list() || []).forEach(function (c) { if (c && c.id) ids.push(String(c.id)); });
+      }
+    } catch (e) {}
+    if (!ids.length) ids.push('ta');
+    ids.forEach(function (cid) {
+      const d = readDoc('yanio.phone.v1.' + cid);
+      if (!d) return;
+      const lastOpen = Number(d.lastOpen) || 0;
+      function isNew(x) { return x && (Number(x.genAt || x.at) || 0) > lastOpen; }
+      (Array.isArray(d.photos) ? d.photos : []).forEach(function (x) { if (isNew(x)) n++; });
+      (Array.isArray(d.search) ? d.search : []).forEach(function (x) { if (x && x.src !== 'caught' && isNew(x)) n++; });
+      (Array.isArray(d.whispers) ? d.whispers : []).forEach(function (x) { if (isNew(x)) n++; });
+      const shots = readDoc('yanio.phone.shots.v1.' + cid);
+      if (Array.isArray(shots)) shots.forEach(function (x) { if (isNew(x)) n++; });
+    });
+    return n;
+  }
+
   /* ---------------- 角标 ---------------- */
   const boxes = Object.create(null);
   function badgeBox(app) {
@@ -338,6 +365,7 @@
     const tchatN = tchatUnread();
     const musicN = musicUnread();
     const readingN = readingUnread();
+    const phoneN = phoneNewCount();
     paint('chat', chatN);
     paint('sms', smsN);
     paint('moments', momN);
@@ -347,6 +375,7 @@
     paint('tchat', tchatN);
     paint('music', musicN);
     paint('reading', readingN);
+    paint('phone', phoneN);
     /* 安装为 PWA 时同步系统应用图标角标；浏览器不支持时静默失败 */
     syncAppBadge(chatN + smsN + momN + mailN + vchatN + qchatN + tchatN + musicN + readingN);
   }

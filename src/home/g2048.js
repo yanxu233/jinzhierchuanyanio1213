@@ -6,6 +6,16 @@
   const M = window.YanioMini;
   if (!H || !M) return;
   const esc = M.esc;
+  const DIFF_CFG = {
+    easy: { p4: 0, undo: 5 },
+    normal: { p4: 0.1, undo: 1 },
+    hard: { p4: 0.3, undo: 0 }
+  };
+  const DIFF_DESC = {
+    easy: '不会出现 4，可连续撤销 5 步',
+    normal: '10% 概率出现 4，可撤销 1 步',
+    hard: '30% 概率出现 4，不能撤销'
+  };
 
   function build(root) {
     const st0 = M.stat('g2048');
@@ -20,6 +30,7 @@
             { id: 'mg-2048-plays', val: String(st0.plays), label: '局数' }
           ]
         }) +
+        M.diffBarHtml('g2048', DIFF_DESC) +
         M.dailyBarHtml('g2048') +
         '<div class="mg-duo" id="mg-2048-duo"></div>' +
         '<div class="yrand-bar" id="mg-2048-rand"></div>' +
@@ -47,11 +58,14 @@
     const hintEl = root.querySelector('#mg-2048-hint');
     M.bindSound(root);
 
-    let grid = null, score = 0, over = false, prev = null, seen2048 = false;
+    let grid = null, score = 0, over = false, undoStack = [], seen2048 = false;
     let savedBest = st0.best;
     let contrib = { me: 0, ta: 0 };
     let rnd = { rand: M.randomRoll('g2048', null) };
     let milestoneAt = 0;
+    let diff = M.diffOf('g2048');
+    function diffCfg() { return DIFF_CFG[diff] || DIFF_CFG.easy; }
+    M.bindDiff(root, 'g2048', DIFF_DESC, function (next) { diff = next; restart(); });
 
     const duo = M.createDuo({
       root: root,
@@ -64,7 +78,7 @@
       onStart: function () {
         M.soloSet('g2048', null);
         if (over) { restart(); return; }
-        prev = null;
+        undoStack = [];
         duo.setTurn('me', { sound: false });
         render();
         saveDuo();
@@ -94,6 +108,7 @@
           grid: grid ? grid.slice() : null,
           score: score,
           seen2048: seen2048,
+          diff: diff,
           rand: rnd.rand,
           contrib: { me: contrib.me, ta: contrib.ta }
         }
@@ -103,7 +118,7 @@
       if (over) { M.soloSet('g2048', null); return; }
       if (duo.active()) { M.soloSet('g2048', null); return; }
       if (!grid) return;
-      M.soloSet('g2048', { at: Date.now(), state: { grid: grid.slice(), score: score, seen2048: seen2048, rand: rnd.rand } });
+      M.soloSet('g2048', { at: Date.now(), state: { grid: grid.slice(), score: score, seen2048: seen2048, diff: diff, rand: rnd.rand } });
     }
     function tryRestoreSolo() {
       const saved = M.soloLoad('g2048');
@@ -118,7 +133,7 @@
       if (st.rand && st.rand.modeId) { rnd.rand = st.rand; syncRand(); }
       milestoneAt = Math.floor(score / 500) * 500;
       contrib = { me: 0, ta: 0 };
-      over = false; prev = null;
+      over = false; undoStack = [];
       overEl.hidden = true;
       overEl.innerHTML = '';
       render();
@@ -141,7 +156,7 @@
         me: Math.max(0, Math.floor(Number(st.contrib && st.contrib.me) || 0)),
         ta: Math.max(0, Math.floor(Number(st.contrib && st.contrib.ta) || 0))
       };
-      over = false; prev = null;
+      over = false; undoStack = [];
       overEl.hidden = true;
       overEl.innerHTML = '';
       if (!duo.restore(saved.cid, saved.turn)) {
@@ -161,7 +176,7 @@
     function spawnP4() {
       if (rnd.rand.modeId === 'four') return 0.35;
       if (rnd.rand.eventId === 'pure2') return 0;
-      return 0.1;
+      return diffCfg().p4;
     }
     function maybeRandSwap() {
       if (over) return false;
@@ -191,7 +206,7 @@
       scoreEl.textContent = M.fmtScore(score);
       const shownBest = Math.max(savedBest, score);
       bestEl.textContent = M.fmtScore(shownBest);
-      undoBtn.disabled = duo.active() || !prev || over || rnd.rand.modeId === 'noUndo';
+      undoBtn.disabled = duo.active() || !undoStack.length || over || rnd.rand.modeId === 'noUndo';
       updateHint();
     }
     function updateHint() {
@@ -212,7 +227,7 @@
       M.duoSet('g2048', null);
       M.soloSet('g2048', null);
       M.sfx('over');
-      const rec = M.record('g2048', score);
+      const rec = M.record('g2048', score, 0, { diff: diff });
       savedBest = rec.best;
       updatePlays();
       bestEl.textContent = M.fmtScore(savedBest);
@@ -221,7 +236,7 @@
         duo.noteHtml() +
         M.contribHtml(duo, contrib) +
         '<span>本局 ' + M.fmtScore(score) + ' 分 · 最高 ' + M.fmtScore(rec.best) + ' 分' +
-        (rec.newBest ? ' · 新纪录' : '') + M.achText(rec.unlocked) + '</span>' +
+        (rec.newBest ? ' · 新纪录' : '') + ' · 本难度最高 ' + M.fmtScore(rec.diffBest) + ' 分' + M.achText(rec.unlocked) + '</span>' +
         '<div class="mg-over-btns">' +
           '<button type="button" class="mg-btn primary" id="mg-2048-again">再来一局</button>' +
           M.sendBtnHtml('mg-2048-send', duo) +
@@ -255,7 +270,14 @@
         if (!M.has2048Move(grid)) { over = true; showOver(); }
         return;
       }
-      prev = duo.active() ? null : { grid: grid.slice(), score: score, seen2048: seen2048, contrib: { me: contrib.me, ta: contrib.ta } };
+      /* 撤销步数受难度限制：简单 5 步 / 普通 1 步 / 困难不可撤销 */
+      if (!duo.active()) {
+        const lim = diffCfg().undo;
+        if (lim > 0) {
+          undoStack.push({ grid: grid.slice(), score: score, seen2048: seen2048, contrib: { me: contrib.me, ta: contrib.ta } });
+          while (undoStack.length > lim) undoStack.shift();
+        }
+      }
       grid = res.grid;
       let gain = res.gain;
       if (rnd.rand.modeId === 'double') gain *= 2;
@@ -302,7 +324,7 @@
       if (!dir) { over = true; showOver(); return; }
       move(dir, 'ta');
       if (!over && maybeRandSwap()) {
-        undoBtn.disabled = duo.active() || !prev || over || rnd.rand.modeId === 'noUndo';
+        undoBtn.disabled = duo.active() || !undoStack.length || over || rnd.rand.modeId === 'noUndo';
         saveDuo();
       }
     }
@@ -314,7 +336,7 @@
       milestoneAt = 0;
       contrib = { me: 0, ta: 0 };
       over = false;
-      prev = null;
+      undoStack = [];
       seen2048 = false;
       overEl.hidden = true;
       overEl.innerHTML = '';
@@ -326,12 +348,12 @@
       if (!duo.active()) saveSolo();
     }
     function undo() {
-      if (!prev || duo.active() || over || rnd.rand.modeId === 'noUndo') return;
-      grid = prev.grid.slice();
-      score = prev.score;
-      seen2048 = !!prev.seen2048;
-      if (prev.contrib) contrib = { me: prev.contrib.me || 0, ta: prev.contrib.ta || 0 };
-      prev = null;
+      if (!undoStack.length || duo.active() || over || rnd.rand.modeId === 'noUndo') return;
+      const p = undoStack.pop();
+      grid = p.grid.slice();
+      score = p.score;
+      seen2048 = !!p.seen2048;
+      if (p.contrib) contrib = { me: p.contrib.me || 0, ta: p.contrib.ta || 0 };
       over = false;
       overEl.hidden = true;
       overEl.innerHTML = '';

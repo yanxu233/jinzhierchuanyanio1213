@@ -940,6 +940,7 @@
 
   /* ---------------- 桌面第三页入口卡 ---------------- */
   function paintPageCard() {
+    if (document.hidden) return;
     const card = document.getElementById(PAGE);
     if (!card) return;
     const cid = activeCid();

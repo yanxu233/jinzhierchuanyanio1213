@@ -45,6 +45,7 @@
   const SORT_LABEL = { desc: '大→小', asc: '小→大', suit: '按花色' };
 
   function toast(msg) {
+    try { if (window.YanioGamePrefs && window.YanioGamePrefs.say) window.YanioGamePrefs.say(msg); } catch (e) {}
     if (!isActive()) return;
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); else if (U.toast) U.toast(msg); } catch (e) {}
   }
@@ -326,9 +327,21 @@
   }
   /* ---------------- 持久数据 ---------------- */
   let DB = null;
+  const GP = window.YanioGamePrefs || null;
+  const SPEEDS = (GP && GP.SPEEDS) || { slow: { label: '慢', mul: 1.7 }, normal: { label: '正常', mul: 1 }, fast: { label: '快', mul: 0.45 } };
+  function speedCls() {
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    return ' ddz-speed-' + sp;
+  }
+  window.addEventListener('yanio-board-speed', function (e) {
+    const sp = e && e.detail && SPEEDS[e.detail.speed] ? e.detail.speed : '';
+    if (!sp || !DB) return;
+    DB.speed = sp;
+    if (isActive()) save();
+  });
 
   function defaultData() {
-    return { v: 1, sound: true, vol: 70, music: false, autoChat: false, favor: {}, speed: 'normal', level: 'normal', stats: { games: 0, wins: 0, losses: 0, streak: 0, best: 0, beans: 1000, ldGames: 0, ldWins: 0, fmGames: 0, fmWins: 0, bestMult: 0 }, room: null, history: [] };
+    return { v: 1, sound: true, vol: 70, music: false, autoChat: false, favor: {}, speed: 'slow', level: 'easy', stats: { games: 0, wins: 0, losses: 0, streak: 0, best: 0, beans: 1000, ldGames: 0, ldWins: 0, fmGames: 0, fmWins: 0, bestMult: 0 }, room: null, history: [] };
   }
   function unpackCardId(id) {
     const m = /^(\d+)(?:-(\d+))?$/.exec(String(id || ''));
@@ -490,8 +503,8 @@
         if (isFinite(n)) out.favor[k] = Math.max(-99, Math.min(999, Math.round(n)));
       });
     }
-    out.speed = ['fast', 'normal', 'slow'].indexOf(v.speed) >= 0 ? v.speed : 'normal';
-    out.level = ['easy', 'normal', 'hard'].indexOf(v.level) >= 0 ? v.level : 'normal';
+    out.speed = GP ? GP.getSpeed(v.speed, null) : (['fast', 'normal', 'slow'].indexOf(v.speed) >= 0 ? v.speed : 'slow');
+    out.level = ['easy', 'normal', 'hard'].indexOf(v.level) >= 0 ? v.level : 'easy';
     const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
     out.stats = {
       games: Math.max(0, Number(st.games) || 0),
@@ -504,8 +517,22 @@
       ldWins: Math.max(0, Number(st.ldWins) || 0),
       fmGames: Math.max(0, Number(st.fmGames) || 0),
       fmWins: Math.max(0, Number(st.fmWins) || 0),
-      bestMult: Math.max(0, Number(st.bestMult) || 0)
+      bestMult: Math.max(0, Number(st.bestMult) || 0),
+      byDiff: {}
     };
+    if (st.byDiff && typeof st.byDiff === 'object') {
+      ['easy', 'normal', 'hard'].forEach(function (id) {
+        const b = st.byDiff[id];
+        if (!b || typeof b !== 'object') return;
+        out.stats.byDiff[id] = {
+          games: Math.max(0, Number(b.games) || 0),
+          wins: Math.max(0, Number(b.wins) || 0),
+          losses: Math.max(0, Number(b.losses) || 0),
+          streak: Math.max(0, Number(b.streak) || 0),
+          best: Math.max(0, Number(b.best) || 0)
+        };
+      });
+    }
     out.history = normHistory(v.history);
     if (v.room && typeof v.room === 'object') {
       const r = v.room;
@@ -1210,14 +1237,23 @@
     if (!g.settled) {
       g.settled = true;
       const st = d.stats;
+      const lvId = ['easy', 'normal', 'hard'].indexOf(g.level) >= 0 ? g.level : aiLevel();
+      if (!st.byDiff || typeof st.byDiff !== 'object') st.byDiff = {};
+      const dst = st.byDiff[lvId] || (st.byDiff[lvId] = { games: 0, wins: 0, losses: 0, streak: 0, best: 0 });
       st.games++;
+      dst.games++;
       if (userWin) {
         st.wins++;
         st.streak++;
         if (st.streak > st.best) st.best = st.streak;
+        dst.wins++;
+        dst.streak++;
+        if (dst.streak > dst.best) dst.best = dst.streak;
       } else {
         st.losses++;
         st.streak = 0;
+        dst.losses++;
+        dst.streak = 0;
       }
       st.beans = Math.max(0, (st.beans == null ? 1000 : Number(st.beans) || 0) + delta);
       g.beans = st.beans;
@@ -1243,8 +1279,8 @@
       if (RAND.recordOther) {
         const ach = [];
         if (userWin) ach.push({ id: 'win', label: '斗地主首胜' });
-        if (userWin && g.spring) ach.push({ id: 'spring', label: '打出春天' });
-        if ((Number(g.mult) || 1) >= 4) ach.push({ id: 'bomb', label: '炸弹翻倍局' });
+        if (userWin && lvId !== 'easy' && g.spring) ach.push({ id: 'spring', label: '打出春天' });
+        if (lvId !== 'easy' && (Number(g.mult) || 1) >= 4) ach.push({ id: 'bomb', label: '炸弹翻倍局' });
         if (g.daily) ach.push({ id: 'daily', label: '完成每日牌局' });
         if (g.challenge) ach.push({ id: 'challenge' + g.challenge, label: '残局第 ' + g.challenge + ' 关' });
         if (stars === 3) ach.push({ id: 'star3', label: '残局三星通关' });
@@ -1526,10 +1562,11 @@
   }
 
   function aiSpeedMul() {
-    const sp = (load().speed || 'normal');
-    return sp === 'fast' ? 0.55 : (sp === 'slow' ? 1.5 : 1);
+    const sp = (load().speed || 'slow');
+    if (GP) return GP.speedMul(sp);
+    return sp === 'fast' ? 0.55 : (sp === 'slow' ? 1.8 : 1);
   }
-  function aiLevel() { return load().level || 'normal'; }
+  function aiLevel() { return load().level || 'easy'; }
   function aiDelay(kind) {
     let base = kind === 'bid' ? (1000 + Math.random() * 900) : (1400 + Math.random() * 1200);
     if (kind === 'play') base = (1100 + Math.random() * 1100);
@@ -2013,16 +2050,22 @@
   }
   function prefsHtml() {
     const d = load();
-    const sp = { fast: '快', normal: '正常', slow: '慢' }[d.speed || 'normal'] || '正常';
-    const lv = { easy: '简单', normal: '普通', hard: '困难' }[d.level || 'normal'] || '普通';
+    const sp = ['fast', 'normal', 'slow'].indexOf(d.speed) >= 0 ? d.speed : 'slow';
+    const lv = ['easy', 'normal', 'hard'].indexOf(d.level) >= 0 ? d.level : 'easy';
     const vol = d.vol == null ? 70 : d.vol;
-    return '<div class="ddz-prefs">' +
-      '<button class="ddz-pref" type="button" data-ddz-speed>AI 速度：' + sp + '</button>' +
-      '<button class="ddz-pref" type="button" data-ddz-level>AI 难度：' + lv + '</button>' +
-      '<button class="ddz-pref" type="button" data-ddz-vol>音效音量：' + vol + '%</button>' +
-      '<button class="ddz-pref" type="button" data-ddz-music>背景音乐：' + (d.music ? '开' : '关') + '</button>' +
-      '<button class="ddz-pref" type="button" data-ddz-autochat>赛后自动发聊天：' + (d.autoChat ? '开' : '关') + '</button>' +
-    '</div>';
+    const diffSeg = GP ? GP.segHtml('ddz', 'diff', lv, null, '挑战难度') : '';
+    const speedSeg = GP ? GP.segHtml('ddz', 'speed', sp, null, '游戏速度') : '';
+    return '<div class="ddz-config">' +
+        '<div class="ddz-pref-row"><span class="ddz-pref-label">挑战难度</span>' + diffSeg + '</div>' +
+        '<div class="ddz-pref-row"><span class="ddz-pref-label">游戏速度</span>' + speedSeg + '</div>' +
+        '<p class="ddz-tip ddz-pref-note">简单：AI 叫地主 / 加倍更保守、少炸；困难：更敢抢地主、加倍，算牌与保牌更紧。</p>' +
+        '<button class="ddz-reset-btn" type="button" data-ddz-reset-prefs>恢复默认：简单 · 慢</button>' +
+      '</div>' +
+      '<div class="ddz-prefs">' +
+        '<button class="ddz-pref" type="button" data-ddz-vol>音效音量：' + vol + '%</button>' +
+        '<button class="ddz-pref" type="button" data-ddz-music>背景音乐：' + (d.music ? '开' : '关') + '</button>' +
+        '<button class="ddz-pref" type="button" data-ddz-autochat>赛后自动发聊天：' + (d.autoChat ? '开' : '关') + '</button>' +
+      '</div>';
   }
   function counterHtml(g) {
     if (!UI.counterOpen) return '';
@@ -2120,7 +2163,7 @@
     const d = load();
     const r = d.room;
     if (!r) {
-      return '<div class="ddz ddz-lobby">' +
+      return '<div class="ddz ddz-lobby' + speedCls() + '">' +
         '<section class="ddz-panel ddz-hero">' +
           soundBtnHtml('corner') +
           '<div class="ddz-hero-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-ddz"/></svg></div>' +
@@ -2144,7 +2187,7 @@
     const logs = (r.log || []).slice(-5).reverse().map(function (x) {
       return '<div class="ddz-log-row">' + esc(x && x.text || '') + '</div>';
     }).join('');
-    return '<div class="ddz ddz-lobby">' +
+    return '<div class="ddz ddz-lobby' + speedCls() + '">' +
       '<section class="ddz-panel ddz-room-card">' +
         '<div class="ddz-room-head">' +
           '<div><span class="ddz-kicker">我的房间</span><b class="ddz-room-code">#' + esc(r.code) + '</b></div>' +
@@ -2499,9 +2542,9 @@
       '<div class="ddz-turnline live" aria-hidden="true"><i></i><span class="ddz-turn-sec">' + turnSecOf(g) + 's</span></div>' : '';
     const autoBadge = g.auto ? ' <em class="ddz-auto-tag">托管中</em>' : '';
     const mingBadge = (g.ming && g.ming[0]) ? ' <em class="ddz-ming-tag">明牌</em>' : '';
-    return '<div class="ddz ddz-game' + (waiting ? ' waiting' : '') + (bombLast ? ' bomb-fx' : '') + '">' +
+    return '<div class="ddz ddz-game' + (waiting ? ' waiting' : '') + (bombLast ? ' bomb-fx' : '') + speedCls() + '">' +
       '<div class="ddz-game-top">' +
-        '<span class="ddz-roomcode">房间 #' + esc(r.code) + '</span>' +
+        '<span class="ddz-roomcode">房间 #' + esc(r.code) + ' · 难度 ' + esc(({ easy: '简单', normal: '普通', hard: '困难' }[aiLevel()] || '简单')) + ' · 速度 ' + esc(SPEEDS[load().speed || 'slow'] ? SPEEDS[load().speed || 'slow'].label : '慢') + '</span>' +
         '<span class="ddz-game-right"><button class="ddz-op-btn ddz-counter-btn' + (UI.counterOpen ? ' on' : '') + '" type="button" data-ddz-counter>记牌</button><span class="ddz-mult">倍数 ×' + (g.mult || 1) + '</span>' + soundBtnHtml() + '</span>' +
       '</div>' +
       (RAND.randomHtml ? '<div class="yrand-bar">' + RAND.randomHtml(ensureRand(g)) + '</div>' : '') +
@@ -2562,6 +2605,11 @@
     load();
     if (!UI.root || !isActive()) return;
     if (tickInvites()) save();
+    const panelEl = H.panel || document.getElementById('panel');
+    if (panelEl && panelEl.style && panelEl.style.setProperty) {
+      const spd = SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'] || SPEEDS.slow;
+      panelEl.style.setProperty('--gspd', String(spd.mul));
+    }
     const focusInfo = captureFocus();
     const r = DB.room;
     const oldLobby = UI.root.querySelector('.ddz-lobby');
@@ -2577,7 +2625,7 @@
     restoreFocus(focusInfo);
     if (UI.dealAnim) {
       clearTimeout(UI.dealTimer);
-      UI.dealTimer = setTimeout(function () { UI.dealAnim = false; }, 900);
+      UI.dealTimer = setTimeout(function () { UI.dealAnim = false; }, Math.round(900 * (DB.speed === 'fast' ? 0.55 : (DB.speed === 'slow' ? 1.7 : 1))));
     }
     schedule();
     paintPage();
@@ -2697,12 +2745,47 @@
       renderRoot();
       return;
     }
+    if (ds.ddzResetPrefs != null) {
+      DB.level = 'easy';
+      if (GP) GP.setSpeed('slow');
+      DB.speed = 'slow';
+      save();
+      toast('已恢复默认：挑战难度简单 · 速度慢');
+      sfx('select');
+      renderRoot();
+      return;
+    }
+    if (ds.ddzDiffOpt != null) {
+      const next = ['easy', 'normal', 'hard'].indexOf(ds.ddzDiffOpt) >= 0 ? ds.ddzDiffOpt : 'easy';
+      if (DB.level !== next) {
+        DB.level = next;
+        save();
+        toast('挑战难度：' + ({ easy: '简单', normal: '普通', hard: '困难' }[DB.level]));
+        sfx('select');
+        renderRoot();
+      }
+      return;
+    }
+    if (ds.ddzSpeedOpt != null) {
+      const next = ['fast', 'normal', 'slow'].indexOf(ds.ddzSpeedOpt) >= 0 ? ds.ddzSpeedOpt : 'slow';
+      if (DB.speed !== next) {
+        if (GP) GP.setSpeed(next);
+        DB.speed = next;
+        save();
+        toast('游戏速度：' + ({ fast: '快', normal: '正常', slow: '慢' }[DB.speed]));
+        sfx('select');
+        renderRoot();
+      }
+      return;
+    }
     if (ds.ddzSpeed != null) {
       const order = ['fast', 'normal', 'slow'];
-      const cur = load().speed || 'normal';
-      DB.speed = order[(order.indexOf(cur) + 1) % order.length];
+      const cur = load().speed || 'slow';
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      if (GP) GP.setSpeed(next);
+      DB.speed = next;
       save();
-      toast('AI 速度：' + ({ fast: '快', normal: '正常', slow: '慢' }[DB.speed]));
+      toast('游戏速度：' + ({ fast: '快', normal: '正常', slow: '慢' }[DB.speed]));
       renderRoot();
       return;
     }
@@ -2719,7 +2802,7 @@
     }
     if (ds.ddzLevel != null) {
       const order = ['easy', 'normal', 'hard'];
-      const cur = load().level || 'normal';
+      const cur = load().level || 'easy';
       DB.level = order[(order.indexOf(cur) + 1) % order.length];
       save();
       toast('AI 难度：' + ({ easy: '简单', normal: '普通', hard: '困难' }[DB.level]));

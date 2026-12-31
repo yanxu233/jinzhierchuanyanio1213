@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<script src="../../src/shared/idb-storage.js?v=30cf2320b7"></script>
+<script src="../../src/shared/idb-storage.js?v=a2425a9f8c"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
 <meta name="theme-color" content="#f0f0f0">
 <meta name="description" content="yanio · 蓝黑夜里的极光与字卡。">
@@ -50,7 +50,7 @@ window.addEventListener('error', function(e){
 <link rel="stylesheet" href="../../src/css/chat/plus.css?v=e4a3c92bf6">
 <link rel="stylesheet" href="../../src/css/chat/pov.css?v=3a15ecee70">
 <link rel="stylesheet" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
-<link rel="stylesheet" href="../../src/css/chat/mobile.css?v=cd05e44b85">
+<link rel="stylesheet" href="../../src/css/chat/mobile.css?v=a8e7077ddd">
 <link rel="stylesheet" href="../../src/css/chat/night.css?v=423415e312">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night；父页切开关走 storage / postMessage */
@@ -69,6 +69,40 @@ window.addEventListener('error', function(e){
   window.addEventListener('storage', function(e){ if(e && e.key === 'yanio.system.v1') read(); });
   window.addEventListener('message', function(e){
     if(e && e.data && e.data.type === 'yanio:night') apply(!!e.data.on);
+  });
+})();
+</script>
+<script type="text/plain" data-idb-defer>
+/* 流畅模式：读父页写的 yanio.system.v1，旧 iOS / 低配 / 省流量首帧挂 html.perf-lite；
+   父页切开关或运行时掉帧自适应走 postMessage（手机里的嵌套聊天框一并转发） */
+(function(){
+  function low(){
+    try { return !!(window.YanioPerfDetect && window.YanioPerfDetect.deviceLow()); } catch(e) { return false; }
+  }
+  function onNow(){
+    try {
+      var s = JSON.parse(localStorage.getItem('yanio.system.v1') || 'null');
+      return !(s && s.perf && s.perf.on === false);
+    } catch(e) { return true; }
+  }
+  function apply(lite){
+    lite = !!lite;
+    document.documentElement.classList.toggle('perf-lite', lite);
+    try { window.__yanioPerfLiteActive = lite; } catch(e) {}
+    try {
+      var list = document.querySelectorAll('iframe');
+      for (var i = 0; i < list.length; i++) {
+        try { if (list[i].contentWindow) list[i].contentWindow.postMessage({ type: 'yanio:perf', lite: lite }, '*'); } catch(e) {}
+      }
+    } catch(e) {}
+  }
+  function read(){ apply(onNow() && low()); }
+  read();
+  window.addEventListener('storage', function(e){ if(e && e.key === 'yanio.system.v1') read(); });
+  window.addEventListener('message', function(e){
+    if(!e || !e.data || e.data.type !== 'yanio:perf') return;
+    if (typeof e.data.lite === 'boolean') apply(e.data.lite);
+    else read();
   });
 })();
 </script>
@@ -592,9 +626,9 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/shared/materials.js?v=65877e3e04"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=f039d096f9"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/contact-switch.js?v=ef6d470785"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/status.js?v=ad1df8adaa"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/status.js?v=b6f9ae1828"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/poke.js?v=02b433f16e"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/favorites.js?v=c5b8b948af"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/favorites.js?v=bf440c1f81"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/actions.js?v=e88582d942"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/voice.js?v=e3a55ef141"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/settings.js?v=26157075b3"></script>

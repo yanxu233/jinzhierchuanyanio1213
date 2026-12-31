@@ -15,6 +15,7 @@
     if (pt) pt.textContent = t;
   }
   tick();
-  setInterval(tick, 30000);
+  setInterval(function () { if (!document.hidden) tick(); }, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
   H.tick = tick;
 })();

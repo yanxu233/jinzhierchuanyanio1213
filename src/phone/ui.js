@@ -25,19 +25,9 @@
     try { return C.list() || []; } catch (e) { return []; }
   }
 
-  /* 手机上的应用：聊天（七个聊天框）/ 小应用（8 个原生小应用） */
-  const HOME_SECTIONS = [
-    { key: 'chat', title: '聊天', rows: [
-      ['chat', 'sms', 'moments'],
-      ['qchat', 'vchat', 'tchat'],
-      ['music']
-    ] },
-    { key: 'tools', title: '小应用', rows: [
-      ['calls', 'album', 'camera'],
-      ['browser', 'weather', 'favs'],
-      ['health', 'notes']
-    ] }
-  ];
+  /* 桌面排版对齐主站「我的桌面」：四列宫格 + 底部 Dock */
+  const HOME_GRID = ['chat', 'moments', 'qchat', 'vchat', 'browser', 'music', 'tchat', 'weather', 'favs', 'health', 'notes'];
+  const HOME_DOCK = ['calls', 'sms', 'album', 'camera'];
   const ACCOUNT_KEYS = { chat: 'chat', sms: 'sms', moments: 'moments', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: 'music' };
   function currentCid() {
     try {
@@ -67,6 +57,138 @@
       if (key === 'yanio.music.v1') return Math.max(0, Math.floor(Number(doc && doc.dms && doc.dms[cid] && doc.dms[cid].unread) || 0));
     } catch (e) {}
     return 0;
+  }
+
+  /* ---------------- 锁屏通知：真实未读 + 手机新内容 + 系统记录 ---------------- */
+  function readJson(key) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function previewMsg(m) {
+    if (!m) return '';
+    const kind = m.kind || m.type || 'text';
+    if (kind === 'pic' || kind === 'image') return '[图片]' + (m.text && m.text !== '[图片]' ? ' ' + m.text : '');
+    if (kind === 'sticker') return '[表情] ' + (m.text || '');
+    if (kind === 'emoji') return m.text || '[表情]';
+    if (kind === 'voice') return '[语音 ' + (Number(m.dur) || 4) + '″]';
+    if (kind === 'poke') return '拍了拍你';
+    if (kind === 'card') return String((m.card && m.card.quote) || m.text || '[卡片]');
+    if (kind === 'gift') return '[礼物] ' + (m.text || '');
+    if (kind === 'packet') return '[红包] ' + (m.text || '');
+    if (kind === 'transfer') return '[转账] ' + (m.text || '');
+    if (kind === 'file') return '[文件] ' + (m.text || '');
+    if (kind === 'dice') return '[骰子]';
+    return String(m.text || '').replace(/\s+/g, ' ').slice(0, 80);
+  }
+  function lastFromList(list, pred) {
+    if (!Array.isArray(list)) return null;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      if (m && pred(m)) return m;
+    }
+    return null;
+  }
+  function boxPreview(key, cid) {
+    try {
+      if (key === 'chat') {
+        const doc = readJson('yanio.chat.v1');
+        const m = lastFromList(doc && doc.messages, (x) => x && x.from === 'ta' && !x.viaPhone && !x.fwd && x.kind !== 'quiet');
+        return { text: previewMsg(m), at: Number(m && m.at) || 0 };
+      }
+      if (key === 'sms' || key === 'moments') {
+        const home = (Y.phoneAppsShared && Y.phoneAppsShared.home()) || {};
+        const tid = (key === 'sms' ? 'sms-' : 'dm-') + cid;
+        const th = (home.sms || []).find((t) => t && t.id === tid);
+        const m = lastFromList(th && th.msgs, (x) => x && x.from === 'them' && !x.viaPhone && !x.fwd);
+        return { text: previewMsg(m), at: Number(m && m.at) || 0 };
+      }
+      if (key === 'qchat') {
+        const doc = readJson('yanio.qchat.v1');
+        const th = doc && doc.threads && doc.threads[cid];
+        const m = lastFromList(th && th.msgs, (x) => x && x.from === 'ta' && !x.recalled);
+        return { text: previewMsg(m), at: Number(m && m.at) || 0 };
+      }
+      if (key === 'vchat') {
+        const doc = readJson('yanio.vchat.v1');
+        const arr = doc && doc.chats && doc.chats[cid];
+        const m = lastFromList(arr, (x) => x && x.from === 'them');
+        return { text: previewMsg(m), at: Number(m && m.at) || 0 };
+      }
+      if (key === 'tchat') {
+        const doc = readJson('yanio.tchat.v1');
+        const th = doc && doc.chats && doc.chats[cid];
+        const m = lastFromList(th && th.messages, (x) => x && x.from === 'ta');
+        return { text: previewMsg(m), at: Number(m && m.at) || 0 };
+      }
+      if (key === 'music') {
+        const doc = readJson('yanio.music.v1');
+        const th = doc && doc.dms && doc.dms[cid];
+        const m = lastFromList(th && th.messages, (x) => x && x.from === 'ta');
+        return { text: previewMsg(m), at: Number(m && m.at) || 0 };
+      }
+    } catch (e) {}
+    return { text: '', at: 0 };
+  }
+  const LOCK_BOX_LABELS = { chat: '聊天', sms: '短信', moments: '动态私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' };
+  function freshAt(x) { return Number(x && (x.genAt || x.at)) || 0; }
+  function lockNotifItems(d) {
+    if (!d) return [];
+    const now = Date.now();
+    const cid = currentCid();
+    const lastOpen = Number(d.lastOpen) || 0;
+    const items = [];
+    function push(app, title, text, at, orderAt, kind) {
+      if (!app) return;
+      items.push({ app: app, title: String(title || ''), text: String(text || ''), at: Number(at) || now, orderAt: Number(orderAt) || Number(at) || 0, kind: kind || '' });
+    }
+    ['chat', 'sms', 'moments', 'qchat', 'vchat', 'tchat', 'music'].forEach((key) => {
+      if (!tileAccountOn(key)) return;
+      const n = tileUnread(key);
+      if (!(n > 0)) return;
+      const pv = boxPreview(key, cid);
+      const at = pv.at || now;
+      push(key, (LOCK_BOX_LABELS[key] || META[key].label) + ' · ' + (n > 99 ? '99+' : n) + ' 条未读', pv.text || '有新消息', at, at, 'unread');
+    });
+    const photos = (d.photos || []).filter((x) => x && freshAt(x) > lastOpen);
+    let shots = [];
+    try {
+      const arr = JSON.parse(localStorage.getItem('yanio.phone.shots.v1.' + ((d && d.id) || cid)) || '[]');
+      if (Array.isArray(arr)) shots = arr.filter((x) => x && freshAt(x) > lastOpen);
+    } catch (e) { shots = []; }
+    if (photos.length || shots.length) {
+      const albumItems = photos.map((p) => ({ t: freshAt(p) || Number(p.at) || now, at: Number(p.at) || now, text: '拍下了「' + (p.name || '一张照片') + '」' }))
+        .concat(shots.map((p) => ({ t: freshAt(p) || Number(p.at) || now, at: Number(p.at) || now, text: '截下了一张聊天截图' })));
+      albumItems.sort((a, b) => b.t - a.t);
+      const top = albumItems[0];
+      push('album', '相册 · 新内容' + (albumItems.length > 1 ? ' ' + albumItems.length + ' 项' : ''), top.text, top.at, top.t, 'fresh');
+    }
+    const searches = (d.search || []).filter((x) => x && x.src !== 'caught' && freshAt(x) > lastOpen);
+    if (searches.length) {
+      searches.sort((a, b) => freshAt(b) - freshAt(a));
+      const top = searches[0];
+      push('browser', '浏览器 · 搜索记录' + (searches.length > 1 ? ' ' + searches.length + ' 条' : ''), '搜索了「' + (top.q || '…') + '」', Number(top.at) || now, freshAt(top), 'fresh');
+    }
+    const whispers = (d.whispers || []).filter((x) => x && freshAt(x) > lastOpen);
+    if (whispers.length) {
+      whispers.sort((a, b) => freshAt(b) - freshAt(a));
+      const top = whispers[0];
+      const txt = String(top.text || '').replace(/\s+/g, ' ').trim();
+      push('notes', '备忘录 · 写了又删' + (whispers.length > 1 ? ' ' + whispers.length + ' 条' : ''), txt ? '「' + (txt.length > 48 ? txt.slice(0, 47) + '…' : txt) + '」' : '留下了一条未发送的话', Number(top.at) || now, freshAt(top), 'fresh');
+    }
+    const sys = (d.notifications || []).filter((n) => n && n.app && Number(n.at) >= lastOpen - 500);
+    sys.forEach((n) => {
+      if ((n.app === 'album' || n.app === 'browser' || n.app === 'calls') && n.title !== '锁屏记录') return;
+      push(n.app, n.title || '通知', n.text || '', n.at, n.at, 'sys');
+    });
+    items.sort((a, b) => (b.orderAt || b.at) - (a.orderAt || a.at));
+    const seen = {};
+    const out = [];
+    items.forEach((it) => {
+      const k = [it.app, it.title, it.text, Math.round((it.at || 0) / 1000)].join('|');
+      if (seen[k]) return;
+      seen[k] = 1;
+      out.push(it);
+    });
+    return out;
   }
   function tileUnread(key) {
     if (!tileAccountOn(key)) return 0;
@@ -147,7 +269,7 @@
       }).join('') + '</svg>';
   }
 
-  /* 主页态：左上是 yanio 字标，右上显示信号 / Wi-Fi / 电量 / 数字；
+  /* 主页态：左上是 yanio 字标，右上是时刻 / 信号 / Wi-Fi / 电量（和主站桌面同一套状态栏）；
      锁屏态不再重复显示状态栏时刻（大时钟已经够了）。 */
   function statusBar(mode) {
     const d = data();
@@ -161,10 +283,10 @@
         : lock ? '<span class="ps-brand ps-lockmark">yanio</span>'
         : '<span class="ps-time">' + U.clock() + '</span>') +
       '<span class="ps-icons">' +
+      (home ? '<b class="ps-time">' + U.clock() + '</b>' : '') +
       signalHtml(d.signal) +
       WIFI +
       batteryHtml(d.battery) +
-      (home ? '<span class="ps-num">' + U.clamp(Number(d.battery) || 0, 0, 100) + '</span>' : '') +
       '</span>';
   }
 
@@ -190,13 +312,19 @@
     return A.icon(m.ico);
   }
 
+  function notifTime(ts) {
+    const k = U.dayKey(ts);
+    if (k === U.todayKey()) return U.hm(ts);
+    const d = new Date(Number(ts) || Date.now());
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
   function notifications(d) {
-    const list = (d.notifications || []).slice(0, 3);
+    const list = lockNotifItems(d).slice(0, 3);
     if (!list.length) return '<div class="notif-empty">没有新的通知。</div>';
     return list.map((n) => '<div class="notif" data-notif-app="' + U.esc(n.app) + '" role="button" tabindex="0">' +
       '<span class="n-ico">' + notifIcon(n.app) + '</span>' +
       '<span class="n-main"><b>' + U.esc(n.title) + '</b><span>' + U.esc(n.text) + '</span></span>' +
-      '<time class="n-time">' + U.hm(n.at) + '</time>' +
+      '<time class="n-time">' + U.esc(notifTime(n.at)) + '</time>' +
       '</div>').join('');
   }
 
@@ -245,11 +373,65 @@
     const pending = UIX.pendingApp;
     UIX.pendingApp = '';
     if (pending) {
-      unlock(true);
+      if (!unlock({ source: 'sneak' })) { renderLock(); return; }
       setTimeout(function () { go(pending); }, 60);
     } else {
       renderLock();
     }
+  }
+
+  /* 申请 / 偷进状态：guard = 被察觉后的一段时间内只能申请；cooldown = 申请被拒后的冷却 */
+  function lockStatus(d) {
+    const now = Date.now();
+    const apply = (d && d.apply) || {};
+    const guardUntil = Number(d && d.guardUntil) || 0;
+    return {
+      guard: guardUntil > now,
+      guardLeft: Math.max(0, guardUntil - now),
+      cooldownLeft: Math.max(0, (Number(apply.failUntil) || 0) - now)
+    };
+  }
+  function fmtWait(ms) {
+    const sec = Math.ceil(Math.max(0, ms) / 1000);
+    if (sec <= 0) return '';
+    if (sec < 60) return sec + ' 秒';
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ' 分' + (s ? ' ' + s + ' 秒' : '钟');
+  }
+  function lockSubText(d, st) {
+    const today = U.todayKey();
+    const caught = d.caught && d.caught.day === today ? Number(d.caught.n) || 0 : 0;
+    let s = d.peeks ? '已经解锁过 ' + d.peeks + ' 次' : '锁屏很安静';
+    if (caught) s += ' · 今天被察觉 ' + caught + ' 次';
+    if (st.guard) s += ' · 刚被察觉，只能申请';
+    else if (st.cooldownLeft > 0) s += ' · 刚才没同意，' + fmtWait(st.cooldownLeft) + '后再问';
+    return s;
+  }
+  function lockPeekText(d, st) {
+    if (st.guard) return '梦角好像发现了，现在只能申请看手机';
+    if (st.cooldownLeft > 0) return '先别碰了，等梦角松口';
+    return d.peeks ? '梦角把手机放在桌上 · 上滑偷看' : '锁屏很安静 · 上滑偷看';
+  }
+  function refreshLockNotifs() {
+    const d = data();
+    const box = $('#phone-body') && $('#phone-body').querySelector('.lock-notifs');
+    if (d && box) box.innerHTML = notifications(d);
+  }
+  function refreshLockStatus() {
+    const d = data();
+    const body = $('#phone-body');
+    if (!d || !body || !body.querySelector('.lock')) return;
+    const st = lockStatus(d);
+    const chip = body.querySelector('.lock-chip');
+    if (chip) chip.innerHTML = A.icon('lock') + U.esc(st.guard ? '需要申请' : '已锁定');
+    const sub = body.querySelector('.lock-sub-text');
+    if (sub) sub.textContent = lockSubText(d, st);
+    const apply = body.querySelector('.lock-apply');
+    if (apply) apply.classList.toggle('cooling', st.cooldownLeft > 0);
+    const pill = body.querySelector('.unlock-pill');
+    if (pill) pill.classList.toggle('guard', st.guard);
+    const peek = body.querySelector('.lock-peek');
+    if (peek) peek.textContent = lockPeekText(d, st);
   }
 
   function renderLock() {
@@ -258,9 +440,7 @@
     const d = data();
     const date = new Date();
     const wd = '日一二三四五六'[date.getDay()];
-    const today = U.todayKey();
-    const caught = d.caught.day === today ? d.caught.n : 0;
-    const peeks = d.peeks ? '已经解锁过 ' + d.peeks + ' 次' : '锁屏很安静';
+    const st = lockStatus(d);
     const pname = String((p && p.name) || '').trim();
     const owner = (d.phoneName && d.phoneName.indexOf('联系人') < 0) ? d.phoneName : ((pname && pname !== '联系人' && pname !== 'TA' ? pname : '梦角') + '的手机');
     const heartPill = Y.phoneHeart ? Y.phoneHeart.lockPill(d) : '';
@@ -268,24 +448,24 @@
       '<div class="lock">' +
       '<div class="lock-top">' +
         '<span class="lock-date">' + (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日 · 周' + wd + '</span>' +
-        '<span class="lock-chip">' + A.icon('lock') + '已锁定</span>' +
+        '<span class="lock-chip">' + A.icon('lock') + U.esc(st.guard ? '需要申请' : '已锁定') + '</span>' +
       '</div>' +
       '<div class="lock-hero">' +
         '<div class="lock-clock">' + U.clock() + '</div>' +
         '<div class="lock-owner">' + U.esc(owner) + '</div>' +
-        '<div class="lock-sub"><i></i><span>' + U.esc(peeks) + (caught ? ' · 今天被察觉 ' + caught + ' 次' : '') + '</span></div>' +
+        '<div class="lock-sub"><i></i><span class="lock-sub-text">' + U.esc(lockSubText(d, st)) + '</span></div>' +
         (heartPill ? '<div class="lock-heart-row">' + heartPill + '</div>' : '') +
       '</div>' +
       '<div class="lock-notifs">' + notifications(d) + '</div>' +
       '<div class="lock-bottom">' +
         (contactChoices().length > 1 ? '<button class="lock-switch-contact" type="button" data-phone-choose>切换联系人 · ' + U.esc(contactChoices().length) + ' 位</button>' : '') +
-        '<button class="lock-apply" type="button" data-apply>申请看手机</button>' +
+        '<button class="lock-apply' + (st.cooldownLeft > 0 ? ' cooling' : '') + '" type="button" data-apply>申请看手机</button>' +
         '<div class="lock-actions">' +
           '<button class="lock-round" type="button" data-lock-app="camera" aria-label="相机">' + A.icon('camera') + '</button>' +
-          '<button class="unlock-pill" type="button" data-unlock><i></i><span>偷偷进入手机</span></button>' +
+          '<button class="unlock-pill' + (st.guard ? ' guard' : '') + '" type="button" data-unlock><i></i><span>偷偷进入手机</span></button>' +
           '<button class="lock-round" type="button" data-lock-app="album" aria-label="相册">' + A.icon('album') + '</button>' +
         '</div>' +
-        '<div class="lock-peek">' + (d.peeks ? '梦角把手机放在桌上 · 上滑偷看' : '锁屏很安静 · 上滑偷看') + '</div>' +
+        '<div class="lock-peek">' + U.esc(lockPeekText(d, st)) + '</div>' +
       '</div>' +
       '</div>' +
       '<div class="pheart-sheet" id="lock-heart-sheet" hidden></div>';
@@ -308,14 +488,22 @@
   }
 
   function applyPhone() {
-    if (Math.random() < 0.62) {
-      UIX.unlocked = true;
-      UIX.chatUnread = hasChatUnread();
-      renderHome();
-      U.toast('梦角把手机递给了你');
-    } else {
-      U.toast('梦角把手机收了回去');
+    if (UIX.unlocked) return;
+    if (!PD || typeof PD.tryApply !== 'function') return;
+    const res = PD.tryApply();
+    if (!res) return;
+    if (res.cooldown) {
+      U.toast('先等一会儿，' + fmtWait(res.cooldownLeft) + '后再问');
+      return;
     }
+    if (res.ok) {
+      const line = res.line || '';
+      unlock({ source: 'apply' });
+      U.toast('梦角把手机递给了你' + (line ? ' · 「' + line + '」' : ''));
+      return;
+    }
+    renderLock();
+    U.toast('梦角没同意' + (res.line ? ' · 「' + res.line + '」' : ''));
   }
 
   function bindLock() {
@@ -351,7 +539,7 @@
         if (scrollable) return;
         if (swipe.scrollTop !== scrollTop0) return;
         const dx = e.clientX - x0, dy = y0 - e.clientY;
-        if (dy > 26 && Math.abs(dx) < 46) unlock();
+        if (dy > 26 && Math.abs(dx) < 46) unlock({ source: 'sneak' });
       });
       swipe.addEventListener('pointercancel', () => { pid = null; });
     }
@@ -372,15 +560,19 @@
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         const app = el.dataset.lockApp;
-        unlock(true);
+        if (!unlock({ source: 'sneak' })) return;
         setTimeout(() => go(app), 220);
       });
     });
     document.querySelectorAll('[data-notif-app]').forEach((el) => {
-      el.addEventListener('click', () => {
+      const openNotif = () => {
         const app = el.dataset.notifApp;
-        unlock(true);
+        if (!unlock({ source: 'sneak' })) return;
         setTimeout(() => go(app), 220);
+      };
+      el.addEventListener('click', openNotif);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNotif(); }
       });
     });
     document.querySelectorAll('[data-lock-heart]').forEach((el) => {
@@ -400,7 +592,7 @@
         }
         if (e.target.closest('[data-heart-open]')) {
           closeLockHeart();
-          unlock(true);
+          if (!unlock({ source: 'sneak' })) return;
           setTimeout(() => go('health'), 220);
         }
       });
@@ -413,8 +605,8 @@
     if (!m) return '';
     const off = !tileAccountOn(key);
     const unread = tileUnread(key);
-    const dot = !dock && !off && !unread && key === 'chat' && UIX.chatUnread;
-    const badge = !dock && unread > 0 ? '<i class="tile-badge" aria-label="' + unread + ' 条未读">' + (unread > 99 ? '99+' : String(unread)) + '</i>' : '';
+    const dot = !off && !unread && key === 'chat' && UIX.chatUnread;
+    const badge = unread > 0 ? '<i class="tile-badge" aria-label="' + unread + ' 条未读">' + (unread > 99 ? '99+' : String(unread)) + '</i>' : '';
     return '<button class="tile' + (dock ? ' dock-tile' : '') + (off ? ' off' : '') + '" type="button" data-app="' + key + '"' +
       ' aria-label="' + U.esc(m.label + (off ? ' · 未开通' : '')) + '"' + (off ? ' title="未开通 · 点开查看"' : '') + '>' +
       '<span class="tile-ico">' + A.icon(m.ico) + '</span>' +
@@ -423,18 +615,63 @@
       badge + (dot ? '<i class="tile-dot"></i>' : '') + '</button>';
   }
 
+  function homeWeather() {
+    try { return window.Y && typeof Y.phoneWeather === 'function' ? Y.phoneWeather() : null; } catch (e) { return null; }
+  }
+  function homeQuote() {
+    try {
+      const msgs = Y.chat && typeof Y.chat.messages === 'function' ? Y.chat.messages() : [];
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        const m = msgs[i];
+        if (!m || m.recalled || m.quiet) continue;
+        if (m.from !== 'me' && m.from !== 'ta') continue;
+        if (m.kind && m.kind !== 'text') continue;
+        const t = String(m.text || '').trim();
+        if (!t || /视频通话|语音通话|通话·|通话中/.test(t)) continue;
+        return t.slice(0, 90);
+      }
+    } catch (e) {}
+    return '把今天记下来。';
+  }
+
   function renderHome() {
     shellMode('home');
-    const secs = HOME_SECTIONS.map((sec) =>
-      '<section class="home-sec" data-sec="' + sec.key + '">' +
-        '<h3 class="home-sec-title">' + U.esc(sec.title) + '</h3>' +
-        sec.rows.map((row) => '<div class="grid' + (row.length < 3 ? (row.length === 2 ? ' grid-pair' : ' grid-solo') : '') + '">' + row.map((k) => tile(k, false)).join('') + '</div>').join('') +
-      '</section>'
-    ).join('');
+    const p = profile() || {};
+    const nowD = new Date();
+    const w = homeWeather();
+    const wIco = w && w.cond && w.cond.ic === 'sun' ? 'sun' : 'cloud';
+    const weatherCard = '<button class="ph-card ph-weather" type="button" data-app="weather" aria-label="天气">' +
+      '<span class="ph-kicker"><span>实时天气</span><span>' + U.esc(w && w.cond ? w.cond.name : '') + '</span></span>' +
+      '<span class="ph-wmain">' +
+        '<b class="ph-temp">' + (w ? U.esc(w.temp + '°') : '--°') + '</b>' +
+        '<span class="ph-wico" aria-hidden="true">' + A.icon(wIco) + '</span>' +
+      '</span>' +
+      '<span class="ph-wfoot">' +
+        (w ? '<span>' + U.esc(w.cond.name) + '</span><em>最高 ' + U.esc(w.high + '°') + ' · 最低 ' + U.esc(w.low + '°') + '</em>'
+           : '<span>点开看看 TA 的天气</span>') +
+      '</span>' +
+    '</button>';
+    const calCard = '<div class="ph-card ph-cal" role="group" aria-label="日历">' +
+      '<span class="ph-kicker"><span>' + (nowD.getMonth() + 1) + ' 月 · 周' + '日一二三四五六'[nowD.getDay()] + '</span><em>' + nowD.getFullYear() + '</em></span>' +
+      '<b class="ph-day">' + nowD.getDate() + '</b>' +
+      '<span class="ph-wfoot"><span>' + U.esc((p.name || '联系人') + ' 的手机') + '</span></span>' +
+    '</div>';
+    const wall = '<section class="ph-wall" aria-label="今日留言">' +
+      '<span class="ph-wall-avas">' +
+        '<span class="avatar ph-wall-ava">' + U.personIcon() + '</span>' +
+        '<span class="avatar ph-wall-ava">' + U.personIcon() + '</span>' +
+      '</span>' +
+      '<span class="ph-wall-handle">@' + U.esc(p.name || 'yanio') + '</span>' +
+      '<p class="ph-wall-quote">' + U.esc(homeQuote()) + '</p>' +
+    '</section>';
+    const apps = HOME_GRID.map((k) => tile(k, false)).join('');
+    const dock = HOME_DOCK.map((k) => tile(k, true)).join('');
     $('#phone-body').innerHTML =
-      '<div class="home-wrap">' +
-      '<div class="home-clock" id="home-clock">' + U.clock() + '</div>' +
-      '<div class="home-apps">' + secs + '</div>' +
+      '<div class="home-wrap ph-home">' +
+        wall +
+        '<section class="ph-widgets" aria-label="桌面小组件">' + weatherCard + calCard + '</section>' +
+        '<div class="ph-apps" aria-label="应用">' + apps + '</div>' +
+        '<nav class="dock" aria-label="常用应用">' + dock + '</nav>' +
       '</div>';
     bindHome();
     statusBar('home');
@@ -565,13 +802,23 @@
     });
   }
 
-  /* ---------------- 解锁 / 开关 ---------------- */
-  function unlock(fromNotif) {
+  /* ---------------- 解锁 / 开关 ----------------
+     source='apply' 是 TA 同意后的解锁（不掷被察觉）；source='sneak' 是偷偷进入（可能被察觉，
+     被察觉后在 guard 时间窗内只能申请看手机）。返回是否成功解锁。 */
+  function unlock(opts) {
+    const source = opts && typeof opts === 'object' && opts.source === 'apply' ? 'apply' : 'sneak';
     if (!UIX.unlocked) {
+      if (source === 'sneak') {
+        const st = PD.applyStatus ? PD.applyStatus() : null;
+        if (st && st.guard) {
+          U.toast('梦角好像发现了，先申请看手机吧');
+          return false;
+        }
+      }
       UIX.unlocked = true;
       /* 必须赶在 onUnlock 把 lastOpen 推到现在之前算：这才是「上次看手机之后」的新消息 */
       UIX.chatUnread = hasChatUnread();
-      const r = PD.onUnlock();
+      const r = PD.onUnlock({ source: source });
       if (r && r.caught) {
         setTimeout(() => U.toast('梦角好像察觉了'), 1100);
       }
@@ -581,6 +828,7 @@
       }
     }
     renderHome();
+    return true;
   }
 
   /* 从桌面小组件 / 通知直达某个应用：先揭开手机并解锁，再进应用 */
@@ -588,7 +836,7 @@
     if (!app) return;
     if (!UIX.open) openPhone();
     if (UIX.choosing) { UIX.pendingApp = app; return; }
-    if (!UIX.unlocked) unlock(true);
+    if (!UIX.unlocked && !unlock({ source: 'sneak' })) return;
     go(app);
   }
 
@@ -651,6 +899,7 @@
         const d = new Date();
         ld.textContent = (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 · 周' + '日一二三四五六'[d.getDay()];
       }
+      refreshLockStatus();
     }, 15000);
   }
   function stopClock() {
@@ -672,7 +921,7 @@
     $('#phone-layer').addEventListener('click', (e) => {
       if (e.target.closest('[data-close-phone]')) { closePhone(); return; }
       const u = e.target.closest('[data-unlock]');
-      if (u) { unlock(); return; }
+      if (u) { unlock({ source: 'sneak' }); return; }
     });
     $('#phone-close').addEventListener('click', closePhone);
 
@@ -708,7 +957,15 @@
     /* 聊到新消息：停在桌面按最新消息更新红点（上次解锁后新来的才亮）；
        正在聊天页里看着就推进已读水位并熄灯，之后用任何方式退出都不会补亮红点 */
     window.addEventListener('storage', (e) => {
-      if (!UIX.open || !UIX.unlocked) return;
+      if (!UIX.open) return;
+      if (!UIX.unlocked) {
+        const lk = e && e.key ? String(e.key) : '';
+        if (!UIX.choosing && (lk === 'yanio.chat.v1' || lk === 'yanio.glass.home.v1' || lk.indexOf('yanio.phone.v1.') === 0 ||
+            lk === 'yanio.qchat.v1' || lk === 'yanio.vchat.v1' || lk === 'yanio.tchat.v1' || lk === 'yanio.music.v1')) {
+          try { refreshLockNotifs(); } catch (err) {}
+        }
+        return;
+      }
       const k = e && e.key ? String(e.key) : '';
       if (k === 'yanio.chat.v1') {
         if (UIX.app === 'chat') { markChatSeen(); UIX.chatUnread = false; return; }

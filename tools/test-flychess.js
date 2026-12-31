@@ -155,6 +155,18 @@ console.log('道具');
   const g3 = newGame();
   g3.players[0].planes[0] = 1; g3.players[0].boostNext = 2;
   const rr = R.roll(g3, function () { return 0; });
+
+  const ge = R.createGame({ names: ['你', '小满', '阿澈', '知夏'], now: 1, diff: 'easy' });
+  const gn = R.createGame({ names: ['你', '小满', '阿澈', '知夏'], now: 1 });
+  ok('createGame 记录难度并默认普通', ge.diff === 'easy' && gn.diff === 'normal' && R.normalizeDiff('x') === 'normal');
+  const ne = R.normalizeGame(JSON.parse(JSON.stringify(ge)));
+  ok('normalizeGame 保留难度', !!(ne && ne.diff === 'easy'));
+  ge.turn = 1; ge.players[1].planes = [10, 20, -1, -1];
+  const em = R.legalMoves(ge, 1, 3);
+  ok('简单难度会随机选合法走子', em.some(m => m.plane === R.pickAiMove(ge, em, seq([0.01, 0]))));
+  const gh = R.createGame({ names: ['你', '小满', '阿澈', '知夏'], now: 1, diff: 'hard' });
+  gh.turn = 1; gh.players[1].planes = [5, 6, -1, -1]; gh.players[0].planes = [19, -1, -1, -1];
+  ok('困难难度仍会优先撞回对手', R.pickAiMove(gh, R.legalMoves(gh, 1, 1), seq([0.5])) === 0);
   ok('连跳让下次点数 +2', !!(rr && rr.dice >= 3 && g3.players[0].boostNext === 0));
 }
 

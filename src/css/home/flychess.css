@@ -607,3 +607,38 @@ body.night .fc-invite-empty{color:rgba(236,233,225,.52)}
 .fc-board.fc-skin-night{background:#20242c;filter:brightness(.82) contrast(1.05)}
 .fc-item.target{border-color:#b85748;color:#9d4437;background:rgba(196,91,77,.12)}
 .fc-item-targets{flex-wrap:wrap}
+
+/* 挑战难度 / 游戏速度三段选择 */
+.fc-config{display:flex;flex-direction:column;gap:6px;margin-top:9px}
+.fc-config-head{margin-bottom:2px}
+.fc-pref-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.fc-pref-label{font-size:10.5px;font-weight:600;color:var(--fc-sub);white-space:nowrap}
+.fc-seg{display:flex;gap:3px;padding:2px;border-radius:12px;border:1px solid var(--fc-line);background:rgba(38,36,31,.045)}
+.fc-seg-btn{min-height:28px;padding:0 11px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--fc-sub);font-size:10.5px;font-weight:600;line-height:1;cursor:pointer;-webkit-appearance:none;appearance:none}
+.fc-seg-btn.on{background:#2b2822;border-color:#2b2822;color:#fbfaf6}
+.fc-seg-btn:active{transform:scale(.95)}
+.fc-pref-note{margin-top:2px;font-size:10px;line-height:1.5;color:var(--fc-faint)}
+.fc-config-panel .fc-config{margin-top:4px}
+body.night .fc-seg{background:rgba(255,255,255,.055)}
+body.night .fc-seg-btn.on{background:#ece9e1;border-color:#ece9e1;color:#1b1d23}
+
+/* 速度档：对局动画节奏统一缩放 */
+.fc-lobby,.fc-room,.fc-game{--gspd:1}
+.fc-lobby.fc-speed-slow,.fc-room.fc-speed-slow,.fc-game.fc-speed-slow{--gspd:1.7}
+.fc-lobby.fc-speed-normal,.fc-room.fc-speed-normal,.fc-game.fc-speed-normal{--gspd:1}
+.fc-lobby.fc-speed-fast,.fc-room.fc-speed-fast,.fc-game.fc-speed-fast{--gspd:.5}
+.fc-game .fc-token{transition-duration:calc(.22s * var(--gspd))}
+.fc-game .fc-token.can-move{animation-duration:calc(1.1s * var(--gspd))}
+.fc-game .fc-token.is-moved{animation-duration:calc(.34s * var(--gspd))}
+.fc-game .fc-result{animation-duration:calc(.22s * var(--gspd))}
+.fc-game .fc-dice.is-rolling{animation-duration:calc(.12s * var(--gspd))}
+.fc-lobby .fc-sheet,.fc-room .fc-sheet,.fc-game .fc-sheet{animation-duration:calc(.18s * var(--gspd))}
+@media (max-width:359px){
+  .fc-pref-row{flex-wrap:wrap;gap:6px}
+  .fc-seg{width:100%}
+  .fc-seg-btn{flex:1;padding:0 6px}
+}
+/* 恢复默认 */
+.fc-reset-btn{display:block;margin:8px auto 0;min-height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--fc-line);background:var(--fc-card-2);color:var(--fc-sub);font-size:10.5px;font-weight:600;line-height:1;cursor:pointer;-webkit-appearance:none;appearance:none}
+.fc-reset-btn:active{transform:scale(.96)}
+.fc-diff-stats{margin-top:7px;text-align:center}

@@ -955,7 +955,7 @@
       list.innerHTML = shown.map(function (it, i) {
         var src = fvpImg(it.img);
         var thumb = it.img
-          ? '<span class="fvp-thumb">' + (src ? '<img src="' + esc(src) + '" alt="">' : (it.sticker ? '表情' : '图')) + '</span>'
+          ? '<span class="fvp-thumb">' + (src ? '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async">' : (it.sticker ? '表情' : '图')) + '</span>'
           : '<span class="fvp-thumb">文</span>';
         var meta = [it.source || '', it.who || ''].filter(Boolean).join(' · ');
         return '<button type="button" class="fvp-item" data-fvp-send="' + i + '">' + thumb +

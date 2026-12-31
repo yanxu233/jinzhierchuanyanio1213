@@ -179,12 +179,10 @@ body[data-app="music"] .phone-close{display:none}
 .phone-native-music .mu-app.mu-pov .mu-body{padding-bottom:calc(26px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}
 .phone-native-music .mu-app.mu-pov .mu-dm-compose{padding-bottom:calc(8px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}
 
-/* qchat：联系人视角直接进和用户的聊天页，隐藏底部导航与桌面 home 条 */
-.phone-native-qchat .qc-app.qc-pov .qc-bottom-nav,
-.phone-native-qchat .qc-app.qc-pov .qc-homebar{display:none!important}
+/* qchat：联系人视角和桌面一致，保留底部导航 / 我的与桌面 home 条（聊天页仍铺满） */
 .phone-native-qchat .qc-chat-page{padding-bottom:0}
 .phone-native-qchat .qc-compose{padding-bottom:calc(8px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}
 
-/* vchat：联系人视角只显示和用户的聊天页（原生 chat 视图本来就不渲染底部导航） */
+/* vchat：联系人视角和桌面一致，聊天页铺满，返回后露出底部导航与「我」 */
 .phone-native-vchat .vc-app.is-chat{padding-bottom:0}
 .phone-native-vchat .vc-inputbar{padding-bottom:calc(8px + var(--safe-b, env(safe-area-inset-bottom, 0px)))}

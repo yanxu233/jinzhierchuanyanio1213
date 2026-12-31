@@ -910,7 +910,7 @@
   };
 
   /* 面板开着时自动跟随：新消息 / 跨页写入 / 每分钟刷新一次此刻 */
-  setInterval(maybeRefresh, 20000);
+  setInterval(function () { if (!document.hidden) maybeRefresh(); }, 20000);
   window.addEventListener('storage', function (e) {
     if (!e || !e.key) return;
     if (e.key === 'yanio.glass.home.v1' || e.key === 'yanio.chat.v1' ||

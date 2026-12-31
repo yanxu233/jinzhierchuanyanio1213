@@ -15,6 +15,11 @@
     { a: '#9ac9f2', b: '#5d92d0', glyph: '✚' },
     { a: '#c5adf2', b: '#8f72d2', glyph: '▲' }
   ];
+  const DIFF_DESC = {
+    easy: '每关目标分数 6 折，颜色最多 4 种',
+    normal: '标准目标分数与颜色数量',
+    hard: '目标分数提高 35%，开局就有 4 种颜色'
+  };
 
   function build(root) {
     const st0 = M.stat('pop');
@@ -29,6 +34,7 @@
             { id: 'mg-pop-bestlvl', val: String(st0.lvl || 0), label: '最高关' }
           ]
         }) +
+        M.diffBarHtml('pop', DIFF_DESC) +
         M.dailyBarHtml('pop') +
         '<div class="mg-duo" id="mg-pop-duo"></div>' +
         '<div class="yrand-bar" id="mg-pop-rand"></div>' +
@@ -58,9 +64,10 @@
     const restartBtn = root.querySelector('#mg-pop-restart');
     M.bindSound(root);
 
+    let diff = M.diffOf('pop');
     let cells = [];
     let nextId = 1;
-    let lvl = 1, target = M.popLevelTarget(1), colorN = M.popLevelColors(1);
+    let lvl = 1, target = M.popLevelTarget(1, diff), colorN = M.popLevelColors(1, diff);
     let lvlScore = 0, score = 0;
     let over = false, busy = false;
     let tileEls = new Map();
@@ -70,14 +77,16 @@
     let rnd = { rand: M.randomRoll('pop', null) };
     let closed = false;
     const timers = new Set();
+    function targetFor(l) {
+      let t = M.popLevelTarget(l, diff);
+      if (rnd.rand.modeId === 'calm') t = Math.round(t * 0.8 / 10) * 10;
+      return t;
+    }
+    function levelColors(l) { return M.popLevelColors(l, diff); }
+    M.bindDiff(root, 'pop', DIFF_DESC, function (next) { diff = next; restart(); });
     function syncRand() {
       const el = root.querySelector('#mg-pop-rand');
       if (el) el.innerHTML = M.randomHtml(rnd);
-    }
-    function targetFor(l) {
-      let t = M.popLevelTarget(l);
-      if (rnd.rand.modeId === 'calm') t = Math.round(t * 0.8 / 10) * 10;
-      return t;
     }
     function maybeRandSwap() {
       if (over) return false;
@@ -140,6 +149,7 @@
           lvl: lvl,
           lvlScore: lvlScore,
           score: score,
+          diff: diff,
           rand: rnd.rand,
           contrib: { me: contrib.me, ta: contrib.ta },
           lastBy: lastBy
@@ -152,7 +162,7 @@
       if (busy && !force) return;
       if (!cells.length) return;
       M.soloSet('pop', { at: Date.now(), state: {
-        colors: colorGrid(), lvl: lvl, lvlScore: lvlScore, score: score, rand: rnd.rand
+        colors: colorGrid(), lvl: lvl, lvlScore: lvlScore, score: score, diff: diff, rand: rnd.rand
       } });
     }
     function tryRestoreSolo() {
@@ -161,10 +171,10 @@
       const st = saved.state || {};
       if (!Array.isArray(st.colors) || st.colors.length !== N * N) { M.soloSet('pop', null); return false; }
       const l = Math.min(99, Math.max(1, Math.floor(Number(st.lvl) || 1)));
-      const cn = M.popLevelColors(l);
+      const cn = levelColors(l);
       const colors = st.colors.map(function (v) { return Math.floor(Number(v)); });
       const restored = colors.map(function (c) {
-        if (!(c >= 0 && c < cn)) return null;
+        if (!(c >= 0 && c < COLORS.length)) return null;
         return { id: nextId++, color: c };
       });
       if (!restored.some(function (c) { return !!c; })) { M.soloSet('pop', null); return false; }
@@ -193,10 +203,10 @@
       const st = saved.state;
       if (!st || !Array.isArray(st.colors) || st.colors.length !== N * N) { M.duoSet('pop', null); return false; }
       const l = Math.min(99, Math.max(1, Math.floor(Number(st.lvl) || 1)));
-      const cn = M.popLevelColors(l);
+      const cn = levelColors(l);
       const colors = st.colors.map(function (v) { return Math.floor(Number(v)); });
       const restored = colors.map(function (c) {
-        if (!(c >= 0 && c < cn)) return null;
+        if (!(c >= 0 && c < COLORS.length)) return null;
         return { id: nextId++, color: c };
       });
       if (!restored.some(function (c) { return !!c; })) { M.duoSet('pop', null); return false; }
@@ -329,14 +339,14 @@
       M.duoSet('pop', null);
       M.soloSet('pop', null);
       M.sfx('over');
-      const rec = M.record('pop', score, lvl);
+      const rec = M.record('pop', score, lvl, { diff: diff });
       bestEl.textContent = M.fmtScore(rec.best);
       bestLvlEl.textContent = String(rec.lvl || lvl);
       overEl.innerHTML =
         '<b>倒在第 ' + lvl + ' 关</b>' +
         duo.noteHtml() +
         M.contribHtml(duo, contrib) +
-        '<span>本关 ' + M.fmtScore(lvlScore) + ' / ' + M.fmtScore(target) + ' · 总分 ' + M.fmtScore(score) + M.achText(rec.unlocked) + '</span>' +
+        '<span>本关 ' + M.fmtScore(lvlScore) + ' / ' + M.fmtScore(target) + ' · 总分 ' + M.fmtScore(score) + ' · 本难度最高 ' + M.fmtScore(rec.diffBest) + ' 分' + M.achText(rec.unlocked) + '</span>' +
         '<div class="mg-over-btns">' +
           '<button type="button" class="mg-btn primary" id="mg-pop-again">再来一局</button>' +
           M.sendBtnHtml('mg-pop-send', duo) +
@@ -357,10 +367,10 @@
     }
     function nextLevel(doneLvl) {
       if (rnd.rand.eventId === 'levelBonus') { score += 100; contrib[lastBy === 'ta' ? 'ta' : 'me'] += 100; }
-      M.record('pop', score, doneLvl, { noPlay: true });
+      M.record('pop', score, doneLvl, { noPlay: true, diff: diff });
       lvl++;
       target = targetFor(lvl);
-      colorN = M.popLevelColors(lvl);
+      colorN = levelColors(lvl);
       lvlScore = 0;
       over = false;
       busy = false;
@@ -501,7 +511,7 @@
       syncRand();
       lvl = 1;
       target = targetFor(1);
-      colorN = M.popLevelColors(1);
+      colorN = levelColors(1);
       lvlScore = 0;
       score = rnd.rand.eventId === 'bonus' ? 150 : 0;
       contrib = { me: 0, ta: 0 };

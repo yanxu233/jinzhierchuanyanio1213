@@ -14,6 +14,12 @@
   const GOAL = 56;
   const PLANES = 4;
   const ROLL_ONLY_TAKEOFF = 6;
+  const DIFFS = {
+    easy: { label: '简单', randPct: 0.65, captureMul: 1, threatMul: 1 },
+    normal: { label: '普通', randPct: 0, captureMul: 1, threatMul: 1 },
+    hard: { label: '困难', randPct: 0, captureMul: 1.3, threatMul: 1.35 }
+  };
+  function normalizeDiff(id) { return DIFFS[id] ? id : 'normal'; }
 
   const PLAYERS = [
     { id: 'red', name: '红方', color: '#c45b4d', start: 39 },
@@ -48,6 +54,7 @@
       id: 'fc_' + (Number(opts.now) || Date.now()).toString(36) + Math.random().toString(36).slice(2, 6),
       createdAt: nowOf(opts),
       now: nowOf(opts),
+      diff: normalizeDiff(opts.diff),
       turn: 0,
       dice: 0,
       lastDice: 0,
@@ -84,6 +91,7 @@
       id: String(raw.id || ('fc_' + Date.now().toString(36))),
       createdAt: Number(raw.createdAt) || nowOf(opts),
       now: Number(raw.now) || nowOf(opts),
+      diff: normalizeDiff(raw.diff),
       turn: clamp(Math.trunc(Number(raw.turn) || 0), 0, 3),
       dice: clamp(Math.trunc(Number(raw.dice) || 0), 0, 6),
       lastDice: clamp(Math.trunc(Number(raw.lastDice) || 0), 0, 6),
@@ -332,6 +340,11 @@
   function pickAiMove(game, moves, rng) {
     if (!Array.isArray(moves) || !moves.length) return null;
     const fn = typeof rng === 'function' ? rng : Math.random;
+    const cfg = DIFFS[normalizeDiff(game && game.diff)];
+    if (cfg.randPct > 0 && Number(fn()) < cfg.randPct) {
+      const pick = moves[Math.floor(Number(fn()) * moves.length) % moves.length];
+      return pick ? pick.plane : null;
+    }
     const p = game.turn;
     let best = null, bestScore = -Infinity;
     moves.forEach(function (m) {
@@ -339,7 +352,7 @@
       if (m.launch) score += 16;
       const caps = (!m.launch && m.to <= TRACK - 1) ? capturedBy(game, p, m.to) : [];
       if (caps.length) {
-        let gain = 70 + caps.length * 8;
+        let gain = (70 + caps.length * 8) * (cfg.captureMul || 1);
         caps.forEach(function (c) {
           const victim = game.players[c.player];
           const fin = victim ? Number(victim.finished) || 0 : 0;
@@ -351,7 +364,7 @@
       if (m.to >= LANE_START && m.to < GOAL) score += 22;
       if (m.to === GOAL) score += 48;
       const threats = trackThreats(game, p, m.to);
-      if (threats) score -= threats * 12;
+      if (threats) score -= threats * 12 * (cfg.threatMul || 1);
       const stack = ownStackAt(game, p, m.to, m.plane);
       if (stack) score -= stack * 5;
       score += Number(fn()) * 8;
@@ -419,6 +432,8 @@
     GOAL: GOAL,
     PLANES: PLANES,
     RULE_TAKEOFF: ROLL_ONLY_TAKEOFF,
+    DIFFS: DIFFS,
+    normalizeDiff: normalizeDiff,
     PLAYERS: PLAYERS,
     createGame: createGame,
     normalizeGame: normalizeGame,

@@ -15,6 +15,14 @@
   const MAX_LEVEL = 3;
   const MAX_PLAYERS = 4;
   const BOT = { buyPct: 0.72, upgradePct: 0.60 };
+  /* 挑战难度：只影响联系人的起始现金与买地 / 升级概率，不改棋盘与租金规则 */
+  const DIFFS = {
+    easy: { label: '简单', startMul: 0.8, buyPct: 0.55, upgradePct: 0.42 },
+    normal: { label: '普通', startMul: 1, buyPct: 0.72, upgradePct: 0.60 },
+    hard: { label: '困难', startMul: 1.25, buyPct: 0.88, upgradePct: 0.78 }
+  };
+  function normalizeDiff(id) { return DIFFS[id] ? id : 'normal'; }
+  function diffCfg(game) { return DIFFS[normalizeDiff(game && game.diff)]; }
 
   const GROUP_COLORS = {
     A: '#c97d63',
@@ -252,6 +260,8 @@
     opts = opts || {};
     const rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
     const map = normalizeMapId(opts.map);
+    const diff = normalizeDiff(opts.diff);
+    const oppCash = Math.round(START_CASH * DIFFS[diff].startMul);
     const players = [{
       seat: 0,
       name: String(opts.userName || '我').trim() || '我',
@@ -273,7 +283,7 @@
         isUser: false,
         contactId: o.contactId ? String(o.contactId) : '',
         color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
-        cash: START_CASH,
+        cash: oppCash,
         pos: 0,
         jail: 0,
         freeRent: 0,
@@ -284,6 +294,7 @@
     const game = {
       phase: players.length >= 2 ? 'play' : 'over',
       map: map,
+      diff: diff,
       turnLimit: Math.max(0, Math.min(999, Math.trunc(Number(opts.turnLimit) || 0))),
       players: players,
       owners: {},
@@ -790,11 +801,15 @@
 
   /* 联系人操作：只掷随机数，不做任何策略判断 */
   function botWantsBuy(rng, game) {
-    const p = game && game.rand && game.rand.modeId === 'greedy' ? 0.9 : BOT.buyPct;
+    const cfg = diffCfg(game);
+    const greedy = !!(game && game.rand && game.rand.modeId === 'greedy');
+    const p = greedy ? Math.min(1, Math.max(0.9, cfg.buyPct)) : cfg.buyPct;
     return rngValue(rng) < p;
   }
   function botWantsUpgrade(rng, game) {
-    const p = game && game.rand && game.rand.modeId === 'greedy' ? 0.8 : BOT.upgradePct;
+    const cfg = diffCfg(game);
+    const greedy = !!(game && game.rand && game.rand.modeId === 'greedy');
+    const p = greedy ? Math.min(1, Math.max(0.8, cfg.upgradePct)) : cfg.upgradePct;
     return rngValue(rng) < p;
   }
 
@@ -856,6 +871,9 @@
     MAX_LEVEL: MAX_LEVEL,
     MAX_PLAYERS: MAX_PLAYERS,
     BOT: BOT,
+    DIFFS: DIFFS,
+    normalizeDiff: normalizeDiff,
+    diffCfg: diffCfg,
     normalizeMapId: normalizeMapId,
     mapOf: mapOf,
     boardOf: boardOf,

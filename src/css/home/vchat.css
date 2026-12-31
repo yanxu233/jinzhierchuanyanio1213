@@ -386,6 +386,8 @@ body.night .vc-app:not(.is-light) .vc-me-chev, .vc-app.is-dark .vc-me-chev{color
 .vc-me-ic.ic-bag{color:#ec7a4a}
 .vc-me-ic.ic-emoji{color:#e8b93c}
 .vc-me-ic.ic-settings{color:#5b7fbf}
+.vc-me-exit-group{margin-top:18px}
+.vc-me-exit{justify-content:center;padding:14px 16px;min-height:0;color:var(--wx-red);font-size:15px;font-weight:500;text-align:center}
 
 /* 空状态 */
 .vc-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:26px 16px;text-align:center;color:var(--wx-text2)}

@@ -805,3 +805,42 @@ body.night .mp-invite-empty{color:rgba(236,233,225,.52)}
 }
 .mp-tile.mortgaged{filter:saturate(.35);opacity:.82}
 .mp-mortgage-mark{position:absolute;top:2px;right:2px;z-index:2;width:15px;height:15px;border-radius:4px;background:#8a5a4a;color:#fff;font-size:10px;line-height:15px;text-align:center;font-weight:700}
+
+/* 挑战难度 / 游戏速度三段选择 */
+.mp-config{display:flex;flex-direction:column;gap:6px;margin-top:9px}
+.mp-pref-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.mp-pref-label{font-size:10.5px;font-weight:600;color:var(--mp-sub);white-space:nowrap}
+.mp-seg{display:flex;gap:3px;padding:2px;border-radius:12px;border:1px solid var(--mp-line);background:rgba(38,36,31,.045)}
+.mp-seg-btn{min-height:28px;padding:0 11px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--mp-sub);font-size:10.5px;font-weight:600;line-height:1;cursor:pointer;-webkit-appearance:none;appearance:none}
+.mp-seg-btn.on{background:#2b2822;border-color:#2b2822;color:#fbfaf6}
+.mp-seg-btn:active{transform:scale(.95)}
+.mp-pref-note{margin-top:2px;font-size:10px;line-height:1.5;color:var(--mp-faint)}
+.mp-config-panel .mp-config{margin-top:4px}
+body.night .mp-seg{background:rgba(255,255,255,.055)}
+body.night .mp-seg-btn.on{background:#ece9e1;border-color:#ece9e1;color:#1b1d23}
+
+/* 速度档：对局动画节奏统一缩放 */
+.mp{--gspd:1}
+.mp.mp-speed-slow{--gspd:1.7}
+.mp.mp-speed-normal{--gspd:1}
+.mp.mp-speed-fast{--gspd:.5}
+.mp .mp-tile.arrive{animation-duration:calc(.9s * var(--gspd))}
+.mp .mp-token.on{animation-duration:calc(1.5s * var(--gspd))}
+.mp .mp-dice.fresh .mp-die{animation-duration:calc(.32s * var(--gspd))}
+.mp .mp-dice.mp-dice-rolling .mp-die{animation-duration:calc(.16s * var(--gspd))}
+.mp .mp-think i{animation-duration:calc(1s * var(--gspd))}
+.mp .mp-invite-sheet,.mp .mp-sheet{animation-duration:calc(.18s * var(--gspd))}
+.mp .mp-token-float{transition-duration:calc(.2s * var(--gspd))}
+@media (prefers-reduced-motion:reduce){
+  .mp .mp-tile.arrive,.mp .mp-token.on,.mp .mp-dice .mp-die,.mp .mp-think i,.mp .mp-invite-sheet,.mp .mp-sheet{animation:none!important}
+  .mp .mp-token-float{transition:none!important}
+}
+@media (max-width:359px){
+  .mp-pref-row{flex-wrap:wrap;gap:6px}
+  .mp-seg{width:100%}
+  .mp-seg-btn{flex:1;padding:0 6px}
+}
+/* 恢复默认 */
+.mp-reset-btn{display:block;margin:8px auto 0;min-height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--mp-line);background:var(--mp-card-2);color:var(--mp-sub);font-size:10.5px;font-weight:600;line-height:1;cursor:pointer;-webkit-appearance:none;appearance:none}
+.mp-reset-btn:active{transform:scale(.96)}
+.mp-diff-stats{margin-top:7px;text-align:center}

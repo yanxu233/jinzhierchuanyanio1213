@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.18', build: '20261231h', date: '2026-12-31', name: '初雪内测' };
+  const APP = { version: '0.4.19', build: '20261231i', date: '2026-12-31', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,17 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.19", d: "2026-12-31", name: "截图多平台补全与放大查看",
+      items: [
+        "vchat 朋友圈 / qchat 动态里的聊天截图卡可以点开放大：多张可左右切换，点 × / 背景 / Esc 关闭",
+        "联系人截图发到动态 / vchat 朋友圈 / qchat 动态时会弹「发了新动态 / 新朋友圈」提醒，点提醒可跳到对应页面",
+        "「每天最多截图」改为按截图次数计一次：同一次截图同时发动态 / vchat 朋友圈 / qchat 动态只算一条，不再提前用完每日上限",
+        "设置 → 动态 → 截图发到哪些地方：「发到 vchat 朋友圈」默认开启（25%），老档里存过「关」的升级时自动打开一次；qchat 动态仍默认关闭",
+        "设置 → 动态的「试发截图」按钮改用聊天 / vchat / qchat 里最近聊过的会话生成截图，试发样式跟随来源",
+        "截图发到 vchat 朋友圈 / qchat 动态的写盘失败时自动重试一次，不再静默丢帖"
+      ]
+    },
     {
       v: "0.4.18", d: "2026-12-31", name: "发表页表情包补全 · 信箱草稿修复",
       items: [
@@ -1426,6 +1437,7 @@
   const POLL_MS = 60000;
   let lastCheckAt = 0;
   setInterval(function () {
+    if (document.hidden) return;
     if (beta.unlocked) check(false);
   }, POLL_MS);
   document.addEventListener('visibilitychange', function () {

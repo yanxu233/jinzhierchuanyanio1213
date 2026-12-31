@@ -722,7 +722,7 @@
   }
   function artHtml(g, cls) {
     const img = g && g.img && /^data:image\//i.test(g.img);
-    return '<span class="' + (cls || 'gfs-art') + '">' + (img ? '<img alt="" src="' + esc(g.img) + '">' : esc((g && g.emoji) || '🎁')) + '</span>';
+    return '<span class="' + (cls || 'gfs-art') + '">' + (img ? '<img alt="" src="' + esc(g.img) + '" loading="lazy" decoding="async">' : esc((g && g.emoji) || '🎁')) + '</span>';
   }
 
   /* ---------------- 清理 / 待送达 ---------------- */

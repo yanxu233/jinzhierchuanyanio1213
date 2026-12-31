@@ -340,6 +340,19 @@ console.log('事件牌堆与 AI 主动交易');
   ok('成交后转给买家并提高交易信任', g.owners[offer.tile] === 1 && g.tradeTrust && g.tradeTrust[0] === 1);
 }
 
+console.log('挑战难度');
+{
+  const ge = R.createGame([{ name: '阿澈' }, { name: '小满' }], { rng: seq([0]), userName: '我', now: 1, diff: 'easy' });
+  const gn = R.createGame([{ name: '阿澈' }, { name: '小满' }], { rng: seq([0]), userName: '我', now: 1, diff: 'normal' });
+  const gh = R.createGame([{ name: '阿澈' }, { name: '小满' }], { rng: seq([0]), userName: '我', now: 1, diff: 'hard' });
+  ok('简单联系人 8 折现金 / 普通不变 / 困难 1.25 倍（玩家不变）',
+    ge.players[1].cash === 2400 && gn.players[1].cash === 3000 && gh.players[1].cash === 3750 && ge.players[0].cash === 3000);
+  ok('三档难度写入对局并可归一化', ge.diff === 'easy' && gh.diff === 'hard' && R.normalizeDiff('bad') === 'normal');
+  ok('简单联系人买地更保守', R.botWantsBuy(() => 0.6, { diff: 'easy' }) === false && R.botWantsBuy(() => 0.6, { diff: 'normal' }) === true);
+  ok('困难联系人买地更积极', R.botWantsBuy(() => 0.85, { diff: 'hard' }) === true && R.botWantsBuy(() => 0.85, { diff: 'easy' }) === false);
+  ok('难度影响升级阈值', R.botWantsUpgrade(() => 0.5, { diff: 'easy' }) === false && R.botWantsUpgrade(() => 0.5, { diff: 'normal' }) === true);
+}
+
 console.log('布局回归');
 const fs = require('fs');
 const path = require('path');

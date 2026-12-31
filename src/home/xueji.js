@@ -36,10 +36,13 @@
       if (window.__yanioPerfLite === false) return false;
     } catch (e) {}
     if (!perfModeOn()) return false;
-    if (_perfLite !== null) return _perfLite;
     try {
       const ctl = window.YanioControl;
-      if (ctl && typeof ctl.perfLow === 'function') return (_perfLite = !!ctl.perfLow());
+      if (ctl && typeof ctl.perfLow === 'function') return !!ctl.perfLow();
+    } catch (e) {}
+    try {
+      const D = window.YanioPerfDetect;
+      if (D && typeof D.deviceLow === 'function') return (_perfLite = !!D.deviceLow());
     } catch (e) {}
     try {
       const ua = String(navigator.userAgent || '');
@@ -52,9 +55,11 @@
         if (!m && vm && Number(vm[1]) < 16) return (_perfLite = true);
       }
       const hc = Number(navigator.hardwareConcurrency) || 0;
-      if (hc && hc <= 1) return (_perfLite = true);
+      if (hc && hc <= 2) return (_perfLite = true);
       const dm = Number(navigator.deviceMemory) || 0;
-      if (dm && dm <= 1) return (_perfLite = true);
+      if (dm && dm <= 2) return (_perfLite = true);
+      const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || '')))) return (_perfLite = true);
     } catch (e) {}
     return (_perfLite = false);
   }
@@ -5697,6 +5702,7 @@
      期间点开雪迹、外部接口或快捷面板会立即按需解析。高配 / 关闭流畅模式保持原启动节奏。 */
   try {
     window.addEventListener('yanio:perf-changed', function () {
+      _perfLite = null;
       try { document.documentElement.classList.toggle('perf-lite', perfLite()); } catch (e) {}
       clearXjRenderCache();
       if (!appRoot || !appRoot.isConnected || !ui) return;

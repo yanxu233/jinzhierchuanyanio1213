@@ -1042,6 +1042,7 @@
   }
 
   function toast(msg) {
+    try { if (window.YanioGamePrefs && window.YanioGamePrefs.say) window.YanioGamePrefs.say(msg); } catch (e) {}
     if (!alive()) return;
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
   }
@@ -1128,9 +1129,64 @@
   }
 
   /* ---------------- 存储 ---------------- */
+  const DIFFS = {
+    easy: { label: '简单', timeMul: 1.7, fogPlus: 0.6 },
+    normal: { label: '普通', timeMul: 1, fogPlus: 0 },
+    hard: { label: '困难', timeMul: 0.8, fogPlus: -0.35 }
+  };
+  const GP = window.YanioGamePrefs || null;
+  const SPEEDS = (GP && GP.SPEEDS) || { slow: { label: '慢', mul: 1.7 }, normal: { label: '正常', mul: 1 }, fast: { label: '快', mul: 0.45 } };
+  function diffId(id) { return DIFFS[id] ? id : 'easy'; }
+  function normSpeed(id) { return SPEEDS[id] ? id : 'slow'; }
+  function speedMul() {
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    return GP ? GP.speedMul(sp) : SPEEDS[sp].mul;
+  }
+  function speedCls() {
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    return ' mz-speed-' + sp;
+  }
+  /* 对局中改速度：剩余限时按新 / 旧速度倍率等比换算，保持难度比例不变 */
+  let speedSyncing = false;
+  function applyMazeSpeed(next) {
+    const d = load();
+    next = normSpeed(next);
+    const prev = normSpeed(d.speed);
+    if (prev === next) return false;
+    const g = d.room && d.room.game;
+    if (g && !g.over && g.limitMs) {
+      const elapsed = Math.max(0, Date.now() - g.startedAt);
+      const left = Math.max(0, g.limitMs - elapsed);
+      g.limitMs = Math.round(elapsed + left * (SPEEDS[next].mul / SPEEDS[prev].mul));
+    }
+    speedSyncing = true;
+    if (GP) GP.setSpeed(next);
+    speedSyncing = false;
+    d.speed = next;
+    save();
+    return true;
+  }
+  window.addEventListener('yanio-board-speed', function (e) {
+    const sp = e && e.detail && SPEEDS[e.detail.speed] ? e.detail.speed : '';
+    if (!sp || !DB || speedSyncing) return;
+    DB.speed = sp;
+    if (!alive()) return;
+    save();
+    if (DB.room && DB.room.game && !DB.room.game.over) {
+      clearTaTimer();
+      clearLendAutoTimer();
+      render();
+    }
+  });
+  function fogOf(g) {
+    if (!g) return 2;
+    const info = MC.mapInfo(g.map);
+    return Math.max(1.2, info.fog + DIFFS[diffId(g.diff)].fogPlus + (randMode(g) === 'wide' ? 1 : 0));
+  }
   function defaultData() {
     return {
       v: 1, map: MC.DEFAULT_MAP, lastStyle: '', lastSize: 0, sound: true,
+      diff: 'easy', speed: 'slow',
       stats: { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 },
       room: null
     };
@@ -1294,7 +1350,8 @@
     const ta = normActor(raw.ta, fixtures.ta, grid, exit, exitOpen);
     const style = (raw.style && MC.STYLES[raw.style]) ? raw.style : (raw.seed != null ? MC.pickStyle(raw.seed) : MC.DEFAULT_STYLE);
     const seed = raw.seed != null ? (Number(raw.seed) >>> 0) : 0;
-    const seen = normSeen(raw.seen, grid, me, ta, info.fog + (raw.rand && raw.rand.modeId === 'wide' ? 1 : 0));
+    const gdiff = diffId(raw.diff);
+    const seen = normSeen(raw.seen, grid, me, ta, info.fog + DIFFS[gdiff].fogPlus + (raw.rand && raw.rand.modeId === 'wide' ? 1 : 0));
     const tRaw = raw.takeover && typeof raw.takeover === 'object' ? raw.takeover : {};
     let tState = ['none', 'pending', 'accepted', 'rejected'].indexOf(tRaw.state) >= 0 ? tRaw.state : 'none';
     const lRaw = raw.lend && typeof raw.lend === 'object' ? raw.lend : {};
@@ -1337,9 +1394,9 @@
     const endedAt = Number(raw.endedAt) || 0;
     const duration = over ? Math.max(0, Number(raw.duration) || ((endedAt || startedAt) - startedAt)) : 0;
     const limitRaw = Number(raw.limitMs);
-    const limitMs = limitRaw > 0 ? limitRaw : Math.max(35000, MC.estimateLimitMs(grid, { me: fixtures.me, ta: fixtures.ta, exit: exit }, keys, { timeLimit: mapInfo(mapId).timeLimit, baseN: mapInfo(mapId).n }));
+    const limitMs = limitRaw > 0 ? limitRaw : Math.max(25000, Math.round(MC.estimateLimitMs(grid, { me: fixtures.me, ta: fixtures.ta, exit: exit }, keys, { timeLimit: mapInfo(mapId).timeLimit, baseN: mapInfo(mapId).n }) * DIFFS[gdiff].timeMul));
     return sanitizeGameStates({
-      map: mapId, style: style, seed: seed, n: n, grid: grid, exit: exit, keys: keys, seen: seen,
+      map: mapId, style: style, diff: gdiff, seed: seed, n: n, grid: grid, exit: exit, keys: keys, seen: seen,
       rand: raw.rand && typeof raw.rand === 'object' ? raw.rand : null,
       me: me, ta: ta, control: control, takeover: takeover, lend: lend,
       startedAt: startedAt, endedAt: over ? (endedAt || startedAt + duration) : 0,
@@ -1389,13 +1446,28 @@
       out.lastStyle = (v.lastStyle && MC.STYLES[v.lastStyle]) ? v.lastStyle : '';
       out.lastSize = Math.max(0, Math.trunc(Number(v.lastSize) || 0));
       out.sound = v.sound !== false;
+      out.diff = diffId(v.diff);
+      out.speed = GP ? GP.getSpeed(v.speed, null) : normSpeed(v.speed);
       const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
       out.stats = {
         games: Math.max(0, Math.trunc(Number(st.games) || 0)),
         escapes: Math.max(0, Math.trunc(Number(st.escapes) || 0)),
         bestTime: Math.max(0, Math.trunc(Number(st.bestTime) || 0)),
-        bestSteps: Math.max(0, Math.trunc(Number(st.bestSteps) || 0))
+        bestSteps: Math.max(0, Math.trunc(Number(st.bestSteps) || 0)),
+        byDiff: {}
       };
+      if (st.byDiff && typeof st.byDiff === 'object') {
+        ['easy', 'normal', 'hard'].forEach(function (id) {
+          const b = st.byDiff[id];
+          if (!b || typeof b !== 'object') return;
+          out.stats.byDiff[id] = {
+            games: Math.max(0, Math.trunc(Number(b.games) || 0)),
+            escapes: Math.max(0, Math.trunc(Number(b.escapes) || 0)),
+            bestTime: Math.max(0, Math.trunc(Number(b.bestTime) || 0)),
+            bestSteps: Math.max(0, Math.trunc(Number(b.bestSteps) || 0))
+          };
+        });
+      }
       out.room = normRoom(v.room);
       if (out.room) out.room.map = MC.normalizeMap(out.room.map || out.map);
     }
@@ -1426,7 +1498,11 @@
     if (!g || g.settled) return;
     g.settled = true;
     const st = d.stats || (d.stats = { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 });
+    const gdiff = diffId(g.diff);
+    if (!st.byDiff || typeof st.byDiff !== 'object') st.byDiff = {};
+    const dst = st.byDiff[gdiff] || (st.byDiff[gdiff] = { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 });
     st.games = (Number(st.games) || 0) + 1;
+    dst.games = (Number(dst.games) || 0) + 1;
     if (g.result === 'lose') {
       if (RAND.recordOther) RAND.recordOther('maze', 0, { ach: [] });
       return;
@@ -1434,14 +1510,17 @@
     if (RAND.recordOther) {
       const ach = [{ id: 'win', label: '首次一起逃出' }];
       if (g.daily) ach.push({ id: 'daily', label: '每日迷宫挑战' });
-      if ((Number(g.limitMs) || 0) && g.duration && g.duration < g.limitMs * 0.5) ach.push({ id: 'fast', label: '快速逃出' });
+      if (gdiff !== 'easy' && (Number(g.limitMs) || 0) && g.duration && g.duration < g.limitMs * 0.5) ach.push({ id: 'fast', label: '快速逃出' });
       const rec = RAND.recordOther('maze', Math.max(0, 100000 - Math.floor((g.duration || 0) / 1000)), { ach: ach });
       if (rec && rec.unlocked && rec.unlocked.length) try { toast('成就解锁：' + rec.unlocked.join('、')); } catch (e) {}
     }
     st.escapes = (Number(st.escapes) || 0) + 1;
+    dst.escapes = (Number(dst.escapes) || 0) + 1;
     const total = (Number(g.me.steps) || 0) + (Number(g.ta.steps) || 0);
     if (!st.bestTime || g.duration < st.bestTime) st.bestTime = g.duration;
     if (!st.bestSteps || total < st.bestSteps) st.bestSteps = total;
+    if (!dst.bestTime || g.duration < dst.bestTime) dst.bestTime = g.duration;
+    if (!dst.bestSteps || total < dst.bestSteps) dst.bestSteps = total;
   }
   function levelLabel(g) {
     if (!g) return '';
@@ -1599,7 +1678,7 @@
     const now = Date.now();
     r.seat = {
       kind: 'contact', contactId: String(cid), name: name,
-      state: 'pending', invitedAt: now, due: now + randInt(1300, 2700)
+      state: 'pending', invitedAt: now, due: now + Math.round(randInt(1300, 2700) * speedMul())
     };
     pushLog(r, '已向 ' + name + ' 发出邀请，等待回应…');
     sfx('invite');
@@ -1638,7 +1717,7 @@
     const now = Date.now();
     r.seat.state = 'pending';
     r.seat.invitedAt = now;
-    r.seat.due = now + randInt(1300, 2700);
+    r.seat.due = now + Math.round(randInt(1300, 2700) * speedMul());
     pushLog(r, '再次邀请 ' + name + '，等待回应…');
     sfx('invite');
     save();
@@ -1686,8 +1765,9 @@
     d.lastStyle = lv.style;
     d.lastSize = lv.size;
     const now = Date.now();
+    const gdiff = diffId(d.diff);
     r.game = {
-      map: mapId, style: lv.style, seed: lv.seed, n: lv.grid.length, grid: lv.grid,
+      map: mapId, style: lv.style, diff: gdiff, seed: lv.seed, n: lv.grid.length, grid: lv.grid,
       exit: lv.exit, keys: lv.keys, seen: lv.seen,
       me: { x: lv.spots.me.x, y: lv.spots.me.y, steps: 0, trail: [{ x: lv.spots.me.x, y: lv.spots.me.y }], prev: null, done: false },
       ta: { x: lv.spots.ta.x, y: lv.spots.ta.y, steps: 0, trail: [{ x: lv.spots.ta.x, y: lv.spots.ta.y }], prev: null, done: false },
@@ -1701,6 +1781,9 @@
     };
     if (RAND.randomRoll) r.game.rand = RAND.randomRoll('maze', null);
     ensureRand(r.game);
+    r.game.seen = MC.emptySeen(lv.grid.length);
+    MC.reveal(r.game.seen, r.game.me.x, r.game.me.y, fogOf(r.game));
+    MC.reveal(r.game.seen, r.game.ta.x, r.game.ta.y, fogOf(r.game));
     try {
       const pr = MC.seeded((Number(lv.seed || 1) ^ 0x51f15e) >>> 0);
       const taken = {};
@@ -1726,8 +1809,11 @@
     } catch (e) { r.game.pickups = []; }
     if (randEvent(r.game) === 'timePlus') r.game.limitMs = Math.round(r.game.limitMs * 1.25);
     else if (randEvent(r.game) === 'timeTight') r.game.limitMs = Math.round(r.game.limitMs * 0.85);
+    const dcfg = DIFFS[gdiff];
+    r.game.limitMs = Math.max(25000, Math.round(r.game.limitMs * dcfg.timeMul * speedMul()));
     if (randEvent(r.game) === 'keyGlow') (r.game.keys || []).forEach(function (k) { if (k) MC.reveal(r.game.seen, k.x, k.y, 1.5); });
     pushLog(r, '本局随机玩法：' + RAND.randomSummary(r.game.rand));
+    pushLog(r, '难度：' + dcfg.label + ' · 速度：' + SPEEDS[normSpeed(d.speed)].label);
     pushLog(r, '开始行动：进入「' + levelLabel(r.game) + '」（' + lv.size + ' × ' + lv.size + '），找齐 ' + info.keys + ' 把钥匙再一起到出口。');
     sfx('start');
     save();
@@ -1776,7 +1862,7 @@
   function revealActor(g, actor) {
     const info = MC.mapInfo(g.map);
     if (!g.seen) g.seen = MC.emptySeen(g.n);
-    MC.reveal(g.seen, actor.x, actor.y, info.fog + (randMode(g) === 'wide' ? 1 : 0));
+    MC.reveal(g.seen, actor.x, actor.y, fogOf(g));
   }
   function collectKeysAt(r, g, who, x, y, quiet) {
     if (!Array.isArray(g.keys)) return false;
@@ -2236,6 +2322,16 @@
     if (day.lastDate === ykey) return ' · 连续 ' + (Number(day.streak) || 1) + ' 天，今天继续';
     return '';
   }
+  function prefRowsHtml(d) {
+    const diff = diffId(d && d.diff);
+    const speed = normSpeed(d && d.speed);
+    const diffSeg = GP ? GP.segHtml('mzopt', 'diff', diff, null, '挑战难度') : '';
+    const speedSeg = GP ? GP.segHtml('mzopt', 'speed', speed, null, '游戏速度') : '';
+    return '<div class="mz-pref-row"><span class="mz-pref-label">挑战难度</span>' + diffSeg + '</div>' +
+      '<div class="mz-pref-row"><span class="mz-pref-label">游戏速度</span>' + speedSeg + '</div>' +
+      '<p class="mz-tip">简单：限时 +70%、视野更宽；困难：限时 -20%、视野更窄。速度影响 TA 走子、接管和邀请回应节奏；对局中切换速度时剩余限时按比例同步换算。</p>' +
+      '<button class="mz-reset-btn" type="button" data-mz-reset-prefs>恢复默认：简单 · 慢</button>';
+  }
   function welcomeHtml() {
     return '<section class="mz-panel mz-welcome">' +
       '<div class="mz-welcome-art">' + welcomeSvg() + '</div>' +
@@ -2281,6 +2377,12 @@
         '<div><span>最快用时</span><b>' + (st.bestTime ? MC.fmtTime(st.bestTime) : '—') + '</b></div>' +
         '<div><span>最少步数</span><b>' + (st.bestSteps ? st.bestSteps : '—') + '</b></div>' +
       '</div>' +
+      (function () {
+        const cur = diffId(d.diff);
+        const ds = st.byDiff && st.byDiff[cur];
+        return '<p class="mz-tip">当前难度（' + esc(DIFFS[cur].label) + '）：' +
+          (ds && ds.games ? '逃出 ' + (ds.escapes || 0) + ' / ' + ds.games + ' 局' + (ds.bestTime ? ' · 最快 ' + MC.fmtTime(ds.bestTime) : '') : '还没有战绩') + '</p>';
+      })() +
     '</section>';
   }
   function ruleRowsHtml() {
@@ -2365,6 +2467,7 @@
         '<span class="mz-room-count">' + (ready ? '2 / 2 已就位' : (seat && seat.state === 'pending' ? '1 / 2 · 等回应' : '1 / 2 已就位')) + '</span>' +
       '</div>' +
       '<div class="mz-seats">' + seatCardsHtml(r) + '</div>' +
+      '<div class="mz-config"><span class="mz-kicker">挑战难度与速度</span>' + prefRowsHtml(d) + '</div>' +
       '<div class="mz-room-actions">' + actions + '</div>' +
     '</section>';
   }
@@ -2382,9 +2485,13 @@
   }
   function lobbyHtml(d) {
     const r = d.room;
-    return '<div class="mz-view mz-lobby">' +
+    return '<div class="mz-view mz-lobby' + speedCls() + '">' +
       (r ? roomCardHtml(d) + roomLogHtml(r) : welcomeHtml()) +
       mapPickerHtml(d) +
+      (r ? '' : '<section class="mz-panel mz-config-card">' +
+        '<div class="mz-panel-head"><span class="mz-kicker">挑战难度与速度</span><span class="mz-panel-meta">OPTIONS</span></div>' +
+        '<div class="mz-config">' + prefRowsHtml(d) + '</div>' +
+      '</section>') +
       statsHtml(d) +
       rulesHtml() +
     '</div>';
@@ -2597,8 +2704,9 @@
     return '<section class="mz-panel mz-hud">' +
       '<div class="mz-hud-top">' +
         '<div class="mz-hud-map"><span class="mz-kicker">' + esc(si.name) + ' · ' + esc(m.name) + ' · ' + g.n + ' × ' + g.n + '</span>' +
-          '<em>房间 #' + esc(r.code) + ' · 图 #' + seedTag + (totalKeys ? ' · 钥匙 ' + gotKeys + '/' + totalKeys : '') + '</em></div>' +
+          '<em>房间 #' + esc(r.code) + ' · 图 #' + seedTag + ' · 难度 ' + esc((DIFFS[diffId(g.diff)] || DIFFS.normal).label) + (totalKeys ? ' · 钥匙 ' + gotKeys + '/' + totalKeys : '') + '</em></div>' +
         '<div class="mz-hud-right">' +
+          '<button type="button" class="mz-mini-btn" data-mz-speed-cycle>速度·' + esc(SPEEDS[normSpeed(d.speed)].label) + '</button>' +
           soundBtnHtml('mz-mini-btn', true) +
           '<button type="button" class="mz-mini-btn" data-mz-rules>玩法</button>' +
           '<div class="mz-timer' + (danger ? ' danger' : '') + '" id="mz-timer"><span>' + (over ? '用时' : '剩余') + '</span><b id="mz-time">' + MC.fmtTime(timeMs) + '</b></div>' +
@@ -2617,7 +2725,7 @@
     const ta = taName(r);
     const totalKeys = Array.isArray(g.keys) ? g.keys.length : 0;
     const over = g.over;
-    return '<div class="mz-view mz-game">' +
+    return '<div class="mz-view mz-game' + speedCls() + '">' +
       hudHtml(d) +
       '<div class="mz-board-card">' +
         '<div class="mz-board" id="mz-board">' +
@@ -2980,7 +3088,7 @@
     clampPan();
     const cs = (size / n) * zoom;
     const info = MC.mapInfo(g.map);
-    const fogR = info.fog + (randMode(g) === 'wide' ? 1 : 0);
+    const fogR = fogOf(g);
     const seen = g.seen || MC.emptySeen(n);
     const pal = dark ? {
       bg: '#101216', floor: '#2c313a', wall: '#525a68', wallHi: 'rgba(255,255,255,.12)',
@@ -3299,11 +3407,14 @@
     if (!needClock) clearTickTimer();
     /* TA 自动走 */
     const autoTa = !!(g && !g.over && !g.ta.done && g.takeover.state !== 'accepted');
-    if (autoTa && !taTimer) taTimer = setTimeout(taAutoTick, (randMode(g) === 'swift' ? 380 : 680) + Math.floor(Math.random() * (randMode(g) === 'swift' ? 100 : 180)));
+    if (autoTa && !taTimer) {
+      const base = (randMode(g) === 'swift' ? 380 : 680) + Math.floor(Math.random() * (randMode(g) === 'swift' ? 100 : 180));
+      taTimer = setTimeout(taAutoTick, Math.max(120, Math.round(base * speedMul())));
+    }
     if (!autoTa) clearTaTimer();
     /* TA 接管我：自动走 */
     const autoLend = !!(g && !g.over && !g.me.done && g.lend && g.lend.state === 'accepted');
-    if (autoLend && !lendAutoTimer) lendAutoTimer = setTimeout(lendAutoTick, 620 + Math.floor(Math.random() * 170));
+    if (autoLend && !lendAutoTimer) lendAutoTimer = setTimeout(lendAutoTick, Math.max(120, Math.round((620 + Math.floor(Math.random() * 170)) * speedMul())));
     if (!autoLend) clearLendAutoTimer();
     /* 接管申请回应 */
     const pending = !!(g && !g.over && g.takeover.state === 'pending');
@@ -3396,6 +3507,59 @@
       save();
       render();
       if (d.sound !== false) sfx('click');
+      return;
+    }
+    if (b.dataset && b.dataset.mzResetPrefs != null) {
+      const d = load();
+      if (d.room && d.room.game) { toast('对局进行中，结束本局后可恢复默认'); return; }
+      d.diff = 'easy';
+      if (GP) GP.setSpeed('slow');
+      d.speed = 'slow';
+      save();
+      toast('已恢复默认：挑战难度简单 · 速度慢');
+      sfx('click');
+      render();
+      return;
+    }
+    if (b.dataset && b.dataset.mzoptDiffOpt) {
+      const d = load();
+      const next = diffId(b.dataset.mzoptDiffOpt);
+      if (d.room && d.room.game) { toast('对局进行中，结束本局后可改难度'); return; }
+      if (d.diff !== next) {
+        d.diff = next;
+        save();
+        toast('挑战难度：' + DIFFS[next].label);
+        sfx('click');
+        render();
+      }
+      return;
+    }
+    if (b.dataset && b.dataset.mzoptSpeedOpt) {
+      const d = load();
+      const next = normSpeed(b.dataset.mzoptSpeedOpt);
+      if (applyMazeSpeed(next)) {
+        const g = d.room && d.room.game;
+        toast('游戏速度：' + SPEEDS[next].label + (g && !g.over ? '（剩余限时已按比例换算）' : ''));
+        sfx('click');
+        clearTaTimer();
+        clearLendAutoTimer();
+        render();
+      }
+      return;
+    }
+    if (b.dataset && b.dataset.mzSpeedCycle != null) {
+      const d = load();
+      const order = ['slow', 'normal', 'fast'];
+      const cur = normSpeed(d.speed);
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      if (applyMazeSpeed(next)) {
+        const g = d.room && d.room.game;
+        toast('游戏速度：' + SPEEDS[next].label + (g && !g.over ? '（剩余限时已按比例换算）' : ''));
+        sfx('click');
+        clearTaTimer();
+        clearLendAutoTimer();
+        render();
+      }
       return;
     }
     const dir = b.dataset && b.dataset.mzDir;

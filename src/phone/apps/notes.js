@@ -1,7 +1,7 @@
 /* yanio · 梦角手机应用：备忘录（没发出去的话）
    读 TA 手机里已有的 whispers 草稿（聊天 / 短信 / 动态 / 通话里打了又删掉的话），
-   再把字卡库「查手机 → 草稿」里的三组文字按「联系人 + 日期」做种子补几条今日备忘；
-   同一天刷新稳定，不写新存储键，也不预铺早于手机创建时间的记录。 */
+   再把字卡库「查手机 → 草稿」三组文字与聊天字卡（主字卡 / 回复分类 / 颜文字 / emoji / 拍一拍）
+   按「联系人 + 日期」做种子补几条今日备忘；同一天刷新稳定，不写新存储键，也不预铺早于手机创建时间的记录。 */
 (function () {
   const Y = window.Y;
   const U = Y.util;
@@ -14,6 +14,15 @@
     { path: 'unsent.想对你说', cat: '想对你说' },
     { path: 'unsent.没来得及发', cat: '没来得及发' },
     { path: 'unsent.编辑中', cat: '编辑中' }
+  ];
+  /* 聊天字卡：主字卡（含自行添加）/ 回复分类 / 颜文字 / emoji / 拍一拍；
+     备忘录和聊天草稿一样可以从聊天字卡里抽，不再只能抽「查手机 → 草稿」 */
+  const CHAT_PATHS = [
+    'import.主字卡', 'import.颜文字', 'import.emoji', 'import.拍一拍',
+    'reply.晚安', 'reply.早安', 'reply.吃饭', 'reply.累了', 'reply.想你', 'reply.天气',
+    'reply.照片', 'reply.工作', 'reply.闲聊', 'reply.感谢', 'reply.笑', 'reply.难过', 'reply.疑问',
+    'reply.清晨问候', 'reply.中午问候', 'reply.下午问候', 'reply.晚上问候', 'reply.深夜问候',
+    'reply.通用', 'reply.导入'
   ];
   const APP_LABEL = {
     chat: '聊天草稿',
@@ -37,7 +46,7 @@
     } catch (e) { return String((d && d.id) || 'ta'); }
   }
 
-  /* 字卡库「查手机 → 草稿」三组文字（公用 + 当前联系人专属，已过滤停用卡） */
+  /* 字卡池（公用 + 当前联系人专属，已过滤停用卡） */
   function poolTexts(cid, path) {
     const out = [];
     const seen = {};
@@ -52,6 +61,25 @@
       });
     } catch (e) {}
     return out;
+  }
+  function chatTexts(cid) {
+    const out = [];
+    const seen = {};
+    CHAT_PATHS.forEach(function (path) {
+      poolTexts(cid, path).forEach(function (t) {
+        const k = keyOf(t);
+        if (!k || seen[k]) return;
+        seen[k] = 1;
+        out.push(t);
+      });
+    });
+    return out;
+  }
+  function pickText(memo, chat, rnd) {
+    const from = function (pool) { return pool[Math.floor(rnd() * pool.length)] || ''; };
+    if (memo.length && chat.length) return rnd() < 0.5 ? from(memo) : from(chat);
+    const pool = memo.length ? memo : chat;
+    return pool.length ? from(pool) : '';
   }
 
   /* 真实草稿：梦角打了又删、存在手机里的 whispers */
@@ -74,7 +102,7 @@
     return out;
   }
 
-  /* 今日备忘：按角色 + 日期 + 分类做种子，从草稿字卡池抽一条；
+  /* 今日备忘：按角色 + 日期 + 分类做种子，从草稿字卡池或聊天字卡池抽一条；
      同一天内文字稳定，手机创建当天从创建后几分钟起陆续出现，隔天不补旧账 */
   function todayNotes(cid, d, now) {
     const day = new Date(now);
@@ -82,12 +110,13 @@
     const created = Number(d && d.createdAt) || 0;
     const todayKey = U.dayKey(now);
     const fresh = created >= dayStart;
+    const chat = chatTexts(cid);
     const out = [];
     DAY_PATHS.forEach(function (spec, i) {
-      const pool = poolTexts(cid, spec.path);
-      if (!pool.length) return;
+      const memo = poolTexts(cid, spec.path);
+      if (!memo.length && !chat.length) return;
       const rnd = U.rand(U.hash(cid + '|notes|' + todayKey + '|' + spec.path));
-      const text = pool[Math.floor(rnd() * pool.length)];
+      const text = pickText(memo, chat, rnd);
       if (!text) return;
       let at;
       if (fresh) {

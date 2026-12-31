@@ -38,6 +38,7 @@
   let lockWatch = null;
 
   function toast(msg) {
+    try { if (window.YanioGamePrefs && window.YanioGamePrefs.say) window.YanioGamePrefs.say(msg); } catch (e) {}
     if (!isActive()) return;
     try { if (typeof H.toast === 'function') H.toast(msg, 2200); } catch (e) {}
   }
@@ -77,10 +78,35 @@
   function genCode() { return String(100000 + Math.floor(Math.random() * 900000)); }
 
   /* ---------------- 存储 ---------------- */
+  const GP = window.YanioGamePrefs || null;
+  const SPEEDS = (GP && GP.SPEEDS) || { slow: { label: '慢', mul: 1.7 }, normal: { label: '正常', mul: 1 }, fast: { label: '快', mul: 0.45 } };
+  function normSpeed(id, legacyFast) {
+    if (GP) return GP.getSpeed(id, legacyFast);
+    if (SPEEDS[id]) return id;
+    if (legacyFast != null) return legacyFast ? 'fast' : 'slow';
+    return 'slow';
+  }
+  function speedMul() {
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    return GP ? GP.speedMul(sp) : SPEEDS[sp].mul;
+  }
+  function speedCls() {
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    return ' mp-speed-' + sp;
+  }
+  window.addEventListener('yanio-board-speed', function (e) {
+    const sp = e && e.detail && SPEEDS[e.detail.speed] ? e.detail.speed : '';
+    if (!sp || !DB) return;
+    DB.speed = sp;
+    DB.fast = sp === 'fast';
+    if (isActive()) save();
+  });
   function defaultData() {
     return {
       v: 1,
       sound: true,
+      diff: 'easy',
+      speed: 'slow',
       fast: false,
       autoChat: false,
       auto: false,
@@ -129,7 +155,7 @@
     });
     if (players.some(function (p) { return !p; })) return null;
     const game = {
-      phase: raw.phase, map: mapId, turnLimit: Math.max(0, Math.min(999, Math.trunc(Number(raw.turnLimit) || 0))),
+      phase: raw.phase, map: mapId, diff: R.normalizeDiff(raw.diff), turnLimit: Math.max(0, Math.min(999, Math.trunc(Number(raw.turnLimit) || 0))),
       players: players, owners: {}, levels: {},
       turnIndex: 0, turnCount: Math.max(0, Math.trunc(Number(raw.turnCount) || 0)),
       dice: null, rollAt: Number(raw.rollAt) || 0, pending: null,
@@ -285,6 +311,7 @@
         at: Number(x.at) || 0,
         code: String(x.code || ''),
         map: R.normalizeMapId(x.map),
+        diff: (x.diff && R.DIFFS && R.DIFFS[x.diff]) ? x.diff : '',
         winnerName: String(x.winnerName || ''),
         userWin: !!x.userWin,
         turns: Math.max(0, Math.trunc(Number(x.turns) || 0)),
@@ -299,7 +326,9 @@
     const out = defaultData();
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
-    out.fast = !!v.fast;
+    out.diff = (R.DIFFS && R.DIFFS[v.diff]) ? v.diff : 'easy';
+    out.speed = normSpeed(v.speed, v.fast);
+    out.fast = out.speed === 'fast';
     out.autoChat = !!v.autoChat;
     out.auto = !!v.auto;
     out.map = R.normalizeMapId(v.map);
@@ -311,8 +340,23 @@
       losses: Math.max(0, Math.trunc(Number(st.losses) || 0)),
       bestWorth: Math.max(0, Math.round(Number(st.bestWorth) || 0)),
       streak: Math.max(0, Math.trunc(Number(st.streak) || 0)),
-      bestStreak: Math.max(0, Math.trunc(Number(st.bestStreak) || 0))
+      bestStreak: Math.max(0, Math.trunc(Number(st.bestStreak) || 0)),
+      byDiff: {}
     };
+    if (st.byDiff && typeof st.byDiff === 'object') {
+      ['easy', 'normal', 'hard'].forEach(function (id) {
+        const b = st.byDiff[id];
+        if (!b || typeof b !== 'object') return;
+        out.stats.byDiff[id] = {
+          games: Math.max(0, Math.trunc(Number(b.games) || 0)),
+          wins: Math.max(0, Math.trunc(Number(b.wins) || 0)),
+          losses: Math.max(0, Math.trunc(Number(b.losses) || 0)),
+          bestWorth: Math.max(0, Math.round(Number(b.bestWorth) || 0)),
+          streak: Math.max(0, Math.trunc(Number(b.streak) || 0)),
+          bestStreak: Math.max(0, Math.trunc(Number(b.bestStreak) || 0))
+        };
+      });
+    }
     out.history = normHistory(v.history);
     if (v.room) out.room = normRoom(v.room);
     return out;
@@ -539,8 +583,7 @@
   function playerAvatar(p) {
     return p && p.isUser ? myAvatar() : (p && p.contactId ? contactAvatar(p.contactId) : '');
   }
-  function fastMode() { return !!(DB && DB.fast); }
-  function inviteDelay() { return fastMode() ? randInt(600, 1200) : randInt(1200, 2500); }
+  function inviteDelay() { return Math.round(randInt(1200, 2500) * speedMul()); }
   function pickContactLine(cid, fallback, maxLen) {
     if (!cid) return fallback || '';
     try {
@@ -842,7 +885,7 @@
     for (let i = 0; i < ROOM_SEATS; i++) {
       const s = r.seats[i];
       if (!s || s.kind !== 'contact' || s.state !== 'pending') continue;
-      if (!s.due) s.due = now + (fastMode() ? 900 : 1800);
+      if (!s.due) s.due = now + Math.round(1800 * speedMul());
       if (s.due <= now && resolveSeat(r, s)) changed = true;
     }
     return changed;
@@ -875,7 +918,8 @@
     const limit = Math.max(0, Math.min(999, Math.trunc(Number(r.turnLimit) || 0)));
     load().map = mapId;
     load().turnLimit = limit;
-    r.game = R.createGame(opponents, { userName: myName(), now: Date.now(), rng: Math.random, map: mapId, turnLimit: limit });
+    const diff = R.normalizeDiff(load().diff);
+    r.game = R.createGame(opponents, { userName: myName(), now: Date.now(), rng: Math.random, map: mapId, turnLimit: limit, diff: diff });
     if (RAND.randomRoll) r.game.rand = RAND.randomRoll('monopoly', null);
     pushRoomLog(r, '新对局开始：你 + ' + ready.length + ' 位对手 · ' + R.MAPS[mapId].name + '（' + R.MAPS[mapId].desc + '）' + (limit ? ' · 限 ' + limit + ' 次行动' : '') + '。');
     clearAnimTimers();
@@ -903,22 +947,30 @@
     g.settled = true;
     const st = d.stats;
     const won = !!g.userWin;
+    const gdiff = R.normalizeDiff(g.diff);
+    if (!st.byDiff || typeof st.byDiff !== 'object') st.byDiff = {};
+    const dst = st.byDiff[gdiff] || (st.byDiff[gdiff] = { games: 0, wins: 0, losses: 0, bestWorth: 0, streak: 0, bestStreak: 0 });
     st.games += 1;
+    dst.games += 1;
     if (won) { st.wins += 1; st.streak += 1; } else { st.losses += 1; st.streak = 0; }
     st.bestStreak = Math.max(st.bestStreak || 0, st.streak);
+    if (won) { dst.wins += 1; dst.streak = (dst.streak || 0) + 1; } else { dst.losses += 1; dst.streak = 0; }
+    dst.bestStreak = Math.max(dst.bestStreak || 0, dst.streak || 0);
     const userWorth = R.netWorth(g, 0);
     if (RAND.recordOther) {
       const ach = [];
       if (won) ach.push({ id: 'win', label: '大富翁首胜' });
-      if (userWorth >= 5000) ach.push({ id: 'rich', label: '资产过五千' });
-      if ((g.turnCount || 0) >= 20) ach.push({ id: 'marathon', label: '持久战' });
+      if (won && gdiff !== 'easy' && userWorth >= 5000) ach.push({ id: 'rich', label: '资产过五千' });
+      if (gdiff !== 'easy' && (g.turnCount || 0) >= 20) ach.push({ id: 'marathon', label: '持久战' });
       const rec = RAND.recordOther('monopoly', userWorth, { ach: ach });
       if (rec && rec.unlocked && rec.unlocked.length) try { toast('成就解锁：' + rec.unlocked.join('、')); } catch (e) {}
     }
     st.bestWorth = Math.max(st.bestWorth || 0, userWorth);
+    dst.bestWorth = Math.max(dst.bestWorth || 0, userWorth);
     const winner = g.winner != null ? g.players[g.winner] : null;
     const entry = {
       at: Date.now(), code: r.code, map: R.normalizeMapId(g.map),
+      diff: gdiff,
       winnerName: winner ? winner.name : (won ? '你' : ''),
       userWin: won, turns: g.turnCount || 0, userWorth: userWorth,
       players: g.players.map(function (p, i) {
@@ -1667,7 +1719,7 @@
     const p = R.currentPlayer(g);
     if (!p || p.bankrupt) return;
     if (p.jail > 0) {
-      later(750, function () {
+      later(Math.round(750 * speedMul()), function () {
         if (!isActive()) return;
         const rr = room();
         const gg = rr && rr.game;
@@ -1682,7 +1734,7 @@
     }
     if (g.pending) {
       if (DB.auto && g.pending.player === 0) {
-        later(fastMode() ? 180 : 520, function () {
+        later(Math.round(520 * speedMul()), function () {
           if (!isActive()) return;
           const rr = room();
           const gg = rr && rr.game;
@@ -1693,14 +1745,14 @@
       return;
     }
     if (!p.isUser) {
-      later(fastMode() ? (200 + Math.random() * 100) : (850 + Math.random() * 550), function () {
+      later(Math.round((850 + Math.random() * 550) * speedMul()), function () {
         if (!isActive()) return;
         botTurn();
         save();
         renderRoot();
       });
     } else if (DB.auto) {
-      later(fastMode() ? 260 : 760, function () {
+      later(Math.round(760 * speedMul()), function () {
         if (!isActive()) return;
         const rr = room();
         const gg = rr && rr.game;
@@ -1726,8 +1778,22 @@
     return '<button class="mp-sound-btn' + (audible ? ' on' : ' off') + '" type="button" data-mp-sound aria-pressed="' + (local ? 'true' : 'false') + '" aria-label="' + (local ? '关闭大富翁音效' : '开启大富翁音效') + '"><span>♪</span><em>' + label + '</em></button>';
   }
   function fastBtnHtml() {
-    const on = fastMode();
-    return '<button class="mp-sound-btn mp-fast-btn' + (on ? ' on' : ' off') + '" type="button" data-mp-fast aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭快速模式' : '开启快速模式') + '" title="' + (on ? '快速模式：机器人更快、动画更短' : '标准节奏') + '"><span>»</span><em>' + (on ? '快速' : '标准') + '</em></button>';
+    const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const label = SPEEDS[sp].label;
+    return '<button class="mp-sound-btn mp-fast-btn' + (sp === 'fast' ? ' on' : ' off') + '" type="button" data-mp-speed-cycle aria-label="切换游戏速度，当前' + label + '" title="游戏速度：' + label + '（点击切换慢 / 正常 / 快）"><span>' + label + '</span><em>速度</em></button>';
+  }
+  function prefRowsHtml() {
+    const diff = DB && R.DIFFS[DB.diff] ? DB.diff : 'easy';
+    const speed = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const cfg = R.DIFFS[diff];
+    const diffSeg = GP ? GP.segHtml('mp', 'diff', diff, null, '挑战难度') : '';
+    const speedSeg = GP ? GP.segHtml('mp', 'speed', speed, null, '游戏速度') : '';
+    return '<div class="mp-pref-row"><span class="mp-pref-label">挑战难度</span>' + diffSeg + '</div>' +
+      '<div class="mp-pref-row"><span class="mp-pref-label">游戏速度</span>' + speedSeg + '</div>' +
+      '<p class="mp-tip mp-pref-note">当前难度：联系人起始 ' + money(Math.round(R.START_CASH * cfg.startMul)) +
+        '、买地 ' + Math.round(cfg.buyPct * 100) + '%、升级 ' + Math.round(cfg.upgradePct * 100) +
+        '%；速度影响机器人思考与走子动画节奏。</p>' +
+      '<button class="mp-reset-btn" type="button" data-mp-reset-prefs>恢复默认：简单 · 慢</button>';
   }
   function autoBtnHtml() {
     const on = !!(DB && DB.auto);
@@ -2211,9 +2277,9 @@
     const boardSlot = zoom ? zoomLayerHtml(r, g, fresh, board) : '<div class="mp-board-wrap">' + board + '</div>';
     const curP = R.currentPlayer(g);
     const botTurn = !!(g.phase === 'play' && curP && !curP.isUser);
-    return '<div class="mp mp-game' + (zoom ? ' mp-zoomed' : '') + '">' +
+    return '<div class="mp mp-game' + (zoom ? ' mp-zoomed' : '') + speedCls() + '">' +
       '<div class="mp-game-top">' +
-        '<span class="mp-roomcode">房间 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + (g.turnLimit ? ' · 限 ' + g.turnLimit + ' 次行动' : '') + '</span>' +
+        '<span class="mp-roomcode">房间 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + ' · 难度 ' + esc((R.DIFFS[R.normalizeDiff(g.diff)] || R.DIFFS.normal).label) + ' · 速度 ' + esc(SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'].label) + (g.turnLimit ? ' · 限 ' + g.turnLimit + ' 次行动' : '') + '</span>' +
         '<span class="mp-game-top-right">' + soundBtnHtml() + fastBtnHtml() + autoBtnHtml() +
           (botTurn ? '<button class="mp-op-btn" type="button" data-mp-ff>快进</button>' : '') +
           (g.phase === 'over' ? '' : '<button class="mp-op-btn mp-zoom-btn" type="button" data-mp-zoom aria-label="放大地图" title="放大地图">⤢<span class="mp-zoom-label">放大</span></button>') +
@@ -2324,7 +2390,7 @@
         '<button class="mp-btn sm ghost" type="button" data-mp-ai>随机路人补位</button>' +
         '<button class="mp-btn sm ghost danger" type="button" data-mp-dissolve>关闭房间</button>' +
       '</div>';
-    return '<div class="mp mp-room">' +
+    return '<div class="mp mp-room' + speedCls() + '">' +
       '<section class="mp-panel mp-room-card">' +
         '<div class="mp-room-head"><div><span class="mp-kicker">我的房间</span><b class="mp-room-code">#' + esc(r.code) + '</b></div>' +
           '<span class="mp-room-side">' + soundBtnHtml() + fastBtnHtml() + '<span class="mp-room-count">' + ready + ' / 4 人</span></span></div>' +
@@ -2337,6 +2403,7 @@
         '<div class="mp-room-map"><span class="mp-kicker">选择地图</span>' + mapPickerHtml(r.map || load().map) +
           '<div class="mp-room-limit"><span class="mp-kicker">行动上限</span>' + limitPickerHtml(r.turnLimit) + '</div>' +
         '</div>' +
+        '<div class="mp-config"><span class="mp-kicker">挑战难度与速度</span>' + prefRowsHtml() + '</div>' +
         '<div class="mp-room-actions">' + confirm + '</div>' +
       '</section>' +
       (logs ? '<section class="mp-panel mp-room-log"><span class="mp-kicker">房间动态</span><div class="mp-log-list">' + logs + '</div></section>' : '') +
@@ -2353,11 +2420,11 @@
       return '<div class="mp-hist">' +
         '<span class="mp-hist-res ' + (h.userWin ? 'win' : 'lose') + '">' + (h.userWin ? '胜' : '负') + '</span>' +
         '<div class="mp-hist-main"><b>' + esc(h.winnerName || '对局') + ' 获胜</b>' +
-          '<small>' + esc(dateLabel(h.at)) + ' · 房间 #' + esc(h.code || '') + ' · ' + esc(R.mapOf(h.map).name) + ' · ' + h.turns + ' 次行动</small></div>' +
+          '<small>' + esc(dateLabel(h.at)) + ' · 房间 #' + esc(h.code || '') + ' · ' + esc(R.mapOf(h.map).name) + (h.diff && R.DIFFS[h.diff] ? ' · ' + esc(R.DIFFS[h.diff].label) + '档' : '') + ' · ' + h.turns + ' 次行动</small></div>' +
         '<span class="mp-hist-side">' + money(h.userWorth || 0) + '</span>' +
       '</div>';
     }).join('') : '<p class="mp-tip">还没打完过一局，开个房间试试。</p>';
-    return '<div class="mp mp-lobby">' +
+    return '<div class="mp mp-lobby' + speedCls() + '">' +
       '<section class="mp-panel">' + (RAND.dailyBarHtml ? RAND.dailyBarHtml('monopoly') : '') + '</section>' +
       '<section class="mp-panel mp-hero">' +
         '<span class="mp-kicker">桌面第三页 · 大富翁</span>' +
@@ -2371,15 +2438,24 @@
         '<span class="mp-kicker">选择地图</span>' + mapPickerHtml(d.map) +
         '<div class="mp-room-limit"><span class="mp-kicker">行动上限</span>' + limitPickerHtml(d.turnLimit) + '</div>' +
       '</section>' +
+      '<section class="mp-panel mp-config-panel">' +
+        '<span class="mp-kicker">挑战难度与速度</span>' + prefRowsHtml() +
+      '</section>' +
       '<section class="mp-panel">' +
         '<div class="mp-stats">' +
           statBox('对局', s.games) + statBox('胜', s.wins) + statBox('负', s.losses) + statBox('最高资产', s.bestWorth ? money(s.bestWorth) : '—') +
         '</div>' +
+        (function () {
+          const cur = d.diff && R.DIFFS[d.diff] ? d.diff : 'easy';
+          const ds = s.byDiff && s.byDiff[cur];
+          return '<p class="mp-tip mp-diff-stats">当前难度（' + esc(R.DIFFS[cur].label) + '）：' +
+            (ds && ds.games ? ds.wins + ' 胜 ' + ds.losses + ' 负 · 最高资产 ' + money(ds.bestWorth || 0) : '还没有战绩') + '</p>';
+        })() +
       '</section>' +
       '<section class="mp-panel mp-rule-panel">' +
         '<span class="mp-kicker">随机规则</span>' +
-        '<p class="mp-tip">联系人的操作完全由随机数决定：买地 ' + Math.round(R.BOT.buyPct * 100) + '%、升级 ' + Math.round(R.BOT.upgradePct * 100) + '%、抽卡等概率；不做策略判断，也不看余额规划。</p>' +
-        '<div class="mp-chips"><span>买地 ' + Math.round(R.BOT.buyPct * 100) + '%</span><span>升级 ' + Math.round(R.BOT.upgradePct * 100) + '%</span><span>抽卡等概率</span><span>行动全随机</span></div>' +
+        '<p class="mp-tip">联系人的操作完全由随机数决定：买地 ' + Math.round(R.diffCfg({ diff: d.diff }).buyPct * 100) + '%、升级 ' + Math.round(R.diffCfg({ diff: d.diff }).upgradePct * 100) + '%、抽卡等概率；不做策略判断，也不看余额规划。</p>' +
+        '<div class="mp-chips"><span>买地 ' + Math.round(R.diffCfg({ diff: d.diff }).buyPct * 100) + '%</span><span>升级 ' + Math.round(R.diffCfg({ diff: d.diff }).upgradePct * 100) + '%</span><span>抽卡等概率</span><span>行动全随机</span></div>' +
         '<div class="mp-prefs"><button class="mp-pref' + (d.autoChat ? ' on' : '') + '" type="button" data-mp-autochat>赛后自动发聊天：' + (d.autoChat ? '开' : '关') + '</button></div>' +
       '</section>' +
       '<section class="mp-panel">' +
@@ -2476,10 +2552,11 @@
       renderRoot();
     }
   }
-  function moveTiming(steps, fast) {
-    const lead = fast ? 180 : 640;
-    const per = fast ? 70 : 220;
-    const tail = fast ? 60 : 220;
+  function moveTiming(steps) {
+    const m = speedMul();
+    const lead = Math.max(120, Math.round(640 * m));
+    const per = Math.max(50, Math.round(220 * m));
+    const tail = Math.max(50, Math.round(220 * m));
     const n = Math.max(1, Math.min(12, Number(steps) || 1));
     return { lead: lead, per: per, tail: tail, total: lead + n * per + tail };
   }
@@ -2521,7 +2598,8 @@
     if (path[path.length - 1] !== move.to) path.push(move.to);
     const centers = path.map(function (idx) { return centerOf(idx); });
     const fast = !!UI.animFast;
-    const timing = moveTiming(steps, fast);
+    const slowAnim = DB && DB.speed === 'slow';
+    const timing = moveTiming(steps);
     const lead = timing.lead;
     const tail = timing.tail;
     const per = timing.per;
@@ -2558,7 +2636,7 @@
     /* 先摇骰子（骰面快速跳动），停稳后再逐格走，避免掷出瞬间直接飞到落点 */
     if (dice) {
       if (diceBox) diceBox.classList.add('mp-dice-rolling');
-      const ticks = fast ? 2 : 6;
+      const ticks = fast ? 2 : (slowAnim ? 8 : 6);
       const gap = Math.max(45, Math.floor((lead - 70) / ticks));
       for (let t = 0; t < ticks; t++) {
         animLater(t * gap, function () { showDice(randInt(1, 6), randInt(1, 6)); });
@@ -2638,8 +2716,8 @@
         }
       } else {
         const steps = Math.max(1, Math.min(12, Number(freshMove.steps) || 1));
-        const fast = fastMode();
-        const timing = moveTiming(steps, fast);
+        const fast = !!(DB && DB.speed === 'fast');
+        const timing = moveTiming(steps);
         UI.animating = true;
         UI.animFast = fast;
         UI.animUntil = Date.now() + timing.total;
@@ -2690,7 +2768,7 @@
       }
     }
     if (UI.animating && e.target && e.target.closest && e.target.closest('.mp-game')) {
-      const exempt = e.target.closest('[data-mp-sound],[data-mp-fast],[data-mp-auto],[data-mp-ff],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
+      const exempt = e.target.closest('[data-mp-sound],[data-mp-speed-cycle],[data-mp-speed-opt],[data-mp-diff-opt],[data-mp-auto],[data-mp-ff],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
       if (!exempt) { skipMoveAnim(); return; }
     }
     const b = e.target && e.target.closest ? e.target.closest('button') : null;
@@ -2711,11 +2789,51 @@
       renderRoot();
       return;
     }
-    if (ds.mpFast != null) {
-      const landed = finishAnimBeforeToggle();
-      DB.fast = !DB.fast;
+    if (ds.mpResetPrefs != null) {
+      finishAnimBeforeToggle();
+      DB.diff = 'easy';
+      if (GP) GP.setSpeed('slow');
+      DB.speed = 'slow';
+      DB.fast = false;
       save();
-      const msg = DB.fast ? '快速模式已开：机器人更快、动画更短' : '已切回标准节奏';
+      toast('已恢复默认：挑战难度简单 · 速度慢');
+      sfx('click');
+      renderRoot();
+      return;
+    }
+    if (ds.mpDiffOpt && R.DIFFS[ds.mpDiffOpt]) {
+      finishAnimBeforeToggle();
+      DB.diff = ds.mpDiffOpt;
+      save();
+      toast('挑战难度：' + R.DIFFS[DB.diff].label);
+      sfx('click');
+      renderRoot();
+      return;
+    }
+    if (ds.mpSpeedOpt && SPEEDS[ds.mpSpeedOpt]) {
+      const landed = finishAnimBeforeToggle();
+      const next = ds.mpSpeedOpt;
+      if (GP) GP.setSpeed(next);
+      else { DB.speed = next; DB.fast = next === 'fast'; save(); }
+      DB.speed = next;
+      DB.fast = next === 'fast';
+      save();
+      const msg = '游戏速度：' + SPEEDS[next].label;
+      toast(landed ? landed + ' · ' + msg : msg);
+      sfx('click');
+      renderRoot();
+      return;
+    }
+    if (ds.mpSpeedCycle != null) {
+      const landed = finishAnimBeforeToggle();
+      const order = ['slow', 'normal', 'fast'];
+      const cur = SPEEDS[DB.speed] ? DB.speed : 'slow';
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      if (GP) GP.setSpeed(next);
+      DB.speed = next;
+      DB.fast = next === 'fast';
+      save();
+      const msg = '游戏速度：' + SPEEDS[next].label;
       toast(landed ? landed + ' · ' + msg : msg);
       sfx('click');
       renderRoot();
