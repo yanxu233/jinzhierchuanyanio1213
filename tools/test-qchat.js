@@ -196,6 +196,9 @@ ok('消息提醒只汇总我的说说下的联系人的赞与评论', nList.leng
 ok('消息提醒按时间倒序且带摘要', nList[0].type === 'comment' && nList[0].text === '这张图不错' && nList[0].excerpt === '[图片]' && nList[0].at === 2300 && nList[1].pid === 'p2' && nList[1].type === 'like');
 ok('消息免打扰已读水位判定未读', Q.zoneNoticeUnread(nList, 1250) === 2 && Q.zoneNoticeUnread(nList, 2300) === 0 && Q.zoneNoticeUnread(nList, 0) === 5);
 ok('zoneReadAt 归一化默认 0 并保留时间戳', Q.normDb({}).zoneReadAt === 0 && Q.normDb({ zoneReadAt: 'x' }).zoneReadAt === 0 && Q.normDb({ zoneReadAt: 456 }).zoneReadAt === 456);
+const vMsg = Q.normMsg({ from: 'me', kind: 'video', src: 'mref:v1', poster: 'mref:p1', dur: 12.5, at: 3000 });
+ok('视频消息归一化保留 src / 封面 / 时长', !!vMsg && vMsg.kind === 'video' && vMsg.src === 'mref:v1' && vMsg.poster === 'mref:p1' && vMsg.dur === 12.5 && vMsg.text === '视频');
+ok('视频消息没有 src 会被丢弃', Q.normMsg({ from: 'me', kind: 'video', poster: 'mref:p1' }) === null);
 
 if (failed) {
   console.log('\nQChat 规则单测失败：' + failed + ' 项');

@@ -535,6 +535,9 @@
     }, msg || {});
     const nm = normDmMsg(m);
     if (!nm) return null;
+    if (nm.from === 'me' && nm.type === 'video' && nm.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
+      try { H.msgActions.autoSaveToAlbum(nm.img, '音乐私信视频', { kind: 'video', thumb: String(nm.poster || '') }); } catch (e) {}
+    }
     if (nm.from === 'me' && nm.type === 'img' && nm.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(nm.img, nm.text || '私信图片'); } catch (e) {}
     }
@@ -575,6 +578,7 @@
     if (!th || !th.messages || !th.messages.length) return '还没聊过 · 打个招呼吧';
     const m = th.messages[th.messages.length - 1];
     if (m.type === 'img') return (m.from === 'me' ? '我：' : '') + '[图片]';
+    if (m.type === 'video') return (m.from === 'me' ? '我：' : '') + '[视频]';
     if (m.type === 'gift') return (m.from === 'me' ? '我：' : '') + '[礼物] ' + ((m.gift && m.gift.name) || '一份礼物');
     if (m.type === 'invite') return (m.from === 'me' ? '我邀请一起听' : '邀请你一起听') + (m.trackTitle ? '《' + m.trackTitle + '》' : '');
     if (m.type === 'track') return (m.from === 'me' ? '我分享了《' : '分享了《') + (m.trackTitle || '一首歌') + '》';
@@ -772,7 +776,7 @@
   function normDmMsgBase(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'ta' ? 'ta' : (raw.from === 'sys' ? 'sys' : 'me');
-    const types = ['text', 'invite', 'track', 'sys', 'img', 'wenxin', 'gift'];
+    const types = ['text', 'invite', 'track', 'sys', 'img', 'video', 'wenxin', 'gift'];
     let type = types.indexOf(raw.type) >= 0 ? raw.type : 'text';
     const isTouch = from !== 'sys' && (raw.kind === 'touch' || raw.type === 'touch');
     if (isTouch) type = 'touch';
@@ -791,6 +795,15 @@
     if (type === 'img') {
       if (!msg.img) return null;
       msg.text = msg.text || '图片';
+      return msg;
+    }
+    if (type === 'video') {
+      if (!msg.img) return null;
+      msg.text = msg.text || '视频';
+      const vposter = String(raw.poster || '').slice(0, 300000);
+      if (vposter) msg.poster = vposter;
+      const vdur = Number(raw.dur) || 0;
+      if (vdur) msg.dur = vdur;
       return msg;
     }
     if (type === 'wenxin') {
@@ -3105,6 +3118,25 @@
       if (UI.tab === 'dm' && UI.dmCid === cid) render();
     });
   }
+  function sendDmVideoFile(file) {
+    if (!file || !UI.dmCid) return;
+    const V = window.Y && window.Y.video;
+    if (!V || !V.mimeOk(file)) { toast('请选择视频文件'); return; }
+    const cid = UI.dmCid;
+    toast('正在处理视频…', 1200);
+    V.roomNote(file.size).then(function (note) {
+      if (note) { toast(note); return null; }
+      return V.peek(file).then(function (meta) {
+        return V.save(file, meta && meta.poster, 'music-dm-video').then(function (saved) {
+          if (!alive() || UI.dmCid !== cid) return;
+          dmPush(cid, { from: 'me', type: 'video', img: saved.video, poster: saved.poster, dur: meta ? (Number(meta.dur) || 0) : 0, text: '视频' });
+          dmQueueReply(cid, '视频', 'img');
+          saveSoon();
+          if (UI.tab === 'dm' && UI.dmCid === cid) render();
+        });
+      });
+    }).catch(function () { toast('这段视频没发出去，可能太大或格式不支持'); });
+  }
   function sendDmText() {
     if (!DB || !UI.dmCid) return;
     const cid = UI.dmCid;
@@ -4540,6 +4572,7 @@
     if (m.type === 'track') return '[分享歌曲] ' + (m.trackTitle || m.text || '');
     if (m.type === 'invite') return '[一起听] ' + (m.trackTitle || m.text || '');
     if (m.type === 'img') return m.text || '[图片]';
+    if (m.type === 'video') return m.text || '[视频]';
     return String(m.text || '').trim();
   }
   function renderDmMsgHtml(cid, m, mi, isNew) {
@@ -4624,6 +4657,25 @@
         '<span class="mu-dm-touch-top"><i class="mu-dm-touch-ic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></i><b>触碰</b></span>' +
         (acts.length ? '<span class="mu-dm-touch-acts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
         (note ? '<span class="mu-dm-touch-note">「' + esc(note) + '」</span>' : '') +
+      '</div>';
+    } else if (m.type === 'video') {
+      let vRef = String(m.img || '');
+      let pRef = String(m.poster || '');
+      try {
+        const med = window.Y && window.Y.store && window.Y.store.media;
+        if (med && typeof med.src === 'function') {
+          if (/^mref:/i.test(vRef)) vRef = med.src(vRef) || '';
+          if (/^mref:/i.test(pRef)) pRef = med.src(pRef) || '';
+        }
+      } catch (e) {}
+      const vdur = Number(m.dur) || 0;
+      const vdurTxt = vdur > 0 ? Math.floor(vdur / 60) + ':' + ('0' + Math.round(vdur % 60)).slice(-2) : '';
+      inner = '<div class="mu-dm-bubble mu-dm-videowrap">' +
+        '<video class="mu-dm-video" controls playsinline preload="metadata"' +
+          (vRef ? ' src="' + esc(vRef) + '"' : ' data-mu-video="' + esc(String(m.img || '')) + '"') +
+          (pRef ? ' poster="' + esc(pRef) + '"' : (m.poster ? ' data-mu-vposter="' + esc(String(m.poster)) + '"' : '')) +
+        '></video>' +
+        (vdurTxt ? '<span class="mu-dm-video-dur">' + esc(vdurTxt) + '</span>' : '') +
       '</div>';
     } else if (m.type === 'img') {
       let imgRef = String(m.img || '');
@@ -5131,6 +5183,8 @@
             '<span class="mu-dm-more-ic">' + ico('headphones') + '</span><b>一起听</b><em>' + esc(contactName(cid)) + '</em></button>' +
           '<button type="button" class="mu-dm-more-item" data-mu="dm-send-img">' +
             '<span class="mu-dm-more-ic">' + ico('image') + '</span><b>发送图片</b><em>从本机选一张</em></button>' +
+          '<button type="button" class="mu-dm-more-item" data-mu="dm-send-video">' +
+            '<span class="mu-dm-more-ic">' + ico('image') + '</span><b>发送视频</b><em>从本机选一段</em></button>' +
           '<button type="button" class="mu-dm-more-item" data-mu="dm-quick" data-tool="gift">' +
             '<span class="mu-dm-more-ic">' + ico('gift') + '</span><b>礼物</b><em>送 TA 一份</em></button>' +
           '<button type="button" class="mu-dm-more-item" data-mu="dm-fav">' +
@@ -5751,6 +5805,12 @@
         if (UI.modal) { UI.modal = null; renderModal(); }
         const inp = UI.root && UI.root.querySelector('#mu-dm-img-file');
         if (inp) { try { inp.value = ''; } catch (e) {} inp.click(); }
+        return;
+      }
+      case 'dm-send-video': {
+        if (UI.modal) { UI.modal = null; renderModal(); }
+        const vinp = UI.root && UI.root.querySelector('#mu-dm-video-file');
+        if (vinp) { try { vinp.value = ''; } catch (e) {} vinp.click(); }
         return;
       }
       case 'dm-quick': {
@@ -6404,6 +6464,12 @@
       if (f) sendDmImageFile(f);
       return;
     }
+    if (t.id === 'mu-dm-video-file') {
+      const f = t.files && t.files[0];
+      try { t.value = ''; } catch (e) {}
+      if (f) sendDmVideoFile(f);
+      return;
+    }
     if (t.getAttribute && t.getAttribute('data-mu') === 'look-color') { saveNow(); return; }
     if (t.id === 'mu-seek') {
       UI.seeking = false;
@@ -6592,6 +6658,7 @@
       '<input type="file" id="mu-profile-banner-file" accept="image/*" hidden>' +
       '<input type="file" id="mu-dm-bg-file" accept="image/*" hidden>' +
       '<input type="file" id="mu-dm-img-file" accept="image/*" hidden>' +
+      '<input type="file" id="mu-dm-video-file" accept="video/*" hidden>' +
       '</div>';
   }
   function build(root) {

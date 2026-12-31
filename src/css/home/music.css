@@ -1446,6 +1446,17 @@ body.night .mu-chart-card{border-color:rgba(255,255,255,.07)}
 .mu-dm-thread-main b{font-size:14px}
 
 .mu-dm-imgwrap{padding:5px;overflow:hidden}
+
+/* 视频消息：内嵌播放 + 时长角标 */
+.mu-dm-videowrap{padding:5px;overflow:hidden;position:relative;background:#000;border-radius:12px}
+.mu-dm-video{display:block;width:100%;max-width:260px;max-height:320px;object-fit:contain;background:#000}
+.mu-dm-video-dur{
+  position:absolute;right:10px;bottom:10px;
+  padding:2px 7px;border-radius:8px;
+  background:rgba(0,0,0,.45);color:#fff;
+  font-size:10.5px;font-variant-numeric:tabular-nums;
+  pointer-events:none;
+}
 .mu-dm-img{display:block;max-width:220px;max-height:280px;border-radius:13px;object-fit:contain;background:#fff}
 .mu-dm-compose input{font-size:13.5px}
 .mu-dm-day,.mu-dm-sys{font-size:10px}

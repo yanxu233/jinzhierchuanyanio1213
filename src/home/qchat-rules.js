@@ -242,7 +242,7 @@
   function normMsg(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const from = raw.from === 'me' ? 'me' : (raw.from === 'sys' ? 'sys' : 'ta');
-    const kinds = ['text', 'emoji', 'image', 'voice', 'poke', 'packet', 'transfer', 'gift', 'music', 'wenxin', 'touch'];
+    const kinds = ['text', 'emoji', 'image', 'video', 'voice', 'poke', 'packet', 'transfer', 'gift', 'music', 'wenxin', 'touch'];
     let kind = kinds.indexOf(raw.kind) >= 0 ? raw.kind : 'text';
     let text = str(raw.text, 2000);
     let src = '';
@@ -250,6 +250,10 @@
       src = str(raw.src, 300000);
       if (!src) return null;
       text = text || '表情包';
+    } else if (kind === 'video') {
+      src = str(raw.src, 300000);
+      if (!src) return null;
+      text = text || '视频';
     } else if (kind === 'voice') {
       if (!text) text = '语音';
     } else if (kind === 'packet' || kind === 'transfer') {
@@ -283,6 +287,13 @@
       recalled: !!raw.recalled
     };
     if (kind === 'image') msg.src = src;
+    if (kind === 'video') {
+      msg.src = src;
+      const vposter = str(raw.poster, 300000);
+      if (vposter) msg.poster = vposter;
+      const vdur = Number(raw.dur) || 0;
+      if (vdur) msg.dur = vdur;
+    }
     const react = normReact(raw.react);
     if (react) msg.react = react;
     if (raw.big) msg.big = 1;

@@ -2276,6 +2276,20 @@ body.night .qc-app.has-home-bg .qc-empty{background:rgba(0,0,0,.45)}
   color:var(--qc-wx-sub);font-size:11px;font-family:inherit;flex:none;
 }
 
+/* 聊天视频消息 */
+.qc-video-box{
+  position:relative;max-width:min(260px,100%);
+  border-radius:12px;overflow:hidden;background:#000;
+}
+.qc-video-box video{display:block;width:100%;max-height:320px;object-fit:contain;background:#000}
+.qc-video-dur{
+  position:absolute;right:8px;bottom:8px;
+  padding:2px 7px;border-radius:8px;
+  background:rgba(0,0,0,.45);color:#fff;
+  font-size:10.5px;font-variant-numeric:tabular-nums;
+  pointer-events:none;
+}
+
 /* 动态里的原生聊天截图卡（复用 moments 的 .x-shot 结构） */
 .qc-zp-shots{
   display:flex;gap:8px;overflow-x:auto;margin-top:8px;padding-bottom:2px;scrollbar-width:none;

@@ -394,6 +394,11 @@
       if (m.img) m.img = tcHoldMedia(m.img);
       if (m.src) m.src = tcHoldMedia(m.src);
     }
+    if (m.kind === 'video') {
+      if (m.img) m.img = tcHoldMedia(m.img);
+      const pp = String(m.poster || '');
+      if (pp) m.poster = tcHoldMedia(pp);
+    }
     d.messages.push(m);
     const silent = !!(fields && (fields.silent || fields.fwd));
     if (POV && from === 'me' && !silent) povMaybeCaught();
@@ -456,7 +461,7 @@
   }
   function kindLabel(m) {
     const k = (m && m.kind) || 'text';
-    return ({ image: '图片', sticker: '表情包', voice: '语音', packet: '红包', card: '字卡',
+    return ({ image: '图片', video: '视频', sticker: '表情包', voice: '语音', packet: '红包', card: '字卡',
       gift: '礼物', music: '音乐', wenxin: '问心', touch: '触碰', poke: '拍一拍', emoji: '表情' })[k] || '';
   }
   function shortDay(ts) {
@@ -821,7 +826,7 @@
     try {
       if (!cid || !m || !H.relay || typeof H.relay.outgoing !== 'function') return;
       const kind = m.kind || 'text';
-      if (kind === 'voice' || kind === 'sticker' || kind === 'image' || kind === 'text' || kind === 'emoji') {
+      if (kind === 'voice' || kind === 'sticker' || kind === 'image' || kind === 'video' || kind === 'text' || kind === 'emoji') {
         H.relay.outgoing('tchat', cid, m);
       }
     } catch (e) {}
@@ -879,6 +884,30 @@
       r.readAsDataURL(file);
     });
   }
+  function sendVideoFile(file) {
+    if (!file || !UI.cid) return;
+    const V = window.Y && window.Y.video;
+    if (!V || !V.mimeOk(file)) { toast('请选择视频文件'); return; }
+    const cid = UI.cid;
+    toast('正在处理视频…', 1200);
+    V.roomNote(file.size).then(function (note) {
+      if (note) { toast(note); return null; }
+      return V.peek(file).then(function (meta) {
+        return V.save(file, meta && meta.poster, 'tchat-video').then(function (saved) {
+          if (!alive() || UI.cid !== cid) return;
+          const sent = pushMsg(cid, 'me', { kind: 'video', img: saved.video, poster: saved.poster, dur: meta ? (Number(meta.dur) || 0) : 0, text: '视频', at: Date.now() });
+          markTchatActive(cid);
+          if (sent) {
+            relayOutgoing(cid, sent);
+            if (!POV) try { if (H.social && typeof H.social.onUserMessage === 'function') H.social.onUserMessage('tchat', sent, docOf(cid).messages, cid); } catch (e) {}
+          }
+          renderMessages(true);
+          try { if (H.msgActions && H.msgActions.autoSaveToAlbum) H.msgActions.autoSaveToAlbum(saved.video, '聊天视频', { kind: 'video', thumb: saved.poster }); } catch (e) {}
+          scheduleReply(cid, '视频');
+        });
+      });
+    }).catch(function () { toast('这段视频没发出去，可能太大或格式不支持'); });
+  }
   function sendImageFile(file) {
     if (!file || !UI.cid) return;
     const kindOk = /^image\//i.test(String(file.type || '')) ||
@@ -912,6 +941,8 @@
         ic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="8.5" cy="9.8" r="1.3"/><path d="M5 16.5l4.5-4.4 3 3 2.3-2.2 4 3.8"/></svg>' },
       { act: 'plus-camera', label: '拍摄',
         ic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3"/></svg>' },
+      { act: 'plus-video', label: '视频',
+        ic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="13" height="13" rx="3"/><path d="M16 10.4 20.6 8v8l-4.6-2.4z"/></svg>' },
       { act: 'plus-voice', label: '语音',
         ic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3M8.5 21h7"/></svg>' },
       { act: 'plus-call', label: '视频通话',
@@ -1058,7 +1089,20 @@
   function bubbleHtml(m, cid) {
     const kind = m.kind || 'text';
     let body = '';
-    if (kind === 'image') {
+    if (kind === 'video') {
+      const vref = String(m.img || m.src || '').trim();
+      const vsrc = mediaSrc(vref);
+      const vpos = mediaSrc(String(m.poster || ''));
+      const vdur = Number(m.dur) || 0;
+      const vdurTxt = vdur > 0 ? Math.floor(vdur / 60) + ':' + ('0' + Math.round(vdur % 60)).slice(-2) : '';
+      body = '<figure class="tc-video">' +
+        '<video controls playsinline preload="metadata"' +
+          (vsrc ? ' src="' + esc(vsrc) + '"' : (vref ? ' data-tc-vsrc="' + esc(vref) + '"' : '')) +
+          (vpos ? ' poster="' + esc(vpos) + '"' : (m.poster ? ' data-tc-vposter="' + esc(m.poster) + '"' : '')) +
+        '></video>' +
+        (vdurTxt ? '<span class="tc-video-dur">' + esc(vdurTxt) + '</span>' : '') +
+      '</figure>';
+    } else if (kind === 'image') {
       const ref = String(m.img || m.src || '').trim();
       const src = mediaSrc(ref);
       const cls = 'tc-pic' + (m.sticker ? ' tc-sticker' : '');
@@ -1187,6 +1231,26 @@
       const ref = img.getAttribute('data-tc-mref') || '';
       const src = mediaSrc(ref);
       if (src && src !== img.getAttribute('src')) img.setAttribute('src', src);
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('video[data-tc-vsrc]'), function (v) {
+      const ref = v.getAttribute('data-tc-vsrc') || '';
+      let src = mediaSrc(ref);
+      if (src) { v.setAttribute('src', src); v.removeAttribute('data-tc-vsrc'); return; }
+      const M = window.Y && window.Y.store && window.Y.store.media;
+      if (M && M.getRaw && M.nameFrom && ref.indexOf('mref:') === 0 && v._tcVLoading !== 1) {
+        v._tcVLoading = 1;
+        M.getRaw(M.nameFrom(ref)).then(function (b) {
+          let url = '';
+          if (typeof b === 'string') url = b;
+          else if (window.URL && b instanceof Blob) url = URL.createObjectURL(b);
+          if (url && v.isConnected) { v.setAttribute('src', url); v.removeAttribute('data-tc-vsrc'); }
+        }, function () {});
+      }
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('video[data-tc-vposter]'), function (v) {
+      const ref = v.getAttribute('data-tc-vposter') || '';
+      const src = mediaSrc(ref);
+      if (src) { v.setAttribute('poster', src); v.removeAttribute('data-tc-vposter'); }
     });
     tcBindMsgImgs(body);
   }
@@ -2409,6 +2473,7 @@
           '<div class="tc-search-list"></div>' +
         '</div>' +
         '<input type="file" accept="image/*" data-tc-file hidden>' +
+        '<input type="file" accept="video/*" data-tc-video hidden>' +
         '<input type="file" accept="image/*" capture="environment" data-tc-camera hidden>' +
         '<div class="tc-call-layer" hidden>' +
           '<div class="tc-call-mask" data-tc="call-close"></div>' +
@@ -2526,6 +2591,12 @@
         if (a === 'plus-image' || a === 'plus-camera') {
           setPlusOpen(false);
           const inp = root.querySelector(a === 'plus-camera' ? '[data-tc-camera]' : '[data-tc-file]');
+          if (inp) { try { inp.value = ''; } catch (err) {} inp.click(); }
+          return;
+        }
+        if (a === 'plus-video') {
+          setPlusOpen(false);
+          const inp = root.querySelector('[data-tc-video]');
           if (inp) { try { inp.value = ''; } catch (err) {} inp.click(); }
           return;
         }
@@ -2661,6 +2732,11 @@
         const file = t.files && t.files[0];
         try { t.value = ''; } catch (err) {}
         if (file) sendImageFile(file);
+      }
+      if (t.hasAttribute('data-tc-video')) {
+        const file = t.files && t.files[0];
+        try { t.value = ''; } catch (err) {}
+        if (file) sendVideoFile(file);
       }
     };
 

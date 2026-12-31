@@ -95,11 +95,13 @@
     snow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4v17.2M4.6 7.6l14.8 8.8M19.4 7.6 4.6 16.4"/><path d="m9.6 5.2 2.4 1.9 2.4-1.9M9.6 18.8l2.4-1.9 2.4 1.9"/></svg>',
     wenxin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.2h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.4l-4.6 3.2v-3.2H5a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z"/><path d="M10.3 9.7a2 2 0 1 1 2.9 1.8c-.8.4-1.2.9-1.2 1.7"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/></svg>',
     touch: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 11.2V5.6a1.6 1.6 0 0 1 3.2 0v4.6"/><path d="M12.4 9.8a1.5 1.5 0 0 1 3 0v1.6"/><path d="M15.4 11a1.5 1.5 0 0 1 3 0v3.2c0 3.8-2.4 6.2-5.8 6.2h-1.2c-1.9 0-3.4-1-4.7-2.8l-2.5-4.2a1.5 1.5 0 0 1 2.5-1.7l1.9 2"/></svg>',
-    fav: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8L12 3.8Z"/></svg>'
+    fav: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8L12 3.8Z"/></svg>',
+    video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="13" height="13" rx="3"/><path d="M16 10.4 20.6 8v8l-4.6-2.4z"/></svg>'
   };
   const SMS_PLUS_ITEMS = [
     { key: 'image', label: '相册', ic: SMS_PLUS_IC.album },
     { key: 'camera', label: '拍摄', ic: SMS_PLUS_IC.camera },
+    { key: 'video', label: '视频', ic: SMS_PLUS_IC.video },
     { key: 'voice', label: '语音', ic: SMS_PLUS_IC.voice },
     { key: 'packet', label: '红包', ic: SMS_PLUS_IC.packet },
     { key: 'transfer', label: '转账', ic: SMS_PLUS_IC.transfer },
@@ -473,6 +475,7 @@
     if(!m) return '';
     const k = m.kind || 'text';
     if(k === 'image' || k === 'gif') return (m.text && m.text !== '[图片]' && m.text !== '[GIF]') ? String(m.text) : (k === 'gif' ? '[GIF]' : '[图片]');
+    if(k === 'video') return '[视频]';
     if(k === 'sticker') return '[表情] ' + (m.text || '');
     if(k === 'voice') return '[语音 ' + (m.dur || 4) + '″]';
     if(k === 'poke') return m.text || '[拍一拍]';
@@ -521,6 +524,37 @@
     return '<' + tag + ' class="' + cls + '"><img' +
       (src ? ' src="' + esc(src) + '"' : ' data-sms-qref="' + esc(ref) + '"') +
       ' alt="' + (q.sticker ? '表情包' : '图片') + '" decoding="async"></' + tag + '>';
+  }
+  /* 视频消息：src / 封面是 mref，渲染后异步取回（视频原文件不进内存缓存） */
+  function hydrateSmsVideos(root){
+    if(!root || !root.querySelectorAll) return;
+    const M = window.Y && window.Y.store && window.Y.store.media;
+    Array.prototype.forEach.call(root.querySelectorAll('video[data-sms-video]'), function(v){
+      const ref = v.getAttribute('data-sms-video');
+      if(!ref || v._smsVideoLoading === 1) return;
+      v._smsVideoLoading = 1;
+      let s = '';
+      try { s = M && M.src ? (M.src(ref) || '') : ''; } catch(e) {}
+      if(!s && M && M.raw) { try { s = M.raw(ref) || ''; } catch(e) {} }
+      if(s){ v.src = s; v.removeAttribute('data-sms-video'); return; }
+      if(M && M.getRaw && M.nameFrom && ref.indexOf('mref:') === 0){
+        M.getRaw(M.nameFrom(ref)).then(function(b){
+          let url = '';
+          if(typeof b === 'string') url = b;
+          else if(window.URL && b instanceof Blob) url = URL.createObjectURL(b);
+          if(url && v.isConnected){ v.src = url; v.removeAttribute('data-sms-video'); }
+        }, function(){});
+      }
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('video[data-sms-vposter]'), function(v){
+      const ref = v.getAttribute('data-sms-vposter');
+      if(!ref || v._smsVposterLoading === 1) return;
+      v._smsVposterLoading = 1;
+      let s = '';
+      try { s = (H.photoSrc ? H.photoSrc({ src: ref }) : '') || ''; } catch(e) {}
+      if(!s && M && M.raw) { try { s = M.raw(ref) || ''; } catch(e) {} }
+      if(s){ v.setAttribute('poster', s); v.removeAttribute('data-sms-vposter'); }
+    });
   }
   function hydrateSmsQuoteImgs(root){
     if(!root || !root.querySelectorAll) return;
@@ -1152,6 +1186,27 @@
       if (r.m.kind === 'sticker' && !stickerImg) {
         if (!r.m.text) return;
       }
+      if (r.m.kind === 'video') {
+        const vref = r.m.img || '';
+        const pref = r.m.poster || '';
+        let pv = '';
+        try { pv = (H.photoSrc ? H.photoSrc({ src: pref }) : '') || ''; } catch (e) {}
+        if (!pv && pref && window.Y && window.Y.store && window.Y.store.media) {
+          try { pv = window.Y.store.media.raw(pref) || ''; } catch (e) {}
+        }
+        const vdur = Number(r.m.dur) || 0;
+        const vdurTxt = vdur > 0 ? Math.floor(vdur / 60) + ':' + ('0' + Math.round(vdur % 60)).slice(-2) : '';
+        html += msgOpen(r, ai, 'media', isNew) +
+          bubOpen(r, 'sms-bubble sms-video') +
+            '<video class="sms-video-el" controls playsinline preload="metadata"' +
+              (vref ? ' data-sms-video="' + esc(vref) + '"' : '') +
+              (pv ? ' poster="' + esc(pv) + '"' : (pref ? ' data-sms-vposter="' + esc(pref) + '"' : '')) +
+            '></video>' +
+            (vdurTxt ? '<span class="sms-video-dur">' + esc(vdurTxt) + '</span>' : '') +
+          bubClose(r) + msgClose() + receiptFor(ai);
+        html += viaMark(r.m);
+        return;
+      }
       if (r.m.kind === 'image' || r.m.kind === 'gif' || stickerImg) {
         const ref = r.m.img || r.m.src || '';
         let src = r.m.kind === 'gif' ? ref : (H.photoSrc ? H.photoSrc({ src: ref }) : ref);
@@ -1257,6 +1312,7 @@
       }
     }
     hydrateSmsQuoteImgs(a.log);
+    hydrateSmsVideos(a.log);
     if (toBottom) {
       /* 图片 / GIF 是异步解码的：刚渲染完时高度还没撑开，滚底落在旧高度上。
          记下"我们落下的位置"，图片加载完若用户没动过滚动条就再补一次。 */
@@ -1893,7 +1949,7 @@
         '<div class="sms-plus-panel" id="sms-plus-panel" hidden>' +
           '<div class="sms-plus-grid" role="group" aria-label="更多功能">' +
             (POV ? SMS_PLUS_ITEMS.filter(function (it) {
-              return ['image', 'camera', 'voice', 'packet', 'transfer', 'poke', 'sticker'].indexOf(it.key) >= 0;
+              return ['image', 'camera', 'video', 'voice', 'packet', 'transfer', 'poke', 'sticker'].indexOf(it.key) >= 0;
             }) : SMS_PLUS_ITEMS).map(function (it) {
               return '<button type="button" class="sms-plus-item" data-sms-plus="' + it.key + '" aria-label="' + it.label + '">' +
                 '<span class="sms-plus-ic">' + it.ic + '</span><em>' + it.label + '</em></button>';
@@ -1902,6 +1958,7 @@
         '</div>' +
         '</div>' +
         '<input type="file" id="sms-file" accept="image/*" hidden>' +
+        '<input type="file" id="sms-video" accept="video/*" hidden>' +
         '<input type="file" id="sms-cam" accept="image/*" capture="environment" hidden>' +
       '</div>';
     /* 绑在每次重建的 .sms-app 上，不绑在常驻的 #panel-body，避免反复打开短信页累积 pointerdown 监听 */
@@ -4162,6 +4219,49 @@
         if (H.toast) H.toast(err && err.message === 'too big' ? '图片太大了，换一张小一点的' : '图片读取失败，换一张试试');
       });
     }
+    function sendVideoFile(file) {
+      if (!file) return;
+      const V = window.Y && window.Y.video;
+      if (!V || !V.mimeOk(file)) { if (H.toast) H.toast('请选择视频文件'); return; }
+      const th = liveT();
+      V.roomNote(file.size).then(function (note) {
+        if (note) { if (H.toast) H.toast(note); return null; }
+        if (H.toast) H.toast('正在处理视频…', 1200);
+        return V.peek(file).then(function (meta) {
+          return V.save(file, meta && meta.poster, 'sms-video').then(function (saved) {
+            const msg = { from: POV ? 'them' : 'me', kind: 'video', img: saved.video, poster: saved.poster, dur: meta ? (Number(meta.dur) || 0) : 0, text: '视频', at: Date.now() };
+            if (POV) msg.viaPhone = 1;
+            th.msgs.push(msg);
+            H.saveFields(['sms']);
+            if (!POV && H.msgActions && H.msgActions.autoSaveToAlbum) {
+              try { H.msgActions.autoSaveToAlbum(saved.video, '短信视频', { kind: 'video', thumb: saved.poster }); } catch (e) {}
+            }
+            if (!POV) playSmsSendSound();
+            if (!POV && H.social && H.social.onUserMessage) {
+              try { H.social.onUserMessage('sms', th.msgs[th.msgs.length - 1], th.msgs, contact().id); } catch (e) {}
+            }
+            if (active) active.forceBottom = true;
+            paintActive();
+            if (POV) povMaybeCaught();
+            if (!POV) {
+              markSmsActive(contact().id);
+              if (H.relay && H.relay.autoSms) {
+                try { H.relay.autoSms('短信', { kind: 'video', img: saved.video, text: '视频' }, contact().id); } catch (e) {}
+              }
+              replyTo('视频', th);
+            }
+          });
+        });
+      }).catch(function () { if (H.toast) H.toast('这段视频没发出去，可能太大或格式不支持'); });
+    }
+    const videoInp = $('#sms-video', el);
+    if (videoInp) {
+      videoInp.addEventListener('change', function () {
+        const f = videoInp.files && videoInp.files[0];
+        try { videoInp.value = ''; } catch (e) {}
+        if (f) sendVideoFile(f);
+      });
+    }
     [fileInp, camInp].forEach(function (inp) {
       if (!inp) return;
       inp.addEventListener('change', function () {
@@ -4189,8 +4289,8 @@
         return;
       }
       if (smsVoiceOn) setSmsVoiceMode(false);
-      if (act === 'image' || act === 'camera') {
-        const inp = act === 'camera' ? camInp : fileInp;
+      if (act === 'image' || act === 'camera' || act === 'video') {
+        const inp = act === 'camera' ? camInp : (act === 'video' ? videoInp : fileInp);
         if (!inp) return;
         try { inp.value = ''; } catch (err) {}
         inp.click();

@@ -738,6 +738,22 @@ html.night .srp-link{color:#0a84ff}
   padding:3px;background:transparent;max-width:68%;line-height:0;
   box-shadow:none;
 }
+/* 视频消息：封面 + 播放控件 + 时长角标 */
+.sms-bubble.sms-video{
+  padding:3px;background:transparent;max-width:72%;line-height:0;
+  box-shadow:none;position:relative;
+}
+.sms-video-el{
+  display:block;width:100%;max-width:240px;max-height:300px;
+  border-radius:14px;background:#000;object-fit:contain;
+}
+.sms-video-dur{
+  position:absolute;right:10px;bottom:10px;
+  padding:2px 7px;border-radius:8px;
+  background:rgba(0,0,0,.45);color:#fff;
+  font-size:10.5px;font-variant-numeric:tabular-nums;
+  pointer-events:none;line-height:1.4;
+}
 .sms-bubble.sms-media img{
   display:block;width:180px;max-width:58vw;height:auto;
   border-radius:16px;

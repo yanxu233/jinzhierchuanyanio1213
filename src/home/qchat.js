@@ -359,7 +359,7 @@
       if (H && H.relay && typeof H.relay.outgoing === 'function') {
         H.relay.outgoing('qchat', cid, {
           kind: m.kind === 'image' ? 'image' : 'text',
-          text: m.text || (m.kind === 'image' ? '[图片]' : ''),
+          text: m.text || (m.kind === 'image' ? '[图片]' : (m.kind === 'video' ? '[视频]' : '')),
           img: m.src || ''
         });
       }
@@ -417,6 +417,7 @@
     edit: '<svg viewBox="0 0 24 24"><path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-3-3l-10 10v3Z"/><path d="m13.8 8.2 3 3"/></svg>',
     menu: '<svg viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>',
     camera: '<svg viewBox="0 0 24 24"><path d="M4 8.2h3.2l1.3-2h7l1.3 2H20a1.5 1.5 0 0 1 1.5 1.5v8.8A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V9.7A1.5 1.5 0 0 1 4 8.2Z"/><circle cx="12" cy="13.8" r="3.2"/></svg>',
+    video: '<svg class="x-ic" viewBox="0 0 24 24"><rect x="3" y="5.5" width="13" height="13" rx="3"/><path d="M16 10.4 20.6 8v8l-4.6-2.4z"/></svg>',
     album: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3.2"/><circle cx="9" cy="10" r="1.6"/><path d="m5.6 16.6 4.2-4.1 3 2.6 2.7-2.2 2.9 3.7"/></svg>',
     bellOff: '<svg viewBox="0 0 24 24"><path d="M6.5 10a5.5 5.5 0 0 1 10.7-1.8M18 10.5v3l1.5 2.5H8.2M5 16l1.5-2.5V11"/><path d="M4 4l16 16M10 19a2 2 0 0 0 4 0"/></svg>',
     pin: '<svg viewBox="0 0 24 24"><path d="M9.4 4.8h5.2l-.8 5.2 3.2 3.1H7l3.2-3.1-.8-5.2Z"/><path d="M12 13.1v6.2"/></svg>',
@@ -622,22 +623,31 @@
     if (!root) return;
     const m = mediaStore();
     if (!m) return;
-    const nodes = root.querySelectorAll ? root.querySelectorAll('img[data-mref]') : [];
-    Array.prototype.forEach.call(nodes, function (img) {
-      if (img.dataset.hydrated === '1') return;
-      const ref = img.getAttribute('data-mref') || '';
+    const nodes = root.querySelectorAll ? root.querySelectorAll('img[data-mref], video[data-mref]') : [];
+    Array.prototype.forEach.call(nodes, function (el) {
+      if (el.dataset.hydrated === '1') return;
+      const ref = el.getAttribute('data-mref') || '';
       let s = '';
       try { s = m.src ? (m.src(ref) || '') : ''; } catch (e) {}
-      if (s) { img.src = s; img.dataset.hydrated = '1'; return; }
+      if (s) { el.src = s; el.dataset.hydrated = '1'; return; }
       if (m.getRaw && m.nameFrom) {
         m.getRaw(m.nameFrom(ref)).then(function (v) {
-          if (!v || !img.isConnected) return;
+          if (!v || !el.isConnected) return;
           let url = '';
           if (typeof v === 'string') url = v;
           else if (window.URL && v instanceof Blob) url = URL.createObjectURL(v);
-          if (url) { img.src = url; img.dataset.hydrated = '1'; }
+          if (url) { el.src = url; el.dataset.hydrated = '1'; }
         }).catch(function () {});
       }
+    });
+    Array.prototype.forEach.call(root.querySelectorAll ? root.querySelectorAll('video[data-qc-poster]') : [], function (vid) {
+      if (vid.dataset.qcPosterDone === '1') return;
+      const ref = vid.getAttribute('data-qc-poster') || '';
+      mediaSrcAsync(ref).then(function (url) {
+        if (!url || !vid.isConnected) return;
+        vid.setAttribute('poster', url);
+        vid.dataset.qcPosterDone = '1';
+      });
     });
   }
   function mediaSrcAsync(ref) {
@@ -1157,6 +1167,9 @@
     const th = threadOf(cid, true);
     const m = Q.normMsg(Object.assign({}, payload, { at: payload.at || Date.now() }));
     if (!m) return null;
+    if (!POV && m.from === 'me' && m.kind === 'video' && m.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
+      try { H.msgActions.autoSaveToAlbum(m.src, 'qchat 视频', { kind: 'video', thumb: String(m.poster || '') }); } catch (e) {}
+    }
     if (!POV && m.from === 'me' && m.kind === 'image' && m.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(m.src, m.text || '图片'); } catch (e) {}
     }
@@ -2247,6 +2260,7 @@
         '<div class="qc-tool-row">' +
           '<button type="button" class="qc-tool qc-mic-btn" data-qc="voice-toggle" aria-label="语音输入">' + IC.mic + '</button>' +
           '<button type="button" class="qc-tool" data-qc="tool-image" aria-label="相册">' + IC.album + '</button>' +
+          '<button type="button" class="qc-tool" data-qc="tool-video" aria-label="视频">' + IC.video + '</button>' +
           '<button type="button" class="qc-tool" data-qc="tool-camera" aria-label="拍摄">' + IC.camera + '</button>' +
           '<button type="button" class="qc-tool qc-packet-btn" data-qc="tool-packet" aria-label="红包">' + IC.plusPacket + '</button>' +
           '<button type="button" class="qc-tool" data-qc="emoji-toggle" aria-label="表情">' + IC.smile + '</button>' +
@@ -2390,6 +2404,19 @@
     if (m.kind === 'emoji') {
       if (m.big) return '<div class="qc-bigemoji">' + esc(m.text) + '</div>';
       return '<div class="qc-bubble qc-bubble-emoji">' + quoteHtml(m.quote, name) + '<span class="qc-emoji-tx">' + esc(m.text) + '</span></div>';
+    }
+    if (m.kind === 'video') {
+      const vdur = Number(m.dur) || 0;
+      const vdurTxt = vdur > 0 ? Math.floor(vdur / 60) + ':' + ('0' + Math.round(vdur % 60)).slice(-2) : '';
+      const vsrc = resolveRef(m.src);
+      const vpos = resolveRef(m.poster || '');
+      return '<div class="qc-video-box">' +
+        '<video controls playsinline preload="metadata"' +
+          (vsrc ? ' src="' + esc(vsrc) + '"' : ' data-mref="' + esc(m.src || '') + '"') +
+          (vpos ? ' poster="' + esc(vpos) + '"' : (m.poster ? ' data-qc-poster="' + esc(m.poster) + '"' : '')) +
+        '></video>' +
+        (vdurTxt ? '<span class="qc-video-dur">' + esc(vdurTxt) + '</span>' : '') +
+      '</div>';
     }
     if (m.kind === 'image') {
       return '<button type="button" class="qc-img-btn' + (m.sticker ? ' sticker' : '') + '" data-qc="view-img" data-mid="' + esc(m.id) + '" aria-label="查看图片">' +
@@ -4365,6 +4392,23 @@
     const file = files[0];
     inp.value = '';
     if (!file) return;
+    if (UI.fileMode === 'chat-video') {
+      const V = window.Y && window.Y.video;
+      if (!V || !V.mimeOk(file)) { toast('请选择视频文件'); return; }
+      toast('正在处理视频…', 1200);
+      V.roomNote(file.size).then(function (note) {
+        if (note) { toast(note); return null; }
+        return V.peek(file).then(function (meta) {
+          return V.save(file, meta && meta.poster, 'qchat-video').then(function (saved) {
+            if (!alive()) return;
+            closePanels();
+            sendPayload({ kind: 'video', src: saved.video, poster: saved.poster, dur: meta ? (Number(meta.dur) || 0) : 0, text: '视频' }, '', {});
+            saveSoon();
+          });
+        });
+      }).catch(function () { toast('这段视频没发出去，可能太大或格式不支持'); });
+      return;
+    }
     if (UI.fileMode === 'look-nav') {
       if (!/^image\//i.test(file.type || '')) { toast('请选择图片文件'); return; }
       processAlphaImage(file, 160).then(function (dataUrl) {
@@ -5635,6 +5679,14 @@
         closePanels();
         const ti = UI.app.querySelector('#qc-file');
         if (ti) { ti.value = ''; ti.click(); }
+        break;
+      }
+      case 'tool-video': {
+        UI.fileMode = 'chat-video';
+        uiFileAccept('video/*');
+        closePanels();
+        const tv = UI.app.querySelector('#qc-file');
+        if (tv) { tv.value = ''; tv.click(); }
         break;
       }
       case 'tool-camera':

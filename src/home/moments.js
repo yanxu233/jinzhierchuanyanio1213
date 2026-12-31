@@ -3089,6 +3089,22 @@
         html += viaMark(m);
         return;
       }
+      if (m.kind === 'video') {
+        const vref = m.img || '';
+        const vp = m.poster || '';
+        const vdur = Number(m.dur) || 0;
+        const vdurTxt = vdur > 0 ? Math.floor(vdur / 60) + ':' + ('0' + Math.round(vdur % 60)).slice(-2) : '';
+        html += lineOpen(side, m, mi) +
+          '<div class="x-dm-bubble media x-dm-video ' + side + '">' +
+            '<video controls playsinline preload="metadata"' +
+              (vref ? ' data-xvideo="' + esc(vref) + '"' : '') +
+              (vp ? ' data-xvposter="' + esc(vp) + '"' : '') +
+            '></video>' +
+            (vdurTxt ? '<span class="x-post-video-dur">' + esc(vdurTxt) + '</span>' : '') +
+          '</div>' + dmFavMark(m) + '</div>';
+        html += viaMark(m);
+        return;
+      }
       /* 回话字卡 / 跨页转发会把带图表情包存成 kind='image'（可能带 src 或 img + sticker）；
          这类图要按表情包尺寸渲染，跟用户自己发的 kind:'sticker' 一致 */
       const cardSticker = dmIsSticker(m);
@@ -3242,6 +3258,7 @@
     else dmHoldBottom = !!(forceBottom || nearBottom);
     dmWatchImages();
     paintDmStickers();
+    paintPostVideos(body);
     if (!sc) return;
     if (keepScroll) {
       /* 往前补了更早的消息：把新增高度补进 scrollTop，视野不跳 */
@@ -5028,6 +5045,42 @@
     }
   }
 
+  function sendDmVideo(t, videoRef, poster, dur) {
+    if (t && t.id) { const cur = threadOf(t.id); if (cur) t = cur; }
+    videoRef = String(videoRef || '');
+    if (!t || !videoRef) return;
+    markDmActive(t.id);
+    const at = Date.now();
+    const mm = {
+      from: POV ? 'them' : 'me',
+      kind: 'video',
+      img: videoRef,
+      poster: String(poster || ''),
+      dur: Number(dur) || 0,
+      text: '[视频]',
+      at: at
+    };
+    if (POV) mm.viaPhone = 1;
+    t.msgs.push(mm);
+    H.saveFields(['sms']);
+    if (page === 'dm' && dmId === t.id) {
+      gifOpen = false;
+      if (stkOpen) closeStk();
+      refreshDmBody(t, false, true);
+    }
+    scheduleDmRead(t, at);
+    if (!POV) {
+      if (H.relay && H.relay.autoSms) {
+        H.relay.autoSms('私信', { kind: 'video', img: videoRef, text: '[视频]' }, (contactsApi() && contactsApi().contactFromThreadId ? (contactsApi().contactFromThreadId(t.id) || {}).id : contactId()));
+      }
+      if (isPrimaryThread(t) && typeof H.contactReply === 'function') {
+        H.contactReply(t, '[视频]', {
+          onTyping: function (on) { setDmTyping(t.id, on); }
+        });
+      }
+    }
+  }
+
   function sendDmVoice(t, sec, audio) {
     if (t && t.id) { const cur = threadOf(t.id); if (cur) t = cur; }
     audio = String(audio || '').trim();
@@ -5197,12 +5250,14 @@
       '<span class="x-dm-tools">' +
         '<button class="x-dm-tool" type="button" data-xdm-image aria-label="发送图片">' + IC.image + '</button>' +
         '<button class="x-dm-tool" type="button" data-xdm-gif aria-label="发送 GIF">' + IC.gif + '</button>' +
+        '<button class="x-dm-tool" type="button" data-xdm-video aria-label="发送视频">' + IC.video + '</button>' +
         '<button class="x-dm-tool" type="button" data-xdm-emoji aria-label="表情" aria-haspopup="dialog" aria-expanded="' + (stkOpen ? 'true' : 'false') + '">' + IC.emoji + '</button>' +
         '<button class="x-dm-tool' + (dmVoiceOn ? ' on' : '') + '" type="button" data-xdm-quick aria-label="更多功能" title="更多功能">' + IC.plus + '</button>' +
       '</span>' +
       '<input id="x-dm-input" type="search" maxlength="300" value="' + esc((t && t.xDraft) || '') + '" placeholder="' + esc(ph) + '">' +
       '<button class="x-dm-hold" type="button" data-xdm-hold aria-label="按住说话">按住 说话</button>' +
       '<input type="file" id="x-dm-file" accept="image/*" class="x-file-off" tabindex="-1" aria-hidden="true">' +
+      '<input type="file" id="x-dm-video" accept="video/*" class="x-file-off" tabindex="-1" aria-hidden="true">' +
       '<button class="x-dm-send" type="submit" aria-label="发送">' + IC.send + '</button></form>';
   }
 
@@ -6090,6 +6145,11 @@
       if (f) f.click();
       return;
     }
+    if (e.target.closest('[data-xdm-video]')) {
+      const f = $('#x-dm-video', bodyEl);
+      if (f) f.click();
+      return;
+    }
     if (e.target.closest('[data-xdm-gif]')) {
       if (stkOpen) closeStk();
       gifOpen = !gifOpen;
@@ -6467,6 +6527,28 @@
     }
     dmWatchImages();
     bindGifFileInput();
+    const dvfile = $('#x-dm-video', bodyEl);
+    if (dvfile) {
+      dvfile.addEventListener('change', function () {
+        const f = dvfile.files && dvfile.files[0];
+        dvfile.value = '';
+        if (!f) return;
+        const V = window.Y && window.Y.video;
+        if (!V || !V.mimeOk(f)) { H.toast('请选择视频文件'); return; }
+        const tid = dmId;
+        H.toast('正在处理视频…', 1200);
+        V.roomNote(f.size).then(function (note) {
+          if (note) { H.toast(note); return null; }
+          return V.peek(f).then(function (meta) {
+            return V.save(f, meta && meta.poster, 'dm-video').then(function (saved) {
+              const t = threadOf(tid);
+              if (!t) return;
+              sendDmVideo(t, saved.video, saved.poster, meta ? (Number(meta.dur) || 0) : 0);
+            });
+          });
+        }).catch(function () { H.toast('这段视频没发出去，可能太大或格式不支持'); });
+      });
+    }
     const dfile = $('#x-dm-file', bodyEl);
     if (dfile) {
       dfile.addEventListener('change', function () {

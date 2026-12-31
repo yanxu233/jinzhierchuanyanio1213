@@ -114,6 +114,21 @@
 .tc-bubble.tc-img-bub{background:none;padding:0;border-radius:0;line-height:0}
 .tc-bubble.tc-img-bub::before{display:none}
 .tc-pic{margin:0}
+
+/* 视频消息：内嵌播放 + 时长角标 */
+figure.tc-video{
+  margin:0;position:relative;
+  max-width:min(280px,100%);
+  border-radius:14px;overflow:hidden;background:#000;
+}
+figure.tc-video video{display:block;width:100%;max-height:320px;object-fit:contain;background:#000}
+figure.tc-video .tc-video-dur{
+  position:absolute;right:8px;bottom:8px;
+  padding:2px 7px;border-radius:8px;
+  background:rgba(0,0,0,.45);color:#fff;
+  font-size:10.5px;font-variant-numeric:tabular-nums;
+  pointer-events:none;
+}
 .tc-pic img{display:block;max-width:150px;max-height:150px;border-radius:10px;object-fit:cover}
 .tc-pic.tc-sticker img{max-width:110px;max-height:110px;object-fit:contain;border-radius:8px}
 .tc-pic-wait{display:inline-block;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.55);font-size:12px;color:#5a6a7a}

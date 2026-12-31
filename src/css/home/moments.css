@@ -235,6 +235,9 @@
   background:#000;border:1px solid var(--x-line);
 }
 .x-post-video video{display:block;width:100%;max-height:460px;object-fit:contain;background:#000}
+/* 动态私信视频气泡 */
+.x-dm-video{padding:0;background:#000;max-width:72%}
+.x-dm-video video{display:block;width:100%;max-width:260px;max-height:320px;object-fit:contain;background:#000}
 .x-post-video .x-post-video-dur{
   position:absolute;right:9px;bottom:9px;
   padding:2px 8px;border-radius:8px;
