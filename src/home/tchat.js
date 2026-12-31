@@ -9,7 +9,8 @@
   const esc = H.esc;
   const TC_KEY = 'yanio.tchat.v1';
   const UI = {
-    root: null, cid: '', typing: {}, sheetOpen: false, emojiOpen: false, plusOpen: false,
+    root: null, cid: '', msgFromCid: '', msgFrom: null, loadingOlder: false,
+    typing: {}, sheetOpen: false, emojiOpen: false, plusOpen: false,
     searchOpen: false, searchQuery: '', favOpen: false, favQuery: '', favItems: [], favShown: [],
     stkBook: 'preset', stkActive: 0, stkGroup: 'all', stkCats: [], stkPosCats: {}, stkFlat: [], stkEntries: [],
     stkRenderPos: 0, stkBig: false, stkAutoClose: true, stkTimer: 0,
@@ -1209,7 +1210,38 @@
     });
   }
 
-  function renderMessages(forceBottom) {
+  const TC_MSG_PAGE = 40;
+  function tcMsgStart(msgs) {
+    if (UI.msgFromCid !== UI.cid) { UI.msgFromCid = UI.cid; UI.msgFrom = null; }
+    let s = Math.max(0, msgs.length - TC_MSG_PAGE);
+    if (UI.msgFrom != null) s = Math.max(0, Math.min(msgs.length, UI.msgFrom));
+    if (msgs.length && s >= msgs.length) s = Math.max(0, msgs.length - TC_MSG_PAGE);
+    return s;
+  }
+  function tcLoadOlder() {
+    if (!alive() || !UI.cid || UI.loadingOlder) return;
+    const doc = docOf(UI.cid);
+    const msgs = doc.messages.filter(function (m) { return m && m.from; });
+    const cur = tcMsgStart(msgs);
+    if (cur <= 0) return;
+    UI.loadingOlder = true;
+    UI.msgFrom = Math.max(0, cur - TC_MSG_PAGE);
+    try { renderMessages(false, { keepMsgScroll: true }); } finally { UI.loadingOlder = false; }
+  }
+  function tcBindScroll(body) {
+    if (!body || body.getAttribute('data-tc-scroll-bind') === '1') return;
+    body.setAttribute('data-tc-scroll-bind', '1');
+    body.addEventListener('scroll', function () {
+      if (!body.isConnected || !UI.cid) return;
+      if (body.scrollTop > 72) return;
+      const doc = docOf(UI.cid);
+      const msgs = doc.messages.filter(function (m) { return m && m.from; });
+      if (tcMsgStart(msgs) <= 0) return;
+      tcLoadOlder();
+    }, { passive: true });
+  }
+  function renderMessages(forceBottom, opts) {
+    opts = opts || {};
     if (!alive()) return;
     const body = UI.root.querySelector('.tc-body');
     if (!body) return;
@@ -1218,6 +1250,7 @@
     const doc = docOf(cid);
     if (viewingChat(cid)) markTchatRead(cid);
     const msgs = doc.messages.filter(function (m) { return m && m.from; });
+    const msgStart = tcMsgStart(msgs);
     const firstOfRunA = msgs.map(function (m, i) {
       if (!isNormalMsg(m)) return false;
       const p = msgs[i - 1];
@@ -1229,8 +1262,10 @@
       return !n || !isNormalMsg(n) || n.from !== m.from;
     });
     let html = '';
+    if (msgStart > 0) html += '<button type="button" class="tc-more" data-tc="load-more-msgs">上滑加载更早消息</button>';
     let lastDay = '';
-    msgs.forEach(function (m, mi) {
+    msgs.slice(msgStart).forEach(function (m, k) {
+      const mi = msgStart + k;
       const at = Number(m.at) || Date.now();
       const day = new Date(at).toDateString();
       if (day !== lastDay) {
@@ -1268,10 +1303,15 @@
     }
     if (!html) html = '<div class="tc-empty">还没有消息，发一句试试吧。</div>';
     const near = body.scrollHeight - body.scrollTop - body.clientHeight < 90;
+    const prevTop = body.scrollTop;
+    const prevH = body.scrollHeight;
     body.innerHTML = html;
     tcBindMsgImgs(body);
     try { tcFillMsgMedia(); } catch (e) {}
-    if (forceBottom || near) {
+    tcBindScroll(body);
+    if (opts.keepMsgScroll) {
+      body.scrollTop = Math.max(0, prevTop + (body.scrollHeight - prevH));
+    } else if (forceBottom || near) {
       body.scrollTop = body.scrollHeight;
       requestAnimationFrame(function () {
         if (!alive()) return;
@@ -1959,6 +1999,8 @@
     if (UI.selectCtl) { const old = UI.selectCtl; UI.selectCtl = null; try { old.stop(); } catch (e) {} }
     if (UI.voiceMode && tcRec) tcFinishHold(false);
     UI.cid = cid;
+    UI.msgFromCid = cid;
+    UI.msgFrom = null;
     rememberActive(cid);
     markTchatActive(cid);
     UI.sheetOpen = false;
@@ -2464,6 +2506,7 @@
       const act = t.closest && t.closest('[data-tc]');
       if (act) {
         const a = act.dataset.tc;
+        if (a === 'load-more-msgs') { tcLoadOlder(); return; }
         if (a === 'back') { try { H.closePanel(); } catch (err) {} return; }
         if (a === 'exit') { try { H.closePanel(); } catch (err) {} return; }
         if (a === 'contacts') { if (UI.emojiOpen) stkClose(); UI.sheetOpen = true; renderContactSheet(); const sl = root.querySelector('.tc-sheet-layer'); if (sl) sl.hidden = false; return; }

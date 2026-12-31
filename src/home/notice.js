@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.20', build: '20261231j', date: '2026-12-31', name: '初雪内测' };
+  const APP = { version: '0.4.21', build: '20261231k', date: '2026-12-31', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,18 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.21", d: "2026-12-31", name: "长会话分页 · iOS 内存优化 · 桌游速度胶囊",
+      items: [
+        "vchat / qchat / tchat 长会话改为每页只显示最近 40 条：上滑到顶部或点「上滑加载更早消息」再加载更早 40 条，切换联系人从最新消息开始",
+        "音乐曲库列表改为每次先显示 80 首，底部「再看 80 首 · 还有 N 首」继续展开；切换筛选或搜索时回到前 80 首",
+        "iPhone / iPad 不再自动预热手机 iframe，只在真正点开查手机时按需加载，减少常驻内存",
+        "主页面切后台或手机 iframe 闲置时，自动释放图片与聊天解析缓存；回到前台可正常继续使用",
+        "斗地主对局顶栏新增「速度」胶囊，点一下在慢 / 正常 / 快之间切换；四款桌游切换速度不再整页重绘，设置里注明速度四款桌游共用",
+        "修迷宫欢迎页「每日挑战」按钮报错、欢迎页打不开的问题",
+        "触屏设备上桌游难度 / 速度分段按钮与「恢复默认」按钮加大点按尺寸，键盘聚焦时显示焦点描边"
+      ]
+    },
     {
       v: "0.4.20", d: "2026-12-31", name: "截图每日上限调大",
       items: [

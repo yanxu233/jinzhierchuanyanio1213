@@ -722,3 +722,7 @@ body.night .tc-touch-ic{background:#fcec5c;color:#22303e}
 body.night .tc-touch-acts i{background:rgba(252,236,92,.16);color:#fcec5c}
 body.night .tc-me .tc-touch-acts i{background:rgba(252,236,92,.2)}
 body.night .tc-touch-note{color:rgba(227,235,242,.65)}
+
+/* 旧 iOS / 长会话分页：上滑加载更早消息 */
+.tc-more{display:block;margin:4px auto 8px;height:26px;padding:0 12px;border:0;border-radius:999px;background:rgba(0,0,0,.055);color:#7a8794;font-family:inherit;font-size:12px;line-height:26px;cursor:pointer}
+body.night .tc-more{background:rgba(255,255,255,.09);color:#9aa6b2}

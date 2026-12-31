@@ -10,7 +10,7 @@
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <!-- 这份文档自称的构建号：与 version.json 的 build、三份入口的 ?v= 同源，由 check-site 强制一致。
      发版只改这三处；页面据此自证「我是不是一份旧缓存」，见下面的自检脚本。 -->
-<meta name="yanio-build" content="20261231j">
+<meta name="yanio-build" content="20261231k">
 <!-- 真机：加到主屏幕后全屏运行；号码不做自动识别（消息里的数字别变蓝链） -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -58,10 +58,10 @@
 <link rel="stylesheet" href="src/css/home/flychess.css?v=972327ad28">
 <link rel="stylesheet" href="src/css/home/compass.css?v=17510aa5e6">
 <link rel="stylesheet" href="src/css/home/reading.css?v=c6eb44f1c7">
-<link rel="stylesheet" href="src/css/home/music.css?v=368f480476">
-<link rel="stylesheet" href="src/css/home/vchat.css?v=3221cc3a33">
-<link rel="stylesheet" href="src/css/home/qchat.css?v=87753a2818">
-<link rel="stylesheet" href="src/css/home/tchat.css?v=e2dec43d0e">
+<link rel="stylesheet" href="src/css/home/music.css?v=29a60d4c44">
+<link rel="stylesheet" href="src/css/home/vchat.css?v=082e8457b6">
+<link rel="stylesheet" href="src/css/home/qchat.css?v=8eb4e414b7">
+<link rel="stylesheet" href="src/css/home/tchat.css?v=0a70fc6427">
 <link rel="stylesheet" href="src/css/home/calendar.css?v=ebb28a8352">
 <link rel="stylesheet" href="src/css/home/maze.css?v=df0e03fafd">
 <link rel="stylesheet" href="src/css/home/mailbox.css?v=424110b0e5">
@@ -978,11 +978,11 @@
 <script type="text/plain" data-idb-defer data-idb-lazy="reading" src="src/home/reading-rules.js?v=d3e5163568"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="reading" src="src/home/reading.js?v=e5692240ed"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="music" src="src/home/music-rules.js?v=162be88294"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="music" src="src/home/music.js?v=e32a2ec004"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="music" src="src/home/music.js?v=ea2ca9fa11"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="vchat" src="src/home/vchat.js?v=413192abf7"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="qchat" src="src/home/qchat-rules.js?v=589b8fd361"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="qchat" src="src/home/qchat.js?v=896556d38e"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="tchat" src="src/home/tchat.js?v=5dda329967"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="qchat" src="src/home/qchat.js?v=0a8c5523ed"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="tchat" src="src/home/tchat.js?v=1b6acf96bb"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="wenxin" src="src/home/wenxin.js?v=73db2d0244"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="calendar" src="src/home/calendar.js?v=b7b5d1a4f3"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="maze" src="src/home/maze.js?v=1712aed54e"></script>
@@ -999,7 +999,7 @@
 <script type="text/plain" data-idb-defer src="src/home/page34.js?v=91b4b5a752"></script>
 <script type="text/plain" data-idb-defer src="src/home/badges.js?v=14794571b2"></script>
 <script type="text/plain" data-idb-defer src="src/home/toast.js?v=2cf1574bae"></script>
-<script type="text/plain" data-idb-defer src="src/home/notice.js?v=16c938fb70"></script>
+<script type="text/plain" data-idb-defer src="src/home/notice.js?v=97cca1c7be"></script>
 <script type="text/plain" data-idb-defer src="src/home/back.js?v=f8507d6165"></script>
 <script type="text/plain" data-idb-defer src="src/shared/mobile.js?v=335ba01f8c"></script>
 <script type="text/plain" data-idb-defer src="src/shared/img-source.js?v=6deae1117e"></script>
@@ -1055,7 +1055,7 @@
   var cf = document.getElementById('chat-frame');
   var pf = document.getElementById('phone-frame');
   var CHAT_SRC = 'views/chat/index.html?v=b5bb0154f1';
-  var PHONE_SRC = 'views/phone/index.html?v=88df95b8a0';
+  var PHONE_SRC = 'views/phone/index.html?v=42f40092e2';
   var loaded = {};   // src 是否已经设置过
   var ready = {};    // iframe 是否已经真正初始化完成（不能只看 load：脚本没下完也会 load）
   var want = null;   // 当前想显示的视图；加载完成时据此决定要不要掀开

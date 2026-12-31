@@ -2265,6 +2265,8 @@
     closeSheet();
     UI.tabBeforeChat = UI.tab;
     UI.activeCid = cid;
+    UI.msgFromCid = cid;
+    UI.msgFrom = null;
     UI.view = 'chat';
     UI.search = '';
     markQchatActive(cid);

@@ -2760,3 +2760,7 @@ body.night .qc-react-badge{background:#2b2d33;border-color:rgba(255,255,255,.18)
 .qc-qk-touch .qc-qk-top b{color:var(--qc-sub,#86909c);letter-spacing:.08em}
 .qc-qk-touch .qc-qk-acts span{color:var(--qc-accent,#2b6cf6);background:var(--qc-accent-soft,#eef4ff)}
 .qc-qk-touch .qc-qk-note{color:var(--qc-sub,#4a5f7e)}
+
+/* 旧 iOS / 长会话分页：上滑加载更早消息 */
+.qc-msgs-more{align-self:center;flex:none;height:26px;margin:2px auto 6px;padding:0 12px;border:0;border-radius:5px;background:rgba(0,0,0,.055);color:var(--qc-sub,#86909c);font-family:inherit;font-size:12px;line-height:26px;cursor:pointer}
+body.night .qc-msgs-more{background:rgba(255,255,255,.09)}

@@ -75,6 +75,7 @@
     searchToken: 0,
     libFilter: 'all',
     libKw: '',
+    libShow: 80,
     plId: '',
     selCid: '',
     dmCid: '',
@@ -3937,7 +3938,14 @@
         '<button type="button" class="mu-btn ghost sm" data-mu="pick-local">批量导入本机</button>' +
         '<button type="button" class="mu-btn ghost sm" data-mu="pick-local-dir">导入文件夹</button></div></div>';
     }
-    return list.map(function (t) { return trackRowHtml(t, UI.libFilter === 'recent' ? 'recent' : 'lib'); }).join('');
+    const page = Math.max(40, Number(UI.libShow) || 80);
+    const shown = list.length > page ? list.slice(0, page) : list;
+    let html = shown.map(function (t) { return trackRowHtml(t, UI.libFilter === 'recent' ? 'recent' : 'lib'); }).join('');
+    if (list.length > page) {
+      const left = list.length - page;
+      html += '<button type="button" class="mu-lib-more" data-mu="lib-more">再看 ' + Math.min(80, left) + ' 首 · 还有 ' + left + ' 首</button>';
+    }
+    return html;
   }
   function greetWord() {
     const h = new Date().getHours();
@@ -6116,8 +6124,13 @@
       }
       case 'lib-filter':
         UI.libFilter = el.getAttribute('data-v') || 'all';
+        UI.libShow = 80;
         UI.libSeg = 'tracks';
         render();
+        return;
+      case 'lib-more':
+        UI.libShow = Math.max(40, Number(UI.libShow) || 80) + 80;
+        renderLibListOnly();
         return;
       case 'vip-drop':
         dropLibraryVip();
@@ -6343,6 +6356,7 @@
       }
     } else if (t.id === 'mu-lib-kw') {
       UI.libKw = String(t.value || '').slice(0, 40);
+      UI.libShow = 80;
       renderLibListOnly();
     } else if (t.id === 'mu-add-text') {
       UI.addText = String(t.value || '').slice(0, 8000);
