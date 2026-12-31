@@ -146,6 +146,7 @@
     saveWarned: false,
     chatSeenCid: '',
     chatSeenIds: null,
+    msgFromCid: '', msgFrom: null, loadingOlder: false,
     msgMenuMore: false
   };
   let DB = null;
@@ -2467,6 +2468,36 @@
     }
     return '';
   }
+  const QC_MSG_PAGE = 40;
+  function qcMsgStart(msgs) {
+    const cid = UI.activeCid;
+    if (UI.msgFromCid !== cid) { UI.msgFromCid = cid; UI.msgFrom = null; }
+    let s = Math.max(0, msgs.length - QC_MSG_PAGE);
+    if (UI.msgFrom != null) s = Math.max(0, Math.min(msgs.length, UI.msgFrom));
+    if (msgs.length && s >= msgs.length) s = Math.max(0, msgs.length - QC_MSG_PAGE);
+    return s;
+  }
+  function qcLoadOlder() {
+    if (!UI.activeCid || !UI.chatEl || UI.loadingOlder) return;
+    const th = threadOf(UI.activeCid, false);
+    const msgs = th ? th.msgs : [];
+    const cur = qcMsgStart(msgs);
+    if (cur <= 0) return;
+    UI.loadingOlder = true;
+    UI.msgFrom = Math.max(0, cur - QC_MSG_PAGE);
+    try { renderChatMessages({ keepMsgScroll: true }); } finally { UI.loadingOlder = false; }
+  }
+  function qcBindMsgsScroll(box) {
+    if (!box || box.getAttribute('data-qc-scroll-bind') === '1') return;
+    box.setAttribute('data-qc-scroll-bind', '1');
+    box.addEventListener('scroll', function () {
+      if (!box.isConnected || !UI.chatEl || !UI.activeCid) return;
+      if (box.scrollTop > 72) return;
+      const th = threadOf(UI.activeCid, false);
+      if (!th || qcMsgStart(th.msgs || []) <= 0) return;
+      qcLoadOlder();
+    }, { passive: true });
+  }
   function renderChatMessages(opts) {
     opts = opts || {};
     if (!UI.chatEl || !UI.activeCid) return;
@@ -2476,12 +2507,16 @@
     if (UI.selectCtl) { const c = UI.selectCtl; UI.selectCtl = null; c.stop(); }
     const th = threadOf(cid, false);
     const msgs = th ? th.msgs : [];
+    const msgStart = qcMsgStart(msgs);
+    const prevTop = box.scrollTop;
+    const prevH = box.scrollHeight;
     const now = Date.now();
     const seenIds = UI.chatSeenCid === cid && UI.chatSeenIds ? UI.chatSeenIds : null;
     const nextSeen = {};
     const wasNear = box.scrollHeight - box.scrollTop - box.clientHeight < 180;
-    const force = !!opts.force || wasNear || box.scrollHeight <= box.clientHeight + 4;
+    const force = !opts.keepMsgScroll && (!!opts.force || wasNear || box.scrollHeight <= box.clientHeight + 4);
     let html = '';
+    if (msgStart > 0) html += '<button type="button" class="qc-msgs-more" data-qc="load-more-msgs">上滑加载更早消息</button>';
     let lastAt = 0;
     let lastOwnId = '';
     for (let i = msgs.length - 1; i >= 0; i--) {
@@ -2489,7 +2524,10 @@
       if (!m.recalled && m.from === 'me') { lastOwnId = m.id; break; }
     }
     msgs.forEach(function (m) {
-      const isNew = !!(seenIds && m.id && !seenIds[m.id]);
+      if (m && m.id) nextSeen[m.id] = 1;
+    });
+    msgs.slice(msgStart).forEach(function (m) {
+      const isNew = !opts.keepMsgScroll && !!(seenIds && m.id && !seenIds[m.id]);
       if (m.id) nextSeen[m.id] = 1;
       if (Q.timeGapNeeded(lastAt, m.at, 5 * 60 * 1000) && m.at) {
         html += '<div class="qc-time">' + esc(fmtChatDivider(m.at, now)) + '</div>';
@@ -2539,7 +2577,10 @@
     UI.chatSeenIds = nextSeen;
     hydrateMedia(box);
     renderChatHeader();
-    if (force) box.scrollTop = box.scrollHeight;
+    if (opts.keepMsgScroll) {
+      box.scrollTop = Math.max(0, prevTop + (box.scrollHeight - prevH));
+    } else if (force) box.scrollTop = box.scrollHeight;
+    qcBindMsgsScroll(box);
   }
   function updateQuoteBar() {
     if (!UI.chatEl) return;
@@ -4414,6 +4455,9 @@
     const qc = el.getAttribute('data-qc');
     const cidAttr = el.getAttribute('data-cid') || '';
     switch (qc) {
+      case 'load-more-msgs':
+        qcLoadOlder();
+        break;
       case 'exit':
         if (typeof H.closePanel === 'function') H.closePanel();
         break;

@@ -12,6 +12,12 @@
      三个入口（桌面、聊天、手机）都要在首帧判定，统一放这里避免各写一份漏配；
      window.__yanioPerfLite 仍可显式覆盖（true 强制精简 / false 关闭精简）。 */
   window.YanioPerfDetect = window.YanioPerfDetect || {
+    isIOS: function () {
+      try {
+        var ua = String(navigator.userAgent || '');
+        return /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
+      } catch (e) { return false; }
+    },
     deviceLow: function () {
       try {
         if (window.__yanioPerfLite === true) return true;

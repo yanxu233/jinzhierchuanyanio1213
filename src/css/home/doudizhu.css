@@ -1431,3 +1431,11 @@ body.night .ddz-seg-btn.on{background:#ece9e1;border-color:#ece9e1;color:#1b1d23
 .ddz-reset-btn{display:block;margin:8px auto 0;min-height:30px;padding:0 12px;border-radius:999px;border:1px solid rgba(38,36,31,.12);background:rgba(255,255,255,.56);color:rgba(38,36,31,.68);font-size:11px;font-weight:600;cursor:pointer;-webkit-appearance:none;appearance:none}
 .ddz-reset-btn:active{transform:scale(.96)}
 body.night .ddz-reset-btn{border-color:rgba(236,233,225,.14);background:rgba(255,255,255,.06);color:rgba(236,233,225,.7)}
+/* 键盘焦点与触屏尺寸 */
+.ddz-seg-btn:focus-visible,.ddz-reset-btn:focus-visible{outline:2px solid #c99c4a;outline-offset:2px}
+.ddz-game-right{flex-wrap:wrap;justify-content:flex-end}
+.ddz-speed-btn{white-space:nowrap}
+@media (pointer:coarse){
+  .ddz-seg-btn{min-height:38px;padding:0 13px;font-size:12px}
+  .ddz-reset-btn{min-height:38px;padding:0 14px}
+}

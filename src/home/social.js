@@ -138,7 +138,7 @@
     privateAccount: false, defaultVisibility: 'all',
     shotEnabled: false, shotChatProb: 10, shotSmsProb: 8, shotDmProb: 8,
     shotVchatChatProb: 8, shotQchatChatProb: 8, shotTchatChatProb: 8, shotMusicChatProb: 8,
-    shotCooldownMin: 45, shotCooldownUnit: 'min', shotDailyMax: 3, shotMinSec: 5, shotMaxSec: 60, shotUnit: 's',
+    shotCooldownMin: 45, shotCooldownUnit: 'min', shotDailyMax: 10, shotMinSec: 5, shotMaxSec: 60, shotUnit: 's',
     shotAlbumEnabled: true, shotAlbumProb: 60,
     shotMomentEnabled: true, shotMomentProb: 100,
     shotVchatEnabled: true, shotVchatProb: 25,

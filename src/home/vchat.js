@@ -1445,7 +1445,7 @@
     stack: [],
     subTitle: '',
     search: '', draft: {}, panel: '',
-    msgSearch: '',
+    msgSearch: '', msgFromCid: '', msgFrom: null, loadingOlder: false,
     plusPage: 0, favQuery: '', favItems: [], favShown: [],
     chatSearch: false,
     voiceMode: false, holdStart: 0, holdEl: null, expandStack: '',
@@ -3675,12 +3675,49 @@
     else insertTextAtCursor(String(it.text).slice(0, 1000));
   }
 
+  const VC_MSG_PAGE = 40;
+  function vcMsgStart(msgs) {
+    if (UI.msgFromCid !== UI.cid) { UI.msgFromCid = UI.cid; UI.msgFrom = null; }
+    let s = Math.max(0, msgs.length - VC_MSG_PAGE);
+    if (UI.msgFrom != null) s = Math.max(0, Math.min(msgs.length, UI.msgFrom));
+    if (msgs.length && s >= msgs.length) s = Math.max(0, msgs.length - VC_MSG_PAGE);
+    return s;
+  }
+  function vcLoadOlder() {
+    if (!UI.cid || UI.view !== 'chat' || UI.loadingOlder) return;
+    const arr = (DB && DB.chats && DB.chats[UI.cid]) || [];
+    const cur = vcMsgStart(arr);
+    if (cur <= 0) return;
+    const box = UI.root && UI.root.querySelector('[data-vc-msgs]');
+    if (!box) return;
+    const prevTop = box.scrollTop;
+    const prevH = box.scrollHeight;
+    UI.loadingOlder = true;
+    UI.msgFrom = Math.max(0, cur - VC_MSG_PAGE);
+    try { paint({ keepMsgScroll: true }); } finally { UI.loadingOlder = false; }
+    const box2 = UI.root && UI.root.querySelector('[data-vc-msgs]');
+    if (box2) box2.scrollTop = Math.max(0, prevTop + (box2.scrollHeight - prevH));
+  }
+  function bindVcMsgsScroll(box) {
+    if (!box || box.getAttribute('data-vc-scroll-bind') === '1') return;
+    box.setAttribute('data-vc-scroll-bind', '1');
+    box.addEventListener('scroll', function () {
+      if (!box.isConnected || !UI.root || UI.view !== 'chat') return;
+      if (box.scrollTop > 72) return;
+      const arr = (DB && DB.chats && DB.chats[UI.cid]) || [];
+      if (vcMsgStart(arr) <= 0) return;
+      vcLoadOlder();
+    }, { passive: true });
+  }
+
   function chatTemplate() {
     const c = findContact(UI.cid) || { id: UI.cid, name: '聊天' };
     const msgs = DB.chats[UI.cid] || [];
+    const msgStart = vcMsgStart(msgs);
     let body = '';
+    if (msgStart > 0) body += '<button type="button" class="vc-msgs-more" data-vc="load-more-msgs">上滑加载更早消息</button>';
     let prev = null;
-    for (let i = 0; i < msgs.length; i++) {
+    for (let i = msgStart; i < msgs.length; i++) {
       const m = msgs[i];
       if (m.kind === 'sys') {
         body += '<div class="vc-sys-line">' + esc(m.text || '') + '</div>';
@@ -4499,7 +4536,9 @@
     if (spScroll2) spScroll2.scrollTop = UI.view === 'status' ? keepSp : 0;
     const msgs2 = UI.root.querySelector('[data-vc-msgs]');
     if (msgs2) {
-      if (opts.scrollBottom || !keepMsgs) {
+      if (opts.keepMsgScroll) {
+        msgs2.scrollTop = keepMsgs;
+      } else if (opts.scrollBottom || !keepMsgs) {
         msgs2.scrollTop = msgs2.scrollHeight;
         const pin = function () { if (msgs2.isConnected) msgs2.scrollTop = msgs2.scrollHeight; };
         try { requestAnimationFrame(pin); } catch (e) {}
@@ -4511,6 +4550,7 @@
       } else {
         msgs2.scrollTop = keepMsgs;
       }
+      if (UI.view === 'chat') bindVcMsgsScroll(msgs2);
     }
     const inp2 = UI.root.querySelector('[data-vc-input]');
     if (inp2) autoGrow(inp2);
@@ -4727,6 +4767,8 @@
     UI.stack = [from || 'chats'];
     UI.view = 'chat';
     UI.cid = cid;
+    UI.msgFromCid = cid;
+    UI.msgFrom = null;
     UI.authorCid = '';
     UI.navAnim = 'push';
     markVchatActive(cid);
@@ -6573,6 +6615,9 @@
     if (!el) return;
     const act = el.getAttribute('data-vc');
     switch (act) {
+      case 'load-more-msgs':
+        vcLoadOlder();
+        return;
       case 'exit':
         if (typeof H.closePanel === 'function') H.closePanel();
         return;

@@ -1003,6 +1003,18 @@
         stopClock();
         return;
       }
+      /* 父页 / 桌面切后台：释放可重建缓存（不动手机当前状态），降低 iOS WebKit 常驻内存 */
+      if (e.data && e.data.type === 'yanio:idle') {
+        if (e.data.idle) {
+          try {
+            if (window.Y && Y.store) {
+              if (Y.store.media && typeof Y.store.media.releaseMemory === 'function') Y.store.media.releaseMemory();
+              if (typeof Y.store.dropChatCache === 'function') Y.store.dropChatCache();
+            }
+          } catch (errIdle) {}
+        }
+        return;
+      }
       if (e.data === 'yanio:shown') {
         if (UIX.open === false) {
           try { openPhone(); } catch (err) {}

@@ -2589,7 +2589,7 @@
             tile('qchat 聊天截图', mnum('shotQchatChatProb', o.shotQchatChatProb, 0, 100) + '<em>%</em>') +
             tile('tchat 聊天截图', mnum('shotTchatChatProb', o.shotTchatChatProb == null ? 8 : o.shotTchatChatProb, 0, 100) + '<em>%</em>') +
             tile('音乐私信截图', mnum('shotMusicChatProb', o.shotMusicChatProb == null ? 8 : o.shotMusicChatProb, 0, 100) + '<em>%</em>') +
-            tile('每天最多', mnum('shotDailyMax', o.shotDailyMax, 0, 99) + '<em>条</em>') +
+            tile('每天最多', mnum('shotDailyMax', o.shotDailyMax, 0, 99) + '<em>次</em>') +
             tile('每次最多截图', mnum('shotShotsMax', o.shotShotsMax, 1, 6) + '<em>张</em>') +
           '</div>' +
           '<div class="rp-line"><span class="rp-k">截图冷却<small>两次之间至少隔多久</small></span>' +
@@ -2599,7 +2599,7 @@
             timeRange(mnum('shotMinSec', o.shotMinSec, 0.000001, 172800, true),
               mnum('shotMaxSec', o.shotMaxSec, 0.000001, 172800, true),
               'data-mm-unit', 'shotUnit', o.shotUnit) + '</div>' +
-          '<p class="rp-hint">你在聊天 / 短信 / 动态私信 / vchat 聊天 / qchat 聊天 / tchat 聊天 / 音乐私信里发的话，TA 会按上面的概率截图，过一会儿把截图发到下方勾选的平台（动态 / vchat 朋友圈 / qchat 动态，见「截图发到哪些地方」）。每次命中后会取最近最多 12 条对话内容，拆成 1~「每次最多截图」张截图卡（每张最多 6 条；内容不够自动少）。只把文字消息当作触发点；截图里会保留图片、表情包、语音、链接卡、随机字卡与拍一拍，撤回 / 系统提示不画。夜间模式下截图会跟着变成深色。可设区间：触发概率 0–100%，每天最多 0–99 条，每次最多截图 1–6 张，截图冷却 0–48 小时，多久后发出来 1 秒–48 小时（均可选秒 / 分钟 / 小时）。</p>') +
+          '<p class="rp-hint">你在聊天 / 短信 / 动态私信 / vchat 聊天 / qchat 聊天 / tchat 聊天 / 音乐私信里发的话，TA 会按上面的概率截图，过一会儿把截图发到下方勾选的平台（动态 / vchat 朋友圈 / qchat 动态，见「截图发到哪些地方」）。每次命中后会取最近最多 12 条对话内容，拆成 1~「每次最多截图」张截图卡（每张最多 6 条；内容不够自动少）。只把文字消息当作触发点；截图里会保留图片、表情包、语音、链接卡、随机字卡与拍一拍，撤回 / 系统提示不画。夜间模式下截图会跟着变成深色。可设区间：触发概率 0–100%，每天最多 0–99 次（按截图次数计，同一次截图同时发动态 / vchat / qchat 只算一次），每次最多截图 1–6 张，截图冷却 0–48 小时，多久后发出来 1 秒–48 小时（均可选秒 / 分钟 / 小时）。</p>') +
         mcard('shotText', '截图配文的文字来源', s.shotText, '',
           '<div class="rp-grid">' +
             tile('发动态字卡', mnum('shotMomentCardProb', o.shotMomentCardProb, 0, 100) + '<em>%</em>') +
@@ -2660,7 +2660,7 @@
         mcard('ranges', '可调数值范围一览', '', '',
           '<p class="rp-hint">所有输入框都可以直接修改，超出区间会自动收回到边界内：<br>' +
           '· 概率类：0–100%（站内动态、vchat 朋友圈 / vchat 状态、qchat 动态各自的发圈概率 / 发动态字卡 / 聊天字卡 / 带图片 / 点赞 / 评论 / 回评；截图触发、截图去向（动态 / vchat / qchat）、截图配文来源、追加图片、隐藏 / 删除、emoji / 颜文字、截图存相册）。<br>' +
-          '· 每天最多：发圈 0–99 条；vchat 状态 0–99 条；截图 0–99 条。<br>' +
+          '· 每天最多：发圈 0–99 条；vchat 状态 0–99 条；截图 0–99 次（按截图次数计，同一次截图发多个平台只算一次）。<br>' +
           '· 时间间隔：发圈间隔、发完歇一歇（可为 0）、vchat 状态设置间隔与歇一歇、隐藏 / 删除生效、截图冷却（可为 0）、点赞 / 评论 / 回复 / 自己追加评论、截图多久后发出来都可用「秒 / 分钟 / 小时」单位，最长 48 小时。<br>' +
           '· 图片数量：正常发圈「最多几张图」1–9 张；截图动态「最多追加」1–9 张；「每次最多截图」1–6 张。<br>' +
           '· 顶部栏字卡权重：0–100（字卡库 → 顶部栏；系统预设与自行添加都可改，聊天状态默认 5、心情默认 1，填 0 不参与随机）。</p>')

@@ -333,11 +333,29 @@
     const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
     return ' ddz-speed-' + sp;
   }
+  function refreshSpeedUi() {
+    if (!DB) return;
+    const sp = SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const lbl = SPEEDS[sp].label;
+    const scope = document;
+    if (scope && scope.querySelectorAll) {
+      const nodes = scope.querySelectorAll('.ddz');
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].classList.remove('ddz-speed-slow', 'ddz-speed-normal', 'ddz-speed-fast');
+        nodes[i].classList.add('ddz-speed-' + sp);
+      }
+    }
+    const labels = document.querySelectorAll('[data-ddz-speed-label]');
+    for (let i = 0; i < labels.length; i++) labels[i].textContent = lbl;
+    if (GP && GP.syncSeg) GP.syncSeg('data-ddz-speed-opt', sp, scope);
+    const panelEl = (typeof H !== 'undefined' && H && H.panel) || document.getElementById('panel');
+    if (panelEl && panelEl.style && panelEl.style.setProperty) panelEl.style.setProperty('--gspd', String(SPEEDS[sp].mul));
+  }
   window.addEventListener('yanio-board-speed', function (e) {
     const sp = e && e.detail && SPEEDS[e.detail.speed] ? e.detail.speed : '';
     if (!sp || !DB) return;
     DB.speed = sp;
-    if (isActive()) save();
+    if (isActive()) { save(); refreshSpeedUi(); }
   });
 
   function defaultData() {
@@ -2058,7 +2076,7 @@
     return '<div class="ddz-config">' +
         '<div class="ddz-pref-row"><span class="ddz-pref-label">挑战难度</span>' + diffSeg + '</div>' +
         '<div class="ddz-pref-row"><span class="ddz-pref-label">游戏速度</span>' + speedSeg + '</div>' +
-        '<p class="ddz-tip ddz-pref-note">简单：AI 叫地主 / 加倍更保守、少炸；困难：更敢抢地主、加倍，算牌与保牌更紧。</p>' +
+        '<p class="ddz-tip ddz-pref-note">简单：AI 叫地主 / 加倍更保守、少炸；困难：更敢抢地主、加倍，算牌与保牌更紧。游戏速度四款桌游共用。</p>' +
         '<button class="ddz-reset-btn" type="button" data-ddz-reset-prefs>恢复默认：简单 · 慢</button>' +
       '</div>' +
       '<div class="ddz-prefs">' +
@@ -2545,7 +2563,8 @@
     return '<div class="ddz ddz-game' + (waiting ? ' waiting' : '') + (bombLast ? ' bomb-fx' : '') + speedCls() + '">' +
       '<div class="ddz-game-top">' +
         '<span class="ddz-roomcode">房间 #' + esc(r.code) + ' · 难度 ' + esc(({ easy: '简单', normal: '普通', hard: '困难' }[aiLevel()] || '简单')) + ' · 速度 ' + esc(SPEEDS[load().speed || 'slow'] ? SPEEDS[load().speed || 'slow'].label : '慢') + '</span>' +
-        '<span class="ddz-game-right"><button class="ddz-op-btn ddz-counter-btn' + (UI.counterOpen ? ' on' : '') + '" type="button" data-ddz-counter>记牌</button><span class="ddz-mult">倍数 ×' + (g.mult || 1) + '</span>' + soundBtnHtml() + '</span>' +
+        '<span class="ddz-game-right"><button class="ddz-op-btn ddz-speed-btn" type="button" data-ddz-speed-cycle aria-label="切换游戏速度，当前' + esc(SPEEDS[load().speed] ? SPEEDS[load().speed].label : '慢') + '" title="游戏速度：' + esc(SPEEDS[load().speed] ? SPEEDS[load().speed].label : '慢') + '（点击切换慢 / 正常 / 快）">速度·<span data-ddz-speed-label>' + esc(SPEEDS[load().speed] ? SPEEDS[load().speed].label : '慢') + '</span></button>' +
+          '<button class="ddz-op-btn ddz-counter-btn' + (UI.counterOpen ? ' on' : '') + '" type="button" data-ddz-counter>记牌</button><span class="ddz-mult">倍数 ×' + (g.mult || 1) + '</span>' + soundBtnHtml() + '</span>' +
       '</div>' +
       (RAND.randomHtml ? '<div class="yrand-bar">' + RAND.randomHtml(ensureRand(g)) + '</div>' : '') +
       gameOpsHtml(g) +
@@ -2774,8 +2793,20 @@
         save();
         toast('游戏速度：' + ({ fast: '快', normal: '正常', slow: '慢' }[DB.speed]));
         sfx('select');
-        renderRoot();
+        refreshSpeedUi();
       }
+      return;
+    }
+    if (ds.ddzSpeedCycle != null) {
+      const order = ['slow', 'normal', 'fast'];
+      const cur = SPEEDS[DB.speed] ? DB.speed : 'slow';
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      if (GP) GP.setSpeed(next);
+      DB.speed = next;
+      save();
+      toast('游戏速度：' + ({ fast: '快', normal: '正常', slow: '慢' }[DB.speed]));
+      sfx('select');
+      refreshSpeedUi();
       return;
     }
     if (ds.ddzSpeed != null) {
@@ -2786,7 +2817,7 @@
       DB.speed = next;
       save();
       toast('游戏速度：' + ({ fast: '快', normal: '正常', slow: '慢' }[DB.speed]));
-      renderRoot();
+      refreshSpeedUi();
       return;
     }
     if (ds.ddzVol != null) {

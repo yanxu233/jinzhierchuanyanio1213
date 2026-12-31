@@ -1582,3 +1582,7 @@ body.night .vc-post-vis{background:var(--wx-bar);color:var(--wx-text3)}
 .vc-qk-touch .vc-qk-top b{color:var(--wx-text2,#6b6b6b);letter-spacing:.06em}
 .vc-qk-touch .vc-qk-acts span{color:var(--wx-green,#07c160);background:rgba(7,193,96,.11)}
 .vc-qk-touch .vc-qk-note{color:var(--wx-text2,#6b6b6b)}
+
+/* 旧 iOS / 长会话分页：上滑加载更早消息 */
+.vc-msgs-more{align-self:center;flex:none;height:26px;padding:0 12px;border:0;border-radius:5px;background:rgba(0,0,0,.055);color:var(--wx-text2,#6b6b6b);font-family:inherit;font-size:12px;line-height:26px;cursor:pointer}
+body.night .vc-app:not(.is-light) .vc-msgs-more, .vc-app.is-dark .vc-msgs-more{background:rgba(255,255,255,.09)}

@@ -88,7 +88,8 @@ window.Y = window.Y || {};
     shotMusicChatProb: 8,
     shotCooldownMin: 45,
     shotCooldownUnit: 'min',
-    shotDailyMax: 3,
+    /* 按截图次数计（同一次截图发多个平台只算一次）；旧口径按帖子数，默认 10 次 */
+    shotDailyMax: 10,
     shotMinSec: 5,
     shotMaxSec: 60,
     shotUnit: 's',
@@ -337,7 +338,11 @@ window.Y = window.Y || {};
     if (!(Number(o.defaultsRev) >= 3) && o.shotVchatEnabled === false) {
       out.shotVchatEnabled = DEFAULTS.shotVchatEnabled;
     }
-    out.defaultsRev = 3;
+    /* rev 4：每日上限改按截图次数计——旧默认 3（按帖子数）一次性迁到新默认 10 次 */
+    if (!(Number(o.defaultsRev) >= 4) && Number(o.shotDailyMax) === 3) {
+      out.shotDailyMax = DEFAULTS.shotDailyMax;
+    }
+    out.defaultsRev = 4;
     return out;
   }
 

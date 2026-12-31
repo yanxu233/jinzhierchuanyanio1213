@@ -73,6 +73,20 @@
     return html + '</div>';
   }
 
+  /* 局部更新分段控件选中态（不重绘整页时用） */
+  function syncSeg(attr, value, scope) {
+    var host = scope || (root.document && root.document);
+    if (!host || !host.querySelectorAll) return;
+    var nodes = host.querySelectorAll('[' + attr + ']');
+    for (var i = 0; i < nodes.length; i++) {
+      var b = nodes[i];
+      var on = b.getAttribute(attr) === value;
+      if (b.classList) b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.setAttribute('tabindex', on ? '0' : '-1');
+    }
+  }
+
   /* 读屏播报（隐藏 aria-live 区域，Toast 视觉提示外补一份） */
   var liveEl = null;
   function say(text) {
@@ -182,6 +196,7 @@
     getSpeed: getSpeed,
     setSpeed: setSpeed,
     segHtml: segHtml,
+    syncSeg: syncSeg,
     say: say
   };
   if (root) root.YanioGamePrefs = api;

@@ -4305,11 +4305,21 @@
      慢设备上初始化超过轮询窗口时也能自动收掉「没能打开」层并按需掀开。 */
   function markChatHydrated(){
     if(window.YanioChat) window.YanioChat.hydrated = true;
+    /* 预热时聊天页停在桌面后面（yanio-view-idle）：首屏铺完后立刻释放可重建缓存，降低 iOS 常驻内存 */
+    try { if(document.documentElement.classList.contains('yanio-view-idle')) releaseIdleCaches(); } catch(e) {}
     try {
       if(window.parent && window.parent !== window){
         window.parent.postMessage({ type: 'yanio:view-ready', kind: 'chat' }, '*');
       }
     } catch(e) {}
+  }
+  function releaseIdleCaches(){
+    try {
+      if(window.Y && Y.store){
+        if(typeof Y.store.dropChatCache === 'function') Y.store.dropChatCache();
+        if(Y.store.media && typeof Y.store.media.releaseMemory === 'function') Y.store.media.releaseMemory();
+      }
+    } catch(err) {}
   }
   function runHydrate(){
     try { hydrateChat(); }
@@ -4582,16 +4592,15 @@
       setTimeout(function(){ scrollBottom(false); applyTypingPhase(); }, 30);
       return;
     }
+    if(e && e.data && e.data.type === 'yanio:idle'){
+      if(e.data.idle) releaseIdleCaches();
+      return;
+    }
     if(e && e.data === 'yanio:hidden'){
       stopVoicePlay();
       if(recording) finishRecord(true);
       releaseMic();
-      try {
-        if(window.Y && Y.store){
-          if(typeof Y.store.dropChatCache === 'function') Y.store.dropChatCache();
-          if(Y.store.media && typeof Y.store.media.releaseMemory === 'function') Y.store.media.releaseMemory();
-        }
-      } catch(err) {}
+      releaseIdleCaches();
     }
   });
   function initScroll(){

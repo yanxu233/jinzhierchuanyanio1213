@@ -173,12 +173,35 @@
     const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
     return ' fc-speed-' + sp;
   }
+  function refreshSpeedUi() {
+    if (!DB) return;
+    const sp = SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const lbl = SPEEDS[sp].label;
+    const scope = appRoot || document;
+    if (scope && scope.querySelectorAll) {
+      const nodes = scope.querySelectorAll('.fc-lobby,.fc-room,.fc-game');
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].classList.remove('fc-speed-slow', 'fc-speed-normal', 'fc-speed-fast');
+        nodes[i].classList.add('fc-speed-' + sp);
+      }
+    }
+    const labels = document.querySelectorAll('[data-fc-speed-label]');
+    for (let i = 0; i < labels.length; i++) labels[i].textContent = lbl;
+    if (GP && GP.syncSeg) GP.syncSeg('data-fc-speed-opt', sp, scope);
+    const btns = document.querySelectorAll('[data-fc-speed-cycle]');
+    for (let i = 0; i < btns.length; i++) {
+      const b = btns[i];
+      b.classList.toggle('on', sp === 'fast');
+      b.setAttribute('aria-label', '切换游戏速度，当前' + lbl);
+      b.title = '游戏速度：' + lbl + '（点击切换慢 / 正常 / 快）';
+    }
+  }
   window.addEventListener('yanio-board-speed', function (e) {
     const sp = e && e.detail && SPEEDS[e.detail.speed] ? e.detail.speed : '';
     if (!sp || !DB) return;
     DB.speed = sp;
     DB.fast = sp === 'fast';
-    if (isActive()) save();
+    if (isActive()) { save(); refreshSpeedUi(); }
   });
   function defaultData() {
     return {
@@ -1129,7 +1152,7 @@
   function fastBtnHtml() {
     const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
     const label = SPEEDS[sp].label;
-    return '<button class="fc-op-btn fc-fast-btn' + (sp === 'fast' ? ' on' : '') + '" type="button" data-fc-speed-cycle aria-label="切换游戏速度，当前' + label + '" title="游戏速度：' + label + '（点击切换慢 / 正常 / 快）">速度·' + label + '</button>';
+    return '<button class="fc-op-btn fc-fast-btn' + (sp === 'fast' ? ' on' : '') + '" type="button" data-fc-speed-cycle aria-label="切换游戏速度，当前' + label + '" title="游戏速度：' + label + '（点击切换慢 / 正常 / 快）">速度·<span data-fc-speed-label>' + label + '</span></button>';
   }
   function prefRowsHtml() {
     const diff = DB && R.DIFFS[DB.diff] ? DB.diff : 'easy';
@@ -1138,7 +1161,7 @@
     const speedSeg = GP ? GP.segHtml('fc', 'speed', speed, null, '游戏速度') : '';
     return '<div class="fc-pref-row"><span class="fc-pref-label">挑战难度</span>' + diffSeg + '</div>' +
       '<div class="fc-pref-row"><span class="fc-pref-label">游戏速度</span>' + speedSeg + '</div>' +
-      '<p class="fc-tip fc-pref-note">简单难度联系人更常随机走子；速度影响掷骰动画、机器人行动和邀请回应节奏。</p>' +
+      '<p class="fc-tip fc-pref-note">简单难度联系人更常随机走子；速度四款桌游共用，影响掷骰动画、机器人行动和邀请回应节奏。</p>' +
       '<button class="fc-reset-btn" type="button" data-fc-reset-prefs>恢复默认：简单 · 慢</button>';
   }
   function statBox(label, value) {
@@ -1481,7 +1504,7 @@
   }
   function gameTopHtml(r, g) {
     return '<div class="fc-game-top">' +
-      '<div class="fc-game-meta"><span class="fc-roomcode">房间 #' + esc(r.code) + '</span><span class="fc-sep">·</span><span>4 人桌</span><span class="fc-sep">·</span><span>难度 ' + esc((R.DIFFS[R.normalizeDiff(g.diff)] || R.DIFFS.normal).label) + '</span><span class="fc-sep">·</span><span>速度 ' + esc(SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'].label) + '</span></div>' +
+      '<div class="fc-game-meta"><span class="fc-roomcode">房间 #' + esc(r.code) + '</span><span class="fc-sep">·</span><span>4 人桌</span><span class="fc-sep">·</span><span>难度 ' + esc((R.DIFFS[R.normalizeDiff(g.diff)] || R.DIFFS.normal).label) + '</span><span class="fc-sep">·</span><span>速度 <span data-fc-speed-label>' + esc(SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'].label) + '</span></span></div>' +
       '<div class="fc-game-top-right">' + soundBtnHtml() + fastBtnHtml() +
         '<button class="fc-op-btn" type="button" data-fc-rules-open>规则</button>' +
         (g.over ? '' : '<button class="fc-op-btn danger" type="button" data-fc-endgame>结束本局</button>') +
@@ -1738,7 +1761,8 @@
       save();
       toast('游戏速度：' + SPEEDS[next].label);
       sfx('click');
-      render(); return;
+      refreshSpeedUi();
+      return;
     }
     if (ds.fcSpeedCycle != null) {
       const order = ['slow', 'normal', 'fast'];
@@ -1750,7 +1774,8 @@
       save();
       toast('游戏速度：' + SPEEDS[next].label);
       sfx('click');
-      render(); return;
+      refreshSpeedUi();
+      return;
     }
     if (ds.fcRulesOpen != null) { ui.rulesOpen = true; sfx('click'); render(); return; }
     if (ds.fcRulesClose != null) { ui.rulesOpen = false; sfx('click'); render(); return; }

@@ -1146,6 +1146,22 @@
     const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
     return ' mz-speed-' + sp;
   }
+  function refreshSpeedUi() {
+    if (!DB) return;
+    const sp = SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const lbl = SPEEDS[sp].label;
+    const scope = (UI && UI.root) || document;
+    if (scope && scope.querySelectorAll) {
+      const views = scope.querySelectorAll('.mz-view');
+      for (let i = 0; i < views.length; i++) {
+        views[i].classList.remove('mz-speed-slow', 'mz-speed-normal', 'mz-speed-fast');
+        views[i].classList.add('mz-speed-' + sp);
+      }
+    }
+    const labels = document.querySelectorAll('[data-mz-speed-label]');
+    for (let i = 0; i < labels.length; i++) labels[i].textContent = lbl;
+    if (GP && GP.syncSeg) GP.syncSeg('data-mzopt-speed-opt', sp, scope);
+  }
   /* 对局中改速度：剩余限时按新 / 旧速度倍率等比换算，保持难度比例不变 */
   let speedSyncing = false;
   function applyMazeSpeed(next) {
@@ -1172,10 +1188,12 @@
     DB.speed = sp;
     if (!alive()) return;
     save();
+    refreshSpeedUi();
     if (DB.room && DB.room.game && !DB.room.game.over) {
       clearTaTimer();
       clearLendAutoTimer();
-      render();
+      syncTimers();
+      paintTime();
     }
   });
   function fogOf(g) {
@@ -2329,7 +2347,7 @@
     const speedSeg = GP ? GP.segHtml('mzopt', 'speed', speed, null, '游戏速度') : '';
     return '<div class="mz-pref-row"><span class="mz-pref-label">挑战难度</span>' + diffSeg + '</div>' +
       '<div class="mz-pref-row"><span class="mz-pref-label">游戏速度</span>' + speedSeg + '</div>' +
-      '<p class="mz-tip">简单：限时 +70%、视野更宽；困难：限时 -20%、视野更窄。速度影响 TA 走子、接管和邀请回应节奏；对局中切换速度时剩余限时按比例同步换算。</p>' +
+      '<p class="mz-tip">简单：限时 +70%、视野更宽；困难：限时 -20%、视野更窄。速度四款桌游共用，影响 TA 走子、接管和邀请回应节奏；对局中切换速度时剩余限时按比例同步换算。</p>' +
       '<button class="mz-reset-btn" type="button" data-mz-reset-prefs>恢复默认：简单 · 慢</button>';
   }
   function welcomeHtml() {
@@ -2340,7 +2358,7 @@
         '<h3>和 TA 一起走出迷宫</h3>' +
         '<p>开一个房间邀请联系人。每局都会从 21 种地貌和多种尺寸里随机长出一张新地图：迷雾探索、找齐钥匙开出口、限时逃出；你还能和 TA 互相接管对方的方向。</p>' +
         '<div class="mz-welcome-acts"><button type="button" class="mz-btn primary big" data-mz-create>开房间</button>' +
-        '<button type="button" class="mz-btn big ghost" data-mz-daily>每日挑战' + (d0DailyText()) + '</button></div>' +
+        '<button type="button" class="mz-btn big ghost" data-mz-daily>每日挑战' + (dailyLabel()) + '</button></div>' +
       '</div>' +
     '</section>';
   }
@@ -2706,7 +2724,7 @@
         '<div class="mz-hud-map"><span class="mz-kicker">' + esc(si.name) + ' · ' + esc(m.name) + ' · ' + g.n + ' × ' + g.n + '</span>' +
           '<em>房间 #' + esc(r.code) + ' · 图 #' + seedTag + ' · 难度 ' + esc((DIFFS[diffId(g.diff)] || DIFFS.normal).label) + (totalKeys ? ' · 钥匙 ' + gotKeys + '/' + totalKeys : '') + '</em></div>' +
         '<div class="mz-hud-right">' +
-          '<button type="button" class="mz-mini-btn" data-mz-speed-cycle>速度·' + esc(SPEEDS[normSpeed(d.speed)].label) + '</button>' +
+          '<button type="button" class="mz-mini-btn" data-mz-speed-cycle>速度·<span data-mz-speed-label>' + esc(SPEEDS[normSpeed(d.speed)].label) + '</span></button>' +
           soundBtnHtml('mz-mini-btn', true) +
           '<button type="button" class="mz-mini-btn" data-mz-rules>玩法</button>' +
           '<div class="mz-timer' + (danger ? ' danger' : '') + '" id="mz-timer"><span>' + (over ? '用时' : '剩余') + '</span><b id="mz-time">' + MC.fmtTime(timeMs) + '</b></div>' +
@@ -3541,9 +3559,8 @@
         const g = d.room && d.room.game;
         toast('游戏速度：' + SPEEDS[next].label + (g && !g.over ? '（剩余限时已按比例换算）' : ''));
         sfx('click');
-        clearTaTimer();
-        clearLendAutoTimer();
-        render();
+        refreshSpeedUi();
+        if (g && !g.over) { clearTaTimer(); clearLendAutoTimer(); syncTimers(); paintTime(); }
       }
       return;
     }
@@ -3556,9 +3573,8 @@
         const g = d.room && d.room.game;
         toast('游戏速度：' + SPEEDS[next].label + (g && !g.over ? '（剩余限时已按比例换算）' : ''));
         sfx('click');
-        clearTaTimer();
-        clearLendAutoTimer();
-        render();
+        refreshSpeedUi();
+        if (g && !g.over) { clearTaTimer(); clearLendAutoTimer(); syncTimers(); paintTime(); }
       }
       return;
     }

@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.19', build: '20261231i', date: '2026-12-31', name: '初雪内测' };
+  const APP = { version: '0.4.20', build: '20261231j', date: '2026-12-31', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,13 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.20", d: "2026-12-31", name: "截图每日上限调大",
+      items: [
+        "「每天最多截图」默认从 3 调大到 10 次：口径已改为按截图次数计（同一次截图发动态 / vchat / qchat 只算一次），3 是旧帖子口径，太紧了",
+        "设置里的「每天最多」单位从「条」改成「次」，并在提示里写明同一次截图发多个平台只算一次；旧档存过 3 的一次性迁到 10，自己改过的值不动"
+      ]
+    },
     {
       v: "0.4.19", d: "2026-12-31", name: "截图多平台补全与放大查看",
       items: [

@@ -538,3 +538,9 @@ body.night .mg-diff-btn.on{background:#ece9e1;border-color:#ece9e1;color:#1b1d23
 @media (prefers-reduced-motion:reduce){
   .mg-diff-btn{transition:none!important}
 }
+/* 难度选择：键盘焦点与触屏尺寸 */
+.mg-diff-btn:focus-visible{outline:2px solid rgba(38,36,31,.62);outline-offset:2px}
+body.night .mg-diff-btn:focus-visible{outline-color:rgba(236,233,225,.7)}
+@media (pointer:coarse){
+  .mg-diff-btn{min-height:38px;padding:0 13px;font-size:11px}
+}

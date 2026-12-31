@@ -94,12 +94,37 @@
     const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
     return ' mp-speed-' + sp;
   }
+  function refreshSpeedUi() {
+    if (!DB) return;
+    const sp = SPEEDS[DB.speed] ? DB.speed : 'slow';
+    const lbl = SPEEDS[sp].label;
+    const scope = (UI && UI.root) || document;
+    if (scope && scope.querySelectorAll) {
+      const nodes = scope.querySelectorAll('.mp');
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].classList.remove('mp-speed-slow', 'mp-speed-normal', 'mp-speed-fast');
+        nodes[i].classList.add('mp-speed-' + sp);
+      }
+    }
+    const labels = document.querySelectorAll('[data-mp-speed-label]');
+    for (let i = 0; i < labels.length; i++) labels[i].textContent = lbl;
+    if (GP && GP.syncSeg) GP.syncSeg('data-mp-speed-opt', sp, UI && UI.root ? UI.root : document);
+    const btns = document.querySelectorAll('[data-mp-speed-cycle]');
+    for (let i = 0; i < btns.length; i++) {
+      const b = btns[i];
+      const spEl = b.querySelector('span');
+      if (spEl) spEl.textContent = lbl;
+      b.classList.toggle('on', sp === 'fast');
+      b.setAttribute('aria-label', '切换游戏速度，当前' + lbl);
+      b.title = '游戏速度：' + lbl + '（点击切换慢 / 正常 / 快）';
+    }
+  }
   window.addEventListener('yanio-board-speed', function (e) {
     const sp = e && e.detail && SPEEDS[e.detail.speed] ? e.detail.speed : '';
     if (!sp || !DB) return;
     DB.speed = sp;
     DB.fast = sp === 'fast';
-    if (isActive()) save();
+    if (isActive()) { save(); refreshSpeedUi(); }
   });
   function defaultData() {
     return {
@@ -1792,7 +1817,7 @@
       '<div class="mp-pref-row"><span class="mp-pref-label">游戏速度</span>' + speedSeg + '</div>' +
       '<p class="mp-tip mp-pref-note">当前难度：联系人起始 ' + money(Math.round(R.START_CASH * cfg.startMul)) +
         '、买地 ' + Math.round(cfg.buyPct * 100) + '%、升级 ' + Math.round(cfg.upgradePct * 100) +
-        '%；速度影响机器人思考与走子动画节奏。</p>' +
+        '%；速度四款桌游共用，影响机器人思考与走子动画节奏。</p>' +
       '<button class="mp-reset-btn" type="button" data-mp-reset-prefs>恢复默认：简单 · 慢</button>';
   }
   function autoBtnHtml() {
@@ -2279,7 +2304,7 @@
     const botTurn = !!(g.phase === 'play' && curP && !curP.isUser);
     return '<div class="mp mp-game' + (zoom ? ' mp-zoomed' : '') + speedCls() + '">' +
       '<div class="mp-game-top">' +
-        '<span class="mp-roomcode">房间 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + ' · 难度 ' + esc((R.DIFFS[R.normalizeDiff(g.diff)] || R.DIFFS.normal).label) + ' · 速度 ' + esc(SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'].label) + (g.turnLimit ? ' · 限 ' + g.turnLimit + ' 次行动' : '') + '</span>' +
+        '<span class="mp-roomcode">房间 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + ' · 难度 ' + esc((R.DIFFS[R.normalizeDiff(g.diff)] || R.DIFFS.normal).label) + ' · 速度 <span data-mp-speed-label>' + esc(SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'].label) + '</span>' + (g.turnLimit ? ' · 限 ' + g.turnLimit + ' 次行动' : '') + '</span>' +
         '<span class="mp-game-top-right">' + soundBtnHtml() + fastBtnHtml() + autoBtnHtml() +
           (botTurn ? '<button class="mp-op-btn" type="button" data-mp-ff>快进</button>' : '') +
           (g.phase === 'over' ? '' : '<button class="mp-op-btn mp-zoom-btn" type="button" data-mp-zoom aria-label="放大地图" title="放大地图">⤢<span class="mp-zoom-label">放大</span></button>') +
@@ -2821,7 +2846,7 @@
       const msg = '游戏速度：' + SPEEDS[next].label;
       toast(landed ? landed + ' · ' + msg : msg);
       sfx('click');
-      renderRoot();
+      refreshSpeedUi();
       return;
     }
     if (ds.mpSpeedCycle != null) {
@@ -2836,7 +2861,7 @@
       const msg = '游戏速度：' + SPEEDS[next].label;
       toast(landed ? landed + ' · ' + msg : msg);
       sfx('click');
-      renderRoot();
+      refreshSpeedUi();
       return;
     }
     if (ds.mpMap) {
