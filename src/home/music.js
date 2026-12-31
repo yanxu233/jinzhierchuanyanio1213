@@ -5104,6 +5104,8 @@
           '<input id="mu-dm-pick-kw" type="search" value="' + esc(UI.dmPickKw || '') + '" placeholder="搜曲库歌名 / 歌手" maxlength="40" autocomplete="off"></label></div>' +
         '<div class="mu-dm-pick-list" id="mu-dm-pick-list">' + renderDmPickList() + '</div>' +
         '</div>';
+    } else if (m.type === 'dm-emoji') {
+      html = dmEmojiSheetHtml();
     } else if (m.type === 'dm-more') {
       const cid = UI.dmCid || selectedCid();
       const curT = currentTrack();
@@ -5236,6 +5238,7 @@
         }).join('') : '<div class="mu-empty"><b>队列还是空的</b><em>去「发现」搜一首歌吧</em></div>') + '</div></div>';
     }
     box.innerHTML = '<div class="mu-mask" data-mu="mask-close"></div>' + html;
+    hydrateMusicMrefs(box);
   }
   function paintPlayState() {
     if (!UI.root) return;
@@ -5688,6 +5691,50 @@
         UI.modal = { type: 'dm-more' };
         renderModal();
         return;
+      case 'dm-emoji':
+        UI.modal = { type: 'dm-emoji' };
+        UI.dmEmojiTab = 'sticker';
+        renderModal();
+        return;
+      case 'dm-emj-tab':
+        UI.dmEmojiTab = el.getAttribute('data-tab') || 'sticker';
+        renderModal();
+        return;
+      case 'dm-emj-pick': {
+        const it = (UI.dmStkFlat || [])[Number(el.getAttribute('data-i'))];
+        if (!it) return;
+        const cid = UI.dmCid || selectedCid();
+        if (!cid) return;
+        if (it.src) {
+          dmPush(cid, { from: 'me', type: 'img', img: it.src, text: '表情包' });
+          dmQueueReply(cid, '表情包', 'img');
+          UI.modal = null;
+          renderModal();
+          saveSoon();
+          if (UI.tab === 'dm' && UI.dmCid === cid) render();
+          return;
+        }
+        const txt = String(it.text || '').slice(0, 120);
+        if (!txt) return;
+        const inp = UI.root && UI.root.querySelector('#mu-dm-input');
+        let pos = 0;
+        if (inp) {
+          const focused = document.activeElement === inp;
+          const st = focused && typeof inp.selectionStart === 'number' ? inp.selectionStart : inp.value.length;
+          const en = focused && typeof inp.selectionEnd === 'number' ? inp.selectionEnd : inp.value.length;
+          const next = (String(inp.value || '').slice(0, st) + txt + String(inp.value || '').slice(en)).slice(0, 500);
+          inp.value = next;
+          pos = Math.min(next.length, st + txt.length);
+          try { inp.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+        }
+        UI.modal = null;
+        renderModal();
+        const after = UI.root && UI.root.querySelector('#mu-dm-input');
+        if (after) {
+          try { after.focus(); after.setSelectionRange(pos, pos); } catch (e) {}
+        }
+        return;
+      }
       case 'dm-invite':
         if (UI.modal && UI.modal.type === 'dm-more') { UI.modal = null; renderModal(); }
         userInviteContact(UI.dmCid || selectedCid());

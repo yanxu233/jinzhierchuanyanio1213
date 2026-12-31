@@ -911,6 +911,7 @@
   let meBack = '';
   /* replyCtx：正在回复谁。{postId, toName?, quote?}，null＝普通发帖 */
   let draft = '', replyCtx = null;
+  let sheetStkOpen = false, sheetStkTab = 'sticker', sheetStkFlat = [];
   /* 「正在输入」按私信会话保存：切页 / 关掉动态面板时 DOM 会重建，状态和动画相位不能跟着丢 */
   const dmTyping = Object.create(null);
   let composeVis = null, composePhoto = '';
@@ -5154,6 +5155,99 @@
       (locked ? '<span class="x-vis-note">私密账号</span>' : '') +
     '</div>';
   }
+  function sheetStkCats() {
+    const cid = activeContactId() || 'ta';
+    const YM = window.Y && window.Y.materials;
+    const out = { sticker: [], image: [], emoji: [], kao: [] };
+    const seenE = {};
+    const addEmoji = function (t) {
+      const v = String(t || '').trim();
+      if (!v || seenE[v]) return;
+      seenE[v] = 1;
+      out.emoji.push({ src: '', text: v });
+    };
+    EMOJI.forEach(addEmoji);
+    if (!YM || typeof YM.pool !== 'function') return out;
+    try { if (YM.invalidate) YM.invalidate(); } catch (e) {}
+    const pool = function (path) {
+      try { return YM.pool(cid, path) || []; } catch (e) { return []; }
+    };
+    const seenS = {};
+    pool('import.表情包').forEach(function (x) {
+      const src = String((x && x.src) || '').trim();
+      if (!src || seenS[src]) return;
+      seenS[src] = 1;
+      out.sticker.push({ src: src, text: String((x && x.text) || '表情包') });
+    });
+    pool('import.图片').forEach(function (x) {
+      const src = String((x && x.src) || '').trim();
+      if (!src || seenS[src]) return;
+      seenS[src] = 1;
+      out.image.push({ src: src, text: String((x && x.text) || '图片') });
+    });
+    const seenT = {};
+    const addTexts = function (path, kind) {
+      pool(path).forEach(function (x) {
+        if (x && x.src) return;
+        const t = String((x && (x.text || x.title || x.name)) || '').trim();
+        if (!t || seenT[kind + t]) return;
+        seenT[kind + t] = 1;
+        out[kind].push({ src: '', text: t.slice(0, 120) });
+      });
+    };
+    pool('import.emoji').forEach(function (x) {
+      if (x && x.src) return;
+      const t = String((x && (x.text || x.title || x.name)) || '').trim();
+      if (!t || seenE[t]) return;
+      seenE[t] = 1;
+      out.emoji.push({ src: '', text: t });
+    });
+    addTexts('import.颜文字', 'kao');
+    return out;
+  }
+  function sheetStkPickerHtml() {
+    const isReply = !!replyCtx;
+    const tabs = isReply
+      ? [{ k: 'emoji', label: 'emoji' }, { k: 'kao', label: '颜文字' }]
+      : [{ k: 'sticker', label: '表情包' }, { k: 'emoji', label: 'emoji' }, { k: 'kao', label: '颜文字' }, { k: 'image', label: '图片' }];
+    let tab = sheetStkTab;
+    if (!tabs.some(function (t) { return t.k === tab; })) tab = isReply ? 'emoji' : 'sticker';
+    sheetStkTab = tab;
+    const cats = sheetStkCats();
+    const items = cats[tab] || [];
+    sheetStkFlat = items;
+    const tabHtml = tabs.map(function (t) {
+      const on = t.k === tab;
+      const n = (cats[t.k] || []).length;
+      return '<button type="button" class="x-sheet-stk-tab' + (on ? ' on' : '') + '" data-xstk-sheet-tab="' + t.k + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        esc(t.label) + (n ? ' <em>' + n + '</em>' : '') + '</button>';
+    }).join('');
+    let body = '';
+    if (!items.length) {
+      const name = tab === 'sticker' ? '表情包' : (tab === 'image' ? '图片' : (tab === 'emoji' ? 'emoji' : '颜文字'));
+      body = '<div class="x-sheet-stk-empty"><b>还没有' + name + '</b><span>去桌面「字卡库 → 自行添加字卡」选「' + name + '」添加，这里就会出现。</span></div>';
+    } else {
+      body = '<div class="x-sheet-stk-grid' + (tab === 'sticker' || tab === 'image' ? ' is-img' : (tab === 'kao' ? ' is-kao' : ' is-text')) + '">' +
+        items.map(function (it, i) {
+          if (it.src) {
+            const direct = stkSrc(it.src);
+            const pic = direct
+              ? '<img src="' + esc(direct) + '" alt="' + esc(it.text || '表情包') + '" loading="lazy">'
+              : '<img data-mref="' + esc(it.src) + '" alt="' + esc(it.text || '表情包') + '" loading="lazy">';
+            return '<button type="button" class="x-sheet-stk-cell is-img" data-xstk-sheet-pick="' + i + '" aria-label="' + esc(it.text || '表情包') + '">' + pic + '</button>';
+          }
+          const txt = String(it.text || '');
+          const cls = tab === 'kao' ? ' is-kao' : (txt.length > 2 ? ' is-small' : '');
+          return '<button type="button" class="x-sheet-stk-cell is-text' + cls + '" data-xstk-sheet-pick="' + i + '" aria-label="插入' + esc(txt.slice(0, 24)) + '">' + esc(txt) + '</button>';
+        }).join('') + '</div>';
+    }
+    return '<div class="x-sheet-stk">' +
+      '<div class="x-sheet-stk-tabs" role="tablist" aria-label="表情分类">' + tabHtml +
+        '<button type="button" class="x-sheet-stk-close" data-xstk-sheet-close aria-label="收起表情">收起</button>' +
+      '</div>' +
+      '<div class="x-sheet-stk-body">' + body + '</div>' +
+    '</div>';
+  }
   function sheetHtml() {
     return '<div class="x-sheet">' +
       '<div class="x-sheet-card" role="dialog" aria-label="发帖">' +
@@ -5176,10 +5270,11 @@
                 : '<label class="x-tool x-tool-img" for="x-sheet-file" aria-label="添加图片">' + IC.image + '</label>') +
               '<span class="x-tool x-tool-gif" aria-hidden="true">' + IC.gif + '</span>' +
               '<span class="x-tool x-tool-poll" aria-hidden="true">' + IC.poll + '</span>' +
-              '<button class="x-tool x-tool-emoji" type="button" data-xemoji aria-label="插入表情">' + IC.emoji + '</button>' +
+              '<button class="x-tool x-tool-emoji' + (sheetStkOpen ? ' on' : '') + '" type="button" data-xemoji aria-label="表情" aria-expanded="' + (sheetStkOpen ? 'true' : 'false') + '">' + IC.emoji + '</button>' +
               '<span class="x-tool x-tool-sched" aria-hidden="true">' + IC.schedule + '</span>' +
               '<span class="x-count" id="x-sheet-count"></span>' +
             '</div>' +
+            (sheetStkOpen ? sheetStkPickerHtml() : '') +
             (replyCtx ? '' : '<input type="file" id="x-sheet-file" accept="image/*" class="x-file-off" tabindex="-1" aria-hidden="true">') +
           '</div>' +
         '</div>' +
@@ -5422,6 +5517,10 @@
     syncSheetFab();
     const box = shell.querySelector('.x-sheet');
     if (box) bindSheetEl(box);
+    try {
+      const MM = window.Y && Y.store && Y.store.media;
+      if (MM && MM.hydrate) MM.hydrate(box);
+    } catch (e) {}
     const ta = box && box.querySelector('#x-sheet-ta');
     if (focusTa && ta) {
       try {
@@ -5563,6 +5662,8 @@
     } else if (kind === 'reply') {
       replyCtx = { postId: id };
       sheetOpen = true;
+      sheetStkOpen = false;
+      sheetStkTab = 'emoji';
       refreshSheetDom(true);
     } else if (kind === 'share') {
       copyText(m.text);
@@ -5583,6 +5684,8 @@
       quote: String(c.text || '').slice(0, 48)
     };
     sheetOpen = true;
+    sheetStkOpen = false;
+    sheetStkTab = 'emoji';
     refreshSheetDom(true);
   }
 
@@ -6000,7 +6103,7 @@
       refreshSheetDom(true);
       return;
     }
-    if (e.target.closest('[data-xfab]')) { sheetOpen = true; replyCtx = null; composeVis = null; composePhoto = ''; refreshSheetDom(true); return; }
+    if (e.target.closest('[data-xfab]')) { sheetOpen = true; replyCtx = null; composeVis = null; composePhoto = ''; sheetStkOpen = false; sheetStkTab = 'sticker'; refreshSheetDom(true); return; }
     if (e.target.closest('[data-xreply-cancel]')) {
       replyCtx = null;
       refreshSheetDom(true);
@@ -6011,8 +6114,8 @@
       refreshSheetDom(true);
       return;
     }
-    if (e.target.closest('[data-xsheet-close]')) { sheetOpen = false; replyCtx = null; composePhoto = ''; refreshSheetDom(false); return; }
-    if (e.target.classList && e.target.classList.contains('x-sheet')) { sheetOpen = false; replyCtx = null; composePhoto = ''; refreshSheetDom(false); return; }
+    if (e.target.closest('[data-xsheet-close]')) { sheetOpen = false; replyCtx = null; composePhoto = ''; sheetStkOpen = false; refreshSheetDom(false); return; }
+    if (e.target.classList && e.target.classList.contains('x-sheet')) { sheetOpen = false; replyCtx = null; composePhoto = ''; sheetStkOpen = false; refreshSheetDom(false); return; }
     if (e.target.closest('[data-xsheet-post]')) {
       const ta = $('#x-sheet-ta', bodyEl);
       publish(ta ? ta.value : '');
@@ -6020,10 +6123,50 @@
     }
     if (e.target.closest('[data-xemoji]')) {
       const ta = $('#x-sheet-ta', bodyEl);
+      if (ta) draft = ta.value;
+      sheetStkOpen = !sheetStkOpen;
+      if (sheetStkOpen) sheetStkTab = replyCtx ? 'emoji' : 'sticker';
+      refreshSheetDom(false);
+      return;
+    }
+    if (e.target.closest('[data-xstk-sheet-close]')) {
+      const ta = $('#x-sheet-ta', bodyEl);
+      if (ta) draft = ta.value;
+      sheetStkOpen = false;
+      refreshSheetDom(false);
+      return;
+    }
+    const xstkSheetTab = e.target.closest('[data-xstk-sheet-tab]');
+    if (xstkSheetTab) {
+      const ta = $('#x-sheet-ta', bodyEl);
+      if (ta) draft = ta.value;
+      sheetStkTab = xstkSheetTab.getAttribute('data-xstk-sheet-tab') || 'emoji';
+      refreshSheetDom(false);
+      return;
+    }
+    const xstkSheetPick = e.target.closest('[data-xstk-sheet-pick]');
+    if (xstkSheetPick) {
+      const it = sheetStkFlat[Number(xstkSheetPick.getAttribute('data-xstk-sheet-pick'))];
+      if (!it) return;
+      if (it.src) {
+        if (replyCtx) return;
+        let ref = String(it.src || '');
+        try {
+          const MM = window.Y && Y.store && Y.store.media;
+          if (ref.indexOf('data:') === 0 && MM && typeof MM.hold === 'function') ref = MM.hold(ref, 'moment') || ref;
+        } catch (err) {}
+        composePhoto = ref;
+        sheetStkOpen = false;
+        refreshSheetDom(true);
+        return;
+      }
+      const txt = String(it.text || '').slice(0, 120);
+      if (!txt) return;
+      const ta = $('#x-sheet-ta', bodyEl);
       if (!ta) return;
-      ta.value = (ta.value + EMOJI[emojiAt++ % EMOJI.length]).slice(0, 220);
+      ta.value = (String(ta.value || '') + txt).slice(0, 220);
       ta.dispatchEvent(new Event('input', { bubbles: true }));
-      ta.focus();
+      draft = ta.value;
       return;
     }
     const notif = e.target.closest('[data-xnotif]');

@@ -5927,6 +5927,7 @@
     const d = DB.postDraft;
     if (!d) return;
     UI.compose = normCompose(d);
+    UI.composeEmojiOpen = false;
     UI.locQuery = '';
     UI.visPickType = '';
     UI.visPickIds = [];
