@@ -693,6 +693,8 @@
       paper: 'ivory',
       composeReplyTo: '',
       composeImgs: [],
+      composeTitle: '',
+      composeBody: '',
       stickerOpen: false,
       stickerTab: 'sticker'
     };
@@ -740,18 +742,24 @@
       if (state.view !== 'compose') return;
       const doc = readDoc();
       const b = boxOf(doc, cid);
+      /* 关面板时桌面外壳会先清空面板 DOM，这里读不到输入框就退回内存里最新的
+         写信内容；否则关闭面板会把刚存好的草稿又覆盖成空。 */
       const t = rootEl.querySelector('#mb-title');
       const body = rootEl.querySelector('#mb-body');
+      if (t) state.composeTitle = String(t.value || '').slice(0, 40);
+      if (body) state.composeBody = String(body.value || '').slice(0, 1600);
       const imgs = normLetterImgs(state.composeImgs);
       const val = {
-        title: String((t && t.value) || '').slice(0, 40),
-        body: String((body && body.value) || '').slice(0, 1600),
+        title: state.composeTitle,
+        body: state.composeBody,
         paper: state.paper,
         replyTo: state.composeReplyTo || '',
         imgs: imgs
       };
+      const cur = draftOf(b);
       if (val.title || val.body || imgs.length) b.draft = val;
-      else b.draft = null;
+      /* 空白写信只在原本就是同一写信对象时清草稿，别把另一位 / 回信对象的草稿误删 */
+      else if (!cur || cur.replyTo === val.replyTo) b.draft = null;
       saveDoc(doc);
     }
 
@@ -772,11 +780,13 @@
         const orig = findLetter(replyTo);
         if (orig) title = '回信 · ' + (orig.title || '无题');
       }
+      state.composeTitle = String(title || '').slice(0, 40);
+      state.composeBody = useDraft ? String(draft.body || '').slice(0, 1600) : '';
       paint(true);
       const t = rootEl.querySelector('#mb-title');
-      if (t) t.value = title || '';
+      if (t) t.value = state.composeTitle;
       const body = rootEl.querySelector('#mb-body');
-      if (body) body.value = useDraft ? draft.body : '';
+      if (body) body.value = state.composeBody;
       updateCounter();
     }
 
@@ -820,6 +830,7 @@
       const next = raw.slice(0, start) + txt + raw.slice(end);
       if (next.length > 1600) { H.toast && H.toast('正文最多 1600 字'); return; }
       body.value = next;
+      state.composeBody = String(next).slice(0, 1600);
       const pos = start + txt.length;
       composeCaret = { start: pos, end: pos };
       updateCounter();
@@ -864,6 +875,8 @@
       state.openId = letter.id;
       state.composeReplyTo = '';
       state.composeImgs = [];
+      state.composeTitle = '';
+      state.composeBody = '';
       state.stickerOpen = false;
       composeCaret = null;
       paint(true);
@@ -1334,6 +1347,10 @@
         const ot = rootEl.querySelector('#mb-title');
         const ob = rootEl.querySelector('#mb-body');
         if (ot || ob) keep = { title: ot ? ot.value : '', body: ob ? ob.value : '' };
+        if (keep) {
+          state.composeTitle = String(keep.title || '').slice(0, 40);
+          state.composeBody = String(keep.body || '').slice(0, 1600);
+        }
       }
       rootEl.innerHTML = render();
       rootEl.scrollTop = resetScroll ? 0 : top;
@@ -1505,7 +1522,13 @@
       }
       if (t.hasAttribute('data-mb-save-draft')) {
         flushDraft();
-        H.toast && H.toast('草稿已保存');
+        state.composeImgs = [];
+        state.stickerOpen = false;
+        composeCaret = null;
+        state.view = 'list';
+        state.openId = '';
+        paint(true);
+        H.toast && H.toast('草稿已保存，可随时回来继续写');
         return;
       }
       if (t.hasAttribute('data-mb-send')) { sendLetter(); return; }
@@ -1532,6 +1555,8 @@
       const id = e.target && e.target.id;
       if (id === 'mb-body') { updateCounter(); rememberCaret(); }
       if (id === 'mb-title' || id === 'mb-body') {
+        if (id === 'mb-title') state.composeTitle = String(e.target.value || '').slice(0, 40);
+        if (id === 'mb-body') state.composeBody = String(e.target.value || '').slice(0, 1600);
         clearTimeout(draftTimer);
         draftTimer = setTimeout(flushDraft, 350);
       }
@@ -1619,8 +1644,9 @@
     window.addEventListener('yanio:contact-switched', onContactSwitch);
     window.addEventListener('yanio:mailbox-changed', onMailboxChanged);
     const onClose = function () {
-      flushDraft();
       clearTimeout(draftTimer);
+      draftTimer = 0;
+      flushDraft();
       clearDueTimer();
       const btn = document.getElementById('mb-head-set');
       if (btn && btn.parentNode) btn.parentNode.removeChild(btn);

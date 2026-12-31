@@ -3307,7 +3307,8 @@
       filter: 'all', recCanvas: '', recState: RK.createState(), recLimit: 20, crowdAsked: '',
       draft: [], undo: [], redo: [], selectedId: null,
       tool: 'select', eraser: false, brush: 4, drawColor: 'snow',
-      sheetOpen: false, boardOpen: false, focusWorkId: null, liveStroke: null
+      sheetOpen: false, boardOpen: false, focusWorkId: null, liveStroke: null,
+      editingTextId: null, editSlidePushed: false
     };
   }
   function findDraft(id) {
@@ -3739,7 +3740,7 @@
     }).join('');
     const sheet = '<div class="xj-sheet-mask" id="xj-sheet"' + (ui.sheetOpen ? '' : ' hidden') + '>' +
       '<div class="xj-sheet">' +
-        '<div class="xj-sheet-t">写在' + esc(t.board) + '上</div>' +
+        '<div class="xj-sheet-t" id="xj-sheet-t">写在' + esc(t.board) + '上</div>' +
         '<textarea class="xj-textarea" id="xj-text-input" maxlength="120" placeholder="写点什么…"></textarea>' +
         '<div class="xj-sheet-row"><span>大小</span><div class="xj-seg" data-sheet-size>' +
           '<button type="button" data-v="small">小</button><button type="button" data-v="medium" class="on">中</button><button type="button" data-v="large">大</button>' +
@@ -3749,7 +3750,7 @@
             return '<button type="button" data-v="' + c.id + '"' + (i === 0 ? ' class="on"' : '') + ' style="--c:' + colorCss(c, th) + '"><i></i>' + esc(colorLabel(c, th)) + '</button>';
           }).join('') +
         '</div></div>' +
-        '<div class="xj-sheet-btns"><button type="button" class="ghost" data-sheet-close>取消</button><button type="button" class="pri" data-sheet-ok>写在' + esc(t.board) + '上</button></div>' +
+        '<div class="xj-sheet-btns"><button type="button" class="ghost" data-sheet-close>取消</button><button type="button" class="pri" data-sheet-ok id="xj-sheet-ok">写在' + esc(t.board) + '上</button></div>' +
       '</div>' +
     '</div>';
     const boardSheet = '<div class="xj-sheet-mask" id="xj-board-sheet"' + (ui.boardOpen ? '' : ' hidden') + '>' +
@@ -3789,6 +3790,7 @@
         '</svg>' +
         '<div class="xj-hint" id="xj-hint">' + esc(t.board) + '还是空的，先写一句话，或画一笔吧</div>' +
       '</div>' +
+      '<div class="xj-editbar" id="xj-editbar" hidden></div>' +
       (isDraw ?
         '<div class="xj-drawbar">' +
           '<div class="xj-brushes"><span>笔触</span>' + brushBtns +
@@ -3809,9 +3811,15 @@
     '</div>';
     svgEl = appRoot.querySelector('.xj-canvas');
     layerEl = appRoot.querySelector('#xj-layer');
+    if (ui.sheetOpen && ui.editingTextId) {
+      const editO = findDraft(ui.editingTextId);
+      if (!editO || editO.kind !== 'text') ui.editingTextId = null;
+    }
+    syncSheetFields(ui.editingTextId ? findDraft(ui.editingTextId) : null);
     bindCanvasPointer();
     paintCanvas();
     syncOpButtons();
+    syncEditBar();
     if (ui.sheetOpen) setTimeout(function () { const ta = appRoot && appRoot.querySelector('#xj-text-input'); if (ta) ta.focus(); }, 30);
   }
   function renderSelection(o) {
@@ -3819,11 +3827,22 @@
     if (o.kind === 'text') {
       const m = textMetrics(o);
       const w = m.w + 10, h = m.h + 10;
+      const hr = 10, hs = 20;
       return '<g class="xj-sel" transform="translate(' + Number(o.x).toFixed(1) + ' ' + Number(o.y).toFixed(1) + ') rotate(' + Number(o.rotation || 0).toFixed(1) + ')">' +
         '<rect x="' + (-w / 2).toFixed(1) + '" y="' + (-h / 2).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="7"/>' +
-        '<line x1="0" y1="' + (-h / 2).toFixed(1) + '" x2="0" y2="' + (-h / 2 - 20).toFixed(1) + '"/>' +
-        '<circle class="xj-handle" data-xj-handle="rotate" cx="0" cy="' + (-h / 2 - 24).toFixed(1) + '" r="8"/>' +
-        '<rect class="xj-handle" data-xj-handle="scale" x="' + (w / 2 - 8).toFixed(1) + '" y="' + (h / 2 - 8).toFixed(1) + '" width="16" height="16" rx="4"/>' +
+        '<line x1="0" y1="' + (-h / 2).toFixed(1) + '" x2="0" y2="' + (-h / 2 - 22).toFixed(1) + '"/>' +
+        '<circle class="xj-handle" data-xj-handle="rotate" cx="0" cy="' + (-h / 2 - 26).toFixed(1) + '" r="' + hr + '"/>' +
+        '<rect class="xj-handle" data-xj-handle="scale" x="' + (w / 2 - hs / 2).toFixed(1) + '" y="' + (h / 2 - hs / 2).toFixed(1) + '" width="' + hs + '" height="' + hs + '" rx="5"/>' +
+        '</g>';
+    }
+    if (o.kind === 'pattern') {
+      const w = (Number(o.width) || 60) + 8, h = (Number(o.height) || 60) + 8;
+      const hr = 10, hs = 20;
+      return '<g class="xj-sel" transform="translate(' + Number(o.x).toFixed(1) + ' ' + Number(o.y).toFixed(1) + ') rotate(' + Number(o.rotation || 0).toFixed(1) + ')">' +
+        '<rect x="' + (-w / 2).toFixed(1) + '" y="' + (-h / 2).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="7"/>' +
+        '<line x1="0" y1="' + (-h / 2).toFixed(1) + '" x2="0" y2="' + (-h / 2 - 22).toFixed(1) + '"/>' +
+        '<circle class="xj-handle" data-xj-handle="rotate" cx="0" cy="' + (-h / 2 - 26).toFixed(1) + '" r="' + hr + '"/>' +
+        '<rect class="xj-handle" data-xj-handle="scale" x="' + (w / 2 - hs / 2).toFixed(1) + '" y="' + (h / 2 - hs / 2).toFixed(1) + '" width="' + hs + '" height="' + hs + '" rx="5"/>' +
         '</g>';
     }
     if (o.kind === 'stroke' && o.bbox) {
@@ -3831,6 +3850,73 @@
       return '<g class="xj-sel"><rect x="' + (b.x - 4).toFixed(1) + '" y="' + (b.y - 4).toFixed(1) + '" width="' + (b.w + 8).toFixed(1) + '" height="' + (b.h + 8).toFixed(1) + '" rx="7"/></g>';
     }
     return '';
+  }
+  /* 选中草稿对象后的编辑条：滑杆调大小 / 旋转 / 笔画粗细，可直接改字、删除、完成 */
+  function selectedDraft() {
+    return ui && ui.selectedId ? findDraft(ui.selectedId) : null;
+  }
+  function editRowHtml(prop, label, min, max, step, val, unit) {
+    return '<label class="xj-editrow"><span>' + label + '</span>' +
+      '<input type="range" data-xjedit-range="' + prop + '" data-unit="' + unit + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + val + '" aria-label="' + label + '">' +
+      '<em data-xjedit-val="' + prop + '">' + val + unit + '</em></label>';
+  }
+  function editBarHtml(o) {
+    if (!o) return '';
+    const title = o.kind === 'text' ? '文字' : (o.kind === 'pattern' ? '图案' : '笔画');
+    let rows = '';
+    if (o.kind === 'text') {
+      const sc = Math.round(clampNum(o.scale, 1, 0.4, 4) * 100);
+      rows += editRowHtml('size', '大小', 45, 300, 5, sc, '%');
+      rows += editRowHtml('rotate', '旋转', -180, 180, 1, Math.round(Number(o.rotation) || 0), '°');
+    } else if (o.kind === 'pattern') {
+      rows += editRowHtml('size', '大小', 20, 240, 2, Math.round(Number(o.width) || 60), '');
+      rows += editRowHtml('rotate', '旋转', -180, 180, 1, Math.round(Number(o.rotation) || 0), '°');
+    } else if (o.kind === 'stroke') {
+      rows += editRowHtml('width', '粗细', 1, 18, 0.5, Math.round((Number(o.strokeWidth) || 3.6) * 10) / 10, '');
+    }
+    const acts = (o.kind === 'text' ? '<button type="button" data-xjedit="text">改字</button>' : '') +
+      '<button type="button" data-xjedit="delete" class="danger">删除</button>' +
+      '<button type="button" data-xjedit="done" class="pri">完成</button>';
+    return '<div class="xj-editbar-head"><b>编辑' + title + '</b><div class="xj-editbar-acts">' + acts + '</div></div>' +
+      '<div class="xj-editbar-rows">' + rows + '</div>';
+  }
+  function syncEditBarValues(o) {
+    const bar = appRoot && appRoot.querySelector('#xj-editbar');
+    if (!bar || !o || bar.hidden || bar.getAttribute('data-oid') !== o.id) return;
+    const set = function (prop, val, unit) {
+      const inp = bar.querySelector('[data-xjedit-range="' + prop + '"]');
+      const em = bar.querySelector('[data-xjedit-val="' + prop + '"]');
+      if (inp) inp.value = String(val);
+      if (em) em.textContent = String(val) + (unit || '');
+    };
+    if (o.kind === 'text') {
+      set('size', Math.round(clampNum(o.scale, 1, 0.4, 4) * 100), '%');
+      set('rotate', Math.round(Number(o.rotation) || 0), '°');
+    } else if (o.kind === 'pattern') {
+      set('size', Math.round(Number(o.width) || 60), '');
+      set('rotate', Math.round(Number(o.rotation) || 0), '°');
+    } else if (o.kind === 'stroke') {
+      set('width', Math.round((Number(o.strokeWidth) || 3.6) * 10) / 10, '');
+    }
+  }
+  function syncEditBar() {
+    const bar = appRoot && appRoot.querySelector('#xj-editbar');
+    if (!bar) return;
+    const o = (ui && ui.screen === 'canvas' && ui.tool !== 'draw' && ui.selectedId) ? findDraft(ui.selectedId) : null;
+    if (!o) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      bar.removeAttribute('data-oid');
+      bar.removeAttribute('data-kind');
+      return;
+    }
+    if (bar.getAttribute('data-oid') !== o.id || bar.getAttribute('data-kind') !== o.kind) {
+      bar.innerHTML = editBarHtml(o);
+      bar.setAttribute('data-oid', o.id);
+      bar.setAttribute('data-kind', o.kind);
+    }
+    bar.hidden = false;
+    syncEditBarValues(o);
   }
   let lastCanvasSig = '';
   let liveStrokeEl = null, livePathEl = null;
@@ -3931,7 +4017,10 @@
     if (!el) return;
     if (o.kind === 'stroke') {
       const path = el.querySelector('path.xj-strk');
-      if (path && o.pathData) path.setAttribute('d', o.pathData);
+      if (path) {
+        if (o.pathData) path.setAttribute('d', o.pathData);
+        path.setAttribute('stroke-width', Number(o.strokeWidth || 3.6).toFixed(1));
+      }
       return;
     }
     if (o.kind === 'text') {
@@ -4001,7 +4090,9 @@
     if (!Array.isArray(ui.draft)) ui.draft = [];
     ui.selectedId = null;
     ui.liveStroke = null;
+    ui.editSlidePushed = false;
     paintCanvas();
+    syncEditBar();
   }
   function strokePath(points) {
     if (!points || !points.length) return '';
@@ -4082,9 +4173,11 @@
         const o = findDraft(objEl.dataset.obj);
         if (o) {
           ui.selectedId = o.id;
+          ui.editSlidePushed = false;
           ptr = { mode: 'move', id: o.id, start: pt, orig: clone(o), before: snap(), pushed: false };
           try { svgEl.setPointerCapture(e.pointerId); } catch (err) {}
           refreshSelection();
+          syncEditBar();
           lastCanvasSig = canvasStateSig();
           e.preventDefault();
           return;
@@ -4092,8 +4185,9 @@
       }
       if (ui.selectedId || ui.focusWorkId) {
         const hadFocus = !!ui.focusWorkId;
-        ui.selectedId = null; ui.focusWorkId = null;
+        ui.selectedId = null; ui.focusWorkId = null; ui.editSlidePushed = false;
         if (hadFocus) paintCanvas(); else { refreshSelection(); lastCanvasSig = canvasStateSig(); }
+        syncEditBar();
       }
       return;
     }
@@ -4145,7 +4239,9 @@
         if (el) el.remove();
       });
       ui.selectedId = null;
+      ui.editSlidePushed = false;
       refreshSelection();
+      syncEditBar();
       lastCanvasSig = canvasStateSig();
       updateCanvasHint();
     }
@@ -4212,6 +4308,7 @@
       if (!ptr.pushed) { pushSnapshot(ptr.before); ptr.pushed = true; }
       syncDraftEl(o, rerender);
       refreshSelection();
+      syncEditBarValues(o);
       lastCanvasSig = canvasStateSig();
     }
   }
@@ -4261,7 +4358,42 @@
   }
 
   /* ---------------- 用户操作 ---------------- */
-  function openSheet() {
+  function syncSheetFields(o) {
+    if (!appRoot) return;
+    const title = appRoot.querySelector('#xj-sheet-t');
+    const ok = appRoot.querySelector('#xj-sheet-ok');
+    const ta = appRoot.querySelector('#xj-text-input');
+    const sizeWrap = appRoot.querySelector('[data-sheet-size]');
+    const colorWrap = appRoot.querySelector('[data-sheet-color]');
+    const th = curTheme();
+    const board = T().board;
+    if (o && o.kind === 'text') {
+      if (title) title.textContent = '编辑文字';
+      if (ok) ok.textContent = '保存修改';
+      if (ta) ta.value = String(o.text || '');
+      const wantSize = (o.size === 'small' || o.size === 'large') ? o.size : 'medium';
+      if (sizeWrap) sizeWrap.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === wantSize); });
+      let wantColor = 'snow';
+      for (let i = 0; i < COLORS.length; i++) { if (COLORS[i].value === o.color) { wantColor = COLORS[i].id; break; } }
+      if (colorWrap) {
+        colorWrap.querySelectorAll('button').forEach(function (b) {
+          b.classList.toggle('on', b.dataset.v === wantColor);
+          const c = COLORS.filter(function (x) { return x.id === b.dataset.v; })[0];
+          if (c) b.style.setProperty('--c', colorCss(c, th));
+        });
+      }
+    } else {
+      if (title) title.textContent = '写在' + board + '上';
+      if (ok) ok.textContent = '写在' + board + '上';
+      if (ta) ta.value = '';
+      if (sizeWrap) sizeWrap.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === 'medium'); });
+      if (colorWrap) colorWrap.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === 'snow'); });
+    }
+  }
+  function openSheet(targetId) {
+    const target = targetId ? findDraft(targetId) : null;
+    ui.editingTextId = (target && target.kind === 'text') ? target.id : null;
+    syncSheetFields(target || null);
     ui.sheetOpen = true;
     ui.boardOpen = false;
     if (appRoot) {
@@ -4271,12 +4403,13 @@
       if (mask) {
         mask.hidden = false;
         const ta = appRoot.querySelector('#xj-text-input');
-        if (ta) setTimeout(function () { ta.focus(); }, 30);
+        if (ta) setTimeout(function () { ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {} }, 30);
       }
     }
   }
   function closeSheet() {
     ui.sheetOpen = false;
+    ui.editingTextId = null;
     const mask = appRoot && appRoot.querySelector('#xj-sheet');
     if (mask) mask.hidden = true;
   }
@@ -4291,6 +4424,24 @@
     const colorBtn = colorWrap && colorWrap.querySelector('.on');
     const size = sizeBtn ? sizeBtn.dataset.v : 'medium';
     const colorId = colorBtn ? colorBtn.dataset.v : 'snow';
+    /* 改字：保留对象原来的位置、缩放与旋转，只更新文案 / 字号档 / 颜色 */
+    if (ui.editingTextId) {
+      const editO = findDraft(ui.editingTextId);
+      if (editO && editO.kind === 'text') {
+        pushSnapshot();
+        editO.text = text;
+        editO.size = size;
+        editO.color = colorVal(colorId);
+        fitObject(editO);
+        closeSheet();
+        syncDraftEl(editO, true);
+        refreshSelection();
+        syncEditBar();
+        lastCanvasSig = canvasStateSig();
+        updateCanvasHint();
+        return;
+      }
+    }
     const d = canvasDims(ui.canvasId);
     const W = d.w, HGT = d.h;
     pushSnapshot();
@@ -4305,6 +4456,8 @@
     o.x = pos.x; o.y = pos.y;
     ui.draft.push(o);
     ui.selectedId = o.id;
+    ui.editingTextId = null;
+    ui.editSlidePushed = false;
     ui.tool = 'select';
     if (DATA.settings.animOn) animIds[o.id] = 1;
     if (ta) ta.value = '';
@@ -4316,11 +4469,59 @@
       target.insertAdjacentHTML('beforeend', renderObject(o, { animate: animate, draft: true }));
       delete animIds[o.id];
       refreshSelection();
+      syncEditBar();
       lastCanvasSig = canvasStateSig();
       updateCanvasHint();
     } else {
       paintCanvas();
+      syncEditBar();
     }
+  }
+  function deleteSelectedDraft() {
+    const id = ui && ui.selectedId;
+    if (!id) return false;
+    const idx = ui.draft.findIndex(function (o) { return o && o.id === id; });
+    if (idx < 0) { ui.selectedId = null; syncEditBar(); return false; }
+    pushSnapshot();
+    ui.draft.splice(idx, 1);
+    const el = draftElOf(id);
+    if (el) el.remove();
+    ui.selectedId = null;
+    ui.editSlidePushed = false;
+    refreshSelection();
+    syncEditBar();
+    lastCanvasSig = canvasStateSig();
+    updateCanvasHint();
+    H.toast('已删除选中的内容');
+    return true;
+  }
+  function applyEditSlider(prop, rawVal) {
+    const o = selectedDraft();
+    if (!o) return;
+    if (!ui.editSlidePushed) { pushSnapshot(); ui.editSlidePushed = true; }
+    const v = Number(rawVal);
+    if (!isFinite(v)) return;
+    if (o.kind === 'text') {
+      if (prop === 'size') o.scale = clamp(v / 100, 0.45, 3);
+      else if (prop === 'rotate') o.rotation = v;
+    } else if (o.kind === 'pattern') {
+      if (prop === 'size') {
+        const w0 = Math.max(1, Number(o.width) || 60), h0 = Math.max(1, Number(o.height) || 60);
+        const ratio = h0 / w0;
+        const nw = clamp(v, 20, 240);
+        o.width = clamp(nw, 28, 220);
+        o.height = clamp(nw * ratio, 28, 220);
+      } else if (prop === 'rotate') o.rotation = v;
+    } else if (o.kind === 'stroke') {
+      if (prop === 'width') { o.strokeWidth = clamp(v, 1, 18); finalizeStroke(o); }
+    }
+    fitObject(o);
+    if (o.kind === 'text') syncDraftEl(o, true);
+    else syncDraftEl(o, false);
+    refreshSelection();
+    syncEditBarValues(o);
+    lastCanvasSig = canvasStateSig();
+    updateCanvasHint();
   }
   function saveDraft(send) {
     if (!ui.draft.length) {
@@ -4362,6 +4563,7 @@
     if (send) DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: work.createdAt, read: true });
     save(['works','messages']);
     ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null; ui.tool = 'select';
+    ui.editingTextId = null; ui.editSlidePushed = false;
     H.toast(send ? '已发送给联系人' : '已保存到' + T().work + '记录');
     renderCanvasView();
     if (send) {
@@ -4560,6 +4762,8 @@
     ui.canvasId = cid;
     ui.canvasReturn = ui.screen === 'records' ? 'records' : (ui.screen === 'canvases' ? 'canvases' : 'home');
     ui.focusWorkId = null;
+    ui.editingTextId = null;
+    ui.editSlidePushed = false;
     ui.tool = opts.tool === 'draw' ? 'draw' : 'select';
     ui.eraser = false;
     ui.sheetOpen = opts.tool === 'text';
@@ -4991,9 +5195,22 @@
         renderCanvasView();
         return;
       }
+      if ((el = t.closest('[data-xjedit]'))) {
+        const act = el.dataset.xjedit;
+        if (act === 'done') {
+          ui.selectedId = null; ui.editSlidePushed = false;
+          refreshSelection(); syncEditBar(); lastCanvasSig = canvasStateSig();
+        } else if (act === 'delete') {
+          deleteSelectedDraft();
+        } else if (act === 'text') {
+          const o = selectedDraft();
+          if (o && o.kind === 'text') openSheet(o.id);
+        }
+        return;
+      }
       if ((el = t.closest('[data-act]'))) {
         const act = el.dataset.act;
-        if (act === 'text') { ui.tool = 'select'; ui.selectedId = null; openSheet(); return; }
+        if (act === 'text') { ui.tool = 'select'; ui.selectedId = null; ui.editSlidePushed = false; refreshSelection(); syncEditBar(); openSheet(); return; }
         if (act === 'draw') {
           ui.tool = ui.tool === 'draw' ? 'select' : 'draw';
           if (ui.tool === 'select') ui.eraser = false;
@@ -5019,7 +5236,9 @@
           if (!ui.draft.length) { H.toast('没有未保存的内容'); return; }
           const go = function () {
             ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null;
+            ui.editSlidePushed = false;
             paintCanvas();
+            syncEditBar();
             H.toast('已清空未保存的内容');
           };
           const ctxCid = dataCid;
@@ -5056,9 +5275,19 @@
         return;
       }
     });
+    root.addEventListener('pointerdown', function (e) {
+      if (e.target && e.target.closest && e.target.closest('[data-xjedit-range]')) ui.editSlidePushed = false;
+    });
     root.addEventListener('input', function (e) {
+      const range = e.target && e.target.closest ? e.target.closest('[data-xjedit-range]') : null;
+      if (range) {
+        applyEditSlider(range.dataset.xjeditRange, range.value);
+        return;
+      }
     });
     root.addEventListener('change', function (e) {
+      const rangeEl = e.target && e.target.closest ? e.target.closest('[data-xjedit-range]') : null;
+      if (rangeEl) { ui.editSlidePushed = false; return; }
       const artEl = e.target && e.target.closest ? e.target.closest('[data-xjartnum]') : null;
       if (artEl) {
         const art = artCfg();
@@ -5137,6 +5366,17 @@
       syncSettingsUi();
     });
     root.addEventListener('keydown', function (e) {
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (ui.screen === 'canvas' && ui.selectedId && ui.tool !== 'draw') {
+          const ae = document.activeElement;
+          const tag = ae && ae.tagName ? String(ae.tagName).toLowerCase() : '';
+          if (tag !== 'input' && tag !== 'textarea' && !(ae && ae.isContentEditable)) {
+            e.preventDefault();
+            deleteSelectedDraft();
+            return;
+          }
+        }
+      }
       if (e.key !== 'Enter') return;
       if (e.target && e.target.id === 'xj-card-input') {
         e.preventDefault();

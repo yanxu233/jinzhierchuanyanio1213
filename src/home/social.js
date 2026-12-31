@@ -142,7 +142,7 @@
     shotAlbumEnabled: true, shotAlbumProb: 60,
     shotMomentEnabled: true, shotMomentProb: 100,
     shotVchatEnabled: true, shotVchatProb: 25,
-    shotQchatEnabled: false, shotQchatProb: 25
+    shotQchatEnabled: true, shotQchatProb: 25
   };
 
   /* 截图发出来的配文兜底：字卡库不可用时才用 */

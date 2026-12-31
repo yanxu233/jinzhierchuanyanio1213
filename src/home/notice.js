@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.21', build: '20261231k', date: '2026-12-31', name: '初雪内测' };
+  const APP = { version: '0.4.22', build: '20261231l', date: '2026-12-31', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,13 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.22", d: "2026-12-31", name: "截图默认也发 qchat 动态",
+      items: [
+        "设置 → 动态 → 截图发到哪些地方：「发到 qchat 动态」默认开启（25%），老档里存过「关」的升级时自动打开一次；自己关掉的保持关闭",
+        "确认七个聊天框（聊天 / 短信 / 动态私信 / vchat / qchat / tchat / 音乐私信）发文字都可能触发 TA 截图，来源概率各自可调，无缺漏"
+      ]
+    },
     {
       v: "0.4.21", d: "2026-12-31", name: "长会话分页 · iOS 内存优化 · 桌游速度胶囊",
       items: [

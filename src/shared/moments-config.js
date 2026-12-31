@@ -99,13 +99,12 @@ window.Y = window.Y || {};
     shotAlbumProb: 60,
 
     /* 截图发到哪些平台：权限开关 + 独立概率（动态默认始终发，保持旧行为；
-       vchat 朋友圈默认开 25%，老档里存过「关」的升级时迁移打开一次；
-       qchat 动态默认关闭，打开后才会按概率一起发） */
+       vchat 朋友圈 / qchat 动态默认开 25%，老档里存过「关」的升级时迁移打开一次） */
     shotMomentEnabled: true,
     shotMomentProb: 100,
     shotVchatEnabled: true,
     shotVchatProb: 25,
-    shotQchatEnabled: false,
+    shotQchatEnabled: true,
     shotQchatProb: 25,
 
     /* vchat 朋友圈：联系人自己发圈 + 回应我的朋友圈 */
@@ -342,7 +341,11 @@ window.Y = window.Y || {};
     if (!(Number(o.defaultsRev) >= 4) && Number(o.shotDailyMax) === 3) {
       out.shotDailyMax = DEFAULTS.shotDailyMax;
     }
-    out.defaultsRev = 4;
+    /* rev 5：截图默认也发到 qchat 动态——老档里存过「关」的一次性迁到新默认开 */
+    if (!(Number(o.defaultsRev) >= 5) && o.shotQchatEnabled === false) {
+      out.shotQchatEnabled = DEFAULTS.shotQchatEnabled;
+    }
+    out.defaultsRev = 5;
     return out;
   }
 

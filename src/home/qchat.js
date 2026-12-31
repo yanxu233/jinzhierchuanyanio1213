@@ -1675,6 +1675,7 @@
       '<div class="qc-drawer-layer" id="qc-drawer-layer" hidden></div>' +
       '<div class="qc-layer" id="qc-layer" hidden></div>' +
       '<input type="file" id="qc-file" accept="image/*,audio/*" hidden>' +
+      '<input type="file" id="qc-cam" accept="image/*" capture="environment" hidden>' +
       '</div>';
   }
 
@@ -4177,7 +4178,8 @@
   }
   function onFileChange(e) {
     const inp = e.target;
-    if (!inp || inp.id !== 'qc-file') return;
+    if (!inp || (inp.id !== 'qc-file' && inp.id !== 'qc-cam')) return;
+    if (inp.id === 'qc-cam') UI.fileMode = 'chat-img';
     const files = Array.prototype.slice.call(inp.files || []);
     const file = files[0];
     inp.value = '';
@@ -5411,9 +5413,13 @@
         break;
       case 'tool-image':
       case 'tool-camera': {
-        UI.fileMode = 'chat-img'; uiFileAccept('image/*');
+        const isCam = el.getAttribute('data-qc') === 'tool-camera';
+        UI.fileMode = 'chat-img';
+        if (!isCam) uiFileAccept('image/*');
         closePanels();
-        const ti = UI.app.querySelector('#qc-file');
+        /* 拍摄单独走带 capture 的文件框：安卓 Chrome 直接调起相机，
+           相册仍走普通文件框，避免把「拍摄」做成系统图片选择器 */
+        const ti = UI.app.querySelector(isCam ? '#qc-cam' : '#qc-file');
         if (ti) { ti.value = ''; ti.click(); }
         break;
       }

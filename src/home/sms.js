@@ -4286,11 +4286,26 @@
       scheduleSaveEmojiPos();
       maybeEmojiMore();
     }, { passive: true });
-    /* 点到表情面板或快捷面板外面（消息区、输入框、空白）就收起；不抢输入焦点 */
+    /* 点到表情面板或快捷面板外面（消息区、输入框、空白）就收起；不抢输入焦点。
+       输入栏内的点击不在 pointerdown 立刻收面板：面板是流内元素，收起的瞬间输入栏会下移，
+       手指抬起时已经不在输入框上，安卓 Chrome 就不给焦点、键盘弹不出来。
+       输入栏里的点击改由 focusin / click 接管（焦点先落到输入框，再收起面板）。 */
     smsRoot.addEventListener('pointerdown', function (e) {
-      if (!sheet.hidden && !sheet.contains(e.target) && !plus.contains(e.target)) hideEmoji();
-      if (plusPanel && !plusPanel.hidden && !plusPanel.contains(e.target) && !plus.contains(e.target)) hidePlus();
+      const inComposer = !!(form && form.contains(e.target));
+      if (!sheet.hidden && !sheet.contains(e.target) && !plus.contains(e.target) && !inComposer) hideEmoji();
+      if (plusPanel && !plusPanel.hidden && !plusPanel.contains(e.target) && !plus.contains(e.target) && !inComposer) hidePlus();
     });
+    if (form) {
+      form.addEventListener('focusin', function () {
+        if (sheet && !sheet.hidden) hideEmoji();
+        if (plusPanel && !plusPanel.hidden) hidePlus();
+      });
+      form.addEventListener('click', function (e) {
+        if (e.target && e.target.closest && e.target.closest('#sms-plus')) return;
+        if (sheet && !sheet.hidden) hideEmoji();
+        if (plusPanel && !plusPanel.hidden) hidePlus();
+      });
+    }
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
