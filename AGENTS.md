@@ -66,6 +66,7 @@ tools/test-gameprefs.js     桌游共享速度与分段控件 HTML 单测（node
 tools/test-chatperm.js     七个聊天框统一权限归一 / 按联系人覆盖 / 旧转发迁移单测（node tools/test-chatperm.js）
 tools/test-storage.js       存储层纯逻辑单测：并发三方合并 / 内容定义分块 / 差量分块复用 / relaxed 键（node tools/test-storage.js）
 tools/test-decor.js        桌面排版 / 底栏固定四枚归一与拖拽上限回归单测（node tools/test-decor.js）
+tools/test-style-gate.js   三入口样式就绪门禁与手机聊天嵌套框掀开量具（node tools/test-style-gate.js；check-site.py 必跑）
 .github/workflows/check.yml  推送即跑的同一套检查
 _legacy/                   旧版与拆分前快照（不参与运行，不要引用；不进仓库）
 ```

@@ -4,27 +4,40 @@
   const Y = window.Y;
   let bound = false;
   let activeFrame = null;
-  let revealTimer = 0;
+  let readyPoll = 0;
+  function clearReadyPoll() {
+    if (readyPoll) { clearInterval(readyPoll); readyPoll = 0; }
+  }
   function markReady() {
-    if (revealTimer) { clearTimeout(revealTimer); revealTimer = 0; }
+    clearReadyPoll();
     const wrap = activeFrame && activeFrame.closest ? activeFrame.closest('.pov-chat-wrap') : null;
     if (wrap) wrap.classList.add('is-ready');
   }
   function armFrame(frame) {
-    if (!frame) return;
-    activeFrame = frame;
-    const wrap = frame.closest ? frame.closest('.pov-chat-wrap') : null;
+    clearReadyPoll();
+    activeFrame = frame || null;
+    const wrap = activeFrame && activeFrame.closest ? activeFrame.closest('.pov-chat-wrap') : null;
     if (wrap) wrap.classList.remove('is-ready');
-    if (revealTimer) { clearTimeout(revealTimer); revealTimer = 0; }
-    if (!frame.dataset.chatBound) {
-      frame.dataset.chatBound = '1';
-      frame.addEventListener('load', function () {
-        /* 聊天页真正 hydrated 会发 yanio:view-ready；这里留个兜底，慢/异常时也能看到内容 */
-        if (revealTimer) clearTimeout(revealTimer);
-        revealTimer = setTimeout(markReady, 1400);
-      });
-    }
-    revealTimer = setTimeout(markReady, 2600);
+    if (!activeFrame) return;
+    /* 只认聊天子页的真实就绪状态，绝不用固定秒数兜底掀开：
+       部分浏览器（Edge 桌面模式 / 各型号 Android WebView）在隐藏或多层 iframe 里
+       会延迟样式表，load 后 1.4s / 2.6s 时正文可能还没套上 CSS，定时器直接把
+       裸 HTML（聊天设置面板、巨幅 SVG）露出来。样式与脚本就绪后聊天页会挂
+       html.yanio-chat-ready 并发 yanio:view-ready；轮询只是 postMessage 丢失时的同域兜底。 */
+    let tries = 0;
+    readyPoll = setInterval(function () {
+      const f = activeFrame;
+      if (!f || !f.contentWindow) { clearReadyPoll(); return; }
+      let done = false;
+      try {
+        const doc = f.contentDocument;
+        done = !!(doc && doc.documentElement && doc.documentElement.classList.contains('yanio-chat-ready'));
+      } catch (err) {}
+      if (done || ++tries >= 120) {
+        clearReadyPoll();
+        if (done) markReady();
+      }
+    }, 250);
   }
 
   /* 和主站构建号同源（不再写死旧版本串，免得缓存里拿到上一版聊天页） */
@@ -105,7 +118,11 @@
         });
         window.addEventListener('message', function (e) {
           if (!activeFrame || !e || e.source !== activeFrame.contentWindow) return;
-          if (e.data && e.data.type === 'yanio:view-ready' && e.data.kind === 'chat') markReady();
+          const d = e.data;
+          if (!d || (d.type !== 'yanio:view-ready' && d.type !== 'yanio:view-fail')) return;
+          if (d.type === 'yanio:view-ready' && d.kind !== 'chat') return;
+          /* view-fail 时也掀开遮罩：聊天页自带「重新加载」提示，别停在「正在打开聊天…」 */
+          markReady();
         });
         window.addEventListener('yanio:contact-switched', function () {
           const f = document.querySelector('.pov-chat-frame');
@@ -127,7 +144,7 @@
       }
     },
     stop() {
-      if (revealTimer) { clearTimeout(revealTimer); revealTimer = 0; }
+      clearReadyPoll();
       activeFrame = null;
     }
   });

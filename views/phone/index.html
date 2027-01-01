@@ -23,39 +23,70 @@ window.addEventListener('error', function(e){
   var t = e && e.target;
   if(t && t.tagName && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) window.__yanioAssetFails.push(t.src || t.href || '');
 }, true);
+/* 统一样式加载守卫：不用 media="print" 切换（部分 Chromium / Android 浏览器在隐藏 iframe
+   里会延迟非匹配媒体样式表，load 不触发、固定秒数兜底就会露出未套样式的裸 HTML）。
+   改为 rel="preload" as="style" 高优先级下载，load 后切回 stylesheet；
+   就绪判定只认「已转成 stylesheet 且 sheet 已解析」，绝不按时间猜。 */
+window.__yanioActivateCss = function(){
+  var ls = document.querySelectorAll('link[data-async-css]');
+  for (var i = 0; i < ls.length; i++){
+    (function(l){
+      function on(){ try { l.rel = 'stylesheet'; } catch(e) {} }
+      function err(){ try { l.setAttribute('data-css-failed', '1'); } catch(e) {} }
+      l.addEventListener('load', on);
+      l.addEventListener('error', err);
+      if (l.getAttribute('rel') !== 'stylesheet' && l.sheet) on();
+    })(ls[i]);
+  }
+};
+window.__yanioStylesOk = function(){
+  var ls = document.querySelectorAll('link[data-async-css]');
+  if(!ls.length) return false;
+  for (var i = 0; i < ls.length; i++){
+    if (ls[i].getAttribute('data-css-failed')) return false;
+    if (ls[i].getAttribute('rel') !== 'stylesheet' || !ls[i].sheet) return false;
+  }
+  return true;
+};
+document.addEventListener('DOMContentLoaded', window.__yanioActivateCss);
 </script>
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/base.css?v=e7afb3d205">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/shell.css?v=86e7bb1b2d">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/moments.css?v=a670dcb5c8">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/sms.css?v=d52d3eaa99">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/msg-actions.css?v=6aeb8483b2">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/chat-quick.css?v=38883c1511">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/chat-call.css?v=54bb437208">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/tchat.css?v=154d567413">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/music.css?v=c414ba8afe">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/qchat.css?v=8c7df9e7b8">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/vchat.css?v=4c36d2bb41">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/poke.css?v=8d7a9bcd39">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/settings.css?v=da1d5343c2">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/favorites.css?v=d6dff38dba">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/album.css?v=dac2b9aca7">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/browser.css?v=6811a57406">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/calls.css?v=da3b5b0310">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/calls-overlay.css?v=6c40c78948">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/native-pages.css?v=2884818ed6">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-boxchat.css?v=988134e592">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-sms.css?v=cbcf116083">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/camera.css?v=30583a9046">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-camera.css?v=9cca617d25">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-weather.css?v=519e6a1bb3">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-health.css?v=d695c31ed6">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-notes.css?v=8cd8c62279">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/shell-tail.css?v=4101e7003e">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/mobile.css?v=8666ec5b31">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/night.css?v=05b4138538">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/home/night.css?v=907638be0e">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/phone/native-night.css?v=ac71fa2144">
+<style id="yanio-phone-boot-guard">
+/* 样式与脚本就绪前先藏手机层，杜绝未套样式的锁屏 / 桌面闪回 */
+html:not(.yanio-phone-ready) #phone-layer{visibility:hidden}
+html:not(.yanio-phone-ready) #yanio-view-fail{visibility:visible!important}
+</style>
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/base.css?v=e7afb3d205">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/shell.css?v=86e7bb1b2d">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/moments.css?v=a670dcb5c8">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/sms.css?v=d52d3eaa99">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/msg-actions.css?v=6aeb8483b2">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/chat-quick.css?v=38883c1511">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/chat-call.css?v=54bb437208">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/tchat.css?v=154d567413">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/music.css?v=c414ba8afe">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/qchat.css?v=8c7df9e7b8">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/vchat.css?v=4c36d2bb41">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/poke.css?v=8d7a9bcd39">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/settings.css?v=da1d5343c2">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/favorites.css?v=d6dff38dba">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/album.css?v=dac2b9aca7">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/browser.css?v=6811a57406">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/calls.css?v=da3b5b0310">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/calls-overlay.css?v=6c40c78948">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/native-pages.css?v=2884818ed6">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-boxchat.css?v=988134e592">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-sms.css?v=cbcf116083">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/camera.css?v=30583a9046">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-camera.css?v=9cca617d25">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-weather.css?v=519e6a1bb3">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-health.css?v=d695c31ed6">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/app-notes.css?v=8cd8c62279">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/shell-tail.css?v=4101e7003e">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/mobile.css?v=8666ec5b31">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/night.css?v=05b4138538">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/night.css?v=907638be0e">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/native-night.css?v=ac71fa2144">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night + body.night；父页切开关走 storage / postMessage */
 (function(){
@@ -187,7 +218,7 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/home/qchat-rules.js?v=7b7f0c275a"></script>
 <script type="text/plain" data-idb-defer src="../../src/home/qchat.js?v=1153b63f12"></script>
 <script type="text/plain" data-idb-defer src="../../src/home/vchat.js?v=1979f8ac7e"></script>
-<script type="text/plain" data-idb-defer src="../../src/phone/apps/chat.js?v=d0010bfe50"></script>
+<script type="text/plain" data-idb-defer src="../../src/phone/apps/chat.js?v=c78774fa32"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/sms.js?v=e7a0534b88"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/moments.js?v=5301390825"></script>
 <script type="text/plain" data-idb-defer src="../../src/phone/apps/calls.js?v=b62975441a"></script>
@@ -216,10 +247,11 @@ window.addEventListener('error', function(e){
   function fails(){
     return (window.__yanioAssetFails || []).filter(function(x, i, a){ return x && a.indexOf(x) === i; });
   }
+  function stylesOk(){ return !!(window.__yanioStylesOk && window.__yanioStylesOk()); }
   function opened(){
     try {
       var l = document.getElementById('phone-layer');
-      return !!(window.Y && window.Y.phoneUI && l && !l.hidden);
+      return !!(window.Y && window.Y.phoneUI && l && !l.hidden) && stylesOk();
     } catch(e){ return false; }
   }
   function dropFail(){
@@ -227,7 +259,7 @@ window.addEventListener('error', function(e){
     if(old) old.remove();
   }
   function show(){
-    if(opened() && !fails().length) return;
+    if(opened() && !fails().length && stylesOk()) return;
     if(document.getElementById('yanio-view-fail')) return;
     var night = document.documentElement.classList.contains('night');
     var d = document.createElement('div');
@@ -266,6 +298,7 @@ window.addEventListener('error', function(e){
       }
     }, 250);
   }
+  window.__yanioPhoneFail = show;
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ setTimeout(watch, 300); });
   else setTimeout(watch, 300);
 })();
@@ -280,26 +313,31 @@ window.addEventListener('error', function(e){
     var i = 0;
     var allDone = false;
     var styleWait = false;
-    function stylesOk(){
-      var ls = document.querySelectorAll('link[rel="stylesheet"][data-async-css]');
-      for (var k = 0; k < ls.length; k++) if (ls[k].media !== 'all') return false;
-      return true;
-    }
+    function stylesOk(){ return !!(window.__yanioStylesOk && window.__yanioStylesOk()); }
     function finishAll() {
       if (allDone || styleWait) return;
       if (!stylesOk()) {
-        styleWait = true;
-        var t0 = Date.now();
-        var timer = setInterval(function(){
-          if (!stylesOk() && Date.now() - t0 < 6000) return;
-          clearInterval(timer);
-          styleWait = false;
-          finishAll();
-        }, 80);
+        /* 样式没生效前绝不按秒数掀开手机层：给可重试提示，样式迟到补上再撤掉 */
+        try { if (window.__yanioPhoneFail) window.__yanioPhoneFail(); } catch (e) {}
+        if (!styleWait) {
+          styleWait = true;
+          var t0 = Date.now();
+          var timer = setInterval(function(){
+            if (stylesOk()) {
+              clearInterval(timer);
+              styleWait = false;
+              finishAll();
+              try { if (window.__yanioPhoneFail) window.__yanioPhoneFail(); } catch (e) {}
+              return;
+            }
+            if (Date.now() - t0 > 20000) clearInterval(timer);
+          }, 120);
+        }
         return;
       }
       allDone = true;
       window.__yanioPhoneScriptsDone = true;
+      document.documentElement.classList.add('yanio-phone-ready');
       /* 全部延迟脚本执行完再向父页报到；手机层如果已经 open 就直接补这一发，
          父页要等这个标记 + 手机层打开才掀开，避免后半段脚本还在路上就露出来。 */
       try {

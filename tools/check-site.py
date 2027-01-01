@@ -280,6 +280,29 @@ def check_typing_scope():
                 problems.append('%s: 顶栏状态不得复用 .typing 类，用 st-typing（会被气泡样式打中）' % name)
 
 
+def check_style_gate():
+    """跨机型「裸 HTML 闪回」门禁：从三份入口与手机聊天应用抽真实函数跑行为量具。
+    样式加载退化成 media="print" 或嵌套框恢复固定秒数盲掀开时直接红。"""
+    node = shutil.which('node')
+    if not node:
+        print('· 跳过样式门禁量具（没有 node）')
+        return
+    script = os.path.join(ROOT, 'tools', 'test-style-gate.js')
+    if not os.path.isfile(script):
+        problems.append('缺少 tools/test-style-gate.js（样式门禁量具）')
+        return
+    try:
+        r = subprocess.run([node, script], capture_output=True, text=True, timeout=60)
+    except Exception as exc:  # noqa: BLE001
+        problems.append('tools/test-style-gate.js 无法执行（%s）' % exc)
+        return
+    if r.returncode != 0:
+        tail = (r.stdout + '\n' + r.stderr).strip().splitlines()[-6:]
+        problems.append('样式门禁量具未通过：%s' % ' / '.join(tail))
+    else:
+        print('· 样式门禁量具通过')
+
+
 def check_css_braces():
     """CSS 花括号必须成对：漏一个 `}` 会让解析器把后面的规则整段吞掉（手机夜间样式曾中招）。"""
     for path in project_files(('.css',)):
@@ -317,6 +340,7 @@ def main():
     check_data_keys()
     check_typing_scope()
     check_css_braces()
+    check_style_gate()
 
     if problems:
         print('检查失败：%d 个问题' % len(problems))

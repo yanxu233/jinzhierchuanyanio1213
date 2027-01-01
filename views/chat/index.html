@@ -34,29 +34,42 @@ window.addEventListener('error', function(e){
   var t = e && e.target;
   if(t && t.tagName && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) window.__yanioAssetFails.push(t.src || t.href || '');
 }, true);
+/* 样式就绪判定：只认「样式表真的解析进 CSSOM 且没有失败」，不按秒数猜。
+   聊天页样式用标准阻塞 <link rel="stylesheet">，不依赖 media="print" 的 onload 切换
+   （部分 Chromium / Android 浏览器在隐藏或多层 iframe 里会延迟非匹配媒体样式表，
+    load 迟迟不来，固定秒数兜底就会露出未套样式的裸 HTML）。 */
+window.__yanioStylesOk = function(){
+  var ls = document.querySelectorAll('link[data-async-css]');
+  if(!ls.length) return false;
+  for(var i = 0; i < ls.length; i++){
+    if(ls[i].getAttribute('data-css-failed')) return false;
+    if(ls[i].getAttribute('rel') !== 'stylesheet' || !ls[i].sheet) return false;
+  }
+  return true;
+};
 </script>
 <style id="yanio-chat-boot-guard">
-/* 样式表非阻塞加载完成前先藏起正文：避免聊天 iframe（尤其查手机里新开的聊天页）先露出未套样式的设置面板 / 消息，再一帧帧跳回正常。 */
+/* 样式表与脚本就绪前先藏起正文：避免聊天 iframe（尤其查手机里新开的聊天页）先露出未套样式的设置面板 / 消息，再一帧帧跳回正常。 */
 html:not(.yanio-chat-ready) body{visibility:hidden;background:#f7f6f2}
 html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
 </style>
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/base.css?v=fbe14f08cc">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/shell.css?v=0e35a23306">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/topbar.css?v=3357f05fab">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/poke.css?v=f0582a1c91">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/messages.css?v=a1b2c7a72e">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/composer.css?v=2e00fe7ae8">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/menus.css?v=3c4633e7a2">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/settings.css?v=4c04ce06e2">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/favorites.css?v=292c7aed48">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/actions.css?v=a053c39ece">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/voice.css?v=4b41d0cb31">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/stickers.css?v=6467a53323">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/plus.css?v=e4a3c92bf6">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/pov.css?v=3a15ecee70">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/mobile.css?v=a8e7077ddd">
-<link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/night.css?v=423415e312">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/base.css?v=fbe14f08cc">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/shell.css?v=0e35a23306">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/topbar.css?v=3357f05fab">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/poke.css?v=f0582a1c91">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/messages.css?v=a1b2c7a72e">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/composer.css?v=2e00fe7ae8">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/menus.css?v=3c4633e7a2">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/settings.css?v=4c04ce06e2">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/favorites.css?v=292c7aed48">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/actions.css?v=a053c39ece">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/voice.css?v=4b41d0cb31">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/stickers.css?v=6467a53323">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/plus.css?v=e4a3c92bf6">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/pov.css?v=3a15ecee70">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/mobile.css?v=a8e7077ddd">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/night.css?v=423415e312">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night；父页切开关走 storage / postMessage */
 (function(){
@@ -630,7 +643,7 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
 <script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=55586c4d3b"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-config.js?v=24eb0cc0ed"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/materials.js?v=65877e3e04"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=b39ae8078e"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=31d0cc2d9f"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/contact-switch.js?v=ef6d470785"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/status.js?v=b6f9ae1828"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/poke.js?v=02b433f16e"></script>
@@ -660,11 +673,16 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
 })();
 </script>
 <script type="text/plain" data-idb-defer>
-/* 关键脚本没加载完（弱网 / 文件失败）：给一张能重试的提示，不放一块空白聊天页 */
+/* 关键脚本 / 样式没加载完（弱网 / 文件失败）：给一张能重试的提示，不放一块裸 HTML 或空白聊天页 */
 (function(){
-  function ready(){ return !!(window.YanioChat && window.Y && window.Y.store); }
+  function stylesOk(){ return !!(window.__yanioStylesOk && window.__yanioStylesOk()); }
+  function ready(){ return !!(window.YanioChat && window.Y && window.Y.store) && stylesOk(); }
   function fails(){
     return (window.__yanioAssetFails || []).filter(function(x, i, a){ return x && a.indexOf(x) === i; });
+  }
+  function drop(){
+    var old = document.getElementById('yanio-view-fail');
+    if(old) old.remove();
   }
   function show(){
     if(!ready() || fails().length){
@@ -688,9 +706,10 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
       };
       document.body.appendChild(d);
       try { if(window.parent && window.parent !== window) window.parent.postMessage({ type: 'yanio:view-fail', kind: 'chat' }, '*'); } catch(e) {}
-    }
+    } else drop();
   }
-  if(!ready() || fails().length) show();
+  window.__yanioChatFail = show;
+  show();
 })();
 </script>
 
@@ -703,22 +722,26 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
     var i = 0;
     var allDone = false;
     var styleWait = false;
-    function stylesOk(){
-      var ls = document.querySelectorAll('link[rel="stylesheet"][data-async-css]');
-      for (var k = 0; k < ls.length; k++) if (ls[k].media !== 'all') return false;
-      return true;
-    }
+    function stylesOk(){ return !!(window.__yanioStylesOk && window.__yanioStylesOk()); }
     function finishAll() {
       if (allDone || styleWait) return;
       if (!stylesOk()) {
-        styleWait = true;
-        var t0 = Date.now();
-        var timer = setInterval(function(){
-          if (!stylesOk() && Date.now() - t0 < 6000) return;
-          clearInterval(timer);
-          styleWait = false;
-          finishAll();
-        }, 80);
+        /* 样式没真正生效就绝不按时间兜底掀开正文：只给可重试提示，
+           样式迟到补上时再由轮询撤掉提示并正常报到，绝不闪出裸 HTML。 */
+        try { if (window.__yanioChatFail) window.__yanioChatFail(); } catch (e) {}
+        if (!styleWait) {
+          styleWait = true;
+          var t0 = Date.now();
+          var timer = setInterval(function(){
+            if (stylesOk()) {
+              clearInterval(timer);
+              styleWait = false;
+              finishAll();
+              return;
+            }
+            if (Date.now() - t0 > 20000) clearInterval(timer);
+          }, 120);
+        }
         return;
       }
       allDone = true;
