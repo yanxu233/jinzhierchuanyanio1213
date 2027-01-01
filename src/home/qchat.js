@@ -2535,6 +2535,17 @@
     }
     return '';
   }
+  /* 联系人消息旁的心跳（回复设置 → 聊天框 → 心跳显示 可关 / 可按联系人覆盖） */
+  function qcHeartHtml(cid, m) {
+    if (POV || !m || m.from !== 'ta' || m.viaPhone || m.recalled) return '';
+    const Hrt = window.Y && window.Y.heart;
+    if (!Hrt || typeof Hrt.forMessage !== 'function' || typeof Hrt.html !== 'function') return '';
+    const hr = Hrt.forMessage('qchat', cid, {
+      id: m.id, at: m.at, from: m.from, kind: m.kind || 'text',
+      text: m.text || m.src || ''
+    });
+    return hr ? Hrt.html(hr, 'qc-hr') : '';
+  }
   const QC_MSG_PAGE = 40;
   function qcMsgStart(msgs) {
     const cid = UI.activeCid;
@@ -2627,7 +2638,7 @@
         : '';
       html += '<div class="qc-msg ' + (mine ? 'me' : 'ta') + ' k-' + esc(m.kind) + (isNew ? ' qc-msg-new' : '') + (m.react ? ' qc-has-react' : '') + '" data-mid="' + esc(m.id) + '">' +
         avaHit +
-        '<div class="qc-mcol">' + msgInnerHtml(m, cid) + reactBadge + fwdMark + favMark + readMark + '</div>' +
+        '<div class="qc-mcol">' + msgInnerHtml(m, cid) + reactBadge + fwdMark + favMark + readMark + qcHeartHtml(cid, m) + '</div>' +
       '</div>';
     });
     if (hasTyping(th)) {
@@ -6441,6 +6452,19 @@
     renderPane();
     if (UI.drawer) renderDrawer();
   });
+  /* 回复设置改了心跳显示权限：开着的 qchat 会话立即重画（增删心标） */
+  let qcHeartRepaint = 0;
+  function onQcHeartPerm() {
+    if (POV || !alive() || !UI.activeCid || !UI.chatEl) return;
+    const now = Date.now();
+    if (now - qcHeartRepaint < 80) return;
+    qcHeartRepaint = now;
+    try { renderChatMessages({ keepMsgScroll: true }); } catch (e) {}
+  }
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === 'yanio.chatperm.v1') onQcHeartPerm();
+  });
+  document.addEventListener('yanio:chatperm', onQcHeartPerm);
 
   /* 聊天页快捷功能（音乐 / 雪迹 / 问心 / 触碰）投递消息 */
   window.addEventListener('yanio:chatbox-route', function (e) {

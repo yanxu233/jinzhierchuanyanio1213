@@ -171,4 +171,22 @@ assert.deepStrictEqual(P.allowed('snow', 'c6'), ['chat']);
 P.applyAll('snow', { dm: false });
 assert.deepStrictEqual(P.allowed('snow', 'c6'), ['chat']);
 
+/* 心跳显示权限：默认 7 框全开，可单框关闭 / 按联系人覆盖 / 清空 */
+global.localStorage = fakeStorage();
+assert.strictEqual(P.CAP_IDS.indexOf('heart') >= 0, true);
+assert.deepStrictEqual(P.allowed('heart'), P.BOX_IDS);
+P.setGlobalAll('heart', false);
+assert.deepStrictEqual(P.allowed('heart'), []);
+P.setGlobal('heart', 'sms', true);
+assert.deepStrictEqual(P.allowed('heart'), ['sms']);
+assert.strictEqual(P.can('heart', 'sms', 'ta'), true);
+assert.strictEqual(P.can('heart', 'chat', 'ta'), false);
+P.setContact('heart', 'sms', false, 'c2');
+assert.strictEqual(P.hasOverride('c2'), true);
+assert.strictEqual(P.can('heart', 'sms', 'c2'), false);
+assert.strictEqual(P.can('heart', 'sms', 'ta'), true);
+P.setGlobal('heart', 'chat', true);
+assert.strictEqual(P.can('heart', 'chat', 'ta'), true);
+assert.strictEqual(P.can('heart', 'chat', 'c2'), false);
+
 console.log('chatperm tests passed');

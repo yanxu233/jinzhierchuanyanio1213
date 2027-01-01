@@ -1304,6 +1304,17 @@
       tcLoadOlder();
     }, { passive: true });
   }
+  /* 联系人消息旁的心跳（回复设置 → 聊天框 → 心跳显示 可关 / 可按联系人覆盖） */
+  function tcHeartHtml(cid, m, me) {
+    if (POV || me || !m || m.from !== 'ta' || m.viaPhone) return '';
+    const Hrt = window.Y && window.Y.heart;
+    if (!Hrt || typeof Hrt.forMessage !== 'function' || typeof Hrt.html !== 'function') return '';
+    const hr = Hrt.forMessage('tchat', cid, {
+      id: m.id, at: m.at, from: m.from, kind: m.kind || 'text',
+      text: m.text || m.img || m.src || ''
+    });
+    return hr ? Hrt.html(hr, 'tc-hr') : '';
+  }
   function renderMessages(forceBottom, opts) {
     opts = opts || {};
     if (!alive()) return;
@@ -1359,6 +1370,7 @@
         '<div class="tc-col">' + name +
           '<div class="' + bubCls + '">' + bubbleHtml(m, cid) + '</div>' +
           (m.fav ? '<span class="tc-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '') +
+          tcHeartHtml(cid, m, me) +
         '</div>' + time + '</div>';
     });
     if (UI.typing[cid]) {
@@ -2896,6 +2908,19 @@
       renderAll(false);
     }
   });
+  /* 回复设置改了心跳显示权限：开着的 tchat 会话立即重画（增删心标） */
+  let tcHeartRepaint = 0;
+  function onTcHeartPerm() {
+    if (POV || !alive() || !UI.cid) return;
+    const now = Date.now();
+    if (now - tcHeartRepaint < 80) return;
+    tcHeartRepaint = now;
+    try { renderMessages(false, { keepMsgScroll: true }); } catch (e) {}
+  }
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === 'yanio.chatperm.v1') onTcHeartPerm();
+  });
+  document.addEventListener('yanio:chatperm', onTcHeartPerm);
 
   /* 后台收回复：脚本预热后就开始跑，不依赖面板打开；回前台 / 切页面 / 刷新都会补算
      联系人手机视角（POV）不跑自动回复队列，回复由桌面那边负责 */

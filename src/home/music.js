@@ -4644,6 +4644,17 @@
     if (m.type === 'video') return m.text || '[视频]';
     return String(m.text || '').trim();
   }
+  /* 联系人消息旁的心跳（回复设置 → 聊天框 → 心跳显示 可关 / 可按联系人覆盖） */
+  function dmMusicHeartHtml(cid, m) {
+    if (POV || !m || m.from !== 'ta' || m.viaPhone) return '';
+    const Hrt = window.Y && window.Y.heart;
+    if (!Hrt || typeof Hrt.forMessage !== 'function' || typeof Hrt.html !== 'function') return '';
+    const hr = Hrt.forMessage('music', cid, {
+      id: m.id, at: m.at, from: m.from, kind: m.type || m.kind || 'text',
+      text: m.text || m.trackTitle || m.img || ''
+    });
+    return hr ? Hrt.html(hr, 'mu-dm-hr') : '';
+  }
   function renderDmMsgHtml(cid, m, mi, isNew) {
     if (m.recalled) return '<div class="mu-dm-sys">' + (m.from === 'me' ? '你' : esc(contactName(cid))) + '撤回了一条消息</div>';
     if (m.from === 'sys' || m.type === 'sys') return '<div class="mu-dm-sys">' + esc(m.text || '') + '</div>';
@@ -4763,8 +4774,11 @@
     }
     const fwdMark = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
     const favMark = m.fav ? '<span class="mu-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
+    const heartHtml = dmMusicHeartHtml(cid, m);
     return '<div class="mu-dm-msg' + (isNew ? ' mu-dm-new' : '') + ' ' + (mine ? 'from-me' : 'from-ta') + '" data-mi="' + mi + '">' +
-      (!mine ? avatarHtml(cid, 'mu-ava sm') : '') + inner + fwdMark + favMark +
+      (!mine ? avatarHtml(cid, 'mu-ava sm') : '') +
+      '<div class="mu-dm-col' + (heartHtml ? ' has-hr' : '') + '">' + inner + heartHtml + '</div>' +
+      fwdMark + favMark +
       (mine ? myAvatarHtml('mu-ava sm') : '') + '</div>';
   }
   function renderDmMessages(cid) {
@@ -6963,6 +6977,19 @@
     render();
     refreshCovers();
   });
+  /* 回复设置改了心跳显示权限：开着的音乐私信会话立即重画（增删心标） */
+  let muHeartRepaint = 0;
+  function onMuHeartPerm() {
+    if (POV || !alive() || UI.tab !== 'dm' || !UI.dmCid) return;
+    const now = Date.now();
+    if (now - muHeartRepaint < 80) return;
+    muHeartRepaint = now;
+    try { paintDmThread(); } catch (e) {}
+  }
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === 'yanio.chatperm.v1') onMuHeartPerm();
+  });
+  document.addEventListener('yanio:chatperm', onMuHeartPerm);
 
   /* ---------------- 桌面音乐小组件 API ---------------- */
   function widgetEnsureDb() {

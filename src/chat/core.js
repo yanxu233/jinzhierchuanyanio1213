@@ -160,24 +160,17 @@
 
 
   /* ---------- 心率 ----------
-     只出现在联系人发来的消息里（左侧 .msg.left），与昵称无关。显示节奏不做固定间隔，而是两层随机：
-     1. 每次出现后，随机隐藏 12–78 秒（偏向短隐藏，偶尔安静一段）；
-     2. 隐藏结束后，每条消息再临时抽一次 12%–60% 的显示概率。
-     所以有时两条连着出现，有时连续几条都没有。
+     只出现在联系人发来的消息里（左侧 .msg.left），与昵称无关。
+     是否允许显示先看「回复设置 → 聊天框 → 心跳显示」里聊天框的权限；
+     允许后再按 shared/heart.js 的稳定概率为每条消息抽一次，刷新 / 重画结果不变。
      区间与状态文案统一走 shared/heart.js，和 TA 手机「健康」共用一份。 */
   const HEART = window.Y && window.Y.heart;
-  const HR_HIDE_MIN = 12 * 1000;
-  const HR_HIDE_MAX = 78 * 1000;
-  const HR_REVEAL_MIN = .12;
-  const HR_REVEAL_SPAN = .48;
-  let hrNextAt = 0;
-
-  function drawHr(){
-    if(HEART && HEART.draw) return HEART.draw();
-    return { bpm: 68, status: '平静、放松' };
-  }
 
   function hrNode(hr){
+    if(HEART && HEART.node){
+      const node = HEART.node(hr);
+      if(node) return node;
+    }
     const el = document.createElement('span');
     el.className = 'hr';
     el.setAttribute('role', 'img');
@@ -188,47 +181,54 @@
     return el;
   }
 
-  function attachHr(article, at, force){
-    if(!article || article.querySelector('.hr')) return;
-    if(!force){
-      if(at < hrNextAt) return;
-      // 每条消息现抽一次显示概率，不做固定值
-      if(Math.random() > HR_REVEAL_MIN + Math.random() * HR_REVEAL_SPAN) return;
-    }
+  /* 按当前消息 / 权限同步一条联系人消息上的心跳；权限关掉或缺席时把旧心跳摘掉 */
+  function applyHr(article, m, cid){
+    if(!article || !article.querySelector) return;
     const meta = article.querySelector('.meta');
+    const old = article.querySelector('.hr');
+    let hr = null;
+    if(!POV && m && m.from === 'ta' && !m.viaPhone &&
+       !article.classList.contains('right') && HEART && HEART.forMessage){
+      const id = cid == null ? (renderedCid || currentChatCid()) : cid;
+      hr = HEART.forMessage('chat', id, m);
+    }
+    if(!hr){
+      if(old && old.parentNode) old.parentNode.removeChild(old);
+      if(meta) meta.classList.remove('has-hr');
+      return;
+    }
+    if(old) return;
     const time = article.querySelector('.meta .mtime') || (meta && meta.firstElementChild);
     if(!time) return;
-    const heart = hrNode(drawHr());
-    time.after(heart);
+    time.after(hrNode(hr));
     /* 给 CSS 一个不依赖 :has() 的标记（旧安卓 / 微信内核不支持 :has） */
     if(meta) meta.classList.add('has-hr');
-    // 出现后进入暂隐，隐藏时长本身也随机
-    hrNextAt = at + HR_HIDE_MIN + Math.pow(Math.random(), 1.5) * (HR_HIDE_MAX - HR_HIDE_MIN);
   }
 
-  function staticTime(article, hhmm){
-    const parts = hhmm.split(':');
-    const d = new Date();
-    d.setHours(Number(parts[0]), Number(parts[1]), Number(parts[2] || 0), 0);
-    let node = article.previousElementSibling;
-    while(node && !node.classList.contains('date-chip')) node = node.previousElementSibling;
-    const label = node ? node.textContent : '';
-    if(label.indexOf('昨天') >= 0) d.setDate(d.getDate() - 1);
-    else if(label.indexOf('前天') >= 0) d.setDate(d.getDate() - 2);
-    return d.getTime();
-  }
-
-  function decorateHearts(){
-    // 心率属于联系人，只落在联系人发来的消息上（左侧），不按昵称判断
-    const list = Array.from(chat.querySelectorAll('article.msg.left')).filter(function(el){ return el.id !== 'typing'; });
-    list.forEach(function(article, i){
-      const time = article.querySelector('.meta .mtime') || article.querySelector('.meta > span');
-      if(!time) return;
-      // 最新一条固定带上当前心率，保证打开页面就能看到；其余按间隔与概率出现
-      attachHr(article, staticTime(article, time.textContent), i === list.length - 1);
+  /* 聊天框权限变化 / 刷新重画时按当前权限重新贴一遍心跳 */
+  function refreshChatHearts(){
+    if(POV) return;
+    const cid = renderedCid || currentChatCid();
+    const nodes = chat.querySelectorAll('article.msg[data-mid]');
+    Array.prototype.forEach.call(nodes, function(el){
+      let m = null;
+      if(Array.isArray(chatList)){
+        for(let i = chatList.length - 1; i >= 0; i--){
+          if(chatList[i] && chatList[i].id === el.dataset.mid){ m = chatList[i]; break; }
+        }
+      }
+      /* 刚发出的消息还没并进 chatList：用 DOM 上记的原文 / 时间还原同一把心跳钥匙 */
+      if(!m && el.__yanioItem){
+        const it = el.__yanioItem || {};
+        m = {
+          id: el.dataset.mid || '', at: Number(el.dataset.at) || Number(it.at) || 0,
+          from: 'ta', kind: it.kind || 'text', text: it.text || '',
+          img: it.img || it.src || '', viaPhone: it.viaPhone ? 1 : 0
+        };
+      }
+      applyHr(el, m, cid);
     });
   }
-  decorateHearts();
 
   /* ---------- 语音播放 ----------
      聊天语音只播放真实录音：用户按住说话录下来的 audio 存在 IndexedDB（mref），
@@ -1526,7 +1526,6 @@
       article.dataset.fwdVia = item.fwdVia;
       addFwdVia(article, item.fwdVia, cid);
     }
-    if(side === 'ta') attachHr(article, Date.now());
     return article;
   }
 
@@ -3897,6 +3896,7 @@
       el.dataset.mid = m.id;
       el.dataset.at = String(ts);
       el.dataset.yfReady = '1';
+      if(el.classList && el.classList.contains('msg')) applyHr(el, m, cid);
     }
     dispatchChatPersisted(cid);
     return m;
@@ -4135,6 +4135,7 @@
     if(m.viaPhone){ el.dataset.viaPhone = '1'; addViaMark(el, m.from, m); }
     if(m.fwdVia){ el.dataset.fwdVia = m.fwdVia; addFwdVia(el, m.fwdVia); }
     el.classList.remove('enter');
+    if(m.from === 'ta') applyHr(el, m, renderedCid || currentChatCid());
     return el;
   }
 
@@ -4537,6 +4538,14 @@
         if(cid && cid !== styleCid) applyChatStyle();
       } catch(err) {}
     }
+  });
+  /* 回复设置 → 聊天框 → 心跳显示 开关后，已渲染的聊天记录立即增删心跳 */
+  function onChatPermChanged(){
+    try { refreshChatHearts(); } catch(e) {}
+  }
+  document.addEventListener('yanio:chatperm', onChatPermChanged);
+  window.addEventListener('storage', function(e){
+    if(e && e.key === 'yanio.chatperm.v1') onChatPermChanged();
   });
   window.addEventListener('yanio:contact-switched', function(){
     try {

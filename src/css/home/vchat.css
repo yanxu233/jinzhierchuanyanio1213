@@ -1604,3 +1604,27 @@ body.night .vc-post-vis{background:var(--wx-bar);color:var(--wx-text3)}
 /* 旧 iOS / 长会话分页：上滑加载更早消息 */
 .vc-msgs-more{align-self:center;flex:none;height:26px;padding:0 12px;border:0;border-radius:5px;background:rgba(0,0,0,.055);color:var(--wx-text2,#6b6b6b);font-family:inherit;font-size:12px;line-height:26px;cursor:pointer}
 body.night .vc-app:not(.is-light) .vc-msgs-more, .vc-app.is-dark .vc-msgs-more{background:rgba(255,255,255,.09)}
+
+/* 联系人消息旁的心跳（概率出现；回复设置 → 聊天框 → 心跳显示 可关） */
+.vc-hr{
+  display:inline-flex;align-items:center;gap:3px;
+  margin-top:1px;font-size:10px;letter-spacing:.04em;
+  color:var(--wx-text3,#9a9a9a);font-variant-numeric:tabular-nums;cursor:default;
+}
+.vc-hr svg{
+  width:10px;height:10px;
+  stroke:currentColor;stroke-width:1.8;fill:none;
+  transform-origin:50% 62%;
+  animation:hr-beat var(--beat,1s) ease-in-out infinite;
+}
+.vc-hr b{font-weight:500}
+body.night .vc-app:not(.is-light) .vc-hr, .vc-app.is-dark .vc-hr{color:rgba(255,255,255,.45)}
+@keyframes hr-beat{
+  0%,100%{transform:scale(1)}
+  14%{transform:scale(1.16)}
+  28%{transform:scale(1)}
+  42%{transform:scale(1.08)}
+  56%{transform:scale(1)}
+}
+@media (prefers-reduced-motion:reduce){.vc-hr svg{animation:none}}
+html.perf-lite .vc-hr svg{animation:none!important;box-shadow:none!important}

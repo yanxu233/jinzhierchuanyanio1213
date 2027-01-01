@@ -3281,3 +3281,28 @@ body.night .mu-dm-together.mu-dt-immersive{
   .mu-tg-acts{gap:6px}
   .mu-tg-btn{padding:0 8px;font-size:11px}
 }
+
+/* 联系人消息旁的心跳（概率出现；回复设置 → 聊天框 → 心跳显示 可关） */
+.mu-dm-col{display:flex;flex-direction:column;align-items:flex-start;min-width:0;max-width:100%}
+.mu-dm-msg.from-me .mu-dm-col{align-items:flex-end}
+.mu-dm-hr{
+  display:inline-flex;align-items:center;gap:3px;
+  margin-top:4px;font-size:10px;letter-spacing:.04em;
+  color:var(--mu-sub);font-variant-numeric:tabular-nums;cursor:default;
+}
+.mu-dm-hr svg{
+  width:10px;height:10px;
+  stroke:currentColor;stroke-width:1.8;fill:none;
+  transform-origin:50% 62%;
+  animation:hr-beat var(--beat,1s) ease-in-out infinite;
+}
+.mu-dm-hr b{font-weight:500}
+@keyframes hr-beat{
+  0%,100%{transform:scale(1)}
+  14%{transform:scale(1.16)}
+  28%{transform:scale(1)}
+  42%{transform:scale(1.08)}
+  56%{transform:scale(1)}
+}
+@media (prefers-reduced-motion:reduce){.mu-dm-hr svg{animation:none}}
+html.perf-lite .mu-dm-hr svg{animation:none!important;box-shadow:none!important}

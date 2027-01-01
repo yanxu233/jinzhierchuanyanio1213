@@ -741,3 +741,27 @@ body.night .tc-touch-note{color:rgba(227,235,242,.65)}
 /* 旧 iOS / 长会话分页：上滑加载更早消息 */
 .tc-more{display:block;margin:4px auto 8px;height:26px;padding:0 12px;border:0;border-radius:999px;background:rgba(0,0,0,.055);color:#7a8794;font-family:inherit;font-size:12px;line-height:26px;cursor:pointer}
 body.night .tc-more{background:rgba(255,255,255,.09);color:#9aa6b2}
+
+/* 联系人消息旁的心跳（概率出现；回复设置 → 聊天框 → 心跳显示 可关） */
+.tc-hr{
+  display:inline-flex;align-items:center;gap:3px;
+  margin-top:3px;font-size:10px;letter-spacing:.04em;
+  color:rgba(60,76,92,.6);font-variant-numeric:tabular-nums;cursor:default;
+}
+.tc-hr svg{
+  width:10px;height:10px;
+  stroke:currentColor;stroke-width:1.8;fill:none;
+  transform-origin:50% 62%;
+  animation:hr-beat var(--beat,1s) ease-in-out infinite;
+}
+.tc-hr b{font-weight:500}
+body.night .tc-hr{color:rgba(235,235,245,.55)}
+@keyframes hr-beat{
+  0%,100%{transform:scale(1)}
+  14%{transform:scale(1.16)}
+  28%{transform:scale(1)}
+  42%{transform:scale(1.08)}
+  56%{transform:scale(1)}
+}
+@media (prefers-reduced-motion:reduce){.tc-hr svg{animation:none}}
+html.perf-lite .tc-hr svg{animation:none!important;box-shadow:none!important}

@@ -2999,8 +2999,19 @@
         renderConf = R.cfgFor ? R.cfgFor('dm', allCfg) : allCfg;
       }
     } catch (e) {}
+    /* 联系人消息旁的心跳（回复设置 → 聊天框 → 心跳显示 可关 / 可按联系人覆盖） */
+    const dmHeartHtml = function (m) {
+      if (POV || !m || m.from !== 'them' || m.viaPhone) return '';
+      const Hrt = window.Y && window.Y.heart;
+      if (!Hrt || typeof Hrt.forMessage !== 'function' || typeof Hrt.html !== 'function') return '';
+      const hr = Hrt.forMessage('dm', dmCid, {
+        id: m.id, at: m.at, from: m.from, kind: m.kind || 'text',
+        text: m.text || m.img || m.src || ''
+      });
+      return hr ? Hrt.html(hr, 'x-dm-hr') : '';
+    };
     const lineOpen = function (side, m, mi) {
-      return '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">';
+      return '<div class="x-dm-line ' + side + (dmHeartHtml(m) ? ' has-hr' : '') + '" data-mi="' + mi + '">';
     };
     msgs.forEach((m, idx) => {
       const mi = start + idx;
@@ -3020,7 +3031,7 @@
       if (m.fwdCard) {
         const fcHtml = window.Y && Y.util && Y.util.fwdCardHtml ? Y.util.fwdCardHtml(m.fwdCard, m.fwd) : '';
         html += lineOpen(side, m, mi) +
-          '<div class="x-dm-bubble x-dm-fwd-card ' + side + '">' + fcHtml + '</div>' + dmFavMark(m) + '</div>';
+          '<div class="x-dm-bubble x-dm-fwd-card ' + side + '">' + fcHtml + '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -3041,20 +3052,20 @@
             '<span class="x-dm-gift-art' + (hasImg ? ' has-img' : '') + '" aria-hidden="true">' + art + '</span>' +
             '<span class="x-dm-gift-main"><b>' + esc(name) + '</b>' + (note ? '<em>' + esc(note) + '</em>' : '') + '</span>' +
             '<span class="x-dm-gift-tag">' + esc(tag) + '</span>' +
-          '</div>' + dmFavMark(m) + '</div>';
+          '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
       if (m.kind === 'music') {
         if (H && H.chatBox && H.chatBox.music && typeof H.chatBox.music.cardHtml === 'function') {
           html += lineOpen(side, m, mi) +
-            '<div class="x-dm-bubble x-dm-music ' + side + '">' + H.chatBox.music.cardHtml(m) + '</div>' + dmFavMark(m) + '</div>';
+            '<div class="x-dm-bubble x-dm-music ' + side + '">' + H.chatBox.music.cardHtml(m) + '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
           html += viaMark(m);
           return;
         }
         const mu = m.music && typeof m.music === 'object' ? m.music : {};
         html += lineOpen(side, m, mi) +
-          '<div class="x-dm-bubble ' + side + '">' + esc((mu.invite || mu.inviteId ? '[一起听] ' : '[音乐] ') + (mu.title || m.text || '')) + '</div>' + dmFavMark(m) + '</div>';
+          '<div class="x-dm-bubble ' + side + '">' + esc((mu.invite || mu.inviteId ? '[一起听] ' : '[音乐] ') + (mu.title || m.text || '')) + '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -3072,7 +3083,7 @@
             '<span class="x-dm-wx-q">' + esc(qtext) + '</span>' +
             (opts.length ? '<span class="x-dm-wx-opts">' + opts.map(function (o, oi) { return '<span' + (wpicks.indexOf(oi) >= 0 ? ' class="wx-picked"' : '') + '>' + esc(o) + '</span>'; }).join('') + '</span>' : '') +
             (wans ? '<span class="wx-answer">TA 回答：' + esc(String(wans.text || '')) + '</span>' : '') +
-          '</div>' + dmFavMark(m) + '</div>';
+          '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -3085,7 +3096,7 @@
             '<span class="x-dm-touch-top"><i class="x-dm-touch-ic" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-4.8-2.9-8-5.6-9.1-8.4A4.8 4.8 0 0 1 12 6.9a4.8 4.8 0 0 1 9.1 5c-1.1 2.8-4.3 5.5-9.1 8.4Z"/></svg></i><b>触碰</b></span>' +
             (acts.length ? '<span class="x-dm-touch-acts">' + acts.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('') + '</span>' : '') +
             (note ? '<span class="x-dm-touch-note">「' + esc(note) + '」</span>' : '') +
-          '</div>' + dmFavMark(m) + '</div>';
+          '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -3101,7 +3112,7 @@
               (vp ? ' data-xvposter="' + esc(vp) + '"' : '') +
             '></video>' +
             (vdurTxt ? '<span class="x-post-video-dur">' + esc(vdurTxt) + '</span>' : '') +
-          '</div>' + dmFavMark(m) + '</div>';
+          '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -3118,7 +3129,7 @@
         html += lineOpen(side, m, mi) +
           '<div class="x-dm-bubble media ' + side + (m.kind === 'gif' ? ' gif' : '') + (m.snow ? ' snow' : '') + '" data-xdm-img="' + esc(src || '') + '">' +
             (src ? '<img src="' + esc(src) + '" alt="" decoding="async" draggable="false">' : '<span class="x-dm-media-ph">图片</span>') +
-          '</div>' + dmFavMark(m) + '</div>';
+          '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -3133,7 +3144,7 @@
             ? '<img data-dm-sticker="' + esc(ref) + '" alt="' + esc(m.alt || m.text || '表情') + '" class="x-dm-sticker-pending">'
             : '<span>' + esc(m.text || '') + '</span>';
         html += lineOpen(side, m, mi) +
-          '<div class="x-dm-bubble sticker ' + side + '">' + body + '</div>' + dmFavMark(m) + '</div>';
+          '<div class="x-dm-bubble sticker ' + side + '">' + body + '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -3143,14 +3154,14 @@
           '<div class="x-dm-bubble voice ' + side + '"' + (m.audio ? ' data-dm-voice="' + mi + '" role="button" tabindex="0"' : '') + '>' +
             '<span class="x-dm-voice-ic" aria-hidden="true">▶</span>' +
             '<em>0:' + dur + '</em>' +
-          '</div>' + dmFavMark(m) + '</div>';
+          '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
       /* 大透明 emoji：不套气泡，整条就是一颗大表情（小气泡 emoji 就是普通文字消息） */
       if (m.kind === 'emoji' && m.big) {
         html += lineOpen(side, m, mi) +
-          '<div class="x-dm-bigemoji">' + esc(m.text || '') + '</div>' + dmFavMark(m) + '</div>';
+          '<div class="x-dm-bigemoji">' + esc(m.text || '') + '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
         html += viaMark(m);
         return;
       }
@@ -3182,7 +3193,7 @@
         const speak = (V && typeof V.btnHTML === 'function' && (side === 'them' || (V.allowMine && V.allowMine())))
           ? V.btnHTML(shown, side !== 'them', dmCid) : '';
         html += lineOpen(side, m, mi) +
-          '<div class="x-dm-bubble ' + side + '">' + dmQuoteHtml(m, t) + esc(shown) + speak + '</div>' + dmFavMark(m) + '</div>';
+          '<div class="x-dm-bubble ' + side + '">' + dmQuoteHtml(m, t) + esc(shown) + speak + '</div>' + dmFavMark(m) + dmHeartHtml(m) + '</div>';
       }
       if (url) {
         html += (onlyLink ? lineOpen(side, m, mi) : '<div class="x-dm-line ' + side + '" data-mi="' + mi + '">') +
@@ -7108,6 +7119,20 @@
   window.addEventListener('storage', function (e) {
     if (e && (e.key === 'yanio.chat.style.v1' || e.key === 'yanio.chat.v1' || e.key === UI_KEY)) identityChanged(false);
   });
+  /* 回复设置改了心跳显示权限：开着的私信会话立即重画（增删心标） */
+  let dmHeartRepaint = 0;
+  function onDmHeartPerm() {
+    if (POV || page !== 'dm' || !dmId) return;
+    const now = Date.now();
+    if (now - dmHeartRepaint < 80) return;
+    dmHeartRepaint = now;
+    const t = threadOf(dmId);
+    if (t) { try { refreshDmBody(t, false, false); } catch (e) {} }
+  }
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === 'yanio.chatperm.v1') onDmHeartPerm();
+  });
+  document.addEventListener('yanio:chatperm', onDmHeartPerm);
   let mediaRefreshTimer = 0;
   window.addEventListener('yanio-media-loaded', function () {
     if (!momentsOnScreen() || sheetOpen) return;

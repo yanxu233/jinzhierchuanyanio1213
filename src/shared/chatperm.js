@@ -45,7 +45,8 @@
     { id: 'reply', name: '自动回复', hint: '你发消息后 TA 可以自动回话的聊天框' },
     { id: 'fwdIn', name: '转发进入', hint: 'TA 转发消息时可以落到这些聊天框' },
     { id: 'fwdOut', name: '允许转发来源', hint: '只把这些聊天框里你说的话转给 TA' },
-    { id: 'snow', name: '雪迹发送（聊天框）', hint: '联系人留下的雪迹作品可以发到这些聊天框；发到站内动态 / vchat 朋友圈 / qchat 动态不在这里，在回复设置 → 动态 → 雪迹图片发到动态平台' }
+    { id: 'snow', name: '雪迹发送（聊天框）', hint: '联系人留下的雪迹作品可以发到这些聊天框；发到站内动态 / vchat 朋友圈 / qchat 动态不在这里，在回复设置 → 动态 → 雪迹图片发到动态平台' },
+    { id: 'heart', name: '心跳显示（聊天框）', hint: 'TA 发来的消息旁可以按概率带心率 / 心跳；只在勾选的聊天框触发，关掉对应框或全部清空就完全不显示' }
   ];
   const CAP_IDS = CAPS.map(function (c) { return c.id; });
   const CAP_NAME = {};
@@ -64,6 +65,7 @@
     if (cap === 'fwdIn' || cap === 'fwdOut') {
       return { chat: true, sms: true, dm: true, qchat: false, vchat: false, tchat: false, music: false };
     }
+    /* heart 与主动 / 自动回复一样默认七框全开 */
     return mapAll(true);
   }
   function defaults() {

@@ -1945,3 +1945,30 @@ html.night .sms-dlg-infosub{color:rgba(235,235,245,.55)}
 }
 .sms-dock .sms-emojis .se-foot{padding-bottom:8px}
 html.night .sms-dock .sms-plus-panel{box-shadow:0 -12px 30px -24px rgba(0,0,0,.7)}
+
+/* 联系人消息旁的心跳（概率出现；回复设置 → 聊天框 → 心跳显示 可关） */
+.sms-hr{
+  display:inline-flex;align-items:center;gap:3px;
+  margin-top:4px;align-self:flex-start;
+  font-size:10px;letter-spacing:.04em;
+  color:rgba(60,60,67,.52);
+  font-variant-numeric:tabular-nums;cursor:default;
+}
+.sms-hr svg{
+  width:10px;height:10px;
+  stroke:currentColor;stroke-width:1.8;fill:none;
+  transform-origin:50% 62%;
+  animation:hr-beat var(--beat,1s) ease-in-out infinite;
+}
+.sms-hr b{font-weight:500}
+@keyframes hr-beat{
+  0%,100%{transform:scale(1)}
+  14%{transform:scale(1.16)}
+  28%{transform:scale(1)}
+  42%{transform:scale(1.08)}
+  56%{transform:scale(1)}
+}
+html.night .sms-hr,
+html.night .panel[data-app="sms"] .sms-hr{color:rgba(235,235,245,.55)}
+@media (prefers-reduced-motion:reduce){.sms-hr svg{animation:none}}
+html.perf-lite .sms-hr svg{animation:none!important;box-shadow:none!important}

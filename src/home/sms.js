@@ -234,6 +234,17 @@
     if (H.contact) return H.contact('sms');
     return { id: 'ta', name: '联系人', me: '用户', digits: '520', number: '520' };
   }
+  /* 联系人消息旁的心跳（回复设置 → 聊天框 → 心跳显示 可关 / 可按联系人覆盖） */
+  function smsHeartHtml(cid, m) {
+    if (POV || !m || m.from !== 'them' || m.viaPhone) return '';
+    const Hrt = window.Y && window.Y.heart;
+    if (!Hrt || typeof Hrt.forMessage !== 'function' || typeof Hrt.html !== 'function') return '';
+    const hr = Hrt.forMessage('sms', cid, {
+      id: m.id, at: m.at, from: m.from, kind: m.kind || 'text',
+      text: m.text || m.img || m.src || ''
+    });
+    return hr ? Hrt.html(hr, 'sms-hr') : '';
+  }
   function contactsApi() { try { return window.Y && Y.contacts ? Y.contacts : null; } catch (e) { return null; } }
   /* 回复设置「跟随当前聊天框」：我在短信里说话 / 打开会话时记一下 */
   function markSmsActive(cid) {
@@ -1024,13 +1035,14 @@
       if (!list.length) return '';
       return ' has-react' + (list.some(function (r) { return r.img; }) ? ' has-react-img' : '');
     };
+    const smsCid = (a.c && a.c.id) || '';
     const msgOpen = function(r, ai, extra, isNew) {
       const qHtml = quoteHtml(r.m);
       return '<div class="sms-row' + (extra ? ' ' + extra : '') + ' ' + (r.mine ? 'me' : 'them') +
         (r.firstInGroup ? ' first' : '') + (qHtml ? ' has-quote' : '') + reactCls(r.m) + (isNew || '') + '" data-i="' + ai + '">' +
         '<div class="sms-msg">' + qHtml;
     };
-    const msgClose = function() { return '</div></div>'; };
+    const msgClose = function(r) { return (r ? smsHeartHtml(smsCid, r.m) : '') + '</div></div>'; };
     const bubOpen = function(r, cls, attrs) {
       return '<div class="sms-bubrow"><div class="sms-stack">' + reactHtml(r.m) +
         '<div class="' + cls + ' ' + (r.mine ? 'me' : 'them') + '"' + (attrs || '') + '>';
@@ -1136,7 +1148,7 @@
         const fcHtml = window.Y && Y.util && Y.util.fwdCardHtml ? Y.util.fwdCardHtml(r.m.fwdCard, r.m.fwd) : '';
         html += msgOpen(r, ai, '', isNew) +
           bubOpen(r, 'sms-bubble sms-fwd-card' + (r.tail ? ' tail' : '')) + fcHtml +
-          bubClose(r) + msgClose() + receiptFor(ai);
+          bubClose(r) + msgClose(r) + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
@@ -1152,7 +1164,7 @@
               '<span class="sms-card-st">' + (pk.opened ? '已领' : '開') + '</span>' +
             '</button>' +
           '</div>' + favStar(r.m) + '</div>' +
-        msgClose() + receiptFor(ai);
+        msgClose(r) + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
@@ -1167,7 +1179,7 @@
               '<span class="sms-card-st">' + (tf.accepted ? '已收款' : '待收款') + '</span>' +
             '</button>' +
           '</div>' + favStar(r.m) + '</div>' +
-        msgClose() + receiptFor(ai);
+        msgClose(r) + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
@@ -1176,7 +1188,7 @@
         html += msgOpen(r, ai, '', isNew) +
           bubOpen(r, 'sms-bubble sms-qcard' + (r.m.kind === 'touch' ? ' sms-touch' : '') + (r.tail ? ' tail' : '')) +
             smsQcardBody(r.m) +
-          bubClose(r) + msgClose() + receiptFor(ai);
+          bubClose(r) + msgClose(r) + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
@@ -1203,7 +1215,7 @@
               (pv ? ' poster="' + esc(pv) + '"' : (pref ? ' data-sms-vposter="' + esc(pref) + '"' : '')) +
             '></video>' +
             (vdurTxt ? '<span class="sms-video-dur">' + esc(vdurTxt) + '</span>' : '') +
-          bubClose(r) + msgClose() + receiptFor(ai);
+          bubClose(r) + msgClose(r) + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
@@ -1216,7 +1228,7 @@
         html += msgOpen(r, ai, 'media', isNew) +
           bubOpen(r, 'sms-bubble sms-media') +
             (src ? '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async">' : '<span class="sms-media-ph">图片</span>') +
-          bubClose(r) + msgClose() + receiptFor(ai);
+          bubClose(r) + msgClose(r) + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
@@ -1227,7 +1239,7 @@
           bubOpen(r, 'sms-bubble sms-voice' + (r.tail ? ' tail' : ''), r.m.audio ? ' data-sms-voice="' + ai + '" role="button" tabindex="0"' : '') +
             '<span class="sms-voice-ic" aria-hidden="true">▶</span>' +
             '<span class="sms-voice-dur">0:' + dur + '</span>' +
-          bubClose(r) + msgClose() + receiptFor(ai);
+          bubClose(r) + msgClose(r) + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
@@ -1237,7 +1249,7 @@
           '<div class="sms-bubrow"><div class="sms-stack">' + reactHtml(r.m) +
             '<div class="sms-bigemoji">' + esc(r.m.text) + '</div>' +
           '</div>' + favStar(r.m) + '</div>' +
-        msgClose() + receiptFor(ai);
+        msgClose(r) + receiptFor(ai);
         html += viaMark(r.m);
         return;
       }
@@ -1255,14 +1267,14 @@
         html += msgOpen(r, ai, '', isNew) +
           bubOpen(r, 'sms-bubble' + (r.tail ? ' tail' : '')) +
             esc(shown) + speak +
-          bubClose(r) + msgClose() + (url ? '' : receiptFor(ai));
+          bubClose(r) + msgClose(r) + (url ? '' : receiptFor(ai));
       }
       if (url) {
         if (onlyLink) {
           html += msgOpen(r, ai, 'lcard-row', isNew) +
             bubOpen(r, 'sms-bubble lcard-bubble', ' data-fwd="' + esc(url) + '"') +
               L.html(url, { title: r.m.linkTitle || '', desc: r.m.linkDesc || '' }) +
-            bubClose(r) + msgClose() + receiptFor(ai);
+            bubClose(r) + msgClose(r) + receiptFor(ai);
         } else {
           html += '<div class="sms-row lcard-row ' + (r.mine ? 'me' : 'them') + isNew + '" data-i="' + ai + '">' +
             '<div class="sms-bubble lcard-bubble ' + (r.mine ? 'me' : 'them') + '" data-fwd="' + esc(url) + '">' +
@@ -4651,6 +4663,19 @@
     if (!d || !d.payload) return;
     if (appendSmsQuick(d)) d.handled = true;
   });
+  /* 回复设置改了心跳显示权限：开着的短信会话立即重画（增删心标） */
+  let smsHeartRepaint = 0;
+  function onSmsHeartPerm() {
+    if (POV || !active || !active.log) return;
+    const now = Date.now();
+    if (now - smsHeartRepaint < 80) return;
+    smsHeartRepaint = now;
+    try { paintActive(true); } catch (e) {}
+  }
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === 'yanio.chatperm.v1') onSmsHeartPerm();
+  });
+  document.addEventListener('yanio:chatperm', onSmsHeartPerm);
 
   /* 后台到点补发：注册在 contacts.js 之后，模块常驻；关面板 / 刷新后按 replyPending 补落到对应线程 */
   if (!POV && typeof window !== 'undefined') {

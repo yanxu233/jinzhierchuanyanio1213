@@ -3231,6 +3231,18 @@
     };
     UI.timers.push(setTimeout(step, 70));
   }
+  /* 联系人消息旁的心跳（回复设置 → 聊天框 → 心跳显示 可关 / 可按联系人覆盖） */
+  function vcHeartHtml(m, c) {
+    if (POV || !m || m.from === 'me' || m.kind === 'sys' || m.recalled || m.viaPhone) return '';
+    const Hrt = window.Y && window.Y.heart;
+    if (!Hrt || typeof Hrt.forMessage !== 'function' || typeof Hrt.html !== 'function') return '';
+    const cid = UI.cid || (c && c.id) || '';
+    const hr = Hrt.forMessage('vchat', cid, {
+      id: m.id, at: m.at, from: m.from, kind: m.kind || 'text',
+      text: m.text || m.img || ''
+    });
+    return hr ? Hrt.html(hr, 'vc-hr') : '';
+  }
   function msgRow(m, c, merged) {
     const mine = m.from === 'me';
     const who = mine ? DB.profile : c;
@@ -3272,7 +3284,7 @@
     const favMark = fwdMark + (m.fav ? '<span class="vc-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '');
     return '<div class="vc-msg ' + (mine ? 'me' : 'them') + (isCard ? ' kind-' + m.kind : '') + (merged ? ' merged' : '') + (qHtml ? ' has-quote' : '') + '" data-mid="' + mid + '">' +
       avatarHtml(who, 'sm') +
-      '<div class="vc-msg-body">' + content + qHtml + favMark + '</div>' +
+      '<div class="vc-msg-body">' + content + qHtml + favMark + vcHeartHtml(m, c) + '</div>' +
     '</div>';
   }
 
@@ -3291,6 +3303,7 @@
           (postImgTag(top.img) || '<img src="' + esc(top.img) + '" alt="聊天图片">') +
         '</button>' +
         '<button type="button" class="vc-stack-pill" data-vc="expand-stack" data-key="' + kid + '">展开 ' + n + '</button>' +
+        vcHeartHtml(top, c) +
       '</div>' +
     '</div>';
   }
@@ -8124,6 +8137,19 @@
       if (!UI.root) { try { loadDb(); vcFlushPending(); } catch (err) {} return; }
       syncFromExternal();
     });
+    /* 回复设置改了心跳显示权限：开着的 vchat 会话立即重画（增删心标） */
+    let vcHeartRepaint = 0;
+    function onVcHeartPerm() {
+      if (POV || !UI.root || UI.view !== 'chat') return;
+      const now = Date.now();
+      if (now - vcHeartRepaint < 80) return;
+      vcHeartRepaint = now;
+      try { paint({ keepMsgScroll: true }); } catch (e) {}
+    }
+    window.addEventListener('storage', function (e) {
+      if (e && e.key === 'yanio.chatperm.v1') onVcHeartPerm();
+    });
+    document.addEventListener('yanio:chatperm', onVcHeartPerm);
     window.addEventListener('yanio-media-updated', function () {
       if (UI.root) { try { hydratePostMedia(UI.root); if (H && H.hydrateShotCards) H.hydrateShotCards(UI.root); } catch (e) {} }
     });

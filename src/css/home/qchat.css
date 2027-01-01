@@ -2810,3 +2810,26 @@ body.night .qc-msgs-more{background:rgba(255,255,255,.09)}
 .qc-cam-err-ic svg{width:30px;height:30px}
 .qc-cam-error b{font-size:16px;font-weight:600;color:#fff}
 .qc-cam-error p{margin:0;max-width:250px;font-size:13px;line-height:1.65;color:rgba(255,255,255,.62)}
+
+/* 联系人消息旁的心跳（概率出现；回复设置 → 聊天框 → 心跳显示 可关） */
+.qc-hr{
+  display:inline-flex;align-items:center;gap:3px;
+  margin-top:3px;font-size:10px;letter-spacing:.04em;
+  color:var(--qc-wx-faint);font-variant-numeric:tabular-nums;cursor:default;
+}
+.qc-hr svg{
+  width:10px;height:10px;
+  stroke:currentColor;stroke-width:1.8;fill:none;
+  transform-origin:50% 62%;
+  animation:hr-beat var(--beat,1s) ease-in-out infinite;
+}
+.qc-hr b{font-weight:500}
+@keyframes hr-beat{
+  0%,100%{transform:scale(1)}
+  14%{transform:scale(1.16)}
+  28%{transform:scale(1)}
+  42%{transform:scale(1.08)}
+  56%{transform:scale(1)}
+}
+@media (prefers-reduced-motion:reduce){.qc-hr svg{animation:none}}
+html.perf-lite .qc-hr svg{animation:none!important;box-shadow:none!important}
