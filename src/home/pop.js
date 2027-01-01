@@ -50,6 +50,7 @@
         '<div class="mg-actions">' +
           '<button type="button" class="mg-btn primary" id="mg-pop-restart">重新开始</button>' +
         '</div>' +
+        '<div class="mg-skin-host" id="mg-pop-skin"></div>' +
       '</div>';
 
     const gridEl = root.querySelector('#mg-pop-grid');
@@ -84,6 +85,20 @@
     }
     function levelColors(l) { return M.popLevelColors(l, diff); }
     M.bindDiff(root, 'pop', DIFF_DESC, function (next) { diff = next; restart(); });
+    M.mountSkin(root, 'pop', {
+      hostSel: '#mg-pop-skin',
+      label: '星星皮肤 · 用自己的图',
+      defaultLabel: '默认星星',
+      resetLabel: '这套全部恢复默认星星',
+      hint: '点哪一种换哪一种，当场就玩（图只存在本机）· 上面整套装成方案随时切；「一次传一套」按顺序铺 5 种颜色（最多 5 张）',
+      slots: [0, 1, 2, 3, 4],
+      slotName: function (slot) { return ['红', '橙', '绿', '蓝', '紫'][slot] || String(slot); },
+      slotHtml: function (slot) {
+        const c = COLORS[slot % COLORS.length];
+        return '<i class="mg-skin-face mg-skin-pop" style="background:radial-gradient(circle at 34% 28%,' + c.a + ',' + c.b + ')">' + c.glyph + '</i>';
+      },
+      onChange: repaintTiles
+    });
     function syncRand() {
       const el = root.querySelector('#mg-pop-rand');
       if (el) el.innerHTML = M.randomHtml(rnd);
@@ -239,6 +254,34 @@
 
     const GLYPHS = COLORS.map(function (c) { return c.glyph; });
 
+    function colorSkinSrc(color) {
+      const ref = M.skinRef('pop', color % COLORS.length);
+      return ref ? M.skinSrc(ref) : '';
+    }
+    function paintTile(el, color) {
+      const c = color % COLORS.length;
+      const col = COLORS[c];
+      const src = colorSkinSrc(c);
+      el.dataset.color = String(c);
+      if (src) {
+        el.classList.add('has-skin');
+        el.style.background = 'center/cover no-repeat';
+        el.style.backgroundImage = 'url("' + src.replace(/"/g, '\\"') + '")';
+        el.innerHTML = '';
+      } else {
+        el.classList.remove('has-skin');
+        el.style.backgroundImage = '';
+        el.style.background = 'radial-gradient(circle at 34% 28%,' + col.a + ',' + col.b + ')';
+        el.innerHTML = '<i>' + GLYPHS[c] + '</i>';
+      }
+    }
+    function repaintTiles() {
+      tileEls.forEach(function (el) {
+        const c = Number(el.dataset.color);
+        if (isFinite(c)) paintTile(el, c);
+      });
+    }
+
     function colorGrid() {
       return cells.map(function (c) { return c ? c.color : -1; });
     }
@@ -285,9 +328,7 @@
           el = document.createElement('button');
           el.type = 'button';
           el.className = 'mg-pop-tile';
-          const col = COLORS[cell.color % COLORS.length];
-          el.style.background = 'radial-gradient(circle at 34% 28%,' + col.a + ',' + col.b + ')';
-          el.innerHTML = '<i>' + GLYPHS[cell.color % GLYPHS.length] + '</i>';
+          paintTile(el, cell.color);
           el.dataset.cid = String(cell.id);
           el.style.width = cellSize + 'px';
           el.style.height = cellSize + 'px';

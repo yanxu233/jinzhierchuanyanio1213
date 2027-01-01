@@ -16,6 +16,12 @@
     normal: '10% 概率出现 4，可撤销 1 步',
     hard: '30% 概率出现 4，不能撤销'
   };
+  const SKIN_COLORS = {
+    2: ['#fbf8f0', '#49453b'], 4: ['#f5ecd7', '#49453b'], 8: ['#f1d5a7', '#4e3a24'],
+    16: ['#edbd81', '#4a2f18'], 32: ['#e6a46b', '#fffaf1'], 64: ['#de8953', '#fffaf1'],
+    128: ['#d67250', '#fffaf1'], 256: ['#c95d47', '#fffaf1'], 512: ['#b94b40', '#fffaf1'],
+    1024: ['#9e3942', '#fffaf1'], 2048: ['#7e2a3b', '#fffaf1']
+  };
 
   function build(root) {
     const st0 = M.stat('g2048');
@@ -46,6 +52,7 @@
           '<button type="button" class="mg-btn" id="mg-2048-undo" disabled>撤销一步</button>' +
           '<button type="button" class="mg-btn primary" id="mg-2048-restart">重新开始</button>' +
         '</div>' +
+        '<div class="mg-skin-host" id="mg-2048-skin"></div>' +
       '</div>';
 
     const gridEl = root.querySelector('#mg-2048-grid');
@@ -65,7 +72,24 @@
     let milestoneAt = 0;
     let diff = M.diffOf('g2048');
     function diffCfg() { return DIFF_CFG[diff] || DIFF_CFG.easy; }
+    function skinSrcFor(v) {
+      const ref = M.skinRef('g2048', v);
+      return ref ? M.skinSrc(ref) : '';
+    }
     M.bindDiff(root, 'g2048', DIFF_DESC, function (next) { diff = next; restart(); });
+    M.mountSkin(root, 'g2048', {
+      hostSel: '#mg-2048-skin',
+      label: '图片皮肤 · 合成到几就变成它',
+      defaultLabel: '配色字面',
+      resetLabel: '这套全部恢复配色字面',
+      hint: '给数字传一张图，合成到它就变成它 · 上面整套装成方案随时切；「一次传一套」按顺序从 2 铺到 2048（最多 11 张）',
+      slotName: function (slot) { return String(slot); },
+      slotHtml: function (slot) {
+        const c = SKIN_COLORS[slot] || ['#fbf8f0', '#49453b'];
+        return '<i class="mg-skin-num" style="background:' + c[0] + ';color:' + c[1] + '">' + slot + '</i>';
+      },
+      onChange: function () { if (grid) render(); }
+    });
 
     const duo = M.createDuo({
       root: root,
@@ -198,7 +222,13 @@
           let cls = 'mg-2048-tile';
           if (i === newIdx) cls += ' is-new';
           else if (merged.indexOf(i) >= 0) cls += ' is-merge';
-          html += '<span class="' + cls + '" data-v="' + v + '">' + v + '</span>';
+          const src = skinSrcFor(v);
+          if (src) {
+            cls += ' has-img';
+            html += '<span class="' + cls + '" data-v="' + v + '"><img src="' + esc(src) + '" alt="" draggable="false"><em class="mg-2048-num">' + v + '</em></span>';
+          } else {
+            html += '<span class="' + cls + '" data-v="' + v + '">' + v + '</span>';
+          }
         }
         html += '</div>';
       }
@@ -387,6 +417,7 @@
     });
 
     function onKey(e) {
+      if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
       if (!root.isConnected) { cleanup(); return; }
       if (H.current !== 'g2048') return;
       if (!overEl.hidden || document.querySelector('.mg-mask')) return;

@@ -53,6 +53,7 @@
         '<div class="mg-actions">' +
           '<button type="button" class="mg-btn primary" id="mg-merge-restart">重新开始</button>' +
         '</div>' +
+        '<div class="mg-skin-host" id="mg-merge-skin"></div>' +
       '</div>';
 
     const cv = root.querySelector('#mg-merge-cv');
@@ -78,8 +79,113 @@
     let saveTimer = 0;
     let rnd = { rand: M.randomRoll('merge', null) };
     let diff = M.diffOf('merge');
+    const skinSprites = {};
     function diffCfg() { return DIFF_CFG[diff] || DIFF_CFG.easy; }
     M.bindDiff(root, 'merge', DIFF_DESC, function (next) { diff = next; restart(); });
+    function clearSkinSprites() {
+      Object.keys(skinSprites).forEach(function (k) {
+        releaseSprite(skinSprites[k]);
+        delete skinSprites[k];
+      });
+    }
+    function releaseSprite(rec) {
+      if (!rec) return;
+      if (rec.frames) {
+        rec.frames.forEach(function (b) { try { if (b && b.close) b.close(); } catch (e) {} });
+      }
+      rec.frames = []; rec.delays = [];
+      if (rec.img) { try { rec.img.onload = null; } catch (e) {} }
+    }
+    function loadSpriteGif(tier, rec) {
+      if (rec.gifTried) return;
+      rec.gifTried = true;
+      if (typeof ImageDecoder !== 'function' || typeof fetch !== 'function') return;
+      (async function () {
+        try {
+          const res = await fetch(rec.src);
+          const buf = await res.arrayBuffer();
+          const u8 = new Uint8Array(buf, 0, Math.min(buf.byteLength, 4));
+          if (String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'GIF8') return;
+          const dec = new ImageDecoder({ data: buf, type: 'image/gif' });
+          try { await dec.tracks.ready; } catch (e) {}
+          const track = dec.tracks && dec.tracks.selectedTrack;
+          if (!track || track.animated === false || !(track.frameCount > 1)) {
+            if (dec.close) dec.close();
+            return;
+          }
+          const count = Math.min(Math.max(1, track.frameCount || 1), 150);
+          const frames = [], delays = [];
+          for (let i = 0; i < count; i++) {
+            const out = await dec.decode({ frameIndex: i });
+            const vf = out && out.image;
+            if (!vf) break;
+            const dur = Number(vf.duration);
+            const delay = Math.max(20, Math.round((isFinite(dur) && dur > 0 ? dur : 100000) / 1000));
+            let bmp = null;
+            try { bmp = await createImageBitmap(vf); } catch (e) { bmp = null; }
+            if (vf.close) vf.close();
+            if (!bmp) break;
+            frames.push(bmp);
+            delays.push(delay);
+          }
+          if (dec.close) dec.close();
+          if (!frames.length || skinSprites[tier] !== rec) {
+            frames.forEach(function (b) { try { b.close(); } catch (e) {} });
+            return;
+          }
+          rec.frames = frames;
+          rec.delays = delays;
+          rec.total = delays.reduce(function (a, b) { return a + b; }, 0) || 100;
+          rec.t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+          if (root.isConnected && H.current === 'merge') draw();
+        } catch (e) {}
+      })();
+    }
+    function skinSprite(tier) {
+      const ref = M.skinRef('merge', tier);
+      if (!ref) return null;
+      const src = M.skinSrc(ref);
+      if (!src) return null;
+      let rec = skinSprites[tier];
+      if (!rec || rec.ref !== ref || rec.src !== src) {
+        releaseSprite(rec);
+        rec = { ref: ref, src: src, img: null, imgReady: false, frames: [], delays: [], total: 0, t0: 0, gifTried: false };
+        skinSprites[tier] = rec;
+        const im = new Image();
+        im.onload = function () {
+          rec.imgReady = true;
+          if (root.isConnected && H.current === 'merge') { updateNext(); draw(); }
+        };
+        im.src = src;
+        rec.img = im;
+        loadSpriteGif(tier, rec);
+      }
+      if (rec.frames.length) {
+        const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        let t = (now - rec.t0) % rec.total;
+        let idx = 0;
+        while (idx < rec.frames.length - 1 && t >= rec.delays[idx]) { t -= rec.delays[idx]; idx++; }
+        return rec.frames[idx];
+      }
+      return rec.imgReady ? rec.img : null;
+    }
+    M.mountSkin(root, 'merge', {
+      hostSel: '#mg-merge-skin',
+      label: '水果皮肤 · 用自己的图',
+      defaultLabel: '默认水果',
+      resetLabel: '这套全部恢复默认水果',
+      hint: '点哪颗换哪颗，当场就玩（图只存在本机）· 上面整套装成方案，玩着随时切；「一次传一套」按顺序从樱桃铺到西瓜（最多 11 张）',
+      slotName: function (slot) { return FRUITS[slot] ? FRUITS[slot].n : String(slot); },
+      slotHtml: function (slot) {
+        const f = FRUITS[slot] || FRUITS[0];
+        return '<i class="mg-skin-face mg-skin-round" style="background:radial-gradient(circle at 34% 30%,' + f.c[0] + ',' + f.c[1] + ')"></i>';
+      },
+      onChange: function () {
+        clearSkinSprites();
+        updateNext();
+        draw();
+      }
+    });
 
     const duo = M.createDuo({
       root: root,
@@ -274,8 +380,17 @@
       bestEl.textContent = M.fmtScore(Math.max(savedBest, score));
     }
     function updateNext() {
-      const f = FRUITS[next % FRUITS.length];
-      nextDot.style.background = 'radial-gradient(circle at 34% 30%,' + f.c[0] + ',' + f.c[1] + ')';
+      const idx = next % FRUITS.length;
+      const f = FRUITS[idx];
+      const ref = M.skinRef('merge', idx);
+      const src = ref ? M.skinSrc(ref) : '';
+      if (src) {
+        nextDot.style.background = 'center/cover no-repeat';
+        nextDot.style.backgroundImage = 'url("' + src.replace(/"/g, '\\"') + '")';
+      } else {
+        nextDot.style.backgroundImage = '';
+        nextDot.style.background = 'radial-gradient(circle at 34% 30%,' + f.c[0] + ',' + f.c[1] + ')';
+      }
       nextName.textContent = f.n;
     }
     function radiusOf(tier) { return FRUITS[tier].r * (W / 340); }
@@ -476,27 +591,54 @@
       }
       ctx.rotate(rot || 0);
       ctx.scale(s, s);
-      const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.12, 0, 0, r);
-      g.addColorStop(0, f.c[0]);
-      g.addColorStop(1, f.c[1]);
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fillStyle = g;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,.38)';
-      ctx.lineWidth = Math.max(0.8, r * 0.04);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.32, -r * 0.38, r * 0.26, r * 0.15, -0.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,.34)';
-      ctx.fill();
-      if (r >= 15) {
-        ctx.rotate(-(rot || 0));
-        ctx.fillStyle = 'rgba(255,255,255,.92)';
-        ctx.font = '600 ' + Math.max(9, Math.min(15, r * 0.28)) + 'px Georgia, serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(f.n, 0, r * 0.04);
+      const img = skinSprite(tier);
+      const iw = img ? (img.naturalWidth || img.width || 0) : 0;
+      const ih = img ? (img.naturalHeight || img.height || 0) : 0;
+      if (img && iw && ih) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.clip();
+        const k = Math.max((r * 2) / iw, (r * 2) / ih);
+        const dw = iw * k, dh = ih * k;
+        ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+        const hl = ctx.createRadialGradient(-r * 0.35, -r * 0.45, r * 0.1, 0, 0, r);
+        hl.addColorStop(0, 'rgba(255,255,255,.4)');
+        hl.addColorStop(0.55, 'rgba(255,255,255,.04)');
+        hl.addColorStop(1, 'rgba(26,28,34,.12)');
+        ctx.fillStyle = hl;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,.38)';
+        ctx.lineWidth = Math.max(0.8, r * 0.04);
+        ctx.stroke();
+      } else {
+        const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.12, 0, 0, r);
+        g.addColorStop(0, f.c[0]);
+        g.addColorStop(1, f.c[1]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,.38)';
+        ctx.lineWidth = Math.max(0.8, r * 0.04);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.32, -r * 0.38, r * 0.26, r * 0.15, -0.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,.34)';
+        ctx.fill();
+        if (r >= 15) {
+          ctx.rotate(-(rot || 0));
+          ctx.fillStyle = 'rgba(255,255,255,.92)';
+          ctx.font = '600 ' + Math.max(9, Math.min(15, r * 0.28)) + 'px Georgia, serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(f.n, 0, r * 0.04);
+        }
       }
       ctx.restore();
     }
@@ -708,6 +850,7 @@
       }
       duo.destroy();
       stopLoop();
+      clearSkinSprites();
     });
 
     if (!tryRestore() && !tryRestoreSolo()) restart(); else syncRand();

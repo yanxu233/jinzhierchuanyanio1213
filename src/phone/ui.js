@@ -840,6 +840,22 @@
     go(app);
   }
 
+  /* 后台预热的手机 iframe 在父页 #view-phone 还 hidden 时也会 boot：别在隐藏状态抢焦点
+     （否则 activeElement 落进看不见的 iframe，部分移动端浏览器会跟着滚动 / 弹出键盘）。
+     真正掀开（父页发 yanio:shown）时才把焦点交给关闭键。 */
+  function phoneFrameHidden() {
+    try {
+      if (window.parent === window) return false;
+      const fe = window.frameElement;
+      return !!(fe && fe.parentNode && fe.parentNode.hidden);
+    } catch (e) { return false; }
+  }
+  function focusPhoneClose() {
+    if (phoneFrameHidden()) return;
+    const c = $('#phone-close');
+    if (c) { try { c.focus({ preventScroll: true }); } catch (e) {} }
+  }
+
   function openPhone() {
     const p = Y.chat.profile();
     PD.ensure(p);
@@ -860,10 +876,7 @@
     if (UIX.choosing) renderChoose();
     else renderLock();
     startClock();
-    setTimeout(() => {
-      const c = $('#phone-close');
-      if (c) c.focus({ preventScroll: true });
-    }, 30);
+    setTimeout(focusPhoneClose, 30);
   }
 
   function closePhone() {
@@ -1021,6 +1034,7 @@
         } else if (!UIX.choosing) {
           try { render(); } catch (err2) {}
         }
+        setTimeout(focusPhoneClose, 30);
       }
     });
   }

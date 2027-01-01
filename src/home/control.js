@@ -3198,7 +3198,8 @@
       return;
     }
     if (route === 'phone') {
-      if (window.YanioShell) window.YanioShell.open('phone');
+      /* 旧版遗留的「手机」来源通知：不再自动打开查手机，只回到桌面 */
+      try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
       return;
     }
     if (route === 'reading') {

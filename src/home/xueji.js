@@ -795,6 +795,9 @@
   /* 低配 + 流畅模式时，启动阶段先不解析整份雪迹存档（作品多时 200KB+），
      等首屏放出来后的空闲时段再由 boot() / 打开应用 / 外部接口按需加载 */
   let DATA = null;
+  /* 本次运行时用户已经点开 / 回复 / 看过的作品 id：仅内存，用于判断延迟回调（650ms 入库、
+     图片导出后外发失败）到达时作品是否已被读过，避免把已读翻回未读；不写入存储。 */
+  const userReadIds = new Set();
   function ensureData() {
     if (!DATA) DATA = loadFor(dataCid);
     return DATA;
@@ -2131,21 +2134,37 @@
     const extCfg = DATA.settings.ext || defaults().settings.ext;
     const remind = !external && (Math.random() * 100 < Number(extCfg.remindPct || 0));
     const quiet = external || !remind;
+    /* 生成作品到入库有 650ms；这期间用户可能已经点开 / 回了这份作品并标了已读，
+       别在入库时又把已读改回未读，否则已阅已回复后角标/记录仍反复显示未读 */
+    const wasRead = !!work.read;
+    const settle = settleWorkRead(wasRead, quiet);
     let msg = null;
     if (!exists) {
-      msg = { id: uid('m'), workId: work.id, from: 'contact', createdAt: Date.now(), read: !!quiet };
+      msg = { id: uid('m'), workId: work.id, from: 'contact', createdAt: Date.now(), read: settle.read };
       DATA.messages.push(msg);
+    } else {
+      DATA.messages.forEach(function (m) { if (m.workId === work.id && m.from === 'contact' && settle.read) m.read = true; });
     }
-    work.read = !!quiet;
+    work.read = settle.read;
     ev.status = 'sent'; save(['messages','works','events','canvases','currentCanvasId']);
     if (DATA.settings.animOn) animIds[work.id] = 1;
     if (external) {
       const cid = dataCid;
       deliverWork(work, 'contact', function (res) {
         if ((!res || !res.channels.length) && !(res && (res.moment || res.vchat || res.qchat))) {
-          /* 外发全部失败：退回雪迹提醒，别让作品彻底悄无声息 */
+          /* 外发全部失败：退回雪迹提醒，别让作品彻底悄无声息；用户已读过就不再翻回未读 */
           withContactData(cid, function () {
             const w = findWork(work.id) || work;
+            /* 外发失败回调可能晚于 650ms（导出图片 / 写媒体库在手机上更慢）：
+               这期间用户可能已经点开甚至回复了这份作品，按最新已读态处理，不再翻回未读 */
+            const touched = wasRead || (userReadIds.has(work.id) || userReadIds.has(w.id));
+            userReadIds.delete(work.id);
+            userReadIds.delete(w.id);
+            if (touched) {
+              w.read = true;
+              DATA.messages.forEach(function (m) { if (m.workId === w.id && m.from === 'contact') m.read = true; });
+              return;
+            }
             w.read = false;
             DATA.messages.forEach(function (m) { if (m.workId === w.id && m.from === 'contact') m.read = false; });
             save(['messages','works','events']);
@@ -2154,7 +2173,7 @@
           });
         }
       }, plan);
-    } else if (remind) {
+    } else if (remind && settle.notify) {
       notifyContact(work, msg);
     }
     refreshIfVisible();
@@ -4696,7 +4715,9 @@
       if (send) DATA.messages.push({ id: uid('m'), workId: work.id, from: 'user', createdAt: work.createdAt, read: true });
     }
     if (!editTarget) trimSnowWorks();
-    save(['works','messages']);
+    /* 我写了 / 回了作品：此前留在雪迹里的未读一并收掉，已阅已回复后不再亮未读 */
+    const cleared = clearUnread();
+    save(cleared ? ['works','messages','events'] : ['works','messages']);
     ui.draft = []; ui.undo = []; ui.redo = []; ui.selectedId = null; ui.liveStroke = null; ui.tool = 'select';
     ui.editingTextId = null; ui.editSlidePushed = false;
     ui.editingWorkId = null; ui.focusWorkId = null;
@@ -4717,7 +4738,8 @@
     if (w.sent) { H.toast('这份' + T().work + '已经发送过了'); return; }
     w.sent = true;
     DATA.messages.push({ id: uid('m'), workId: w.id, from: 'user', createdAt: Date.now(), read: true });
-    save(['messages']);
+    const cleared = clearUnread();
+    save(cleared ? ['messages','works','events'] : ['messages']);
     H.toast('已发送给联系人');
     if (ui.screen === 'records') renderApp();
     else if (appRoot && ui.screen === 'canvas') paintCanvas();
@@ -4727,7 +4749,51 @@
       if (labels) H.toast((res && res.check ? '查岗 · 已发到 ' : '已发到 ') + labels);
     });
   }
+  /* 新作品入库时最终已读态：入库前已被用户点开/回复过就保持已读，不再弹未读通知 */
+  function settleWorkRead(alreadyRead, quiet) {
+    const read = !!(alreadyRead || quiet);
+    return { read: read, notify: !read };
+  }
+  /* 统一收未读：打开雪迹板块 / 打开雪地 / 我发送或保存作品时，把对应的联系人未读作品与消息标已读。
+     scope.canvasId 只收当前雪地；不传收该联系人全部。只改内存并返回是否变化，由调用方落盘。 */
+  function clearUnread(scope) {
+    if (!DATA) return false;
+    const canvasId = scope && scope.canvasId ? String(scope.canvasId) : '';
+    const inScope = function (w) { return !!w && (!canvasId || w.canvasId === canvasId); };
+    let changed = false;
+    if (Array.isArray(DATA.messages)) DATA.messages.forEach(function (m) {
+      if (!m || m.from !== 'contact') return;
+      if (canvasId) {
+        const w0 = findWork(m.workId);
+        if (!w0 || w0.canvasId !== canvasId) return;
+      }
+      if (m.workId) userReadIds.add(String(m.workId));
+      if (m.read) return;
+      m.read = true; changed = true;
+    });
+    if (Array.isArray(DATA.works)) DATA.works.forEach(function (w) {
+      if (!w || w.creator !== 'contact' || !inScope(w)) return;
+      if (w.id) userReadIds.add(String(w.id));
+      if (w.read) return;
+      w.read = true; changed = true;
+    });
+    if (Array.isArray(DATA.events)) DATA.events.forEach(function (ev) {
+      if (!ev || ev.status !== 'sent' || !ev.workId) return;
+      const w = findWork(ev.workId);
+      if (!w || w.creator !== 'contact' || !inScope(w)) return;
+      ev.status = 'read'; changed = true;
+    });
+    return changed;
+  }
+  function markAllRead() {
+    if (clearUnread()) save();
+  }
+  function markCanvasRead(canvasId) {
+    if (!canvasId) return;
+    if (clearUnread({ canvasId: canvasId })) save();
+  }
   function markReadForWork(workId) {
+    if (workId) userReadIds.add(String(workId));
     let changed = false;
     DATA.messages.forEach(function (m) {
       if (m.workId === workId && !m.read) { m.read = true; changed = true; }
@@ -4740,7 +4806,9 @@
     if (changed) save();
   }
   function markMessageRead(m) {
-    if (!m || m.read) return;
+    if (!m) return;
+    if (m.workId) userReadIds.add(String(m.workId));
+    if (m.read) return;
     m.read = true;
     const w = findWork(m.workId);
     if (w && w.creator === 'contact') w.read = true;
@@ -4906,6 +4974,7 @@
     ui.sheetOpen = opts.tool === 'text';
     ui.boardOpen = false;
     ui.screen = 'canvas';
+    try { markCanvasRead(cid); } catch (e) {}
     renderApp();
   }
   function editSavedWork(id) {
@@ -5118,10 +5187,21 @@
       msgs.length, unread, lastM ? (lastM.id + '|' + (lastM.read ? 1 : 0)) : '',
       (DATA.customCards || []).length].join('#');
   }
+  function appOnScreen() {
+    try {
+      if (document.hidden) return false;
+      const p = H.panel;
+      if (p && p.hidden) return false;
+      return !!(appRoot && appRoot.isConnected);
+    } catch (e) { return false; }
+  }
   function refreshIfVisible() {
     if (dataCid !== activeCid()) return;
     if (!appRoot || !appRoot.isConnected) return;
     if (ui.screen === 'canvas') {
+      /* 正在看雪地时新到的联系人作品 / 回复一出现就算已阅，避免已阅已回复后角标还亮着；
+         即使文字面板 / 选板面打开或手指正在画也照样收未读（只改数据不重绘画布） */
+      try { if (appOnScreen()) markCanvasRead(ui.canvasId); } catch (e) {}
       if (!ptr && !ui.sheetOpen && !ui.boardOpen) {
         if (canvasStateSig() !== lastCanvasSig) paintCanvas();
       }
@@ -5157,6 +5237,7 @@
         if (switchContact(el.dataset.xjCid)) {
           DATA = loadFor(activeCid());
           ui = freshUI();
+          try { markAllRead(); } catch (e) {}
           updateBadge();
           renderApp();
         }
@@ -5757,6 +5838,8 @@
     ptr = null; svgEl = null; layerEl = null;
     bindRoot(appRoot);
     syncThemeChrome();
+    /* 点开雪迹板块即视为看过当前联系人的未读作品 / 消息，清掉角标与记录里的未读 */
+    try { markAllRead(); } catch (e) {}
     renderApp();
     updateBadge();
     setTimeout(function () { try { tickAllContacts(); } catch (e) {} }, 400);
@@ -6133,6 +6216,7 @@
         dataCid = activeCid();
         DATA = loadFor(dataCid);
         if (ui) ui = freshUI();
+        if (H.current === 'xueji' && H.panel && !H.panel.hidden) { try { markAllRead(); } catch (err) {} }
         updateBadge();
         syncThemeChrome();
         if (appRoot && appRoot.isConnected) refreshIfVisible();

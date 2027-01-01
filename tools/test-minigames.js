@@ -325,5 +325,62 @@ console.log('挑战难度');
   delete global.localStorage;
 }
 
+console.log('皮肤美化与音量');
+{
+  eq('四款皮肤槽位', [M.skinSlots('merge').length, M.skinSlots('g2048').length, M.skinSlots('pop').length, M.skinSlots('link').length], [11, 11, 5, 12]);
+  eq('2048 槽位为数值', M.skinSlots('g2048').slice(0, 3), [2, 4, 8]);
+  const d = M.parseStats({
+    v: 1,
+    vol: 100,
+    skins: { merge: { '0': 'mref:mini-aaa', bad: 3 }, g2048: { '2048': 'data:image/png;base64,xx' } },
+    skinSchemes: { merge: [
+      { id: 'ms1', name: '方案 1', skins: { '0': 'mref:mini-aaa' } },
+      { id: 'ms2', name: '', skins: { '1': 'mref:mini-bbb' } }
+    ] },
+    skinOn: { merge: 'ms1' }
+  });
+  ok('parseStats 读回皮肤引用', d.skins.merge['0'] === 'mref:mini-aaa' && d.skins.g2048['2048'] === 'data:image/png;base64,xx');
+  ok('parseStats 丢弃非法皮肤槽', d.skins.merge.bad === undefined);
+  eq('parseStats 读回方案与选中', [d.skinSchemes.merge.length, d.skinOn.merge, d.vol], [1, 'ms1', 100]);
+  const emptySch = M.parseStats({ v: 1, skinSchemes: { merge: [{ id: 'ms9', name: '空方案', skins: {} }] }, skinOn: { merge: 'ms9' } });
+  ok('方案清空后仍保留且选中不丢', emptySch.skinSchemes.merge.length === 1 && emptySch.skinOn.merge === 'ms9');
+  const badOn = M.parseStats({ v: 1, skinSchemes: { merge: [{ id: 'ms1', name: '方案 1', skins: { '0': 'x' } }] }, skinOn: { merge: 'gone' } });
+  eq('skinOn 指向不存在的方案时清空', badOn.skinOn.merge, undefined);
+  ok('音量按 0–100 保留', M.parseStats({ v: 1, vol: 130 }).vol === 100 && M.parseStats({ v: 1, vol: -5 }).vol === 0);
+  const mem = {};
+  global.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+    setItem: function (k, v) { mem[k] = String(v); }
+  };
+  M.setSkinRef('merge', 0, 'mref:mini-one');
+  eq('setSkinRef 写入当前套', M.skinRef('merge', 0), 'mref:mini-one');
+  const sv = M.saveSkinScheme('merge');
+  ok('saveSkinScheme 存为方案 1', sv.ok && sv.scheme.name === '方案 1' && M.skinSchemeOn('merge') === sv.scheme.id);
+  M.setSkinRef('merge', 1, 'mref:mini-two');
+  ok('编辑方案时同步进方案内', M.skinSchemesOf('merge')[0].skins['1'] === 'mref:mini-two');
+  M.useSkinScheme('merge', '');
+  eq('切回默认清空当前套', M.skinRef('merge', 0), '');
+  ok('方案仍保留', M.skinSchemesOf('merge')[0].skins['0'] === 'mref:mini-one');
+  M.useSkinScheme('merge', sv.scheme.id);
+  eq('切回方案恢复槽位', M.skinRef('merge', 1), 'mref:mini-two');
+  ok('renameSkinScheme 改名', M.renameSkinScheme('merge', sv.scheme.id, '  我的水果  ') && M.skinSchemesOf('merge')[0].name === '我的水果');
+  ok('renameSkinScheme 不存在的方案不改', !M.renameSkinScheme('merge', 'nope', 'x') && M.skinSchemesOf('merge')[0].name === '我的水果');
+  ok('deleteSkinScheme 删除并清选中', M.deleteSkinScheme('merge', sv.scheme.id) && M.skinSchemeOn('merge') === '' && M.skinSchemesOf('merge').length === 0);
+  M.setSkinRef('merge', 0, 'mref:mini-one');
+  const svA = M.saveSkinScheme('merge');
+  const svB = M.saveSkinScheme('merge');
+  ok('moveSkinScheme 上移', M.moveSkinScheme('merge', svB.scheme.id, 'up') && M.skinSchemesOf('merge')[0].id === svB.scheme.id);
+  ok('moveSkinScheme 下移', M.moveSkinScheme('merge', svB.scheme.id, 'down') && M.skinSchemesOf('merge')[1].id === svB.scheme.id && M.skinSchemesOf('merge')[0].id === svA.scheme.id);
+  ok('moveSkinScheme 越界不动', !M.moveSkinScheme('merge', svB.scheme.id, 'down') && M.skinSchemesOf('merge')[1].id === svB.scheme.id);
+  M.setSkinRef('g2048', 2, 'mref:mini-x');
+  M.resetSkins('g2048');
+  eq('resetSkins 清空当前套', M.skinRef('g2048', 2), '');
+  M.setSkinRef('pop', 0, 'mref:mini-p');
+  const pv = M.saveSkinScheme('pop');
+  M.resetSkins('pop');
+  eq('resetSkins 后空方案与选中仍一致', [M.skinSchemesOf('pop').length, M.skinSchemeOn('pop')], [1, pv.scheme.id]);
+  delete global.localStorage;
+}
+
 console.log('\n' + (fail ? '失败 ' + fail + ' 项 / ' : '') + '全部通过（' + pass + ' 项）');
 process.exit(fail ? 1 : 0);

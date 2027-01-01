@@ -62,6 +62,7 @@
         '<div class="mg-actions">' +
           '<button type="button" class="mg-btn primary" id="mg-link-restart">重新开始</button>' +
         '</div>' +
+        '<div class="mg-skin-host" id="mg-link-skin"></div>' +
       '</div>';
 
     const gridEl = root.querySelector('#mg-link-grid');
@@ -88,6 +89,20 @@
       if (el) el.innerHTML = M.randomHtml(rnd);
     }
     M.bindDiff(root, 'link', DIFF_DESC, function (next) { diff = next; restart(); });
+    M.mountSkin(root, 'link', {
+      hostSel: '#mg-link-skin',
+      label: '图腾皮肤 · 用自己的图',
+      defaultLabel: '设计图腾',
+      resetLabel: '这套全部恢复默认图腾',
+      hint: '12 个固定图案槽位，点哪格换哪格，当场就玩（图只存在本机）· 上面整套装成方案随时切；「一次传一套」按顺序铺满 12 格',
+      slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      slotName: function (slot) { return '第 ' + (Number(slot) + 1) + ' 格'; },
+      slotHtml: function (slot) {
+        const f = FACES[slot % FACES.length];
+        return '<i class="mg-skin-face mg-skin-link" style="background:linear-gradient(155deg,' + f.a + ',' + f.b + ')"><svg viewBox="0 0 24 24" aria-hidden="true">' + f.svg + '</svg></i>';
+      },
+      onChange: repaintTiles
+    });
     function maybeRandSwap() {
       if (over) return false;
       const next = M.randomMaybe('link', rnd, { p: 0.32, minGap: 4000 });
@@ -239,14 +254,41 @@
       scoreEl.textContent = M.fmtScore(score);
       leftEl.textContent = '剩 ' + left + ' 块';
     }
+    function skinSrcForKind(k) {
+      const ref = M.skinRef('link', k % FACES.length);
+      return ref ? M.skinSrc(ref) : '';
+    }
     function tileHtml(i) {
       const k = kinds[i];
       if (k == null || k < 0) return '<span class="mg-link-slot"></span>';
       const f = FACES[k % FACES.length];
+      const src = skinSrcForKind(k);
       return '<span class="mg-link-slot">' +
-        '<button type="button" class="mg-link-tile' + (sel === i ? ' sel' : '') + '" data-lidx="' + i + '" ' +
-        'aria-label="第 ' + (i + 1) + ' 格牌" aria-pressed="' + (sel === i ? 'true' : 'false') + '" style="background:linear-gradient(155deg,' + f.a + ',' + f.b + ')">' +
-        '<svg viewBox="0 0 24 24" aria-hidden="true">' + f.svg + '</svg></button></span>';
+        '<button type="button" class="mg-link-tile' + (sel === i ? ' sel' : '') + (src ? ' has-img' : '') + '" data-lidx="' + i + '" ' +
+        'aria-label="第 ' + (i + 1) + ' 格牌" aria-pressed="' + (sel === i ? 'true' : 'false') + '"' +
+        (src ? '' : ' style="background:linear-gradient(155deg,' + f.a + ',' + f.b + ')"') + '>' +
+        (src ? '<img src="' + esc(src) + '" alt="" draggable="false">' : '<svg viewBox="0 0 24 24" aria-hidden="true">' + f.svg + '</svg>') +
+        '</button></span>';
+    }
+    function repaintTiles() {
+      const tiles = gridEl.querySelectorAll('.mg-link-tile');
+      for (let n = 0; n < tiles.length; n++) {
+        const btn = tiles[n];
+        const i = Number(btn.getAttribute('data-lidx'));
+        if (!isFinite(i)) continue;
+        const k = kinds[i];
+        if (k == null || k < 0) continue;
+        const f = FACES[k % FACES.length];
+        const src = skinSrcForKind(k);
+        btn.classList.toggle('has-img', !!src);
+        if (src) {
+          btn.removeAttribute('style');
+          btn.innerHTML = '<img src="' + esc(src) + '" alt="" draggable="false">';
+        } else {
+          btn.style.background = 'linear-gradient(155deg,' + f.a + ',' + f.b + ')';
+          btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + f.svg + '</svg>';
+        }
+      }
     }
     function renderGrid() {
       let html = '';

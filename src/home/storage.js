@@ -54,7 +54,7 @@
     'yanio.maze.v1': '迷宫（战绩 / 房间 / 对局）',
     'yanio.gift.v1': '商城（余额 / 手作 / 礼物册）',
     'yanio.usage.v1': '今日桌面使用时长',
-    'yanio.minigames.v1': '小游戏（合成 / 2048 / 消灭星星 / 连连看战绩）',
+    'yanio.minigames.v1': '小游戏（合成 / 2048 / 消灭星星 / 连连看战绩、皮肤与音量）',
     'yanio.appcenter.v1': '应用中心（已卸载应用）',
     'yanio.backup.v1': '备份记录'
   };

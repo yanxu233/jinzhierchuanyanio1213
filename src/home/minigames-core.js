@@ -52,7 +52,7 @@
     return y + '-' + m + '-' + day;
   }
   function blankStats() {
-    return { v: 1, sound: true, vol: 70, diff: {}, solo: {}, duo: {}, daily: {}, ach: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
+    return { v: 1, sound: true, vol: 70, diff: {}, solo: {}, duo: {}, daily: {}, ach: {}, skins: {}, skinSchemes: {}, skinOn: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
   }
   const DIFF_LEVELS = [
     { id: 'easy', label: '简单' },
@@ -131,6 +131,51 @@
       Object.keys(d.ach).forEach(function (k) {
         const one = d.ach[k];
         if (one && typeof one === 'object' && one.at) out.ach[k] = { at: Number(one.at) || 0, label: String(one.label || '成就') };
+      });
+    }
+    /* 皮肤美化：当前生效一套 skins.<game>.<槽位> = 图片引用（mref / 小图 dataURL），
+       方案 skinSchemes.<game> = [{ id, name, skins }]，skinOn.<game> 记当前选中的方案 */
+    function normSkinMap(raw) {
+      const m = {};
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return m;
+      Object.keys(raw).forEach(function (k) {
+        if (!/^[a-z0-9]+$/i.test(k)) return;
+        const v = raw[k];
+        if (typeof v === 'string' && v) m[k] = v;
+      });
+      return m;
+    }
+    if (d.skins && typeof d.skins === 'object') {
+      MINI_IDS.forEach(function (id) {
+        const m = normSkinMap(d.skins[id]);
+        if (Object.keys(m).length) out.skins[id] = m;
+      });
+    }
+    if (d.skinSchemes && typeof d.skinSchemes === 'object') {
+      MINI_IDS.forEach(function (id) {
+        const rawList = d.skinSchemes[id];
+        if (!Array.isArray(rawList)) return;
+        const list = [];
+        rawList.forEach(function (one) {
+          if (list.length >= 6 || !one || typeof one !== 'object') return;
+          const name = String(one.name || '').trim().slice(0, 24);
+          const sm = normSkinMap(one.skins);
+          if (!name) return;
+          const sid = typeof one.id === 'string' && /^[A-Za-z0-9_-]{2,40}$/.test(one.id) ? one.id : '';
+          if (!sid || list.some(function (x) { return x.id === sid; })) return;
+          list.push({ id: sid, name: name, skins: sm });
+        });
+        if (list.length) out.skinSchemes[id] = list;
+      });
+    }
+    if (d.skinOn && typeof d.skinOn === 'object') {
+      MINI_IDS.forEach(function (id) {
+        const on = d.skinOn[id];
+        if (typeof on !== 'string' || !on) return;
+        /* 只保留仍存在于方案列表里的选中项，防止已删 / 已损坏的方案 id 残留 */
+        if (Array.isArray(out.skinSchemes[id]) && out.skinSchemes[id].some(function (x) { return x.id === on; })) {
+          out.skinOn[id] = on;
+        }
       });
     }
     const gs = d.games && typeof d.games === 'object' ? d.games : null;
@@ -231,6 +276,486 @@
       if (typeof onChange === 'function') { try { onChange(next, prev); } catch (err) {} }
     });
     paint();
+  }
+
+  /* ---------------- 皮肤美化（四款共用）：逐格换图 / 一次传一套 / 多套方案 ----------------
+     skins.<game>.<槽位> 记当前生效一套（图片进媒体库，JSON 只留 mref 或极小内联图）；
+     skinSchemes.<game>[] 最多 6 套方案；skinOn.<game> 记当前选中的方案。 */
+  const SKIN_MAX_SCHEMES = 6;
+  const SKIN_DEFS = {
+    merge: { slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], maxEdge: 320 },
+    g2048: { slots: [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048], maxEdge: 256 },
+    pop: { slots: [0, 1, 2, 3, 4], maxEdge: 240 },
+    link: { slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], maxEdge: 240 }
+  };
+  function skinMedia() {
+    try { return (typeof window !== 'undefined' && window.Y && window.Y.store && window.Y.store.media) || null; } catch (e) { return null; }
+  }
+  function skinSrc(ref) {
+    if (!ref) return '';
+    const s = String(ref);
+    if (s.indexOf('mref:') !== 0) return s;
+    const media = skinMedia();
+    return media && typeof media.src === 'function' ? (media.src(s) || '') : '';
+  }
+  function skinMap(game) {
+    const d = readStats();
+    return (d.skins && d.skins[game]) || {};
+  }
+  function skinRef(game, slot) {
+    const m = skinMap(game);
+    return m[String(slot)] || '';
+  }
+  function skinSchemesOf(game) {
+    const d = readStats();
+    return (d.skinSchemes && d.skinSchemes[game]) || [];
+  }
+  function skinSchemeOn(game) {
+    const d = readStats();
+    return (d.skinOn && d.skinOn[game]) || '';
+  }
+  function skinSlots(game) {
+    const def = SKIN_DEFS[game];
+    return def ? def.slots.slice() : [];
+  }
+  function skinCollectRefs(doc) {
+    const set = {};
+    if (!doc || typeof doc !== 'object') return set;
+    Object.keys(doc.skins || {}).forEach(function (g) {
+      const m = doc.skins[g];
+      if (!m || typeof m !== 'object') return;
+      Object.keys(m).forEach(function (k) { if (m[k]) set[m[k]] = 1; });
+    });
+    Object.keys(doc.skinSchemes || {}).forEach(function (g) {
+      const list = doc.skinSchemes[g];
+      if (!Array.isArray(list)) return;
+      list.forEach(function (sc) {
+        if (!sc || !sc.skins || typeof sc.skins !== 'object') return;
+        Object.keys(sc.skins).forEach(function (k) { if (sc.skins[k]) set[sc.skins[k]] = 1; });
+      });
+    });
+    return set;
+  }
+  function dropUnusedSkinRef(oldRef) {
+    if (!oldRef || String(oldRef).indexOf('mref:mini-') !== 0) return;
+    const doc = readStats();
+    if (skinCollectRefs(doc)[oldRef]) return;
+    const media = skinMedia();
+    if (media && typeof media.remove === 'function') {
+      try { media.remove(String(oldRef).slice(5)); } catch (e) {}
+    }
+  }
+  function setSkinRef(game, slot, ref) {
+    const doc = readStats();
+    if (!doc.skins || typeof doc.skins !== 'object') doc.skins = {};
+    if (!doc.skins[game] || typeof doc.skins[game] !== 'object') doc.skins[game] = {};
+    const key = String(slot);
+    const old = doc.skins[game][key] || '';
+    if (ref) doc.skins[game][key] = ref; else delete doc.skins[game][key];
+    const on = doc.skinOn && doc.skinOn[game];
+    if (on && doc.skinSchemes && Array.isArray(doc.skinSchemes[game])) {
+      const sc = doc.skinSchemes[game].find(function (x) { return x && x.id === on; });
+      if (sc) {
+        if (!sc.skins || typeof sc.skins !== 'object') sc.skins = {};
+        if (ref) sc.skins[key] = ref; else delete sc.skins[key];
+      }
+    }
+    writeStats(doc);
+    if (old && old !== ref) dropUnusedSkinRef(old);
+    return ref || '';
+  }
+  function clearSkinRef(game, slot) { return setSkinRef(game, slot, ''); }
+  function useSkinScheme(game, id) {
+    const doc = readStats();
+    const list = (doc.skinSchemes && doc.skinSchemes[game]) || [];
+    const sc = id ? list.find(function (x) { return x && x.id === id; }) : null;
+    if (id && !sc) return false;
+    const fresh = {};
+    if (sc && sc.skins) Object.keys(sc.skins).forEach(function (k) { if (sc.skins[k]) fresh[k] = sc.skins[k]; });
+    const oldMap = (doc.skins && doc.skins[game]) || {};
+    if (!doc.skins || typeof doc.skins !== 'object') doc.skins = {};
+    doc.skins[game] = fresh;
+    if (!doc.skinOn || typeof doc.skinOn !== 'object') doc.skinOn = {};
+    doc.skinOn[game] = sc ? sc.id : '';
+    writeStats(doc);
+    Object.keys(oldMap).forEach(function (k) { if (oldMap[k] && oldMap[k] !== fresh[k]) dropUnusedSkinRef(oldMap[k]); });
+    return true;
+  }
+  function saveSkinScheme(game) {
+    const doc = readStats();
+    const cur = (doc.skins && doc.skins[game]) || {};
+    const skins = {};
+    Object.keys(cur).forEach(function (k) { if (cur[k]) skins[k] = cur[k]; });
+    if (!Object.keys(skins).length) return { ok: false, reason: 'empty' };
+    if (!doc.skinSchemes || typeof doc.skinSchemes !== 'object') doc.skinSchemes = {};
+    const list = Array.isArray(doc.skinSchemes[game]) ? doc.skinSchemes[game] : [];
+    if (list.length >= SKIN_MAX_SCHEMES) return { ok: false, reason: 'full' };
+    let n = 1;
+    while (list.some(function (s) { return s && s.name === '方案 ' + n; })) n++;
+    const id = String(game).slice(0, 2) + 's' + Date.now().toString(36) + Math.floor(Math.random() * 90 + 10);
+    const sc = { id: id, name: '方案 ' + n, skins: skins };
+    list.push(sc);
+    doc.skinSchemes[game] = list;
+    if (!doc.skinOn || typeof doc.skinOn !== 'object') doc.skinOn = {};
+    doc.skinOn[game] = id;
+    writeStats(doc);
+    return { ok: true, scheme: sc };
+  }
+  function deleteSkinScheme(game, id) {
+    const doc = readStats();
+    const list = (doc.skinSchemes && doc.skinSchemes[game]) || [];
+    const i = list.findIndex(function (x) { return x && x.id === id; });
+    if (i < 0) return false;
+    const gone = list.splice(i, 1)[0];
+    doc.skinSchemes[game] = list;
+    if (doc.skinOn && doc.skinOn[game] === id) doc.skinOn[game] = '';
+    writeStats(doc);
+    if (gone && gone.skins) Object.keys(gone.skins).forEach(function (k) { if (gone.skins[k]) dropUnusedSkinRef(gone.skins[k]); });
+    return true;
+  }
+  function renameSkinScheme(game, id, name) {
+    const nm = String(name == null ? '' : name).trim().slice(0, 24);
+    if (!nm) return false;
+    const doc = readStats();
+    const list = (doc.skinSchemes && doc.skinSchemes[game]) || [];
+    const sc = list.find(function (x) { return x && x.id === id; });
+    if (!sc) return false;
+    if (sc.name === nm) return true;
+    sc.name = nm;
+    writeStats(doc);
+    return true;
+  }
+  function moveSkinScheme(game, id, dir) {
+    const doc = readStats();
+    const list = (doc.skinSchemes && doc.skinSchemes[game]) || [];
+    const i = list.findIndex(function (x) { return x && x.id === id; });
+    if (i < 0) return false;
+    const j = dir === 'up' ? i - 1 : (dir === 'down' ? i + 1 : i);
+    if (j < 0 || j >= list.length || j === i) return false;
+    const tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+    doc.skinSchemes[game] = list;
+    writeStats(doc);
+    return true;
+  }
+  function resetSkins(game) {
+    const doc = readStats();
+    const old = (doc.skins && doc.skins[game]) || {};
+    if (!doc.skins || typeof doc.skins !== 'object') doc.skins = {};
+    doc.skins[game] = {};
+    const on = doc.skinOn && doc.skinOn[game];
+    if (on && doc.skinSchemes && Array.isArray(doc.skinSchemes[game])) {
+      const sc = doc.skinSchemes[game].find(function (x) { return x && x.id === on; });
+      if (sc) sc.skins = {};
+    }
+    writeStats(doc);
+    Object.keys(old).forEach(function (k) { if (old[k]) dropUnusedSkinRef(old[k]); });
+    return true;
+  }
+  function readSkinImage(file, maxEdge) {
+    return new Promise(function (resolve) {
+      if (!file) return resolve('');
+      const okType = /^image\//.test(file.type || '') || /\.(jpe?g|png|gif|webp|bmp|avif|svg)$/i.test(file.name || '');
+      if (!okType) return resolve('');
+      if (file.size > 15 * 1024 * 1024) return resolve('');
+      const reader = new FileReader();
+      reader.onerror = function () { resolve(''); };
+      reader.onload = function () {
+        const src = String(reader.result || '');
+        if (!src || src.indexOf('data:') !== 0) return resolve(src || '');
+        /* GIF 原样保留动图（DOM 牌面可动；canvas 合成只取首帧）；不压成静态 webp */
+        if (/^data:image\/gif/i.test(src)) return resolve(src);
+        const img = new Image();
+        img.onerror = function () { resolve(''); };
+        img.onload = function () {
+          try {
+            const w = img.naturalWidth || img.width || 0, h = img.naturalHeight || img.height || 0;
+            if (!w || !h) return resolve(src);
+            const edge = maxEdge || 256;
+            const k = Math.min(1, edge / Math.max(w, h));
+            if (k >= 1 && src.length < 180000) return resolve(src);
+            const tw = Math.max(1, Math.round(w * k)), th = Math.max(1, Math.round(h * k));
+            const cv = document.createElement('canvas');
+            cv.width = tw; cv.height = th;
+            const ctx = cv.getContext('2d');
+            if (!ctx) return resolve(src);
+            ctx.clearRect(0, 0, tw, th);
+            ctx.drawImage(img, 0, 0, tw, th);
+            let out = '';
+            try { out = cv.toDataURL('image/webp', 0.88); } catch (e) { out = ''; }
+            if (!out || out.indexOf('data:image/webp') !== 0) {
+              try { out = cv.toDataURL('image/png'); } catch (e) { out = ''; }
+            }
+            if (!out) out = src;
+            if (src.length < out.length && /^data:image\/(png|webp)/i.test(src)) out = src;
+            cv.width = cv.height = 0;
+            resolve(out);
+          } catch (e) { resolve(src); }
+        };
+        img.src = src;
+      };
+      try { reader.readAsDataURL(file); } catch (e) { resolve(''); }
+    });
+  }
+  async function putSkinImage(game, slot, dataUrl) {
+    if (!dataUrl) return '';
+    const media = skinMedia();
+    if (!media || typeof media.put !== 'function') return dataUrl;
+    try {
+      const ref = await media.put('mini-' + game + '-' + slot + '-' + Date.now(), dataUrl);
+      return ref || dataUrl;
+    } catch (e) { return dataUrl; }
+  }
+  function mountSkin(root, game, cfg) {
+    if (!root || typeof root.querySelector !== 'function') return;
+    cfg = cfg || {};
+    const host = root.querySelector(cfg.hostSel || '.mg-skin-host');
+    if (!host) return;
+    const slots = Array.isArray(cfg.slots) ? cfg.slots.slice() : skinSlots(game);
+    const maxEdge = cfg.maxEdge || ((SKIN_DEFS[game] && SKIN_DEFS[game].maxEdge) || 280);
+    let pickSlot = null, busy = false, renaming = '';
+    host.innerHTML =
+      '<div class="mg-skin-row"><button type="button" class="mg-btn mg-skin-toggle" data-mg-skin-toggle aria-expanded="false">' +
+        esc(cfg.label || '皮肤 · 用自己的图') + '</button></div>' +
+      '<div class="mg-skin-panel" data-mg-skin-panel hidden><div class="mg-skin-panel-in"></div></div>' +
+      '<input type="file" accept="image/*" hidden data-mg-skin-file>' +
+      '<input type="file" accept="image/*" multiple hidden data-mg-skin-batch>';
+    const toggle = host.querySelector('[data-mg-skin-toggle]');
+    const panel = host.querySelector('[data-mg-skin-panel]');
+    const panelIn = host.querySelector('.mg-skin-panel-in');
+    const fileOne = host.querySelector('[data-mg-skin-file]');
+    const fileMany = host.querySelector('[data-mg-skin-batch]');
+    function paint() {
+      const doc = readStats();
+      const map = (doc.skins && doc.skins[game]) || {};
+      const on = (doc.skinOn && doc.skinOn[game]) || '';
+      const list = (doc.skinSchemes && doc.skinSchemes[game]) || [];
+      let chips = '<button type="button" class="mg-skin-chip' + (on === '' ? ' on' : '') + '" data-mg-skin-use="" aria-pressed="' +
+        (on === '' ? 'true' : 'false') + '">' + esc(cfg.defaultLabel || '默认') + '</button>';
+      list.forEach(function (sc, idx) {
+        const isOn = sc.id === on;
+        chips += '<span class="mg-skin-scheme' + (isOn ? ' on' : '') + '">';
+        if (renaming === sc.id) {
+          chips += '<input class="mg-skin-rename-input" type="text" maxlength="24" data-mg-skin-rename-input="' +
+            esc(sc.id) + '" value="' + esc(sc.name) + '" aria-label="方案名称">';
+        } else {
+          chips += '<button type="button" class="mg-skin-chip' + (isOn ? ' on' : '') + '" data-mg-skin-use="' +
+            esc(sc.id) + '" aria-pressed="' + (isOn ? 'true' : 'false') + '">' + esc(sc.name) + '</button>';
+        }
+        chips += '<button type="button" class="mg-skin-mini" data-mg-skin-rename="' + esc(sc.id) +
+          '" aria-label="重命名' + esc(sc.name) + '" title="重命名">✎</button>' +
+          '<button type="button" class="mg-skin-mini" data-mg-skin-del="' + esc(sc.id) +
+          '" aria-label="删除' + esc(sc.name) + '" title="删除">×</button>';
+        if (isOn) {
+          chips += '<button type="button" class="mg-skin-mini" data-mg-skin-move="up" data-mg-skin-id="' + esc(sc.id) +
+            '" aria-label="上移方案" title="上移"' + (idx <= 0 ? ' disabled' : '') + '>↑</button>' +
+            '<button type="button" class="mg-skin-mini" data-mg-skin-move="down" data-mg-skin-id="' + esc(sc.id) +
+            '" aria-label="下移方案" title="下移"' + (idx >= list.length - 1 ? ' disabled' : '') + '>↓</button>';
+        }
+        chips += '</span>';
+      });
+      chips += '<button type="button" class="mg-skin-chip add" data-mg-skin-save>＋存为方案</button>' +
+        '<button type="button" class="mg-skin-chip add" data-mg-skin-batch-btn>一次传一套</button>';
+      let cells = '';
+      slots.forEach(function (slot) {
+        const ref = map[String(slot)] || '';
+        const src = skinSrc(ref);
+        const name = cfg.slotName ? cfg.slotName(slot) : String(slot);
+        cells += '<div class="mg-skin-cell' + (ref ? ' has' : '') + '">' +
+          '<button type="button" class="mg-skin-pick" data-mg-skin-slot="' + esc(String(slot)) +
+            '" aria-label="' + esc((ref ? '更换' : '上传') + name + '的图片') + '">' +
+            (src ? '<img src="' + esc(src) + '" alt="" draggable="false">'
+              : (cfg.slotHtml ? cfg.slotHtml(slot) : '<i class="mg-skin-face"></i>')) +
+            (cfg.showNames === false ? '' : '<span>' + esc(name) + '</span>') +
+          '</button>' +
+          (ref ? '<button type="button" class="mg-skin-clear" data-mg-skin-clear="' + esc(String(slot)) +
+            '" aria-label="把' + esc(name) + '恢复默认" title="恢复默认">×</button>' : '') +
+          '</div>';
+      });
+      panelIn.innerHTML =
+        '<div class="mg-skin-head"><b>皮肤美化</b><span>用自己的图替换默认图案 · 只存在本机</span></div>' +
+        '<div class="mg-skin-chips">' + chips + '</div>' +
+        (cfg.hint ? '<p class="mg-skin-tip">' + esc(cfg.hint) + '</p>' : '') +
+        '<div class="mg-skin-grid">' + cells + '</div>' +
+        '<button type="button" class="mg-btn sm mg-skin-reset" data-mg-skin-reset>' + esc(cfg.resetLabel || '这套全部恢复默认') + '</button>';
+    }
+    function notify() {
+      if (!host.isConnected) return;
+      if (typeof cfg.onChange === 'function') { try { cfg.onChange(); } catch (e) {} }
+      if (!panel.hidden) paint();
+    }
+    function toast(msg) {
+      try { if (typeof window !== 'undefined' && window.Home && typeof window.Home.toast === 'function') window.Home.toast(msg); } catch (e) {}
+    }
+    function commitRename(inp) {
+      if (!inp) return;
+      const id = inp.getAttribute('data-mg-skin-rename-input') || '';
+      if (!id || renaming !== id) return;
+      const name = String(inp.value || '').trim().slice(0, 24);
+      renaming = '';
+      if (!name) { paint(); return; }
+      const old = (skinSchemesOf(game).find(function (x) { return x.id === id; }) || {}).name || '';
+      if (name === old) { paint(); return; }
+      if (renameSkinScheme(game, id, name)) {
+        paint();
+        toast('已命名为「' + name + '」');
+      } else paint();
+    }
+    async function applyFile(slot, file) {
+      if (!file) return 'read';
+      if (!/^image\//.test(file.type || '') && !/\.(jpe?g|png|gif|webp|bmp|avif|svg)$/i.test(file.name || '')) return 'type';
+      if (file.size > 15 * 1024 * 1024) return 'big';
+      const data = await readSkinImage(file, maxEdge);
+      if (!data) return 'read';
+      const ref = await putSkinImage(game, slot, data);
+      if (!ref) return 'save';
+      setSkinRef(game, slot, ref);
+      return 'ok';
+    }
+    async function handleOne(file) {
+      if (busy) return;
+      const slot = pickSlot; pickSlot = null;
+      if (slot == null || !file) return;
+      busy = true;
+      host.classList.add('is-busy');
+      try {
+        const res = await applyFile(slot, file);
+        notify();
+        if (res === 'ok') toast('已换上皮肤');
+        else if (res === 'type') toast('请选择一张图片');
+        else if (res === 'big') toast('图片太大，换一张 15MB 以内的');
+        else if (res === 'read') toast('这张图读不出来');
+        else toast('这张图存不下来');
+      } finally { busy = false; host.classList.remove('is-busy'); }
+    }
+    async function handleMany(fileList) {
+      if (busy) return;
+      const all = Array.prototype.slice.call(fileList || []);
+      if (!all.length) return;
+      const files = all.slice(0, slots.length);
+      const extra = Math.max(0, all.length - slots.length);
+      busy = true;
+      host.classList.add('is-busy');
+      let ok = 0, fail = 0, big = 0;
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const res = await applyFile(slots[i], files[i]);
+          if (res === 'ok') ok++;
+          else { fail++; if (res === 'big') big++; }
+        }
+        notify();
+        const bits = [];
+        if (ok) bits.push('已换上 ' + ok + ' 张');
+        if (fail) bits.push((big ? big + ' 张超过 15MB、' : '') + '共 ' + fail + ' 张没用上');
+        if (extra) bits.push('多的 ' + extra + ' 张忽略（最多 ' + slots.length + ' 张）');
+        toast(bits.length ? bits.join('；') : '没有可用的图片');
+      } finally { busy = false; host.classList.remove('is-busy'); }
+    }
+    toggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+      if (!panel.hidden) paint();
+      else renaming = '';
+    });
+    panel.addEventListener('click', function (e) {
+      e.stopPropagation();
+      const t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('[data-mg-skin-rename-input]')) return;
+      const del = t.closest('[data-mg-skin-del]');
+      if (del) {
+        e.stopPropagation();
+        const id = del.getAttribute('data-mg-skin-del');
+        if (renaming === id) renaming = '';
+        if (deleteSkinScheme(game, id)) { paint(); notify(); toast('已删掉这套方案'); }
+        return;
+      }
+      const rn = t.closest('[data-mg-skin-rename]');
+      if (rn) {
+        renaming = rn.getAttribute('data-mg-skin-rename') || '';
+        paint();
+        const inp = panel.querySelector('[data-mg-skin-rename-input]');
+        if (inp) { try { inp.focus(); inp.select(); } catch (err) {} }
+        return;
+      }
+      const mv = t.closest('[data-mg-skin-move]');
+      if (mv) {
+        const id = mv.getAttribute('data-mg-skin-id') || '';
+        const dir = mv.getAttribute('data-mg-skin-move') || '';
+        if (moveSkinScheme(game, id, dir)) paint();
+        return;
+      }
+      const clear = t.closest('[data-mg-skin-clear]');
+      if (clear) {
+        e.stopPropagation();
+        const slot = clear.getAttribute('data-mg-skin-clear');
+        clearSkinRef(game, slot);
+        paint(); notify();
+        toast('已恢复默认');
+        return;
+      }
+      const use = t.closest('[data-mg-skin-use]');
+      if (use) {
+        const id = use.getAttribute('data-mg-skin-use') || '';
+        if (useSkinScheme(game, id)) {
+          paint(); notify();
+          const list = skinSchemesOf(game);
+          const sc = id ? list.find(function (x) { return x.id === id; }) : null;
+          toast(sc ? ('已切到「' + sc.name + '」') : ('已切回' + (cfg.defaultLabel || '默认')));
+        }
+        return;
+      }
+      if (t.closest('[data-mg-skin-save]')) {
+        const res = saveSkinScheme(game);
+        if (!res.ok) { toast(res.reason === 'full' ? '方案最多存 6 套，删一套再存' : '先传几张图再存'); return; }
+        paint(); notify();
+        toast('已存「' + res.scheme.name + '」，随时切');
+        return;
+      }
+      if (t.closest('[data-mg-skin-batch-btn]')) {
+        fileMany.value = '';
+        fileMany.click();
+        return;
+      }
+      if (t.closest('[data-mg-skin-reset]')) {
+        resetSkins(game);
+        paint(); notify();
+        toast('已恢复' + (cfg.defaultLabel || '默认'));
+        return;
+      }
+      const slotBtn = t.closest('[data-mg-skin-slot]');
+      if (slotBtn) {
+        pickSlot = slotBtn.getAttribute('data-mg-skin-slot');
+        fileOne.value = '';
+        fileOne.click();
+      }
+    });
+    panel.addEventListener('keydown', function (e) {
+      const inp = e.target && e.target.closest ? e.target.closest('[data-mg-skin-rename-input]') : null;
+      if (!inp) return;
+      if (e.key === 'Enter') { e.preventDefault(); commitRename(inp); }
+      else if (e.key === 'Escape') { e.preventDefault(); renaming = ''; paint(); }
+    });
+    panel.addEventListener('focusout', function (e) {
+      const inp = e.target && e.target.closest ? e.target.closest('[data-mg-skin-rename-input]') : null;
+      if (inp) commitRename(inp);
+    });
+    fileOne.addEventListener('change', function () { handleOne(fileOne.files && fileOne.files[0]); });
+    fileMany.addEventListener('change', function () { handleMany(fileMany.files); });
+    function onMedia(ev) {
+      const d = ev && ev.detail;
+      if (d && d.ref && String(d.ref).indexOf('mref:mini-') !== 0) return;
+      notify();
+    }
+    window.addEventListener('yanio-media-loaded', onMedia);
+    window.addEventListener('yanio-media-updated', onMedia);
+    function cleanup() {
+      window.removeEventListener('yanio-media-loaded', onMedia);
+      window.removeEventListener('yanio-media-updated', onMedia);
+    }
+    window.addEventListener('yanio:panel-close', cleanup, { once: true });
+    root.__mgSkinCleanup = cleanup;
+    if (!panel.hidden) paint();
   }
   function soloLoad(game) {
     const d = readStats();
@@ -780,7 +1305,9 @@
     if (!soundOn || !(doc.vol > 0) || !sys.on || !(sys.vol > 0)) return;
     const ctx = getCtx();
     if (!ctx) return;
-    const G = clamp((doc.vol / 70) * ((sys.vol || 65) / 65), 0.05, 1.5);
+    /* 游戏音量按 0–100 独立放大输出（系统音效只做总开关，不拿它的小音量再压一次），
+       默认 70 就够清楚，拉到 100 明显更响；保留 0.03 下限防极小值太低听不见 */
+    const G = clamp((doc.vol / 100) * 5, 0.03, 5);
     const T = function (f, d, o) {
       o = o || {};
       toneAt(ctx, f, d, { type: o.type, to: o.to, at: o.at, vol: (o.vol == null ? 0.06 : o.vol) * G });
@@ -884,8 +1411,9 @@
     }
   }
   function soundBtnHtml() {
-    const on = isSoundOn();
-    const label = on ? ('音效已开 · ' + volLabel(readStats().vol)) : '音效已关';
+    const doc = readStats();
+    const on = doc.sound !== false;
+    const label = on ? ('音效已开 · ' + Math.round(doc.vol) + '%') : '音效已关';
     return '<button type="button" class="mg-sound-btn' + (on ? '' : ' is-off') + '" data-mg-sound ' +
       'aria-label="' + label + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-haspopup="dialog" aria-expanded="false" title="' + label + '">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
@@ -898,7 +1426,7 @@
   function syncSound(root) {
     const doc = readStats();
     const on = doc.sound !== false;
-    const label = on ? ('音效已开 · ' + volLabel(doc.vol)) : '音效已关';
+    const label = on ? ('音效已开 · ' + Math.round(doc.vol) + '%') : '音效已关';
     const scope = root && root.querySelectorAll ? root : document;
     const nodes = scope.querySelectorAll('[data-mg-sound]');
     for (let i = 0; i < nodes.length; i++) {
@@ -916,6 +1444,7 @@
     if (!btn || btn.__mgSndBound) return;
     btn.__mgSndBound = true;
     const host = (btn.closest && btn.closest('.mg-stats')) || btn.parentNode;
+    const curVol = readStats().vol;
     const pop = document.createElement('div');
     pop.className = 'mg-snd-pop';
     pop.hidden = true;
@@ -925,7 +1454,11 @@
       '<div class="mg-snd-row"><span>游戏音效</span>' +
         '<button type="button" class="mg-snd-switch" data-mg-snd-toggle role="switch" aria-checked="true" aria-label="音效开关"><i></i></button>' +
       '</div>' +
-      '<div class="mg-snd-levels" role="group" aria-label="音量">' +
+      '<div class="mg-snd-vol">' +
+        '<input type="range" class="mg-snd-range" data-mg-vol-range min="0" max="100" step="1" value="' + curVol + '" aria-label="游戏音量">' +
+        '<b class="mg-snd-val" data-mg-snd-val>' + curVol + '%</b>' +
+      '</div>' +
+      '<div class="mg-snd-levels" role="group" aria-label="音量快捷档">' +
         VOL_LEVELS.map(function (lv) {
           return '<button type="button" class="mg-snd-lv" data-mg-vol="' + lv.v + '" aria-pressed="false">' + lv.label + '</button>';
         }).join('') +
@@ -940,10 +1473,13 @@
         sw.setAttribute('aria-checked', on ? 'true' : 'false');
         sw.classList.toggle('on', on);
       }
-      const tier = volTier(doc.vol);
+      const rng = pop.querySelector('[data-mg-vol-range]');
+      if (rng) rng.value = String(doc.vol);
+      const valEl = pop.querySelector('[data-mg-snd-val]');
+      if (valEl) valEl.textContent = Math.round(doc.vol) + '%';
       const lvs = pop.querySelectorAll('[data-mg-vol]');
       for (let i = 0; i < lvs.length; i++) {
-        const active = Number(lvs[i].getAttribute('data-mg-vol')) === tier.v;
+        const active = Math.round(Number(doc.vol)) === Number(lvs[i].getAttribute('data-mg-vol'));
         lvs[i].classList.toggle('on', active);
         lvs[i].setAttribute('aria-pressed', active ? 'true' : 'false');
       }
@@ -980,6 +1516,23 @@
         paintPop();
         sfx(v <= 35 ? 'tap' : 'select');
       }
+    });
+    pop.addEventListener('input', function (e) {
+      const rng = e.target && e.target.closest ? e.target.closest('[data-mg-vol-range]') : null;
+      if (!rng) return;
+      const v = clamp(Math.round(Number(rng.value) || 0), 0, 100);
+      setSoundVol(v);
+      if (v > 0 && !isSoundOn()) setSound(true);
+      paintPop();
+    });
+    pop.addEventListener('change', function (e) {
+      const rng = e.target && e.target.closest ? e.target.closest('[data-mg-vol-range]') : null;
+      if (!rng) return;
+      const v = clamp(Math.round(Number(rng.value) || 0), 0, 100);
+      setSoundVol(v);
+      if (v > 0 && !isSoundOn()) setSound(true);
+      paintPop();
+      if (v > 0) sfx('select');
     });
     if (!root.__mgSndOutside) {
       root.__mgSndOutside = true;
@@ -1665,6 +2218,12 @@
     stat: stat, record: record, statForDiff: statForDiff, fmtStats: fmtStats, daily: daily, dailyTasks: dailyTasks, achievements: achievements, achievementCount: achievementCount, dailyBarHtml: dailyBarHtml, achText: achText, recordOther: recordOther, todayStr: todayStr, soloLoad: soloLoad, soloSet: soloSet, duoLoad: duoLoad, duoSet: duoSet,
     DIFF_LEVELS: DIFF_LEVELS, DIFF_DEFAULT: DIFF_DEFAULT, normDiff: normDiff, diffOf: diffOf, setDiff: setDiff, diffBarHtml: diffBarHtml, bindDiff: bindDiff,
     DIFF_LEVELS: DIFF_LEVELS, DIFF_DEFAULT: DIFF_DEFAULT, normDiff: normDiff, diffOf: diffOf, setDiff: setDiff, diffBarHtml: diffBarHtml, bindDiff: bindDiff,
+    SKIN_DEFS: SKIN_DEFS, SKIN_MAX_SCHEMES: SKIN_MAX_SCHEMES,
+    skinMap: skinMap, skinRef: skinRef, skinSrc: skinSrc, skinSlots: skinSlots,
+    skinSchemesOf: skinSchemesOf, skinSchemeOn: skinSchemeOn,
+    setSkinRef: setSkinRef, clearSkinRef: clearSkinRef, useSkinScheme: useSkinScheme,
+    saveSkinScheme: saveSkinScheme, renameSkinScheme: renameSkinScheme, moveSkinScheme: moveSkinScheme, deleteSkinScheme: deleteSkinScheme, resetSkins: resetSkins,
+    readSkinImage: readSkinImage, putSkinImage: putSkinImage, mountSkin: mountSkin,
     VOL_LEVELS: VOL_LEVELS, volTier: volTier, volLabel: volLabel, haptic: haptic,
     isSoundOn: isSoundOn, setSound: setSound, setSoundVol: setSoundVol, sfx: sfx,
     soundBtnHtml: soundBtnHtml, syncSound: syncSound, bindSound: bindSound,

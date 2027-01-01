@@ -303,6 +303,29 @@ def check_style_gate():
         print('· 样式门禁量具通过')
 
 
+def check_snow_unread():
+    """雪迹未读收口回归：进入板块 / 打开雪地 / 回复作品 / 新作入库 650ms 竞态。
+    多机型反馈过「已阅已回复、点开板块后仍显示未读」，被覆盖回退时直接红。"""
+    node = shutil.which('node')
+    if not node:
+        print('· 跳过雪迹未读量具（没有 node）')
+        return
+    script = os.path.join(ROOT, 'tools', 'test-snow-read.js')
+    if not os.path.isfile(script):
+        problems.append('缺少 tools/test-snow-read.js（雪迹未读量具）')
+        return
+    try:
+        r = subprocess.run([node, script], capture_output=True, text=True, timeout=60)
+    except Exception as exc:  # noqa: BLE001
+        problems.append('tools/test-snow-read.js 无法执行（%s）' % exc)
+        return
+    if r.returncode != 0:
+        tail = (r.stdout + '\n' + r.stderr).strip().splitlines()[-6:]
+        problems.append('雪迹未读量具未通过：%s' % ' / '.join(tail))
+    else:
+        print('· 雪迹未读量具通过')
+
+
 def check_css_braces():
     """CSS 花括号必须成对：漏一个 `}` 会让解析器把后面的规则整段吞掉（手机夜间样式曾中招）。"""
     for path in project_files(('.css',)):
@@ -341,6 +364,7 @@ def main():
     check_typing_scope()
     check_css_braces()
     check_style_gate()
+    check_snow_unread()
 
     if problems:
         print('检查失败：%d 个问题' % len(problems))
