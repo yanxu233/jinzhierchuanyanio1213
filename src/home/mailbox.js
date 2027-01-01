@@ -914,7 +914,7 @@
         if (imgs.indexOf(it.src) >= 0) { H.toast && H.toast('这张表情包已经夹进信里了'); return; }
         if (imgs.length >= MAX_LETTER_IMGS) { H.toast && H.toast('一封信最多夹 ' + MAX_LETTER_IMGS + ' 张表情包'); return; }
         state.composeImgs = imgs.concat([it.src]);
-        paint(false);
+        syncComposeImgsHost();
         flushDraft();
         return;
       }
@@ -1347,6 +1347,36 @@
       '</div>';
     }
 
+    function syncComposeImgsHost() {
+      const host = rootEl.querySelector('#mb-imgs-host');
+      if (!host) return;
+      host.innerHTML = composeImgsHtml();
+      hydrateMedia(host);
+    }
+    function syncStkHost() {
+      const host = rootEl.querySelector('#mb-stk-host');
+      if (host) {
+        host.innerHTML = state.stickerOpen ? stickerPanelHtml() : '';
+        hydrateMedia(host);
+      }
+      const btn = rootEl.querySelector('[data-mb-stk-toggle]');
+      if (btn) {
+        btn.classList.toggle('on', state.stickerOpen);
+        btn.setAttribute('aria-expanded', state.stickerOpen ? 'true' : 'false');
+      }
+      if (!state.stickerOpen) composeStkFlat = [];
+    }
+    function syncPaperDom() {
+      const paper = PAPERS.some(function (p) { return p.id === state.paper; }) ? state.paper : 'ivory';
+      state.paper = paper;
+      const box = rootEl.querySelector('.mb-compose');
+      if (box) box.className = 'mb-compose paper-' + paper;
+      rootEl.querySelectorAll('.mb-paper-pick').forEach(function (b) {
+        const on = (b.dataset && b.dataset.mbPaper) === paper;
+        b.classList.toggle('on', on);
+      });
+    }
+
     function stickerPanelHtml() {
       const cats = composeStickerCats();
       const tabs = [
@@ -1419,7 +1449,7 @@
         '<div class="mb-compose paper-' + paper + '">' +
           '<input type="search" id="mb-title" class="mb-title-input" maxlength="40" placeholder="信的主题（可留空）" value="' + esc(titleVal) + '" autocomplete="off">' +
           '<textarea id="mb-body" class="mb-body-input" maxlength="1600" rows="9" placeholder="想对 ' + esc(contactName(cid)) + ' 说些什么…">' + esc(bodyVal) + '</textarea>' +
-          composeImgsHtml() +
+          '<div id="mb-imgs-host" class="mb-compose-imgs-host">' + composeImgsHtml() + '</div>' +
           '<div class="mb-compose-foot">' +
             '<span>来自 ' + esc(myName()) + '</span>' +
             '<span class="mb-compose-tools">' +
@@ -1428,7 +1458,7 @@
             '</span>' +
           '</div>' +
         '</div>' +
-        (state.stickerOpen ? stickerPanelHtml() : '') +
+        '<div id="mb-stk-host" class="mb-stk-host">' + (state.stickerOpen ? stickerPanelHtml() : '') + '</div>' +
         '<div class="mb-read-bottom">' +
           '<button type="button" class="mb-btn" data-mb-send>寄出这封信</button>' +
           '<button type="button" class="mb-btn ghost" data-mb-back>再想想</button>' +
@@ -1470,6 +1500,7 @@
     function paint(resetScroll) {
       const top = rootEl.scrollTop || 0;
       let keep = null;
+      let focusInfo = null;
       if (state.view === 'compose') {
         const ot = rootEl.querySelector('#mb-title');
         const ob = rootEl.querySelector('#mb-body');
@@ -1478,8 +1509,14 @@
           state.composeTitle = String(keep.title || '').slice(0, 40);
           state.composeBody = String(keep.body || '').slice(0, 1600);
         }
+        const ae = document.activeElement;
+        if (ae && rootEl.contains(ae) && (ae.id === 'mb-title' || ae.id === 'mb-body')) {
+          focusInfo = { id: ae.id, start: ae.selectionStart, end: ae.selectionEnd };
+        }
       }
       rootEl.innerHTML = render();
+      if (state.view === 'compose') rootEl.setAttribute('data-kb-nopin', '1');
+      else rootEl.removeAttribute('data-kb-nopin');
       rootEl.scrollTop = resetScroll ? 0 : top;
       syncHeadAct();
       if (state.view === 'compose') {
@@ -1488,6 +1525,13 @@
           const nb = rootEl.querySelector('#mb-body');
           if (nt) nt.value = keep.title;
           if (nb) nb.value = keep.body;
+        }
+        if (focusInfo) {
+          const fe = rootEl.querySelector('#' + focusInfo.id);
+          if (fe) {
+            try { fe.focus({ preventScroll: true }); } catch (e) { try { fe.focus(); } catch (e2) {} }
+            try { fe.setSelectionRange(focusInfo.start, focusInfo.end); } catch (e) {}
+          }
         }
         updateCounter();
       }
@@ -1618,24 +1662,18 @@
       }
       if (t.hasAttribute('data-mb-stk-toggle')) {
         state.stickerOpen = !state.stickerOpen;
-        paint(false);
-        if (state.stickerOpen) {
-          const panel = rootEl.querySelector('.mb-stk');
-          if (panel && panel.scrollIntoView) {
-            try { panel.scrollIntoView({ block: 'nearest' }); } catch (e) { try { panel.scrollIntoView(false); } catch (e2) {} }
-          }
-        }
+        syncStkHost();
         return;
       }
       if (t.hasAttribute('data-mb-stk-close')) {
         state.stickerOpen = false;
-        paint(false);
+        syncStkHost();
         return;
       }
       const stkTab = t.dataset && t.dataset.mbStkTab;
       if (stkTab) {
         state.stickerTab = stkTab;
-        paint(false);
+        syncStkHost();
         return;
       }
       if (t.hasAttribute('data-mb-stk-pick')) {
@@ -1648,7 +1686,7 @@
         if (idx >= 0 && idx < imgs.length) {
           imgs.splice(idx, 1);
           state.composeImgs = imgs;
-          paint(false);
+          syncComposeImgsHost();
           flushDraft();
         }
         return;
@@ -1656,8 +1694,8 @@
       const paper = t.dataset && t.dataset.mbPaper;
       if (paper) {
         state.paper = paper;
+        syncPaperDom();
         flushDraft();
-        paint(false);
         return;
       }
       if (t.hasAttribute('data-mb-save-draft')) {
@@ -1800,6 +1838,7 @@
     const onClose = function () {
       clearTimeout(draftTimer);
       draftTimer = 0;
+      try { rootEl.removeAttribute('data-kb-nopin'); } catch (e) {}
       flushDraft();
       clearDueTimer();
       const btn = document.getElementById('mb-head-set');

@@ -3091,3 +3091,193 @@ body.night .mu-dm-card.mu-dm-touch{background:linear-gradient(150deg,#23252c,#1d
 .mu-lib-more{display:block;width:100%;margin:10px 0 4px;height:38px;border:1px solid var(--mu-line,rgba(120,94,64,.14));border-radius:12px;background:var(--mu-soft,rgba(120,94,64,.06));color:var(--mu-sub,#7e7568);font-family:inherit;font-size:12px;cursor:pointer}
 .mu-lib-more:active{opacity:.8}
 body.night .mu-lib-more{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:#aeb2bb}
+
+/* ============================================================
+   一起听 · 网易云风格沉浸页（一起听 Tab + 私信内状态卡）
+   ============================================================ */
+.mu-together{gap:12px}
+.mu-tg-stage{
+  position:relative;isolation:isolate;overflow:hidden;
+  display:flex;flex-direction:column;align-items:center;
+  padding:16px 16px 18px;border-radius:28px;
+  background:linear-gradient(160deg,#26232e 0%,#17161c 56%,#0f0e13 100%);
+  color:#fff;border:1px solid rgba(255,255,255,.09);
+  box-shadow:0 24px 46px -28px rgba(16,14,22,.78),inset 0 1px 0 rgba(255,255,255,.13);
+  --mu-tg-art:none;
+}
+.mu-tg-bg{
+  position:absolute;inset:-28px;z-index:-2;pointer-events:none;
+  background-image:var(--mu-tg-art);background-size:cover;background-position:center;
+  filter:blur(28px) saturate(1.3) brightness(.6);
+  transform:scale(1.1);opacity:.92;
+}
+.mu-tg-stage::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(90% 56% at 50% 0%,rgba(255,255,255,.17),rgba(255,255,255,0) 62%),
+    linear-gradient(180deg,rgba(14,13,20,.16) 0%,rgba(11,10,16,.58) 62%,rgba(9,8,13,.86) 100%);
+}
+.mu-tg-top{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.mu-tg-brand{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:10.5px;font-weight:600;letter-spacing:.07em;color:rgba(255,255,255,.82);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-tg-brand .mu-dt-eq{color:#ff7a88}
+.mu-tg-state{
+  flex:none;display:inline-flex;align-items:center;gap:5px;
+  padding:5px 10px;border-radius:999px;
+  background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.16);
+  font-size:9.5px;font-weight:600;letter-spacing:.04em;color:rgba(255,255,255,.86);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+}
+.mu-tg-state i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.52)}
+.mu-tg-state.on{background:rgba(252,61,73,.24);border-color:rgba(255,120,136,.42);color:#ffe5e9}
+.mu-tg-state.on i{background:#ff5a72;box-shadow:0 0 0 3px rgba(252,61,73,.22);animation:muTgPulse 1.6s ease-in-out infinite}
+@keyframes muTgPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.82)}}
+
+.mu-tg-pair{display:flex;align-items:center;justify-content:center;margin:14px 0 2px}
+.mu-tg-face{position:relative;z-index:1;display:inline-flex}
+.mu-tg-face .mu-ava{
+  width:38px;height:38px;font-size:13px;
+  box-shadow:0 0 0 2px rgba(255,255,255,.88),0 10px 22px -12px rgba(0,0,0,.75);
+}
+.mu-tg-face .mu-ava:not(.has-img){background:rgba(255,255,255,.2);color:#fff}
+.mu-tg-link{position:relative;z-index:2;display:grid;place-items:center;width:26px;height:18px;margin:0 -2px}
+.mu-tg-link::before{content:"";position:absolute;left:-5px;right:-5px;top:50%;height:1px;background:linear-gradient(90deg,rgba(255,255,255,.35),rgba(255,255,255,.12))}
+.mu-tg-link svg{position:relative;width:15px;height:15px;fill:#ff6b81;stroke:none;filter:drop-shadow(0 2px 6px rgba(255,80,110,.55));animation:muTgHeart 2.2s ease-in-out infinite}
+@keyframes muTgHeart{0%,100%{transform:scale(1)}50%{transform:scale(1.16)}}
+
+.mu-tg-deck{position:relative;width:192px;height:192px;margin:10px auto 4px;display:grid;place-items:center}
+.mu-tg-halo{position:absolute;inset:8px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.2),rgba(255,255,255,0) 68%);filter:blur(5px);animation:muTgBreath 5s ease-in-out infinite;pointer-events:none}
+@keyframes muTgBreath{0%,100%{opacity:.55;transform:scale(.96)}50%{opacity:1;transform:scale(1.04)}}
+.mu-tg-disc{
+  position:relative;z-index:1;display:block;width:170px;height:170px;padding:0;border:0;border-radius:50%;cursor:pointer;overflow:hidden;
+  background:conic-gradient(from 20deg,#1d1c21,#3a3840 18%,#151419 34%,#2f2d35 52%,#131217 68%,#33313a 84%,#1d1c21);
+  box-shadow:0 26px 46px -22px rgba(0,0,0,.88),inset 0 0 0 1px rgba(255,255,255,.08),0 0 0 8px rgba(255,255,255,.04);
+  -webkit-appearance:none;appearance:none;
+  animation:muDtSpin 26s linear infinite;animation-play-state:paused;
+}
+.mu-app.is-playing .mu-tg-disc{animation-play-state:running}
+.mu-tg-disc::before{content:"";position:absolute;inset:7%;border-radius:50%;border:1px dashed rgba(255,255,255,.09);pointer-events:none}
+.mu-tg-disc::after{content:"";position:absolute;left:50%;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:#0b0a0f;box-shadow:0 0 0 2px rgba(255,255,255,.28);z-index:3;pointer-events:none}
+.mu-tg-disc:active{transform:scale(.98)}
+.mu-tg-cov{position:absolute;inset:19%;z-index:2;display:block;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2px rgba(10,9,14,.62)}
+.mu-tg-cov img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
+.mu-tg-disc.is-empty{
+  animation:none;display:grid;place-items:center;color:rgba(255,255,255,.62);
+  background:linear-gradient(150deg,#2e2b38,#19181f);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 22px 40px -24px rgba(0,0,0,.8);
+}
+.mu-tg-disc.is-empty svg{width:52px;height:52px}
+.mu-tg-disc.is-empty::before,.mu-tg-disc.is-empty::after{display:none}
+.mu-tg-play{
+  position:absolute;right:6px;bottom:8px;z-index:4;width:46px;height:46px;border:0;border-radius:50%;
+  display:grid;place-items:center;cursor:pointer;
+  background:#fc3d49;color:#fff;
+  box-shadow:0 14px 26px -12px rgba(252,61,73,.85),inset 0 1px 0 rgba(255,255,255,.35);
+  -webkit-appearance:none;appearance:none;transition:transform .12s ease;
+}
+.mu-tg-play:active{transform:scale(.93)}
+.mu-tg-play svg{width:18px;height:18px}
+.mu-tg-play .mu-i-play,.mu-tg-play .mu-i-pause{fill:currentColor;stroke:none}
+
+.mu-tg-song{width:100%;text-align:center;margin-top:6px}
+.mu-tg-song h3{
+  margin:0;max-width:100%;font-family:var(--serif);font-size:19px;font-weight:600;
+  letter-spacing:.04em;line-height:1.35;color:#fff;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  text-shadow:0 2px 16px rgba(0,0,0,.35);
+}
+.mu-tg-song p{margin:4px 0 0;font-size:10.5px;letter-spacing:.03em;line-height:1.5;color:rgba(255,255,255,.58);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-tg-lyricbox{width:100%;margin-top:12px;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:42px;text-align:center}
+.mu-tg-lyricbox .mu-dt-lyric{
+  max-width:100%;font-size:14px;font-weight:600;line-height:1.5;letter-spacing:.02em;color:#fff;
+  white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  text-shadow:0 2px 14px rgba(0,0,0,.4);
+}
+.mu-tg-lyricbox .mu-dt-next{
+  max-width:100%;font-size:10.5px;line-height:1.5;color:rgba(255,255,255,.5);
+  white-space:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;
+}
+.mu-tg-prog{width:100%;margin-top:12px}
+.mu-tg-prog .mu-dt-time{color:rgba(255,255,255,.58);font-size:9.5px}
+.mu-tg-prog .mu-dt-bar{background:rgba(255,255,255,.18);height:3px}
+.mu-tg-prog .mu-dt-bar i{background:linear-gradient(90deg,#ff7a88,#fc3d49)}
+.mu-tg-note{margin-top:11px;font-size:10px;line-height:1.55;text-align:center;color:rgba(255,255,255,.56);padding:0 6px}
+.mu-tg-acts{width:100%;display:flex;gap:8px;margin-top:14px}
+.mu-tg-btn{
+  flex:1;min-width:0;min-height:42px;padding:0 12px;border-radius:999px;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.1);color:#fff;
+  font:600 12px/1 var(--sans);letter-spacing:.03em;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  -webkit-appearance:none;appearance:none;transition:transform .12s ease,background .15s ease;
+}
+.mu-tg-btn svg{width:15px;height:15px;flex:none}
+.mu-tg-btn:active{transform:scale(.97)}
+.mu-tg-btn.primary{background:#fc3d49;border-color:transparent;box-shadow:0 14px 26px -14px rgba(252,61,73,.85)}
+.mu-tg-btn.danger{background:rgba(255,255,255,.08);color:rgba(255,255,255,.82)}
+.mu-tg-contact .mu-card-head{margin-bottom:8px}
+
+/* 私信内一起听状态卡：同款沉浸深色 + 唱片 + 歌词 */
+.mu-dm-together.mu-dt-immersive,
+body.night .mu-dm-together.mu-dt-immersive{
+  position:relative;isolation:isolate;overflow:hidden;display:block;flex:none;
+  margin:8px 0 8px;padding:12px 14px 12px;border-radius:24px;
+  background:linear-gradient(155deg,#272430 0%,#17161c 58%,#0f0e13 100%);
+  color:#fff;border:1px solid rgba(255,255,255,.09);
+  box-shadow:0 22px 40px -28px rgba(16,14,22,.82),inset 0 1px 0 rgba(255,255,255,.13);
+  --mu-dt-art:none;
+}
+.mu-dt-immersive .mu-dt-bg{
+  position:absolute;inset:-26px;z-index:-2;pointer-events:none;
+  background-image:var(--mu-dt-art);background-size:cover;background-position:center;
+  filter:blur(26px) saturate(1.28) brightness(.6);
+  transform:scale(1.1);opacity:.92;
+}
+.mu-dt-immersive::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(90% 56% at 50% 0%,rgba(255,255,255,.17),rgba(255,255,255,0) 62%),
+    linear-gradient(180deg,rgba(14,13,20,.16) 0%,rgba(11,10,16,.58) 62%,rgba(9,8,13,.86) 100%);
+}
+.mu-dt-immersive .mu-dt-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.mu-dt-immersive .mu-dt-kicker{font-size:9.5px;color:rgba(255,255,255,.78);letter-spacing:.06em}
+.mu-dt-immersive .mu-dt-kicker .mu-dt-eq{color:#ff7a88}
+.mu-dt-immersive .mu-dt-pair{display:inline-flex;align-items:center;flex:none;gap:4px}
+.mu-dt-immersive .mu-dt-pair .mu-ava{width:24px;height:24px;font-size:9px;box-shadow:0 0 0 1.5px rgba(255,255,255,.8)}
+.mu-dt-immersive .mu-dt-pair .mu-ava:not(.has-img){background:rgba(255,255,255,.2);color:#fff}
+.mu-dt-immersive .mu-dt-row{gap:11px}
+.mu-dt-immersive .mu-dt-art{
+  width:56px;height:56px;
+  background:conic-gradient(from 20deg,#1d1c21,#3a3840 18%,#151419 34%,#2f2d35 52%,#131217 68%,#33313a 84%,#1d1c21);
+  box-shadow:0 14px 26px -14px rgba(0,0,0,.85),inset 0 0 0 1px rgba(255,255,255,.1);
+}
+.mu-dt-immersive .mu-dt-art::before{content:"";position:absolute;inset:4px;border-radius:50%;border:1px dashed rgba(255,255,255,.1);pointer-events:none}
+.mu-dt-immersive .mu-dt-art::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#0b0a0f;box-shadow:0 0 0 1.5px rgba(255,255,255,.28);z-index:3;pointer-events:none}
+.mu-dt-immersive .mu-dt-art .mu-dt-cov{width:48px;height:48px;box-shadow:0 0 0 2px rgba(10,9,14,.62);z-index:2}
+.mu-dt-immersive .mu-dt-art.is-empty{
+  background:linear-gradient(150deg,#302d3a,#1a1921);color:rgba(255,255,255,.66);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 12px 22px -14px rgba(0,0,0,.8);
+}
+.mu-dt-immersive .mu-dt-art.is-empty::before,.mu-dt-immersive .mu-dt-art.is-empty::after{display:none}
+.mu-dt-immersive .mu-dt-title{color:#fff;font-family:var(--serif);font-size:15.5px;letter-spacing:.03em}
+.mu-dt-immersive .mu-dt-artist{color:rgba(255,255,255,.56);font-size:10px}
+.mu-dt-immersive .mu-dt-play{background:#fc3d49;box-shadow:0 10px 20px -10px rgba(252,61,73,.85)}
+.mu-dt-immersive .mu-dt-end{
+  border-color:rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:rgba(255,255,255,.76);
+}
+.mu-dt-immersive .mu-dt-end:active{background:rgba(255,255,255,.16)}
+.mu-dt-immersive .mu-dt-lyricbox{
+  margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12);
+}
+.mu-dt-immersive .mu-dt-lyric{color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.4)}
+.mu-dt-immersive .mu-dt-next{color:rgba(255,255,255,.52)}
+.mu-dt-immersive .mu-dt-prog{margin-top:9px}
+.mu-dt-immersive .mu-dt-time{color:rgba(255,255,255,.55)}
+.mu-dt-immersive .mu-dt-bar{background:rgba(255,255,255,.18)}
+.mu-dt-immersive .mu-dt-bar i{background:linear-gradient(90deg,#ff7a88,#fc3d49)}
+@media (max-width:350px){
+  .mu-tg-deck{width:164px;height:164px}
+  .mu-tg-disc{width:148px;height:148px}
+  .mu-tg-song h3{font-size:17px}
+  .mu-tg-acts{gap:6px}
+  .mu-tg-btn{padding:0 8px;font-size:11px}
+}

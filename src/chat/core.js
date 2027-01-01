@@ -4477,6 +4477,8 @@
      慢设备上初始化超过轮询窗口时也能自动收掉「没能打开」层并按需掀开。 */
   function markChatHydrated(){
     if(window.YanioChat) window.YanioChat.hydrated = true;
+    /* 首屏铺好且延迟脚本也全部就绪后亮出页面（views/chat 头部 boot-guard 在就绪前藏正文） */
+    try { if(window.__yanioChatScriptsDone) document.documentElement.classList.add('yanio-chat-ready'); } catch(e) {}
     /* 预热时聊天页停在桌面后面（yanio-view-idle）：首屏铺完后立刻释放可重建缓存，降低 iOS 常驻内存 */
     try { if(document.documentElement.classList.contains('yanio-view-idle')) releaseIdleCaches(); } catch(e) {}
     try {

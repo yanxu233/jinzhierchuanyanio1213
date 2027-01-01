@@ -51,7 +51,8 @@
     const arr = reactRecentRaw().filter(function (k) { return k !== key; });
     arr.unshift(key);
     DB.prefs.reactRecent = arr.slice(0, 24);
-    saveSoon();
+    /* 立刻落盘，别等 260ms 防抖：紧接着关闭面板 / 刷新时最近使用也要是最新的 */
+    saveNow();
   }
   function reactButtonHtml(key, on, cls) {
     if (!key) return '';
@@ -64,19 +65,51 @@
       (isImg ? imgTag(val, 'qc-react-cell-img', label) : '<span class="qc-react-cell-em">' + esc(val) + '</span>') +
       '</button>';
   }
+  function reactSingleEmoji(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    let parts = null;
+    try {
+      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+        parts = [];
+        const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s);
+        for (const it of seg) parts.push(it.segment);
+      }
+    } catch (e) { parts = null; }
+    if (!parts) {
+      parts = s.match(/(?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:\uFE0F|\u200D(?:\p{Extended_Pictographic}|\p{Regional_Indicator})|[\u{E0020}-\u{E007F}])*/gu) || [];
+      if (parts.join('') !== s) return '';
+    }
+    if (parts.length !== 1) return '';
+    return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(parts[0]) ? parts[0] : '';
+  }
   function reactStickerLibrary() {
     const M = Y.materials;
     const out = [];
     const seen = {};
+    const seenEm = {};
     if (!M || typeof M.pool !== 'function') return out;
     try { if (M.invalidate) M.invalidate(); } catch (e) {}
-    ['import.短信贴纸', 'import.表情包'].forEach(function (path) {
+    const addEm = function (raw) {
+      const em = reactSingleEmoji(raw);
+      if (!em || seenEm[em] || out.length >= 60) return;
+      seenEm[em] = 1;
+      out.push({ key: 'e:' + em, name: em });
+    };
+    ['import.短信贴纸', 'import.表情包', 'import.emoji'].forEach(function (path) {
       try {
         (M.pool(UI.activeCid || 'ta', path) || []).forEach(function (x) {
-          const ref = x && String(x.src || '').trim();
-          if (!ref || seen[ref] || out.length >= 30) return;
-          seen[ref] = 1;
-          out.push({ key: 'i:' + ref, name: String(x.text || x.title || '贴纸') });
+          if (!x) return;
+          const ref = String(x.src || '').trim();
+          if (ref) {
+            const nm = String(x.text || x.title || '贴纸');
+            if (!seen[ref] && out.length < 60) {
+              seen[ref] = 1;
+              out.push({ key: 'i:' + ref, name: nm });
+            }
+            return;
+          }
+          addEm(x.text || x.title || x.name || '');
         });
       } catch (e) {}
     });
@@ -2592,7 +2625,7 @@
             (m.react.img ? imgTag(m.react.img, 'qc-react-badge-img', '贴纸') : '<span class="qc-react-badge-em">' + esc(m.react.emoji) + '</span>') +
           '</button>'
         : '';
-      html += '<div class="qc-msg ' + (mine ? 'me' : 'ta') + ' k-' + esc(m.kind) + (isNew ? ' qc-msg-new' : '') + '" data-mid="' + esc(m.id) + '">' +
+      html += '<div class="qc-msg ' + (mine ? 'me' : 'ta') + ' k-' + esc(m.kind) + (isNew ? ' qc-msg-new' : '') + (m.react ? ' qc-has-react' : '') + '" data-mid="' + esc(m.id) + '">' +
         avaHit +
         '<div class="qc-mcol">' + msgInnerHtml(m, cid) + reactBadge + fwdMark + favMark + readMark + '</div>' +
       '</div>';

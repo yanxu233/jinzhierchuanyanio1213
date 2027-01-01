@@ -264,11 +264,18 @@
     return null;
   }
 
-  /* 横幅 / 系统通知点进来落到动态通知页（已经开着也切到通知页，别让用户点了没反应） */
-  function openMomentsFromBanner() {
+  /* 横幅 / 系统通知点进来：带帖子 id 时直接落到那条动态并定位高亮；
+     旧数据没有帖子 id 才退回动态通知页 */
+  function openMomentsFromBanner(target) {
     const H = window.Home;
     if (!H) return;
     try { if (window.YanioShell) window.YanioShell.home(); } catch (e) {}
+    const pid = target && target.postId ? String(target.postId) : '';
+    if (pid) {
+      if (typeof H.openMomentsPost === 'function') { H.openMomentsPost(pid); return; }
+      try { H._momentsPost = pid; } catch (e) {}
+      if (H.current !== 'moments' && typeof H.openApp === 'function') { H.openApp('moments'); return; }
+    }
     if (typeof H.openMomentsNotifs === 'function') { H.openMomentsNotifs(); return; }
     if (H.current !== 'moments' && H.openApp) H.openApp('moments');
   }
@@ -304,14 +311,16 @@
           const p = cid ? contact(cid) : null;
           if (p && p.name) name = p.name;
         } catch (e) {}
+        const targetPost = target && target.postId ? String(target.postId) : '';
         sys.notify('social', name, body, {
           action: r === 'vchat'
             ? function () { openVchatFromBanner(target || {}); }
             : (r === 'qchat'
               ? function () { openChatBoxFromBanner('qchat', '', { view: 'zone' }); }
-              : (r === 'moments' ? openMomentsFromBanner : function () { openAppFromBanner(r); })),
+              : (r === 'moments' ? function () { openMomentsFromBanner(target || {}); } : function () { openAppFromBanner(r); })),
           at: Number(at) || Date.now(),
-          contactId: cid ? String(cid) : '', route: r
+          contactId: cid ? String(cid) : '', route: r,
+          postId: r === 'moments' && targetPost ? targetPost : ''
         });
       } catch (e) {}
       return;
@@ -709,6 +718,7 @@
         if (photos.length > 1) post.photos = photos;
       }
       H.S.moments.unshift(post);
+      ev._madePostId = post.id;
       /* 联系人自己发的动态：按设置概率在过一阵后从用户这边隐藏 / 删除；
          内容仍留在共享数据里（软隐藏），联系人手机里照样看得到 */
       if (ev.by && !ev.test) {
@@ -763,11 +773,12 @@
           if (photos.length > 1) shotPost.photos = photos;
         }
         H.S.moments.unshift(shotPost);
+        ev._madePostId = shotPost.id;
         H.saveFields(['moments']);
         queueSelfComment(shotPost, ev);
         /* 截图动态也按发圈口径提醒一条（测试发送不提醒），不然发了没人知道 */
         if (!ev.test) {
-          try { notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条截图动态', Number(ev.due) || Date.now(), ev.byId); } catch (e) {}
+          try { notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条截图动态', Number(ev.due) || Date.now(), ev.byId, 0, 'moments', { postId: shotPost.id }); } catch (e) {}
         }
         did = true;
       }
@@ -930,7 +941,7 @@
           if (ev.test) return;
           const text = String(ev.text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
           if (ev.kind === 'post') {
-            notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条新动态', Number(ev.due) || Date.now(), ev.byId);
+            notifySocial(ev.by, text ? '发了新动态：' + text : '发了一条新动态', Number(ev.due) || Date.now(), ev.byId, 0, 'moments', { postId: ev._madePostId || ev.postId || '' });
           } else if (ev.kind === 'vchat-post') {
             notifySocial(ev.by, text ? '发了新朋友圈：' + text : '发了一条新朋友圈', Number(ev.due) || Date.now(), ev.byId, 0, 'vchat', { view: 'moments' });
           } else if (ev.kind === 'qchat-post') {
@@ -938,7 +949,7 @@
           } else if (ev.kind === 'comment') {
             /* 回我的评论、在我动态下评论、TA 给自己追加评论，都走桌面前台横幅 */
             const verb = ev.to ? '回复了你：' : (ev.selfComment ? '追加了一条评论：' : '评论了你的动态：');
-            notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId);
+            notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId, 0, 'moments', { postId: ev.postId || '' });
           } else if (ev.kind === 'vchat-comment' || ev.kind === 'qchat-comment') {
             const verb = ev.to ? '回复了你：' : (ev.selfComment ? '追加了一条评论：' : '评论了你的动态：');
             notifySocial(ev.by, verb + (text || '刚刚留了一句'), Number(ev.due) || Date.now(), ev.byId, 0, ev.kind === 'vchat-comment' ? 'vchat' : 'qchat',

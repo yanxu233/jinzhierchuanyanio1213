@@ -5696,13 +5696,98 @@
     render();
   }
 
+  let pendingPostJumpTimer = 0;
+  function postNodeFor(id) {
+    if (!bodyEl || !bodyEl.isConnected) return null;
+    const pid = String(id || '');
+    if (!pid) return null;
+    const list = bodyEl.querySelectorAll('article.x-item[data-post], article.x-item[data-recall-item]');
+    for (let i = 0; i < list.length; i++) {
+      if ((list[i].dataset.post || list[i].dataset.recallItem || '') === pid) return list[i];
+    }
+    return null;
+  }
+  function ensureHomePostListed(pid) {
+    const list = homeList();
+    let idx = -1;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].id || '') === String(pid)) { idx = i; break; }
+    }
+    if (idx >= 0) {
+      const need = idx + 1;
+      if (shownOf('home') < need) listShown.home = need;
+    }
+    return idx;
+  }
   function jumpToPost(id) {
-    const node = Array.from(bodyEl.querySelectorAll('[data-post]')).filter(n => n.dataset.post === id)[0];
-    if (!node) return;
-    const sc = $('#x-scroll', bodyEl);
-    if (sc) sc.scrollTop = Math.max(0, node.offsetTop - 96);
-    node.classList.add('x-flash');
-    setTimeout(function () { node.classList.remove('x-flash'); }, 1200);
+    const pid = String(id || '');
+    if (!pid || !bodyEl || !bodyEl.isConnected || page !== 'home') return;
+    if (pendingPostJumpTimer) { clearTimeout(pendingPostJumpTimer); pendingPostJumpTimer = 0; }
+    let jumped = false;
+    const alignPost = function () {
+      const node = postNodeFor(pid);
+      if (!node) return false;
+      const sc = $('#x-scroll', bodyEl);
+      if (!sc) return false;
+      const delta = node.getBoundingClientRect().top - sc.getBoundingClientRect().top - 78;
+      if (Math.abs(delta) > 3) {
+        const before = sc.scrollTop;
+        const max = Math.max(0, sc.scrollHeight - sc.clientHeight);
+        sc.scrollTop = Math.max(0, Math.min(max, before + delta));
+        if (Math.abs(sc.scrollTop - before) > 0.5) return true;
+      }
+      return false;
+    };
+    const doScroll = function () {
+      const node = postNodeFor(pid);
+      if (!node) return false;
+      if (!jumped) {
+        jumped = true;
+        node.classList.add('x-flash');
+        setTimeout(function () { try { node.classList.remove('x-flash'); } catch (e) {} }, 1200);
+      }
+      /* 屏外帖子有 content-visibility:auto，滚动后上方高度会按真实内容重算一次；
+         所以定位做两拍：先滚到目标附近，下一帧 / 稍后再把残余偏移补掉。 */
+      const moved = alignPost();
+      if (moved) {
+        requestAnimationFrame(function () { alignPost(); });
+        setTimeout(alignPost, 80);
+        setTimeout(alignPost, 240);
+      }
+      return true;
+    };
+    if (doScroll()) return;
+    /* 时间线只同步画首屏 10 条，后面的按帧补；帖子不在首批 / 老帖子分页没铺到时，
+       先把它所在的列表长度补进 listShown 并启动分帧补页，再等节点出现后滚动定位。 */
+    const idx = ensureHomePostListed(pid);
+    if (idx < 0) return;
+    try { scheduleFeedFill('home', shownOf('home'), renderGen); } catch (e) {}
+    let tries = 0;
+    const wait = function () {
+      if (!bodyEl || !bodyEl.isConnected || H.current !== 'moments' || page !== 'home' || tries >= 100) {
+        pendingPostJumpTimer = 0;
+        return;
+      }
+      tries++;
+      if (doScroll()) { pendingPostJumpTimer = 0; return; }
+      pendingPostJumpTimer = setTimeout(wait, 60);
+    };
+    wait();
+  }
+  function gotoHomePost(id) {
+    const pid = String(id || '');
+    if (!pid) return;
+    page = 'home';
+    homeTab = 'foryou';
+    dmId = null;
+    dmVoiceOn = false;
+    sheetOpen = false;
+    lightbox = null;
+    closeMenu();
+    resetLists();
+    ensureHomePostListed(pid);
+    render();
+    jumpToPost(pid);
   }
 
   function commitSearch(q) {
@@ -5830,12 +5915,7 @@
     saveUI();
     const n = notifList().filter(x => x.id === id)[0];
     if (n && n.postId) {
-      page = 'home';
-      homeTab = 'foryou';
-      dmId = null;
-      sheetOpen = false;
-      render();
-      jumpToPost(n.postId);
+      gotoHomePost(n.postId);
     } else render();
   }
 
@@ -6696,6 +6776,13 @@
       try { H.social.flush(); } catch (e) {}
     }
     render();
+    if (H._momentsPost) {
+      const jumpPid = String(H._momentsPost);
+      H._momentsPost = '';
+      if (jumpPid) setTimeout(function () {
+        if (H.current === 'moments' && bodyEl && bodyEl.isConnected) gotoHomePost(jumpPid);
+      }, 0);
+    }
     if (!POV && typeof H.maybeStealPhone === 'function') {
       setTimeout(function () {
         try { H.maybeStealPhone(null, 'moments'); } catch (e) {}
@@ -7208,6 +7295,17 @@
     render();
   };
 
+  /* 通知点进来：直达对应动态并滚动定位（分页没铺到的帖子会自动补页后再定位） */
+  H.openMomentsPost = function (id) {
+    const pid = String(id || '');
+    if (!pid) return;
+    if (H.current !== 'moments' || !bodyEl || !bodyEl.isConnected) {
+      H._momentsPost = pid;
+      if (H.current !== 'moments' && typeof H.openApp === 'function') H.openApp('moments');
+      return;
+    }
+    gotoHomePost(pid);
+  };
   /* 动态互动通知点进来：直接落到「通知」页，而不是停在默认时间线看不到刚提示的内容 */
   H.openMomentsNotifs = function () {
     if (H.current !== 'moments') H.openApp('moments');

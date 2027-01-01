@@ -2668,16 +2668,22 @@ body.night .qc-zl-more{color:#f2f2f4;background:#232326}
    QQ 长按消息：顶部快捷贴表情 + 九宫格操作（仿 QQ 9.x 深色浮层）
    ============================================================ */
 .qc-mcol{position:relative}
+/* 贴表情角标贴在气泡外侧上角（不再垂直居中压住文字）：
+   气泡内边距 10px 14px，角标 30px、top -19px、外侧 -10px，
+   圆形下半部只落在气泡上/右侧留白区，任何机型字号下都不会盖到正文。 */
 .qc-react-badge{
-  position:absolute;top:50%;transform:translateY(-50%);z-index:2;
+  position:absolute;top:-19px;z-index:2;
   min-width:30px;height:30px;padding:0 3px;box-sizing:border-box;border-radius:15px;
   border:1px solid rgba(255,255,255,.6);background:var(--qc-wx-card);
   box-shadow:0 2px 8px -2px rgba(0,0,0,.24);
   display:grid;place-items:center;
+  transform:none;
 }
-.qc-msg.ta .qc-react-badge{right:-11px}
-.qc-msg.me .qc-react-badge{left:-11px}
-.qc-react-badge:active{transform:translateY(-50%) scale(.92)}
+.qc-msg.ta .qc-react-badge{right:-10px}
+.qc-msg.me .qc-react-badge{left:-10px}
+/* 给上方角标留出余地，避免压到上一条消息（跨机型 / 连续短消息都安全） */
+.qc-msg.qc-has-react{margin-top:14px}
+.qc-react-badge:active{transform:scale(.92)}
 .qc-react-badge-em{font-size:18px;line-height:1;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
 .qc-react-badge-img{width:24px;height:24px;object-fit:contain;display:block}
 body.night .qc-react-badge{background:#2b2d33;border-color:rgba(255,255,255,.18)}

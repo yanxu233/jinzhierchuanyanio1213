@@ -328,14 +328,31 @@
   width:100%;height:38px;padding:0 2px;border:0;border-bottom:1px dashed var(--paper-line);
   background:transparent;outline:none;color:var(--paper-ink);
   font-family:var(--serif);font-size:15px;font-weight:600;letter-spacing:.05em;
+  -webkit-appearance:none;appearance:none;box-shadow:none;border-radius:0;
 }
 .mb-title-input::placeholder{color:var(--paper-sub);font-weight:500}
+.mb-title-input::-webkit-search-cancel-button,
+.mb-title-input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
 .mb-body-input{
   display:block;width:100%;min-height:152px;margin-top:9px;padding:0 2px;
   border:0;background:transparent;outline:none;resize:vertical;
   color:var(--paper-ink);font-family:var(--serif);font-size:12.5px;line-height:2;letter-spacing:.03em;
+  -webkit-appearance:none;appearance:none;box-shadow:none;border-radius:0;
 }
 .mb-body-input::placeholder{color:var(--paper-sub)}
+.mb-compose-imgs-host:empty,.mb-stk-host:empty{display:none}
+/* 写信页触屏：点按钮 / 输入框不画焦点灰框（全局 :focus-visible 的 2px 灰环在手机上会被当成闪烁灰框），
+   也不加点击高亮；外观保持纸面原样。键盘操作仍保留可访问性。 */
+@media (hover:none),(pointer:coarse){
+  .mb-compose-app button:focus,
+  .mb-compose-app button:focus-visible,
+  .mb-compose-app input:focus,
+  .mb-compose-app input:focus-visible,
+  .mb-compose-app textarea:focus,
+  .mb-compose-app textarea:focus-visible{outline:none!important;box-shadow:none!important;}
+  .mb-compose-app button,.mb-compose-app .mb-paper-pick,.mb-compose-app .mb-stk-btn,
+  .mb-compose-app .mb-stk-tab,.mb-compose-app .mb-stk-cell{touch-action:manipulation;}
+}
 .mb-compose-foot{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
   padding-top:8px;border-top:1px dashed var(--paper-line);

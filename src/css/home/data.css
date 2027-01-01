@@ -374,6 +374,72 @@ body.night .pg-stats .st-tl-item::before{background:#ece9e1;box-shadow:0 0 0 3px
 .pg-storage .data-danger{flex-direction:row;flex-wrap:wrap}
 .pg-storage .data-danger + .rp-hint{margin-top:10px}
 
+/* ---------------- 一键修复（存储异常 / 页面卡顿） ---------------- */
+.fx-card .rp-badge.warn{color:#c8473f;font-weight:600}
+.fx-issues{display:flex;flex-direction:column;gap:6px}
+.fx-issue{
+  position:relative;padding:7px 10px 7px 24px;border-radius:10px;
+  font-size:10.5px;line-height:1.55;color:var(--ink-2);
+  background:#f7f7f6;border:1px solid rgba(38,36,31,.05);
+}
+.fx-issue::before{
+  content:"";position:absolute;left:10px;top:50%;width:6px;height:6px;
+  margin-top:-3px;border-radius:50%;background:#c9a24a;
+}
+.fx-issue.bad{
+  color:#8c3f31;background:rgba(168,74,58,.07);border-color:rgba(168,74,58,.18);
+}
+.fx-issue.bad::before{background:#c8473f}
+.fx-ok{
+  display:block;padding:7px 10px;border-radius:10px;
+  font-size:10.5px;line-height:1.6;color:var(--ink-2);
+  background:rgba(70,130,90,.07);border:1px solid rgba(70,130,90,.14);
+}
+body.night .fx-issue{background:#21232a;border-color:rgba(255,255,255,.06);color:var(--ink-3)}
+body.night .fx-issue.bad{background:rgba(200,71,63,.14);border-color:rgba(200,71,63,.25);color:#f0b7af}
+body.night .fx-ok{background:rgba(90,160,110,.12);border-color:rgba(90,160,110,.22);color:var(--ink-3)}
+body.night .fx-card .rp-badge.warn{color:#f08d84}
+
+/* 自动提示条（存储异常 / 掉帧时挂在桌面底部；在面板 / 聊天 / 手机 / 公告打开时先等着，
+   等回到桌面首页再停出来，不抢焦点也不盖输入栏） */
+.fx-bar{
+  position:fixed;left:12px;right:auto;max-width:calc(100vw - 24px);
+  bottom:calc(86px + var(--safe-b));z-index:340;
+  display:flex;align-items:center;gap:10px;
+  padding:10px 11px 10px 13px;border-radius:16px;
+  text-align:left;color:var(--ink,#26241f);
+  background:rgba(251,250,246,.96);
+  border:1px solid rgba(38,36,31,.1);
+  box-shadow:0 18px 34px -22px rgba(20,24,30,.42);
+  animation:fxBarUp .26s cubic-bezier(.22,.82,.3,1);
+}
+@keyframes fxBarUp{from{transform:translateY(14px);opacity:.4}to{transform:none;opacity:1}}
+.fx-bar[hidden]{display:none!important}
+.fx-bar-tx{flex:1;min-width:0}
+.fx-bar-tx b{display:block;font-size:11px;font-weight:650;letter-spacing:.02em;color:var(--ink)}
+.fx-bar-tx span{
+  display:block;margin-top:2px;font-size:9.5px;line-height:1.45;
+  color:var(--ink-3);word-break:break-word;
+}
+.fx-bar-acts{flex:none;display:flex;align-items:center;gap:6px}
+.fx-bar-run{
+  height:30px;padding:0 12px;border-radius:999px;white-space:nowrap;
+  background:#2b2a25;border:1px solid #2b2a25;color:#fbfaf6;
+  font-size:10.5px;font-weight:600;letter-spacing:.04em;cursor:pointer;
+  transition:transform .12s ease,opacity .15s ease;
+}
+.fx-bar-run:active{transform:scale(.96)}
+.fx-bar-run:disabled{opacity:.65;cursor:default}
+.fx-bar-x{
+  padding:6px 4px;font-size:10px;color:var(--ink-3);cursor:pointer;white-space:nowrap;
+}
+.fx-bar-x:active{color:var(--ink)}
+body.night .fx-bar{background:#1b1d22;border-color:rgba(255,255,255,.1);color:#ece9e1}
+body.night .fx-bar-tx b{color:#ece9e1}
+body.night .fx-bar-tx span,body.night .fx-bar-x{color:rgba(236,233,225,.55)}
+body.night .fx-bar-run{background:#ece9e1;border-color:#ece9e1;color:#17181d}
+@media(prefers-reduced-motion:reduce){.fx-bar{animation:none}.fx-bar-run:active{transform:none}}
+
 /* ---------------- 存档便签（进站提醒用，底部纸签） ----------------
    有用户数据且超过 7 天没导出（或从没导出过）时，从桌面底部停出一张
    信笺纸：左侧留出装订线，列出本机现有内容，

@@ -258,6 +258,10 @@
     var all = document.body ? document.body.getElementsByTagName('*') : [];
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
+      /* 写信页等带 data-kb-nopin 的滚动区不参与键盘贴底：光标由 ensureVisible 滚进视野，
+         否则刚打开写信点输入框会被当成贴底列表直接拽到底部。 */
+      if (el.hasAttribute && el.hasAttribute('data-kb-nopin')) continue;
+      try { if (el.closest && el.closest('[data-kb-nopin]')) continue; } catch (e) {}
       if (el.scrollHeight <= el.clientHeight + 20) continue;
       var cs = null;
       try { cs = getComputedStyle(el); } catch (e) { continue; }

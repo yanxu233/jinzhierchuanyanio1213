@@ -7,6 +7,7 @@
   const esc = H.esc;
   const S = window.Y.store;
   let storageHealthSync = null;
+  let repairPaintSync = null;
 
   /* ---------------- 存储 ---------------- */
   const LABELS = {
@@ -618,6 +619,25 @@
           '存了多少、占多少、备份与清空都在这里。导出只写到本机文件，所有内容不会上传。') +
 
         '<div class="rp-group">' +
+          '<h4 class="rp-gt"><span>00</span>一键修复</h4>' +
+          '<div class="rp-card fx-card">' +
+            '<div class="rp-top">' +
+              '<span class="rp-name">存储异常 / 页面卡顿</span>' +
+              '<span class="rp-badge" data-fx-badge>检查中…</span>' +
+            '</div>' +
+            '<div class="rp-fields">' +
+              '<div class="fx-issues" data-fx-issues><span class="fx-ok">正在检查存储与缓存…</span></div>' +
+              '<div class="id-acts">' +
+                '<button class="id-btn dark" id="d-repair" type="button">一键修复</button>' +
+                '<button class="id-btn ghost" id="d-repair-check" type="button">重新检查</button>' +
+              '</div>' +
+              '<div class="rp-hint" id="d-repair-note" hidden></div>' +
+              '<p class="rp-hint">手机网页保存失败、空间不足或明显卡顿时点一下：只做不丢数据的安全动作——重试并写盘还没保存的改动 → 清掉旧版离线缓存、孤立分块、没有引用的图片 → 释放图片显示缓存与聊天解析缓存 → 开启流畅模式 → 自动刷新页面。不会删除聊天记录、字卡、照片、动态或设置。</p>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="rp-group">' +
           '<h4 class="rp-gt"><span>01</span>概览</h4>' +
           '<div class="rp-card"><div class="rp-grid stat-grid">' +
             stat(H.S.cards.length, '字卡') + stat(H.S.favs.length, '收藏') +
@@ -844,6 +864,7 @@
 
       if (healthEl) healthEl.textContent = healthText();
       syncHealthUI();
+      paintRepair();
     }
 
     function healthText() {
@@ -1325,6 +1346,66 @@
       }
     });
 
+    /* ---------- 一键修复（存储异常 / 页面卡顿） ---------- */
+    function paintRepair() {
+      if (!el || !el.isConnected) return;
+      const badge = el.querySelector('[data-fx-badge]');
+      const box = el.querySelector('[data-fx-issues]');
+      if (!badge || !box) return;
+      detectRepair().then(function (r) {
+        if (!document.contains(el) || !document.contains(box)) return;
+        const n = r.issues.length;
+        badge.textContent = n ? ('发现 ' + n + ' 项') : '状态正常';
+        badge.classList.toggle('warn', n > 0);
+        if (!n) {
+          box.innerHTML = '<span class="fx-ok">存储写入、缓存与内存都正常；页面卡顿或数据异常时，点「一键修复」会清理缓存并刷新。</span>';
+          return;
+        }
+        box.innerHTML = r.issues.map(function (it) {
+          return '<div class="fx-issue ' + (it.level === 'bad' ? 'bad' : 'warn') + '">' + esc(it.text) + '</div>';
+        }).join('');
+      }, function () {});
+    }
+    repairPaintSync = paintRepair;
+    let repairBusy = false;
+    const repairBtn = $('#d-repair', el);
+    const repairNote = $('#d-repair-note', el);
+    if (repairBtn) repairBtn.addEventListener('click', async function () {
+      if (repairBusy || repairRunning) return;
+      repairBusy = true;
+      repairBtn.disabled = true;
+      const oldLabel = repairBtn.textContent;
+      repairBtn.textContent = '正在修复…';
+      if (repairNote) { repairNote.hidden = false; repairNote.textContent = '正在检查存储与缓存…'; }
+      const res = await runRepair({
+        trigger: 'storage-page',
+        reload: true,
+        onStep: function (text) {
+          if (repairBtn) repairBtn.textContent = text;
+          if (repairNote) repairNote.textContent = text;
+        },
+        beforeReload: function (report) {
+          if (repairNote) repairNote.textContent = (report.summary || '修复完成') + '；正在刷新页面…';
+        }
+      });
+      repairBusy = false;
+      if (res && res.ok && res.reload) return;
+      if (repairBtn) { repairBtn.disabled = false; repairBtn.textContent = oldLabel; }
+      if (repairNote) {
+        repairNote.hidden = false;
+        repairNote.textContent = (res && res.warn) ? res.warn : ((res && res.summary) ? res.summary : '修复没有完成，请稍后再试');
+      }
+      try { paintStorage(); } catch (e) {}
+      paintRepair();
+    });
+    const repairCheckBtn = $('#d-repair-check', el);
+    if (repairCheckBtn) repairCheckBtn.addEventListener('click', function () {
+      const note = $('#d-repair-note', el);
+      if (note) note.hidden = true;
+      paintRepair();
+      H.toast('已重新检查');
+    });
+
     paintStorage();
   }
 
@@ -1666,9 +1747,467 @@
     }
   }
 
+  /* ---------------- 一键修复（存储异常 / 页面卡顿） ----------------
+     手机网页上常见两类问题：
+       1. 写入失败 / 退回原生小缓存 / 配额将满 / 旧缓存与孤立分块越积越多；
+       2. 长时间使用后图片显示缓存、聊天解析缓存堆在内存里，页面发闷掉帧。
+     修复只做「不丢数据」的安全动作，不删除聊天记录、字卡、照片、动态与设置；
+     清理完会刷新页面，把内存和运行状态一次性还原干净。 */
+  const REPAIR_KEY = 'yanio.repair.v1';
+  let repairRunning = false;
+  let lastSaveFail = null;
+
+  function repairStore() {
+    try { return JSON.parse(sessionStorage.getItem(REPAIR_KEY) || 'null') || {}; } catch (e) { return {}; }
+  }
+  function repairStoreSave(o) {
+    try { sessionStorage.setItem(REPAIR_KEY, JSON.stringify(o || {})); } catch (e) {}
+  }
+  function storageHealth() {
+    try {
+      const ys = window.YanioStorage;
+      return ys && typeof ys.health === 'function' ? ys.health() : null;
+    } catch (e) { return null; }
+  }
+  function repairPerfOn() {
+    try {
+      if (window.YanioControl && typeof window.YanioControl.perfOn === 'function') return !!window.YanioControl.perfOn();
+      const sys = JSON.parse(localStorage.getItem('yanio.system.v1') || '{}');
+      return !(sys && sys.perf && sys.perf.on === false);
+    } catch (e) { return true; }
+  }
+  function probeIdb() {
+    return new Promise(function (resolve) {
+      if (!window.indexedDB) return resolve({ ok: false, reason: '这台浏览器不支持' });
+      let settled = false;
+      const done = function (v) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      };
+      const timer = setTimeout(function () { done({ ok: false, reason: '打开超时' }); }, 3500);
+      let req;
+      try { req = indexedDB.open('yanio-state', 1); }
+      catch (e) { return done({ ok: false, reason: '被浏览器拦截' }); }
+      req.onupgradeneeded = function () {
+        try {
+          const db = req.result;
+          if (db && !db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        } catch (e) {}
+      };
+      req.onsuccess = function () {
+        const db = req.result;
+        try {
+          if (!db.objectStoreNames.contains('kv')) throw new Error('no-store');
+          const tx = db.transaction('kv', 'readonly');
+          const r = tx.objectStore('kv').get('yanio.chat.v1');
+          r.onsuccess = function () { try { db.close(); } catch (e) {} done({ ok: true }); };
+          r.onerror = function () { try { db.close(); } catch (e) {} done({ ok: false, reason: '读取失败' }); };
+        } catch (e) {
+          try { db.close(); } catch (e2) {}
+          done({ ok: false, reason: '读取失败' });
+        }
+      };
+      req.onerror = function () {
+        done({ ok: false, reason: (req.error && req.error.name === 'QuotaExceededError') ? '空间不足' : '打开失败' });
+      };
+      req.onblocked = function () { done({ ok: false, reason: '被其它页面占用' }); };
+    });
+  }
+  function flushWithTimeout(ms) {
+    return new Promise(function (resolve) {
+      let done = false;
+      const timer = setTimeout(function () { if (!done) { done = true; resolve(false); } }, ms || 5000);
+      let p;
+      try {
+        p = window.YanioStorage && typeof window.YanioStorage.flush === 'function' ? window.YanioStorage.flush() : true;
+      } catch (e) { p = false; }
+      Promise.resolve(p).then(function (v) {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        resolve(v !== false);
+      }, function () {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        resolve(false);
+      });
+    });
+  }
+
+  async function detectRepair() {
+    const health = storageHealth();
+    const issues = [];
+    let quota = null;
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        const q = await navigator.storage.estimate();
+        if (q && q.quota > 0) {
+          quota = { usage: q.usage || 0, quota: q.quota, pct: Math.round((q.usage || 0) / q.quota * 100) };
+        }
+      }
+    } catch (e) {}
+    if (health) {
+      if (health.mode === 'native') {
+        issues.push({ level: 'bad', text: '大容量存储暂时打不开，已退回浏览器小缓存（容易满、也更容易卡）' });
+      } else if (!health.ok || health.retryCount > 0) {
+        issues.push({
+          level: 'bad',
+          text: '有保存还没写进去' + (health.retryCount ? '（' + health.retryCount + ' 项待重试，数据还在内存里）' : '')
+        });
+      }
+    }
+    const wl = walStats();
+    if (wl && wl.count > 0) {
+      issues.push({ level: 'warn', text: '遗留 ' + wl.count + ' 项临时写盘日志（约 ' + fmt(wl.bytes || 0) + '），修复时会校验并清理' });
+    }
+    let saveFail = lastSaveFail;
+    try {
+      const ssAt = Number(window.__yanioSaveFailAt) || 0;
+      if (ssAt && (!saveFail || ssAt > saveFail.at)) saveFail = { at: ssAt, msg: String(window.__yanioSaveFailMsg || '') };
+    } catch (e) {}
+    if (saveFail && Date.now() - (Number(saveFail.at) || 0) < 15 * 60 * 1000) {
+      issues.push({ level: 'bad', text: '最近有改动没保存上' + (saveFail.msg ? '：' + saveFail.msg : '') });
+    }
+    if (quota && quota.pct >= 80) {
+      issues.push({
+        level: quota.pct >= 92 ? 'bad' : 'warn',
+        text: '浏览器存储空间已用 ' + quota.pct + '%（' + fmt(quota.usage) + ' / ' + fmt(quota.quota) + '）'
+      });
+    }
+    let perfOff = false;
+    try { perfOff = !repairPerfOn(); } catch (e) {}
+    if (perfOff) issues.push({ level: 'warn', text: '流畅模式已关闭，旧手机 / 低配更容易卡顿' });
+    let lagAt = 0;
+    try { lagAt = Number(window.__yanioLagAt) || 0; } catch (e) {}
+    if (lagAt && Date.now() - lagAt < 10 * 60 * 1000) {
+      issues.push({ level: 'warn', text: '刚才检测到明显掉帧，刷新一次可以释放内存与缓存' });
+    }
+    return { issues: issues, health: health, quota: quota, perfOn: !perfOff, wal: wl, lagAt: lagAt };
+  }
+
+  async function runRepair(opts) {
+    opts = opts || {};
+    if (repairRunning) return { ok: false, busy: true, warn: '正在修复中，请稍候' };
+    repairRunning = true;
+    const step = typeof opts.onStep === 'function' ? opts.onStep : function () {};
+    const report = { at: Date.now(), ok: true, actions: [], freed: 0, warn: '', mode: '', reload: false, summary: '' };
+    try {
+      const ys = window.YanioStorage;
+      step('正在重试保存…');
+      try { if (ys && typeof ys.retry === 'function') ys.retry(); } catch (e) {}
+      let flushed = await flushWithTimeout(5000);
+      const beforeH = storageHealth();
+      const beforeBad = !!(beforeH && (beforeH.mode === 'native' || !beforeH.ok || beforeH.retryCount > 0));
+      if (flushed && !beforeBad) report.actions.push('保存已写盘');
+
+      step('正在清理旧缓存与无用图片…');
+      try {
+        const oc = await pruneOfflineCache();
+        if (oc && oc.removed) {
+          report.freed += oc.bytes || 0;
+          report.actions.push('旧版离线缓存 ' + oc.removed + ' 项');
+        }
+      } catch (e) {}
+      try {
+        if (ys && typeof ys.gcChunks === 'function') {
+          await flushWithTimeout(2000);
+          const cg = await ys.gcChunks();
+          if (cg && cg.removed) {
+            report.freed += cg.bytes || 0;
+            report.actions.push('孤立分块 ' + cg.removed + ' 块');
+          }
+        }
+      } catch (e) {}
+      try {
+        if (S.media && typeof S.media.cleanOrphans === 'function') {
+          const or = await S.media.cleanOrphans();
+          if (or && or.removed) {
+            report.freed += or.removedBytes || 0;
+            report.actions.push('无引用图片 ' + or.removed + ' 张');
+          }
+        }
+      } catch (e) {}
+
+      step('正在释放内存缓存…');
+      try { if (S.media && typeof S.media.releaseMemory === 'function') S.media.releaseMemory({ hard: true }); } catch (e) {}
+      try { if (typeof S.dropChatCache === 'function') S.dropChatCache(); } catch (e) {}
+      report.actions.push('已释放内存缓存');
+
+      let perfWasOff = false;
+      try { perfWasOff = !repairPerfOn(); } catch (e) {}
+      if (perfWasOff) {
+        try {
+          const sys = window.YanioSystem;
+          if (sys && typeof sys.get === 'function' && typeof sys.update === 'function') {
+            const cur = sys.get() || {};
+            const perf = Object.assign({}, cur.perf || {}, { on: true });
+            sys.update('perf', perf);
+            if (window.YanioControl && typeof window.YanioControl.applyPerfMode === 'function') {
+              window.YanioControl.applyPerfMode();
+            }
+            report.actions.push('已开启流畅模式');
+          }
+        } catch (e) {}
+      }
+
+      step('正在确认保存状态…');
+      try { if (ys && typeof ys.retry === 'function') ys.retry(); } catch (e) {}
+      flushed = await flushWithTimeout(6000);
+      const afterH = storageHealth();
+      const stillBad = !!(afterH && afterH.mode !== 'native' && (!afterH.ok || afterH.retryCount > 0));
+      let localOk = true;
+      try {
+        localStorage.setItem('yanio.diag.probe', '1');
+        localStorage.removeItem('yanio.diag.probe');
+      } catch (e) { localOk = false; }
+      report.mode = afterH ? afterH.mode : '';
+      report.ok = !!(flushed && !stillBad && localOk);
+      if (!report.ok) {
+        report.warn = !localOk
+          ? '浏览器存储写入失败：可能空间不足或处于无痕模式，请先导出完整备份'
+          : (afterH && afterH.mode === 'native'
+            ? '大容量存储暂时打不开，已退回小缓存；先导出完整备份，稍后再试'
+            : '还有保存没写进去（数据仍在内存里），先别关页面，请导出完整备份后重试');
+        step('保存还遇到问题');
+        return report;
+      }
+      lastSaveFail = null;
+      try { window.__yanioSaveFailAt = 0; window.__yanioSaveFailMsg = ''; } catch (e) {}
+      if (afterH && afterH.mode === 'native') {
+        const probe = await probeIdb();
+        if (probe.ok) {
+          report.actions.push('大容量存储已恢复可用');
+        } else {
+          report.warn = '大容量存储暂时仍不可用（' + (probe.reason || '原因未知') + '）；刷新后会自动再试，建议先到下方导出备份';
+          report.actions.push('刷新后会重试大容量存储');
+        }
+      }
+      const summary = (report.actions.length ? report.actions.join(' · ') : '检查完成，没有需要清理的') +
+        (report.freed > 0 ? ' · 释放约 ' + fmt(report.freed) : '');
+      report.summary = summary;
+      report.reload = opts.reload !== false;
+      if (report.reload) {
+        const prev = repairStore();
+        prev.last = { at: Date.now(), text: '一键修复完成：' + summary + '，页面已刷新', warn: report.warn || '' };
+        prev.barSnoozeUntil = Date.now() + 30 * 60 * 1000;
+        repairStoreSave(prev);
+        step('修复完成，正在刷新…');
+        if (typeof opts.beforeReload === 'function') {
+          try { opts.beforeReload(report); } catch (e) {}
+        }
+        setTimeout(function () { try { location.reload(); } catch (e) {} }, 650);
+      }
+      return report;
+    } catch (e) {
+      report.ok = false;
+      report.warn = '修复过程中出错：' + (e && e.message ? e.message : '未知错误');
+      return report;
+    } finally {
+      repairRunning = false;
+    }
+  }
+
+  /* ---------------- 自动提示条（存储异常 / 掉帧） ---------------- */
+  let fixBarEl = null;
+  let fixBarTimer = 0;
+  let fixBarPending = null;
+  let fixBarKind = '';
+  let barStateTimer = 0;
+  function canAutoBar() {
+    try {
+      if (document.hidden) return false;
+      const boot = document.getElementById('boot-layer');
+      if (boot && !boot.classList.contains('done')) return false;
+      const gate = document.getElementById('beta-gate');
+      if (gate && !gate.hidden) return false;
+      const panel = document.getElementById('panel');
+      if (panel && !panel.hidden) return false;
+      if (document.querySelector('.ctrl-layer.on,.notice-layer:not([hidden]),.nv-layer:not([hidden]),.br-mask:not([hidden])')) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+  function placeFixBar(el) {
+    if (!el) return;
+    try {
+      const home = document.getElementById('home');
+      const r = home ? home.getBoundingClientRect() : null;
+      if (!r || r.width <= 0) return;
+      const vw = window.innerWidth || 0;
+      const pad = 12;
+      let safeB = 0;
+      try { safeB = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-b')) || 0; } catch (e) {}
+      el.style.left = Math.round(Math.max(0, r.left + pad)) + 'px';
+      el.style.right = 'auto';
+      el.style.width = Math.max(120, Math.round(Math.min(r.width - pad * 2, vw - pad * 2))) + 'px';
+      el.style.bottom = Math.round(Math.max(0, window.innerHeight - r.bottom) + 86 + safeB) + 'px';
+    } catch (e) {}
+  }
+  function ensureFixBar() {
+    if (fixBarEl && fixBarEl.parentNode) return fixBarEl;
+    /* 挂到 body 而不是 #home：.home 自带 isolation:isolate 会把它关在层叠上下文里，
+       压不过 z-index:300 的聊天 / 手机 iframe 视图（与控制中心通知横幅同一处理） */
+    const host = document.body || document.getElementById('home');
+    const el = document.createElement('div');
+    el.className = 'fx-bar';
+    el.id = 'fxBar';
+    el.hidden = true;
+    el.setAttribute('role', 'status');
+    el.innerHTML =
+      '<div class="fx-bar-tx"><b data-fx-bar-t>遇到一点问题</b><span data-fx-bar-s></span></div>' +
+      '<div class="fx-bar-acts">' +
+        '<button type="button" class="fx-bar-run" data-fx-bar-run>一键修复</button>' +
+        '<button type="button" class="fx-bar-x" data-fx-bar-x>稍后</button>' +
+      '</div>';
+    el.addEventListener('click', function (ev) {
+      if (ev.target.closest('[data-fx-bar-x]')) {
+        const st = repairStore();
+        st.barSnoozeUntil = Date.now() + 30 * 60 * 1000;
+        repairStoreSave(st);
+        fixBarPending = null;
+        if (fixBarEl) fixBarEl.hidden = true;
+        fixBarKind = '';
+        return;
+      }
+      if (ev.target.closest('[data-fx-bar-run]')) {
+        const btn = el.querySelector('[data-fx-bar-run]');
+        if (!btn || btn.disabled || repairRunning) return;
+        btn.disabled = true;
+        btn.textContent = '修复中…';
+        const sub = el.querySelector('[data-fx-bar-s]');
+        runRepair({
+          trigger: 'fix-bar',
+          reload: true,
+          onStep: function (text) {
+            if (sub) sub.textContent = text;
+            btn.textContent = /刷新/.test(text) ? '正在刷新…' : '修复中…';
+          }
+        }).then(function (res) {
+          if (res && res.ok && res.reload) return;
+          btn.disabled = false;
+          btn.textContent = '稍后再试';
+          if (sub) sub.textContent = (res && res.warn) || '修复没有完成，可到 控制中心 → 数据 导出备份后再试';
+        }, function () {
+          btn.disabled = false;
+          btn.textContent = '稍后再试';
+          if (sub) sub.textContent = '修复没有完成，可到 控制中心 → 数据 导出备份后再试';
+        });
+      }
+    });
+    host.appendChild(el);
+    fixBarEl = el;
+    return el;
+  }
+  function scheduleFixBar() {
+    if (fixBarTimer) return;
+    let left = 80;
+    const tick = function () {
+      fixBarTimer = 0;
+      if (!fixBarPending) return;
+      if (canAutoBar()) {
+        const p = fixBarPending;
+        fixBarPending = null;
+        showFixBar(p.kind, p.title, p.sub);
+        return;
+      }
+      if (--left <= 0) { fixBarPending = null; return; }
+      fixBarTimer = setTimeout(tick, 1500);
+    };
+    fixBarTimer = setTimeout(tick, 1500);
+  }
+  function showFixBar(kind, title, sub) {
+    const st = repairStore();
+    if (st.barSnoozeUntil && Date.now() < Number(st.barSnoozeUntil)) return;
+    fixBarPending = { kind: kind, title: title || '遇到一点问题', sub: sub || '' };
+    if (!canAutoBar()) { scheduleFixBar(); return; }
+    const el = ensureFixBar();
+    fixBarPending = null;
+    fixBarKind = kind;
+    const t = el.querySelector('[data-fx-bar-t]');
+    const s = el.querySelector('[data-fx-bar-s]');
+    const btn = el.querySelector('[data-fx-bar-run]');
+    if (t) t.textContent = title || '遇到一点问题';
+    if (s) s.textContent = sub || '';
+    if (btn) { btn.disabled = false; btn.textContent = '一键修复'; }
+    placeFixBar(el);
+    el.hidden = false;
+  }
+  function checkStorageBar() {
+    try {
+      const h = storageHealth();
+      if (!h) return;
+      if (h.mode === 'native') {
+        showFixBar('storage-native', '大容量存储暂时不可用', '已退回浏览器小缓存，点一下重试并刷新恢复');
+      } else if (!h.ok || h.retryCount > 0) {
+        showFixBar('storage-fail', '保存遇到问题',
+          (h.retryCount ? '还有 ' + h.retryCount + ' 项没写进去，' : '') + '数据还在内存里，点一下重试并清理缓存');
+      }
+    } catch (e) {}
+  }
+  function showRepairResultToast(tries) {
+    tries = tries || 0;
+    if (!(H && typeof H.toast === 'function') && tries < 20) {
+      setTimeout(function () { showRepairResultToast(tries + 1); }, 400);
+      return;
+    }
+    try {
+      const st = repairStore();
+      if (!st.last) return;
+      const at = Number(st.last.at) || 0;
+      const text = String(st.last.text || '');
+      const warn = String(st.last.warn || '');
+      delete st.last;
+      if (st.barSnoozeUntil && st.barSnoozeUntil < Date.now()) delete st.barSnoozeUntil;
+      if (Object.keys(st).length) repairStoreSave(st);
+      else { try { sessionStorage.removeItem(REPAIR_KEY); } catch (e) {} }
+      if (!text || Date.now() - at > 90000) return;
+      if (H && typeof H.toast === 'function') H.toast(text + (warn ? '（' + warn + '）' : ''), 5200);
+    } catch (e) {}
+  }
+
+  window.YanioRepair = {
+    status: detectRepair,
+    run: runRepair,
+    health: storageHealth,
+    busy: function () { return repairRunning; }
+  };
+
+  function handleSaveFail(d) {
+    if (!d) return;
+    const at = Number(d.at) || Date.now();
+    const msg = String(d.msg || '');
+    if (!lastSaveFail || at >= lastSaveFail.at) lastSaveFail = { at: at, msg: msg };
+    try { window.__yanioSaveFailAt = at; window.__yanioSaveFailMsg = msg; } catch (e) {}
+    if (repairPaintSync) { try { repairPaintSync(); } catch (e) {} }
+    if (repairRunning) return;
+    showFixBar('save-fail', '有改动没保存上', '数据还在内存里，点一下重试并清理缓存');
+  }
+
   try {
     window.addEventListener('yanio-storage-state', function () {
       if (storageHealthSync) { try { storageHealthSync(); } catch (e) {} }
+      if (repairPaintSync) { try { repairPaintSync(); } catch (e) {} }
+      if (barStateTimer) clearTimeout(barStateTimer);
+      barStateTimer = setTimeout(checkStorageBar, 700);
+    });
+    window.addEventListener('yanio-save-fail', function (e) { handleSaveFail(e && e.detail); });
+    window.addEventListener('message', function (e) {
+      try {
+        if (!e || e.origin !== location.origin) return;
+        const d = e.data;
+        if (!d || d.type !== 'yanio:save-fail') return;
+        handleSaveFail({ at: d.at, msg: d.msg });
+      } catch (err) {}
+    });
+    window.addEventListener('yanio-lag', function () {
+      if (repairRunning) return;
+      showFixBar('lag', '页面有点卡', '点一下释放缓存、开启流畅模式并刷新');
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) setTimeout(checkStorageBar, 800);
+    });
+    window.addEventListener('resize', function () {
+      if (fixBarEl && !fixBarEl.hidden) placeFixBar(fixBarEl);
     });
   } catch (e) {}
 
@@ -1676,13 +2215,16 @@
 
   /* 进站 3 秒后检查一次；在开屏 / 公告 / 面板让路后，再从桌面底部停出便签。
      之后每 15 分钟（页面可见时）复查一次配额与备份提醒。 */
+  showRepairResultToast();
   setTimeout(function () { checkBackupRemind(0); }, 3000);
+  setTimeout(function () { checkStorageBar(); }, 3800);
   setTimeout(function () { checkAutoClean(); }, 7000);
   setInterval(function () {
     try {
       if (document.visibilityState !== 'hidden') {
         checkBackupRemind(0);
         checkAutoClean();
+        checkStorageBar();
       }
     } catch (e) {}
   }, 15 * 60 * 1000);

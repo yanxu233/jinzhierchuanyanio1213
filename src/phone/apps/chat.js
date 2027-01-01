@@ -3,6 +3,29 @@
 (function () {
   const Y = window.Y;
   let bound = false;
+  let activeFrame = null;
+  let revealTimer = 0;
+  function markReady() {
+    if (revealTimer) { clearTimeout(revealTimer); revealTimer = 0; }
+    const wrap = activeFrame && activeFrame.closest ? activeFrame.closest('.pov-chat-wrap') : null;
+    if (wrap) wrap.classList.add('is-ready');
+  }
+  function armFrame(frame) {
+    if (!frame) return;
+    activeFrame = frame;
+    const wrap = frame.closest ? frame.closest('.pov-chat-wrap') : null;
+    if (wrap) wrap.classList.remove('is-ready');
+    if (revealTimer) { clearTimeout(revealTimer); revealTimer = 0; }
+    if (!frame.dataset.chatBound) {
+      frame.dataset.chatBound = '1';
+      frame.addEventListener('load', function () {
+        /* 聊天页真正 hydrated 会发 yanio:view-ready；这里留个兜底，慢/异常时也能看到内容 */
+        if (revealTimer) clearTimeout(revealTimer);
+        revealTimer = setTimeout(markReady, 1400);
+      });
+    }
+    revealTimer = setTimeout(markReady, 2600);
+  }
 
   /* 和主站构建号同源（不再写死旧版本串，免得缓存里拿到上一版聊天页） */
   function chatSrc() {
@@ -57,7 +80,10 @@
       return {
         bare: true,
         title: '聊天',
-        body: '<iframe class="pov-chat-frame" src="' + chatSrc() + '" title="梦角的聊天" allow="microphone; camera"></iframe>'
+        body: '<div class="pov-chat-wrap">' +
+          '<div class="pov-chat-load" aria-hidden="true">正在打开聊天…</div>' +
+          '<iframe class="pov-chat-frame" src="' + chatSrc() + '" title="梦角的聊天" allow="microphone; camera"></iframe>' +
+        '</div>'
       };
     },
 
@@ -77,17 +103,32 @@
             } catch (err) {}
           }
         });
+        window.addEventListener('message', function (e) {
+          if (!activeFrame || !e || e.source !== activeFrame.contentWindow) return;
+          if (e.data && e.data.type === 'yanio:view-ready' && e.data.kind === 'chat') markReady();
+        });
         window.addEventListener('yanio:contact-switched', function () {
           const f = document.querySelector('.pov-chat-frame');
-          if (f) { try { f.src = chatSrc(); } catch (err) {} }
+          if (f) {
+            armFrame(f);
+            try { f.src = chatSrc(); } catch (err) {}
+          }
         });
       }
       const frame = root.querySelector('.pov-chat-frame');
       if (frame) {
-        frame.addEventListener('load', function () {
-          try { frame.contentWindow.postMessage('yanio:shown', '*'); } catch (e) {}
-        });
+        armFrame(frame);
+        if (!frame.dataset.chatShown) {
+          frame.dataset.chatShown = '1';
+          frame.addEventListener('load', function () {
+            try { frame.contentWindow.postMessage('yanio:shown', '*'); } catch (e) {}
+          });
+        }
       }
+    },
+    stop() {
+      if (revealTimer) { clearTimeout(revealTimer); revealTimer = 0; }
+      activeFrame = null;
     }
   });
 })();

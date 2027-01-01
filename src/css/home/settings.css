@@ -575,9 +575,10 @@ body.night .cb-m-cell.on{background:#ece9e1;color:#17181d;border-color:#ece9e1}
 body.night .cb-m-ov{color:rgba(236,233,225,.5)}
 body.night .cb-m-ov.on{color:#ece9e1}
 
-/* ---------------- 回复设置：跟随当前聊天框 ---------------- */
+/* ---------------- 回复设置：主动消息发到哪 ---------------- */
+.rp-follow-seg{margin-bottom:10px}
+.rp-follow-follow[hidden],.rp-follow-manual[hidden]{display:none!important}
 .rp-follow-manual{margin-top:12px;padding-top:12px;border-top:1px dashed rgba(38,36,31,.12)}
-.rp-follow-manual[hidden]{display:none!important}
 .rp-follow-manual .cb-chips{margin-top:0}
 .rp-follow-manual .rp-grid{margin-top:10px}
 body.night .rp-follow-manual{border-top-color:rgba(255,255,255,.12)}

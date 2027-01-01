@@ -702,7 +702,7 @@
       '<div class="rp-hero">' +
         '<span class="rp-hero-k">PROACTIVE</span>' +
         '<h3 class="rp-hero-t">TA 主动找我</h3>' +
-        '<p class="rp-hero-p">放着一阵没说话，TA 会自己找上门。默认跟随你正在聊的聊天框（可在「回复」页关闭）；允许在哪些聊天框主动发消息可在「聊天框」页统一控制，多联系人时可直接在下方「批量权限」一次改全部联系人的七个聊天框。</p>' +
+        '<p class="rp-hero-p">放着一阵没说话，TA 会自己找上门。默认跟随你正在聊的聊天框，也可以在「回复」页选择「自由挑选聊天框」，让 TA 在你勾选的七个聊天框之间轮流主动发；允许在哪些聊天框主动发消息可在「聊天框」页统一控制，多联系人时可直接在下方「批量权限」一次改全部联系人的七个聊天框。</p>' +
       '</div>' +
       '<div class="rp-jump">' +
         '<button type="button" data-pro-jump="g-pro">开关</button>' +
@@ -718,7 +718,9 @@
             rsw('proactive.on', p.on) +
           '</div>' +
           '<div class="rp-fields">' +
-            '<p class="rp-hint">打开后，安静超过下面的随机间隔，TA 就会按概率先开口。</p>' +
+            '<p class="rp-hint">打开后，安静超过下面的随机间隔，TA 就会按概率先开口。默认发到你正在聊的聊天框，想让它也能发到其他聊天框，可在「回复」页的「主动消息发到哪」里改成自由挑选。</p>' +
+            '<div class="add-row"><span class="rp-hint add-note">主动消息发到哪些聊天框？</span>' +
+            '<button class="id-btn" type="button" id="pro-follow-jump">选择主动聊天框</button></div>' +
           '</div>' +
         '</div>'
       ) +
@@ -786,6 +788,15 @@
   function bindRelay(el) {
     if (!H.relay) return;
     el.addEventListener('click', function (e) {
+      if (e.target.closest('#pro-follow-jump')) {
+        settingsTab = 'reply';
+        paintSettings(el);
+        try {
+          const g = el.querySelector('[data-rp-group="g-follow"]');
+          if (g) el.scrollTop = el.scrollTop + g.getBoundingClientRect().top - el.getBoundingClientRect().top - 6;
+        } catch (err) {}
+        return;
+      }
       const jump = e.target.closest('[data-pro-jump]');
       if (jump) {
         const g = el.querySelector('[data-rp-group="' + jump.dataset.proJump + '"]');
@@ -1985,8 +1996,24 @@
     seedNickLibs();
     const cid = identCid();
     el.querySelectorAll('[data-id-contact]').forEach(function (b) {
-      b.classList.toggle('on', b.dataset.idContact === cid);
+      const id = b.dataset.idContact;
+      b.classList.toggle('on', id === cid);
+      const nm = identContactName(id);
+      if (b.textContent !== nm) b.textContent = nm;
     });
+    el.querySelectorAll('.set-contact-chip').forEach(function (b) {
+      const id = b.dataset.setCid;
+      const nm = identContactName(id);
+      if (nm && b.textContent !== nm) b.textContent = nm;
+      b.classList.toggle('on', id === identCid());
+    });
+    const peerGroupTitle = el.querySelector('[data-rp-group="id-g-peer"] .rp-gt');
+    if (peerGroupTitle) {
+      const nm = identContactName(cid);
+      const want = '联系人名片 · ' + nm;
+      const txtNode = peerGroupTitle.lastChild;
+      if (txtNode && txtNode.nodeType === 3 && txtNode.nodeValue !== want) txtNode.nodeValue = want;
+    }
     el.querySelectorAll('[data-id-name]').forEach(function (input) {
       if (document.activeElement === input) return;
       const t = parseTarget(input.dataset.idName);
@@ -2081,8 +2108,9 @@
       nameEdit = { target: target, oldValue: oldValue, oldMomentsPeer: oldMomentsPeer, cid: cid };
     }
     pendingName = { target: target, value: value, remember: false, cid: cid };
-    if (nameTimer) clearTimeout(nameTimer);
-    nameTimer = setTimeout(commitPendingName, 300);
+    /* 不在每次按键后自动提交：提交会触发 contacts-changed / 重绘，手机上会把键盘顶掉。
+       等失焦（focusout / change）、回车、切联系人 / 切页签 / 关面板时再统一保存。 */
+    if (nameTimer) { clearTimeout(nameTimer); nameTimer = 0; }
   }
 
   function bindIdentity(el) {
@@ -2274,6 +2302,15 @@
         flushSwapNum();
         syncSwap(el, styleDoc());
       }
+    });
+
+    el.addEventListener('focusout', function (e) {
+      const input = e.target && e.target.closest ? e.target.closest('[data-id-name]') : null;
+      if (!input) return;
+      if (!pendingName || pendingName.target !== input.dataset.idName) return;
+      /* 离开输入框（收起键盘 / 点别处）时把正在改的名字存下来；不重绘，输入框与焦点外的页面保持稳定 */
+      pendingName = { target: input.dataset.idName, value: input.value, remember: true, cid: identCid() };
+      commitPendingName();
     });
 
     el.addEventListener('keydown', function (e) {
@@ -2886,38 +2923,44 @@
   }
 
   function followSummary(f) {
-    if (!f || !f.on) return '关 · 手动选框与频率';
-    return '开 · 跟随 ' + timeText(f.window, f.windowUnit, 30, 'min');
+    if (!f || !f.on) return '自由挑选 · 轮流发送';
+    return '跟随当前框 · ' + timeText(f.window, f.windowUnit, 30, 'min');
   }
   function followGroupHtml(o) {
     const f = (o && o.follow) || (Y.reply.DEFAULTS && Y.reply.DEFAULTS.follow) || { on: true, window: 30, windowUnit: 'min' };
+    const on = !!(f && f.on);
     const P = chatPermApi();
     const cid = settingsContactId();
     const r = relayLoad();
     const p = (r && r.proactive) || (H.relay && H.relay.DEFAULTS ? H.relay.DEFAULTS.proactive : { pct: 30, min: 1, max: 10, unit: 'min' });
     const chips = P ? P.BOXES.map(function (b) {
-      const on = P.can('proact', b.id, cid);
-      return '<button type="button" class="cb-chip' + (on ? ' on' : '') + '" data-fb-box="' + esc(b.id) +
-        '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(b.hint || b.name) + '">' + esc(b.name) + '</button>';
+      const cOn = P.can('proact', b.id, cid);
+      return '<button type="button" class="cb-chip' + (cOn ? ' on' : '') + '" data-fb-box="' + esc(b.id) +
+        '" aria-pressed="' + (cOn ? 'true' : 'false') + '" title="' + esc(b.hint || b.name) + '">' + esc(b.name) + '</button>';
     }).join('') : '';
     const rateInp = '<input class="rp-input" type="number" inputmode="numeric" min="0" max="100" value="' + p.pct + '" data-fb-num="pct">';
     const minInp = '<input class="rp-input" type="number" inputmode="decimal" step="any" min="0.001" max="172800" value="' + p.min + '" data-fb-num="min">';
     const maxInp = '<input class="rp-input" type="number" inputmode="decimal" step="any" min="0.001" max="172800" value="' + p.max + '" data-fb-num="max">';
-    return group('g-follow', '00', '跟随当前聊天框',
+    return group('g-follow', '00', '主动消息发到哪',
       '<div class="rp-card" data-follow-card>' +
         '<div class="rp-top">' +
-          '<span class="rp-name">你在哪个聊天框聊，TA 主动消息就发到哪个框</span>' +
+          '<span class="rp-name">TA 的主动消息发到哪个聊天框</span>' +
           '<span class="rp-badge" data-follow-sum>' + followSummary(f) + '</span>' +
-          sw('follow.on', !!(f && f.on)) +
         '</div>' +
         '<div class="rp-fields">' +
-          '<p class="rp-hint">默认开启。你在任意一个聊天框（聊天 / 短信 / 动态私信 / qchat / vchat / tchat / 音乐私信）里发过消息后，下面这段时间内，TA 的主动消息（含主动查岗）只发到这个聊天框，不会到处乱发；时间过了再按平时规则来。</p>' +
-          '<div class="rp-grid">' +
-            tile('跟随时间（聊过之后多久内还算在这个框）', timeWrap(num('follow.window', f.window, 0.001, 172800, true), 'data-rp-unit', 'follow.windowUnit', f.windowUnit)) +
+          '<div class="rp-seg rp-follow-seg" data-follow-mode role="group" aria-label="主动消息发送方式">' +
+            '<button type="button" data-fm="follow"' + (on ? ' class="on"' : '') + '>跟随当前聊天框</button>' +
+            '<button type="button" data-fm="free"' + (!on ? ' class="on"' : '') + '>自由挑选聊天框</button>' +
           '</div>' +
-          '<p class="rp-hint">时间范围 1 秒 ~ 48 小时，默认 30 分钟；点数值右侧单位可在秒 / 分钟 / 小时之间切换，切换时自动换算。</p>' +
-          '<div class="rp-follow-manual" data-follow-manual hidden>' +
-            '<p class="rp-hint">已关闭跟随：下面由你决定「' + esc(cnameOfCurrent()) + '」能在哪些聊天框主动发消息、多久主动一次（主动权限与「聊天框」页、频率与「主动」页是同一份设置）。</p>' +
+          '<div class="rp-follow-follow" data-follow-follow' + (on ? '' : ' hidden') + '>' +
+            '<p class="rp-hint">你在任意一个聊天框（聊天 / 短信 / 动态私信 / qchat / vchat / tchat / 音乐私信）里发过消息后，下面这段时间内，TA 的主动消息（含主动查岗）只发到这个聊天框，不会到处乱发；时间过了再按平时规则来。</p>' +
+            '<div class="rp-grid">' +
+              tile('跟随时间（聊过之后多久内还算在这个框）', timeWrap(num('follow.window', f.window, 0.001, 172800, true), 'data-rp-unit', 'follow.windowUnit', f.windowUnit)) +
+            '</div>' +
+            '<p class="rp-hint">时间范围 1 秒 ~ 48 小时，默认 30 分钟；点数值右侧单位可在秒 / 分钟 / 小时之间切换，切换时自动换算。想让它也能在其他聊天框主动发消息，切到上面的「自由挑选聊天框」。</p>' +
+          '</div>' +
+          '<div class="rp-follow-manual" data-follow-manual' + (on ? ' hidden' : '') + '>' +
+            '<p class="rp-hint">自由挑选：下面由你决定「' + esc(cnameOfCurrent()) + '」能在哪些聊天框主动发消息、多久主动一次（主动权限与「聊天框」页、频率与「主动」页是同一份设置）。TA 会在勾选的聊天框之间轮流发，不再固定当前聊过的框。</p>' +
             '<div class="cb-chips" data-follow-chips>' + chips + '</div>' +
             '<div class="cb-quick">' +
               '<button type="button" class="cb-mini" data-fb-all="1">全选</button>' +
@@ -2928,7 +2971,7 @@
               tile('最短间隔', timeWrap(minInp, 'data-fb-unit', 'proactive', p.unit)) +
               tile('最长间隔', timeWrap(maxInp, 'data-fb-unit', 'proactive', p.unit)) +
             '</div>' +
-            '<p class="rp-hint">关闭跟随后，TA 会从上面勾选的聊天框里挑（优先你最近聊过且勾选的框），到点按概率掷一次；没掷中会再等一轮随机的 最短~最长 间隔。免打扰时段不主动发。这里改的是当前联系人的主动权限，全局权限在「聊天框」页。</p>' +
+            '<p class="rp-hint">TA 会从上面勾选的聊天框里轮流挑（每个勾选的框都会轮到），到点按概率掷一次；没掷中会再等一轮随机的 最短~最长 间隔。免打扰时段不主动发。这里改的是当前联系人的主动权限，全局权限在「聊天框」页。</p>' +
           '</div>' +
           (contactListSafe().length > 1
             ? '<div class="cb-quick"><button type="button" class="cb-mini" data-fb-bulk>批量管理全部联系人的主动权限</button></div>'
@@ -2955,7 +2998,7 @@
       '</div>' +
       (split ? '' :
         '<div class="rp-jump">' +
-          '<button type="button" data-rp-jump="g-follow">跟框</button>' +
+          '<button type="button" data-rp-jump="g-follow">发到哪</button>' +
           '<button type="button" data-rp-jump="g-pace">节奏</button>' +
           '<button type="button" data-rp-jump="g-talk">回不回</button>' +
           '<button type="button" data-rp-jump="g-voice">怎么说话</button>' +
@@ -3033,6 +3076,13 @@
     el.querySelectorAll('[data-follow-sum]').forEach(function (node) {
       node.textContent = followSummary(o.follow);
     });
+    el.querySelectorAll('[data-follow-mode] button').forEach(function (b) {
+      const on = !!(o.follow && o.follow.on);
+      b.classList.toggle('on', b.dataset.fm === 'follow' ? on : !on);
+    });
+    el.querySelectorAll('[data-follow-follow]').forEach(function (node) {
+      node.hidden = !(o.follow && o.follow.on);
+    });
     el.querySelectorAll('[data-follow-manual]').forEach(function (node) {
       node.hidden = !!(o.follow && o.follow.on);
     });
@@ -3104,6 +3154,19 @@
         if (g) {
           const top = el.scrollTop + g.getBoundingClientRect().top - el.getBoundingClientRect().top - 6;
           el.scrollTop = top;
+        }
+        return;
+      }
+
+      const fmBtn = e.target.closest('[data-follow-mode] button');
+      if (fmBtn) {
+        const o = R();
+        if (!o.follow) o.follow = JSON.parse(JSON.stringify(Y.reply.DEFAULTS.follow));
+        const wantOn = fmBtn.dataset.fm === 'follow';
+        if (!!o.follow.on !== wantOn) {
+          o.follow.on = wantOn;
+          Y.reply.save(o, settingsContactId());
+          sync(el);
         }
         return;
       }
@@ -4273,6 +4336,10 @@
     paintSettings(el);
   }
 
+  /* 关面板时把还没失焦提交的联系人名 / 我的昵称等保存下来（移除焦点框不一定会触发 focusout） */
+  window.addEventListener('yanio:panel-close', function () {
+    if (pendingName) { try { commitPendingName(); } catch (e) {} }
+  });
   /* 自动轮换把名字 / 头像写进同一个键；设置面板开着就顺手翻新一下 */
   window.addEventListener('yanio:identity', function () {
     if (identityEl && H.current === 'settings') syncIdentity(identityEl);
@@ -4280,8 +4347,16 @@
   window.addEventListener('storage', function (e) {
     if (e && e.key === STYLE_KEY && identityEl && H.current === 'settings') syncIdentity(identityEl);
   });
-  window.addEventListener('yanio:contacts-changed', function () {
+  window.addEventListener('yanio:contacts-changed', function (ev) {
     if (!identityEl || H.current !== 'settings') return;
+    const reason = (ev && ev.detail && ev.detail.reason) || '';
+    const ae = document.activeElement;
+    const editing = !!(ae && identityEl.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || ''));
+    /* 改名 / 头像 / 账号昵称变化只同步现有 DOM：整页重画会把正在输入的框拆掉、键盘收起、页面跳动 */
+    if (editing || reason === 'name' || reason === 'avatar' || reason === 'account-nick' || reason === 'chat' || reason === 'accounts') {
+      try { syncIdentity(identityEl); } catch (e) {}
+      return;
+    }
     try { paintSettings(identityEl); } catch (e) {}
   });
   window.addEventListener('yanio:contact-switched', function () {

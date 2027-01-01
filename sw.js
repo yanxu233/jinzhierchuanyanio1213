@@ -470,6 +470,7 @@ self.addEventListener('notificationclick', function (event) {
   var route = String(data.route || '');
   var dmId = String(data.dmId || '');
   var cid = String(data.cid || '');
+  var postId = String(data.postId || '');
   var action = String(event.action || '');
   var markOnly = action === 'read';
   try { note.close(); } catch (e) {}
@@ -481,7 +482,7 @@ self.addEventListener('notificationclick', function (event) {
         var client = pickTopClient(list);
         if (client) {
           try {
-            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, cid: cid, action: action });
+            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, cid: cid, postId: postId, action: action });
           } catch (e) {}
           return null;
         }
@@ -496,7 +497,7 @@ self.addEventListener('notificationclick', function (event) {
       if (client) {
         return Promise.resolve(client.focus()).catch(function () {}).then(function () {
           try {
-            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, cid: cid, action: action });
+            client.postMessage({ type: 'yanio:notify-click', tag: tag, route: route, dmId: dmId, cid: cid, postId: postId, action: action });
           } catch (e) {}
         });
       }
@@ -505,6 +506,7 @@ self.addEventListener('notificationclick', function (event) {
       var hash = '#notify=' + encodeURIComponent(route || 'chat') +
         (dmId ? '&dm=' + encodeURIComponent(dmId) : '') +
         (cid ? '&cid=' + encodeURIComponent(cid) : '') +
+        (postId ? '&post=' + encodeURIComponent(postId) : '') +
         (action ? '&action=' + encodeURIComponent(action) : '');
       return self.clients.openWindow('./' + hash);
     });

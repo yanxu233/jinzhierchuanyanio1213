@@ -1997,7 +1997,7 @@
   }
   /* 私信顶部「一起听」卡片用的当前歌词行 / 下一行 */
   function dmTogetherLyrics(track, cur) {
-    if (!track) return { cur: '选一首歌，和 TA 一起听', next: '' };
+    if (!track) return { cur: '共享一副耳机，从一首歌开始', next: '' };
     if (track.kind === 'podcast') return { cur: '播客节目 · 一起听就好', next: '' };
     const info = lyricInfo(track);
     if (info.state === 'ready' && info.lines && info.lines.length) {
@@ -4450,19 +4450,88 @@
     const taFavIds = (DB.taFavs[cid] || []).map(trackById).filter(Boolean);
     const name = contactName(cid);
     const nowT = currentTrack();
+    const together = !!(DB.together && DB.together.cid === cid);
+    const inv = latestInvite(cid);
+    let cur = 0;
+    try { cur = waveformTime(); } catch (e) { cur = Number(DB && DB.currentTime) || 0; }
+    const dur = nowT ? effectiveDur(nowT) : 0;
+    if (dur > 0) cur = M.clamp(cur, 0, dur);
+    if (nowT && nowT.source === 'ncm' && nowT.kind !== 'podcast') {
+      const li = lyricInfo(nowT);
+      if (li.state === 'idle') ensureLyrics(nowT);
+    }
+    const lyr = dmTogetherLyrics(nowT, cur);
+    if (!nowT) { lyr.cur = '共享一副耳机，从一首歌开始'; lyr.next = ''; }
+    const pct = dur > 0 ? Math.min(100, Math.max(0, cur / dur * 100)) : 0;
+    const cover = nowT ? trackCoverSrc(nowT) : '';
+    let chip = '<span class="mu-tg-state"><i></i>未开始</span>';
+    let note = esc(name) + ' 现在没在陪你听';
+    let acts = '<button type="button" class="mu-tg-btn primary" data-mu="invite">' + ico('headphones') + '<span>邀 TA 一起听</span></button>';
+    if (together) {
+      chip = '<span class="mu-tg-state on"><i></i>一起听中</span>';
+      note = '从 ' + hm(DB.together.at) + ' 开始 · 曲终会按概率接管';
+      acts = '<button type="button" class="mu-tg-btn" data-mu="together-dm" data-id="' + esc(cid) + '">' + ico('chat') + '<span>聊一聊</span></button>' +
+        '<button type="button" class="mu-tg-btn danger" data-mu="end-together">' + ico('close') + '<span>结束一起听</span></button>';
+    } else if (inv && inv.state === 'pending' && inv.by === 'ta') {
+      chip = '<span class="mu-tg-state on"><i></i>等你回答</span>';
+      note = esc(name) + ' 邀你一起听' + (inv.trackTitle ? '《' + esc(inv.trackTitle) + '》' : '') + '，要不要一起听一会儿？';
+      acts = '<button type="button" class="mu-tg-btn primary" data-mu="inv-answer" data-id="' + esc(inv.id) + '" data-v="accepted">答应</button>' +
+        '<button type="button" class="mu-tg-btn" data-mu="inv-answer" data-id="' + esc(inv.id) + '" data-v="later">等一会儿</button>' +
+        '<button type="button" class="mu-tg-btn" data-mu="inv-answer" data-id="' + esc(inv.id) + '" data-v="rejected">婉拒</button>';
+    } else if (inv && inv.state === 'pending' && inv.by === 'me') {
+      chip = '<span class="mu-tg-state"><i></i>等待回应</span>';
+      note = '已邀请 ' + esc(name) + ' 一起听，等 TA 回答…';
+      acts = '';
+    } else if (inv && inv.state === 'later') {
+      chip = '<span class="mu-tg-state"><i></i>等一会儿</span>';
+      note = inv.by === 'ta' ? '你说等一会儿，过一阵 TA 会再问你要不要一起听' : esc(name) + ' 说等一会儿，想好了会回来一起听';
+      acts = inv.by === 'ta' ? '' : '<button type="button" class="mu-tg-btn primary" data-mu="invite">' + ico('headphones') + '<span>再问一次</span></button>';
+    } else if (inv && inv.state === 'rejected' && inv.by === 'me') {
+      chip = '<span class="mu-tg-state"><i></i>这次婉拒了</span>';
+      note = esc(name) + ' 这次婉拒了，过一会儿可以再问问 TA';
+    }
+    const sub = nowT ? ((nowT.artist || '未知歌手') + (nowT.album ? ' · ' + nowT.album : '')) : '挑一首歌，和 ' + name + ' 一起听';
+    const artStyle = cover ? ' style="--mu-tg-art:url(\'' + esc(cover) + '\')"' : '';
     return '<div class="mu-together">' +
-      '<section class="mu-dm-hero mu-tg-hero">' +
-        '<div class="mu-dm-hero-txt"><h3>共享一副耳机</h3>' +
-          '<p>' + (nowT ? '正在播放《' + esc(nowT.title) + '》，邀请一位联系人一起听。' : '选一位联系人，邀请 TA 一起听，或调整 TA 的主动概率。') + '</p></div>' +
-        '<span class="mu-dm-hero-art" aria-hidden="true">' + ico('headphones') + '</span>' +
+      '<section class="mu-tg-stage' + (together ? ' is-on' : '') + '" id="mu-tg-stage"' + artStyle + '>' +
+        '<span class="mu-tg-bg" aria-hidden="true"></span>' +
+        '<div class="mu-tg-top">' +
+          '<span class="mu-tg-brand"><span class="mu-dt-eq" aria-hidden="true"><i></i><i></i><i></i></span>和 ' + esc(name) + ' 一起听</span>' +
+          chip +
+        '</div>' +
+        '<div class="mu-tg-pair" aria-hidden="true">' +
+          '<span class="mu-tg-face">' + myAvatarHtml('mu-ava') + '</span>' +
+          '<span class="mu-tg-link">' + ico('heart') + '</span>' +
+          '<span class="mu-tg-face ta">' + avatarHtml(cid, 'mu-ava') + '</span>' +
+        '</div>' +
+        '<div class="mu-tg-deck">' +
+          '<span class="mu-tg-halo" aria-hidden="true"></span>' +
+          '<button type="button" class="mu-tg-disc' + (nowT ? '' : ' is-empty') + '" data-mu-tab="play" aria-label="打开播放页">' +
+            (nowT ? coverImg(nowT, 'mu-tg-cov') : ico('headphones')) +
+          '</button>' +
+          (nowT ? '<button type="button" class="mu-tg-play" data-mu="play" aria-label="播放 / 暂停">' + ico('play') + ico('pause') + '</button>' : '') +
+        '</div>' +
+        '<div class="mu-tg-song">' +
+          '<h3>' + esc(nowT ? nowT.title : '选一首歌，和 TA 一起听') + '</h3>' +
+          '<p>' + esc(sub) + '</p>' +
+        '</div>' +
+        '<div class="mu-tg-lyricbox">' +
+          '<b class="mu-dt-lyric" id="mu-dt-lyric">' + esc(lyr.cur) + '</b>' +
+          '<span class="mu-dt-next" id="mu-dt-next"' + (lyr.next ? '' : ' hidden') + '>' + esc(lyr.next) + '</span>' +
+        '</div>' +
+        '<div class="mu-dt-prog mu-tg-prog">' +
+          '<span class="mu-dt-time" id="mu-dt-time">' + esc(nowT ? (M.formatTime(cur) + ' / ' + durText(dur)) : '') + '</span>' +
+          '<span class="mu-dt-bar"><i id="mu-dt-fill" style="width:' + pct.toFixed(1) + '%"></i></span>' +
+        '</div>' +
+        (note ? '<div class="mu-tg-note">' + note + '</div>' : '') +
+        (acts ? '<div class="mu-tg-acts">' + acts + '</div>' : '') +
       '</section>' +
-      '<section class="mu-card mu-set-contact">' +
-        '<div class="mu-card-head"><b>选一位联系人</b><span class="mu-card-side">按联系人各自保存</span></div>' +
+      '<section class="mu-card mu-set-contact mu-tg-contact">' +
+        '<div class="mu-card-head"><b>和谁一起听</b><span class="mu-card-side">按联系人各自保存</span></div>' +
         '<div class="mu-contact-chips">' + contacts.map(function (ct) {
           return '<button type="button" class="mu-contact-chip' + (ct.id === cid ? ' on' : '') + '" data-mu="sel-cid" data-id="' + esc(ct.id) + '">' + avatarHtml(ct.id, 'mu-ava sm') + '<span>' + esc(contactName(ct.id)) + '</span></button>';
         }).join('') + '</div>' +
       '</section>' +
-      companionHtml(cid) +
       '<section class="mu-card mu-tafav"><div class="mu-card-head"><b>' + esc(name) + ' 的收藏</b><span class="mu-card-side">' + taFavIds.length + ' 首</span></div>' +
         (taFavIds.length ? '<div class="mu-list">' + taFavIds.slice().reverse().map(function (t) { return trackRowHtml(t, 'tafav:' + cid); }).join('') + '</div>' : '<p class="mu-card-note">TA 听到喜欢的歌、按概率会收进来。</p>') +
       '</section>' +
@@ -4769,15 +4838,22 @@
     try { cur = waveformTime(); } catch (e) { cur = Number(DB && DB.currentTime) || 0; }
     if (dur > 0) cur = M.clamp(cur, 0, dur);
     const lyr = dmTogetherLyrics(t, cur);
+    if (!t) { lyr.cur = '共享一副耳机，从一首歌开始'; lyr.next = ''; }
     const pct = dur > 0 ? Math.min(100, Math.max(0, cur / dur * 100)) : 0;
     const sub = t ? (t.artist || '未知歌手') : '挑一首歌，和 ' + name + ' 一起听';
-    return '<section class="mu-dm-together" id="mu-dm-together" aria-label="一起听状态">' +
+    const cover = t ? trackCoverSrc(t) : '';
+    const artStyle = cover ? ' style="--mu-dt-art:url(\'' + esc(cover) + '\')"' : '';
+    return '<section class="mu-dm-together mu-dt-immersive" id="mu-dm-together" aria-label="一起听状态"' + artStyle + '>' +
+      '<span class="mu-dt-bg" aria-hidden="true"></span>' +
+      '<div class="mu-dt-top">' +
+        '<span class="mu-dt-kicker"><span class="mu-dt-eq" aria-hidden="true"><i></i><i></i><i></i></span>和 ' + esc(name) + ' 一起听</span>' +
+        '<span class="mu-dt-pair" aria-hidden="true">' + myAvatarHtml('mu-ava sm') + avatarHtml(cid, 'mu-ava sm') + '</span>' +
+      '</div>' +
       '<div class="mu-dt-row">' +
         '<button type="button" class="mu-dt-art' + (t ? '' : ' is-empty') + '" data-mu-tab="play" aria-label="打开播放页">' +
           (t ? coverImg(t, 'mu-dt-cov') : ico('headphones')) +
         '</button>' +
         '<button type="button" class="mu-dt-main" data-mu-tab="play" aria-label="打开播放页">' +
-          '<span class="mu-dt-kicker"><span class="mu-dt-eq" aria-hidden="true"><i></i><i></i><i></i></span>和 ' + esc(name) + ' 一起听</span>' +
           '<b class="mu-dt-title">' + esc(t ? t.title : '一起听') + '</b>' +
           '<span class="mu-dt-artist">' + esc(sub) + '</span>' +
         '</button>' +
@@ -5352,7 +5428,7 @@
   }
   function syncDmTogether(cur, dur) {
     if (!alive() || !DB) return;
-    const card = UI.root.querySelector('#mu-dm-together');
+    const card = UI.root.querySelector('#mu-dm-together') || UI.root.querySelector('#mu-tg-stage');
     if (!card) return;
     const t = currentTrack();
     if (t) {

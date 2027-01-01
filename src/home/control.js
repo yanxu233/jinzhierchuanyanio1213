@@ -907,7 +907,9 @@
           const p90 = sorted[Math.floor(sorted.length * 0.9)] || avg;
           if (perfOn() && !perfDeviceLow() && (avg > 26 || p90 > 48)) {
             perfAdaptiveLow = true;
+            try { window.__yanioLagAt = Date.now(); } catch (e) {}
             applyPerfMode();
+            try { window.dispatchEvent(new CustomEvent('yanio-lag', { detail: { avg: avg, p90: p90 } })); } catch (e) {}
           }
         };
         try { requestAnimationFrame(tick); } catch (e) {}
@@ -3166,11 +3168,12 @@
   }
   /* 系统通知点进来：按来源落到对应页面（聊天通知进聊天、短信进短信、
      动态进动态、动态私信进那一条私信）。action=read 只标记已读，action=reply 打开后聚焦输入框。 */
-  function routeNotify(route, dmId, action, cid) {
+  function routeNotify(route, dmId, action, cid, postId) {
     route = String(route || 'chat');
     dmId = String(dmId || '');
     action = String(action || '');
     cid = String(cid || '');
+    postId = String(postId || '');
     if (action === 'read') {
       markRouteRead(route, dmId, cid);
       hideBanner();
@@ -3214,6 +3217,13 @@
       return;
     }
     if (route === 'moments') {
+      if (postId) {
+        if (typeof H.openMomentsPost === 'function') { H.openMomentsPost(postId); return; }
+        /* 动态面板还没加载过：记下待定位帖子，打开后由 moments 构建时接手 */
+        try { H._momentsPost = postId; } catch (e) {}
+        if (H.current !== 'moments' && typeof H.openApp === 'function') H.openApp('moments');
+        return;
+      }
       if (typeof H.openMomentsNotifs === 'function') H.openMomentsNotifs();
       else if (H.current !== 'moments' && typeof H.openApp === 'function') H.openApp('moments');
       return;
@@ -3266,10 +3276,10 @@
   }
   /* 通知点击统一走公开入口：雪迹 / 触碰会在 YanioControl.routeNotify 外包一层路由，
      内部直接调本地 routeNotify 会绕过包装。 */
-  function dispatchNotifyRoute(route, dmId, action, cid) {
+  function dispatchNotifyRoute(route, dmId, action, cid, postId) {
     const ctl = window.YanioControl;
-    if (ctl && typeof ctl.routeNotify === 'function') return ctl.routeNotify(route, dmId, action, cid);
-    return routeNotify(route, dmId, action, cid);
+    if (ctl && typeof ctl.routeNotify === 'function') return ctl.routeNotify(route, dmId, action, cid, postId);
+    return routeNotify(route, dmId, action, cid, postId);
   }
   /* ---------- 同一会话系统通知合并 + 清理 ---------- */
   /* 聊天 / 短信 / 私信各自固定一个 tag：新消息原地替换旧通知（renotify 仍会再提醒），
@@ -3781,7 +3791,7 @@
     if (!prof.supportsSilent) return 'system';
     return pageCanPlayEvent(kind, route) ? 'page+silent' : 'system';
   }
-  function pageNotify(title, body, tag, route, dmId, silent, iconUrl, stampedAt, cid) {
+  function pageNotify(title, body, tag, route, dmId, silent, iconUrl, stampedAt, cid, postId) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return false;
     const base = { body: body, tag: tag || 'yanio-msg' };
     /* 旧 WebView 可能连 icon / badge / timestamp / silent 都不吃：逐级减字段直到只剩正文 tag */
@@ -3797,7 +3807,7 @@
         n.onclick = function () {
           try { window.focus(); } catch (e) {}
           try { n.close(); } catch (e) {}
-          dispatchNotifyRoute(route, dmId, '', cid);
+          dispatchNotifyRoute(route, dmId, '', cid, postId);
         };
         return true;
       } catch (e) {}
@@ -3945,6 +3955,7 @@
     const route = String(opts.route || 'chat');
     const dmId = String(opts.dmId || '');
     const cid = String(opts.cid || opts.contactId || '');
+    const postId = String(opts.postId || '');
     const baseTag = tag || 'yanio-msg';
     const conv = baseTag === 'yanio-msg' ? notifyConvInfo(route, dmId, cid) : null;
     if (!conv || opts.force || opts.immediate) return systemNotifySend(title, body, tag, opts);
@@ -4048,8 +4059,10 @@
         data: {
           url: (route === 'chat' && !cid) ? './#chat' : ('./#notify=' + encodeURIComponent(route) +
             (dmId ? '&dm=' + encodeURIComponent(dmId) : '') +
-            (cid ? '&cid=' + encodeURIComponent(cid) : '')),
-          route: route, dmId: dmId, cid: cid, at: stampedAt, count: total, conv: conv ? 1 : 0
+            (cid ? '&cid=' + encodeURIComponent(cid) : '') +
+            (postId ? '&post=' + encodeURIComponent(postId) : '')),
+          route: route, dmId: dmId, cid: cid, at: stampedAt, count: total, conv: conv ? 1 : 0,
+          postId: postId
         }
       };
       /* 只有确实要静音时才带 silent：默认响铃时不写这个键（和言字卡一致），
@@ -4088,7 +4101,7 @@
         return !!ok;
       };
       if (!reg || typeof reg.showNotification !== 'function') {
-        return Promise.resolve(checkValid() ? pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp, cid) : false).then(function (ok) {
+        return Promise.resolve(checkValid() ? pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp, cid, postId) : false).then(function (ok) {
           if (ok) via = '页面 Notification 兜底';
           return done(ok);
         });
@@ -4129,7 +4142,7 @@
               return show(tiny).then(function (ok5) {
                 if (ok5) { via = '极简字段'; return true; }
                 if (!checkValid()) return false;
-                const pg = pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp, cid);
+                const pg = pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp, cid, postId);
                 if (pg) via = '页面 Notification 兜底';
                 return pg;
               });
@@ -4216,7 +4229,7 @@
         const d = e.data;
         if (!d) return;
         if (d.type === 'yanio:notify-click') {
-          dispatchNotifyRoute(d.route, d.dmId, d.action, d.cid);
+          dispatchNotifyRoute(d.route, d.dmId, d.action, d.cid, d.postId);
           return;
         }
         /* 用户手动划掉 / 关闭了系统通知：清掉本地同会话计数并刷新汇总，下一条重新从 1 开始数 */
@@ -6559,10 +6572,14 @@
         '</div>' +
       '</div>' +
       '<div class="ctrl-quick">' +
-        '<button class="ctrl-quick-btn" type="button" id="ctrl-perf" data-ctrl-perf role="switch" aria-checked="true">' +
+        '<button class="ctrl-quick-btn ctrl-quick-perf" type="button" id="ctrl-perf" data-ctrl-perf role="switch" aria-checked="true">' +
           '<span class="cq-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3.5 6.5 13h4.6L10 20.5 17.5 11h-4.7z"/></svg></span>' +
           '<span class="cq-tx"><b>流畅模式</b><em data-ctrl-perf-text>已开启</em></span>' +
           '<span class="cq-sw" aria-hidden="true"><i></i></span>' +
+        '</button>' +
+        '<button class="ctrl-quick-btn ctrl-quick-fix" type="button" id="ctrl-fix" data-ctrl-fix>' +
+          '<span class="cq-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.8 6.2a4 4 0 0 0-5.3 5.3L4.8 16.2a1.6 1.6 0 0 0 0 2.3l.7.7a1.6 1.6 0 0 0 2.3 0l4.7-4.7a4 4 0 0 0 5.3-5.3l-2.6 2.6-1.9-1.9z"/></svg></span>' +
+          '<span class="cq-tx"><b>一键修复</b><em data-ctrl-fix-text>清理缓存 · 解开卡顿</em></span>' +
         '</button>' +
       '</div>' +
       '<div class="ctrl-grid" id="ctrl-grid"></div>' +
@@ -6577,6 +6594,8 @@
   const sub = layer.querySelector('#ctrl-sub');
   const perfBtn = layer.querySelector('#ctrl-perf');
   const perfText = layer.querySelector('[data-ctrl-perf-text]');
+  const fixBtn = layer.querySelector('#ctrl-fix');
+  const fixText = layer.querySelector('[data-ctrl-fix-text]');
   const volRow = layer.querySelector('#ctrl-vol-row');
   const volRange = layer.querySelector('#ctrl-vol');
   const volVal = layer.querySelector('#ctrl-vol-val');
@@ -6592,15 +6611,35 @@
     if (on) return low ? '已开启 · 旧设备建议保持' : '已开启 · 可关闭';
     return low ? '已关闭 · 旧设备可能更卡' : '已关闭';
   }
-  function paintQuick() {
-    if (!perfBtn) return;
-    const on = perfOn();
-    perfBtn.classList.toggle('on', on);
-    perfBtn.setAttribute('aria-checked', on ? 'true' : 'false');
-    const txt = perfQuickText();
-    perfBtn.setAttribute('aria-label', '流畅模式，' + txt + '，点按切换');
-    if (perfText && perfText.textContent !== txt) perfText.textContent = txt;
+  function fixQuickText() {
+    let hs = null;
+    try {
+      hs = window.YanioStorage && typeof window.YanioStorage.health === 'function' ? window.YanioStorage.health() : null;
+    } catch (e) {}
+    if (hs && hs.mode === 'native') return '大容量存储不可用 · 点按修复';
+    if (hs && (!hs.ok || hs.retryCount > 0)) return '有保存待重试 · 点按修复';
+    return '清理缓存 · 解开卡顿';
   }
+  function paintQuick() {
+    if (perfBtn) {
+      const on = perfOn();
+      perfBtn.classList.toggle('on', on);
+      perfBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+      const txt = perfQuickText();
+      perfBtn.setAttribute('aria-label', '流畅模式，' + txt + '，点按切换');
+      if (perfText && perfText.textContent !== txt) perfText.textContent = txt;
+    }
+    if (fixText) {
+      const ftxt = fixQuickText();
+      if (fixText.textContent !== ftxt) fixText.textContent = ftxt;
+    }
+    if (fixBtn) fixBtn.setAttribute('aria-label', '一键修复，' + fixQuickText());
+  }
+  try {
+    window.addEventListener('yanio-storage-state', function () {
+      try { paintQuick(); } catch (e) {}
+    });
+  } catch (e) {}
 
   function tileStatus(id) {
     switch (id) {
@@ -7405,6 +7444,32 @@
         : (perfDeviceLow() ? '已关闭流畅模式：旧设备可能更卡' : '已关闭流畅模式：恢复全部页面绘制'));
       return;
     }
+    const fixQuick = e.target.closest('[data-ctrl-fix]');
+    if (fixQuick) {
+      e.preventDefault();
+      if (fixQuick.classList.contains('busy')) return;
+      const R = window.YanioRepair;
+      if (!R || typeof R.run !== 'function') { toast('修复模块还没准备好，请稍后再试'); return; }
+      fixQuick.classList.add('busy');
+      const doFix = function () {
+        toast('正在修复存储与缓存…', 2600);
+        R.run({
+          trigger: 'control-quick',
+          reload: true,
+          onStep: function (text) { try { toast(text, 2600); } catch (err) {} }
+        }).then(function (res) {
+          fixQuick.classList.remove('busy');
+          if (res && res.ok && res.reload) return;
+          toast((res && res.warn) || '修复没有完成，可进入「数据」页查看', 3600);
+        }, function () {
+          fixQuick.classList.remove('busy');
+          toast('修复没有完成，可进入「数据」页查看', 3600);
+        });
+      };
+      close();
+      setTimeout(doFix, 240);
+      return;
+    }
     const tile = e.target.closest('[data-ctrl]');
     if (!tile) return;
     const id = tile.dataset.ctrl;
@@ -7692,6 +7757,7 @@
     systemNotify(title, body, 'yanio-' + (kind || 'event'), {
       call: kind === 'call', route: route, dmId: opts && opts.dmId, kind: kind, avatar: ava,
       at: stamp, valid: opts && opts.valid, contactId: cid || undefined,
+      postId: opts && opts.postId ? String(opts.postId) : '',
       pageSound: soundMode === 'page+silent',
       count: opts && opts.count
     });
@@ -9486,7 +9552,9 @@
       group('g-diag-check', '01', '自检',
         card('能力检查', { key: 'diagck', text: '读取中' }, null,
           '<div class="diag-checks" data-diag-checks>正在检查…</div>' +
-          '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="diag-run">重新自检</button></div>')) +
+          '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="diag-run">重新自检</button>' +
+          '<button class="id-btn dark" type="button" data-sys-act="diag-repair">一键修复</button></div>' +
+          '<p class="rp-hint">保存失败、空间不足或页面卡顿时可一键修复：重试写盘、清理旧缓存与无引用图片、释放内存缓存、开启流畅模式并刷新页面（不删聊天 / 字卡 / 照片 / 设置）。</p>')) +
       group('g-screen', '02', '屏幕诊断',
         card('屏幕诊断', { key: 'screen', text: '读取中' }, null,
           '<div class="diag-checks" data-screen-checks>正在检测…</div>' +
@@ -9597,6 +9665,19 @@
 
     mount(root, function (act) {
       if (act === 'diag-run') { refresh(); toast('已重新自检'); }
+      if (act === 'diag-repair') {
+        const R = window.YanioRepair;
+        if (!R || typeof R.run !== 'function') { toast('修复模块还没准备好，请稍后再试'); return; }
+        toast('正在修复存储与缓存…', 2600);
+        R.run({
+          trigger: 'diag',
+          reload: true,
+          onStep: function (text) { try { toast(text, 2600); } catch (e) {} }
+        }).then(function (res) {
+          if (res && res.ok && res.reload) return;
+          toast((res && res.warn) || '修复没有完成', 3600);
+        }, function () { toast('修复没有完成', 3600); });
+      }
       if (act === 'keepdiag-run') { refreshKeepDiag(); toast('保活状态已刷新'); }
       if (act === 'notifydiag-run') { refreshNotifyDiag(); toast('通知状态已刷新'); }
       if (act === 'screen-run') { refreshScreen(); toast('屏幕诊断已刷新'); }

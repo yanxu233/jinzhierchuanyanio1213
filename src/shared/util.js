@@ -551,13 +551,23 @@
   };
 
   let failAt = 0;
-  /* 写盘失败时的统一兜底：存储 / 空间类提示不再弹 toast，只在控制台记一笔。
-     用户是本机存储，配额提示只会反复打扰；真正没保存上的操作各自有结果反馈。 */
+  /* 写盘失败时的统一兜底：存储 / 空间类提示不再弹 toast，只在控制台记一笔，
+     同时广播失败事件（同窗口 CustomEvent + 跨 iframe 发到顶层），让桌面「一键修复」
+     能立刻知道原生存储写入失败（退回小缓存时没有 IDB 写入状态可看）。 */
   U.saveFail = function (text) {
     const msg = text || '本地存储写盘失败';
     const now = Date.now();
     if (now - failAt < 2500) return;
     failAt = now;
+    try { window.__yanioSaveFailAt = now; window.__yanioSaveFailMsg = msg; } catch (e) {}
+    try {
+      window.dispatchEvent(new CustomEvent('yanio-save-fail', { detail: { at: now, msg: msg } }));
+    } catch (e) {}
+    try {
+      if (window.parent && window.parent !== window && window.top && window.top !== window) {
+        window.top.postMessage({ type: 'yanio:save-fail', at: now, msg: msg }, '*');
+      }
+    } catch (e) {}
     if (/(存储|空间|配额|容量)/.test(msg)) {
       try { console.warn('[yanio] ' + msg); } catch (e) {}
       return;

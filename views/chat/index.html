@@ -35,6 +35,11 @@ window.addEventListener('error', function(e){
   if(t && t.tagName && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) window.__yanioAssetFails.push(t.src || t.href || '');
 }, true);
 </script>
+<style id="yanio-chat-boot-guard">
+/* 样式表非阻塞加载完成前先藏起正文：避免聊天 iframe（尤其查手机里新开的聊天页）先露出未套样式的设置面板 / 消息，再一帧帧跳回正常。 */
+html:not(.yanio-chat-ready) body{visibility:hidden;background:#f7f6f2}
+html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
+</style>
 <link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/base.css?v=fbe14f08cc">
 <link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/shell.css?v=0e35a23306">
 <link rel="stylesheet" data-async-css media="print" onload="this.media='all'" onerror="this.media='all';this.setAttribute('data-css-failed','1')" href="../../src/css/chat/topbar.css?v=3357f05fab">
@@ -612,7 +617,7 @@ window.addEventListener('error', function(e){
 
 <script type="text/plain" data-idb-defer src="../../src/shared/bg-timer.js?v=429106674d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=a86eecaa60"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=773b8211f4"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=bd01f429f1"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=9e90adb1ea"></script>
@@ -625,7 +630,7 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=55586c4d3b"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-config.js?v=24eb0cc0ed"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/materials.js?v=65877e3e04"></script>
-<script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=cfd3db2460"></script>
+<script type="text/plain" data-idb-defer src="../../src/chat/core.js?v=b39ae8078e"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/contact-switch.js?v=ef6d470785"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/status.js?v=b6f9ae1828"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/poke.js?v=02b433f16e"></script>
@@ -636,7 +641,7 @@ window.addEventListener('error', function(e){
 <script type="text/plain" data-idb-defer src="../../src/chat/stickers.js?v=dcd96327bd"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/plus.js?v=6243d5bb94"></script>
 <script type="text/plain" data-idb-defer src="../../src/chat/pov.js?v=13041b18d5"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/mobile.js?v=335ba01f8c"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/mobile.js?v=8a7245d799"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/img-source.js?v=6deae1117e"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/video.js?v=0f9b49a430"></script>
 <script type="text/plain" data-idb-defer>
@@ -718,6 +723,10 @@ window.addEventListener('error', function(e){
       }
       allDone = true;
       window.__yanioChatScriptsDone = true;
+      /* 脚本 + 样式就绪后再把正文亮出来（配合上面的 boot-guard，杜绝未套样式的一帧闪烁） */
+      try {
+        if (window.YanioChat && window.YanioChat.hydrated) document.documentElement.classList.add('yanio-chat-ready');
+      } catch (e) {}
       /* 全部延迟脚本执行完再向父页报到：core.js 的 hydrated 可能在后续脚本到齐前就置真，
          父页要等这个标记 + hydrated 都真才掀开聊天，避免按钮还没绑好就先露出来。 */
       try {

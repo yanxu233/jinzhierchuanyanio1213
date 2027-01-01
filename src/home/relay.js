@@ -544,10 +544,19 @@
       try { localStorage.setItem(key, raw); ok = true; } catch (e2) { ok = false; }
     }
     if (ok) {
+      /* 注意：站内 localStorage 被 IndexedDB 存储层接管后是普通对象而非原生 Storage，
+         把 storageArea 传进去会让 StorageEvent 构造函数抛 TypeError（被静默吞掉），
+         结果 qchat / vchat 等收不到刷新、关闭时又把旧内存写回覆盖刚转发的消息。
+         这里不传 storageArea，同窗口监听者就能正常收到 storage 事件。 */
       try {
-        window.dispatchEvent(new StorageEvent('storage', {
-          key: key, newValue: raw, oldValue: null, storageArea: localStorage, url: location.href
-        }));
+        var ev = null;
+        try {
+          ev = new StorageEvent('storage', { key: key, oldValue: null, newValue: raw, url: location.href });
+        } catch (e4) {
+          ev = document.createEvent('StorageEvent');
+          ev.initStorageEvent('storage', false, false, key, null, raw, location.href, null);
+        }
+        window.dispatchEvent(ev);
       } catch (e3) {}
     }
     return ok;

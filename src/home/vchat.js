@@ -4270,6 +4270,17 @@
     }
     return '';
   }
+  /* 浮层菜单单独挂在 .vc-sheet-host 里：打开 / 关闭「…」只更新这块覆盖层，
+     不再整页重绘（顶栏 DOM 保持不动，键盘和输入焦点也不被拆掉）。 */
+  function syncSheet() {
+    if (!UI.app) return;
+    const host = UI.app.querySelector('[data-vc-sheet-host]');
+    if (!host) return;
+    const html = sheetHtml();
+    if (host._sheetHtml === html) return;
+    host._sheetHtml = html;
+    host.innerHTML = html;
+  }
 
   function previewHtml() {
     const list = (Array.isArray(UI.previewList) && UI.previewList.length)
@@ -4368,7 +4379,7 @@
     const homebar = isRoot ? '<button type="button" class="vc-homebar" data-vc="exit" aria-label="返回桌面" title="返回桌面"><i></i></button>' : '';
     return '<div class="' + cls + '" data-vc-app style="--vc-scale:' + fontScaleValue() + '">' +
       topTemplate() + content + commentBarHtml() + (isRoot ? tabsTemplate() + homebar : '') +
-      plusMenuHtml() + modalHtml() + sheetHtml() + previewHtml() + cameraHtml() +
+      plusMenuHtml() + modalHtml() + '<div class="vc-sheet-host" data-vc-sheet-host></div>' + previewHtml() + cameraHtml() +
     '</div>';
   }
 
@@ -4539,6 +4550,7 @@
     UI.root.innerHTML = appHtml();
     UI.navAnim = '';
     UI.app = UI.root.querySelector('[data-vc-app]');
+    syncSheet();
     try { hydratePostMedia(UI.root); } catch (e) {}
     try { if (H && typeof H.hydrateShotCards === 'function') H.hydrateShotCards(UI.root); } catch (e) {}
     if (H.panel) {
@@ -4853,7 +4865,7 @@
     if (cid !== 'me' && !findContact(cid)) return;
     if (UI.view === 'author') {
       if (UI.authorCid === cid) {
-        if (UI.sheet) { UI.sheet = ''; paint(); }
+        if (UI.sheet) { UI.sheet = ''; syncSheet(); }
         return;
       }
       UI.authorCid = cid;
@@ -4936,7 +4948,7 @@
   }
   function goBack() {
     if (UI.modal) { UI.modal = null; paint(); return; }
-    if (UI.sheet) { UI.sheet = ''; paint(); return; }
+    if (UI.sheet) { UI.sheet = ''; syncSheet(); return; }
     if (UI.preview || (Array.isArray(UI.previewList) && UI.previewList.length)) { UI.preview = ''; UI.previewList = []; UI.previewIdx = 0; paint(); return; }
     if (UI.plusMenu) { UI.plusMenu = false; paint(); return; }
     if (UI.panel) { UI.panel = ''; paint(); return; }
@@ -6803,7 +6815,7 @@
         return;
       case 'chat-more':
         UI.sheet = 'chat';
-        paint();
+        syncSheet();
         return;
       case 'msg-jump': {
         const mid = el.getAttribute('data-mid') || '';
@@ -6823,11 +6835,11 @@
         return;
       }
       case 'sheet-mask':
-        if (t === el) { UI.sheet = ''; paint(); }
+        if (t === el) { UI.sheet = ''; syncSheet(); }
         return;
       case 'close-sheet':
         UI.sheet = '';
-        paint();
+        syncSheet();
         return;
       case 'sheet-act':
         if (el.getAttribute('data-act') === 'msg-search') {
@@ -7823,7 +7835,7 @@
     if (e.key === 'Escape') {
       if (UI.chatSearch && UI.view === 'chats') { UI.chatSearch = false; UI.search = ''; paint({ scrollBody: 0 }); e.preventDefault(); return; }
       if (UI.camOpen) { closeCamera(); e.preventDefault(); return; }
-      if (UI.sheet) { UI.sheet = ''; paint(); e.preventDefault(); return; }
+      if (UI.sheet) { UI.sheet = ''; syncSheet(); e.preventDefault(); return; }
       if (UI.modal) {
         if (UI.modal.type === 'new-post') requestComposeCancel();
         else { UI.modal = null; paint(); }

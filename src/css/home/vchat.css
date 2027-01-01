@@ -1166,6 +1166,7 @@ body.night .vc-app:not(.is-light) .vc-compose-pub:disabled, .vc-app.is-dark .vc-
 .vc-gift-big svg{width:36px;height:36px;stroke-width:1.5}
 body.night .vc-app:not(.is-light) .vc-gift-big, .vc-app.is-dark .vc-gift-big{background:#1d2a3d;border-color:rgba(255,255,255,.12)}
 
+.vc-sheet-host{display:contents}
 .vc-sheet{position:absolute;inset:0;z-index:24;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:0 8px calc(8px + var(--safe-b,0px))}
 .vc-sheet[data-vc="sheet-mask"]{cursor:pointer}
 .vc-sheet::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(0,0,0,.5)}

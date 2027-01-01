@@ -1128,8 +1128,34 @@
   /* 回复设置「跟随当前聊天框」：
      follow ＝ 开着跟随、时间窗内、当前框允许主动发 → 只发这个框
      blocked ＝ 开着跟随、有最近聊过的框但该框不允许主动发 / 应用已卸载 → 先按住不发
-     off ＝ 用户关掉跟随，从允许主动发的框里挑（优先最近聊过的框）
+     off ＝ 用户关掉跟随：在勾选且允许主动发的聊天框里轮流挑，不再固定当前框
      idle ＝ 开着跟随但最近没在任何框聊过，沿用原来短信 / 私信最近会话的选法 */
+  let manualPick = {};
+  let manualLastBox = {};
+  function manualBoxFor(cid, all, la) {
+    const cur = manualPick[cid];
+    if (cur && all.indexOf(cur) >= 0) return cur;
+    let idx = -1;
+    if (manualLastBox[cid] && all.indexOf(manualLastBox[cid]) >= 0) {
+      idx = (all.indexOf(manualLastBox[cid]) + 1) % all.length;
+    } else if (la && la.box && all.indexOf(la.box) >= 0) {
+      /* 第一次从最近聊过的框起跳，之后每次发完顺延到下一个勾选框 */
+      idx = all.indexOf(la.box);
+    } else {
+      idx = Math.floor(Math.random() * all.length);
+    }
+    const pick = all[idx];
+    manualPick[cid] = pick;
+    return pick;
+  }
+  function advanceManualBox(cid, box) {
+    manualLastBox[cid] = box;
+    delete manualPick[cid];
+  }
+  function manualLastAt(cid, box, la) {
+    if (la && la.box === box) return Number(la.at) || 0;
+    return 0;
+  }
   function followPlan(cid) {
     const R = window.Y && window.Y.reply;
     if (!R || typeof R.followState !== 'function') return { mode: 'off' };
@@ -1166,10 +1192,8 @@
     if (fp.mode === 'follow') return { mode: 'follow', box: fp.box, lastAt: fp.at };
     if (!all.length) return { blocked: true };
     if (fp.mode === 'off') {
-      if (la && la.box && all.indexOf(la.box) >= 0 && boxAlive(la.box)) {
-        return { mode: 'manual', box: la.box, lastAt: Number(la.at) || 0 };
-      }
-      return fallbackProactiveBox(all, cid, 'manual', la);
+      const box = manualBoxFor(cid, all, la);
+      return { mode: 'manual', box: box, lastAt: manualLastAt(cid, box, la) };
     }
     return fallbackProactiveBox(all, cid, 'idle', null);
   }
@@ -1309,6 +1333,7 @@
     if (Math.random() * 100 < (Number(c.pct) || 0)) {
       pokePlans[cid] = { key: '', sig: '', due: 0 };
       sendProactive(cid, info.box);
+      if (info.mode === 'manual') advanceManualBox(cid, info.box);
       setTimeout(function () { try { maybePokeFor(cid); } catch (e) {} }, 1200);
       return;
     }

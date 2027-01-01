@@ -82,8 +82,8 @@
 }
 .ctrl-done:active{transform:scale(.95)}
 
-/* 首页快捷开关：流畅模式（详情在 信息诊断 → 00 流畅模式） */
-.ctrl-quick{margin-top:11px}
+/* 首页快捷开关：流畅模式（详情在 信息诊断 → 00 流畅模式）+ 一键修复 */
+.ctrl-quick{margin-top:11px;display:flex;flex-direction:column;gap:7px}
 .ctrl-quick-btn{
   width:100%;display:flex;align-items:center;gap:9px;
   padding:8px 10px;border-radius:15px;text-align:left;
@@ -92,6 +92,7 @@
   box-shadow:0 8px 18px -16px rgba(30,30,32,.3),inset 0 1px 0 rgba(255,255,255,.98);
   transition:transform .14s ease,background .18s ease;
 }
+.ctrl-quick-btn.busy{opacity:.62;pointer-events:none}
 .home.has-glass-tint .ctrl-quick-btn{
   background:
     linear-gradient(165deg, rgba(255,255,255,.34), rgba(255,255,255,.08)),
