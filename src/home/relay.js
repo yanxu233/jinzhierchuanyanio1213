@@ -956,7 +956,13 @@
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'pic' || kind === 'gif') kind = 'image';
-    if (kind === 'image' || (kind === 'sticker' && p.img)) {
+    if (kind === 'video') {
+      if (!p.img) return null;
+      m.kind = 'video'; m.img = p.img;
+      if (p.poster) m.poster = p.poster;
+      m.dur = p.dur || 0;
+      m.text = '视频';
+    } else if (kind === 'image' || (kind === 'sticker' && p.img)) {
       const sticker = kind === 'sticker' || p.sticker;
       m.kind = sticker ? 'sticker' : 'image';
       m.img = p.img;

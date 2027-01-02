@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.34', build: '20270102d', date: '2027-01-02', name: '初雪内测' };
+  const APP = { version: '0.4.35', build: '20270102e', date: '2027-01-02', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,16 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.35", d: "2027-01-02", name: "视频转发与收藏口径",
+      items: [
+        "视频消息可以转发：七渠道（聊天 / 短信 / 动态私信 / qchat / tchat / 音乐私信）转发后仍是原生视频消息，带封面与时长",
+        "转发视频到 vchat 聊天时按首帧封面图片发送并带「[视频]」标注（vchat 聊天暂不支持视频消息）",
+        "收藏页识别视频：各框收藏的视频显示「[视频] + 时长」，不再显示成「[消息]」；动态收藏的视频帖带「[视频]」标记",
+        "vchat 加号收藏收集其它框的视频：列表显示封面缩略图与「[视频]」，发送进 vchat 聊天按封面图带标注发送",
+        "动态私信会话列表的视频消息预览显示「[视频]」"
+      ]
+    },
     {
       v: "0.4.34", d: "2027-01-02", name: "雪迹笔触升级 · 小游戏互斥与键盘 · 视频跨框转发",
       items: [
