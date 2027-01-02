@@ -607,9 +607,17 @@
     return { count: count, bytes: bytes };
   }
 
+  let storageTab = 'store';
   function buildStorage(el) {
     if (!el || !el.isConnected || H.current !== 'storage') return;
     const chat = chatInfo();
+    const tabs = [
+      ['fix', '修复', '一键修复'],
+      ['overview', '概览', '概览'],
+      ['store', '占用', '存储占用'],
+      ['backup', '备份', '备份与导入'],
+      ['clear', '清空', '清空']
+    ];
     const stat = function (n, label) {
       return '<div class="rp-tile stat"><b>' + n + '</b><span>' + label + '</span></div>';
     };
@@ -617,8 +625,9 @@
       '<div class="rp-sec rp-page pg-storage">' +
         H.hero('STORAGE', '存在本机的所有东西',
           '存了多少、占多少、备份与清空都在这里。导出只写到本机文件，所有内容不会上传。') +
+        Y.util.tabBarHtml(tabs, storageTab) +
 
-        '<div class="rp-group">' +
+        '<div class="rp-group" data-utab-sec="fix">' +
           '<h4 class="rp-gt"><span>00</span>一键修复</h4>' +
           '<div class="rp-card fx-card">' +
             '<div class="rp-top">' +
@@ -637,7 +646,7 @@
           '</div>' +
         '</div>' +
 
-        '<div class="rp-group">' +
+        '<div class="rp-group" data-utab-sec="overview">' +
           '<h4 class="rp-gt"><span>01</span>概览</h4>' +
           '<div class="rp-card"><div class="rp-grid stat-grid">' +
             stat(H.S.cards.length, '字卡') + stat(H.S.favs.length, '收藏') +
@@ -647,7 +656,7 @@
           '</div></div>' +
         '</div>' +
 
-        '<div class="rp-group">' +
+        '<div class="rp-group" data-utab-sec="store">' +
           '<h4 class="rp-gt"><span>02</span>存储占用</h4>' +
           '<div class="rp-card store-card">' +
             '<div class="rp-line"><span class="rp-k">浏览器数据（文字）</span><b id="d-ls">…</b></div>' +
@@ -686,7 +695,7 @@
           '</div>' +
         '</div>' +
 
-        '<div class="rp-group">' +
+        '<div class="rp-group" data-utab-sec="backup">' +
           '<h4 class="rp-gt"><span>03</span>备份与导入</h4>' +
           '<div class="rp-card">' +
             '<div class="rp-line"><span class="rp-k">最近一次备份</span><b id="d-lastbackup">…</b></div>' +
@@ -700,7 +709,7 @@
           '<p class="rp-hint">备份包含桌面、聊天、外观、控制中心设置、TA 的手机、素材、导入的图片、阅读书库与字体、装修全局字体、音乐曲库与本机音频 / 封面；新版导出为 ZIP（文字 JSON 自动压缩、媒体和字体按二进制打包，更省空间和内存），也兼容导入旧版 JSON 备份（旧备份不含书库与字体）。导入会覆盖本机现有数据。超过 7 天没导出会在进入首页时提醒一次。</p></div>' +
         '</div>' +
 
-        '<div class="rp-group">' +
+        '<div class="rp-group" data-utab-sec="clear">' +
           '<h4 class="rp-gt"><span>04</span>清空</h4>' +
           '<div class="rp-card"><div class="rp-fields data-danger">' +
             '<button class="id-btn" id="d-voice-clear-unplayed" type="button">清除未播放语音</button>' +
@@ -715,6 +724,7 @@
           '<p class="rp-hint">「清除未播放语音」只删自动预取但没点播过的缓存，已播放的保留；「清除语音缓存」删掉全部 MiniMax 朗读语音，下次朗读重新合成，不影响字卡库里的语音字卡和聊天记录；「清理旧版离线缓存」只删每个路径的旧版本，保留当前版本；「清除阅读书库」删掉书架、阅读进度、书签、书里消息和阅读字体；「清除全局字体」只删装修上传的全局字体并回系统默认，不动壁纸 / 图标 / 颜色；「清除音乐本机音频与封面」只删本机导入的音频、自定义封面和对应本机曲目，保留网易云曲库与设置；「清空主页数据」只恢复字卡 / 动态 / 相册 / 短信 / 通话与装修，聊天和 TA 的手机不受影响。</p></div>' +
         '</div>' +
       '</div>';
+    window.Y.util.bindTabs(el.querySelector('.pg-storage'), tabs, storageTab, function (k) { storageTab = k; });
 
     /* ---------- 存储读数 ---------- */
     async function paintStorage() {

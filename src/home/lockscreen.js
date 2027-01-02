@@ -459,10 +459,18 @@
       '<button class="rp-switch' + (on ? ' on' : '') + '" type="button" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-lk-switch="' + key + '"><i></i></button></div>';
   }
 
+  let lockTab = 'wall';
   function buildLock(el) {
     const sc = el.scrollTop || 0;
     const l = L();
     const wall = wallOf(l);
+    const tabs = [
+      ['wall', '壁纸', '壁纸'],
+      ['clock', '时钟', '时钟'],
+      ['text', '文案', '文案'],
+      ['display', '显示', '显示'],
+      ['pass', '密码', '锁屏密码']
+    ];
     el.innerHTML = '';
     const root = document.createElement('div');
     root.className = 'yg-page pg-lock';
@@ -482,8 +490,9 @@
           '<p class="rp-hint" style="text-align:center">点上方小预览或下方「预览锁屏」看全屏；预览里上滑 / 点按钮回到这里。</p>' +
         '</div>' +
       '</div>' +
+      Y.util.tabBarHtml(tabs, lockTab) +
 
-      '<div class="rp-group"><h4 class="rp-gt"><span>01</span>壁纸</h4>' +
+      '<div class="rp-group" data-utab-sec="wall"><h4 class="rp-gt"><span>01</span>壁纸</h4>' +
         '<div class="rp-card">' +
           wallSwatches(l) +
           '<div class="id-acts" style="margin-top:10px">' +
@@ -497,7 +506,7 @@
         '</div>' +
       '</div>' +
 
-      '<div class="rp-group"><h4 class="rp-gt"><span>02</span>时钟</h4>' +
+      '<div class="rp-group" data-utab-sec="clock"><h4 class="rp-gt"><span>02</span>时钟</h4>' +
         '<div class="rp-card">' +
           segHtml('font', [['sans', '系统'], ['serif', '衬线'], ['mono', '等宽']], l.font) +
           sliderHtml('size', '字号', l.size, 52, 108, 2, 'px') +
@@ -505,7 +514,7 @@
         '</div>' +
       '</div>' +
 
-      '<div class="rp-group"><h4 class="rp-gt"><span>03</span>文案</h4>' +
+      '<div class="rp-group" data-utab-sec="text"><h4 class="rp-gt"><span>03</span>文案</h4>' +
         '<div class="rp-card">' +
           '<label class="id-field"><span>锁屏名<small>显示在时钟下面，留空就用「我的手机」</small></span>' +
             '<input class="id-input" type="search" maxlength="16" data-lk-text="name" value="' + esc(l.name) + '" placeholder="我的手机"></label>' +
@@ -514,7 +523,7 @@
         '</div>' +
       '</div>' +
 
-      '<div class="rp-group"><h4 class="rp-gt"><span>04</span>显示</h4>' +
+      '<div class="rp-group" data-utab-sec="display"><h4 class="rp-gt"><span>04</span>显示</h4>' +
         '<div class="rp-card">' +
           switchHtml('notif', '消息通知', '锁屏上显示 TA 最近三条', l.notif) +
           switchHtml('quick', '底部快捷键', '可分别选择左右两枚圆钮', l.quick) +
@@ -525,7 +534,7 @@
         '</div>' +
       '</div>' +
 
-      '<div class="rp-group"><h4 class="rp-gt"><span>05</span>密码</h4>' +
+      '<div class="rp-group" data-utab-sec="pass"><h4 class="rp-gt"><span>05</span>密码</h4>' +
         '<div class="rp-card">' +
           '<div class="rp-line" style="margin-top:2px"><span class="rp-k">锁屏密码<small>' + (l.pass ? '已设置 · 上滑解锁要先输密码' : '4 位数字；忘记时可用内测口令强制解锁') + '</small></span>' +
             '<div class="id-acts" style="margin:0">' +
@@ -558,6 +567,7 @@
     '</div>';
 
     paintMini(root, l);
+    Y.util.bindTabs(root, tabs, lockTab, function (k) { lockTab = k; });
 
     const customWallBtn = root.querySelector('[data-lk-wall="custom"]');
     if (customWallBtn && wall.ref) applyWallBg(customWallBtn, wall);

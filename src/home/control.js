@@ -1269,7 +1269,9 @@
       } catch (e) { ac = null; }
     }
     const st = ac && String(ac.state || '');
-    if (ac && (st === 'suspended' || st === 'interrupted')) { try { ac.resume(); } catch (e) {} }
+    if (ac && (st === 'suspended' || st === 'interrupted')) {
+      try { const p = ac.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    }
     return ac;
   }
   /* 首次手势解锁：浏览器只允许在手势里创建 / 恢复音频上下文 */
@@ -1728,7 +1730,7 @@
       /* 后台保活期间顺手把提示音 AudioContext 叫醒：系统可能把它挂起，
          挂起状态下的提示音 / 来电铃声会没声，这里每秒补一次 resume */
       if (document.hidden && ac && (ac.state === 'suspended' || ac.state === 'interrupted')) {
-        try { ac.resume(); } catch (e) {}
+        try { const p = ac.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
       }
       const src = kaClockSource();
       if (!src) { kaBreakAlive('保活音频停止'); return; }
@@ -3494,7 +3496,15 @@
     ensureSW().then(function (reg) {
       if (!reg || typeof reg.showNotification !== 'function' || typeof reg.getNotifications !== 'function') return;
       return withNotifyLock(function () {
-        return Promise.resolve(reg.getNotifications()).then(function (list) {
+        /* 查询卡住不能一直占着 Web Lock，否则后续每条通知都要等锁超时 */
+        let query = null;
+        try { query = reg.getNotifications(); } catch (e) { return; }
+        const guard = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 1500); });
+        return Promise.race([
+          Promise.resolve(query).catch(function () { return null; }),
+          guard
+        ]).then(function (list) {
+          if (!list) return;
           const old = (list || []).filter(function (n) { return n && n.tag === 'yanio-msg-summary'; });
           /* 以通知栏里实际残留的会话通知为准：手动划掉 / 刷新后不会把已消失的通知算进汇总 */
           const activeMap = {};
@@ -3973,14 +3983,24 @@
   /* 多标签页 / iframe 同时收到同一条消息时，用 Web Locks 串行化「读通知栏 → 发通知」，
      没有 Web Locks 的环境就直接执行；发送前再按 route + dmId + at 去重。 */
   function withNotifyLock(task) {
+    let running = null;
+    const run = function () {
+      if (!running) running = Promise.resolve().then(task);
+      return running;
+    };
+    let viaLock = null;
     try {
       if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
-        return navigator.locks.request('yanio-notify-dispatch', function () {
-          return Promise.resolve().then(task);
-        });
+        viaLock = Promise.resolve(navigator.locks.request('yanio-notify-dispatch', function () {
+          return run();
+        })).catch(function () { return run(); });
       }
-    } catch (e) {}
-    return Promise.resolve().then(task);
+    } catch (e) { viaLock = null; }
+    if (!viaLock) return run();
+    /* 前一个持锁任务若被系统挂起 / Promise 悬住，锁会一直不放：
+       等 4 秒还没拿到锁就先发这条，run() 自带一次性保护，不会弹两次 */
+    const fallback = new Promise(function (resolve) { setTimeout(function () { resolve(); }, 4000); });
+    return Promise.race([viaLock, fallback.then(run)]);
   }
   /* 同一会话短时间连发几条时先攒 450ms 再发一条「共 N 条」：
      避免每条都 showNotification + renotify 导致连响 / 连震。 */
@@ -4107,6 +4127,7 @@
     const route = String(opts.route || 'chat');
     const dmId = String(opts.dmId || '');
     const cid = String(opts.cid || opts.contactId || '');
+    const postId = String(opts.postId || '');
     const baseTag = tag || 'yanio-msg';
     const now = Date.now();
     const stampedAt = Number(opts.at) || now;
@@ -4118,8 +4139,18 @@
     const rawBody = String(body || '收到一条新消息').slice(0, Math.max(60, prof.bodyMax));
     const ava = resolveAvaSrc(opts.avatar);
     let iconUrl = ava || absAsset(NOTIFY_ICON);
+    /* 头像缩略图只是锦上添花：解码 / 画布卡住也不能把整条通知拖没，
+       后台环境里 0.8 秒没缩完就先用原图或应用图标发出去 */
+    let iconTask = Promise.resolve(iconUrl);
+    if (ava) {
+      try { iconTask = Promise.resolve(shrinkNotifyIcon(ava)); } catch (e) { iconTask = Promise.resolve(iconUrl); }
+      iconTask = iconTask.then(function (u) { return u || iconUrl; }, function () { return iconUrl; });
+    }
     const iconReady = ava
-      ? shrinkNotifyIcon(ava).then(function (u) { return u || iconUrl; }, function () { return iconUrl; })
+      ? Promise.race([
+          iconTask,
+          new Promise(function (resolve) { setTimeout(function () { resolve(iconUrl); }, 800); })
+        ])
       : Promise.resolve(iconUrl);
     const evOn = opts.force ? true : notifyEvCfgOn(opts.kind, route);
     /* 整体音效关掉 / notify.sound 关掉 / 免打扰生效 / 事件音关闭 / 音量 0 / 页面已自己播过音效时，
@@ -4194,8 +4225,17 @@
       }
       const show = function (p) {
         if (!checkValid()) return Promise.resolve(false);
-        try { return Promise.resolve(reg.showNotification(showTitle, p)).then(function () { return true; }, function () { return false; }); }
-        catch (e) { return Promise.resolve(false); }
+        /* 少数 WebView 的 showNotification Promise 会一直悬着不 resolve：
+           等 2.5 秒就算已受理，避免卡住发送队列 / Web Lock 让后面所有通知都发不出 */
+        const guard = new Promise(function (resolve) {
+          setTimeout(function () { resolve('timeout'); }, 2500);
+        });
+        try {
+          return Promise.race([
+            Promise.resolve(reg.showNotification(showTitle, p)).then(function () { return true; }, function () { return false; }),
+            guard
+          ]).then(function (r) { return r === 'timeout' ? true : !!r; });
+        } catch (e) { return Promise.resolve(false); }
       };
       /* 降级链：完整字段 → 去掉 vibrate / requireInteraction / urgency 但保留该平台支持的能力 →
          去掉 renotify 的最小字段 → 只剩正文 / tag / 时间 / 跳转数据 → 页面 Notification 兜底 */
@@ -4217,6 +4257,12 @@
       if (silentBase) bare.silent = true;
       const tiny = { body: payload.body, tag: payload.tag, data: payload.data };
       if (silentBase) tiny.silent = true;
+      const fallbackPage = function () {
+        if (!checkValid()) return false;
+        const pg = pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp, cid, postId);
+        if (pg) via = '页面 Notification 兜底';
+        return pg;
+      };
       return show(payload).then(function (ok) {
         if (ok) { via = '完整字段'; return true; }
         return show(mid).then(function (ok2) {
@@ -4227,10 +4273,14 @@
               if (ok4) { via = '裸字段'; return true; }
               return show(tiny).then(function (ok5) {
                 if (ok5) { via = '极简字段'; return true; }
-                if (!checkValid()) return false;
-                const pg = pageNotify(showTitle, payload.body, payload.tag, route, dmId, payload.silent, iconUrl, payload.timestamp, cid, postId);
-                if (pg) via = '页面 Notification 兜底';
-                return pg;
+                /* 静音档（音效关 / 音量 0 / 免打扰）如果平台不接受 silent，
+                   前面的每一档都带着 silent；再去掉 silent 试一次，别让整条通知发不出 */
+                if (!silentBase) return fallbackPage();
+                const noSilent = { body: payload.body, tag: payload.tag, data: payload.data };
+                return show(noSilent).then(function (ok6) {
+                  if (ok6) { via = '去静音兜底'; return true; }
+                  return fallbackPage();
+                });
               });
             });
           });
@@ -4304,8 +4354,22 @@
         });
       });
     };
-    if (conv) return notifyConvEnqueue(conv.key, run);
-    return run();
+    /* 发送链路里任何意外异常都不能只留下未处理拒绝：记下原因与实测失败，
+       让诊断页能看出是代码 / 环境问题，而不是一直停在「尚未实测」 */
+    const finish = function (p) {
+      return Promise.resolve(p).catch(function (e) {
+        const msg = String((e && e.message) || e || '未知错误').slice(0, 80);
+        notifySuppress('通知发送异常', msg, false);
+        if (opts.probe) {
+          lastNotifyProbe = { at: Date.now(), ok: false, via: '异常：' + msg, status: prof.status };
+          persistDiagEvents();
+        }
+        logNotifyEvent('发送异常（' + (opts.probe ? '实测' : '普通') + '）· ' + msg);
+        return false;
+      });
+    };
+    if (conv) return notifyConvEnqueue(conv.key, function () { return finish(run()); });
+    return finish(run());
   }
 
   /* 系统通知点进来：SW 把 tag / route / dmId 发回根页面 */
@@ -7890,6 +7954,17 @@
     return '<div class="rp-group" data-sys-group="' + key + '">' +
       '<h4 class="rp-gt"><span>' + no + '</span>' + title + '</h4>' + inner + '</div>';
   }
+  /* 长功能页顶部分类页签：tabs = [id, 短标签, 完整名, [该页签显示的分组 key...]] */
+  function bindSysTabs(root, tabs, active, onChange) {
+    const map = {};
+    tabs.forEach(function (t) {
+      (t[3] || []).forEach(function (g) { map[g] = t[0]; });
+    });
+    root.querySelectorAll('[data-sys-group]').forEach(function (g) {
+      if (map[g.dataset.sysGroup]) g.setAttribute('data-utab-sec', map[g.dataset.sysGroup]);
+    });
+    return Y.util.bindTabs(root, tabs, active, onChange);
+  }
   function sysSw(path, on) {
     return '<button type="button" class="rp-switch' + (on ? ' on' : '') + '" role="switch" aria-checked="' +
       (on ? 'true' : 'false') + '" data-sys-switch="' + path + '"><i></i></button>';
@@ -8174,8 +8249,15 @@
   }
 
   /* ---------------- 01 音效设置 ---------------- */
+  let soundTab = 'vol';
   function buildSound(el) {
     const root = page(el);
+    const tabs = [
+      ['vol', '音量', '总开关与音量', ['g-snd']],
+      ['in', '收到', '对方发来', ['g-snd-in']],
+      ['out', '发出', '我发出 / 操作', ['g-snd-out']],
+      ['quick', '批量', '快捷操作', ['g-snd-quick']]
+    ];
     const incomingCards = INCOMING_EV.map(function (k) {
       const m = EV_BY_KEY[k];
       return evCard(k, MSG_PRESETS, m.name, m.sub);
@@ -8186,6 +8268,7 @@
     }).join('');
     root.innerHTML = '<div class="rp-sec yg-sec">' +
       hero('SOUND', '声音', '聊天、短信、动态私信、动态互动各有各的提示音（默认就分开），我发出、界面点按、拨号键盘也分开。每一声都能换内置音或上传自己的音频；点按时才出声，后台不空响。') +
+      Y.util.tabBarHtml(tabs, soundTab) +
       group('g-snd', '01', '总开关与音量',
         card('整体音效', null, 'sound.on',
           '<div class="rp-grid one">' + tile('音量', sysNum('sound.vol', S.sound.vol, 0, 100) + '<em>%</em>') + '</div>' +
@@ -8210,6 +8293,7 @@
           '</div>' +
           '<p class="rp-hint">复制会把聊天的开关、内置音 / 自定义音频一起给短信、动态私信、动态互动；恢复默认只重置提示音，不改总开关和音量。</p>')) +
     '</div>';
+    bindSysTabs(root, tabs, soundTab, function (k) { soundTab = k; });
     bindEvFiles(root);
     mount(root, function (act) {
       if (act.indexOf('prev:') === 0) { previewEvent(act.slice(5)); return; }
@@ -8439,11 +8523,18 @@
     if (fh) fh.hidden = !(S.keep.on && kst.elFail);
     paintKeepTimeline(root);
   }
+  let keepTab = 'ctrl';
   function buildKeep(el) {
     const root = page(el);
+    const tabs = [
+      ['ctrl', '保活', '保活开关与状态', ['g-keep']],
+      ['day', '今日', '今日保活统计', ['g-keep-day']],
+      ['help', '说明', '模式与设备限制', ['g-keep-help']]
+    ];
     const st = keepState();
     root.innerHTML = '<div class="rp-sec yg-sec">' +
       hero('KEEP', '后台保活', '循环播放一段近乎无声的音频保持音频通道，让 TA 的回复链尽量继续走。默认混音优先，不抢其他 App 的声音；想要 iPhone 锁屏后更稳，可切到后台优先或自动（后台被挂起时临时切到后台优先）。手机和浏览器仍可能为省电截断后台，保活只能提高存活几率，不能保证一直不被中断——这是设备限制。') +
+      Y.util.tabBarHtml(tabs, keepTab) +
       group('g-keep', '01', '保活',
         card('后台保活', { key: 'keep', text: S.keep.on ? (st.audio ? '保活中' : (st.fgSilent ? '省电待命' : '待命')) : '未开启' }, 'keep.on',
           line('保活音频', '<span data-keep-audio-text>' + keepAudioText() + '</span>',
@@ -8464,21 +8555,27 @@
             '<span class="rp-badge">' + (S.keep.on ? (st.audio ? '播放中' : (st.fgSilent ? '省电待命' : '待命')) : '未开启') + '</span>') +
           line('本次保活', '本次开启后检测到保活音频仍在运行的时间；页面被系统挂起、冻结、杀掉或前台省电待命期间不计入',
             '<span class="rp-badge" data-keep-elapsed>' + (keepElapsed() || '—') + '</span>') +
-          line('今日保活',
-            '只统计当天保活音频真正在运行的时间段（桌面纯前台省电待命不计）；按后台 / 前台与策略分项，跨午夜按自然日拆分；挂起 / 冻结 / 关闭后另起一段',
-            '<span class="rp-badge" data-keep-today>' + esc(keepTodayBadge()) + '</span>') +
-          '<div class="keep-tl-wrap" data-keep-timeline>' + keepTimelineHtml(Date.now()) + '</div>' +
           line('安装为应用', '从主屏幕 / 独立窗口打开，后台存活与通知通道更稳',
             '<span class="rp-badge">' + (isStandalone() ? '已安装' : '未安装') + '</span>', true) +
           '<p class="rp-hint" data-pwa-hint>' + esc(pwaInstallHintText()) + '</p>' +
           '<p class="rp-hint" data-keep-advice' + (keepAdviceText() ? '' : ' hidden') + '>' + esc(keepAdviceText()) + '</p>' +
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="keep-test">立即检查</button>' +
-          '<button class="id-btn ghost" type="button" data-sys-act="keep-copy-today">复制今日统计</button>' +
-          '<button class="id-btn ghost" type="button" data-sys-act="keep-reset-today">清零今日统计</button>' +
           '<button class="id-btn ghost" type="button" data-sys-act="keep-upload">上传保活音频</button>' +
           (S.keep.custom ? '<button class="id-btn ghost" type="button" data-sys-act="keep-clear">用回静音</button>' : '') +
           '</div>' +
           '<p class="rp-hint" data-keep-fail-hint hidden>后台优先的 &lt;audio&gt; 起播被浏览器自动播放策略拦下，已退回混音兜底；点一下页面就能恢复后台优先。</p>' +
+          '<input type="file" accept="audio/*" data-keep-file class="x-file-off" tabindex="-1" aria-hidden="true">')) +
+      group('g-keep-day', '02', '今日统计',
+        card('今日保活', null, null,
+          line('今日保活',
+            '只统计当天保活音频真正在运行的时间段（桌面纯前台省电待命不计）；按后台 / 前台与策略分项，跨午夜按自然日拆分；挂起 / 冻结 / 关闭后另起一段',
+            '<span class="rp-badge" data-keep-today>' + esc(keepTodayBadge()) + '</span>') +
+          '<div class="keep-tl-wrap" data-keep-timeline>' + keepTimelineHtml(Date.now()) + '</div>' +
+          '<p class="rp-hint">时间轴与列表可以逐段查看，长按某一段可看完整秒数和策略；明细只保留今天和昨天，页面只聚焦今天的统计与时段。</p>' +
+          '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="keep-copy-today">复制今日统计</button>' +
+          '<button class="id-btn ghost" type="button" data-sys-act="keep-reset-today">清零今日统计</button></div>')) +
+      group('g-keep-help', '03', '说明',
+        card('模式与设备限制', null, null,
           '<p class="rp-hint">混音优先：默认，不抢其他 App 的音频焦点，可边保活边播视频；iPhone 锁屏后 WebAudio 可能被系统挂起。后台优先：使用 playback 音频会话和媒体卡，锁屏后更稳，但会暂停其他 App 的视频 / 音乐。自动：平时混音优先，后台被系统挂起时临时切到后台优先，回到前台再降回混音优先。自定义音频在三种模式下都会占用手机音频通道。</p>' +
           '<div class="rp-note">' +
             '<b>关于保活时间与设备限制</b>' +
@@ -8487,9 +8584,9 @@
             '<p><b>后台保活没有固定的最长时限</b>：只要系统不中断、页面和音频一直在跑，就会一直累计下去（不设上限，也不会到点自动关闭）。桌面端浏览器标签开着通常可以持续很久；手机端能撑多久取决于系统与浏览器是否在锁屏 / 切后台 / 省电模式下挂起或回收页面，可能几分钟、几小时，也可能撑到关屏结束，这不是代码能设定的固定值。</p>' +
             '<p>桌面端页面在前台时采用「省电待命」：只保留音频解锁，不持续播放保活音频，因此「本次保活」和「今日保活」在纯前台期间都会暂停计时；切到后台后会自动起播并继续累计。手机端为避免切后台时无手势起播被系统拦截，前台也会持续保持保活音频（音量归零），切后台无需重新起播。</p>' +
             '<p>手机系统（iOS / Android）和浏览器为了省电，会在锁屏、切到后台、开启省电模式或内存不足时限制网页后台运行，甚至直接回收页面进程。这是设备和浏览器的限制，网页无法绕过；被截断期间音频会停止，保活时间不再增长，TA 也不会在后台继续生成新消息，直到重新打开页面才恢复。</p>' +
-          '</div>' +
-          '<input type="file" accept="audio/*" data-keep-file class="x-file-off" tabindex="-1" aria-hidden="true">')) +
+          '</div>')) +
     '</div>';
+    bindSysTabs(root, tabs, keepTab, function (k) { keepTab = k; });
     const tlBox = root.querySelector('[data-keep-timeline]');
     if (tlBox) tlBox.__yanioKeepSig = keepTimelineSig();
     const file = root.querySelector('[data-keep-file]');
@@ -8591,8 +8688,16 @@
   }
 
   /* ---------------- 04 通知弹窗 ---------------- */
+  let notifyTab = 'check';
   function buildNotify(el) {
     const root = page(el);
+    const tabs = [
+      ['check', '检查', '通知检查', ['g-notify-check']],
+      ['fg', '前台', '前台弹窗', ['g-notify-fg']],
+      ['bg', '后台', '后台通知', ['g-notify-bg']],
+      ['ev', '事件', '哪些事件', ['g-notify-ev']],
+      ['test', '测试', '通知测试', ['g-notify-test']]
+    ];
     const prof = deviceProfile();
     const adaptSteps = deviceAdaptSteps(prof);
     const adaptNote = '<div class="rp-note" data-device-steps><b>本机适配建议 · ' + esc(prof.label) + '</b>' +
@@ -8640,6 +8745,7 @@
       : '';
     root.innerHTML = '<div class="rp-sec yg-sec">' +
       hero('NOTIFY', '通知弹窗', '前台在桌面顶部弹横幅；切到后台或锁屏后改走系统通知。两边可以分开开关，免打扰期间一律不弹。') +
+      Y.util.tabBarHtml(tabs, notifyTab) +
       checkGroup +
       group('g-notify-fg', '01', '前台弹窗',
         card('桌面前台弹窗', { key: 'fg', text: notifyFgText() }, 'notify.banner',
@@ -8686,6 +8792,7 @@
           '<button class="id-btn ghost" type="button" data-sys-act="notify-test-bg">后台通知测试 / 强制尝试</button></div>' +
           '<p class="rp-hint">后台测试会先发一条系统通知，再在切到后台 / 锁屏时补发一条后台通知；不用抢时间，切出去就会弹。应用内浏览器 / WebView 等受限环境也会强制尝试一次，结果写入「通知实测」和诊断。只看通知栏小图标不算，要看屏幕上方弹窗。</p>')) +
     '</div>';
+    bindSysTabs(root, tabs, notifyTab, function (k) { notifyTab = k; });
     mount(root, function (act) {
       if (act === 'sound-open') { H.openApp('sound'); return; }
       if (act === 'perm') {
@@ -8837,8 +8944,15 @@
     else if (field === 'emo') ent.emo = MM_EMOS.some(function (x) { return x[0] === val; }) ? val : DEF.voice.emo;
     S.voice.byContact[cid] = ent;
   }
+  let voiceTab = 'acct';
   function buildVoice(el) {
     const root = page(el);
+    const tabs = [
+      ['acct', '账号', '账号', ['g-voice']],
+      ['model', '音色', '音色与微调', ['g-voice-model']],
+      ['test', '试听', '试听', ['g-voice-test']],
+      ['adv', '高级', '高级', ['g-voice-adv']]
+    ];
     const vContacts = mmVoiceContacts();
     const vcid = mmVoiceTargetCid(vContacts);
     mmVoiceCidSel = vcid;
@@ -8897,6 +9011,7 @@
     const modelNote = mmModelNote || '内置官方在售的语音模型已铺在下面；点一枚优先使用，留空则自动轮询。官方名单接口若返回对话模型，会自动筛掉。';
     root.innerHTML = '<div class="rp-sec yg-sec">' +
       hero('VOICE', 'MiniMax 语音', '填一个 Key 就能用：浏览器直连 MiniMax 官方 t2a_v2。音色按联系人分开存：上方切换联系人，各自设置 voice_id / 语速 / 音高 / 情绪。Key 只存在本机；点读一句会把这句话的文字发给 MiniMax 合成。') +
+      Y.util.tabBarHtml(tabs, voiceTab) +
       group('g-voice', '01', '账号',
         card('MiniMax 语音', { key: 'mm', text: badgeText('mm') }, 'voice.on',
           '<label class="id-field"><span>API Key<small>只存在本机，不上传</small></span>' +
@@ -8976,6 +9091,7 @@
           '</div>' +
           '<p class="rp-hint">下载为 ZIP（只有一条时直接下 MP3），音频文件名就是朗读的文字内容；「已播放」只算点播过的，预取但没听的不算。同句同音色同参数第二次直接播缓存、不扣额度；最多 80 条 / 约 18MB，超出先丢最旧。</p>')) +
     '</div>';
+    bindSysTabs(root, tabs, voiceTab, function (k) { voiceTab = k; });
 
     const updateVcHint = function () {
       const st = root.querySelector('[data-vc-state]');
@@ -9269,6 +9385,8 @@
       for (let i = 0; i < all.length && out.list.length < 5; i++) {
         const el = all[i];
         if (!el || (el.closest && el.closest('.screen-test'))) continue;
+        /* 桌面横向翻页轨道里的离屏页是故意停在视口外、被父级裁切的，不算布局溢出 */
+        if (el.closest && el.closest('.apps-track')) continue;
         if (el.getClientRects().length === 0) continue;
         const r = el.getBoundingClientRect();
         if (r.width < 1 || r.height < 1) continue;
@@ -9489,7 +9607,7 @@
 
   async function diagChecks() {
     const out = [];
-    function add(name, ok, detail) { out.push({ name: name, ok: !!ok, detail: String(detail == null ? '' : detail) }); }
+    function add(name, ok, detail, state) { out.push({ name: name, ok: !!ok, detail: String(detail == null ? '' : detail), state: state || '' }); }
     try {
       localStorage.setItem('yanio.diag.probe', '1');
       const v = localStorage.getItem('yanio.diag.probe');
@@ -9508,7 +9626,14 @@
     add('后台通知通道', !!(reg && reg.active), swChannelText() + (swErr ? ' · ' + swErr : ''));
     add('音频上下文', !!acGet(), acGet() ? '可用' : '不可用');
     add('本机语音', 'speechSynthesis' in window, ('speechSynthesis' in window) ? '可用（MiniMax 之外的兜底）' : '不可用');
-    add('全屏', !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen), '可由点击触发');
+    const fsApi = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+    const iosUA = /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (fsApi) add('全屏', true, '可由点击触发');
+    else if (iosUA) add('全屏', true, isStandalone()
+      ? 'iOS 不支持网页全屏；已从主屏幕打开（全屏显示）'
+      : 'iOS 不支持网页全屏；添加到主屏幕打开即全屏显示', 'warn');
+    else add('全屏', false, '这个浏览器不支持，可添加到主屏幕');
     add('剪贴板', !!(navigator.clipboard && navigator.clipboard.writeText), (navigator.clipboard && navigator.clipboard.writeText) ? '可写' : '只能手动选中复制');
     add('网络', navigator.onLine, navigator.onLine ? '在线' : '离线');
     add('屏幕常亮', 'wakeLock' in navigator, ('wakeLock' in navigator) ? '支持' : '不支持');
@@ -9573,7 +9698,7 @@
     L.push('');
     L.push('—— 自检 ——');
     (checks || []).forEach(function (c) {
-      L.push((c.ok ? '✓ ' : '✗ ') + c.name + (c.detail ? '：' + c.detail : ''));
+      L.push((c.state === 'warn' ? '! ' : (c.ok ? '✓ ' : '✗ ')) + c.name + (c.detail ? '：' + c.detail : ''));
     });
 
     try {
@@ -9636,10 +9761,21 @@
 
   let diagCache = '';
   let screenCache = '';
+  let diagTab = 'check';
   function buildDiag(el) {
     const root = page(el);
+    const tabs = [
+      ['perf', '流畅', '流畅模式'],
+      ['check', '自检', '能力自检'],
+      ['screen', '屏幕', '屏幕诊断'],
+      ['keep', '保活', '后台保活'],
+      ['notify', '通知', '后台通知'],
+      ['report', '报告', '现场报告']
+    ];
+    const tabSecs = { perf: 'g-perf', check: 'g-diag-check', screen: 'g-screen', keep: 'g-keep-diag', notify: 'g-notify-diag', report: 'g-diag' };
     root.innerHTML = '<div class="rp-sec yg-sec">' +
       hero('DIAG', '信息诊断', '本机的环境、存储、能力自检、屏幕诊断与最近错误。整段可以复制或导出留档。') +
+      Y.util.tabBarHtml(tabs, diagTab) +
       group('g-perf', '00', '流畅模式',
         card('流畅模式', { key: 'perf', text: perfOn() ? (perfDeviceTier() === 'low' ? '已开启 · 建议保持' : (perfDeviceTier() === 'mid' ? '已开启 · 中档精简' : '已开启 · 可关闭')) : '已关闭' }, 'perf.on',
           '<p class="rp-hint" data-perf-hint>' + esc(perfHintText()) + '</p>' +
@@ -9688,6 +9824,12 @@
     '</div>';
 
     const out = root.querySelector('[data-diag-out]');
+    /* 顶部分类页签：只显示当前一组，吸顶；其余分组留在 DOM 里，实时刷新照常走 */
+    Object.keys(tabSecs).forEach(function (k) {
+      const g = root.querySelector('[data-sys-group="' + tabSecs[k] + '"]');
+      if (g) g.setAttribute('data-utab-sec', k);
+    });
+    Y.util.bindTabs(root, tabs, diagTab, function (k) { diagTab = k; });
     const checksEl = root.querySelector('[data-diag-checks]');
     const screenEl = root.querySelector('[data-screen-checks]');
     const keepDiagEl = root.querySelector('[data-keep-diag]');

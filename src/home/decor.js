@@ -35,7 +35,13 @@
     glass: { tint: '', op: '', blur: '' },
     /* ops 是上传图标图片各自的不透明度（0~100，缺省 100）；op 仍是默认图标底色的不透明度 */
     icon: { tint: '', op: '', fg: '', ops: {} },
-    text: { color: '' },
+    /* 桌面文字颜色 color 只管直接压在壁纸上的字（图标名 / 顶栏 / 分页点）；
+       widgetColor 是四页小组件统一的文字色，cards 按固定小组件覆盖（空串跟随全局），
+       cw 按自选小组件 id 覆盖。 */
+    text: { color: '', widgetColor: '', cards: {}, cw: {} },
+    /* 小组件图案色（线描图标 / 进度条 / 水印 / 曲线）：color 为单独取色（空＝默认），
+       followText 默认跟随小组件文字色，op 为图案浓度 0~100（选了颜色后生效）。 */
+    graphic: { color: '', op: '', followText: true },
     /* post＝情侣头像 / 留言卡的背景图，postOp＝背景图本身的不透明度（1 原图、0 看不见）。
        op 是旧的全局卡片不透明度（保留兼容），ops 是每张卡各自的整卡不透明度；空串表示沿用 op。 */
     card: { post: '', weather: '', cal: '', music: '', checkrec: '', favs: '', xprof: '', heart: '', snow: '', sun: '', usage: '', mail: '', postOp: 100, scrim: 44, op: '', ops: { post: '', weather: '', cal: '', music: '', checkrec: '', favs: '', xprof: '', heart: '', snow: '', sun: '', usage: '', mail: '' } },
@@ -355,6 +361,22 @@
     }
     const t = src.text || {};
     d.text.color = hexOk(t.color) ? t.color : '';
+    d.text.widgetColor = hexOk(t.widgetColor) ? t.widgetColor : '';
+    d.text.cards = {};
+    const tc = (t.cards && typeof t.cards === 'object') ? t.cards : {};
+    CARD_ORDER.forEach(function (k) {
+      d.text.cards[k] = hexOk(tc[k]) ? tc[k] : '';
+    });
+    d.text.cw = {};
+    if (t.cw && typeof t.cw === 'object') {
+      Object.keys(t.cw).forEach(function (id) {
+        if (hexOk(t.cw[id])) d.text.cw[id] = t.cw[id];
+      });
+    }
+    const gf = src.graphic || {};
+    d.graphic.color = hexOk(gf.color) ? gf.color : '';
+    d.graphic.op = (gf.op === '' || gf.op == null) ? '' : num(gf.op, 100, 0, 100);
+    d.graphic.followText = gf.followText !== false;
     const c = src.card || {};
     CARD_ORDER.forEach(function (k) {
       d.card[k] = typeof c[k] === 'string' ? c[k] : '';
@@ -416,7 +438,7 @@
         try { data = JSON.parse(JSON.stringify(data)); } catch (e) { return; }
         /* 用 normalization 洗一遍，避免坏数据把桌面样式带崩 */
         let snap = null;
-        try { snap = normalize({ wall: data.wall, glass: data.glass, icon: data.icon, text: data.text, card: data.card, dock: data.dock, icons: data.icons, layoutRev: 6, layout: data.layout, widgets: data.widgets }); } catch (e) { snap = null; }
+        try { snap = normalize({ wall: data.wall, glass: data.glass, icon: data.icon, text: data.text, graphic: data.graphic, card: data.card, dock: data.dock, icons: data.icons, layoutRev: 6, layout: data.layout, widgets: data.widgets }); } catch (e) { snap = null; }
         if (!snap) return;
         let id = String(x.id || ('pr_' + Date.now().toString(36) + i)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
         if (!id || seenP[id]) id = 'pr_' + i + '_' + Date.now().toString(36);
@@ -426,7 +448,7 @@
           name: String(x.name || ('方案 ' + (d.presets.length + 1))).slice(0, 20) || ('方案 ' + (d.presets.length + 1)),
           at: Number(x.at) || Date.now(),
           data: {
-            wall: snap.wall, glass: snap.glass, icon: snap.icon, text: snap.text, card: snap.card,
+            wall: snap.wall, glass: snap.glass, icon: snap.icon, text: snap.text, graphic: snap.graphic, card: snap.card,
             dock: snap.dock, icons: snap.icons, layout: snap.layout, widgets: snap.widgets,
             fontId: String(data.fontId || snap.font.id || '').slice(0, 40)
           }
@@ -515,14 +537,78 @@
     }
   }
 
-  function applyText() {
-    if (D.text.color) {
-      home.style.setProperty('--dc-ink', rgbaOf(D.text.color, 86));
-      home.style.setProperty('--dc-ink-mid', rgbaOf(D.text.color, 70));
-      home.style.setProperty('--dc-ink-dim', rgbaOf(D.text.color, 46));
+  const WINK_VARS = ['--dc-w-ink', '--dc-w-ink-mid', '--dc-w-ink-dim'];
+  /* 小组件文字三档墨色（主 / 次 / 浅），能设在 #home（全局）或单张卡片上（覆盖） */
+  function setWidgetInk(el, color) {
+    if (!el) return;
+    if (color) {
+      el.style.setProperty(WINK_VARS[0], rgbaOf(color, 92));
+      el.style.setProperty(WINK_VARS[1], rgbaOf(color, 72));
+      el.style.setProperty(WINK_VARS[2], rgbaOf(color, 48));
     } else {
-      ['--dc-ink', '--dc-ink-mid', '--dc-ink-dim'].forEach(function (k) { home.style.removeProperty(k); });
+      WINK_VARS.forEach(function (k) { el.style.removeProperty(k); });
     }
+  }
+  /* 小组件图案色：只写 RGB 三通道（--dc-w-gfx-rgb），各元素自己保留原本的透明度层级；
+     --dc-w-gfx-op 统一乘浓度 0~1，这样调暗 / 调淡都不会把水印调成实心。 */
+  function setWidgetGfx(el, color) {
+    if (!el) return;
+    if (color) el.style.setProperty('--dc-w-gfx-rgb', rgbOf(color));
+    else el.style.removeProperty('--dc-w-gfx-rgb');
+  }
+  function applyText() {
+    /* 桌面文字色只落在 .home-ui（顶栏 / 宫格 / 分页点 / 底栏），
+       控制中心等覆盖层继续用自己的墨色变量，夜间自定义深色也不会把控制中心字压黑。 */
+    const ui = home.querySelector('.home-ui') || home;
+    ['--dc-ink', '--dc-ink-mid', '--dc-ink-dim'].forEach(function (k) { home.style.removeProperty(k); });
+    if (D.text.color) {
+      ui.style.setProperty('--dc-ink', rgbaOf(D.text.color, 86));
+      ui.style.setProperty('--dc-ink-mid', rgbaOf(D.text.color, 70));
+      ui.style.setProperty('--dc-ink-dim', rgbaOf(D.text.color, 46));
+    } else {
+      ['--dc-ink', '--dc-ink-mid', '--dc-ink-dim'].forEach(function (k) { ui.style.removeProperty(k); });
+    }
+    setWidgetInk(home, D.text.widgetColor || '');
+    CARD_ORDER.forEach(function (key) {
+      const el = CARD_INFO[key] ? $(CARD_INFO[key].sel) : null;
+      setWidgetInk(el, (D.text.cards && D.text.cards[key]) || '');
+    });
+    document.querySelectorAll('.cw-card[data-cw-id]').forEach(function (el) {
+      setWidgetInk(el, (D.text.cw && D.text.cw[el.dataset.cwId]) || '');
+    });
+  }
+  /* 图案色：默认跟随「小组件文字」；某张卡单独设了文字色，它的图案也跟着那张卡走 */
+  function applyGraphic() {
+    const g = D.graphic || {};
+    const follow = g.followText !== false;
+    const globalColor = follow ? (D.text.widgetColor || '') : (g.color || '');
+    setWidgetGfx(home, globalColor);
+    const op = (g.op === '' || g.op == null) ? 100 : num(g.op, 100, 0, 100);
+    if (op >= 100) home.style.removeProperty('--dc-w-gfx-op');
+    else home.style.setProperty('--dc-w-gfx-op', String(op / 100));
+    CARD_ORDER.forEach(function (key) {
+      const el = CARD_INFO[key] ? $(CARD_INFO[key].sel) : null;
+      if (!el) return;
+      const own = (D.text.cards && D.text.cards[key]) || '';
+      setWidgetGfx(el, (follow && own) ? own : '');
+    });
+    document.querySelectorAll('.cw-card[data-cw-id]').forEach(function (el) {
+      const own = (D.text.cw && D.text.cw[el.dataset.cwId]) || '';
+      setWidgetGfx(el, (follow && own) ? own : '');
+    });
+  }
+  /* 自选小组件重绘时把文字 / 图案变量一起写进卡片 style，颜色不会因重画丢 */
+  function cwColorStyle(w) {
+    const bits = [];
+    const own = (w && D.text.cw && D.text.cw[w.id]) || '';
+    if (own) {
+      bits.push(WINK_VARS[0] + ':' + rgbaOf(own, 92));
+      bits.push(WINK_VARS[1] + ':' + rgbaOf(own, 72));
+      bits.push(WINK_VARS[2] + ':' + rgbaOf(own, 48));
+      const follow = !(D.graphic && D.graphic.followText === false);
+      if (follow) bits.push('--dc-w-gfx-rgb:' + rgbOf(own));
+    }
+    return bits.join(';');
   }
 
   function applyIconStyle() {
@@ -731,6 +817,7 @@
     applyWall();
     applyGlass();
     applyText();
+    applyGraphic();
     applyIconStyle();
     applyIcons();
     applyCards();
@@ -818,11 +905,15 @@
     host.appendChild(el);
     const close = function () { el.remove(); };
     const apply = function (c) {
+      const cardKey = path.indexOf('text.cards.') === 0 ? path.slice(11) : '';
+      const hadMini = !!mini;
       setPath(path, c);
       save();
       applyAll();
-      paintPane();
+      hydratePreviews(home);
+      if (sheet) paintPane();
       close();
+      if (cardKey && hadMini && CARD_INFO[cardKey]) openCardMenu(cardKey);
     };
     el.addEventListener('click', function (e) {
       if (e.target === el || e.target.closest('[data-dcclose]')) { close(); return; }
@@ -887,6 +978,18 @@
   function thumbHtml(src, ava) {
     return '<span class="dc-thumb' + (ava ? ' ava' : '') + (src ? '' : ' empty') + '">' +
       (src ? '<img src="' + esc(src) + '" alt="">' : '') + '</span>';
+  }
+  /* 一张卡片一行：深墨 / 纸白 / 自选 / 恢复默认；空串＝跟随全局 */
+  function cardTextRow(label, path, cur, hint) {
+    return '<div class="dc-row static">' +
+      '<span class="dc-txt">' + esc(label) + '<em>' + esc(hint || '不选＝跟随小组件文字色') + '</em></span>' +
+      '<span class="dc-inline dc-colorrow">' +
+        swatch(path, '#26241f', 'sw-text-ink', '深墨', cur) +
+        swatch(path, '#fbfaf6', 'sw-text-paper', '纸白', cur) +
+        colorInput(path, '自选文字颜色') +
+        '<button class="dc-btn mini ghost" type="button" data-dc-set="' + path + '" data-dc-value="">默认</button>' +
+      '</span>' +
+    '</div>';
   }
 
   /* 桌面小组件：卡片 key ↔ 桌面上的真实元素 / 中文名（四页所有固定卡片都走同一套背景与透明度） */
@@ -1247,7 +1350,11 @@
   function cwCardHtml(w, now) {
     const bgSrc = w.bg ? mediaSrc(w.bg) : '';
     const cls = 'cw-card cw-type-' + w.type + ' cw-span-' + (w.span === 2 ? 2 : 1) + (bgSrc ? ' has-bg' : '');
-    const bgStyle = bgSrc ? ' style="--dc-img:url(&quot;' + esc(bgSrc.replace(/"/g, '%22')) + '&quot;)"' : '';
+    const cssBits = [];
+    if (bgSrc) cssBits.push('--dc-img:url("' + bgSrc.replace(/"/g, '%22') + '")');
+    const colorCss = cwColorStyle(w);
+    if (colorCss) cssBits.push(colorCss);
+    const bgStyle = cssBits.length ? ' style="' + esc(cssBits.join(';')) + '"' : '';
     const kicker = esc(w.title || CW_TYPES[w.type]);
     let inner = '';
     if (w.type === 'clock') {
@@ -1534,6 +1641,7 @@
       const list = D.widgets || [];
       const i = list.findIndex(function (x) { return x.id === w.id; });
       if (i >= 0) list.splice(i, 1);
+      if (D.text && D.text.cw) delete D.text.cw[w.id];
       save();
       dropMedia(w.src);
       if (w.bg && w.bg !== w.src) dropMedia(w.bg);
@@ -1935,6 +2043,15 @@
 
   PANES.style = function () {
     const curFid = D.font.id || '';
+    const followGfx = D.graphic.followText !== false;
+    const gfxActive = (followGfx ? !!D.text.widgetColor : !!D.graphic.color) ||
+      (D.graphic.op !== '' && D.graphic.op != null);
+    const perCardRows = CARD_ORDER.map(function (k) {
+      return cardTextRow(CARD_INFO[k].name, 'text.cards.' + k, (D.text.cards && D.text.cards[k]) || '');
+    }).join('') + (D.widgets || []).filter(Boolean).map(function (w) {
+      const nm = w.title || ((typeof CW_TYPES !== 'undefined' && CW_TYPES[w.type]) || '自选小组件');
+      return cardTextRow(nm, 'text.cw.' + w.id, (D.text.cw && D.text.cw[w.id]) || '', '自选小组件 · 不选＝跟随全局');
+    }).join('');
     const fontRows = '<div class="dc-font-list">' +
       '<button type="button" class="dc-font-row' + (!curFid ? ' on' : '') + '" data-dc-font-use=""><span class="dc-font-name">系统默认<em>不加载自定义字体</em></span></button>' +
       (D.font.list || []).map(function (f) {
@@ -1956,7 +2073,7 @@
       '<div class="dc-kicker">桌面文字</div>' +
       '<div class="dc-group">' +
         '<div class="dc-row static">' +
-          '<span class="dc-txt">图标名字与状态<em>深色壁纸建议换成纸白</em></span>' +
+          '<span class="dc-txt">桌面文字（图标名 / 顶栏 / 状态 / 分页点）<em>深色壁纸建议换成纸白</em></span>' +
           '<span class="dc-inline">' +
             swatch('text.color', '#26241f', 'sw-text-ink', '深墨', D.text.color) +
             swatch('text.color', '#fbfaf6', 'sw-text-paper', '纸白', D.text.color) +
@@ -1965,6 +2082,42 @@
           '</span>' +
         '</div>' +
       '</div>' +
+      '<div class="dc-kicker">小组件文字</div>' +
+      '<div class="dc-group">' +
+        '<div class="dc-row static">' +
+          '<span class="dc-txt">全部小组件文字<em>四页卡片与自选小组件的标题 / 数值 / 说明</em></span>' +
+          '<span class="dc-inline">' +
+            swatch('text.widgetColor', '#26241f', 'sw-text-ink', '深墨', D.text.widgetColor) +
+            swatch('text.widgetColor', '#fbfaf6', 'sw-text-paper', '纸白', D.text.widgetColor) +
+            colorInput('text.widgetColor', '自选小组件文字颜色') +
+            '<button class="dc-btn mini ghost" type="button" data-dc-set="text.widgetColor" data-dc-value="">默认</button>' +
+          '</span>' +
+        '</div>' +
+        '<details class="dc-fold" data-fold="perCard"><summary>按小组件单独设文字颜色<em>固定卡片 · 自选小组件</em></summary>' +
+          '<div class="dc-fold-body">' + perCardRows + '</div>' +
+        '</details>' +
+      '</div>' +
+      '<div class="dc-kicker">小组件图案</div>' +
+      '<div class="dc-group">' +
+        toggleRow('graphic.followText', '跟随小组件文字颜色', '默认打开；某张卡单独设了文字色，它的图案也跟着那张卡') +
+        (followGfx
+          ? ''
+          : '<div class="dc-row static">' +
+              '<span class="dc-txt">图案颜色<em>图标 / 曲线 / 进度条 / 水印 / 提示点</em></span>' +
+              '<span class="dc-inline">' +
+                swatch('graphic.color', '#26241f', 'sw-text-ink', '深墨', D.graphic.color) +
+                swatch('graphic.color', '#fbfaf6', 'sw-text-paper', '纸白', D.graphic.color) +
+                colorInput('graphic.color', '自选图案颜色') +
+                '<button class="dc-btn mini ghost" type="button" data-dc-set="graphic.color" data-dc-value="">默认</button>' +
+              '</span>' +
+            '</div>') +
+        (gfxActive
+          ? slider('graphic.op', '图案浓度', 0, 100, '%', 100)
+          : '<div class="dc-row static"><span class="dc-txt">图案浓度<em>' +
+            (followGfx ? '选过小组件文字颜色后可用' : '选过图案颜色后可用') +
+            '</em></span></div>') +
+      '</div>' +
+      '<p class="dc-note">小组件图案色作用在天气 / 音乐 / 收藏 / 信箱等线描图标、音乐进度、今日使用柱、心跳曲线、水印与提示点；向日葵插画保留原色。夜间模式下自定义文字色与图案色同样生效。</p>' +
       '<div class="dc-kicker">玻璃</div>' +
       '<div class="dc-group">' +
         '<div class="dc-swatches">' +
@@ -2009,7 +2162,12 @@
     if (!pane || !PANES[tab]) return;
     const body = sheet.querySelector('.dc-body');
     const top = body ? body.scrollTop : 0;
+    const openFolds = {};
+    pane.querySelectorAll('details.dc-fold[open]').forEach(function (d) { openFolds[d.dataset.fold || ''] = 1; });
     pane.innerHTML = PANES[tab]();
+    pane.querySelectorAll('details.dc-fold').forEach(function (d) {
+      if (openFolds[d.dataset.fold || '']) d.open = true;
+    });
     hydratePreviews(pane);
     if (body) body.scrollTop = top;
     syncWallPreview();
@@ -2172,6 +2330,42 @@
       if (cup) { const key = cup.dataset.dcMiniCardUp; closeMini(); askFile('card', key); return; }
       const cclr = e.target.closest('[data-dc-mini-card-clear]');
       if (cclr) { clearCard(cclr.dataset.dcMiniCardClear); return; }
+      const colorBtn = e.target.closest('[data-dc-colorbtn]');
+      if (colorBtn) { openColorSheet(colorBtn.dataset.dcColorbtn); return; }
+      const setBtn = e.target.closest('[data-dc-set]');
+      if (setBtn) {
+        const path = setBtn.dataset.dcSet;
+        const val = setBtn.dataset.dcValue || '';
+        setPath(path, val);
+        save();
+        applyAll();
+        hydratePreviews(home);
+        const grp = setBtn.closest('.dc-inline');
+        if (grp) {
+          grp.querySelectorAll('.dc-sw[data-dc-set]').forEach(function (b) {
+            b.classList.toggle('on', !!val && b.dataset.dcValue === val);
+          });
+          const pk = grp.querySelector('.dc-pick');
+          if (pk) pk.classList.toggle('on', !!val);
+        }
+        const colorWrap = setBtn.closest('.dc-mini-color');
+        if (colorWrap) {
+          const em = colorWrap.querySelector('.dc-slider-k em');
+          if (em) em.textContent = val ? '已单独设置' : '跟随全局';
+        }
+        if (sheet) paintPane();
+        return;
+      }
+      const tg = e.target.closest('[data-dc-toggle]');
+      if (tg) {
+        const path = tg.dataset.dcToggle;
+        setPath(path, !getPath(path));
+        save();
+        applyAll();
+        hydratePreviews(home);
+        if (sheet) paintPane();
+        return;
+      }
     });
     return el;
   }
@@ -2209,6 +2403,15 @@
         '<div class="dc-mini-actrow">' +
           '<button class="dc-mini-btn" type="button" data-dc-mini-card-up="' + key + '">' + (custom ? '更换背景图' : '上传背景图') + '</button>' +
           (custom ? '<button class="dc-mini-btn ghost" type="button" data-dc-mini-card-clear="' + key + '">清除背景</button>' : '') +
+        '</div>' +
+        '<div class="dc-mini-color">' +
+          '<span class="dc-slider-k">文字颜色<em>' + (D.text.cards[key] ? '已单独设置' : '跟随全局') + '</em></span>' +
+          '<span class="dc-inline">' +
+            swatch('text.cards.' + key, '#26241f', 'sw-text-ink', '深墨', D.text.cards[key] || '') +
+            swatch('text.cards.' + key, '#fbfaf6', 'sw-text-paper', '纸白', D.text.cards[key] || '') +
+            colorInput('text.cards.' + key, '自选文字颜色') +
+            '<button class="dc-btn mini ghost" type="button" data-dc-set="text.cards.' + key + '" data-dc-value="">默认</button>' +
+          '</span>' +
         '</div>' +
         '<div class="dc-slider-group">' +
           slider('card.ops.' + key, '卡片不透明度', 0, 100, '%', 100) +
@@ -2772,7 +2975,7 @@
     let data = null;
     try {
       data = JSON.parse(JSON.stringify({
-        wall: D.wall, glass: D.glass, icon: D.icon, text: D.text, card: D.card, dock: D.dock,
+        wall: D.wall, glass: D.glass, icon: D.icon, text: D.text, graphic: D.graphic, card: D.card, dock: D.dock,
         icons: D.icons, layout: D.layout, widgets: D.widgets, fontId: D.font.id || ''
       }));
     } catch (e) { data = null; }
@@ -2818,13 +3021,14 @@
     const keepFont = D.font && Array.isArray(D.font.list) ? D.font.list : [];
     let snap = null;
     try {
-      snap = normalize({ wall: data.wall, glass: data.glass, icon: data.icon, text: data.text, card: data.card, dock: data.dock, icons: data.icons, layoutRev: 6, layout: data.layout, widgets: data.widgets });
+      snap = normalize({ wall: data.wall, glass: data.glass, icon: data.icon, text: data.text, graphic: data.graphic, card: data.card, dock: data.dock, icons: data.icons, layoutRev: 6, layout: data.layout, widgets: data.widgets });
     } catch (e) { snap = null; }
     if (!snap) { H.toast('这个方案读不出来'); return; }
     D.wall = snap.wall;
     D.glass = snap.glass;
     D.icon = snap.icon;
     D.text = snap.text;
+    D.graphic = snap.graphic;
     D.card = snap.card;
     D.dock = snap.dock;
     D.icons = snap.icons;

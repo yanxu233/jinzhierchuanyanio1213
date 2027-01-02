@@ -112,7 +112,10 @@
       if (!Ctx) return false;
       if (toneCtx && toneCtx.state === 'closed') toneCtx = null;
       if (!toneCtx) toneCtx = new Ctx();
-      if (toneCtx.state === 'suspended') toneCtx.resume();
+      if (toneCtx.state === 'suspended') {
+        const p = toneCtx.resume();
+        if (p && p.catch) p.catch(function () {});
+      }
       const vol = Math.max(0, Math.min(100, snd.vol == null ? 55 : Number(snd.vol) || 0)) / 100;
       if (vol <= 0) return false;
       const peak = vol * 0.09;
@@ -142,7 +145,10 @@
       if (!Ctx) return false;
       if (toneCtx && toneCtx.state === 'closed') toneCtx = null;
       if (!toneCtx) toneCtx = new Ctx();
-      if (toneCtx.state === 'suspended') toneCtx.resume();
+      if (toneCtx.state === 'suspended') {
+        const p = toneCtx.resume();
+        if (p && p.catch) p.catch(function () {});
+      }
       return true;
     } catch (e) { return false; }
   };
@@ -183,7 +189,10 @@
       if (!Ctx) return { secs: secs, silent: true, stop: stop };
       if (toneCtx && toneCtx.state === 'closed') toneCtx = null;
       if (!toneCtx) toneCtx = new Ctx();
-      if (toneCtx.state === 'suspended') toneCtx.resume();
+      if (toneCtx.state === 'suspended') {
+        const p = toneCtx.resume();
+        if (p && p.catch) p.catch(function () {});
+      }
       ctx = toneCtx;
       const t0 = ctx.currentTime + 0.01;
       master = ctx.createGain();
@@ -337,7 +346,10 @@
       const localVol = opts.vol == null ? 100 : Math.max(0, Math.min(100, Number(opts.vol) || 0)) / 100;
       if (toneCtx && toneCtx.state === 'closed') toneCtx = null;
       if (!toneCtx) toneCtx = new Ctx();
-      if (toneCtx.state === 'suspended') toneCtx.resume();
+      if (toneCtx.state === 'suspended') {
+        const p = toneCtx.resume();
+        if (p && p.catch) p.catch(function () {});
+      }
       const ctx = toneCtx;
       const master = ctx.createGain();
       master.gain.value = snd.on === false ? 0 : sysVol * localVol;
@@ -1207,6 +1219,56 @@
     const txt = String(m.text || '');
     if (txt.indexOf('【转发 · ') === 0) return '';
     return '<span class="fwd-badge">转发 · ' + U.esc(fwd.slice(0, 20)) + '</span>';
+  };
+
+  /* 长设置页顶部吸顶分类页签：一次只看一个分类，不用一路下滑找分组。
+     按钮带 data-utab="<id>"，被它控制的分组带 data-utab-sec="<id>"；
+     tabs 每项 [id, 短标签, 完整名（可选，作 title）]。返回 HTML 字符串。 */
+  U.tabBarHtml = function (tabs, active) {
+    return '<div class="rp-tabs-bar"><div class="rp-tabs" role="tablist">' +
+      (tabs || []).map(function (t) {
+        const on = t[0] === active;
+        return '<button type="button" role="tab" data-utab="' + U.esc(t[0]) + '"' +
+          (on ? ' class="on"' : '') + ' aria-selected="' + (on ? 'true' : 'false') + '"' +
+          ' title="' + U.esc(t[2] || t[1]) + '">' + U.esc(t[1]) + '</button>';
+      }).join('') +
+    '</div></div>';
+  };
+  U.bindTabs = function (root, tabs, initial, onChange) {
+    if (!root || !tabs || !tabs.length) return function () {};
+    function apply(key, resetScroll) {
+      let hit = null;
+      tabs.forEach(function (t) { if (t[0] === key) hit = t; });
+      if (!hit) hit = tabs[0];
+      root.querySelectorAll('[data-utab]').forEach(function (b) {
+        const on = b.getAttribute('data-utab') === hit[0];
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      root.querySelectorAll('[data-utab-sec]').forEach(function (sec) {
+        sec.hidden = sec.getAttribute('data-utab-sec') !== hit[0];
+      });
+      if (resetScroll) {
+        try {
+          const H = window.Home;
+          const sc = (H && H.panelBody && document.contains(H.panelBody)) ? H.panelBody : root;
+          sc.scrollTop = 0;
+        } catch (e) {}
+      }
+      if (typeof onChange === 'function') onChange(hit[0]);
+      return hit[0];
+    }
+    if (!root.__yanioTabsBound) {
+      root.__yanioTabsBound = true;
+      root.addEventListener('click', function (e) {
+        const b = e.target && e.target.closest ? e.target.closest('[data-utab]') : null;
+        if (!b || !root.contains(b)) return;
+        if (root.__yanioTabsApply) root.__yanioTabsApply(b.getAttribute('data-utab'), true);
+      });
+    }
+    root.__yanioTabsApply = apply;
+    apply(initial, false);
+    return apply;
   };
 
   Y.util = U;

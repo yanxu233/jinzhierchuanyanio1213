@@ -2,7 +2,7 @@
 <html lang="zh-CN" class="booting">
 <head>
 <meta charset="utf-8">
-<script id="yanio-idb-storage" defer src="src/shared/idb-storage.js?v=169e426ab1"></script>
+<script id="yanio-idb-storage" defer src="src/shared/idb-storage.js?v=7c962c356f"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
 <meta name="theme-color" content="#f0f0f0">
 <meta name="description" content="yanio">
@@ -10,14 +10,14 @@
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <!-- 这份文档自称的构建号：与 version.json 的 build、三份入口的 ?v= 同源，由 check-site 强制一致。
      发版只改这三处；页面据此自证「我是不是一份旧缓存」，见下面的自检脚本。 -->
-<meta name="yanio-build" content="20270102f">
+<meta name="yanio-build" content="20270102g">
 <!-- 真机：加到主屏幕后全屏运行；号码不做自动识别（消息里的数字别变蓝链） -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="yanio">
 <meta name="format-detection" content="telephone=no">
-<title>yanio（完全免费 · 禁止盈利 · 禁止二传使用链接.截图分享聊天记录随意）</title>
+<title>yanio（完全免费 · 禁止盈利 · 禁止二传链接 · 截图分享聊天记录随意）</title>
 <link rel="icon" type="image/svg+xml" href="assets/icons/yanio-favicon.svg">
 <link rel="apple-touch-icon" href="assets/icons/png/yanio-square-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -32,8 +32,8 @@
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/album.css?v=dac2b9aca7">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/favorites.css?v=d6dff38dba">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/msg-actions.css?v=6aeb8483b2">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/data.css?v=9791737204">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/settings.css?v=da1d5343c2">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/data.css?v=dfa92e11a6">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/settings.css?v=c83f3451ec">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/checkin.css?v=180bef8208">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/calls.css?v=da3b5b0310">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/contacts-hub.css?v=4879082bd4">
@@ -49,11 +49,11 @@
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/chat-call.css?v=54bb437208">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/toast.css?v=e13e1a59de">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/shell-light.css?v=670be8c5f3">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/widgets.css?v=5460f3a538">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/page2.css?v=8766702849">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/widgets.css?v=2631d3a642">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/page2.css?v=4d023707aa">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/doudizhu.css?v=6b5701a45f">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/monopoly.css?v=1b803b6bb1">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/page34.css?v=3588687b12">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/page34.css?v=780e8cc4ce">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/minigames.css?v=28b91da32b">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/flychess.css?v=972327ad28">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/compass.css?v=17510aa5e6">
@@ -69,14 +69,14 @@
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/divine.css?v=917a9d7a95">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/gift.css?v=ba0dfa8d1d">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/weather.css?v=ed133e2135">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/decor.css?v=b5b97e05f9">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/decor.css?v=cefaff5817">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/control.css?v=537287f558">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/lockscreen.css?v=89a6b12fb6">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/notice.css?v=f64ec84984">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/views.css?v=d19ccbfb91">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/shared/recordkit.css?v=53aadcc0f5">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/mobile.css?v=c0a890665e">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/night.css?v=907638be0e">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="src/css/home/night.css?v=6d753d5683">
 <style>
 /* 开屏加载层：内联样式不依赖任何外部资源，HTML 一到就先画；
    收起逻辑在 body 开头的内联脚本里，资源就绪 + 最短停留后淡出 */
@@ -1031,7 +1031,7 @@ html.booting,html.booting body{overflow:hidden}
 
 <script type="text/plain" data-idb-defer src="src/shared/bg-timer.js?v=429106674d"></script>
 <script type="text/plain" data-idb-defer src="src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="src/shared/util.js?v=10b566cab6"></script>
+<script type="text/plain" data-idb-defer src="src/shared/util.js?v=df90f170ae"></script>
 <script type="text/plain" data-idb-defer src="src/shared/chatperm.js?v=32e77e4ff5"></script>
 <script type="text/plain" data-idb-defer src="src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="src/shared/heart.js?v=1d01f8c3ff"></script>
@@ -1059,15 +1059,15 @@ html.booting,html.booting body{overflow:hidden}
 <script type="text/plain" data-idb-defer src="src/home/checkin.js?v=b807bf0e93"></script>
 <script type="text/plain" data-idb-defer src="src/home/clock.js?v=f6d3fb0a86"></script>
 <script type="text/plain" data-idb-defer src="src/home/widgets.js?v=6bc2245d32"></script>
-<script type="text/plain" data-idb-defer src="src/home/decor.js?v=01a334d12f"></script>
-<script type="text/plain" data-idb-defer src="src/home/control.js?v=8c74a0dd8b"></script>
-<script type="text/plain" data-idb-defer src="src/home/lockscreen.js?v=e45f041893"></script>
+<script type="text/plain" data-idb-defer src="src/home/decor.js?v=53a41087b6"></script>
+<script type="text/plain" data-idb-defer src="src/home/control.js?v=d39b380f51"></script>
+<script type="text/plain" data-idb-defer src="src/home/lockscreen.js?v=72df87e7ab"></script>
 <script type="text/plain" data-idb-defer src="src/home/moments.js?v=67b54c36bc"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="cards" src="src/home/cards.js?v=6b9bf7fd8b"></script>
 <script type="text/plain" data-idb-defer src="src/home/favorites.js?v=5ea21a40ab"></script>
 <script type="text/plain" data-idb-defer src="src/home/album.js?v=583a478a2b"></script>
 <script type="text/plain" data-idb-defer src="src/home/data.js?v=4ed83eecdd"></script>
-<script type="text/plain" data-idb-defer src="src/home/storage.js?v=b95c256f58"></script>
+<script type="text/plain" data-idb-defer src="src/home/storage.js?v=bcd28d5bd3"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="settings" src="src/home/settings.js?v=141aabc754"></script>
 <script type="text/plain" data-idb-defer src="src/home/calls.js?v=f0bf18ded4"></script>
 <script type="text/plain" data-idb-defer src="src/home/sms.js?v=9772886b9a"></script>
@@ -1078,13 +1078,13 @@ html.booting,html.booting body{overflow:hidden}
 <script type="text/plain" data-idb-defer src="src/home/usage.js?v=77c858d3d5"></script>
 <script type="text/plain" data-idb-defer src="src/home/pager.js?v=d188446da5"></script>
 <script type="text/plain" data-idb-defer src="src/home/page2.js?v=5a91e22369"></script>
-<script type="text/plain" data-idb-defer src="src/home/minigames-core.js?v=4261910429"></script>
+<script type="text/plain" data-idb-defer src="src/home/minigames-core.js?v=a21dd91b0a"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="ddz" src="src/home/ddz-rules.js?v=023792127d"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="ddz" src="src/home/doudizhu.js?v=b53e54b970"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="ddz" src="src/home/doudizhu.js?v=edd0f8433d"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="monopoly" src="src/home/monopoly-rules.js?v=d039e1540f"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="monopoly" src="src/home/monopoly.js?v=cb896e407b"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="monopoly" src="src/home/monopoly.js?v=d4fa81318a"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="flychess" src="src/home/flychess-rules.js?v=efc3f6a662"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="flychess" src="src/home/flychess.js?v=0f8e84a866"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="flychess" src="src/home/flychess.js?v=0f735b4fd6"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="merge" src="src/home/merge.js?v=1be067ad72"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="g2048" src="src/home/g2048.js?v=feeff5d4c7"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="pop" src="src/home/pop.js?v=096209baf7"></script>
@@ -1100,7 +1100,7 @@ html.booting,html.booting body{overflow:hidden}
 <script type="text/plain" data-idb-defer data-idb-lazy="tchat" src="src/home/tchat.js?v=b464b153db"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="wenxin" src="src/home/wenxin.js?v=73db2d0244"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="calendar" src="src/home/calendar.js?v=b7b5d1a4f3"></script>
-<script type="text/plain" data-idb-defer data-idb-lazy="maze" src="src/home/maze.js?v=f2ecf0d9ad"></script>
+<script type="text/plain" data-idb-defer data-idb-lazy="maze" src="src/home/maze.js?v=e7f440159f"></script>
 <script type="text/plain" data-idb-defer src="src/home/mailbox.js?v=3d8765e85f"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="divine" src="src/home/divine-data.js?v=2f05a92e60"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="divine" src="src/home/divine.js?v=13ad4af451"></script>
@@ -1114,7 +1114,7 @@ html.booting,html.booting body{overflow:hidden}
 <script type="text/plain" data-idb-defer src="src/home/page34.js?v=1ed803f588"></script>
 <script type="text/plain" data-idb-defer src="src/home/badges.js?v=14794571b2"></script>
 <script type="text/plain" data-idb-defer src="src/home/toast.js?v=2cf1574bae"></script>
-<script type="text/plain" data-idb-defer src="src/home/notice.js?v=3fd2520251"></script>
+<script type="text/plain" data-idb-defer src="src/home/notice.js?v=4dec8cf855"></script>
 <script type="text/plain" data-idb-defer src="src/home/back.js?v=f8507d6165"></script>
 <script type="text/plain" data-idb-defer src="src/shared/mobile.js?v=8a7245d799"></script>
 <script type="text/plain" data-idb-defer src="src/shared/img-source.js?v=6deae1117e"></script>
@@ -1174,8 +1174,8 @@ html.booting,html.booting body{overflow:hidden}
   var vp = document.getElementById('view-phone');
   var cf = document.getElementById('chat-frame');
   var pf = document.getElementById('phone-frame');
-  var CHAT_SRC = 'views/chat/index.html?v=49b131f656';
-  var PHONE_SRC = 'views/phone/index.html?v=91fa9d2b56';
+  var CHAT_SRC = 'views/chat/index.html?v=9c434e9d0d';
+  var PHONE_SRC = 'views/phone/index.html?v=b65e46d2e8';
   var loaded = {};   // src 是否已经设置过
   var ready = {};    // iframe 是否已经真正初始化完成（不能只看 load：脚本没下完也会 load）
   var want = null;   // 当前想显示的视图；加载完成时据此决定要不要掀开
@@ -1628,18 +1628,28 @@ html.booting,html.booting body{overflow:hidden}
       try { history.replaceState(null, '', location.pathname + location.search); } catch(e) {}
     }
     if (deep || notifyRoute) {
-      setTimeout(function(){
-        try {
-          if (notifyRoute && window.YanioControl && typeof window.YanioControl.routeNotify === 'function') {
-            window.YanioControl.routeNotify(notifyRoute, notifyDm, notifyAction, notifyCid, notifyPost);
-          } else if (notifyRoute) {
-            window.YanioShell.open('chat');
-          } else {
-            window.YanioShell.open(deep);
+      /* 通知冷启动点进来：control.js 是 data-idb-defer，等存储就绪后才执行，
+         不能在 t=0 抢跑（那时 YanioControl 还没挂上，hash 会被清掉、直达页面丢失）。
+         轮询等到就绪再按来源跳转，最长约 30 秒。 */
+      var deepTries = 0;
+      (function tryDeep(){
+        var ready = notifyRoute
+          ? !!(window.YanioControl && typeof window.YanioControl.routeNotify === 'function')
+          : !!(window.YanioShell && typeof window.YanioShell.open === 'function');
+        if (!ready) {
+          if (++deepTries > 150) {
+            try { if (notifyRoute && window.YanioShell) window.YanioShell.open('chat'); } catch(e) {}
+            return;
           }
+          setTimeout(tryDeep, 200);
+          return;
+        }
+        try {
+          if (notifyRoute) window.YanioControl.routeNotify(notifyRoute, notifyDm, notifyAction, notifyCid, notifyPost);
+          else window.YanioShell.open(deep);
         } catch(e) {}
         try { history.replaceState(null, '', location.pathname + location.search); } catch(e) {}
-      }, 0);
+      })();
     }
   } catch(e) {}
 
@@ -2102,15 +2112,18 @@ html.booting,html.booting body{overflow:hidden}
   })();
 
   /* idb-storage.js 改成 defer（不阻塞 HTML 解析与首帧）：等它执行完、YanioStorage.ready
-     就绪后再按原顺序执行上面的延迟脚本；失败时退回本地存储（等 300ms）而不是无限挂起。 */
+     就绪后再按原顺序执行上面的延迟脚本；失败时退回本地存储（等 300ms）而不是无限挂起。
+     安全网必须晚于存储层自己的超时（8s + 读/写延伸 7s ≈ 15s），不能提前放脚本跑——
+     提前跑会读到空的原始 localStorage，把默认数据种回去覆盖 IndexedDB 里的真实数据。 */
   var started = false;
   function start() { if (started) return; started = true; run(); }
   function whenStorageReady(){
     if (started) return;
     var ready = window.YanioStorage && window.YanioStorage.ready;
     if (ready && typeof ready.then === 'function') {
+      if (window.__yanioStorageFallback) { clearTimeout(window.__yanioStorageFallback); window.__yanioStorageFallback = 0; }
       ready.then(start, start);
-      setTimeout(start, 9000);
+      setTimeout(start, 25000);
       return;
     }
     var el = document.getElementById('yanio-idb-storage');
@@ -2120,7 +2133,7 @@ html.booting,html.booting body{overflow:hidden}
       el.addEventListener('error', function(){ setTimeout(start, 300); }, { once: true });
     }
     if (!window.__yanioStorageFallback) {
-      window.__yanioStorageFallback = setTimeout(start, 12000);
+      window.__yanioStorageFallback = setTimeout(start, 30000);
     }
   }
   whenStorageReady();

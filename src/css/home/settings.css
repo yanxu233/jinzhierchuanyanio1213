@@ -39,6 +39,28 @@
 }
 .rp-jump button:active{transform:scale(.96);background:#fff;color:var(--ink)}
 
+/* 长设置页顶部分类页签：吸顶横向药丸条，只显示当前分类（见 U.tabBarHtml / U.bindTabs） */
+.rp-tabs-bar{
+  position:sticky;top:0;z-index:7;
+  margin:8px -18px 8px;padding:7px 18px;
+  background:rgba(247,247,247,.93);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  border-bottom:1px solid rgba(38,36,31,.05);
+}
+.rp-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
+.rp-tabs::-webkit-scrollbar{display:none}
+.rp-tabs button{
+  flex:none;height:28px;padding:0 12px;border-radius:999px;
+  font-size:10.5px;letter-spacing:.04em;color:var(--ink-3);
+  background:rgba(255,255,255,.62);
+  border:1px solid rgba(38,36,31,.07);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95), 0 4px 12px -12px rgba(20,24,30,.5);
+  transition:background .16s ease,color .16s ease,transform .12s ease,box-shadow .16s ease;
+}
+.rp-tabs button:active{transform:scale(.96)}
+.rp-tabs button.on{background:#2b2a25;border-color:#2b2a25;color:#fbfaf6}
+.rp-group[hidden]{display:none}
+
 .rp-group{margin-top:18px;scroll-margin-top:8px}
 .rp-group:first-of-type{margin-top:12px}
 /* 分开设置：每个渠道一整段（聊天 / 短信 / 动态私信） */

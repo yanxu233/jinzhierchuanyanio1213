@@ -121,7 +121,9 @@
         if (!C) return null;
         AC = new C();
       }
-      if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} }
+      if (AC.state === 'suspended') {
+        try { const p = AC.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+      }
       return AC;
     } catch (e) { return null; }
   }

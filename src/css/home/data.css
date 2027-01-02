@@ -343,8 +343,11 @@ body.night .pg-stats .st-tl-item::before{background:#ece9e1;box-shadow:0 0 0 3px
 .pg-storage .rp-card{margin-top:8px;padding:13px 14px}
 .pg-storage .rp-fields{display:flex;flex-direction:column;gap:8px}
 .pg-storage .rp-card > .rp-line:first-child{margin-top:0;padding-top:0;border-top:0}
+/* 320px 小屏：存储读数长串（冷数据内存等）要能收缩换行，不能把卡片顶出横向滚动 */
+.pg-storage .rp-line{flex-wrap:wrap}
 .pg-storage .rp-line b{
-  flex:none;font-weight:500;color:var(--ink);
+  flex:0 1 auto;min-width:0;max-width:100%;text-align:right;overflow-wrap:anywhere;
+  font-weight:500;color:var(--ink);
   font-variant-numeric:tabular-nums;letter-spacing:.01em;
   font-size:11.5px;
 }
@@ -352,7 +355,8 @@ body.night .pg-stats .st-tl-item::before{background:#ece9e1;box-shadow:0 0 0 3px
 
 .store-card .rp-line:first-child{margin-top:0;padding-top:0;border-top:0}
 .store-card .rp-line b{
-  flex:none;font-weight:500;color:var(--ink);
+  flex:0 1 auto;min-width:0;max-width:100%;text-align:right;overflow-wrap:anywhere;
+  font-weight:500;color:var(--ink);
   font-variant-numeric:tabular-nums;letter-spacing:.01em;
   font-size:12px;
 }

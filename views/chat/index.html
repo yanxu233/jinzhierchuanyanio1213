@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<script id="yanio-idb-storage" defer src="../../src/shared/idb-storage.js?v=169e426ab1"></script>
+<script id="yanio-idb-storage" defer src="../../src/shared/idb-storage.js?v=7c962c356f"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
 <meta name="theme-color" content="#f0f0f0">
 <meta name="description" content="yanio · 蓝黑夜里的极光与字卡。">
@@ -697,7 +697,7 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
 
 <script type="text/plain" data-idb-defer src="../../src/shared/bg-timer.js?v=429106674d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=10b566cab6"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=df90f170ae"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=32e77e4ff5"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=1d01f8c3ff"></script>
@@ -864,15 +864,17 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
     }
     next();
   }
-  /* idb-storage.js 已改 defer（不阻塞首帧）：等它执行完、YanioStorage.ready 就绪后再跑延迟脚本 */
+  /* idb-storage.js 已改 defer（不阻塞首帧）：等它执行完、YanioStorage.ready 就绪后再跑延迟脚本。
+     安全网必须晚于存储层自己的超时（约 15s），不能提前跑脚本读空的原始 localStorage 把默认数据灌回去。 */
   var started = false;
   function start() { if (started) return; started = true; run(); }
   function whenStorageReady(){
     if (started) return;
     var ready = window.YanioStorage && window.YanioStorage.ready;
     if (ready && typeof ready.then === 'function') {
+      if (window.__yanioStorageFallback) { clearTimeout(window.__yanioStorageFallback); window.__yanioStorageFallback = 0; }
       ready.then(start, start);
-      setTimeout(start, 9000);
+      setTimeout(start, 25000);
       return;
     }
     var el = document.getElementById('yanio-idb-storage');
@@ -882,7 +884,7 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
       el.addEventListener('error', function(){ setTimeout(start, 300); }, { once: true });
     }
     if (!window.__yanioStorageFallback) {
-      window.__yanioStorageFallback = setTimeout(start, 12000);
+      window.__yanioStorageFallback = setTimeout(start, 30000);
     }
   }
   whenStorageReady();

@@ -1227,7 +1227,7 @@
         AC = new Ctor();
       }
       if (AC.state === 'suspended' && typeof AC.resume === 'function') {
-        try { AC.resume(); } catch (e) {}
+        try { const p = AC.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
       }
       return AC;
     } catch (e) { return null; }
@@ -1548,7 +1548,9 @@
         if (!C) return null;
         bgm.ctx = new C();
       }
-      if (bgm.ctx.state === 'suspended' && typeof bgm.ctx.resume === 'function') { try { bgm.ctx.resume(); } catch (e) {} }
+      if (bgm.ctx.state === 'suspended' && typeof bgm.ctx.resume === 'function') {
+        try { const p = bgm.ctx.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+      }
       return bgm.ctx;
     } catch (e) { return null; }
   }

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<script id="yanio-idb-storage" defer src="../../src/shared/idb-storage.js?v=169e426ab1"></script>
+<script id="yanio-idb-storage" defer src="../../src/shared/idb-storage.js?v=7c962c356f"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
 <meta name="theme-color" content="#f0f0f0">
 <meta name="description" content="yanio · 梦角的手机">
@@ -67,7 +67,7 @@ html:not(.yanio-phone-ready) #yanio-view-fail{visibility:visible!important}
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/qchat.css?v=9ab4b6f3ef">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/vchat.css?v=f1fa7b6862">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/poke.css?v=8d7a9bcd39">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/settings.css?v=da1d5343c2">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/settings.css?v=c83f3451ec">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/favorites.css?v=d6dff38dba">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/album.css?v=dac2b9aca7">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/browser.css?v=6811a57406">
@@ -85,7 +85,7 @@ html:not(.yanio-phone-ready) #yanio-view-fail{visibility:visible!important}
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/mobile.css?v=9723fda4cd">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/night.css?v=05b4138538">
-<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/night.css?v=907638be0e">
+<link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/home/night.css?v=6d753d5683">
 <link rel="preload" as="style" data-async-css onload="this.rel='stylesheet'" onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/phone/native-night.css?v=ac71fa2144">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night + body.night；父页切开关走 storage / postMessage */
@@ -249,7 +249,7 @@ html:not(.yanio-phone-ready) #yanio-view-fail{visibility:visible!important}
 
 <script type="text/plain" data-idb-defer src="../../src/shared/bg-timer.js?v=429106674d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=10b566cab6"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=df90f170ae"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=32e77e4ff5"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=1d01f8c3ff"></script>
@@ -453,15 +453,17 @@ html:not(.yanio-phone-ready) #yanio-view-fail{visibility:visible!important}
     }
     next();
   }
-  /* idb-storage.js 已改 defer（不阻塞首帧）：等它执行完、YanioStorage.ready 就绪后再跑延迟脚本 */
+  /* idb-storage.js 已改 defer（不阻塞首帧）：等它执行完、YanioStorage.ready 就绪后再跑延迟脚本。
+     安全网必须晚于存储层自己的超时（约 15s），不能提前跑脚本读空的原始 localStorage 把默认数据灌回去。 */
   var started = false;
   function start() { if (started) return; started = true; run(); }
   function whenStorageReady(){
     if (started) return;
     var ready = window.YanioStorage && window.YanioStorage.ready;
     if (ready && typeof ready.then === 'function') {
+      if (window.__yanioStorageFallback) { clearTimeout(window.__yanioStorageFallback); window.__yanioStorageFallback = 0; }
       ready.then(start, start);
-      setTimeout(start, 9000);
+      setTimeout(start, 25000);
       return;
     }
     var el = document.getElementById('yanio-idb-storage');
@@ -471,7 +473,7 @@ html:not(.yanio-phone-ready) #yanio-view-fail{visibility:visible!important}
       el.addEventListener('error', function(){ setTimeout(start, 300); }, { once: true });
     }
     if (!window.__yanioStorageFallback) {
-      window.__yanioStorageFallback = setTimeout(start, 12000);
+      window.__yanioStorageFallback = setTimeout(start, 30000);
     }
   }
   whenStorageReady();

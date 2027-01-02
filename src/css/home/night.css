@@ -34,15 +34,15 @@ body.night .decor-wall{filter:brightness(.3) saturate(.72)}
 body.night .decor-wall::after{background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,.62))}
 
 /* 顶栏 / 桌面 */
-body.night .home-brand{color:rgba(236,233,225,.55)}
-body.night .hs-clock{color:rgba(236,233,225,.82)}
-body.night .hs-sig{fill:rgba(236,233,225,.82)}
-body.night .hs-batt{color:rgba(236,233,225,.82)}
-body.night .app-name{color:rgba(240,238,232,.78);text-shadow:none}
-body.night .home-quote{color:rgba(236,233,225,.52)}
-body.night .home-indicator{background:rgba(236,233,225,.24)}
-body.night .home-dots button::before{background:rgba(236,233,225,.26)}
-body.night .home-dots button.on::before{background:rgba(236,233,225,.82)}
+body.night .home-brand{color:var(--dc-ink-dim, rgba(236,233,225,.55))}
+body.night .hs-clock{color:var(--dc-ink-mid, rgba(236,233,225,.82))}
+body.night .hs-sig{fill:var(--dc-ink-mid, rgba(236,233,225,.82))}
+body.night .hs-batt{color:var(--dc-ink-mid, rgba(236,233,225,.82))}
+body.night .app-name{color:var(--dc-ink, rgba(240,238,232,.78));text-shadow:none}
+body.night .home-quote{color:var(--dc-ink-mid, rgba(236,233,225,.52));text-shadow:none}
+body.night .home-indicator{background:var(--dc-ink-dim, rgba(236,233,225,.24))}
+body.night .home-dots button::before{background:var(--dc-ink-dim, rgba(236,233,225,.26))}
+body.night .home-dots button.on::before{background:var(--dc-ink, rgba(236,233,225,.82))}
 body.night .dock{
   background:rgba(24,26,32,.52);
   border-color:rgba(255,255,255,.07);
@@ -57,7 +57,7 @@ body.night .home.has-glass-tint .home-wall{
   border-color:rgba(255,255,255,.07);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
 }
-body.night .post-handle,body.night .post-quote{color:var(--ink)}
+body.night .post-handle,body.night .post-quote{color:var(--dc-w-ink, var(--ink))}
 /* 带背景图的留言卡：白纱换黑纱，图片浓度仍走 --dc-post-op（1＝原图，0＝全黑看不见） */
 body.night .home-wall.has-img::after{
   background-image:
@@ -66,8 +66,8 @@ body.night .home-wall.has-img::after{
     var(--dc-img);
 }
 /* 每日留言落款：夜里转浅灰，悬停提亮提示可点重抽 */
-body.night .post-from,body.night .post-open,body.night .post-by{color:rgba(236,233,225,.45)}
-body.night .post-from:hover,body.night .post-open:hover,body.night .post-by:hover{color:rgba(236,233,225,.8)}
+body.night .post-from,body.night .post-open,body.night .post-by{color:var(--dc-w-ink-dim, rgba(236,233,225,.45))}
+body.night .post-from:hover,body.night .post-open:hover,body.night .post-by:hover{color:var(--dc-w-ink, rgba(236,233,225,.8))}
 body.night .w-note-full{color:var(--ink)}
 body.night .w-note-sign{color:rgba(236,233,225,.45)}
 body.night .post-handle-edit{background:rgba(255,255,255,.08);color:var(--ink-3)}
@@ -76,23 +76,23 @@ body.night .w-card,
 body.night .home.has-glass-tint .w-card{
   background:linear-gradient(152deg,rgba(38,40,48,calc(.84 * var(--dc-op,1))),rgba(23,25,31,calc(.7 * var(--dc-op,1))));
   border-color:rgba(255,255,255,.07);
-  color:var(--ink);
+  color:var(--dc-w-ink, var(--ink));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
 }
 body.night .w-card::before{opacity:.02}
 body.night .w-kicker,
 body.night .w-meta,
 body.night .w-wfoot em,
-body.night .w-cal-kicker em{color:rgba(236,233,225,.55)}
-body.night .w-temp,body.night .w-day,body.night .post-handle,body.night .post-quote{color:var(--ink)}
-body.night .w-icon{color:rgba(236,233,225,.7)}
+body.night .w-cal-kicker em{color:var(--dc-w-ink-mid, rgba(236,233,225,.55))}
+body.night .w-temp,body.night .w-day,body.night .post-handle,body.night .post-quote{color:var(--dc-w-ink, var(--ink))}
+body.night .w-icon{color:rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.7 * var(--dc-w-gfx-op, 1)))}
 /* 天气状态字 / 纪念日占位 / 进度条 / 水印：之前漏转浅，夜里几乎看不见 */
 body.night .w-wfoot,
 body.night .w-cfoot,
-body.night .w-wfoot em{color:rgba(236,233,225,.72)}
-body.night .w-bar{background:rgba(236,233,225,.12)}
-body.night .w-bar i{background:linear-gradient(90deg,rgba(236,233,225,.34),rgba(236,233,225,.7))}
-body.night .w-wm{color:#ece9e1}
+body.night .w-wfoot em{color:var(--dc-w-ink-mid, rgba(236,233,225,.72))}
+body.night .w-bar{background:rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.12 * var(--dc-w-gfx-op, 1)))}
+body.night .w-bar i{background:linear-gradient(90deg,rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.34 * var(--dc-w-gfx-op, 1))),rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.7 * var(--dc-w-gfx-op, 1))))}
+body.night .w-wm{color:rgba(var(--dc-w-gfx-rgb, 236,233,225), var(--dc-w-gfx-op, 1))}
 body.night .w-sheet-card,
 body.night .dc-sheet,
 body.night .dc-mini{
@@ -330,6 +330,12 @@ body.night .btn.ghost{background:rgba(255,255,255,.06);color:var(--ink-2);border
 body.night .yg-report{background:#15161b;border-color:rgba(255,255,255,.07);color:#d6d2c8}
 body.night .diag-row{border-bottom-color:rgba(236,233,225,.08)}
 body.night .diag-row b{color:var(--ink)}
+body.night .rp-tabs-bar{background:rgba(24,26,31,.93);border-bottom-color:rgba(255,255,255,.07)}
+body.night .rp-tabs button{
+  background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:var(--ink-3);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
+}
+body.night .rp-tabs button.on{background:#ece9e1;border-color:#ece9e1;color:#17181d}
 
 /* 控制中心 */
 body.night .ctrl{
@@ -463,9 +469,9 @@ body.night .home{
   --decor-dock:linear-gradient(150deg,rgba(36,38,46,.82),rgba(23,25,31,.66)) !important;
   --decor-ic:linear-gradient(150deg,rgba(58,60,70,.92),rgba(36,38,46,.8)) !important;
   --decor-ic-fg:#ece9e1 !important;
-  --dc-ink:rgba(240,238,232,.85) !important;
-  --dc-ink-mid:rgba(236,233,225,.66) !important;
-  --dc-ink-dim:rgba(236,233,225,.42) !important;
+  --dc-ink:rgba(240,238,232,.85);
+  --dc-ink-mid:rgba(236,233,225,.66);
+  --dc-ink-dim:rgba(236,233,225,.42);
 }
 /* 亮玻璃方块的白描边和高光夜里跟着压暗 */
 body.night .app-ic{
@@ -539,7 +545,7 @@ body.night .cw-card,
 body.night .home.has-glass-tint .cw-card{
   background:linear-gradient(152deg,rgba(38,40,48,.84),rgba(23,25,31,.7));
   border-color:rgba(255,255,255,.07);
-  color:var(--ink);
+  color:var(--dc-w-ink, var(--ink));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
 }
 body.night .cw-card::before{opacity:.02}
@@ -548,11 +554,12 @@ body.night .cw-card.has-bg::after{
     linear-gradient(180deg,rgba(8,9,12,var(--dc-scrim,.5)),rgba(8,9,12,calc(var(--dc-scrim,.5) * .55))),
     var(--dc-img);
 }
-body.night .cw-kicker,body.night .cw-foot{color:rgba(236,233,225,.55)}
-body.night .cw-big,body.night .cw-clock-time{color:var(--ink)}
-body.night .cw-quote,body.night .cw-note-text{color:rgba(236,233,225,.82)}
-body.night .cw-note-text.cw-placeholder,body.night .cw-photo-empty,body.night .cw-photo-empty em{color:rgba(236,233,225,.42)}
-body.night .cw-photo-empty b{color:rgba(236,233,225,.62)}
+body.night .cw-kicker,body.night .cw-foot{color:var(--dc-w-ink-mid, rgba(236,233,225,.55))}
+body.night .cw-big,body.night .cw-clock-time{color:var(--dc-w-ink, var(--ink))}
+body.night .cw-quote,body.night .cw-note-text{color:var(--dc-w-ink, rgba(236,233,225,.82))}
+body.night .cw-note-text.cw-placeholder,body.night .cw-photo-empty em{color:var(--dc-w-ink-dim, rgba(236,233,225,.42))}
+body.night .cw-photo-empty{color:rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.42 * var(--dc-w-gfx-op, 1)))}
+body.night .cw-photo-empty b{color:var(--dc-w-ink-mid, rgba(236,233,225,.62))}
 body.night .cw-input{background:#21232a;border-color:rgba(255,255,255,.08);color:var(--ink);color-scheme:dark}
 body.night .cw-field label,body.night .cw-opt > span:first-child,body.night .cw-photo-edit span{color:var(--ink-3)}
 body.night .cw-photo-edit,body.night .cw-bg-edit{background:#22242b;border-color:rgba(255,255,255,.07)}
@@ -571,15 +578,16 @@ body.night .cw-lb-note p{color:var(--ink-2)}
 body.night .cw-lb-x{background:rgba(255,255,255,.1);color:var(--ink)}
 
 /* 只读动态小组件夜间适配 */
-body.night .cw-arrow{color:rgba(236,233,225,.66);background:rgba(255,255,255,.07)}
+body.night .cw-arrow{color:rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.66 * var(--dc-w-gfx-op, 1)));background:rgba(255,255,255,.07)}
 body.night .cw-arrow.cw-arrow-dot{background:none}
 body.night .cw-arrow.cw-arrow-dot::before{box-shadow:0 0 0 5px rgba(255,255,255,.08)}
-body.night .cw-big.cw-dim,body.night .cw-rd-title.cw-dim{color:rgba(236,233,225,.34)}
-body.night .cw-heart-bpm b,body.night .cw-rd-title{color:var(--ink)}
-body.night .cw-heart-bpm i,body.night .cw-editor-tip,body.night .cw-lb-mem em{color:var(--ink-3)}
-body.night .cw-heart-spark{color:rgba(226,160,186,.72)}
-body.night .cw-rd-bar{background:rgba(236,233,225,.12)}
-body.night .cw-rd-bar i{background:linear-gradient(90deg,rgba(236,233,225,.42),rgba(236,233,225,.78))}
+body.night .cw-big.cw-dim,body.night .cw-rd-title.cw-dim{color:var(--dc-w-ink-dim, rgba(236,233,225,.34))}
+body.night .cw-heart-bpm b,body.night .cw-rd-title{color:var(--dc-w-ink, var(--ink))}
+body.night .cw-heart-bpm i{color:var(--dc-w-ink-dim, var(--ink-3))}
+body.night .cw-editor-tip,body.night .cw-lb-mem em{color:var(--ink-3)}
+body.night .cw-heart-spark{color:rgba(var(--dc-w-gfx-rgb, 226,160,186), calc(.72 * var(--dc-w-gfx-op, 1)))}
+body.night .cw-rd-bar{background:rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.12 * var(--dc-w-gfx-op, 1)))}
+body.night .cw-rd-bar i{background:linear-gradient(90deg,rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.42 * var(--dc-w-gfx-op, 1))),rgba(var(--dc-w-gfx-rgb, 236,233,225), calc(.78 * var(--dc-w-gfx-op, 1))))}
 body.night .cw-editor-tip{background:rgba(255,255,255,.04)}
 body.night .cw-lb-mem button{background:#ece9e1;color:#17181d}
 
@@ -600,3 +608,11 @@ body.night .link-import{border-color:rgba(255,255,255,.09)}
 body.night .batch-bar{background:rgba(27,29,35,.92);border-color:rgba(255,255,255,.08)}
 body.night .lib-voice-play{background:#23252c;border-color:rgba(255,255,255,.14);color:var(--ink)}
 body.night .lib-voice-play.playing{background:#ece9e1;border-color:#ece9e1;color:#17181d}
+
+body.night .dc-fold > summary{color:var(--ink)}
+body.night .dc-fold > summary em,
+body.night .dc-fold > summary::after{color:var(--ink-3)}
+body.night .dc-fold-body > * + *{border-top-color:rgba(255,255,255,.06)}
+body.night .dc-mini-color{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.05)}
+body.night .dc-mini-color .dc-slider-k{color:var(--ink)}
+body.night .dc-mini-color .dc-slider-k em{color:var(--ink-3)}

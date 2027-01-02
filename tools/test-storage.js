@@ -303,6 +303,17 @@ ok('聊天 / 设置 / 内部元数据不是 relaxed', !T.isRelaxedKey('yanio.cha
     return T.inflateRawBytes(new Uint8Array([0xff, 0xff, 0xff, 0xff])) === null;
   })());
 
+  section('分块写入中保护（孤立块 GC 不误删跨事务提交中的新块）');
+  ok('分块键能反查所属业务键（含需转义的归档键）', (() => {
+    const key = 'yanio.chat.v1.archive.c1';
+    const pk = T.pendingKeyFor(key);
+    const chunkKey = '__yanio_chunk:' + encodeURIComponent(key) + ':abc123';
+    return pk === '__yanio_pending:' + encodeURIComponent(key) &&
+      T.chunkOwnerKeyFromKey(chunkKey) === key &&
+      T.chunkOwnerKeyFromKey(T.pendingKeyFor(key)) === '' &&
+      T.chunkOwnerKeyFromKey('yanio.contacts.v1') === '';
+  })());
+
   if (failed) {
     console.log('\n' + failed + ' 项失败');
     process.exit(1);

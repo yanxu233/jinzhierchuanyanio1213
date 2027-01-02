@@ -100,6 +100,15 @@
   var WAL_VALUE_PREFIX = '__yanio_walv:';
   var NATIVE_TS_KEY = '__yanio_native_ts';
   var NATIVE_TS_PREFIX = '__yanio_nts:';
+  /* 降级会话（IndexedDB 本来可用，但启动超时 / 读失败，退回原生 localStorage）期间写下的键：
+     打上标记后绝不让它们参与下次启动的合并去覆盖 IndexedDB 里的真实数据
+     （之前空默认数据会被当成「更新的原生副本」盖掉多联系人 / 聊天记录）。 */
+  var DEGRADED_PREFIX = '__yanio_deg:';
+  /* 大值分块写入中标记：分块先写、manifest 最后提交，跨多个事务；期间别的标签页或
+     自动清理跑孤立分块 GC 时，带这个标记的键的新分块不能被当成垃圾删掉。
+     值存写入时的毫秒时间戳，超过 PENDING_MAX_AGE_MS 视为失败残留，允许回收。 */
+  var PENDING_PREFIX = '__yanio_pending:';
+  var PENDING_MAX_AGE_MS = 10 * 60 * 1000;
   /* 单条写前日志上限：聊天存档 / 动态资料 / 雪迹等大值同步写进原生 localStorage 会
      卡主线程并很快顶满同源配额（之前导致后续小键 WAL 也写不进、退出后被回滚）。
      大值平时只走 IndexedDB 事务，切后台 / 关页面时再补一份 WAL 兜底。 */
@@ -157,6 +166,8 @@
   var db = null;
   var mode = 'pending';
   var finished = false;
+  /* 本次会话是不是「IDB 可用却启动失败」的降级原生会话：写进原生的键都要打 degraded 标记 */
+  var degraded = false;
   var tabId = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   var channel = null;
   var pending = new Map();
@@ -501,6 +512,8 @@
       inflateRawBytes: function (b) { return inflateRawBytes(b); },
       inflateToString: function (b) { return inflateToString(b); },
       isColdMemKey: function (k) { return isColdMemKey(k); },
+      chunkOwnerKeyFromKey: function (k) { return chunkOwnerKeyFromKey(k); },
+      pendingKeyFor: function (k) { return pendingKeyFor(k); },
       writeWal: function (key, value, ts, force) { return writeWal(key, value, ts, force); },
       dropWal: function (key, ts) { return dropWal(key, ts); },
       readWal: function (key) {
@@ -1666,7 +1679,7 @@
           var dataKeys = [];
           for (var i = 0; i < keys.length; i++) {
             var k = String(keys[i]);
-            if (k.indexOf(CHUNK_PREFIX) === 0) continue;
+            if (k.indexOf(CHUNK_PREFIX) === 0 || k.indexOf(PENDING_PREFIX) === 0) continue;
             dataKeys.push(k);
           }
           reading = true;
@@ -2041,6 +2054,19 @@
           }
         });
       }
+      /* 分块写入前先落「写入中」标记：分块与 manifest 跨多个事务提交，
+         中间若有别的标签页 / 自动清理跑孤立分块 GC，它们能看到标记、不误删新分块 */
+      function writePendingMarkers() {
+        var keys = [];
+        plans.forEach(function (p) {
+          if (p.kind === 'chunk' && p.puts.length) keys.push(p.key);
+        });
+        if (!keys.length) return Promise.resolve(true);
+        var now = Date.now();
+        return runWriteTx(database, allRelaxed, function (store) {
+          for (var i = 0; i < keys.length; i++) store.put(now, pendingKeyFor(keys[i]));
+        });
+      }
       function writeChunkGroups() {
         var allPuts = [];
         plans.forEach(function (p) {
@@ -2107,6 +2133,8 @@
                 store.put(p.stored !== undefined ? p.stored : p.value, p.key);
               } else {
                 store.put({ __yanio_chunks: 1, hashes: p.hashes, lens: p.lens }, p.key);
+                /* 与 manifest 同事务清掉写入中标记 */
+                if (p.puts.length) store.delete(pendingKeyFor(p.key));
               }
             });
           }).then(function (ok) {
@@ -2117,6 +2145,9 @@
         return step();
       }
       encodeStoredPlans(plans).then(function () {
+        return writePendingMarkers();
+      }).then(function (ok) {
+        if (!ok) return finish(false);
         return writeChunkGroups();
       }).then(function (ok) {
         if (!ok) return finish(false);
@@ -2129,8 +2160,21 @@
     });
   }
 
-  /* 回收没有任何 manifest 引用的孤立分块（读写在同一个事务里，跨标签页与正常写入串行，
-     不会删到别的窗口正在提交的新块）。 */
+  function pendingKeyFor(key) { return PENDING_PREFIX + encodeURIComponent(String(key)); }
+  function chunkOwnerKeyFromKey(chunkKey) {
+    try {
+      var s = String(chunkKey);
+      if (s.indexOf(CHUNK_PREFIX) !== 0) return '';
+      var body = s.slice(CHUNK_PREFIX.length);
+      var ci = body.lastIndexOf(':');
+      if (ci <= 0) return '';
+      return decodeURIComponent(body.slice(0, ci));
+    } catch (e) { return ''; }
+  }
+
+  /* 回收没有任何 manifest 引用的孤立分块。
+     注意：分块与 manifest 分多个事务提交（applyBatch），另一个标签页 / 自动清理可能插在中间；
+     所以带「写入中」标记（PENDING_PREFIX）的键的新分块一律不当垃圾，等 manifest 提交事务清掉标记。 */
   function gcOrphanChunks() {
     return new Promise(function (resolve) {
       if (mode !== 'idb' || !db) return resolve({ ok: false, removed: 0, bytes: 0 });
@@ -2147,13 +2191,23 @@
         var store = tx.objectStore(STORE);
         var chunkRecs = [];
         var referenced = Object.create(null);
+        var pendingKeys = Object.create(null);
+        var nowTs = Date.now();
         var result = { ok: true, removed: 0, bytes: 0 };
         var req = store.openCursor();
         req.onsuccess = function () {
           var cur = req.result;
           if (cur) {
             var k = String(cur.key);
-            if (k.indexOf(CHUNK_PREFIX) === 0) {
+            if (k.indexOf(PENDING_PREFIX) === 0) {
+              var pts = Number(cur.value) || 0;
+              if (!pts || nowTs - pts > PENDING_MAX_AGE_MS) {
+                /* 上次写入中途失败留下的过期标记，顺手清掉 */
+                store.delete(k);
+              } else {
+                try { pendingKeys[decodeURIComponent(k.slice(PENDING_PREFIX.length))] = 1; } catch (e) {}
+              }
+            } else if (k.indexOf(CHUNK_PREFIX) === 0) {
               var cv = cur.value;
               var cbytes = isCompressedStored(cv)
                 ? (k.length * 2 + (cv.data.byteLength || cv.data.length || 0))
@@ -2171,6 +2225,8 @@
             for (var j = 0; j < chunkRecs.length; j++) {
               var rec = chunkRecs[j];
               if (!referenced[rec.k]) {
+                var owner = chunkOwnerKeyFromKey(rec.k);
+                if (owner && pendingKeys[owner]) continue;
                 store.delete(rec.k);
                 result.removed++;
                 result.bytes += rec.bytes;
@@ -2226,7 +2282,7 @@
       var list = [];
       for (var i = 0; i < nativeLS.length; i++) {
         var k = nativeLS.key(i);
-        if (k && k.indexOf(NATIVE_TS_PREFIX) === 0) list.push(k);
+        if (k && (k.indexOf(NATIVE_TS_PREFIX) === 0 || k.indexOf(DEGRADED_PREFIX) === 0)) list.push(k);
       }
       list.forEach(function (k) { try { nativeLS.removeItem(k); } catch (e1) {} });
     } catch (e) {}
@@ -3476,6 +3532,11 @@
             if (String(entry[0]).indexOf('yanio.') !== 0) return;
             var k = entry[0];
             var nv = entry[1];
+            /* 降级会话（IDB 启动失败退回原生）写下的键：可能只是空默认种子，
+               绝不参与合并去覆盖 IndexedDB 里的真实多联系人 / 聊天数据 */
+            try {
+              if (nativeLS && nativeLS.getItem(DEGRADED_PREFIX + encodeURIComponent(k)) != null) return;
+            } catch (e) {}
             var nt = Number(nativeTs[k]) || 0;
             var it = Number(loadMeta.ts[k]) || 0;
             if (!stored.has(k)) {
@@ -3589,6 +3650,10 @@
       try {
         rawSet.call(nativeLS, NATIVE_TS_PREFIX + encodeURIComponent(k), String(nextStamp()));
       } catch (e) {}
+      /* 降级原生会话：给写下的键先打标，下次正常启动合并时直接忽略，避免空默认值盖掉 IDB 真数据 */
+      if (degraded) {
+        try { rawSet.call(nativeLS, DEGRADED_PREFIX + encodeURIComponent(k), String(Date.now())); } catch (e2) {}
+      }
     }
     proto.setItem = function (k, v) {
       var r = rawSet.call(this, k, v);
@@ -3676,6 +3741,10 @@
       } catch (e) {}
     } else {
       mode = 'native';
+      /* 浏览器支持 IndexedDB 却启动失败 / 超时（不是「不支持 IDB」的降级路径）：
+         本次会话里模块可能按空数据种出一堆默认值，必须打标，避免下次正常启动时
+         这些默认值被合并进 IndexedDB 覆盖掉真实的联系人 / 聊天记录 */
+      degraded = !!window.indexedDB;
       try { replayWalToNative(); } catch (e) {}
       try { hookNativeTimestamps(); } catch (e) {}
     }
