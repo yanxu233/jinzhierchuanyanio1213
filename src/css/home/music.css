@@ -3306,3 +3306,6 @@ body.night .mu-dm-together.mu-dt-immersive{
 }
 @media (prefers-reduced-motion:reduce){.mu-dm-hr svg{animation:none}}
 html.perf-lite .mu-dm-hr svg{animation:none!important;box-shadow:none!important}
+
+.mu-dm-via{margin-top:3px;font-size:9px}
+.mu-dm-msg.from-me .mu-dm-via{align-self:flex-end}

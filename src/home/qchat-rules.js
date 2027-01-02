@@ -359,6 +359,9 @@
     }
     if (raw.fwd) msg.fwd = str(raw.fwd, 20);
     if (raw.viaPhone) msg.viaPhone = 1;
+    if (raw.viaSender) msg.viaSender = str(raw.viaSender, 20);
+    if (raw.viaSenderId) msg.viaSenderId = str(raw.viaSenderId, 64);
+    if (raw.viaSenderName) msg.viaSenderName = str(raw.viaSenderName, 80);
     if (raw.fwdVia) msg.fwdVia = str(raw.fwdVia, 12);
     if (raw.fwdCard && typeof raw.fwdCard === 'object') {
       const fc = raw.fwdCard;
@@ -594,6 +597,12 @@
       } else if (p.shot) post.shot = 1;
       if (p.snow) post.snow = 1;
       if (p.snowWorkId) post.snowWorkId = str(p.snowWorkId, 60);
+      if (p.viaPhone) {
+        post.viaPhone = 1;
+        post.viaSender = str(p.viaSender, 20);
+        post.viaSenderId = str(p.viaSenderId, 64);
+        post.viaSenderName = str(p.viaSenderName, 80);
+      }
       zonePosts.push(post);
     });
     zonePosts.sort(function (a, b) { return a.at - b.at; });
@@ -630,6 +639,12 @@
       } else if (p.shot) post.shot = 1;
       if (p.snow) post.snow = 1;
       if (p.snowWorkId) post.snowWorkId = str(p.snowWorkId, 60);
+      if (p.viaPhone) {
+        post.viaPhone = 1;
+        post.viaSender = str(p.viaSender, 20);
+        post.viaSenderId = str(p.viaSenderId, 64);
+        post.viaSenderName = str(p.viaSenderName, 80);
+      }
       zoneFeedPosts.push(post);
     });
     zoneFeedPosts.sort(function (a, b) { return a.at - b.at; });
@@ -647,14 +662,37 @@
           if (!text) return;
           const at = Number(c.at) || Date.now();
           const cid = str(c.cid, 60) || 'me';
-          list.push({
+          const item = {
             id: str(c.id, 60) || ('zc' + hashStr(key + ':' + at + ':' + text)),
             cid: cid,
             text: text,
             at: at
-          });
+          };
+          if (c.viaPhone) {
+            item.viaPhone = 1;
+            item.viaSender = str(c.viaSender, 20);
+            item.viaSenderId = str(c.viaSenderId, 64);
+            item.viaSenderName = str(c.viaSenderName, 80);
+          }
+          list.push(item);
         });
         if (list.length) zoneComments[key] = list;
+      });
+    }
+    /* 偷拿手机留下的赞：zoneLikes 仍是我账号的赞，另记真实按键人（联系人） */
+    const zoneLikeVia = {};
+    if (src.zoneLikeVia && typeof src.zoneLikeVia === 'object' && !Array.isArray(src.zoneLikeVia)) {
+      Object.keys(src.zoneLikeVia).slice(0, 300).forEach(function (pid) {
+        const key = str(pid, 80);
+        const m = src.zoneLikeVia[pid];
+        if (!key || !m || typeof m !== 'object' || !m.viaPhone) return;
+        zoneLikeVia[key] = {
+          at: Number(m.at) || Date.now(),
+          viaPhone: 1,
+          viaSender: str(m.viaSender, 20) || 'contact',
+          viaSenderId: str(m.viaSenderId, 64),
+          viaSenderName: str(m.viaSenderName, 80)
+        };
       });
     }
     const srcLook = src.look && typeof src.look === 'object' && !Array.isArray(src.look) ? src.look : {};
@@ -729,6 +767,7 @@
       zonePosts: zonePosts,
       zoneFeedPosts: zoneFeedPosts,
       zoneComments: zoneComments,
+      zoneLikeVia: zoneLikeVia,
       zoneReadAt: Math.max(0, Number(src.zoneReadAt) || 0),
       look: look,
       createdAt: Number(src.createdAt) || Date.now()

@@ -382,5 +382,40 @@ console.log('皮肤美化与音量');
   delete global.localStorage;
 }
 
+console.log('背景音乐');
+{
+  const ids = ['merge', 'g2048', 'pop', 'link', 'maze', 'monopoly', 'flychess', 'ddz'];
+  ok('八款游戏都有独立 BGM 曲目', ids.every(function (id) { return M.MUSIC_TRACKS[id] && M.MUSIC_TRACKS[id].bpm > 0; }));
+  const names = ids.map(function (id) { return M.MUSIC_TRACKS[id].name; });
+  ok('八首曲目名称互不相同', new Set(names).size === 8);
+  ok('音名换算 A4 = 440Hz', Math.abs(M.bgmFreq('A4') - 440) < 0.01);
+  ok('音名换算 C4 ≈ 261.63Hz', Math.abs(M.bgmFreq('C4') - 261.6256) < 0.01);
+  ok('休止符与非法音名返回 0', M.bgmFreq('-') === 0 && M.bgmFreq('?') === 0);
+  let okTracks = true;
+  ids.forEach(function (id) {
+    const t = M.bgmCompile(id);
+    if (!t || !t.mel || !t.mel.length || !t.bass || !t.bass.length || !(t.stepDur > 0)) okTracks = false;
+    if (t && t.mel.every(function (f) { return f <= 0; })) okTracks = false;
+  });
+  ok('八首曲目均可编译且含主旋律与低音', okTracks);
+  const blank = M.parseStats({});
+  ok('音乐开关默认开启', blank.music === true && blank.sound === true);
+  ok('音乐开关可单独关闭', M.parseStats({ music: false }).sound === true && M.parseStats({ music: false }).music === false);
+  const mem = {};
+  global.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+    setItem: function (k, v) { mem[k] = String(v); }
+  };
+  eq('isMusicOn 默认开', M.isMusicOn(), true);
+  M.setMusic(false);
+  eq('setMusic(false) 持久化', M.isMusicOn(), false);
+  eq('关闭音乐不影响音效开关', M.isSoundOn(), true);
+  M.setMusic(true);
+  eq('setMusic(true) 持久化', M.isMusicOn(), true);
+  delete global.localStorage;
+  ok('未播放时 bgmWanted 为 0', M.bgmWanted() === 0);
+  eq('bgmState 初始未播放', M.bgmState().game, '');
+}
+
 console.log('\n' + (fail ? '失败 ' + fail + ' 项 / ' : '') + '全部通过（' + pass + ' 项）');
 process.exit(fail ? 1 : 0);

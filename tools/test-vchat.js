@@ -224,5 +224,17 @@ const pg = V.paginate([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 8);
 ok('每页 8 个（2 行 × 4 列）', pg.length === 2 && pg[0].length === 8 && pg[1].length === 2);
 ok('空列表与单页安全', V.paginate([], 8).length === 1 && V.paginate([], 8)[0].length === 0 && V.paginate([1, 2], 8).length === 1);
 
+console.log('偷拿手机（via 字段保留）');
+const vm = V.normMessage({ id: 'm9', from: 'me', kind: 'text', text: '代发', at: 20, viaPhone: 1, viaSender: 'contact', viaSenderId: 'ta', viaSenderName: 'TA' });
+ok('消息保留真实按键人', !!vm && vm.viaPhone === 1 && vm.viaSender === 'contact' && vm.viaSenderId === 'ta' && vm.viaSenderName === 'TA');
+const vst = V.normalize({ posts: [
+  { id: 'p1', cid: 'ta', text: 'TA 动态', at: 1, liked: true, likes: ['ta', 'me'], likeVia: { at: 2, viaPhone: 1, viaSender: 'contact', viaSenderId: 'ta', viaSenderName: 'TA' }, comments: [{ id: 'c1', cid: 'me', text: '评', at: 3, viaPhone: 1, viaSender: 'contact', viaSenderId: 'ta', viaSenderName: 'TA' }] },
+  { id: 'p2', cid: 'me', text: '代发动态', at: 4, viaPhone: 1, viaSender: 'contact', viaSenderId: 'ta', viaSenderName: 'TA' }
+] }, ['ta']);
+ok('偷赞 likeVia 归一化保留', !!vst.posts[0].likeVia && vst.posts[0].likeVia.viaPhone === 1 && vst.posts[0].likeVia.viaSender === 'contact' && vst.posts[0].likeVia.viaSenderName === 'TA');
+ok('评论保留 via 字段', vst.posts[0].comments[0].viaPhone === 1 && vst.posts[0].comments[0].viaSenderId === 'ta' && vst.posts[0].comments[0].viaSenderName === 'TA');
+ok('动态保留 via 字段', vst.posts[1].viaPhone === 1 && vst.posts[1].viaSender === 'contact' && vst.posts[1].viaSenderId === 'ta' && vst.posts[1].viaSenderName === 'TA');
+ok('非法 likeVia 被丢弃', !V.normalize({ posts: [{ id: 'p3', cid: 'me', text: 'x', at: 5, likeVia: { foo: 1 } }] }, []).posts[0].likeVia);
+
 console.log(failed ? 'vchat 规则单测失败 ' + failed + ' 项' : 'vchat 规则单测全部通过');
 process.exit(failed ? 1 : 0);

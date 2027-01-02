@@ -786,9 +786,20 @@
     const coolUnit = s.coolUnit || 'min';
     const timerUnit = s.timerMinUnit || 'min';
     const multi = contactList().length > 1;
+    const boxes = [
+      ['chat', '聊天', 34], ['sms', '短信', 33], ['dm', '动态私信', 33],
+      ['qchat', 'qchat', 0], ['vchat', 'vchat', 0], ['tchat', 'tchat', 0], ['music', '音乐私信', 0]
+    ];
+    const boxTests = [['chat', '聊天'], ['sms', '短信'], ['dm', '私信'], ['qchat', 'qchat'], ['vchat', 'vchat'], ['tchat', 'tchat'], ['music', '音乐私信']];
+    const momentTest = function (platform, label, acts) {
+      return '<div class="ck-test-row"><span class="ck-test-tag">' + label + '</span>' +
+        acts.map(function (a) {
+          return '<button type="button" class="ck-btn" data-ck-act="steal-moment-now" data-platform="' + platform + '" data-action="' + a[0] + '">' + a[1] + '</button>';
+        }).join('') + '</div>';
+    };
     return '<div class="ck-page">' +
       '<div class="ck-hero"><span class="ck-kicker">STEAL</span><h3>偷拿手机</h3>' +
-        '<p>TA 会偷偷用你的手机发一条消息或动你的动态。第一行是总开关，下面才是概率；概率再高，总开关关着也不会发生。</p></div>' +
+        '<p>TA 会偷偷用你的手机，发给自己的 7 个聊天框（聊天 / 短信 / 动态私信 / qchat / vchat / tchat / 音乐私信）里任一框，或去 3 个动态页（站内动态 / vchat 朋友圈 / qchat 空间）给自己的动态点赞、评论或发动态。第一行是总开关，下面才是概率；概率再高，总开关关着也不会发生。</p></div>' +
       '<div class="ck-card">' +
         swRow('TA 偷用我的手机', '总开关：关掉后偷发消息、偷点赞 / 评论 / 转推 / 发动态全部停止。', 'data-ck-reply-sw', 'steal.on', on) +
         '<div class="ck-prob' + (on ? '' : ' is-off') + '">' +
@@ -799,34 +810,48 @@
           '</div>' +
         '</div>' +
       '</div>' +
-      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">01</span><div><h4>偷发消息与互动</h4><p>决定从哪些内容里偷、发到哪些框、动动态时各动作的概率。</p></div></div>' +
+      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">01</span><div><h4>偷发消息：7 个聊天框</h4><p>按权重随机挑一个聊天框，用你的账号发一条；发送者小标写「由联系人昵称发送」。权重 0 = 不往这个框偷发，所有框都是 0 时不会偷发消息（仍可偷动动态）。</p></div></div>' +
         '<div class="ck-card">' +
-          '<div class="ck-subhead">发到哪些聊天框（权重）</div>' +
+          '<div class="ck-subhead">各聊天框权重</div>' +
           '<div class="ck-grid ck-grid-3">' +
-            probRow('聊天', '0 = 不往这里偷发', pctCtrl('data-ck-reply-num', 'steal.chatPct', s.chatPct == null ? 34 : s.chatPct)) +
-            probRow('短信', '0 = 不往这里偷发', pctCtrl('data-ck-reply-num', 'steal.smsPct', s.smsPct == null ? 33 : s.smsPct)) +
-            probRow('私信', '0 = 不往这里偷发', pctCtrl('data-ck-reply-num', 'steal.dmPct', s.dmPct == null ? 33 : s.dmPct)) +
-          '</div>' +
-          '<div class="ck-grid">' +
-            probRow('优先去动动态', '偷拿时（含查岗联动）先掷这个概率决定去动态互动', pctCtrl('data-ck-reply-num', 'steal.momentPct', s.momentPct == null ? 50 : s.momentPct)) +
-            probRow('偷点赞概率', '去动态时选择点赞的概率', pctCtrl('data-ck-reply-num', 'steal.likePct', s.likePct == null ? 100 : s.likePct)) +
-            probRow('偷评论概率', '去动态时选择评论的概率', pctCtrl('data-ck-reply-num', 'steal.commentPct', s.commentPct == null ? 100 : s.commentPct)) +
-            probRow('偷转推概率', '去动态时选择转推的概率', pctCtrl('data-ck-reply-num', 'steal.repostPct', s.repostPct == null ? 100 : s.repostPct)) +
-            probRow('偷发动态概率', '去动态时选择发新动态的概率', pctCtrl('data-ck-reply-num', 'steal.postPct', s.postPct == null ? 100 : s.postPct)) +
+            boxes.map(function (b) {
+              return probRow(b[1], '0 = 不往这里偷发', pctCtrl('data-ck-reply-num', 'steal.' + b[0] + 'Pct', s[b[0] + 'Pct'] == null ? b[2] : s[b[0] + 'Pct']));
+            }).join('') +
           '</div>' +
           '<div class="ck-subhead">内容来源</div>' +
-          swRow('用字卡发', '从字卡库「主字卡」抽一张', 'data-ck-reply-sw', 'steal.cards', s.cards !== false) +
-          swRow('用我说过的话', '随机截一句你以前发过的', 'data-ck-reply-sw', 'steal.mine', s.mine !== false) +
-          swRow('直接转发', '复制一条现成的消息', 'data-ck-reply-sw', 'steal.fwd', s.fwd !== false) +
+          swRow('用字卡发', '从字卡库「主字卡」抽一张（公用 + 专属）', 'data-ck-reply-sw', 'steal.cards', s.cards !== false) +
+          swRow('用我说过的话', '从对应聊天框里随机截一句你以前发过的', 'data-ck-reply-sw', 'steal.mine', s.mine !== false) +
+          swRow('直接转发', '复制一条现成的消息原样发出', 'data-ck-reply-sw', 'steal.fwd', s.fwd !== false) +
+          '<p class="ck-hint">聊天 / 短信 / 动态私信的消息会直接落到对应会话；qchat / vchat / tchat / 音乐私信按各自的数据与界面显示，同样标「由联系人昵称发送」，且不触发自动回复与转发。</p>' +
+        '</div>' +
+      '</section>' +
+      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">02</span><div><h4>偷动动态：3 个动态页</h4><p>优先去动动态的概率、去哪个动态页的权重、做哪种动作及各动作概率。</p></div></div>' +
+        '<div class="ck-card">' +
+          '<div class="ck-grid">' +
+            probRow('优先去动动态', '偷拿时（含查岗联动）先掷这个概率决定去动态互动', pctCtrl('data-ck-reply-num', 'steal.momentPct', s.momentPct == null ? 50 : s.momentPct)) +
+          '</div>' +
+          '<div class="ck-subhead">动态平台权重</div>' +
+          '<div class="ck-grid ck-grid-3">' +
+            probRow('站内动态', '0 = 不往这页动', pctCtrl('data-ck-reply-num', 'steal.momentXPct', s.momentXPct == null ? 100 : s.momentXPct)) +
+            probRow('vchat 朋友圈', '0 = 不往这页动', pctCtrl('data-ck-reply-num', 'steal.momentVchatPct', s.momentVchatPct == null ? 0 : s.momentVchatPct)) +
+            probRow('qchat 空间', '0 = 不往这页动', pctCtrl('data-ck-reply-num', 'steal.momentQchatPct', s.momentQchatPct == null ? 0 : s.momentQchatPct)) +
+          '</div>' +
+          '<div class="ck-subhead">动作概率</div>' +
+          '<div class="ck-grid">' +
+            probRow('偷点赞概率', '去动态时选择点赞的概率', pctCtrl('data-ck-reply-num', 'steal.likePct', s.likePct == null ? 100 : s.likePct)) +
+            probRow('偷评论概率', '去动态时选择评论的概率', pctCtrl('data-ck-reply-num', 'steal.commentPct', s.commentPct == null ? 100 : s.commentPct)) +
+            probRow('偷转推概率', '去动态时选择转推的概率（仅站内动态）', pctCtrl('data-ck-reply-num', 'steal.repostPct', s.repostPct == null ? 100 : s.repostPct)) +
+            probRow('偷发动态概率', '去动态时选择发新动态的概率', pctCtrl('data-ck-reply-num', 'steal.postPct', s.postPct == null ? 100 : s.postPct)) +
+          '</div>' +
           '<div class="ck-subhead">动态动作开关</div>' +
-          swRow('偷点赞', '偷用你的手机给 TA 的动态点赞', 'data-ck-reply-sw', 'steal.like', s.like !== false) +
-          swRow('偷评论', '偷用你的手机在动态评论', 'data-ck-reply-sw', 'steal.comment', s.comment !== false) +
-          swRow('偷转推', '偷用你的手机转推动态', 'data-ck-reply-sw', 'steal.repost', s.repost !== false) +
-          swRow('偷发动态', '偷用你的手机发一条新动态', 'data-ck-reply-sw', 'steal.post', s.post !== false) +
+          swRow('偷点赞', '偷用你的手机给 TA 在对应动态页的动态点赞', 'data-ck-reply-sw', 'steal.like', s.like !== false) +
+          swRow('偷评论', '偷用你的手机在对应动态页评论', 'data-ck-reply-sw', 'steal.comment', s.comment !== false) +
+          swRow('偷转推', '偷用你的手机转推动态（仅站内动态）', 'data-ck-reply-sw', 'steal.repost', s.repost !== false) +
+          swRow('偷发动态', '偷用你的手机在对应动态页发一条新动态', 'data-ck-reply-sw', 'steal.post', s.post !== false) +
           (multi ? '<div class="ck-subhead">抢手机联系人权重</div>' + weightListHtml('steal', s.contactWeights) : '') +
         '</div>' +
       '</section>' +
-      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">02</span><div><h4>定时偷拿</h4><p>除了按概率随机偷拿，还可以每隔一段时间单独掷一次。</p></div></div>' +
+      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">03</span><div><h4>定时偷拿</h4><p>除了按概率随机偷拿，还可以每隔一段时间单独掷一次。</p></div></div>' +
         '<div class="ck-card">' +
           swRow('定时偷拿', '开着：按下面间隔独立掷概率；关着：只按上面的概率与冷却触发。', 'data-ck-reply-sw', 'steal.timerOn', timerOn) +
           '<div class="ck-prob' + (timerOn ? '' : ' is-off') + '">' +
@@ -837,16 +862,17 @@
           '</div>' +
         '</div>' +
       '</section>' +
-      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">03</span><div><h4>立刻试一次</h4><p>测试按钮不受概率 / 冷却影响，只检查总开关与对应动作开关。</p></div></div>' +
+      '<section class="ck-sec"><div class="ck-sec-head"><span class="ck-sec-no">04</span><div><h4>立刻试一次</h4><p>测试按钮不受概率 / 冷却影响，只检查总开关、对应动作开关与该框 / 该动态页是否有可操作内容。</p></div></div>' +
         '<div class="ck-card">' +
-          '<div class="ck-test-row"><button type="button" class="ck-btn primary" data-ck-act="steal-now">让 TA 偷发一条</button>' +
-            '<button type="button" class="ck-btn" data-ck-act="steal-sms-now">偷发短信</button>' +
-            '<button type="button" class="ck-btn" data-ck-act="steal-dm-now">偷发私信</button></div>' +
-          '<div class="ck-test-row"><button type="button" class="ck-btn" data-ck-act="steal-like-now">偷点赞</button>' +
-            '<button type="button" class="ck-btn" data-ck-act="steal-comment-now">偷评论</button>' +
-            '<button type="button" class="ck-btn" data-ck-act="steal-repost-now">偷转推</button>' +
-            '<button type="button" class="ck-btn" data-ck-act="steal-post-now">偷发动态</button></div>' +
-          '<p class="ck-hint">偷发消息会标「由联系人昵称发送」；聊天 / 短信 / 私信会按对应渠道写入，动态动作会落到当前动态记录里。</p>' +
+          '<div class="ck-subhead">偷发消息（指定聊天框）</div>' +
+          '<div class="ck-test-row">' + boxTests.map(function (b) {
+            return '<button type="button" class="ck-btn" data-ck-act="steal-box-now" data-box="' + b[0] + '">偷发·' + b[1] + '</button>';
+          }).join('') + '</div>' +
+          '<div class="ck-subhead">偷动动态（指定动态页）</div>' +
+          momentTest('x', '站内', [['like', '赞'], ['comment', '评'], ['repost', '转'], ['post', '发动态']]) +
+          momentTest('vchat', '朋友圈', [['like', '赞'], ['comment', '评'], ['post', '发动态']]) +
+          momentTest('qchat', '空间', [['like', '赞'], ['comment', '评'], ['post', '发动态']]) +
+          '<p class="ck-hint">偷发消息会标「由联系人昵称发送」：聊天 / 短信 / 私信写入对应会话，qchat / vchat / tchat / 音乐私信按各自存储写入；动态动作会落到对应动态页里当前联系人的动态上（没有动态时只能「发动态」）。</p>' +
         '</div>' +
       '</section>' +
       '<button type="button" class="rp-reset" data-ck-act="steal-reset">恢复偷拿手机默认值</button>' +
@@ -1161,7 +1187,7 @@
     if (!saveChatDocCid(d, id)) { H.toast('这次没发出去，请稍后再试'); return; }
     H.toast('TA 偷偷用你的手机发了一条');
   }
-  function handleAct(act) {
+  function handleAct(act, el) {
     const id = curCid();
     if (act === 'check-now') { handleCheckNow(); return; }
     if (act === 'manage-cards') {
@@ -1194,20 +1220,33 @@
       H.toast(res && res.ok ? ((res.contactName ? '「' + res.contactName + '」' : 'TA') + ' 偷偷用你的手机发了条' + (ch === 'sms' ? '短信' : '私信')) : '字卡库和会话里都没有可用的内容');
       return;
     }
-    if (act === 'steal-like-now' || act === 'steal-comment-now' || act === 'steal-repost-now' || act === 'steal-post-now') {
+    if (act === 'steal-box-now') {
       const r = replyLoad(id);
       if (!r.steal || !r.steal.on) { H.toast('先打开「TA 偷用我的手机」'); return; }
-      const map = { 'steal-like-now': 'like', 'steal-comment-now': 'comment', 'steal-repost-now': 'repost', 'steal-post-now': 'post' };
+      const box = (el && el.dataset && el.dataset.box) || 'chat';
+      const names = { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' };
+      if (typeof H.stealMessageNow !== 'function') { H.toast('还没准备好'); return; }
+      const res = H.stealMessageNow(box, { contactId: id });
+      H.toast(res && res.ok ? ((res.contactName ? '「' + res.contactName + '」' : 'TA') + ' 偷偷用你的手机往' + (names[box] || box) + '发了一条') : '这个聊天框里还没有可用的内容');
+      return;
+    }
+    if (act === 'steal-like-now' || act === 'steal-comment-now' || act === 'steal-repost-now' || act === 'steal-post-now' || act === 'steal-moment-now') {
+      const r = replyLoad(id);
+      if (!r.steal || !r.steal.on) { H.toast('先打开「TA 偷用我的手机」'); return; }
+      const oldMap = { 'steal-like-now': 'like', 'steal-comment-now': 'comment', 'steal-repost-now': 'repost', 'steal-post-now': 'post' };
+      const action = act === 'steal-moment-now' ? ((el && el.dataset && el.dataset.action) || 'like') : oldMap[act];
       const names = { like: '偷点赞', comment: '偷评论', repost: '偷转推', post: '偷发动态' };
-      const action = map[act];
       if (r.steal[action] === false) { H.toast('先打开「' + names[action] + '」'); return; }
-      if (typeof H.stealMomentReady !== 'function' || !H.stealMomentReady(id)) { H.toast('动态里还没有可操作的内容'); return; }
-      const done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone({ action: action, force: true, contactId: id }) : '';
+      const platform = (el && el.dataset && el.dataset.platform) || '';
+      const platName = { x: '站内动态', vchat: 'vchat 朋友圈', qchat: 'qchat 空间' }[platform] || '';
+      const opts = { action: action, force: true, contactId: id };
+      if (platform) opts.platform = platform;
+      const done = typeof H.stealMomentFromPhone === 'function' ? H.stealMomentFromPhone(opts) : '';
       const msg = done === 'like' ? 'TA 偷偷用你的手机点了个赞'
         : done === 'comment' ? 'TA 偷偷用你的手机评了一句'
         : done === 'repost' ? 'TA 偷偷用你的手机转推了'
         : done === 'post' ? 'TA 偷偷用你的手机发了条动态' : '';
-      H.toast(msg || '这次没做成，请稍后再试');
+      H.toast(msg ? (platName ? platName + ' · ' + msg : msg) : '这次没做成，请稍后再试（对应动态页可能还没有 TA 的动态）');
       return;
     }
     if (act === 'steal-reset') {
@@ -1414,7 +1453,7 @@
       paint();
       return;
     }
-    if ((el = t.closest('[data-ck-act]'))) { handleAct(el.dataset.ckAct); return; }
+    if ((el = t.closest('[data-ck-act]'))) { handleAct(el.dataset.ckAct, el); return; }
     if ((el = t.closest('[data-ck-relay-sw]'))) { toggleRelay(el.dataset.ckRelaySw, el); return; }
     if ((el = t.closest('[data-ck-reply-sw]'))) { toggleReply(el.dataset.ckReplySw, el); return; }
     if ((el = t.closest('[data-ck-status-sw]'))) { toggleStatus(el.dataset.ckStatusSw, el); return; }

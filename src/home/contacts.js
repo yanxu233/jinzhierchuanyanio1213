@@ -511,20 +511,263 @@
     if (!C) return fallback || activeCid();
     return C.weightedPick(s && s.contactWeights, fallback || activeCid());
   }
-  function pickStealChannel(s, fallback) {
-    const ws = [
-      ['chat', pctOf(s && s.chatPct, 34)],
-      ['sms', pctOf(s && s.smsPct, 33)],
-      ['dm', pctOf(s && s.dmPct, 33)]
-    ].filter(function (x) { return x[1] > 0; });
-    if (!ws.length) return fallback || 'sms';
-    const total = ws.reduce(function (n, x) { return n + x[1]; }, 0);
-    let r = Math.random() * total;
-    for (let i = 0; i < ws.length; i++) {
-      r -= ws[i][1];
-      if (r < 0) return ws[i][0];
+  const STEAL_BOXES = ['chat', 'sms', 'dm', 'qchat', 'vchat', 'tchat', 'music'];
+  const STEAL_BOX_APP = { chat: 'chat', sms: 'sms', dm: 'moments', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: 'music' };
+  const STEAL_BOX_PCT = { chat: 'chatPct', sms: 'smsPct', dm: 'dmPct', qchat: 'qchatPct', vchat: 'vchatPct', tchat: 'tchatPct', music: 'musicPct' };
+  const STEAL_BOX_DEF = { chat: 34, sms: 33, dm: 33, qchat: 0, vchat: 0, tchat: 0, music: 0 };
+  /* 7 个聊天框按权重排出尝试顺序；权重 0 = 不往这个框偷发 */
+  function stealChannelOrder(s, fallback) {
+    const pool = STEAL_BOXES.map(function (b) {
+      return [b, pctOf(s && s[STEAL_BOX_PCT[b]], STEAL_BOX_DEF[b])];
+    }).filter(function (x) { return x[1] > 0; });
+    if (!pool.length) return [fallback || 'sms'];
+    const out = [];
+    while (pool.length) {
+      const total = pool.reduce(function (n, x) { return n + x[1]; }, 0);
+      let r = Math.random() * total;
+      let hit = pool.length - 1;
+      for (let i = 0; i < pool.length; i++) {
+        r -= pool[i][1];
+        if (r < 0) { hit = i; break; }
+      }
+      out.push(pool[hit][0]);
+      pool.splice(hit, 1);
     }
-    return ws[ws.length - 1][0];
+    return out;
+  }
+  function pickStealChannel(s, fallback) {
+    return stealChannelOrder(s, fallback)[0];
+  }
+  /* 应用开着且这个联系人在该应用有账号，才允许往这个框偷发 */
+  function stealBoxUsable(box, cid) {
+    if (!STEAL_BOX_APP[box] || appOff(STEAL_BOX_APP[box])) return false;
+    if (box === 'chat') return true;
+    try {
+      const C = contactsApi();
+      if (C && typeof C.accountOn === 'function' && cid) return C.accountOn(cid, STEAL_BOX_APP[box]);
+    } catch (e) {}
+    return true;
+  }
+  function stealBoxBridge(box) {
+    try {
+      const B = H && H.stealBox;
+      const b = B && B[box];
+      if (b && typeof b.list === 'function' && typeof b.inject === 'function') return b;
+    } catch (e) {}
+    return null;
+  }
+  function stealReadRaw(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      return o && typeof o === 'object' ? o : null;
+    } catch (e) { return null; }
+  }
+  function stealWriteRaw(key, o) {
+    try {
+      if (window.Y && Y.store && typeof Y.store.saveRaw === 'function') return Y.store.saveRaw(key, o) !== false;
+      localStorage.setItem(key, JSON.stringify(o));
+      return true;
+    } catch (e) { return false; }
+  }
+  function stealLocalMsgId(p) {
+    return (p || 'sm') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+  function stealViaFields(cid, via) {
+    const name = (via && via.name) || contactNameOf(cid, 'sms');
+    return { viaPhone: 1, viaSender: 'contact', viaSenderId: String(cid), viaSenderName: name };
+  }
+  /* 兜底：懒加载模块还没加载时直接读写它自己的存储格式（结构保持与模块归一化一致） */
+  function stealLocalList(box, cid) {
+    const out = [];
+    if (box === 'qchat') {
+      const o = stealReadRaw('yanio.qchat.v1');
+      const th = o && o.threads && o.threads[cid];
+      const msgs = th && Array.isArray(th.msgs) ? th.msgs : [];
+      msgs.forEach(function (m) {
+        if (!m || m.recalled || m.from === 'sys') return;
+        const g = { from: m.from === 'me' ? 'me' : 'ta', kind: 'text', text: String(m.text || '') };
+        if (m.viaPhone) g.viaPhone = 1;
+        if (m.kind === 'emoji') { g.kind = 'emoji'; if (!g.text.trim()) return; if (m.big) g.big = 1; }
+        else if (m.kind === 'image') {
+          const src = String(m.src || '');
+          if (!src) return;
+          g.kind = m.sticker ? 'sticker' : 'image'; g.src = src; g.img = src; if (m.sticker) g.sticker = 1; g.text = m.text || '';
+        } else if (m.kind === 'voice') { g.kind = 'voice'; g.dur = Number(m.dur) || 3; g.audio = m.audio || ''; g.text = m.text || '语音'; }
+        else if (m.kind && m.kind !== 'text') return;
+        else if (!g.text.trim()) return;
+        out.push(g);
+      });
+    } else if (box === 'vchat') {
+      const o = stealReadRaw('yanio.vchat.v1');
+      const msgs = o && o.chats && Array.isArray(o.chats[cid]) ? o.chats[cid] : [];
+      msgs.forEach(function (m) {
+        if (!m || m.recalled || m.kind === 'sys') return;
+        const g = { from: m.from === 'me' ? 'me' : 'ta', kind: 'text', text: String(m.text || '') };
+        if (m.viaPhone) g.viaPhone = 1;
+        if (m.kind === 'emoji') { g.kind = 'emoji'; if (!g.text.trim()) return; if (m.big) g.big = 1; }
+        else if (m.kind === 'img') {
+          const src = String(m.img || '');
+          if (!src) return;
+          g.kind = m.sticker ? 'sticker' : 'image'; g.src = src; g.img = src; if (m.sticker) g.sticker = 1; g.text = m.text || '';
+        } else if (m.kind === 'voice') { const v = m.voice || {}; g.kind = 'voice'; g.dur = Number(v.dur) || 3; g.audio = v.audio || ''; g.text = m.text || '语音'; }
+        else if (m.kind && m.kind !== 'text') return;
+        else if (!g.text.trim()) return;
+        out.push(g);
+      });
+    } else if (box === 'tchat') {
+      const o = stealReadRaw('yanio.tchat.v1');
+      const d = o && o.chats && o.chats[cid];
+      const msgs = d && Array.isArray(d.messages) ? d.messages : [];
+      msgs.forEach(function (m) {
+        if (!m || !m.from || m.recalled || m.from === 'sys') return;
+        const kind = m.kind || 'text';
+        if (kind === 'quiet' || kind === 'poke' || kind === 'recall') return;
+        const g = { from: m.from === 'me' ? 'me' : 'ta', kind: 'text', text: String(m.text || '') };
+        if (m.viaPhone) g.viaPhone = 1;
+        if (kind === 'emoji') { g.kind = 'emoji'; if (!g.text.trim()) return; if (m.big) g.big = 1; }
+        else if (kind === 'image' || kind === 'sticker') {
+          const ref = String(m.img || m.src || '');
+          if (!ref) return;
+          g.kind = kind === 'sticker' || m.sticker ? 'sticker' : 'image'; g.img = ref; g.src = ref; if (g.kind === 'sticker') g.sticker = 1; g.text = m.text || '';
+        } else if (kind === 'voice') { g.kind = 'voice'; g.dur = Number(m.dur || (m.voice && m.voice.dur)) || 3; g.audio = String(m.audio || (m.voice && m.voice.audio) || ''); g.text = m.text || '语音'; }
+        else if (kind !== 'text') return;
+        else if (!g.text.trim()) return;
+        out.push(g);
+      });
+    } else if (box === 'music') {
+      const o = stealReadRaw('yanio.music.v1');
+      const th = o && o.dms && o.dms[cid];
+      const msgs = th && Array.isArray(th.messages) ? th.messages : [];
+      msgs.forEach(function (m) {
+        if (!m || m.recalled || m.from === 'sys' || m.type === 'sys') return;
+        const g = { from: m.from === 'me' ? 'me' : 'ta', kind: 'text', text: String(m.text || '') };
+        if (m.viaPhone) g.viaPhone = 1;
+        if (m.type === 'img') {
+          const src = String(m.img || '');
+          if (!src) return;
+          g.kind = 'image'; g.img = src; g.src = src; g.text = m.text || '图片';
+        } else if (!m.type || m.type === 'text') { if (!g.text.trim()) return; }
+        else return;
+        out.push(g);
+      });
+    }
+    return out;
+  }
+  function stealBoxList(box, cid) {
+    const b = stealBoxBridge(box);
+    if (b) {
+      try { const arr = b.list(cid); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
+    }
+    return stealLocalList(box, cid);
+  }
+  function stealLocalInject(box, cid, item, via) {
+    const k = item && item.kind || 'text';
+    const text = String(item && item.text != null ? item.text : '').trim();
+    const src = String(item && (item.src || item.img) || '').trim();
+    const vf = stealViaFields(cid, via);
+    const at = Date.now();
+    const id = stealLocalMsgId(box === 'vchat' ? 'vm' : box === 'qchat' ? 'qm' : box === 'tchat' ? 'tc' : 'md');
+    if (box === 'qchat') {
+      const o = stealReadRaw('yanio.qchat.v1') || {};
+      if (!o.threads || typeof o.threads !== 'object') o.threads = {};
+      let th = o.threads[cid];
+      if (!th || typeof th !== 'object') th = o.threads[cid] = { msgs: [], pending: [], unread: 0, draft: '', updatedAt: 0, lastReadAt: 0 };
+      if (!Array.isArray(th.msgs)) th.msgs = [];
+      let msg = null;
+      if (k === 'text' || k === 'card') { if (!text) return false; msg = { id: id, from: 'me', kind: 'text', text: text.slice(0, 2000), at: at, read: false, recalled: false }; }
+      else if (k === 'emoji') { if (!text) return false; msg = { id: id, from: 'me', kind: 'emoji', text: text.slice(0, 80), at: at, read: false, recalled: false }; if (item.big) msg.big = 1; }
+      else if (k === 'sticker' || k === 'image' || k === 'gif') {
+        if (src) msg = { id: id, from: 'me', kind: 'image', text: text.slice(0, 60) || '图片', src: src, at: at, read: false, recalled: false };
+        else if (text) msg = { id: id, from: 'me', kind: 'text', text: text.slice(0, 2000), at: at, read: false, recalled: false };
+        else return false;
+        if (msg.kind === 'image' && (item.sticker || k === 'sticker')) msg.sticker = 1;
+      } else if (k === 'voice') { msg = { id: id, from: 'me', kind: 'voice', text: '语音', dur: Math.max(1, Math.min(60, Number(item.dur) || 3)), audio: String(item.audio || ''), at: at, read: false, recalled: false }; }
+      else return false;
+      msg.read = false;
+      msg.viaPhone = 1; msg.viaSender = 'contact'; msg.viaSenderId = String(cid); msg.viaSenderName = vf.viaSenderName;
+      th.msgs.push(msg);
+      if (th.msgs.length > 240) th.msgs.splice(0, th.msgs.length - 240);
+      th.updatedAt = Math.max(Number(th.updatedAt) || 0, at);
+      if (!o.v) o.v = 1;
+      return stealWriteRaw('yanio.qchat.v1', o);
+    }
+    if (box === 'vchat') {
+      const o = stealReadRaw('yanio.vchat.v1') || { v: 4 };
+      if (!o.chats || typeof o.chats !== 'object') o.chats = {};
+      let arr = o.chats[cid];
+      if (!Array.isArray(arr)) arr = o.chats[cid] = [];
+      let msg = null;
+      if (k === 'text' || k === 'card') { if (!text) return false; msg = { id: id, from: 'me', kind: 'text', text: text, img: '', at: at }; }
+      else if (k === 'emoji') { if (!text) return false; msg = { id: id, from: 'me', kind: 'emoji', text: text.slice(0, 80), img: '', at: at }; if (item.big) msg.big = 1; }
+      else if (k === 'sticker' || k === 'image' || k === 'gif') {
+        if (src) msg = { id: id, from: 'me', kind: 'img', text: '', img: src, at: at };
+        else if (text) msg = { id: id, from: 'me', kind: 'text', text: text, img: '', at: at };
+        else return false;
+        if (msg.kind === 'img' && (item.sticker || k === 'sticker')) msg.sticker = 1;
+      } else if (k === 'voice') {
+        msg = { id: id, from: 'me', kind: 'voice', text: '', img: '', at: at, voice: { dur: Math.max(1, Math.min(60, Number(item.dur) || 3)) } };
+        if (item.audio) msg.voice.audio = String(item.audio);
+      } else return false;
+      msg.viaPhone = 1; msg.viaSender = 'contact'; msg.viaSenderId = String(cid); msg.viaSenderName = vf.viaSenderName;
+      arr.push(msg);
+      if (arr.length > 400) arr.splice(0, arr.length - 400);
+      return stealWriteRaw('yanio.vchat.v1', o);
+    }
+    if (box === 'tchat') {
+      const o = stealReadRaw('yanio.tchat.v1') || { v: 1, chats: {}, active: '' };
+      if (!o.chats || typeof o.chats !== 'object') o.chats = {};
+      let d = o.chats[cid];
+      if (!d || typeof d !== 'object') d = o.chats[cid] = { messages: [] };
+      if (!Array.isArray(d.messages)) d.messages = [];
+      let msg = null;
+      if (k === 'text' || k === 'card') { if (!text) return false; msg = { id: id, from: 'me', kind: 'text', text: text.slice(0, 4000), at: at }; }
+      else if (k === 'emoji') { if (!text) return false; msg = { id: id, from: 'me', kind: 'emoji', text: text.slice(0, 80), at: at }; if (item.big) msg.big = 1; }
+      else if (k === 'sticker' || k === 'image' || k === 'gif') {
+        const isSticker = item.sticker || k === 'sticker';
+        if (src) msg = { id: id, from: 'me', kind: isSticker ? 'sticker' : 'image', img: src, text: text || (isSticker ? '表情包' : '图片'), at: at };
+        else if (text) msg = { id: id, from: 'me', kind: 'text', text: text.slice(0, 4000), at: at };
+        else return false;
+        if (msg.kind === 'sticker') msg.sticker = 1;
+      } else if (k === 'voice') { msg = { id: id, from: 'me', kind: 'voice', dur: Math.max(1, Math.min(60, Number(item.dur) || 3)), audio: String(item.audio || ''), text: '语音', at: at }; }
+      else return false;
+      msg.viaPhone = 1; msg.viaSender = 'contact'; msg.viaSenderId = String(cid); msg.viaSenderName = vf.viaSenderName;
+      d.messages.push(msg);
+      if (!o.v) o.v = 1;
+      return stealWriteRaw('yanio.tchat.v1', o);
+    }
+    if (box === 'music') {
+      const o = stealReadRaw('yanio.music.v1') || {};
+      if (!o.dms || typeof o.dms !== 'object') o.dms = {};
+      let th = o.dms[cid];
+      if (!th || typeof th !== 'object') th = o.dms[cid] = { messages: [], unread: 0, draft: '', pending: [], lastAt: 0 };
+      if (!Array.isArray(th.messages)) th.messages = [];
+      let msg = null;
+      if (k === 'text' || k === 'card' || k === 'emoji') {
+        if (!text) return false;
+        msg = { id: id, from: 'me', type: 'text', text: text.slice(0, 600), img: '', trackId: '', trackTitle: '', trackArtist: '', inviteId: '', at: at, read: true };
+      } else if (k === 'sticker' || k === 'image' || k === 'gif') {
+        if (src) msg = { id: id, from: 'me', type: 'img', text: text || '图片', img: src, trackId: '', trackTitle: '', trackArtist: '', inviteId: '', at: at, read: true };
+        else if (text) msg = { id: id, from: 'me', type: 'text', text: text.slice(0, 600), img: '', trackId: '', trackTitle: '', trackArtist: '', inviteId: '', at: at, read: true };
+        else return false;
+      } else if (k === 'voice') {
+        msg = { id: id, from: 'me', type: 'text', text: '[语音]', img: '', trackId: '', trackTitle: '', trackArtist: '', inviteId: '', at: at, read: true };
+      } else return false;
+      msg.viaPhone = 1; msg.viaSender = 'contact'; msg.viaSenderId = String(cid); msg.viaSenderName = vf.viaSenderName;
+      th.messages.push(msg);
+      if (th.messages.length > 300) th.messages = th.messages.slice(-300);
+      th.lastAt = at;
+      return stealWriteRaw('yanio.music.v1', o);
+    }
+    return false;
+  }
+  function stealBoxInject(box, cid, item, via) {
+    const b = stealBoxBridge(box);
+    if (b) {
+      try { const r = b.inject(cid, item, via); return !!r; } catch (e) { return false; }
+    }
+    return stealLocalInject(box, cid, item, via);
   }
   function resolveStealCid(opts, s) {
     opts = opts || {};
@@ -623,18 +866,78 @@
   function pickStealComment() {
     return STEAL_COMMENTS[Math.floor(Math.random() * STEAL_COMMENTS.length)];
   }
-  function stealPostText(cid, allowDup) {
-    const info = stealContactInfo(cid);
-    if (!info) return '';
+  const STEAL_PLATFORMS = ['x', 'vchat', 'qchat'];
+  const STEAL_PLATFORM_APP = { x: 'moments', vchat: 'vchat', qchat: 'qchat' };
+  const STEAL_PLATFORM_PCT = { x: 'momentXPct', vchat: 'momentVchatPct', qchat: 'momentQchatPct' };
+  const STEAL_PLATFORM_DEF = { x: 100, vchat: 0, qchat: 0 };
+
+  function stealMomentUsable(cid, platform) {
+    const app = STEAL_PLATFORM_APP[platform];
+    if (!app || appOff(app)) return false;
+    if (platform === 'vchat' || platform === 'qchat') {
+      try {
+        const C = contactsApi();
+        if (C && typeof C.accountOn === 'function' && cid && !C.accountOn(cid, app)) return false;
+      } catch (e) {}
+    }
+    return true;
+  }
+  function stealMomentPlatformOrder(s) {
+    const pool = STEAL_PLATFORMS.map(function (p) {
+      return [p, pctOf(s && s[STEAL_PLATFORM_PCT[p]], STEAL_PLATFORM_DEF[p])];
+    }).filter(function (x) { return x[1] > 0; });
     const out = [];
-    const posts = H.S && Array.isArray(H.S.moments) ? H.S.moments : [];
-    posts.forEach(function (m) {
-      if (m && !m.by && !m.viaPhone && m.text) out.push(String(m.text).trim());
-    });
+    while (pool.length) {
+      const total = pool.reduce(function (n, x) { return n + x[1]; }, 0);
+      let r = Math.random() * total;
+      let hit = pool.length - 1;
+      for (let i = 0; i < pool.length; i++) {
+        r -= pool[i][1];
+        if (r < 0) { hit = i; break; }
+      }
+      out.push(pool[hit][0]);
+      pool.splice(hit, 1);
+    }
+    return out;
+  }
+  function stealPostText(cid, allowDup, platform) {
+    platform = STEAL_PLATFORMS.indexOf(platform) >= 0 ? platform : 'x';
+    const info = stealContactInfo(cid);
+    const out = [];
+    const existing = {};
+    (function () {
+      if (platform === 'x') {
+        const posts = H.S && Array.isArray(H.S.moments) ? H.S.moments : [];
+        posts.forEach(function (m) {
+          if (m && !m.by && !m.viaPhone && m.text) out.push(String(m.text).trim());
+          const t = String((m && m.text) || '').trim();
+          if (t) existing[t] = 1;
+        });
+      } else if (platform === 'vchat') {
+        const o = stealReadRaw('yanio.vchat.v1');
+        (o && Array.isArray(o.posts) ? o.posts : []).forEach(function (p) {
+          if (!p) return;
+          if (String(p.cid) === 'me' && !p.viaPhone && p.text) out.push(String(p.text).trim());
+          const t = String(p.text || '').trim();
+          if (t) existing[t] = 1;
+        });
+      } else if (platform === 'qchat') {
+        const o = stealReadRaw('yanio.qchat.v1');
+        (o && Array.isArray(o.zonePosts) ? o.zonePosts : []).forEach(function (p) {
+          if (!p) return;
+          if (!p.viaPhone && p.text) out.push(String(p.text).trim());
+          const t = String(p.text || '').trim();
+          if (t) existing[t] = 1;
+        });
+        (o && Array.isArray(o.zoneFeedPosts) ? o.zoneFeedPosts : []).forEach(function (p) {
+          const t = String((p && p.text) || '').trim();
+          if (t) existing[t] = 1;
+        });
+      }
+    })();
     try {
       const M = window.Y && window.Y.materials;
-      const cd = chatDocFor(info.cid) || {};
-      const id = info.cid || (cd.profile && cd.profile.id) || 'ta';
+      const id = (info && info.cid) || cid || 'ta';
       if (M && M.invalidate) M.invalidate();
       let cards = M && M.pool ? (M.pool(id, 'import.主字卡') || []) : [];
       if (!cards.length && M && M.pool) cards = M.pool(id, 'reply.通用') || [];
@@ -645,11 +948,6 @@
       });
     } catch (e) {}
     STEAL_POSTS.forEach(function (t) { out.push(t); });
-    const existing = {};
-    posts.forEach(function (m) {
-      const t = String((m && m.text) || '').trim();
-      if (t) existing[t] = 1;
-    });
     const clean = out.filter(function (t) {
       return t && t.length <= 160 && !existing[String(t).trim()];
     });
@@ -660,44 +958,334 @@
     if (!pool.length) return '';
     return pool[Math.floor(Math.random() * pool.length)].slice(0, 160);
   }
-  function stealMomentActions(snap, s, ignorePct) {
-    snap = snap || stealMomentPosts();
+
+  /* ---------- 动态平台适配器：x=站内动态 / vchat=朋友圈 / qchat=QQ空间 ---------- */
+  function stealXAdapter() {
+    return {
+      platform: 'x',
+      supports: { like: true, comment: true, repost: true, post: true },
+      posts: function (cid) {
+        const snap = stealMomentPosts(cid);
+        const info = snap.info;
+        if (!info) return { info: null, list: [] };
+        const list = snap.list.map(function (m) {
+          m = m || {};
+          const likes = Array.isArray(m.likes) ? m.likes : [];
+          const cs = Array.isArray(m.comments) ? m.comments : [];
+          const rs = Array.isArray(m.reposts) ? m.reposts : [];
+          return {
+            id: m.id, text: m.text || '', at: Number(m.at) || 0, raw: m,
+            likeDone: likes.some(function (l) { return byContact(l, info) || isStealPlacement(l, info); }),
+            commentDone: cs.some(function (c) { return isStealPlacement(c, info); }),
+            repostDone: rs.some(function (r) { return byContact(r, info) || isStealPlacement(r, info); })
+          };
+        });
+        return { info: info, list: list };
+      },
+      like: function (cid, pid, via, force) {
+        const info = stealContactInfo(cid);
+        if (!info) return null;
+        const post = (H.S && Array.isArray(H.S.moments) ? H.S.moments : []).filter(function (m) { return m && m.id === pid; })[0];
+        if (!post) return null;
+        const at = Date.now();
+        post.likes = Array.isArray(post.likes) ? post.likes : [];
+        const ex = force ? post.likes.filter(function (l) { return isStealPlacement(l, info); })[0] : null;
+        if (ex) {
+          ex.by = info.cme; delete ex.byId; ex.at = at;
+          ex.viaPhone = 1; ex.viaSender = 'contact'; ex.viaSenderId = info.cid; ex.viaSenderName = info.cname;
+        } else {
+          post.likes.push({ by: info.cme, at: at, viaPhone: 1, viaSender: 'contact', viaSenderId: info.cid, viaSenderName: info.cname });
+        }
+        return post;
+      },
+      comment: function (cid, pid, text, via) {
+        const info = stealContactInfo(cid);
+        if (!info) return null;
+        const post = (H.S && Array.isArray(H.S.moments) ? H.S.moments : []).filter(function (m) { return m && m.id === pid; })[0];
+        if (!post) return null;
+        const at = Date.now();
+        post.comments = Array.isArray(post.comments) ? post.comments : [];
+        post.comments.push({
+          id: H.uid ? H.uid('c') : ('c' + at),
+          by: info.cme, me: true, text: text || pickStealComment(), at: at,
+          viaPhone: 1, viaSender: 'contact', viaSenderId: info.cid, viaSenderName: info.cname
+        });
+        return post;
+      },
+      repost: function (cid, pid, via, force) {
+        const info = stealContactInfo(cid);
+        if (!info) return null;
+        const post = (H.S && Array.isArray(H.S.moments) ? H.S.moments : []).filter(function (m) { return m && m.id === pid; })[0];
+        if (!post) return null;
+        const at = Date.now();
+        post.reposts = Array.isArray(post.reposts) ? post.reposts : [];
+        const ex = force ? post.reposts.filter(function (r) { return isStealPlacement(r, info); })[0] : null;
+        if (ex) {
+          ex.by = info.cme; delete ex.byId; ex.at = at;
+          ex.viaPhone = 1; ex.viaSender = 'contact'; ex.viaSenderId = info.cid; ex.viaSenderName = info.cname;
+        } else {
+          post.reposts.push({ by: info.cme, at: at, viaPhone: 1, viaSender: 'contact', viaSenderId: info.cid, viaSenderName: info.cname });
+        }
+        return post;
+      },
+      post: function (cid, text, via) {
+        const info = stealContactInfo(cid);
+        if (!info) return null;
+        const at = Date.now();
+        const post = {
+          id: H.uid ? H.uid('m') : ('m' + at), text: text, at: at,
+          viaPhone: 1, viaSender: 'contact', viaSenderId: info.cid, viaSenderName: info.cname
+        };
+        H.S.moments = Array.isArray(H.S.moments) ? H.S.moments : [];
+        H.S.moments.unshift(post);
+        return post;
+      }
+    };
+  }
+  function stealMomentBridgeAdapter(platform) {
+    let B = null;
+    try { B = H && H.stealMomentBox && H.stealMomentBox[platform]; } catch (e) { B = null; }
+    if (!B || typeof B.posts !== 'function' || typeof B.like !== 'function' || typeof B.comment !== 'function' || typeof B.post !== 'function') return null;
+    return {
+      platform: platform,
+      supports: { like: true, comment: true, repost: false, post: true },
+      posts: function (cid) {
+        let arr = [];
+        try { arr = B.posts(cid) || []; } catch (e) { arr = []; }
+        const list = (Array.isArray(arr) ? arr : []).map(function (p) {
+          p = p || {};
+          return {
+            id: p.id, text: p.text || '', at: Number(p.at) || 0,
+            likeDone: !!p.liked,
+            commentDone: !!p.stolenComment,
+            repostDone: true
+          };
+        });
+        return { info: stealContactInfo(cid), list: list };
+      },
+      like: function (cid, pid, via, force) { try { return !!B.like(cid, pid, via, force); } catch (e) { return false; } },
+      comment: function (cid, pid, text, via) { try { return !!B.comment(cid, pid, text, via); } catch (e) { return false; } },
+      post: function (cid, text, via) { try { return B.post(cid, text, via) || null; } catch (e) { return null; } }
+    };
+  }
+  function stealLocalMomentAdapter(platform) {
+    const key = platform === 'vchat' ? 'yanio.vchat.v1' : 'yanio.qchat.v1';
+    function load() {
+      return stealReadRaw(key) || (platform === 'vchat' ? { v: 4, posts: [] } : { v: 1 });
+    }
+    return {
+      platform: platform,
+      supports: { like: true, comment: true, repost: false, post: true },
+      posts: function (cid) {
+        const o = load();
+        const list = [];
+        if (platform === 'vchat') {
+          (Array.isArray(o.posts) ? o.posts : []).forEach(function (p) {
+            if (!p || String(p.cid) !== String(cid)) return;
+            const likes = Array.isArray(p.likes) ? p.likes : [];
+            const cs = Array.isArray(p.comments) ? p.comments : [];
+            list.push({
+              id: p.id, text: p.text || '', at: Number(p.at) || 0,
+              likeDone: !!p.liked || likes.indexOf('me') >= 0,
+              commentDone: cs.some(function (c) { return c && c.viaPhone && c.viaSender === 'contact'; }),
+              repostDone: true
+            });
+          });
+        } else {
+          const likes = Array.isArray(o.zoneLikes) ? o.zoneLikes : [];
+          const comments = o.zoneComments && typeof o.zoneComments === 'object' ? o.zoneComments : {};
+          (Array.isArray(o.zoneFeedPosts) ? o.zoneFeedPosts : []).forEach(function (p) {
+            if (!p || String(p.cid) !== String(cid)) return;
+            const cs = Array.isArray(comments[p.id]) ? comments[p.id] : [];
+            list.push({
+              id: p.id, text: p.text || '', at: Number(p.at) || 0,
+              likeDone: likes.indexOf(p.id) >= 0,
+              commentDone: cs.some(function (c) { return c && c.viaPhone && c.viaSender === 'contact'; }),
+              repostDone: true
+            });
+          });
+        }
+        list.sort(function (a, b) { return b.at - a.at; });
+        return { info: stealContactInfo(cid), list: list };
+      },
+      like: function (cid, pid, via, force) {
+        const o = load();
+        const at = Date.now();
+        const vname = (via && via.name) || contactNameOf(cid, 'sms');
+        if (platform === 'vchat') {
+          const p = (Array.isArray(o.posts) ? o.posts : []).filter(function (x) { return x && x.id === pid && String(x.cid) === String(cid); })[0];
+          if (!p) return false;
+          const has = !!p.liked || (Array.isArray(p.likes) && p.likes.indexOf('me') >= 0);
+          if (has && !force) return false;
+          p.liked = true;
+          p.likes = (Array.isArray(p.likes) ? p.likes.map(String) : []).filter(function (x) { return x !== 'me'; });
+          p.likes.push('me');
+          p.likeVia = { at: at, viaPhone: 1, viaSender: 'contact', viaSenderId: String(cid), viaSenderName: vname };
+          return stealWriteRaw(key, o) ? p : false;
+        }
+        const p = (Array.isArray(o.zoneFeedPosts) ? o.zoneFeedPosts : []).filter(function (x) { return x && x.id === pid && String(x.cid) === String(cid); })[0];
+        if (!p) return false;
+        if (!Array.isArray(o.zoneLikes)) o.zoneLikes = [];
+        const has = o.zoneLikes.indexOf(pid) >= 0;
+        if (has && !force) return false;
+        if (!has) o.zoneLikes.push(pid);
+        if (!o.zoneLikeVia || typeof o.zoneLikeVia !== 'object') o.zoneLikeVia = {};
+        o.zoneLikeVia[pid] = { at: at, viaPhone: 1, viaSender: 'contact', viaSenderId: String(cid), viaSenderName: vname };
+        return stealWriteRaw(key, o) ? p : false;
+      },
+      comment: function (cid, pid, text, via) {
+        const o = load();
+        const at = Date.now();
+        const vname = (via && via.name) || contactNameOf(cid, 'sms');
+        const t = String(text || '').trim();
+        if (!t) return false;
+        if (platform === 'vchat') {
+          const p = (Array.isArray(o.posts) ? o.posts : []).filter(function (x) { return x && x.id === pid && String(x.cid) === String(cid); })[0];
+          if (!p) return false;
+          if (!Array.isArray(p.comments)) p.comments = [];
+          p.comments.push({
+            id: 'c' + at + Math.random().toString(36).slice(2, 5), cid: 'me', text: t.slice(0, 120), at: at,
+            viaPhone: 1, viaSender: 'contact', viaSenderId: String(cid), viaSenderName: vname
+          });
+          return stealWriteRaw(key, o) ? true : false;
+        }
+        const p = (Array.isArray(o.zoneFeedPosts) ? o.zoneFeedPosts : []).filter(function (x) { return x && x.id === pid && String(x.cid) === String(cid); })[0];
+        if (!p) return false;
+        if (!o.zoneComments || typeof o.zoneComments !== 'object') o.zoneComments = {};
+        if (!Array.isArray(o.zoneComments[pid])) o.zoneComments[pid] = [];
+        o.zoneComments[pid].push({
+          id: 'zc' + at + Math.random().toString(36).slice(2, 5), cid: 'me', text: t.slice(0, 200), at: at,
+          viaPhone: 1, viaSender: 'contact', viaSenderId: String(cid), viaSenderName: vname
+        });
+        if (o.zoneComments[pid].length > 50) o.zoneComments[pid].splice(0, o.zoneComments[pid].length - 50);
+        return stealWriteRaw(key, o) ? true : false;
+      },
+      post: function (cid, text, via) {
+        const o = load();
+        const at = Date.now();
+        const vname = (via && via.name) || contactNameOf(cid, 'sms');
+        const t = String(text || '').trim();
+        if (!t) return null;
+        if (platform === 'vchat') {
+          if (!Array.isArray(o.posts)) o.posts = [];
+          const post = {
+            id: 'p' + at + Math.random().toString(36).slice(2, 5), cid: 'me', text: t.slice(0, 280), imgs: [], at: at,
+            likes: [], liked: false, comments: [],
+            viaPhone: 1, viaSender: 'contact', viaSenderId: String(cid), viaSenderName: vname
+          };
+          o.posts.unshift(post);
+          return stealWriteRaw(key, o) ? post : null;
+        }
+        if (!Array.isArray(o.zonePosts)) o.zonePosts = [];
+        const post = {
+          id: 'zp' + at + Math.random().toString(36).slice(2, 5), text: t.slice(0, 500), img: '', imgs: [], at: at,
+          likes: 0, likers: [],
+          viaPhone: 1, viaSender: 'contact', viaSenderId: String(cid), viaSenderName: vname
+        };
+        o.zonePosts.push(post);
+        if (o.zonePosts.length > 50) o.zonePosts.splice(0, o.zonePosts.length - 50);
+        return stealWriteRaw(key, o) ? post : null;
+      }
+    };
+  }
+  function stealMomentAdapter(platform) {
+    if (platform === 'x') return stealXAdapter();
+    return stealMomentBridgeAdapter(platform) || stealLocalMomentAdapter(platform);
+  }
+  function stealPlatformState(platform, cid) {
+    const ad = stealMomentAdapter(platform);
+    const snap = ad.posts(cid) || { info: null, list: [] };
+    const info = snap.info || stealContactInfo(cid) || { cid: String(cid || 'ta'), cname: contactNameOf(cid || 'ta', 'sms') };
+    return { platform: platform, adapter: ad, info: info, list: snap.list || [] };
+  }
+  function stealAvailableActions(state, s, ignorePct) {
+    const ad = state.adapter;
+    const list = state.list || [];
     const acts = [];
     const on = function (key, pctKey) {
-      if (s[key] === false) return false;
+      if (s && s[key] === false) return false;
       if (ignorePct) return true;
-      const pct = pctOf(s[pctKey], 100);
+      const pct = pctOf(s && s[pctKey], 100);
       return pct > 0 && Math.random() * 100 < pct;
     };
-    if (on('like', 'likePct') && findStealLikePost(snap)) acts.push('like');
-    if (on('comment', 'commentPct') && findStealCommentPost(snap)) acts.push('comment');
-    if (on('repost', 'repostPct') && findStealRepostPost(snap)) acts.push('repost');
-    if (on('post', 'postPct') && stealPostText(snap.info && snap.info.cid)) acts.push('post');
+    if (on('like', 'likePct') && list.some(function (p) { return !p.likeDone; })) acts.push('like');
+    if (on('comment', 'commentPct') && list.some(function (p) { return !p.commentDone; })) acts.push('comment');
+    if (ad.supports.repost && on('repost', 'repostPct') && list.some(function (p) { return !p.repostDone; })) acts.push('repost');
+    if (on('post', 'postPct') && stealPostText(state.info && state.info.cid, false, state.platform)) acts.push('post');
     return acts;
+  }
+  function stealTargetFor(state, action, force) {
+    const key = action === 'like' ? 'likeDone' : action === 'comment' ? 'commentDone' : action === 'repost' ? 'repostDone' : '';
+    const list = state.list || [];
+    if (!list.length) return null;
+    if (force) return list[0];
+    if (!key) return list[0];
+    for (let i = 0; i < list.length; i++) if (!list[i][key]) return list[i];
+    return null;
+  }
+  function stealExecMoment(state, action, cid, s, force, opts) {
+    const ad = state.adapter;
+    const info = state.info || { cid: String(cid || 'ta'), cname: contactNameOf(cid || 'ta', 'sms') };
+    const via = { name: info.cname || contactNameOf(cid || 'ta', 'sms') };
+    let post = null;
+    if (action === 'post') {
+      const text = stealPostText(cid, force || !!(opts && opts.allowDup), state.platform);
+      if (!text) return '';
+      post = ad.post(cid, text, via);
+      if (!post) return '';
+      if (state.platform === 'x') H.save();
+      markStealAt(cid, Date.now());
+      emit('yanio:social', { at: Date.now(), stealMoment: 'post', platform: state.platform, postId: post.id || '', contactId: info.cid || cid });
+      return 'post';
+    }
+    if (!ad.supports[action]) return '';
+    const target = stealTargetFor(state, action, force);
+    if (!target) return '';
+    let ok = false;
+    if (action === 'like') ok = !!ad.like(cid, target.id, via, force);
+    else if (action === 'comment') ok = !!ad.comment(cid, target.id, pickStealComment(), via);
+    else if (action === 'repost' && ad.repost) ok = !!ad.repost(cid, target.id, via, force);
+    if (!ok) return '';
+    if (state.platform === 'x') H.save();
+    markStealAt(cid, Date.now());
+    emit('yanio:social', { at: Date.now(), stealMoment: action, platform: state.platform, postId: target.id || '', contactId: info.cid || cid });
+    return action;
+  }
+  function stealMomentReadyFor(cid) {
+    const cfg = stealRootCfg(cid);
+    const s = (cfg && cfg.steal) || {};
+    if (!s.on) return false;
+    const order = stealMomentPlatformOrder(s);
+    for (let i = 0; i < order.length; i++) {
+      const platform = order[i];
+      if (!stealMomentUsable(cid, platform)) continue;
+      const st = stealPlatformState(platform, cid);
+      if (stealAvailableActions(st, s, true).length) return true;
+    }
+    return false;
   }
   H.stealLikeReady = function (cid) {
     const cfg = stealRootCfg(cid);
     const s = (cfg && cfg.steal) || {};
-    return s.like !== false && !!findStealLikePost(stealMomentPosts(cid));
+    if (s.like === false) return false;
+    const order = stealMomentPlatformOrder(s);
+    for (let i = 0; i < order.length; i++) {
+      const platform = order[i];
+      if (!stealMomentUsable(cid, platform)) continue;
+      const st = stealPlatformState(platform, cid);
+      if (st.list.some(function (p) { return !p.likeDone; })) return true;
+    }
+    return false;
   };
   H.stealMomentReady = function (cid) {
-    if (cid) {
-      const cfg = stealRootCfg(cid);
-      const s = (cfg && cfg.steal) || {};
-      return !!s.on && stealMomentActions(stealMomentPosts(cid), s, true).length > 0;
-    }
+    if (cid) return stealMomentReadyFor(cid);
     const C = contactsApi();
     const ids = C && C.list ? C.list().map(function (c) { return c.id; }) : [activeCid()];
-    return ids.some(function (id) {
-      const cfg = stealRootCfg(id);
-      const s = (cfg && cfg.steal) || {};
-      return !!s.on && stealMomentActions(stealMomentPosts(id), s, true).length > 0;
-    });
+    return ids.some(function (id) { return stealMomentReadyFor(id); });
   };
   H.stealMomentFromPhone = function (opts) {
     opts = opts || {};
     try {
-      if (appOff('moments')) return '';
       if (dndOn()) return '';
       const cfg0 = stealRootCfg();
       const s0 = (cfg0 && cfg0.steal) || {};
@@ -709,121 +1297,143 @@
         const last = lastStealAt(cid);
         if (last && Date.now() - last < stealCoolMs(s)) return '';
       }
-      const snap = stealMomentPosts(cid);
-      if (!snap.info) return '';
+      let order = stealMomentPlatformOrder(s);
+      if (opts.platform && STEAL_PLATFORMS.indexOf(opts.platform) >= 0) {
+        order = [opts.platform].concat(order.filter(function (p) { return p !== opts.platform; }));
+      }
+      if (!order.length) return '';
       const isForced = !!(opts.force && opts.action);
-      let action;
       if (isForced) {
         const key = opts.action;
         if (key !== 'like' && key !== 'comment' && key !== 'repost' && key !== 'post') return '';
         if (s[key] === false) return '';
-        if (key === 'post') {
-          if (!stealPostText(cid, true)) return '';
-        } else {
-          const target = key === 'like' ? findStealLikePost(snap, true)
-            : key === 'comment' ? findStealCommentPost(snap, true)
-            : findStealRepostPost(snap, true);
-          if (!target) return '';
+        for (let i = 0; i < order.length; i++) {
+          const platform = order[i];
+          if (opts.platform && platform !== opts.platform) break;
+          if (!stealMomentUsable(cid, platform)) continue;
+          const st = stealPlatformState(platform, cid);
+          if (!st.adapter.supports[key]) continue;
+          if (key !== 'post') {
+            const target = stealTargetFor(st, key, true);
+            if (!target) continue;
+          }
+          const done = stealExecMoment(st, key, cid, s, true, opts);
+          if (done) return done;
         }
-        action = key;
-      } else {
-        const acts = stealMomentActions(snap, s);
-        if (!acts.length) return '';
-        action = acts.indexOf(opts.action) >= 0 ? opts.action : acts[Math.floor(Math.random() * acts.length)];
-      }
-      const info = snap.info;
-      const at = Date.now();
-      let post = null;
-      const viaBase = { viaPhone: 1, viaSender: 'contact', viaSenderId: info.cid, viaSenderName: info.cname };
-      if (action === 'like') {
-        post = findStealLikePost(snap, isForced);
-        if (!post) return '';
-        post.likes = Array.isArray(post.likes) ? post.likes : [];
-        const ex = isForced ? post.likes.filter(function (l) { return isStealPlacement(l, info); })[0] : null;
-        if (ex) {
-          ex.by = info.cme; delete ex.byId; ex.at = at;
-          ex.viaPhone = 1; ex.viaSender = 'contact'; ex.viaSenderId = info.cid; ex.viaSenderName = info.cname;
-        } else {
-          post.likes.push(Object.assign({ by: info.cme, at: at }, viaBase));
-        }
-      } else if (action === 'comment') {
-        post = findStealCommentPost(snap, isForced);
-        if (!post) return '';
-        post.comments = Array.isArray(post.comments) ? post.comments : [];
-        post.comments.push(Object.assign({
-          id: H.uid ? H.uid('c') : ('c' + at),
-          by: info.cme, me: true,
-          text: pickStealComment(), at: at
-        }, viaBase));
-      } else if (action === 'repost') {
-        post = findStealRepostPost(snap, isForced);
-        if (!post) return '';
-        post.reposts = Array.isArray(post.reposts) ? post.reposts : [];
-        const ex = isForced ? post.reposts.filter(function (r) { return isStealPlacement(r, info); })[0] : null;
-        if (ex) {
-          ex.by = info.cme; delete ex.byId; ex.at = at;
-          ex.viaPhone = 1; ex.viaSender = 'contact'; ex.viaSenderId = info.cid; ex.viaSenderName = info.cname;
-        } else {
-          post.reposts.push(Object.assign({ by: info.cme, at: at }, viaBase));
-        }
-      } else if (action === 'post') {
-        const text = stealPostText(cid, isForced);
-        if (!text) return '';
-        const id = H.uid ? H.uid('m') : ('m' + at);
-        post = Object.assign({ id: id, text: text, at: at }, viaBase);
-        H.S.moments = Array.isArray(H.S.moments) ? H.S.moments : [];
-        H.S.moments.unshift(post);
-      } else {
         return '';
       }
-      H.save();
-      markStealAt(cid, at);
-      emit('yanio:social', { at: at, stealMoment: action, postId: post && post.id, contactId: info.cid });
-      return action;
+      for (let i = 0; i < order.length; i++) {
+        const platform = order[i];
+        if (opts.platform && platform !== opts.platform) continue;
+        if (!stealMomentUsable(cid, platform)) continue;
+        const st = stealPlatformState(platform, cid);
+        const acts = stealAvailableActions(st, s, false);
+        if (!acts.length) continue;
+        const action = (opts.action && acts.indexOf(opts.action) >= 0) ? opts.action : acts[Math.floor(Math.random() * acts.length)];
+        const done = stealExecMoment(st, action, cid, s, false, opts);
+        if (done) return done;
+      }
+      return '';
     } catch (e) { return ''; }
   };
   H.stealLikeFromPhone = function (opts) {
     return H.stealMomentFromPhone(Object.assign({}, opts || {}, { action: 'like' })) === 'like';
   };
   /* 手动测试：立刻在某条短信 / 私信会话里偷发一条（不占冷却检查，但会写冷却） */
-  H.stealMessageNow = function (channel, opts) {
-    try {
-      if (dndOn()) return { ok: false, reason: 'dnd' };
-      const R = window.Y && window.Y.reply;
-      if (typeof opts === 'string') opts = { contactId: opts };
-      opts = opts || {};
-      const cfg0 = R && R.load ? R.load() : null;
-      const s0 = (cfg0 && cfg0.steal) || {};
-      const cid = resolveStealCid(opts, s0);
-      const cfg = R && R.load ? R.load(cid) : cfg0;
-      const s = (cfg && cfg.steal) || {};
-      if (!s.on) return { ok: false, reason: 'off' };
-      const thread = channel === 'dm' ? ensureDmThread(cid) : ensureThread(cid);
-      if (!thread || !Array.isArray(thread.msgs)) return { ok: false, reason: 'empty' };
-      if (appOff(channel === 'dm' ? 'moments' : 'sms')) return { ok: false, reason: 'off' };
-      const cd = chatDocFor(cid) || {};
-      const fake = { profile: cd.profile || { id: cid, name: contactNameOf(cid, 'chat'), me: '用户' }, messages: thread.msgs };
-      let picked = null;
-      try { picked = R.pickSteal ? R.pickSteal(fake, cfg) : null; } catch (e) { picked = null; }
-      if (!picked || !picked.item) return { ok: false, reason: 'empty' };
-      const rec = R.makeStealRecord(picked.item) || null;
-      if (!rec) return { ok: false, reason: 'empty' };
-      rec.from = 'me';
-      rec.viaPhone = 1;
-      rec.viaSender = 'contact';
-      rec.viaSenderId = cid;
-      rec.viaSenderName = contactNameOf(cid, 'sms');
+  /* 任意一个聊天框里挑一条能偷发的内容（不写入） */
+  function stealPickForBox(box, cid, cfg) {
+    const R = window.Y && window.Y.reply;
+    if (!R || !R.pickSteal) return null;
+    if (!stealBoxUsable(box, cid)) return null;
+    const cd = chatDocFor(cid) || {};
+    const profile = cd.profile || { id: cid, name: contactNameOf(cid, 'chat'), me: '用户' };
+    let docFake = null;
+    let thread = null;
+    if (box === 'chat') {
+      docFake = { profile: profile, messages: cd.messages || [] };
+    } else if (box === 'sms' || box === 'dm') {
+      thread = box === 'dm' ? ensureDmThread(cid) : ensureThread(cid);
+      if (!thread || !Array.isArray(thread.msgs)) return null;
+      docFake = { profile: profile, messages: thread.msgs };
+    } else {
+      docFake = { profile: profile, messages: stealBoxList(box, cid) };
+    }
+    let picked = null;
+    try { picked = R.pickSteal(docFake, cfg); } catch (e) { picked = null; }
+    if (!picked || !picked.item) return null;
+    return { picked: picked, thread: thread };
+  }
+  function stealDeliverPick(box, cid, pickedInfo, cfg) {
+    const R = window.Y && window.Y.reply;
+    if (!pickedInfo || !pickedInfo.picked || !pickedInfo.picked.item) return null;
+    if (box === 'chat') {
+      const rec = R.makeStealRecord(pickedInfo.picked.item) || null;
+      if (!rec) return null;
+      rec.from = 'me'; rec.viaPhone = 1; rec.viaSender = 'contact';
+      rec.viaSenderId = cid; rec.viaSenderName = contactNameOf(cid, 'sms');
       rec.at = Date.now();
-      const cur = resolveThread(thread);
+      const doc = chatDocFor(cid);
+      if (!Array.isArray(doc.messages)) doc.messages = [];
+      doc.messages.push(rec);
+      if (!doc.meta) doc.meta = {};
+      doc.meta.lastStealAt = rec.at;
+      if (!saveChatDocFor(cid, doc)) return null;
+      return { ok: true, channel: 'chat', item: rec, contactId: cid, contactName: rec.viaSenderName, thread: null };
+    }
+    if (box === 'sms' || box === 'dm') {
+      const rec = R.makeStealRecord(pickedInfo.picked.item) || null;
+      if (!rec) return null;
+      rec.from = 'me'; rec.viaPhone = 1; rec.viaSender = 'contact';
+      rec.viaSenderId = cid; rec.viaSenderName = contactNameOf(cid, 'sms');
+      rec.at = Date.now();
+      const cur = resolveThread(pickedInfo.thread);
+      if (!cur || !Array.isArray(cur.msgs)) return null;
       cur.msgs.push(rec);
       H.save();
       markStealAt(cid, rec.at);
       emit('yanio:contacts-changed', { id: cur.id, name: cur.name });
-      return { ok: true, channel: channel === 'dm' ? 'dm' : 'sms', item: rec, contactId: cid, contactName: rec.viaSenderName };
+      return { ok: true, channel: box, item: rec, contactId: cid, contactName: rec.viaSenderName, thread: cur };
+    }
+    const via = { name: contactNameOf(cid, 'sms') };
+    const ok = stealBoxInject(box, cid, pickedInfo.picked.item, via);
+    if (!ok) return null;
+    markStealAt(cid, Date.now());
+    return { ok: true, channel: box, item: null, contactId: cid, contactName: via.name, thread: null };
+  }
+  function stealTryChannel(box, cid, cfg, s) {
+    if (!s || !s.on) return null;
+    if (!stealBoxUsable(box, cid)) return null;
+    const info = stealPickForBox(box, cid, cfg);
+    if (!info) return null;
+    return stealDeliverPick(box, cid, info, cfg);
+  }
+  /* 手动测试 / 查岗联动：在指定聊天框立刻偷发一条（不占冷却检查，但会写冷却） */
+  H.stealMessageNow = function (channel, opts) {
+    try {
+      if (dndOn()) return { ok: false, reason: 'dnd' };
+      const R = window.Y && window.Y.reply;
+      if (!R || !R.pickSteal || !R.makeStealRecord) return { ok: false, reason: 'empty' };
+      if (typeof opts === 'string') opts = { contactId: opts };
+      opts = opts || {};
+      const box = String(channel || 'sms');
+      if (STEAL_BOXES.indexOf(box) < 0) return { ok: false, reason: 'channel' };
+      const cfg0 = R.load ? R.load() : null;
+      const s0 = (cfg0 && cfg0.steal) || {};
+      const cid = resolveStealCid(opts, s0);
+      const cfg = R.load ? R.load(cid) : cfg0;
+      const s = (cfg && cfg.steal) || {};
+      if (!s.on) return { ok: false, reason: 'off' };
+      if (!stealBoxUsable(box, cid)) return { ok: false, reason: 'off' };
+      const info = stealPickForBox(box, cid, cfg);
+      if (!info) return { ok: false, reason: 'empty' };
+      const res = stealDeliverPick(box, cid, info, cfg);
+      if (!res) return { ok: false, reason: 'empty' };
+      markStealAt(cid, Date.now());
+      return res;
     } catch (e) { return { ok: false, reason: 'err' }; }
   };
 
-  /* 回完话 / 发动态 / 打开动态 / 定时：按概率偷一次（当前会话偷发或动态操作） */
+  /* 回完话 / 发动态 / 打开动态 / 定时：按概率偷一次（7 个聊天框任一或 3 个动态页任一） */
   H.maybeStealPhone = function (thread, channel, onSteal, opts) {
     opts = opts || {};
     const R = window.Y && window.Y.reply;
@@ -843,49 +1453,27 @@
     const pctRaw = isTimer ? s.timerPct : s.pct;
     const pct = isFinite(Number(pctRaw)) ? Number(pctRaw) : (Number(s.pct) || 0);
     if (!(pct > 0 && Math.random() * 100 < pct)) return false;
-    /* 目标渠道：有现成会话就用现成会话，否则按聊天 / 短信 / 私信权重选 */
-    let targetKind = '';
-    let targetThread = null;
-    if (hasThread) {
-      targetThread = thread;
-      targetKind = (thread.ch === 'dm' || String(thread.id || '').indexOf('dm-') === 0) ? 'dm' : 'sms';
-    } else if (!isTimer && channel === 'moments') {
-      targetKind = 'moment';
-    } else {
-      targetKind = pickStealChannel(s, 'sms');
+    const fixedBox = hasThread
+      ? ((thread.ch === 'dm' || String(thread.id || '').indexOf('dm-') === 0) ? 'dm' : 'sms')
+      : '';
+    const onlyMoment = !hasThread && !isTimer && channel === 'moments';
+    let candidates = [];
+    if (fixedBox) candidates = [fixedBox];
+    else if (!onlyMoment) candidates = stealChannelOrder(s, 'sms').filter(function (b) { return stealBoxUsable(b, cid); });
+    let msgPlan = null;
+    for (let i = 0; i < candidates.length && !msgPlan; i++) {
+      const info = stealPickForBox(candidates[i], cid, cfg);
+      if (info) msgPlan = { box: candidates[i], info: info };
     }
-    if (targetKind === 'chat' && appOff('chat')) return false;
-    if (targetKind === 'sms' && appOff('sms')) return false;
-    if (targetKind === 'dm' && appOff('moments')) return false;
-    if (targetKind === 'moment' && appOff('moments')) return false;
-    let picked = null;
-    let docForPick = chatDocFor(cid);
-    let msgsForPick = [];
-    if (targetKind === 'chat') msgsForPick = docForPick.messages || [];
-    else if (targetKind === 'sms') {
-      const t = ensureThread(cid);
-      if (t && Array.isArray(t.msgs)) { targetThread = t; msgsForPick = t.msgs; }
-    } else if (targetKind === 'dm') {
-      const t = ensureDmThread(cid);
-      if (t && Array.isArray(t.msgs)) { targetThread = t; msgsForPick = t.msgs; }
-    }
-    if (targetKind === 'chat' || targetThread) {
-      const fake = { profile: docForPick.profile || { id: cid, name: contactNameOf(cid, 'chat'), me: '用户' }, messages: msgsForPick };
-      try { picked = R.pickSteal(fake, cfg); } catch (e) { picked = null; }
-    }
-    const canMsg = !!(picked && picked.item);
     const canMoment = !!(H.stealMomentReady && H.stealMomentReady(cid));
-    if (!canMsg && !canMoment) return false;
+    if (!msgPlan && !canMoment) return false;
     const momentPct = pctOf(s.momentPct, 50);
-    const doMoment = canMoment && (!canMsg || Math.random() * 100 < momentPct);
+    const doMoment = canMoment && ((!msgPlan) || (Math.random() * 100 < momentPct));
     const targetContact = cid;
+    const targetThread = msgPlan && msgPlan.info ? msgPlan.info.thread : null;
     setTimeout(function () {
       try {
         if (dndOn()) return;
-        if (targetKind === 'chat' && appOff('chat')) return;
-        if (targetKind === 'sms' && appOff('sms')) return;
-        if (targetKind === 'dm' && appOff('moments')) return;
-        if (doMoment && appOff('moments')) return;
         const cfg2 = R.load ? R.load(targetContact) : cfg;
         const s2 = (cfg2 && cfg2.steal) || {};
         if (!s2.on) return;
@@ -898,31 +1486,15 @@
           }
           return;
         }
-        if (!canMsg) return;
-        const rec = R.makeStealRecord(picked.item) || null;
-        if (!rec) return;
-        rec.from = 'me';
-        rec.viaPhone = 1;
-        rec.viaSender = 'contact';
-        rec.viaSenderId = targetContact;
-        rec.viaSenderName = contactNameOf(targetContact, 'sms');
-        rec.at = Date.now();
-        if (targetKind === 'chat') {
-          const doc = chatDocFor(targetContact);
-          doc.messages.push(rec);
-          if (!doc.meta) doc.meta = {};
-          doc.meta.lastStealAt = rec.at;
-          if (!saveChatDocFor(targetContact, doc)) return;
-          markStealAt(targetContact, rec.at);
-          if (typeof onSteal === 'function') { try { onSteal(null, rec, 'msg'); } catch (e) {} }
-        } else {
-          const t2 = targetKind === 'dm' ? ensureDmThread(targetContact) : ensureThread(targetContact);
-          if (!t2 || !Array.isArray(t2.msgs)) return;
-          const cur = resolveThread(t2);
-          cur.msgs.push(rec);
-          H.save();
-          markStealAt(targetContact, rec.at);
-          if (typeof onSteal === 'function') { try { onSteal(cur, rec, 'msg'); } catch (e) {} }
+        if (!msgPlan) return;
+        const fresh = stealTryChannel(msgPlan.box, targetContact, cfg2, s2);
+        if (fresh && fresh.ok) {
+          if (typeof onSteal === 'function') { try { onSteal(fresh.thread || targetThread || null, fresh.item || null, 'msg'); } catch (e) {} }
+          return;
+        }
+        if (canMoment) {
+          const act2 = H.stealMomentFromPhone ? H.stealMomentFromPhone({ contactId: targetContact }) : '';
+          if (act2 && typeof onSteal === 'function') { try { onSteal(null, null, 'moment:' + act2); } catch (e) {} }
         }
       } catch (e) {}
     }, 1200 + Math.random() * 2400);

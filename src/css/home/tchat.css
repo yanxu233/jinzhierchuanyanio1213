@@ -765,3 +765,6 @@ body.night .tc-hr{color:rgba(235,235,245,.55)}
 }
 @media (prefers-reduced-motion:reduce){.tc-hr svg{animation:none}}
 html.perf-lite .tc-hr svg{animation:none!important;box-shadow:none!important}
+
+.tc-via{margin-top:2px;font-size:9px}
+.tc-me .tc-via{align-self:flex-end}

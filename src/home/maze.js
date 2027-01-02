@@ -1033,12 +1033,42 @@
       case 'lose':
         [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0.22, { type: 'triangle', vol: 0.06, at: i * 0.12 }); });
         break;
+      case 'item':
+        [659, 880, 1175].forEach(function (f, i) { tone(f, 0.14, { type: 'triangle', vol: 0.055, at: i * 0.06 }); });
+        noise(0.05, { filter: 'highpass', freq: 4200, vol: 0.025, at: 0.02 });
+        break;
     }
   }
   function soundBtnHtml(cls, compact) {
     const on = !(DB && DB.sound === false);
     return '<button type="button" class="' + cls + '" data-mz-sound aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭迷宫音效' : '开启迷宫音效') + '" title="' + (on ? '关闭迷宫音效' : '开启迷宫音效') + '">' +
       '<span aria-hidden="true">' + (on ? '♪' : '×') + '</span>' + (compact ? '' : (on ? '音效开' : '音效关')) + '</button>';
+  }
+  function musicBtnHtml(cls, compact) {
+    const on = !!(DB && DB.music !== false);
+    const sys = sysSound();
+    const audible = on && DB.sound !== false && sys.on && sys.vol > 0;
+    let label = '音乐开';
+    if (!on) label = '音乐关';
+    else if (!sys.on || !(sys.vol > 0) || DB.sound === false) label = '静音';
+    return '<button type="button" class="' + cls + ' mz-music-btn' + (audible ? ' on' : '') + '" data-mz-music aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭迷宫背景音乐' : '开启迷宫背景音乐') + '" title="' + (on ? '关闭迷宫背景音乐' : '开启迷宫背景音乐') + '">' +
+      '<span aria-hidden="true">♫</span>' + (compact ? '' : label) + '</button>';
+  }
+  /* 背景音乐：走八款游戏共用的 YanioMini.bgmPlay 合成曲库 */
+  function musicOpts() {
+    return {
+      active: function () { return alive(); },
+      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false); },
+      vol: function () { return 70; }
+    };
+  }
+  function syncMusic() {
+    if (!RAND || typeof RAND.bgmPlay !== 'function') return;
+    if (alive() && DB && DB.music !== false && DB.sound !== false) RAND.bgmPlay('maze', musicOpts());
+    else if (typeof RAND.bgmStop === 'function') RAND.bgmStop('maze');
+  }
+  function refreshMusic() {
+    if (RAND && typeof RAND.bgmRefresh === 'function') RAND.bgmRefresh();
   }
 
   function toast(msg) {
@@ -1203,7 +1233,7 @@
   }
   function defaultData() {
     return {
-      v: 1, map: MC.DEFAULT_MAP, lastStyle: '', lastSize: 0, sound: true,
+      v: 1, map: MC.DEFAULT_MAP, lastStyle: '', lastSize: 0, sound: true, music: true,
       diff: 'easy', speed: 'slow',
       stats: { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 },
       room: null
@@ -1464,6 +1494,7 @@
       out.lastStyle = (v.lastStyle && MC.STYLES[v.lastStyle]) ? v.lastStyle : '';
       out.lastSize = Math.max(0, Math.trunc(Number(v.lastSize) || 0));
       out.sound = v.sound !== false;
+      out.music = v.music !== false;
       out.diff = diffId(v.diff);
       out.speed = GP ? GP.getSpeed(v.speed, null) : normSpeed(v.speed);
       const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
@@ -1645,7 +1676,7 @@
       pushLog(r, '使用「接力」：让 TA 立刻朝钥匙 / 出口走了一步。');
       toast('接力：TA 立刻走了一步');
     } else return false;
-    sfx('click');
+    sfx('item');
     save();
     render();
     return true;
@@ -1914,7 +1945,7 @@
     const label = { torch: '火把', freeze: '沙漏', relay: '接力' }[picked.item] || '道具';
     const nm = who === 'ta' ? taName(r) : '你';
     pushLog(r, nm + ' 捡到合作道具「' + label + '」。');
-    if (!quiet && who === 'me') { toast('捡到道具「' + label + '」'); sfx('key'); }
+    if (!quiet && who === 'me') { toast('捡到道具「' + label + '」'); sfx('item'); }
     return true;
   }
   function refreshDone(d, r, g, who, opts) {
@@ -2303,6 +2334,7 @@
         '</div>' +
         '<div class="mz-hero-acts">' +
           soundBtnHtml('mz-btn sm ghost', false) +
+          musicBtnHtml('mz-btn sm ghost', false) +
           (inGame ? '<button type="button" class="mz-btn sm ghost" data-mz-to-room>回房间</button>' : '') +
           '<button type="button" class="mz-btn sm ghost" data-mz-rules>玩法</button>' +
         '</div>' +
@@ -2726,6 +2758,7 @@
         '<div class="mz-hud-right">' +
           '<button type="button" class="mz-mini-btn" data-mz-speed-cycle>速度·<span data-mz-speed-label>' + esc(SPEEDS[normSpeed(d.speed)].label) + '</span></button>' +
           soundBtnHtml('mz-mini-btn', true) +
+          musicBtnHtml('mz-mini-btn', true) +
           '<button type="button" class="mz-mini-btn" data-mz-rules>玩法</button>' +
           '<div class="mz-timer' + (danger ? ' danger' : '') + '" id="mz-timer"><span>' + (over ? '用时' : '剩余') + '</span><b id="mz-time">' + MC.fmtTime(timeMs) + '</b></div>' +
         '</div>' +
@@ -3523,8 +3556,18 @@
       const d = load();
       d.sound = !(d.sound !== false);
       save();
+      refreshMusic();
       render();
       if (d.sound !== false) sfx('click');
+      return;
+    }
+    if (b.hasAttribute('data-mz-music')) {
+      const d = load();
+      d.music = !(d.music !== false);
+      save();
+      refreshMusic();
+      render();
+      if (d.music !== false && d.sound !== false) sfx('click');
       return;
     }
     if (b.dataset && b.dataset.mzResetPrefs != null) {
@@ -3719,6 +3762,7 @@
     UI.controlsSig = '';
     UI.lastKeyAt = 0;
     avaCache = { src: '', img: null, ready: false };
+    if (RAND && typeof RAND.bgmStop === 'function') RAND.bgmStop('maze');
   }
   function build(el) {
     teardown();
@@ -3734,6 +3778,7 @@
     window.addEventListener('pagehide', teardown);
     document.addEventListener('visibilitychange', onVisibility);
     render();
+    syncMusic();
     requestAnimationFrame(function () {
       if (!alive()) return;
       layoutCanvas();

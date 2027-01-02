@@ -205,6 +205,10 @@
     const ctx = ac();
     if (!ctx) return;
     switch (kind) {
+      case 'click':
+        noise(0.03, { filter: 'bandpass', freq: 2300, vol: 0.06 });
+        tone(470, 0.05, { type: 'triangle', to: 390, vol: 0.03 });
+        break;
       case 'select':
         noise(0.045, { filter: 'bandpass', freq: 2600, q: 1.2, vol: 0.075 });
         tone(420, 0.04, { type: 'triangle', to: 340, vol: 0.025 });
@@ -359,7 +363,7 @@
   });
 
   function defaultData() {
-    return { v: 1, sound: true, vol: 70, music: false, autoChat: false, favor: {}, speed: 'slow', level: 'easy', stats: { games: 0, wins: 0, losses: 0, streak: 0, best: 0, beans: 1000, ldGames: 0, ldWins: 0, fmGames: 0, fmWins: 0, bestMult: 0 }, room: null, history: [] };
+    return { v: 1, sound: true, vol: 70, music: true, musicV2: 1, autoChat: false, favor: {}, speed: 'slow', level: 'easy', stats: { games: 0, wins: 0, losses: 0, streak: 0, best: 0, beans: 1000, ldGames: 0, ldWins: 0, fmGames: 0, fmWins: 0, bestMult: 0 }, room: null, history: [] };
   }
   function unpackCardId(id) {
     const m = /^(\d+)(?:-(\d+))?$/.exec(String(id || ''));
@@ -512,7 +516,10 @@
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
     out.vol = Math.max(0, Math.min(100, v.vol == null ? 70 : Number(v.vol) || 0));
-    out.music = !!v.music;
+    /* 旧档默认把背景音乐关着（当时只有一段四音符循环）：首次升级统一打开新的合成 BGM，
+       之后用户自己关掉的会随 musicV2 保留，不再被强制改回。 */
+    out.music = v.musicV2 ? v.music !== false : true;
+    out.musicV2 = 1;
     out.autoChat = !!v.autoChat;
     out.favor = {};
     if (v.favor && typeof v.favor === 'object') {
@@ -1601,6 +1608,15 @@
     else if (!(localVol() > 0)) label = '斗地主静音';
     return '<button class="ddz-sound-btn' + (audible ? ' on' : ' off') + (extra ? ' ' + extra : '') + '" type="button" data-ddz-sound aria-pressed="' + (local ? 'true' : 'false') + '" aria-label="' + (local ? '关闭斗地主音效' : '开启斗地主音效') + '"><span>♪</span><em>' + label + '</em></button>';
   }
+  function musicBtnHtml(extra) {
+    const local = !!(DB && DB.music !== false);
+    const sys = sysSound();
+    const audible = local && DB.sound !== false && sys.on && sys.vol > 0 && localVol() > 0;
+    let label = '音乐开';
+    if (!local) label = '音乐关';
+    else if (!sys.on || !(sys.vol > 0) || DB.sound === false || !(localVol() > 0)) label = '静音';
+    return '<button class="ddz-sound-btn ddz-music-btn' + (audible ? ' on' : ' off') + (extra ? ' ' + extra : '') + '" type="button" data-ddz-music-toggle aria-pressed="' + (local ? 'true' : 'false') + '" aria-label="' + (local ? '关闭斗地主背景音乐' : '开启斗地主背景音乐') + '"><span>♫</span><em>' + label + '</em></button>';
+  }
 
   /* ---------------- 界面：状态 ---------------- */
   let histNormSrc = null, histNormList = [];
@@ -1622,29 +1638,31 @@
     timers.push(id);
     return id;
   }
-  let musicTimer = null;
-  function musicTick() {
-    if (!isActive() || !load().music || !soundOn()) { stopMusic(); return; }
-    const phrase = [[523, 0], [659, 0.3], [784, 0.6], [659, 0.9]];
-    phrase.forEach(function (p) { tone(p[0], 0.55, { type: 'sine', vol: 0.018, at: p[1] }); });
-  }
-  function startMusic() {
-    if (musicTimer || !isActive() || !load().music || !soundOn()) return;
-    try { ac(); } catch (e) {}
-    musicTimer = setInterval(musicTick, 3600);
-    setTimeout(musicTick, 260);
+  /* 背景音乐改走八款游戏共用的 WebAudio 合成曲库（YanioMini.bgmPlay），
+     切桌面 / 关面板 / 静音 / 切音乐开关都会自动停或续播。 */
+  function syncMusic() {
+    const M = window.YanioMini;
+    if (!M || typeof M.bgmPlay !== 'function') return;
+    if (isActive() && UI.lockHeld && load().music && soundOn()) {
+      M.bgmPlay('ddz', {
+        active: function () { return isActive() && !!UI.lockHeld && !UI.readonly; },
+        enabled: function () { return soundOn() && !!load().music; },
+        vol: function () { return localVol(); }
+      });
+    } else if (typeof M.bgmStop === 'function') M.bgmStop('ddz');
   }
   function stopMusic() {
-    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+    const M = window.YanioMini;
+    if (M && typeof M.bgmStop === 'function') M.bgmStop('ddz');
   }
-  function syncMusic() {
-    if (isActive() && UI.lockHeld && load().music && soundOn()) startMusic();
-    else stopMusic();
+  function refreshMusic() {
+    const M = window.YanioMini;
+    if (M && typeof M.bgmRefresh === 'function') M.bgmRefresh();
   }
   function tryLock(cb) {
     const has = !!(navigator.locks && typeof navigator.locks.request === 'function');
     if (UI.lockHeld) { if (cb) cb(true); return; }
-    if (!has) { UI.lockHeld = true; UI.readonly = false; if (cb) cb(true); return; }
+    if (!has) { UI.lockHeld = true; UI.readonly = false; syncMusic(); if (cb) cb(true); return; }
     try {
       navigator.locks.request('yanio-ddz-active', { ifAvailable: true }, function (lock) {
         if (!lock) {
@@ -1661,14 +1679,15 @@
         }
         UI.lockHeld = true;
         UI.readonly = false;
+        syncMusic();
         if (isActive()) renderRoot();
         if (cb) cb(true);
         return new Promise(function (resolve) {
           UI.releaseLock = function () { UI.lockHeld = false; UI.readonly = false; UI.releaseLock = null; stopMusic(); resolve(); };
         });
-      }).catch(function () { UI.lockHeld = true; UI.readonly = false; if (cb) cb(true); });
+      }).catch(function () { UI.lockHeld = true; UI.readonly = false; syncMusic(); if (cb) cb(true); });
     } catch (e) {
-      UI.lockHeld = true; UI.readonly = false; if (cb) cb(true);
+      UI.lockHeld = true; UI.readonly = false; syncMusic(); if (cb) cb(true);
     }
   }
   function dropLock() {
@@ -2209,7 +2228,7 @@
       '<section class="ddz-panel ddz-room-card">' +
         '<div class="ddz-room-head">' +
           '<div><span class="ddz-kicker">我的房间</span><b class="ddz-room-code">#' + esc(r.code) + '</b></div>' +
-          '<span class="ddz-room-side">' + soundBtnHtml() + '<span class="ddz-room-count">' + filled + ' / 2 位已就座</span></span>' +
+          '<span class="ddz-room-side">' + soundBtnHtml() + musicBtnHtml() + '<span class="ddz-room-count">' + filled + ' / 2 位已就座</span></span>' +
         '</div>' +
         '<div class="ddz-seat me">' +
           '<div class="ddz-seat-top">' + avatarHtml(myName(), myAvatar()) +
@@ -2564,7 +2583,7 @@
       '<div class="ddz-game-top">' +
         '<span class="ddz-roomcode">房间 #' + esc(r.code) + ' · 难度 ' + esc(({ easy: '简单', normal: '普通', hard: '困难' }[aiLevel()] || '简单')) + ' · 速度 ' + esc(SPEEDS[load().speed || 'slow'] ? SPEEDS[load().speed || 'slow'].label : '慢') + '</span>' +
         '<span class="ddz-game-right"><button class="ddz-op-btn ddz-speed-btn" type="button" data-ddz-speed-cycle aria-label="切换游戏速度，当前' + esc(SPEEDS[load().speed] ? SPEEDS[load().speed].label : '慢') + '" title="游戏速度：' + esc(SPEEDS[load().speed] ? SPEEDS[load().speed].label : '慢') + '（点击切换慢 / 正常 / 快）">速度·<span data-ddz-speed-label>' + esc(SPEEDS[load().speed] ? SPEEDS[load().speed].label : '慢') + '</span></button>' +
-          '<button class="ddz-op-btn ddz-counter-btn' + (UI.counterOpen ? ' on' : '') + '" type="button" data-ddz-counter>记牌</button><span class="ddz-mult">倍数 ×' + (g.mult || 1) + '</span>' + soundBtnHtml() + '</span>' +
+          '<button class="ddz-op-btn ddz-counter-btn' + (UI.counterOpen ? ' on' : '') + '" type="button" data-ddz-counter>记牌</button><span class="ddz-mult">倍数 ×' + (g.mult || 1) + '</span>' + musicBtnHtml() + soundBtnHtml() + '</span>' +
       '</div>' +
       (RAND.randomHtml ? '<div class="yrand-bar">' + RAND.randomHtml(ensureRand(g)) + '</div>' : '') +
       gameOpsHtml(g) +
@@ -2759,6 +2778,7 @@
     if (ds.ddzSound != null) {
       DB.sound = DB.sound === false;
       save();
+      refreshMusic();
       if (DB.sound !== false) sfx('select');
       toast(DB.sound !== false ? '斗地主音效已开' : '斗地主音效已关');
       renderRoot();
@@ -2826,6 +2846,7 @@
       const idx = levels.indexOf(cur);
       DB.vol = levels[(idx + 1) % levels.length];
       save();
+      refreshMusic();
       toast('斗地主音效音量：' + DB.vol + '%');
       sfx('bid');
       renderRoot();
@@ -2916,7 +2937,7 @@
       renderRoot();
       return;
     }
-    if (ds.ddzMusic != null) {
+    if (ds.ddzMusic != null || ds.ddzMusicToggle != null) {
       DB.music = !DB.music;
       save();
       syncMusic();

@@ -585,11 +585,22 @@
           tile('发到私信权重', num('steal.dmPct', r.steal.dmPct == null ? 33 : r.steal.dmPct, 0, 100) + '<em>%</em>') +
         '</div>' +
         '<div class="rp-grid">' +
-          tile('优先动动态', num('steal.momentPct', r.steal.momentPct == null ? 50 : r.steal.momentPct, 0, 100) + '<em>%</em>') +
-          tile('偷点赞概率', num('steal.likePct', r.steal.likePct == null ? 100 : r.steal.likePct, 0, 100) + '<em>%</em>') +
-          tile('偷评论概率', num('steal.commentPct', r.steal.commentPct == null ? 100 : r.steal.commentPct, 0, 100) + '<em>%</em>') +
+          tile('发到 qchat 权重', num('steal.qchatPct', r.steal.qchatPct == null ? 0 : r.steal.qchatPct, 0, 100) + '<em>%</em>') +
+          tile('发到 vchat 权重', num('steal.vchatPct', r.steal.vchatPct == null ? 0 : r.steal.vchatPct, 0, 100) + '<em>%</em>') +
+          tile('发到 tchat 权重', num('steal.tchatPct', r.steal.tchatPct == null ? 0 : r.steal.tchatPct, 0, 100) + '<em>%</em>') +
+          tile('发到音乐私信权重', num('steal.musicPct', r.steal.musicPct == null ? 0 : r.steal.musicPct, 0, 100) + '<em>%</em>') +
         '</div>' +
         '<div class="rp-grid">' +
+          tile('优先动动态', num('steal.momentPct', r.steal.momentPct == null ? 50 : r.steal.momentPct, 0, 100) + '<em>%</em>') +
+          tile('站内动态权重', num('steal.momentXPct', r.steal.momentXPct == null ? 100 : r.steal.momentXPct, 0, 100) + '<em>%</em>') +
+        '</div>' +
+        '<div class="rp-grid">' +
+          tile('vchat 朋友圈权重', num('steal.momentVchatPct', r.steal.momentVchatPct == null ? 0 : r.steal.momentVchatPct, 0, 100) + '<em>%</em>') +
+          tile('qchat 空间权重', num('steal.momentQchatPct', r.steal.momentQchatPct == null ? 0 : r.steal.momentQchatPct, 0, 100) + '<em>%</em>') +
+        '</div>' +
+        '<div class="rp-grid">' +
+          tile('偷点赞概率', num('steal.likePct', r.steal.likePct == null ? 100 : r.steal.likePct, 0, 100) + '<em>%</em>') +
+          tile('偷评论概率', num('steal.commentPct', r.steal.commentPct == null ? 100 : r.steal.commentPct, 0, 100) + '<em>%</em>') +
           tile('偷转推概率', num('steal.repostPct', r.steal.repostPct == null ? 100 : r.steal.repostPct, 0, 100) + '<em>%</em>') +
           tile('偷发动态概率', num('steal.postPct', r.steal.postPct == null ? 100 : r.steal.postPct, 0, 100) + '<em>%</em>') +
         '</div>' +
@@ -597,22 +608,39 @@
           contactWeightRows('steal.contactWeights', r.steal.contactWeights, 'rp-num') + '</div>' +
         line('定时偷拿', '按上面间隔单独掷概率', sw('steal.timerOn', r.steal.timerOn !== false, true)) +
         line('用字卡发', '从字卡库「主字卡」抽一张（公用 + 专属）', sw('steal.cards', r.steal.cards, true)) +
-        line('用我说过的话', '随机截一句我以前发过的', sw('steal.mine', r.steal.mine, true)) +
+        line('用我说过的话', '从对应聊天框里随机截一句我以前发过的', sw('steal.mine', r.steal.mine, true)) +
         line('直接转发', '复制一条现成的消息', sw('steal.fwd', r.steal.fwd, true)) +
-        line('偷点赞', '偷用我手机给 TA 的动态点赞', sw('steal.like', r.steal.like !== false, true)) +
-        line('偷评论', '偷用我手机在动态评论', sw('steal.comment', r.steal.comment !== false, true)) +
-        line('偷转推', '偷用我手机转推动态', sw('steal.repost', r.steal.repost !== false, true)) +
-        line('偷发动态', '偷用我手机发一条新动态', sw('steal.post', r.steal.post !== false, true)) +
-        '<div class="add-row"><span class="rp-hint add-note">TA 偶尔会偷偷拿你的手机发一条（聊天 / 短信 / 私信）或点赞，落在右边并标「由联系人昵称发送」（昵称取通讯录里的名字）。</span>' +
+        line('偷点赞', '偷用我手机给 TA 在对应动态页的动态点赞', sw('steal.like', r.steal.like !== false, true)) +
+        line('偷评论', '偷用我手机在对应动态页评论', sw('steal.comment', r.steal.comment !== false, true)) +
+        line('偷转推', '偷用我手机转推动态（仅站内动态）', sw('steal.repost', r.steal.repost !== false, true)) +
+        line('偷发动态', '偷用我手机在对应动态页发一条新动态', sw('steal.post', r.steal.post !== false, true)) +
+        '<div class="add-row"><span class="rp-hint add-note">7 个聊天框权重 0 = 不往这个框偷发；动态平台权重 0 = 不往这页动。消息落进对应聊天框并标「由联系人昵称发送」。</span>' +
         '<button class="id-btn" type="button" id="steal-now">让 TA 偷发一条</button></div>' +
-        '<div class="add-row"><span class="rp-hint add-note">指定测试：</span>' +
+        '<div class="add-row"><span class="rp-hint add-note">指定聊天框：</span>' +
         '<button class="id-btn" type="button" id="steal-sms-now" aria-label="偷发短信">短信</button>' +
-        '<button class="id-btn" type="button" id="steal-dm-now" aria-label="偷发私信">私信</button></div>' +
-        '<div class="add-row"><span class="rp-hint add-note">动态：</span>' +
+        '<button class="id-btn" type="button" id="steal-dm-now" aria-label="偷发私信">私信</button>' +
+        '<button class="id-btn" type="button" data-steal-box="qchat">qchat</button>' +
+        '<button class="id-btn" type="button" data-steal-box="vchat">vchat</button>' +
+        '<button class="id-btn" type="button" data-steal-box="tchat">tchat</button>' +
+        '<button class="id-btn" type="button" data-steal-box="music">音乐私信</button></div>' +
+        '<div class="add-row"><span class="rp-hint add-note">动态（不指定页）：</span>' +
         '<button class="id-btn" type="button" id="steal-like-now" aria-label="动态偷赞">点赞</button>' +
         '<button class="id-btn" type="button" id="steal-comment-now" aria-label="动态偷评论">评论</button>' +
         '<button class="id-btn" type="button" id="steal-repost-now" aria-label="动态偷转推">转推</button>' +
-        '<button class="id-btn" type="button" id="steal-post-now" aria-label="动态偷发">发动态</button></div>') +
+        '<button class="id-btn" type="button" id="steal-post-now" aria-label="动态偷发">发动态</button></div>' +
+        '<div class="add-row"><span class="rp-hint add-note">站内动态：</span>' +
+        '<button class="id-btn" type="button" data-steal-moment="x:like">赞</button>' +
+        '<button class="id-btn" type="button" data-steal-moment="x:comment">评</button>' +
+        '<button class="id-btn" type="button" data-steal-moment="x:repost">转</button>' +
+        '<button class="id-btn" type="button" data-steal-moment="x:post">发</button></div>' +
+        '<div class="add-row"><span class="rp-hint add-note">vchat 朋友圈：</span>' +
+        '<button class="id-btn" type="button" data-steal-moment="vchat:like">赞</button>' +
+        '<button class="id-btn" type="button" data-steal-moment="vchat:comment">评</button>' +
+        '<button class="id-btn" type="button" data-steal-moment="vchat:post">发</button></div>' +
+        '<div class="add-row"><span class="rp-hint add-note">qchat 空间：</span>' +
+        '<button class="id-btn" type="button" data-steal-moment="qchat:like">赞</button>' +
+        '<button class="id-btn" type="button" data-steal-moment="qchat:comment">评</button>' +
+        '<button class="id-btn" type="button" data-steal-moment="qchat:post">发</button></div>') +
       '<button class="rp-reset" type="button" id="steal-reset">恢复偷拿手机设置默认值</button>'
     ) +
     group('g-status', '04', '换我的状态',
@@ -3266,24 +3294,35 @@
         return;
       }
 
-      if(e.target.closest('#steal-sms-now') || e.target.closest('#steal-dm-now')){
+      if(e.target.closest('#steal-sms-now') || e.target.closest('#steal-dm-now') || e.target.closest('[data-steal-box]')){
         const o = R();
         if(!o.steal.on){ H.toast('先打开「TA 偷用我的手机发消息」'); return; }
-        const ch = e.target.closest('#steal-sms-now') ? 'sms' : 'dm';
+        const boxEl = e.target.closest('[data-steal-box]');
+        const ch = boxEl ? String(boxEl.getAttribute('data-steal-box') || 'chat') : (e.target.closest('#steal-sms-now') ? 'sms' : 'dm');
+        const boxNames = { chat: '聊天', sms: '短信', dm: '私信', qchat: 'qchat', vchat: 'vchat', tchat: 'tchat', music: '音乐私信' };
         if(typeof H.stealMessageNow !== 'function'){ H.toast('还没准备好'); return; }
         const res = H.stealMessageNow(ch, { contactId: settingsContactId() });
-        if(res && res.ok) H.toast((res.contactName ? '「' + res.contactName + '」' : 'TA') + ' 偷偷用你的手机发了条' + (ch === 'sms' ? '短信' : '私信'));
-        else H.toast('字卡库和会话里都没有可用的内容');
+        if(res && res.ok) H.toast((res.contactName ? '「' + res.contactName + '」' : 'TA') + ' 偷偷用你的手机往' + (boxNames[ch] || ch) + '发了一条');
+        else H.toast('这个聊天框里还没有可用的内容');
         return;
       }
 
       if(e.target.closest('#steal-like-now') || e.target.closest('#steal-comment-now') ||
-         e.target.closest('#steal-repost-now') || e.target.closest('#steal-post-now')){
+         e.target.closest('#steal-repost-now') || e.target.closest('#steal-post-now') || e.target.closest('[data-steal-moment]')){
         const o = R();
         if(!o.steal.on){ H.toast('先打开「TA 偷用我的手机发消息」'); return; }
-        const act = e.target.closest('#steal-like-now') ? 'like'
-          : e.target.closest('#steal-comment-now') ? 'comment'
-          : e.target.closest('#steal-repost-now') ? 'repost' : 'post';
+        const mEl = e.target.closest('[data-steal-moment]');
+        let platform = '';
+        let act = '';
+        if (mEl) {
+          const parts = String(mEl.getAttribute('data-steal-moment') || '').split(':');
+          platform = parts[0] || '';
+          act = parts[1] || '';
+        } else {
+          act = e.target.closest('#steal-like-now') ? 'like'
+            : e.target.closest('#steal-comment-now') ? 'comment'
+            : e.target.closest('#steal-repost-now') ? 'repost' : 'post';
+        }
         const actKey = { like: 'like', comment: 'comment', repost: 'repost', post: 'post' }[act];
         if(actKey && o.steal[actKey] === false){
           const names = { like: '偷点赞', comment: '偷评论', repost: '偷转推', post: '偷发动态' };
@@ -3291,15 +3330,17 @@
           return;
         }
         const targetCid = settingsContactId();
-        if(typeof H.stealMomentReady !== 'function' || !H.stealMomentReady(targetCid)){ H.toast('动态里还没有可操作的内容'); return; }
+        const opts = { action: act, force: true, contactId: targetCid };
+        if (platform) opts.platform = platform;
         const done = typeof H.stealMomentFromPhone === 'function'
-          ? H.stealMomentFromPhone({ action: act, force: true, contactId: targetCid }) : '';
+          ? H.stealMomentFromPhone(opts) : '';
+        const platName = { x: '站内动态', vchat: 'vchat 朋友圈', qchat: 'qchat 空间' }[platform] || '';
         const msg = done === 'like' ? 'TA 偷偷用你的手机点了个赞'
           : done === 'comment' ? 'TA 偷偷用你的手机评了一句'
           : done === 'repost' ? 'TA 偷偷用你的手机转推了'
           : done === 'post' ? 'TA 偷偷用你的手机发了条动态'
           : '';
-        H.toast(msg || '这次没做成，请稍后再试');
+        H.toast(msg ? (platName ? platName + ' · ' + msg : msg) : '这次没做成，请稍后再试（对应动态页可能还没有 TA 的动态）');
         return;
       }
 

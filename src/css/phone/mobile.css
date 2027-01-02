@@ -126,3 +126,35 @@ html.perf-lite .mu-now-slim-eq i,
 html.perf-lite .vc-card.vc-card-gift::after,
 html.perf-lite .vc-status-page::before,
 html.perf-lite .vc-status-page::after{animation:none!important}
+
+/* 中档（iOS 16+ / 中配安卓）：去毛玻璃 / 纸纹颗粒 / will-change 与最贵的阴影动画，
+   保留常规动效 */
+html.perf-mid *,
+html.perf-mid *::before,
+html.perf-mid *::after{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+  will-change:auto!important;
+}
+html.perf-mid body::after{display:none!important}
+html.perf-mid .phone-backdrop{backdrop-filter:none!important}
+html.perf-mid .vc-card.vc-card-gift::after,
+html.perf-mid .vc-status-page::before,
+html.perf-mid .vc-status-page::after{animation:none!important}
+
+/* iOS WebKit：content-visibility:auto 会跟着滚动 / 键盘让位跳动，iOS 上退回常规布局 */
+html.is-ios .ch-card,
+html.is-ios .gfs-card,
+html.is-ios .mu-row,
+html.is-ios .fav-msgs > *,
+html.is-ios .vc-msg,
+html.is-ios .qc-msg,
+html.is-ios .tc-msg,
+html.is-ios .sms-row,
+html.is-ios .x-item,
+html.is-ios .pg-touch .tc-rec,
+html.is-ios .pg-touch .tc-lib-card,
+html.is-ios .pg-touch .tc-tl-item{
+  content-visibility:visible!important;
+  contain-intrinsic-size:none!important;
+}

@@ -146,8 +146,9 @@
     night: { on: false, level: 34 },
     /* 免打扰：on=手动立即生效；mode=每晚策略；nightOn=今晚是否已生效 */
     dnd: { on: false, mode: 'ask', nightOn: false, by: '', askedDay: '' },
-    /* 全屏：tipOff=进全屏时不再弹浏览器限制提示 */
-    full: { tipOff: false },
+    /* 全屏：tipOff=进全屏时不再弹浏览器限制提示；
+       auto=触屏设备上进入页面 / 从后台回来后，第一次点按自动进真全屏（面板里可关） */
+    full: { tipOff: false, auto: true },
     /* 我自己的锁屏：壁纸（含压暗/模糊）、时钟、一句话、底部快捷键与 4 位密码；
        uiV2 标记旧默认（左对齐衬线 76px）已迁到新手机锁屏样式，避免每次刷新重置字体 */
     lock: {
@@ -157,8 +158,10 @@
       quickL: 'camera', quickR: 'album', pass: '', uiV2: true
     },
     /* 流畅模式：默认开；关掉后恢复完整雪迹滤镜 / 动画与全部页面绘制（高配设备可关）；
-       tipShown 记首次打开控制中心时给旧设备 + 开保活用户的轻提示已弹过 */
-    perf: { on: true, tipShown: false },
+       tipShown 记首次打开控制中心时给旧设备 + 开保活用户的轻提示已弹过；
+       autoLow/autoAt 记运行期掉帧自适应判定为低配（持久化，下次启动首帧直接按低档）；
+       设备静态档（low / mid / high）由 YanioPerfDetect.deviceTier() 统一给出 */
+    perf: { on: true, tipShown: false, autoLow: false, autoAt: 0 },
     /* 控制中心格子布局：order 全部格子的顺序（可含隐藏项），hidden 隐藏的格子 id */
     ctrl: { order: [], hidden: [] },
     diag: { errors: [] }
@@ -343,6 +346,7 @@
     out.dnd.askedDay = str(o.dnd.askedDay, '');
 
     out.full.tipOff = !!o.full.tipOff;
+    out.full.auto = o.full.auto == null ? DEF.full.auto : !!o.full.auto;
 
     out.lock.wall = str(o.lock.wall, DEF.lock.wall);
     out.lock.custom = str(o.lock.custom, '');
@@ -370,6 +374,8 @@
 
     out.perf.on = o.perf && o.perf.on === false ? false : true;
     out.perf.tipShown = !!(o.perf && o.perf.tipShown);
+    out.perf.autoLow = !!(o.perf && o.perf.autoLow);
+    out.perf.autoAt = Number(o.perf && o.perf.autoAt) || 0;
     out.ctrl.order = idList(o.ctrl.order);
     out.ctrl.hidden = idList(o.ctrl.hidden);
     out.diag.errors = Array.isArray(o.diag.errors) ? o.diag.errors.slice(0, 20).filter(Boolean) : [];
@@ -813,110 +819,187 @@
     const lv = S.night.level >= 50 ? '深' : S.night.level >= 32 ? '中' : '轻';
     return '已开启 · ' + lv;
   }
-  /* ---------------- 流畅模式（默认开，可关） ----------------
-     低配 / 旧版 WebKit 识别：旧 iOS（<16）、核心 / 内存偏低的设备、省流量 / 减少动效；
-     运行时再补省流量变化、低电量与首屏后掉帧自适应。高配设备开启时只做离屏页面优化与缓存。 */
-  let perfAdaptiveLow = false;
+  /* ---------------- 流畅模式（默认开，可关；三档：low / mid / high） ----------------
+     静态档由 YanioPerfDetect.deviceTier() 统一给出：
+       · low  旧 iOS（<16）/ 2G·省流量 / 减少动效 / 低配；或运行掉帧、低电量自适应
+       · mid  iOS 16+ 与 4 核 / 4GB 级安卓：只砍重特效（纸面颗粒 / 雪迹 SVG 滤镜 /
+              毛玻璃 / 阴影与滤镜动画 / will-change），保留常规动效与外观
+       · high 其余设备：只做离屏页优化与缓存
+     运行期掉帧自适应会持久化到 S.perf.autoLow，下次启动首帧直接按低档生效；
+     iframe 内采样到的掉帧会 postMessage 回顶层（yanio:perf-lag）。 */
+  let perfAdaptiveLow = !!(S && S.perf && S.perf.autoLow);
   let perfBatteryLow = false;
   let perfAdaptiveStarted = false;
-  function perfDeviceLow() {
+  let perfSampling = false;
+  function perfDeviceTier() {
+    if (perfBatteryLow || perfAdaptiveLow) return 'low';
     try {
-      if (window.__yanioPerfLite === true) return true;
-      if (window.__yanioPerfLite === false) return false;
-      if (perfAdaptiveLow || perfBatteryLow) return true;
       const D = window.YanioPerfDetect;
-      if (D && typeof D.deviceLow === 'function') return !!D.deviceLow();
-      const ua = String(navigator.userAgent || '');
-      const ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
-      if (ios) {
-        const m = /OS (\d+)[_.](\d+)/.exec(ua);
-        if (m && Number(m[1]) < 16) return true;
-        /* iPadOS 15 桌面版 UA 是 Macintosh，只能从 Version/15 取系统大版本 */
-        const vm = /Version\/(\d+)/.exec(ua);
-        if (!m && vm && Number(vm[1]) < 16) return true;
-      }
-      const hc = Number(navigator.hardwareConcurrency) || 0;
-      if (hc && hc <= 2) return true;
-      const dm = Number(navigator.deviceMemory) || 0;
-      if (dm && dm <= 2) return true;
-      const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-      if (c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || '')))) return true;
-      try {
-        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
-      } catch (e2) {}
+      if (D && typeof D.deviceTier === 'function') return D.deviceTier();
     } catch (e) {}
-    return false;
+    try {
+      if (window.__yanioPerfLite === true) return 'low';
+      if (window.__yanioPerfLite === false) return 'high';
+    } catch (e) {}
+    return 'high';
   }
+  function perfDeviceLow() { return perfDeviceTier() === 'low'; }
+  function perfDeviceMid() { return perfDeviceTier() === 'mid'; }
   function perfOn() { return !(S && S.perf && S.perf.on === false); }
+  function perfEffectiveTier() { return perfOn() ? perfDeviceTier() : 'high'; }
   function applyPerfMode() {
     const on = perfOn();
-    const low = perfDeviceLow();
-    const lite = on && low;
+    const tier = on ? perfDeviceTier() : 'high';
+    const lite = tier === 'low';
+    const mid = tier === 'low' || tier === 'mid';
     try { window.__yanioPerfOn = on; } catch (e) {}
-    try { document.documentElement.classList.toggle('perf-lite', lite); } catch (e) {}
-    /* 聊天 / 手机是独立 iframe：把精简档同步进去（和夜间模式同款 postMessage；
+    try { window.__yanioPerfTier = tier; } catch (e) {}
+    try { window.__yanioPerfLiteActive = lite; } catch (e) {}
+    try {
+      document.documentElement.classList.toggle('perf-lite', lite);
+      document.documentElement.classList.toggle('perf-mid', mid);
+    } catch (e) {}
+    /* 聊天 / 手机是独立 iframe：把档位同步进去（和夜间模式同款 postMessage；
        新文档首帧也会自己读 yanio.system.v1；嵌套 iframe 一并转发） */
     try {
       (function walk(doc, depth) {
         if (!doc || depth > 3) return;
         Array.prototype.forEach.call(doc.querySelectorAll('iframe'), function (f) {
           try {
-            if (f.contentWindow) f.contentWindow.postMessage({ type: 'yanio:perf', lite: lite, on: on, low: low }, '*');
+            if (f.contentWindow) f.contentWindow.postMessage({ type: 'yanio:perf', lite: lite, mid: mid, on: on, low: lite, tier: tier }, '*');
             if (f.contentDocument) walk(f.contentDocument, depth + 1);
           } catch (e) {}
         });
       })(document, 0);
     } catch (e) {}
-    try { window.dispatchEvent(new CustomEvent('yanio:perf-changed', { detail: { on: on, low: low } })); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('yanio:perf-changed', { detail: { on: on, low: lite, mid: mid, tier: tier } })); } catch (e) {}
   }
-  /* 运行时掉帧自适应：静态 UA 判不出来（例如 2–4 核安卓 / iOS 16 老机型）时，
-     首屏稳定后抽测 50 帧；平均帧间隔 > 26ms 或 90% 帧 > 48ms 就按低配精简本会话。
-     只在流畅模式开启且未手动关闭精简时跑一次；采样只是一圈 rAF，不读布局。 */
+  function markPerfAdaptiveLow(source) {
+    if (!perfOn() || perfAdaptiveLow) return;
+    perfAdaptiveLow = true;
+    try { window.__yanioLagAt = Date.now(); } catch (e) {}
+    /* 持久化：下次启动首帧直接按低档处理，不用每次重新等采样 */
+    try {
+      if (S && S.perf && S.perf.autoLow !== true) {
+        S.perf.autoLow = true;
+        S.perf.autoAt = Date.now();
+        saveNow();
+      }
+    } catch (e) {}
+    applyPerfMode();
+    try { window.dispatchEvent(new CustomEvent('yanio-lag', { detail: { source: source || 'sample' } })); } catch (e) {}
+  }
+  /* 运行时掉帧自适应：静态 UA 判不出来（例如 2–4 核安卓 / iOS 16+ 老机型 / 某个页面特别重）时，
+     首屏稳定后与交互期（点击 / 滚动 / 翻页 / 滚轮，节流 4 秒）各抽测 30 帧；
+     平均帧间隔 > 26ms 或 90% 帧 > 48ms 就按低配精简并持久化。
+     长任务（PerformanceObserver longtask > 220ms）与 iframe 内回报同样会触发；
+     首屏加载超过 5 秒时阈值收紧到 22ms / 42ms。采样只是一圈 rAF，不读布局；隐藏时不采。 */
   function watchPerfAdaptive() {
     if (perfAdaptiveStarted || !perfOn()) return;
+    if (perfAdaptiveLow || perfDeviceLow()) { perfAdaptiveStarted = true; return; }
     try {
       if (window.__yanioPerfLite === false) return;
     } catch (e) {}
-    if (perfDeviceLow()) return;
     perfAdaptiveStarted = true;
-    const sample = function () {
+    function bootSlow() {
+      try {
+        let ms = 0;
+        if (performance.getEntriesByType) {
+          const nav = performance.getEntriesByType('navigation')[0];
+          if (nav && nav.loadEventEnd) ms = nav.loadEventEnd - (nav.startTime || 0);
+        }
+        if (!ms) {
+          const t = performance.timing;
+          if (t && t.loadEventEnd && t.navigationStart) ms = t.loadEventEnd - t.navigationStart;
+        }
+        return ms > 5000;
+      } catch (e) { return false; }
+    }
+    function judge(avg, p90, source) {
+      if (!perfOn() || perfAdaptiveLow) return;
+      const slow = bootSlow();
+      const avgLim = slow ? 22 : 26;
+      const p90Lim = slow ? 42 : 48;
+      if (avg > avgLim || p90 > p90Lim) markPerfAdaptiveLow(source);
+    }
+    function runSample(delay, source) {
+      if (perfSampling || !perfOn() || perfAdaptiveLow) return;
+      perfSampling = true;
       setTimeout(function () {
-        try {
-          if (document.hidden) {
-            document.addEventListener('visibilitychange', function onVis() {
-              if (document.hidden) return;
-              document.removeEventListener('visibilitychange', onVis);
-              sample();
-            });
-            return;
-          }
-        } catch (e) { return; }
+        if (document.hidden || !perfOn() || perfAdaptiveLow) { perfSampling = false; return; }
         const frames = [];
         let last = 0, count = 0;
         const tick = function (ts) {
           if (last) frames.push(ts - last);
           last = ts;
           count++;
-          if (count < 50) { try { requestAnimationFrame(tick); } catch (e) {} return; }
+          if (count < 30) { try { requestAnimationFrame(tick); } catch (e) { perfSampling = false; } return; }
+          perfSampling = false;
           const ok = frames.filter(function (d) { return d > 0 && d < 400; });
-          if (ok.length < 20) return;
+          if (ok.length < 12) return;
           let sum = 0;
           ok.forEach(function (d) { sum += d; });
           const avg = sum / ok.length;
           const sorted = ok.slice().sort(function (a, b) { return a - b; });
           const p90 = sorted[Math.floor(sorted.length * 0.9)] || avg;
-          if (perfOn() && !perfDeviceLow() && (avg > 26 || p90 > 48)) {
-            perfAdaptiveLow = true;
-            try { window.__yanioLagAt = Date.now(); } catch (e) {}
-            applyPerfMode();
-            try { window.dispatchEvent(new CustomEvent('yanio-lag', { detail: { avg: avg, p90: p90 } })); } catch (e) {}
-          }
+          judge(avg, p90, source);
         };
-        try { requestAnimationFrame(tick); } catch (e) {}
-      }, 1800);
-    };
-    sample();
+        try { requestAnimationFrame(tick); } catch (e) { perfSampling = false; }
+      }, delay || 0);
+    }
+    /* 首屏后采样 */
+    setTimeout(function () {
+      if (!perfOn() || perfAdaptiveLow) return;
+      if (document.hidden) {
+        try {
+          document.addEventListener('visibilitychange', function onVis() {
+            if (document.hidden) return;
+            document.removeEventListener('visibilitychange', onVis);
+            runSample(400, 'boot');
+          });
+        } catch (e) {}
+        return;
+      }
+      runSample(0, 'boot');
+    }, 1800);
+    /* 交互期采样：点击 / 滚动 / 翻页后抽测（节流，隐藏时不采） */
+    let lastInteractAt = 0;
+    function onInteract(source) {
+      if (!perfOn() || perfAdaptiveLow) return;
+      const now = Date.now();
+      if (now - lastInteractAt < 4000) return;
+      lastInteractAt = now;
+      runSample(120, source);
+    }
+    try {
+      ['pointerdown', 'touchstart', 'wheel'].forEach(function (ev) {
+        window.addEventListener(ev, function () { onInteract(ev); }, { passive: true, capture: true });
+      });
+      document.addEventListener('scroll', function () { onInteract('scroll'); }, { passive: true, capture: true });
+      window.addEventListener('yanio:home-page', function () { onInteract('page'); });
+    } catch (e) {}
+    /* 长任务：>220ms 直接判定低配（Safari 不支持 longtask，自动忽略） */
+    try {
+      if (typeof PerformanceObserver === 'function') {
+        const po = new PerformanceObserver(function (list) {
+          if (!perfOn() || perfAdaptiveLow) return;
+          const es = (list && list.getEntries) ? list.getEntries() : [];
+          for (let i = 0; i < es.length; i++) {
+            if (es[i] && es[i].duration > 220) { markPerfAdaptiveLow('longtask'); break; }
+          }
+        });
+        po.observe({ entryTypes: ['longtask'] });
+      }
+    } catch (e) {}
   }
+  /* iframe 内掉帧回报（views/chat、views/phone 的 perf 脚本采样后 postMessage 到顶层） */
+  try {
+    window.addEventListener('message', function (e) {
+      const d = e && e.data;
+      if (!d || d.type !== 'yanio:perf-lag') return;
+      if (perfOn() && !perfAdaptiveLow) markPerfAdaptiveLow('iframe');
+    });
+  } catch (e) {}
   /* 运行时信号：省流量开关变化 / 低电量（不插电且 ≤20%）临时按低配精简，不写存储 */
   function watchPerfRuntime() {
     try {
@@ -944,10 +1027,12 @@
     } catch (e) {}
   }
   function perfHintText() {
-    const on = perfOn(), low = perfDeviceLow();
-    if (low && on) return '检测到旧 iOS / 低配（或运行掉帧）：建议保持开启。已关闭离屏页面绘制、雪迹重滤镜与飘雪 / 落笔动画、向日葵摆动，并把雪迹 / 触碰存档解析推迟到首屏后；如果仍觉得卡，可以在「后台保活」里关掉保活。';
-    if (low && !on) return '当前设备较旧，关闭流畅模式后会恢复完整雪迹滤镜 / 动画与全部页面绘制，可能更卡；如果出现卡顿，建议重新开启。';
-    if (!low && on) return '当前设备（安卓 / 新设备）通常不会卡：流畅模式只做离屏页面优化与缓存，不会关闭雪迹滤镜、飘雪动画或向日葵摆动。如果想恢复全部页面绘制，或怀疑离屏优化有兼容问题，可以关闭。';
+    const on = perfOn(), tier = perfDeviceTier();
+    if (tier === 'low' && on) return '检测到旧 iOS / 低配（或运行掉帧）：建议保持开启。已关闭离屏页面绘制、雪迹 SVG 重滤镜与飘雪 / 落笔动画、纸面颗粒与毛玻璃、卡片重阴影，并把雪迹 / 触碰存档解析推迟到首屏后；如果仍觉得卡，可以在「后台保活」里关掉保活。';
+    if (tier === 'low' && !on) return '当前设备较旧，关闭流畅模式后会恢复完整雪迹滤镜 / 动画与全部页面绘制，可能更卡；如果出现卡顿，建议重新开启。';
+    if (tier === 'mid' && on) return '当前设备（iOS / 中配安卓）已启用中档精简：关闭纸面颗粒、雪迹 SVG 重滤镜、毛玻璃、阴影 / 滤镜动画与 will-change 合成层，保留常规动效与外观；关闭流畅模式会恢复全部效果。';
+    if (tier === 'mid' && !on) return '已关闭流畅模式：恢复完整雪迹滤镜、纸面颗粒与全部页面绘制；中配设备可能更卡，建议重新开启。';
+    if (on) return '当前设备（桌面 / 高配）通常不会卡：流畅模式只做离屏页面优化与缓存，不会关闭雪迹滤镜、飘雪动画或向日葵摆动。如果想恢复全部页面绘制，或怀疑离屏优化有兼容问题，可以关闭。';
     return '已关闭流畅模式：恢复全部页面绘制；旧 iOS 设备上的完整雪迹滤镜 / 动画也会全部恢复。如果之后觉得卡顿，可以重新开启。';
   }
   function keepAdviceText() {
@@ -6608,9 +6693,9 @@
   const updateBtn = layer.querySelector('#ctrl-update');
   const updateVer = layer.querySelector('[data-ctrl-up-ver]');
   function perfQuickText() {
-    const on = perfOn(), low = perfDeviceLow();
-    if (on) return low ? '已开启 · 旧设备建议保持' : '已开启 · 可关闭';
-    return low ? '已关闭 · 旧设备可能更卡' : '已关闭';
+    const on = perfOn(), tier = perfDeviceTier();
+    if (on) return tier === 'low' ? '已开启 · 旧设备建议保持' : (tier === 'mid' ? '已开启 · 中档精简' : '已开启 · 可关闭');
+    return tier === 'low' ? '已关闭 · 旧设备可能更卡' : (tier === 'mid' ? '已关闭 · 中配可能更卡' : '已关闭');
   }
   function fixQuickText() {
     let hs = null;
@@ -7440,9 +7525,10 @@
       watchPerfAdaptive();
       saveNow();
       paintGrid();
+      const tier = perfDeviceTier();
       toast(v
-        ? (perfDeviceLow() ? '流畅模式已开启：旧设备建议保持' : '流畅模式已开启：可随时关闭')
-        : (perfDeviceLow() ? '已关闭流畅模式：旧设备可能更卡' : '已关闭流畅模式：恢复全部页面绘制'));
+        ? (tier === 'low' ? '流畅模式已开启：旧设备建议保持' : (tier === 'mid' ? '流畅模式已开启：已启用中档精简' : '流畅模式已开启：可随时关闭'))
+        : (tier === 'low' ? '已关闭流畅模式：旧设备可能更卡' : (tier === 'mid' ? '已关闭流畅模式：中配可能更卡' : '已关闭流畅模式：恢复全部页面绘制')));
       return;
     }
     const fixQuick = e.target.closest('[data-ctrl-fix]');
@@ -7864,7 +7950,7 @@
     if (key === 'night') return nightLabel();
     if (key === 'dnd') return dndLabel();
     if (key === 'full') return isFull() ? '已全屏' : '窗口';
-    if (key === 'perf') return perfOn() ? (perfDeviceLow() ? '已开启 · 建议保持' : '已开启 · 可关闭') : '已关闭';
+    if (key === 'perf') return perfOn() ? (perfDeviceTier() === 'low' ? '已开启 · 建议保持' : (perfDeviceTier() === 'mid' ? '已开启 · 中档精简' : '已开启 · 可关闭')) : '已关闭';
     if (key === 'voice') return (S.voice.on && S.voice.key) ? '已配置' : '未配置';
     if (key === 'mm') return S.voice.key ? '已填 Key' : '未填 Key';
     return null;
@@ -7963,6 +8049,19 @@
           });
         }
         if (p === 'notify.banner') toast(v ? '前台横幅已开启' : '前台横幅已关闭');
+        if (p === 'full.auto') {
+          if (v) {
+            autoFsHold = false;
+            armAutoFs();
+            toast(fsTouchDevice() ? '已开启：下次点按屏幕自动进全屏' : '已开启（触屏设备生效，鼠标设备不自动进）');
+          } else {
+            if (isFull() && !document.hidden) {
+              try { if (document.exitFullscreen) document.exitFullscreen(); else if (document.webkitExitFullscreen) document.webkitExitFullscreen(); } catch (e) {}
+            }
+            autoFsHold = true;
+            toast('已关闭自动全屏');
+          }
+        }
         if (p === 'notify.unfocused') {
           lastFocusedAt = pageHasFocus() ? Date.now() : 0;
           toast(v ? '已开启：桌面窗口失焦时也走系统通知' : '已关闭：只在页面隐藏时走系统通知');
@@ -7971,9 +8070,10 @@
         if (p === 'perf.on') {
           applyPerfMode();
           watchPerfAdaptive();
+          const tier = perfDeviceTier();
           toast(v
-            ? (perfDeviceLow() ? '流畅模式已开启：已精简重特效与离屏页面绘制' : '流畅模式已开启：离屏优化与缓存生效')
-            : (perfDeviceLow() ? '已关闭流畅模式：恢复完整效果，旧设备可能更卡' : '已关闭流畅模式：恢复完整绘制与效果'));
+            ? (tier === 'low' ? '流畅模式已开启：已精简重特效与离屏页面绘制' : (tier === 'mid' ? '流畅模式已开启：已启用中档精简' : '流畅模式已开启：离屏优化与缓存生效'))
+            : (tier === 'low' ? '已关闭流畅模式：恢复完整效果，旧设备可能更卡' : (tier === 'mid' ? '已关闭流畅模式：恢复完整效果，中配可能更卡' : '已关闭流畅模式：恢复完整绘制与效果')));
         }
         saveNow();
         syncSys(root);
@@ -9485,7 +9585,7 @@
     add('桌面数据', [(HS.cards || []).length + ' 字卡',
       (HS.photos || []).length + ' 照片',
       (HS.moments || []).length + ' 动态'].join(' / '));
-    add('流畅模式', (perfOn() ? '开' : '关') + '（' + (perfDeviceLow() ? '旧系统 / 低配 · 已精简重特效' : '性能充足') + '）');
+    add('流畅模式', (perfOn() ? '开' : '关') + '（' + (perfDeviceTier() === 'low' ? '低配 / 旧系统 · 精简档' : (perfDeviceTier() === 'mid' ? 'iOS / 中配 · 中档精简' : '高性能 · 完整档')) + (perfOn() ? '' : ' · 关闭时不生效') + '）');
     add('控制中心', '音效' + (S.sound.on ? '开' : '关') + ' · 音量' + S.sound.vol +
       ' · 铃声' + ringShort() + ' · 保活' + (S.keep.on ? '开' : '关') +
       ' · 前台弹窗' + (S.notify.banner ? '开' : '关') +
@@ -9541,14 +9641,15 @@
     root.innerHTML = '<div class="rp-sec yg-sec">' +
       hero('DIAG', '信息诊断', '本机的环境、存储、能力自检、屏幕诊断与最近错误。整段可以复制或导出留档。') +
       group('g-perf', '00', '流畅模式',
-        card('流畅模式', { key: 'perf', text: perfOn() ? (perfDeviceLow() ? '已开启 · 建议保持' : '已开启 · 可关闭') : '已关闭' }, 'perf.on',
+        card('流畅模式', { key: 'perf', text: perfOn() ? (perfDeviceTier() === 'low' ? '已开启 · 建议保持' : (perfDeviceTier() === 'mid' ? '已开启 · 中档精简' : '已开启 · 可关闭')) : '已关闭' }, 'perf.on',
           '<p class="rp-hint" data-perf-hint>' + esc(perfHintText()) + '</p>' +
           '<div class="rp-note">' +
             '<b>开启流畅模式会关闭 / 精简什么</b>' +
             '<p>1. 桌面离屏页：只绘制当前页与相邻页，另外两页暂不绘制并暂停内部动画；图标、数据、点击和翻页都还在，翻过去立即显示，装修模式下全部显示。</p>' +
-            '<p>2. 旧 iOS / 低配 / 省流量 / 减少动效（或运行掉帧、低电量时自动补判）：关闭纸面颗粒、实时毛玻璃、卡片重阴影 / 渐变与装饰性持续动画；雪迹改用轻量画布，聊天 / 手机 iframe 同步精简，长列表按需绘制。</p>' +
-            '<p>3. 启动与后台（仅精简档）：雪迹 / 触碰大存档推迟约 1.5 秒解析，缩小空闲预热范围，UI 轮询在不看或切后台时跳过。</p>' +
-            '<p>4. 运行时掉帧采样：安卓 / 新设备首屏后抽测 50 帧，明显掉帧才临时按精简档处理，不影响正常设备；关闭流畅模式则全部恢复。</p>' +
+            '<p>2. 精简档（旧 iOS / 低配 / 省流量 / 减少动效，或运行掉帧、低电量）：关闭纸面颗粒、实时毛玻璃、卡片重阴影 / 渐变与装饰性持续动画；雪迹改用轻量画布，聊天 / 手机 iframe 同步精简，长列表按需绘制。</p>' +
+            '<p>3. 中档（iOS 16+ / 中配安卓）：只关闭最贵的合成开销——纸面颗粒、雪迹 SVG 滤镜、毛玻璃、阴影 / 滤镜动画与 will-change，保留常规动效与外观；长列表按需绘制，雪迹 / 触碰大存档稍后解析。</p>' +
+            '<p>4. 启动与后台：精简档雪迹 / 触碰大存档推迟约 1.5 秒解析，缩小空闲预热范围，UI 轮询在不看或切后台时跳过。</p>' +
+            '<p>5. 运行时掉帧采样：首屏后与点击 / 滚动 / 翻页时各抽测 30 帧，并监听长任务与 iframe 内掉帧；明显掉帧才按低档处理并记住，下次启动首帧直接生效；关闭流畅模式则全部恢复。</p>' +
           '</div>')) +
       group('g-diag-check', '01', '自检',
         card('能力检查', { key: 'diagck', text: '读取中' }, null,
@@ -9774,6 +9875,7 @@
   async function toggleFullscreen() {
     try {
       if (isFull()) {
+        autoFsHold = true;   /* 手动退出：本次进站不再自动进，免得一点按又被拉回全屏 */
         if (document.exitFullscreen) await document.exitFullscreen();
         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
       } else {
@@ -9785,6 +9887,57 @@
     } catch (e) { toast('全屏被浏览器拦住了'); }
     paintGrid();
   }
+
+  /* ===== 自动全屏（触屏设备通用，不分机型写死） =====
+     浏览器要求用户手势才能进全屏，打开网页的瞬间没法直接全屏；
+     这里在进入页面后的第一次点按自动进真全屏，切后台回来（浏览器会自动退出全屏）
+     后也是下一次点按自动恢复。只对触屏（coarse pointer）设备生效：鼠标设备不自动进，
+     避免盖住任务栏。全屏模式面板里可以关（full.auto）；手动退出全屏后本次进站不再自动进。 */
+  let autoFsHold = false;
+  function fsSupported() {
+    const el = document.documentElement;
+    return !!(el && (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function fsTouchDevice() {
+    try { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { return false; }
+  }
+  async function fsEnterAuto() {
+    const el = document.documentElement;
+    try {
+      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    } catch (e) {}
+  }
+  function armAutoFs() {
+    if (autoFsHold || !S.full.auto || !fsSupported() || !fsTouchDevice()) return;
+    if (isFull() || isRealFs()) return;
+    const fire = function () {
+      window.removeEventListener('pointerdown', fire, true);
+      window.removeEventListener('touchend', fire, true);
+      if (autoFsHold || !S.full.auto || isFull() || isRealFs()) return;
+      fsEnterAuto();
+    };
+    window.addEventListener('pointerdown', fire, { capture: true, once: true });
+    window.addEventListener('touchend', fire, { capture: true, once: true });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) armAutoFs();
+  });
+  document.addEventListener('fullscreenchange', function () {
+    /* 自动进全屏成功后解除手动退出的冻结；被系统（返回手势 / 切后台）退出时不管，
+       下一次点按会再自动进——手动退出走 toggleFullscreen 里的 autoFsHold */
+    if (!isFull()) return;
+    autoFsHold = false;
+  });
+  document.addEventListener('webkitfullscreenchange', function () {
+    if (isFull()) autoFsHold = false;
+  });
+
+  function fsAutoLabel() {
+    if (!fsSupported()) return '本浏览器不支持';
+    if (!fsTouchDevice()) return '鼠标设备不用';
+    return S.full.auto ? '点按自动进' : '不自动进';
+  }
   function buildFullscreen(el) {
     const root = page(el);
     const full = isFull();
@@ -9795,7 +9948,11 @@
           '<div class="id-acts"><button class="id-btn" type="button" data-sys-act="fs-toggle">' +
           (full ? '退出全屏' : '进入全屏') + '</button></div>' +
           '<p class="rp-hint">浏览器要求点一下才能进入；按 Esc 或再点一次退出。长按控制中心的「全屏模式」格子可随时再看本提示。</p>' +
-          '<p class="rp-hint">把浏览器切到后台会<span style="color:#e5484d">自动退出全屏</span>，手机系统自带的顶部栏也会跟着回来——这是<span style="color:#e5484d">浏览器的限制</span>而非网站的问题。想长期全屏：把网页「添加到主屏幕」后从桌面图标打开。</p>')) +
+          '<p class="rp-hint">把浏览器切到后台会<span style="color:#e5484d">自动退出全屏</span>，手机系统自带的顶部栏也会跟着回来——这是<span style="color:#e5484d">浏览器的限制</span>而非网站的问题。</p>')) +
+      group('g-full-auto', '02', '自动全屏',
+        card('自动全屏', { text: fsAutoLabel() }, 'full.auto',
+          '<p class="rp-hint">开启后（触屏设备）：打开网页或从后台回来后，<b>第一次点按屏幕就自动进真全屏</b>，不用再手动去控制中心开。桌面鼠标设备不自动进，不影响电脑使用。</p>' +
+          '<p class="rp-hint">自己在控制中心退出全屏后，本次进站不再自动进，避免点哪里都被拉回全屏；重新进入或刷新页面即恢复。把网页「添加到主屏幕」后从桌面图标打开，配合自动全屏最接近原生 App。</p>')) +
     '</div>';
     mount(root, function (act) {
       if (act === 'fs-toggle') toggleFullscreen().then(function () { H.openApp('fullscreen'); });
@@ -9848,6 +10005,7 @@
   watchPerfRuntime();
   watchPerfAdaptive();
   setTimeout(dndTick, 1500);
+  armAutoFs();
 
   window.YanioControl = {
     open: open,
@@ -9856,6 +10014,8 @@
     settings: function () { return S; },
     perfOn: perfOn,
     perfLow: perfDeviceLow,
+    perfMid: perfDeviceMid,
+    perfTier: perfEffectiveTier,
     applyPerfMode: applyPerfMode,
     banner: showBanner,
     routeNotify: routeNotify,

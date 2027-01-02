@@ -144,7 +144,10 @@
     paintGames();
   }
   function isPerfLite() {
-    try { return document.documentElement.classList.contains('perf-lite'); } catch (e) { return false; }
+    try {
+      const cl = document.documentElement.classList;
+      return cl.contains('perf-lite') || cl.contains('perf-mid');
+    } catch (e) { return false; }
   }
   function p34PageVisible() {
     const t = document.getElementById('apps');

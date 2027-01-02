@@ -8,43 +8,78 @@
    入口 HTML 里的其它脚本统一延迟到 window.YanioStorage.ready 后再按原顺序执行。 */
 (function () {
   'use strict';
-  /* 流畅模式 · 设备静态档：旧 iOS / 低配 / 省流量 / 减少动效偏好。
-     三个入口（桌面、聊天、手机）都要在首帧判定，统一放这里避免各写一份漏配；
-     window.__yanioPerfLite 仍可显式覆盖（true 强制精简 / false 关闭精简）。 */
-  window.YanioPerfDetect = window.YanioPerfDetect || {
-    isIOS: function () {
+  /* 流畅模式 · 设备静态档（三档）：low / mid / high。
+     三个入口（桌面、聊天、手机）都要在首帧判定，统一放这里避免各写一份漏配：
+       · low  旧 iOS（<16）/ 低配 / 省流量 / 减少动效：完整精简（原 perf-lite）；
+       · mid  iOS 16+ 与中配安卓：只砍重特效（纸面颗粒 / 雪迹 SVG 滤镜 / 毛玻璃 /
+              阴影与滤镜动画 / will-change），保留常规动效与外观；
+       · high 其余设备：流畅模式只做离屏页优化与缓存。
+     运行期掉帧自适应结果持久化在 yanio.system.v1 的 perf.autoLow，下次启动首帧直接按低档。
+     window.__yanioPerfTierOverride（'low'/'mid'/'high'）/ window.__yanioPerfLite（true→low，false→high）可显式覆盖；
+     window.__yanioPerfTier 由 control.js / 入口脚本写入当前生效档，给各模块只读。 */
+  window.YanioPerfDetect = window.YanioPerfDetect || (function () {
+    function isIOS() {
       try {
         var ua = String(navigator.userAgent || '');
         return /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
       } catch (e) { return false; }
-    },
-    deviceLow: function () {
+    }
+    function iosMajor() {
       try {
-        if (window.__yanioPerfLite === true) return true;
-        if (window.__yanioPerfLite === false) return false;
         var ua = String(navigator.userAgent || '');
-        var ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
-        /* 主要是旧 iOS（iOS 15 及更早）的 WebKit 对 SVG 滤镜 / 离屏页合成更吃力；安卓低端机看核心 / 内存 */
-        if (ios) {
-          var m = /OS (\d+)[_.](\d+)/.exec(ua);
-          if (m && Number(m[1]) < 16) return true;
-          /* iPadOS 15 桌面版 UA 是 Macintosh，只能从 Version/15 取系统大版本 */
-          var vm = /Version\/(\d+)/.exec(ua);
-          if (!m && vm && Number(vm[1]) < 16) return true;
+        var m = /OS (\d+)[_.](\d+)/.exec(ua);
+        if (m) return Number(m[1]) || 0;
+        /* iPadOS 15+ 桌面版 UA 是 Macintosh，只能从 Version/15 取系统大版本 */
+        var vm = /Version\/(\d+)/.exec(ua);
+        if (vm) return Number(vm[1]) || 0;
+      } catch (e) {}
+      return 0;
+    }
+    function storedAutoLow() {
+      try {
+        var s = JSON.parse(localStorage.getItem('yanio.system.v1') || 'null');
+        return !!(s && s.perf && s.perf.autoLow);
+      } catch (e) { return false; }
+    }
+    function staticTier() {
+      try {
+        var ua = String(navigator.userAgent || '');
+        try {
+          if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'low';
+        } catch (e2) {}
+        var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if (c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || '')))) return 'low';
+        if (isIOS()) {
+          var maj = iosMajor();
+          /* 旧 iOS 的 WebKit 对 SVG 滤镜 / 离屏页合成更吃力；iOS 16+ 也默认中档，避开最贵的合成层 */
+          return (maj && maj < 16) ? 'low' : 'mid';
         }
         var hc = Number(navigator.hardwareConcurrency) || 0;
-        if (hc && hc <= 2) return true;
         var dm = Number(navigator.deviceMemory) || 0;
-        if (dm && dm <= 2) return true;
-        var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-        if (c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || '')))) return true;
-        try {
-          if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
-        } catch (e2) {}
+        if ((hc && hc <= 2) || (dm && dm <= 2)) return 'low';
+        /* 中配安卓：4 核 / 4GB 级（仅手机 UA，桌面浏览器观感不变） */
+        if (/Android|HarmonyOS|Mobile/i.test(ua) && ((hc && hc <= 4) || (dm && dm <= 4))) return 'mid';
       } catch (e) {}
-      return false;
+      return 'high';
     }
-  };
+    function deviceTier() {
+      try {
+        var ot = window.__yanioPerfTierOverride;
+        if (ot === 'low' || ot === 'mid' || ot === 'high') return ot;
+        if (window.__yanioPerfLite === true) return 'low';
+        if (window.__yanioPerfLite === false) return 'high';
+      } catch (e) {}
+      if (storedAutoLow()) return 'low';
+      return staticTier();
+    }
+    return {
+      isIOS: isIOS,
+      staticTier: function () { return staticTier(); },
+      deviceTier: deviceTier,
+      deviceLow: function () { return deviceTier() === 'low'; },
+      deviceMid: function () { return deviceTier() === 'mid'; }
+    };
+  })();
   var DB_NAME = 'yanio-state';
   var STORE = 'kv';
   var CHANNEL = 'yanio-state-sync';

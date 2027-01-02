@@ -393,3 +393,6 @@ body.night .ck-empty{background:rgba(255,255,255,.035);border-color:rgba(255,255
 @media (prefers-reduced-motion:reduce){
   .ck-mode,.ck-btn,.ck-primary,.ck-tabs button,.ck-contact-chip{transition:none}
 }
+
+.ck-test-row{align-items:center}
+.ck-test-tag{font-size:10px;font-weight:600;color:var(--ink-3);letter-spacing:.04em;min-width:38px}

@@ -73,6 +73,26 @@
     });
   }
   function pad(n) { return n < 10 ? '0' + n : String(n); }
+  /* 头像可能存媒体库 mref 引用：展示前换成 blob:/data: 地址（口径同 contacts.resolveAva）。
+     不解析的话 <img src="mref:..."> 任何机型都加载不出来——小头像还是 dataURL 看不出来，
+     大头像（>2KB 自动进媒体库）就「自己这边的头像显示不出来」。 */
+  function displaySrc(v) {
+    var s = typeof v === 'string' ? v : '';
+    if (!s) return '';
+    if (s.indexOf('mref:') === 0) {
+      try {
+        var M = window.Y && window.Y.store && window.Y.store.media;
+        if (M) {
+          var u = M.src ? (M.src(s) || '') : '';
+          if (u) return u;
+          var raw = M.raw ? (M.raw(s) || '') : '';
+          if (raw && /^data:image\//i.test(raw)) return raw;
+        }
+      } catch (e) {}
+      return '';
+    }
+    return /^(?:data:image\/|blob:|https?:\/\/|\/|\.\/|assets\/)/i.test(s) ? s : '';
+  }
   function fmtDur(sec) {
     sec = Math.max(0, Math.floor(Number(sec) || 0));
     if (sec >= 3600) return Math.floor(sec / 3600) + ':' + pad(Math.floor((sec % 3600) / 60)) + ':' + pad(sec % 60);
@@ -108,7 +128,7 @@
       var v = ID && typeof ID.get === 'function' ? ID.get('chat') : null;
       var n = v && v.me ? String(v.me).trim() : '';
       if (!n || n === '我' || n === '序') n = '用户';
-      return { name: n.slice(0, 32), avatar: v ? String(v.meAvatar || v.meAvatarRef || '') : '' };
+      return { name: n.slice(0, 32), avatar: v ? displaySrc(v.meAvatar || v.meAvatarRef || '') : '' };
     } catch (e) { return { name: '用户', avatar: '' }; }
   }
   function povOwnerAvatar() {
@@ -118,7 +138,7 @@
       var id = C && typeof C.activeId === 'function' ? String(C.activeId() || '') : 'ta';
       if (C && typeof C.avatarSrc === 'function') { var av = C.avatarSrc(id); if (av) return av; }
       var v = ID && typeof ID.get === 'function' ? ID.get('chat', id) : null;
-      if (v && v.peerAvatar) return String(v.peerAvatar);
+      if (v && v.peerAvatar) return displaySrc(v.peerAvatar);
     } catch (e) {}
     return '';
   }
@@ -156,12 +176,12 @@
     try {
       var st = JSON.parse(localStorage.getItem('yanio.chat.style.v1') || '{}');
       var av = st && typeof st.meAvatar === 'string' ? st.meAvatar : '';
-      if (av) return av;
+      if (av) return displaySrc(av);
     } catch (e) {}
     return '';
   }
   function avatarHtml(c, cls) {
-    var av = c && c.avatar ? String(c.avatar) : '';
+    var av = c && c.avatar ? displaySrc(c.avatar) : '';
     var initial = esc(String((c && c.name) || '联').slice(0, 1));
     if (av) return '<span class="' + cls + ' has-img"><img src="' + esc(av) + '" alt="" draggable="false"></span>';
     return '<span class="' + cls + '">' + initial + '</span>';

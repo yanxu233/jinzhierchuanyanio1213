@@ -847,7 +847,10 @@
   }
   let page2Ready = false;
   function isPerfLite() {
-    try { return document.documentElement.classList.contains('perf-lite'); } catch (e) { return false; }
+    try {
+      const cl = document.documentElement.classList;
+      return cl.contains('perf-lite') || cl.contains('perf-mid');
+    } catch (e) { return false; }
   }
   function refresh(force) {
     /* 首次先画一遍保证分页高度测量正确；流畅模式 + 旧 iOS / 低配时

@@ -2833,3 +2833,9 @@ body.night .qc-msgs-more{background:rgba(255,255,255,.09)}
 }
 @media (prefers-reduced-motion:reduce){.qc-hr svg{animation:none}}
 html.perf-lite .qc-hr svg{animation:none!important;box-shadow:none!important}
+
+.qc-via{margin-top:2px;font-size:9px}
+.qc-zp-name-row{flex-wrap:wrap}
+.qc-zp-name-row .qc-via{margin:0 4px 0 0}
+.qc-zlike-tx .qc-via{margin:0 0 0 5px}
+.qc-zc-item .qc-via{margin:0 4px 0 0}

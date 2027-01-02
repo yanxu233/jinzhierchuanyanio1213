@@ -1196,14 +1196,15 @@
     }
     return th;
   }
-  function appendMsg(cid, payload) {
+  function appendMsg(cid, payload, opts) {
+    const silent = !!(opts && opts.silent);
     const th = threadOf(cid, true);
     const m = Q.normMsg(Object.assign({}, payload, { at: payload.at || Date.now() }));
     if (!m) return null;
-    if (!POV && m.from === 'me' && m.kind === 'video' && m.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
+    if (!POV && !silent && m.from === 'me' && m.kind === 'video' && m.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(m.src, 'qchat 视频', { kind: 'video', thumb: String(m.poster || '') }); } catch (e) {}
     }
-    if (!POV && m.from === 'me' && m.kind === 'image' && m.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
+    if (!POV && !silent && m.from === 'me' && m.kind === 'image' && m.src && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(m.src, m.text || '图片'); } catch (e) {}
     }
     th.msgs.push(m);
@@ -1213,7 +1214,7 @@
       if (m.from === 'me' && m.kind !== 'sys') povMaybeCaught();
       return m;
     }
-    if (m.from === 'me') {
+    if (m.from === 'me' && !silent) {
       markQchatActive(cid);
       relayOutgoing(cid, m);
     } else if (m.from === 'ta' && m.kind !== 'sys' && !m.recalled) {
@@ -2068,6 +2069,12 @@
         id: p.id, cid: 'me', mine: true, text: p.text || '', img: imgs[0] || '', imgs: imgs, at: p.at || 0,
         likes: Number(p.likes) || 0, likers: Array.isArray(p.likers) ? p.likers.slice() : []
       };
+      if (p.viaPhone) {
+        out.viaPhone = 1;
+        out.viaSender = p.viaSender || '';
+        out.viaSenderId = p.viaSenderId || '';
+        out.viaSenderName = p.viaSenderName || '';
+      }
       if (p.shots && Array.isArray(p.shots) && p.shots.length) out.shots = p.shots;
       else if (p.shot && typeof p.shot === 'object') out.shot = p.shot;
       return out;
@@ -2080,6 +2087,12 @@
         id: p.id, cid: p.cid, mine: false, text: p.text || '', img: imgs[0] || '', imgs: imgs, at: p.at || 0,
         likes: Number(p.likes) || 0, likers: Array.isArray(p.likers) ? p.likers.slice() : [], explicit: true
       };
+      if (p.viaPhone) {
+        out.viaPhone = 1;
+        out.viaSender = p.viaSender || '';
+        out.viaSenderId = p.viaSenderId || '';
+        out.viaSenderName = p.viaSenderName || '';
+      }
       if (p.shots && Array.isArray(p.shots) && p.shots.length) out.shots = p.shots;
       else if (p.shot && typeof p.shot === 'object') out.shot = p.shot;
       return out;
@@ -2168,15 +2181,18 @@
       : '');
     const names = likeCount > 0 ? zoneLikerNames(p, liked, likeCount) : [];
     const likeTail = likeCount > names.length ? '等 ' + likeCount + ' 人赞了' : likeCount + ' 人赞了';
+    const likeVia = DB.zoneLikeVia && DB.zoneLikeVia[p.id];
+    const likeViaHtml = (likeVia && likeVia.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml) ? Y.util.viaMarkHtml(likeVia, contactName(p.cid), 'qc-via') : '';
     const likeLine = likeCount > 0
       ? '<div class="qc-zlike-line">' +
           '<span class="qc-zlike-ic">' + IC.thumb + '</span>' +
           '<span class="qc-zlike-tx"><span class="qc-zlike-names">' + esc(names.join('、')) + '</span> ' +
-          '<span class="qc-zlike-tail">' + likeTail + '</span></span></div>'
+          '<span class="qc-zlike-tail">' + likeTail + '</span>' + likeViaHtml + '</span></div>'
       : '';
     const cmtList = cmts.length ? '<div class="qc-zc-list">' + cmts.map(function (c) {
       const who = c.cid && c.cid !== 'me' ? contactName(c.cid) : meName();
-      return '<div class="qc-zc-item"><b>' + esc(who) + '：</b><span>' + esc(c.text) + '</span></div>';
+      const cVia = (c.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml) ? Y.util.viaMarkHtml(c, contactName(p.cid), 'qc-via') : '';
+      return '<div class="qc-zc-item"><b>' + esc(who) + '：</b>' + cVia + '<span>' + esc(c.text) + '</span></div>';
     }).join('') + '</div>' : '';
     const acts =
       '<div class="qc-zp-meta">' +
@@ -2192,6 +2208,7 @@
       '<div class="qc-zp-main">' +
         '<div class="qc-zp-name-row">' +
           '<span class="qc-zp-name">' + esc(name) + '</span>' +
+          ((p.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml) ? Y.util.viaMarkHtml(p, contactName(p.cid), 'qc-via') : '') +
           '<button type="button" class="qc-zp-more" data-qc="zone-menu" data-pid="' + esc(p.id) + '" aria-label="更多">' + IC.more + '</button>' +
         '</div>' +
         (p.text ? '<p class="qc-zp-text">' + esc(p.text).replace(/\n/g, '<br>') + '</p>' : '') +
@@ -2636,9 +2653,10 @@
             (m.react.img ? imgTag(m.react.img, 'qc-react-badge-img', '贴纸') : '<span class="qc-react-badge-em">' + esc(m.react.emoji) + '</span>') +
           '</button>'
         : '';
+      const viaMark = (m.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml) ? Y.util.viaMarkHtml(m, mine ? contactName(cid) : meName(), 'qc-via') : '';
       html += '<div class="qc-msg ' + (mine ? 'me' : 'ta') + ' k-' + esc(m.kind) + (isNew ? ' qc-msg-new' : '') + (m.react ? ' qc-has-react' : '') + '" data-mid="' + esc(m.id) + '">' +
         avaHit +
-        '<div class="qc-mcol">' + msgInnerHtml(m, cid) + reactBadge + fwdMark + favMark + readMark + qcHeartHtml(cid, m) + '</div>' +
+        '<div class="qc-mcol">' + msgInnerHtml(m, cid) + viaMark + reactBadge + fwdMark + favMark + readMark + qcHeartHtml(cid, m) + '</div>' +
       '</div>';
     });
     if (hasTyping(th)) {
@@ -4878,6 +4896,7 @@
           if (!ok || !alive()) return;
           DB.zonePosts = (DB.zonePosts || []).filter(function (x) { return x.id !== pid; });
           if (DB.zoneLikes.indexOf(pid) >= 0) toggleArr(DB.zoneLikes, pid);
+          if (DB.zoneLikeVia) delete DB.zoneLikeVia[pid];
           if (DB.zoneComments) delete DB.zoneComments[pid];
           saveNow();
           renderZonePane();
@@ -5265,6 +5284,7 @@
         if (!pid) break;
         const liked = DB.zoneLikes.indexOf(pid) >= 0;
         toggleArr(DB.zoneLikes, pid);
+        if (DB.zoneLikeVia) delete DB.zoneLikeVia[pid];
         saveSoon();
         closeSheet();
         renderZonePane();
@@ -6515,6 +6535,158 @@
       updateNavBadge();
     }
   });
+
+  /* 偷拿手机桥接：把 qchat 会话 / 空间转成通用口径，供桌面偷拿调度写入并标真实按键人 */
+  function qcStealMsgs(cid) {
+    try { if (!DB) loadDb(); } catch (e) {}
+    const th = DB && DB.threads && DB.threads[cid];
+    if (!th || !Array.isArray(th.msgs)) return [];
+    const out = [];
+    th.msgs.forEach(function (m) {
+      if (!m || m.recalled || m.from === 'sys') return;
+      const g = { from: m.from === 'me' ? 'me' : 'ta', kind: 'text', text: String(m.text || '') };
+      if (m.viaPhone) g.viaPhone = 1;
+      if (m.kind === 'text') {
+        if (!g.text.trim()) return;
+      } else if (m.kind === 'emoji') {
+        g.kind = 'emoji';
+        if (!g.text.trim()) return;
+        if (m.big) g.big = 1;
+      } else if (m.kind === 'image') {
+        const src = String(m.src || '');
+        if (!src) return;
+        g.kind = m.sticker ? 'sticker' : 'image';
+        g.src = src; g.img = src;
+        if (m.sticker) g.sticker = 1;
+        g.text = m.text || '';
+      } else if (m.kind === 'voice') {
+        g.kind = 'voice'; g.dur = Number(m.dur) || 3; g.audio = m.audio || ''; g.text = m.text || '语音';
+      } else return;
+      out.push(g);
+    });
+    return out;
+  }
+  function qcStealInject(cid, item, via) {
+    try { if (!DB) loadDb(); } catch (e) {}
+    if (!cid || !item) return null;
+    const k = item.kind || 'text';
+    let payload = null;
+    if (k === 'text' || k === 'card') {
+      const t = String(item.text || '').trim();
+      if (!t) return null;
+      payload = { kind: 'text', text: t.slice(0, 1000) };
+    } else if (k === 'emoji') {
+      const t = String(item.text || '').trim();
+      if (!t) return null;
+      payload = { kind: 'emoji', text: t.slice(0, 60) };
+      if (item.big) payload.big = 1;
+    } else if (k === 'sticker' || k === 'image' || k === 'gif') {
+      const src = String(item.src || item.img || '').trim();
+      if (src) {
+        payload = { kind: 'image', src: src, text: String(item.text || '图片').slice(0, 60) };
+        if (item.sticker || k === 'sticker') payload.sticker = 1;
+      } else if (item.text) payload = { kind: 'text', text: String(item.text).slice(0, 1000) };
+      else return null;
+    } else if (k === 'voice') {
+      payload = { kind: 'voice', dur: Math.max(1, Math.min(60, Number(item.dur) || 3)), audio: String(item.audio || '').slice(0, 300000), text: '语音' };
+    } else return null;
+    const at = Date.now();
+    const m = appendMsg(cid, Object.assign({
+      from: 'me', at: at, viaPhone: 1, viaSender: 'contact',
+      viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+    }, payload), { silent: true });
+    if (!m) return null;
+    saveNow();
+    try {
+      if (alive()) {
+        if (UI.activeCid === String(cid)) renderChatMessages({});
+        renderPane();
+        updateNavBadge();
+      }
+      window.dispatchEvent(new CustomEvent('yanio:qchat-changed', { detail: { cid: cid, steal: true } }));
+    } catch (e) {}
+    return m;
+  }
+  function qcStealMomentPosts(cid) {
+    try { if (!DB) loadDb(); } catch (e) {}
+    const out = [];
+    (DB && DB.zoneFeedPosts || []).forEach(function (p) {
+      if (!p || String(p.cid) !== String(cid)) return;
+      const cmts = DB.zoneComments && Array.isArray(DB.zoneComments[p.id]) ? DB.zoneComments[p.id] : [];
+      out.push({
+        id: p.id, text: p.text || '', at: Number(p.at) || 0,
+        liked: DB.zoneLikes.indexOf(p.id) >= 0,
+        stolenComment: cmts.some(function (c) { return c && c.viaPhone && c.viaSender === 'contact'; })
+      });
+    });
+    out.sort(function (a, b) { return b.at - a.at; });
+    return out;
+  }
+  function qcStealZoneRefresh() {
+    try { if (alive()) { renderZonePane(); renderPane(); } } catch (e) {}
+  }
+  H.stealBox = H.stealBox || {};
+  H.stealBox.qchat = { list: qcStealMsgs, inject: qcStealInject };
+  H.stealMomentBox = H.stealMomentBox || {};
+  H.stealMomentBox.qchat = {
+    posts: qcStealMomentPosts,
+    like: function (cid, pid, via, force) {
+      try { if (!DB) loadDb(); } catch (e) {}
+      if (!DB) return false;
+      const p = (DB.zoneFeedPosts || []).filter(function (x) { return x && x.id === pid && String(x.cid) === String(cid); })[0];
+      if (!p) return false;
+      if (!Array.isArray(DB.zoneLikes)) DB.zoneLikes = [];
+      const has = DB.zoneLikes.indexOf(pid) >= 0;
+      if (has && !force) return false;
+      if (!has) DB.zoneLikes.push(pid);
+      if (!DB.zoneLikeVia) DB.zoneLikeVia = {};
+      DB.zoneLikeVia[pid] = {
+        at: Date.now(), viaPhone: 1, viaSender: 'contact',
+        viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+      };
+      saveNow();
+      qcStealZoneRefresh();
+      return true;
+    },
+    comment: function (cid, pid, text, via) {
+      try { if (!DB) loadDb(); } catch (e) {}
+      if (!DB) return false;
+      const p = (DB.zoneFeedPosts || []).filter(function (x) { return x && x.id === pid && String(x.cid) === String(cid); })[0];
+      if (!p) return false;
+      const t = String(text || '').trim().slice(0, 200);
+      if (!t) return false;
+      if (!DB.zoneComments) DB.zoneComments = {};
+      if (!Array.isArray(DB.zoneComments[pid])) DB.zoneComments[pid] = [];
+      DB.zoneComments[pid].push({
+        id: uid('zc'), cid: 'me', text: t, at: Date.now(),
+        viaPhone: 1, viaSender: 'contact',
+        viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+      });
+      if (DB.zoneComments[pid].length > 50) DB.zoneComments[pid].splice(0, DB.zoneComments[pid].length - 50);
+      saveNow();
+      qcStealZoneRefresh();
+      return true;
+    },
+    post: function (cid, text, via) {
+      try { if (!DB) loadDb(); } catch (e) {}
+      if (!DB) return null;
+      const t = String(text || '').trim().slice(0, 500);
+      if (!t) return null;
+      if (!Array.isArray(DB.zonePosts)) DB.zonePosts = [];
+      const at = Date.now();
+      const post = {
+        id: uid('zp'), text: t, img: '', imgs: [], at: at, likes: 0, likers: [],
+        viaPhone: 1, viaSender: 'contact',
+        viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+      };
+      DB.zonePosts.push(post);
+      if (DB.zonePosts.length > 50) DB.zonePosts.splice(0, DB.zonePosts.length - 50);
+      saveNow();
+      qcStealZoneRefresh();
+      return post;
+    },
+    refresh: qcStealZoneRefresh
+  };
 
   if (H) {
     H.chatboxView = H.chatboxView || {};

@@ -200,6 +200,21 @@ const vMsg = Q.normMsg({ from: 'me', kind: 'video', src: 'mref:v1', poster: 'mre
 ok('视频消息归一化保留 src / 封面 / 时长', !!vMsg && vMsg.kind === 'video' && vMsg.src === 'mref:v1' && vMsg.poster === 'mref:p1' && vMsg.dur === 12.5 && vMsg.text === '视频');
 ok('视频消息没有 src 会被丢弃', Q.normMsg({ from: 'me', kind: 'video', poster: 'mref:p1' }) === null);
 
+console.log('偷拿手机（via 字段保留）');
+const stealMsg = Q.normMsg({ from: 'me', kind: 'text', text: '代发', viaPhone: 1, viaSender: 'contact', viaSenderId: 'ta', viaSenderName: 'TA' });
+ok('消息保留真实按键人', !!stealMsg && stealMsg.viaPhone === 1 && stealMsg.viaSender === 'contact' && stealMsg.viaSenderId === 'ta' && stealMsg.viaSenderName === 'TA');
+const sz = Q.normDb({
+  zonePosts: [{ id: 'p1', text: '代发动态', at: 10, viaPhone: 1, viaSender: 'contact', viaSenderId: 'ta', viaSenderName: 'TA' }],
+  zoneFeedPosts: [{ id: 'f1', cid: 'ta', text: 'TA 动态', at: 5 }],
+  zoneLikes: ['f1'],
+  zoneLikeVia: { f1: { at: 11, viaPhone: 1, viaSender: 'contact', viaSenderId: 'ta', viaSenderName: 'TA' } },
+  zoneComments: { f1: [{ id: 'c1', cid: 'me', text: '评', at: 12, viaPhone: 1, viaSender: 'contact', viaSenderId: 'ta', viaSenderName: 'TA' }] }
+});
+ok('说说代发保留 via 字段', sz.zonePosts[0].viaPhone === 1 && sz.zonePosts[0].viaSenderId === 'ta' && sz.zonePosts[0].viaSenderName === 'TA');
+ok('偷赞按键人 zoneLikeVia 归一化保留', !!sz.zoneLikeVia.f1 && sz.zoneLikeVia.f1.viaPhone === 1 && sz.zoneLikeVia.f1.viaSender === 'contact' && sz.zoneLikeVia.f1.viaSenderName === 'TA');
+ok('评论保留 via 字段', sz.zoneComments.f1[0].viaPhone === 1 && sz.zoneComments.f1[0].viaSenderId === 'ta' && sz.zoneComments.f1[0].viaSenderName === 'TA');
+ok('非法 zoneLikeVia 被丢弃', Object.keys(Q.normDb({ zoneLikeVia: { bad: {} } }).zoneLikeVia).length === 0);
+
 if (failed) {
   console.log('\nQChat 规则单测失败：' + failed + ' 项');
   process.exit(1);

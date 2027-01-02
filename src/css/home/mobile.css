@@ -134,6 +134,39 @@ html.perf-lite .nv-card::before,
 html.perf-lite .nh-card::before,
 html.perf-lite .panel::before{display:none!important}
 
+/* 中档（iOS 16+ / 中配安卓）：只砍最贵的合成开销——纸面颗粒（feTurbulence 贴图）、
+   实时毛玻璃、will-change 合成层、阴影 / 滤镜持续动画；卡片渐变与常规动效保留 */
+html.perf-mid .grain,
+html.perf-mid .home-wall::before,
+html.perf-mid .w-card::before,
+html.perf-mid .p2-card::before,
+html.perf-mid .cw-card::before,
+html.perf-mid .p3-mini::before,
+html.perf-mid .p4-games::before,
+html.perf-mid .p3-card::before,
+html.perf-mid .mg-stage::before,
+html.perf-mid .notice-card::before,
+html.perf-mid .nv-card::before,
+html.perf-mid .nh-card::before,
+html.perf-mid .panel::before{display:none!important}
+html.perf-mid *,
+html.perf-mid *::before,
+html.perf-mid *::after{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+  will-change:auto!important;
+}
+html.perf-mid .hb-heart svg,
+html.perf-mid .hb-heart::after,
+html.perf-mid .cmp-ta-pin::after,
+html.perf-mid .home-notice.has-update .hn-dot,
+html.perf-mid .notice-card.scrollable:not(.scroll-end) .notice-cue,
+html.perf-mid .vc-card.vc-card-gift::after,
+html.perf-mid .vc-status-page::before,
+html.perf-mid .vc-status-page::after{animation:none!important}
+html.perf-mid .hb-heart svg{box-shadow:none!important}
+html.perf-mid .p2-sun-art{filter:none!important}
+
 /* 流畅模式 + 旧 iOS / 低配：全量去掉实时毛玻璃（面板 / 设置 / 应用内部一并覆盖）与 will-change 合成层 */
 html.perf-lite *,
 html.perf-lite *::before,
@@ -205,3 +238,27 @@ html.perf-lite .wxa-main-r .wxa-ic,
 html.perf-lite .vc-card.vc-card-gift::after,
 html.perf-lite .vc-status-page::before,
 html.perf-lite .vc-status-page::after{animation:none!important}
+
+/* iOS WebKit：content-visibility:auto 在滚动锚点 / 键盘让位上容易跳动（iOS 18 才支持），
+   iOS 上统一退回常规布局，别让长列表滚动位置莫名回弹 */
+html.is-ios .ch-card,
+html.is-ios .gfs-card,
+html.is-ios .mu-row,
+html.is-ios .fav-msgs > *,
+html.is-ios .vc-msg,
+html.is-ios .qc-msg,
+html.is-ios .tc-msg,
+html.is-ios .sms-row,
+html.is-ios .wx-feed-item,
+html.is-ios .wx-rec-item,
+html.is-ios .wx-rvitem,
+html.is-ios .pg-touch .tc-rec,
+html.is-ios .pg-touch .tc-lib-card,
+html.is-ios .pg-touch .tc-tl-item,
+html.is-ios .x-item,
+html.is-ios .panel[data-app="settings"] .rp-card,
+html.is-ios .panel[data-app="checkin"] .ck-card,
+html.is-ios .panel[data-app="heartbeat"] .hb-card{
+  content-visibility:visible!important;
+  contain-intrinsic-size:none!important;
+}

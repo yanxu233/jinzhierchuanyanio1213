@@ -63,7 +63,7 @@
     const bestEl = root.querySelector('#mg-pop-best');
     const bestLvlEl = root.querySelector('#mg-pop-bestlvl');
     const restartBtn = root.querySelector('#mg-pop-restart');
-    M.bindSound(root);
+    M.bindSound(root, 'pop');
 
     let diff = M.diffOf('pop');
     let cells = [];

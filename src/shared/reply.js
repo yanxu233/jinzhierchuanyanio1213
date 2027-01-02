@@ -53,9 +53,13 @@ window.Y = window.Y || {};
     steal: {
       on: true, pct: 18, cool: 20, coolUnit: 'min', cards: true, mine: true, fwd: true,
       like: true, comment: true, repost: true, post: true,
-      /* 多联系人：谁抢手机 / 发到哪个渠道 / 各动作概率；空对象＝所有联系人等权 */
+      /* 多联系人：谁抢手机 / 发到哪个渠道 / 各动作概率；空对象＝所有联系人等权。
+         7 个聊天框权重：旧三框沿用 chatPct/smsPct/dmPct 默认 34/33/33；新四框默认 0。
+         3 个动态页权重：momentXPct=站内动态 / momentVchatPct / momentQchatPct，默认只动站内动态。 */
       contactWeights: {}, chatPct: 34, smsPct: 33, dmPct: 33,
+      qchatPct: 0, vchatPct: 0, tchatPct: 0, musicPct: 0,
       likePct: 100, commentPct: 100, repostPct: 100, postPct: 100, momentPct: 50,
+      momentXPct: 100, momentVchatPct: 0, momentQchatPct: 0,
       /* 定时偷拿默认关闭，需要时再打开；间隔默认 30 分钟 */
       timerOn: false, timerMin: 30, timerMinUnit: 'min', timerPct: 8
     },
@@ -204,11 +208,18 @@ window.Y = window.Y || {};
       chatPct: num(o.chatPct, def.chatPct == null ? 34 : def.chatPct, 0, 100),
       smsPct: num(o.smsPct, def.smsPct == null ? 33 : def.smsPct, 0, 100),
       dmPct: num(o.dmPct, def.dmPct == null ? 33 : def.dmPct, 0, 100),
+      qchatPct: num(o.qchatPct, def.qchatPct == null ? 0 : def.qchatPct, 0, 100),
+      vchatPct: num(o.vchatPct, def.vchatPct == null ? 0 : def.vchatPct, 0, 100),
+      tchatPct: num(o.tchatPct, def.tchatPct == null ? 0 : def.tchatPct, 0, 100),
+      musicPct: num(o.musicPct, def.musicPct == null ? 0 : def.musicPct, 0, 100),
       likePct: num(o.likePct, def.likePct == null ? 100 : def.likePct, 0, 100),
       commentPct: num(o.commentPct, def.commentPct == null ? 100 : def.commentPct, 0, 100),
       repostPct: num(o.repostPct, def.repostPct == null ? 100 : def.repostPct, 0, 100),
       postPct: num(o.postPct, def.postPct == null ? 100 : def.postPct, 0, 100),
       momentPct: num(o.momentPct, def.momentPct == null ? 50 : def.momentPct, 0, 100),
+      momentXPct: num(o.momentXPct, def.momentXPct == null ? 100 : def.momentXPct, 0, 100),
+      momentVchatPct: num(o.momentVchatPct, def.momentVchatPct == null ? 0 : def.momentVchatPct, 0, 100),
+      momentQchatPct: num(o.momentQchatPct, def.momentQchatPct == null ? 0 : def.momentQchatPct, 0, 100),
       timerOn: timerOn,
       timerMin: timerMin,
       timerMinUnit: timerUnit,

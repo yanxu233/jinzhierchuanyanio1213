@@ -130,6 +130,7 @@
     return {
       v: 1,
       sound: true,
+      music: true,
       diff: 'easy',
       speed: 'slow',
       fast: false,
@@ -351,6 +352,7 @@
     const out = defaultData();
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
+    out.music = v.music !== false;
     out.diff = (R.DIFFS && R.DIFFS[v.diff]) ? v.diff : 'easy';
     out.speed = normSpeed(v.speed, v.fast);
     out.fast = out.speed === 'fast';
@@ -538,6 +540,24 @@
         break;
       case 'lose':
         [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0.22, { type: 'triangle', vol: 0.07, at: i * 0.12 }); });
+        break;
+      case 'sell':
+        tone(520, 0.09, { type: 'triangle', vol: 0.06 });
+        tone(390, 0.12, { type: 'triangle', vol: 0.055, at: 0.07 });
+        noise(0.04, { filter: 'bandpass', freq: 2500, q: 1.1, vol: 0.04, at: 0.02 });
+        break;
+      case 'auction':
+        noise(0.05, { filter: 'lowpass', freq: 620, vol: 0.11 });
+        tone(180, 0.1, { type: 'triangle', to: 120, vol: 0.07 });
+        tone(740, 0.14, { type: 'triangle', vol: 0.055, at: 0.12 });
+        break;
+      case 'trade':
+        tone(587, 0.1, { type: 'triangle', vol: 0.06 });
+        tone(784, 0.13, { type: 'sine', vol: 0.05, at: 0.08 });
+        break;
+      case 'bankrupt':
+        noise(0.22, { filter: 'lowpass', freq: 320, vol: 0.12 });
+        [330, 262, 196].forEach(function (f, i) { tone(f, 0.24, { type: 'sawtooth', vol: 0.045, at: i * 0.13 }); });
         break;
     }
   }
@@ -1370,7 +1390,7 @@
       if (buyer >= 0 && R.buyProperty(g, buyer, tile.i, price)) {
         R.log(g, '拍卖：' + g.players[buyer].name + ' 以 8 折 ' + price + ' 元拍下了「' + tile.name + '」。');
         toast(g.players[buyer].name + ' 拍下了「' + tile.name + '」');
-        sfx('buy');
+        sfx('auction');
       } else {
         R.log(g, '「' + tile.name + '」拍卖流拍，暂时无人接手。');
         toast('拍卖流拍');
@@ -1398,7 +1418,7 @@
         return false;
       }
       toast('以 ' + money(pd.price) + ' 把「' + (tile ? tile.name : '') + '」卖给 ' + (fromP ? fromP.name : '对手'));
-      sfx('buy');
+      sfx('trade');
     } else {
       if (!g.tradeTrust) g.tradeTrust = {};
       g.tradeTrust[pd.from] = Math.max(-3, (Number(g.tradeTrust[pd.from]) || 0) - 1);
@@ -1481,7 +1501,7 @@
     if (!amount) { toast('现在不能变卖这块地'); return false; }
     UI.bankruptConfirm = false;
     toast('变卖「' + tile.name + '」回收 ' + money(amount));
-    sfx('buy');
+    sfx('sell');
     save();
     return true;
   }
@@ -1542,6 +1562,7 @@
     UI.raiseOpen = true;
     UI.bankruptConfirm = false;
     R.log(g, '你决定不再筹钱，宣告破产。');
+    sfx('bankrupt');
     if (reason === 'event') {
       const ev = R.eventById(eventId);
       if (ev) R.applyEventDef(g, 0, ev, { rng: Math.random });
@@ -1592,7 +1613,7 @@
     UI.tileDetail = null;
     UI.bankruptConfirm = false;
     toast('变卖「' + tile.name + '」回收 ' + money(amount));
-    sfx('buy');
+    sfx('sell');
     save();
     return true;
   }
@@ -1606,7 +1627,7 @@
     const amount = R.mortgageProperty(g, 0, tileIdx);
     if (!amount) { toast('现在不能抵押这块地'); return false; }
     toast('抵押「' + tile.name + '」获得 ' + money(amount));
-    sfx('buy'); save(); return true;
+    sfx('sell'); save(); return true;
   }
   function userRedeemFromSheet(tileIdx) {
     const g = room() && room().game;
@@ -1637,7 +1658,7 @@
     }
     R.executeTrade(g, 0, owner, tileIdx, offer);
     toast('交易成功：' + money(offer) + ' 买下「' + tile.name + '」');
-    sfx('buy'); save(); return true;
+    sfx('trade'); save(); return true;
   }
 
   /* ---------------- 定时器 / 多标签互斥 ---------------- */
@@ -1801,6 +1822,31 @@
     else if (!sys.on) label = '系统静音';
     else if (!(sys.vol > 0)) label = '系统音量为0';
     return '<button class="mp-sound-btn' + (audible ? ' on' : ' off') + '" type="button" data-mp-sound aria-pressed="' + (local ? 'true' : 'false') + '" aria-label="' + (local ? '关闭大富翁音效' : '开启大富翁音效') + '"><span>♪</span><em>' + label + '</em></button>';
+  }
+  function musicBtnHtml() {
+    const local = !!(DB && DB.music !== false);
+    const sys = sysSound();
+    const audible = local && DB.sound !== false && sys.on && sys.vol > 0;
+    let label = '音乐开';
+    if (!local) label = '音乐关';
+    else if (!sys.on || !(sys.vol > 0) || DB.sound === false) label = '静音';
+    return '<button class="mp-sound-btn mp-music-btn' + (audible ? ' on' : ' off') + '" type="button" data-mp-music aria-pressed="' + (local ? 'true' : 'false') + '" aria-label="' + (local ? '关闭大富翁背景音乐' : '开启大富翁背景音乐') + '"><span>♫</span><em>' + label + '</em></button>';
+  }
+  /* 背景音乐：走八款游戏共用的 YanioMini.bgmPlay 合成曲库 */
+  function musicOpts() {
+    return {
+      active: function () { return isActive(); },
+      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false); },
+      vol: function () { return 70; }
+    };
+  }
+  function syncMusic() {
+    if (!RAND || typeof RAND.bgmPlay !== 'function') return;
+    if (isActive() && DB && DB.music !== false && DB.sound !== false) RAND.bgmPlay('monopoly', musicOpts());
+    else if (typeof RAND.bgmStop === 'function') RAND.bgmStop('monopoly');
+  }
+  function refreshMusic() {
+    if (RAND && typeof RAND.bgmRefresh === 'function') RAND.bgmRefresh();
   }
   function fastBtnHtml() {
     const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
@@ -2305,7 +2351,7 @@
     return '<div class="mp mp-game' + (zoom ? ' mp-zoomed' : '') + speedCls() + '">' +
       '<div class="mp-game-top">' +
         '<span class="mp-roomcode">房间 #' + esc(r.code) + ' · ' + esc(R.mapOf(g).name) + ' · 难度 ' + esc((R.DIFFS[R.normalizeDiff(g.diff)] || R.DIFFS.normal).label) + ' · 速度 <span data-mp-speed-label>' + esc(SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'].label) + '</span>' + (g.turnLimit ? ' · 限 ' + g.turnLimit + ' 次行动' : '') + '</span>' +
-        '<span class="mp-game-top-right">' + soundBtnHtml() + fastBtnHtml() + autoBtnHtml() +
+        '<span class="mp-game-top-right">' + soundBtnHtml() + musicBtnHtml() + fastBtnHtml() + autoBtnHtml() +
           (botTurn ? '<button class="mp-op-btn" type="button" data-mp-ff>快进</button>' : '') +
           (g.phase === 'over' ? '' : '<button class="mp-op-btn mp-zoom-btn" type="button" data-mp-zoom aria-label="放大地图" title="放大地图">⤢<span class="mp-zoom-label">放大</span></button>') +
           '<button class="mp-op-btn" type="button" data-mp-end>结束本局</button></span>' +
@@ -2418,7 +2464,7 @@
     return '<div class="mp mp-room' + speedCls() + '">' +
       '<section class="mp-panel mp-room-card">' +
         '<div class="mp-room-head"><div><span class="mp-kicker">我的房间</span><b class="mp-room-code">#' + esc(r.code) + '</b></div>' +
-          '<span class="mp-room-side">' + soundBtnHtml() + fastBtnHtml() + '<span class="mp-room-count">' + ready + ' / 4 人</span></span></div>' +
+          '<span class="mp-room-side">' + soundBtnHtml() + musicBtnHtml() + fastBtnHtml() + '<span class="mp-room-count">' + ready + ' / 4 人</span></span></div>' +
         '<div class="mp-seat me">' +
           '<div class="mp-seat-top">' + avatarHtml(myName(), myAvatar(), 'md') +
             '<div class="mp-seat-main"><span class="mp-seat-no">1 号位</span><b>' + esc(myName()) + '</b></div>' +
@@ -2457,7 +2503,7 @@
         '<p>掷骰子、买地、升级、收租；开房间拉通讯录联系人，最多 4 人同桌，可选小 / 中 / 大地图。</p>' +
         '<div class="mp-hero-art" aria-hidden="true"><span class="mp-art-tile">地</span><span class="mp-art-die d1">⚄</span><span class="mp-art-die d2">⚂</span></div>' +
         '<span class="mp-hero-actions"><button class="mp-btn primary big" type="button" data-mp-create>开房间</button>' +
-          '<span class="mp-hero-toggles">' + soundBtnHtml() + fastBtnHtml() + '</span></span>' +
+          '<span class="mp-hero-toggles">' + soundBtnHtml() + musicBtnHtml() + fastBtnHtml() + '</span></span>' +
       '</section>' +
       '<section class="mp-panel mp-map-panel">' +
         '<span class="mp-kicker">选择地图</span>' + mapPickerHtml(d.map) +
@@ -2793,7 +2839,7 @@
       }
     }
     if (UI.animating && e.target && e.target.closest && e.target.closest('.mp-game')) {
-      const exempt = e.target.closest('[data-mp-sound],[data-mp-speed-cycle],[data-mp-speed-opt],[data-mp-diff-opt],[data-mp-auto],[data-mp-ff],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
+      const exempt = e.target.closest('[data-mp-sound],[data-mp-music],[data-mp-speed-cycle],[data-mp-speed-opt],[data-mp-diff-opt],[data-mp-auto],[data-mp-ff],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
       if (!exempt) { skipMoveAnim(); return; }
     }
     const b = e.target && e.target.closest ? e.target.closest('button') : null;
@@ -2810,7 +2856,17 @@
       finishAnimBeforeToggle();
       DB.sound = !(DB.sound !== false);
       save();
+      refreshMusic();
       if (DB.sound) sfx('click');
+      renderRoot();
+      return;
+    }
+    if (ds.mpMusic != null) {
+      finishAnimBeforeToggle();
+      DB.music = !(DB.music !== false);
+      save();
+      refreshMusic();
+      if (DB.music && DB.sound !== false) sfx('click');
       renderRoot();
       return;
     }
@@ -3079,6 +3135,7 @@
       if (isActive()) renderRoot();
     });
     renderRoot();
+    syncMusic();
   }
 
   window.addEventListener('yanio:panel-close', function () {

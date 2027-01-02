@@ -1628,3 +1628,8 @@ body.night .vc-app:not(.is-light) .vc-hr, .vc-app.is-dark .vc-hr{color:rgba(255,
 }
 @media (prefers-reduced-motion:reduce){.vc-hr svg{animation:none}}
 html.perf-lite .vc-hr svg{animation:none!important;box-shadow:none!important}
+
+.vc-via{margin-top:2px;font-size:9px}
+.vc-post-name + .vc-via{margin:0 0 0 5px;font-size:9px}
+.vc-post-likes .vc-via{margin:0 0 0 5px}
+.vc-post-comments .vc-via{margin:0 4px 0 0}

@@ -307,6 +307,17 @@
     if (POV) return povUserName();
     try { const CC = C(); return (CC && CC.name && CC.name(cid, 'chat')) || '联系人'; } catch (e) { return '联系人'; }
   }
+  /* 当前视角里「我」自己的显示名（桌面＝用户名片；手机视角＝联系人机主） */
+  function tcMeName() {
+    if (POV) return povOwnerName(UI.cid || povOwnerCid());
+    try {
+      const ID = window.Y && window.Y.store && window.Y.store.identity;
+      const v = ID && typeof ID.get === 'function' ? ID.get('chat') : null;
+      const n = v && v.me ? String(v.me).trim() : '';
+      if (n && n !== '我' && n !== '序') return n;
+    } catch (e) {}
+    return '用户';
+  }
   function personGlyph() {
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="p-head" cx="12" cy="8.2" r="3.3"/><path class="p-body" d="M6.1 19.8c0-3.7 2.7-5.7 5.9-5.7s5.9 2 5.9 5.7v.3H6.1z"/></svg>';
   }
@@ -1366,9 +1377,11 @@
       const av = me ? '' : (first ? avatarHtml(cid) : '<span class="tc-ava ghost">' + personGlyph() + '</span>');
       const name = (!me && first) ? '<div class="tc-name">' + esc(contactName(cid)) + '</div>' : '';
       const time = last ? '<span class="tc-time">' + timeStr(at) + '</span>' : '';
+      const viaMark = (m.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml) ? Y.util.viaMarkHtml(m, me ? contactName(cid) : tcMeName(), 'tc-via') : '';
       html += '<div class="tc-msg' + (me ? ' tc-me' : '') + '" data-mid="' + esc(m.id || '') + '">' + av +
         '<div class="tc-col">' + name +
           '<div class="' + bubCls + '">' + bubbleHtml(m, cid) + '</div>' +
+          viaMark +
           (m.fav ? '<span class="tc-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '') +
           tcHeartHtml(cid, m, me) +
         '</div>' + time + '</div>';
@@ -2944,6 +2957,80 @@
   } else {
     try { window.addEventListener('storage', function (e) { if (e && e.key === TC_KEY && alive()) renderAll(false); }); } catch (e) {}
   }
+
+  /* 偷拿手机桥接：tchat 会话转给桌面偷拿调度写入，不触发自动回复 / 转发 */
+  function tcStealMsgs(cid) {
+    const d = docOf(cid);
+    const out = [];
+    (d.messages || []).forEach(function (m) {
+      if (!m || !m.from || m.recalled) return;
+      const kind = m.kind || 'text';
+      if (kind === 'quiet' || kind === 'poke' || kind === 'recall' || m.from === 'sys') return;
+      const g = { from: m.from === 'me' ? 'me' : 'ta', kind: 'text', text: String(m.text || '') };
+      if (m.viaPhone) g.viaPhone = 1;
+      if (kind === 'text') {
+        if (!g.text.trim()) return;
+      } else if (kind === 'emoji') {
+        g.kind = 'emoji';
+        if (!g.text.trim()) return;
+        if (m.big) g.big = 1;
+      } else if (kind === 'image' || kind === 'sticker') {
+        const ref = String(m.img || m.src || '');
+        if (!ref) return;
+        g.kind = kind === 'sticker' || m.sticker ? 'sticker' : 'image';
+        g.img = ref; g.src = ref;
+        if (kind === 'sticker' || m.sticker) g.sticker = 1;
+        g.text = m.text || '';
+      } else if (kind === 'voice') {
+        g.kind = 'voice'; g.dur = Number(m.dur || (m.voice && m.voice.dur)) || 3;
+        g.audio = String(m.audio || (m.voice && m.voice.audio) || '');
+        g.text = m.text || '语音';
+      } else return;
+      out.push(g);
+    });
+    return out;
+  }
+  function tcStealInject(cid, item, via) {
+    if (!cid || !item) return null;
+    const k = item.kind || 'text';
+    let fields = null;
+    if (k === 'text' || k === 'card') {
+      const t = String(item.text || '').trim();
+      if (!t) return null;
+      fields = { kind: 'text', text: t.slice(0, 1000) };
+    } else if (k === 'emoji') {
+      const t = String(item.text || '').trim();
+      if (!t) return null;
+      fields = { kind: 'emoji', text: t.slice(0, 60) };
+      if (item.big) fields.big = 1;
+    } else if (k === 'sticker' || k === 'image' || k === 'gif') {
+      const ref = String(item.img || item.src || '').trim();
+      if (ref) {
+        fields = { kind: k === 'sticker' ? 'sticker' : 'image', img: ref, text: String(item.text || (k === 'sticker' ? '表情包' : '图片')).slice(0, 60) };
+        if (item.sticker || k === 'sticker') fields.sticker = 1;
+      } else if (item.text) fields = { kind: 'text', text: String(item.text).slice(0, 1000) };
+      else return null;
+    } else if (k === 'voice') {
+      fields = {
+        kind: 'voice', dur: Math.max(1, Math.min(60, Number(item.dur) || 3)),
+        audio: String(item.audio || '').slice(0, 300000), text: '语音'
+      };
+    } else return null;
+    const at = Date.now();
+    const m = pushMsg(cid, 'me', Object.assign({
+      at: at, viaPhone: 1, viaSender: 'contact',
+      viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+    }, fields));
+    if (!m) return null;
+    try {
+      if (alive() && String(UI.cid) === String(cid)) renderMessages(true);
+      else if (alive()) renderAll(false);
+      window.dispatchEvent(new CustomEvent('yanio-state-write', { detail: { key: TC_KEY } }));
+    } catch (e) {}
+    return m;
+  }
+  H.stealBox = H.stealBox || {};
+  H.stealBox.tchat = { list: tcStealMsgs, inject: tcStealInject };
 
   H.chatboxView = H.chatboxView || {};
   H.chatboxView.tchat = function (cid) { return viewingChat(cid); };

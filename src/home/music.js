@@ -124,6 +124,7 @@
     excerptPending: null,
     srcList: [],
     srcIdx: 0,
+    srcTid: '',
     fallbackBusy: false,
     apiRetried: false,
     playOpts: null
@@ -535,10 +536,11 @@
     }, msg || {});
     const nm = normDmMsg(m);
     if (!nm) return null;
-    if (nm.from === 'me' && nm.type === 'video' && nm.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
+    const noOut = !!(opts && opts.noOutgoing);
+    if (!noOut && nm.from === 'me' && nm.type === 'video' && nm.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(nm.img, '音乐私信视频', { kind: 'video', thumb: String(nm.poster || '') }); } catch (e) {}
     }
-    if (nm.from === 'me' && nm.type === 'img' && nm.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
+    if (!noOut && nm.from === 'me' && nm.type === 'img' && nm.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(nm.img, nm.text || '私信图片'); } catch (e) {}
     }
     th.messages.push(nm);
@@ -554,7 +556,7 @@
       th.unread = Math.min(99, (Number(th.unread) || 0) + 1);
     }
     if (!(opts && opts.noSave)) saveSoon();
-    if (nm.from === 'me') {
+    if (nm.from === 'me' && !noOut) {
       markMusicActive(cid);
       relayOutgoing(cid, nm);
       if (nm.type === 'text' && H.social && typeof H.social.onUserMessage === 'function') {
@@ -873,6 +875,9 @@
     }
     if (m && m.fwd) o.fwd = String(m.fwd).slice(0, 20);
     if (m && m.viaPhone) o.viaPhone = 1;
+    if (m && m.viaSender) o.viaSender = String(m.viaSender).slice(0, 20);
+    if (m && m.viaSenderId) o.viaSenderId = String(m.viaSenderId).slice(0, 64);
+    if (m && m.viaSenderName) o.viaSenderName = String(m.viaSenderName).slice(0, 80);
     if (m && m.fwdVia) o.fwdVia = String(m.fwdVia).slice(0, 12);
     if (m && m.fwdCard && typeof m.fwdCard === 'object') {
       const ft = String(m.fwdCard.title || '').slice(0, 40);
@@ -1447,19 +1452,27 @@
     const nid = String(track.nid);
     const hit = ncmCacheGet(nid);
     if (hit) return hit;
-    const paths = [M.ncmSongUrlPath(nid, 'exhigh'), M.ncmSongUrlLegacyPath(nid)];
-    for (let i = 0; i < paths.length; i++) {
-      const path = paths[i];
-      if (!path) continue;
-      const txt = await ncmAsk(path, 9000);
-      if (!txt) continue;
-      const row = M.parseNcmSongUrl(txt);
-      if (row.url) {
-        ncmCachePut(nid, row);
-        return row.url;
-      }
-    }
-    return '';
+    const paths = [M.ncmSongUrlPath(nid, 'exhigh'), M.ncmSongUrlLegacyPath(nid)].filter(Boolean);
+    if (!paths.length) return '';
+    /* 两条接口路径并行竞速（不再串行排队）：谁先给出可用地址用谁；
+       整体只等一轮超时，接口慢 / 不通时快速落到官方免费外链，
+       避免起播 / 切歌被串行超时拖到十几秒（iOS / 弱网设备上曾表现为约 20 秒延迟） */
+    return await new Promise(function (resolve) {
+      let left = paths.length;
+      const done = new Array(paths.length);
+      paths.forEach(function (path, i) {
+        ncmAsk(path, 7000).then(function (txt) {
+          const row = txt ? M.parseNcmSongUrl(txt) : null;
+          done[i] = row;
+          if (row && row.url) { ncmCachePut(nid, row); resolve(row.url); return; }
+          left--;
+          if (left <= 0) resolve('');
+        }, function () {
+          left--;
+          if (left <= 0) resolve('');
+        });
+      });
+    });
   }
   function syncProfile(force) {
     if (!DB.ncmCookie) { DB.ncmProfile = null; saveSoon(); return Promise.resolve(null); }
@@ -2375,6 +2388,7 @@
         if (token !== UI.token) return;
         if (fresh && fresh !== failedUrl) {
           UI.srcList = [fresh];
+          UI.srcTid = track.id;
           if (outer && outer !== fresh) UI.srcList.push(outer);
           UI.srcIdx = 0;
           UI.fallbackBusy = false;
@@ -2403,12 +2417,16 @@
     opts = opts || {};
     clearPauseTimer();
     const audio = ensureAudio();
+    /* 切歌同一拍内立刻停旧音频：标题切过去声音必须跟上，不给「歌名是新歌、耳朵还是旧歌」的窗口
+       （此前只在 await 接口后才换 src，接口慢 / 不通的设备上旧歌会一直响到超时） */
+    if (!audio.paused) { try { audio.pause(); } catch (e) {} }
     UI.token++;
     const token = UI.token;
     UI.loading = true;
     UI.fallbackBusy = false;
     UI.apiRetried = false;
     UI.srcList = [];
+    UI.srcTid = '';
     UI.srcIdx = 0;
     UI.playOpts = opts;
     if (opts.queueIds && opts.queueIds.length) {
@@ -2432,6 +2450,7 @@
       : ((track.source === 'ncm' && track.nid && !ncmHasApi()) ? M.ncmOuterUrl(track.nid) : '');
     if (fastUrl) {
       UI.srcList = [fastUrl];
+      UI.srcTid = track.id;
       UI.srcIdx = 0;
       loadAndPlay(token, track, startAt);
       if (track.source === 'ncm') ensureLyrics(track).then(function () { if (token !== UI.token) return; });
@@ -2448,6 +2467,7 @@
         return;
       }
       UI.srcList = urls;
+      UI.srcTid = track.id;
       UI.srcIdx = 0;
       loadAndPlay(token, track, startAt);
       if (track.source === 'ncm') ensureLyrics(track).then(function () { if (token !== UI.token) return; });
@@ -2476,7 +2496,7 @@
         if (audio.ended) { try { audio.currentTime = 0; } catch (e) {} }
         audio.play().then(function () { UI.playing = true; UI.loading = false; paintPlayState(); notifyWidget(true); }, function (err) {
           if (err && err.name === 'NotAllowedError') toast('点一下播放键继续');
-          else { UI.srcIdx = 0; UI.fallbackBusy = false; if (UI.srcList.length) loadAndPlay(UI.token, t, Number(DB.currentTime) || 0); else playTrack(t.id, { at: Number(DB.currentTime) || 0, resume: true, keepTime: true, keepQueue: true }); }
+          else { UI.fallbackBusy = false; /* 只复用仍属于当前这首歌的地址列表，旧歌的列表不能配新歌标题 */ if (UI.srcTid === t.id && UI.srcIdx < UI.srcList.length) { UI.srcIdx = 0; loadAndPlay(UI.token, t, Number(DB.currentTime) || 0); } else playTrack(t.id, { at: Number(DB.currentTime) || 0, resume: true, keepTime: true, keepQueue: true }); }
           notifyWidget(true);
         });
       } else {
@@ -4773,11 +4793,12 @@
       inner = '<div class="mu-dm-bubble">' + qHtml + esc(m.text || '').replace(/\n/g, '<br>') + speak + '</div>';
     }
     const fwdMark = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
+    const viaMark = (m.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml) ? Y.util.viaMarkHtml(m, mine ? contactName(cid) : myDisplayName(), 'mu-dm-via') : '';
     const favMark = m.fav ? '<span class="mu-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '';
     const heartHtml = dmMusicHeartHtml(cid, m);
     return '<div class="mu-dm-msg' + (isNew ? ' mu-dm-new' : '') + ' ' + (mine ? 'from-me' : 'from-ta') + '" data-mi="' + mi + '">' +
       (!mine ? avatarHtml(cid, 'mu-ava sm') : '') +
-      '<div class="mu-dm-col' + (heartHtml ? ' has-hr' : '') + '">' + inner + heartHtml + '</div>' +
+      '<div class="mu-dm-col' + (heartHtml ? ' has-hr' : '') + '">' + inner + viaMark + heartHtml + '</div>' +
       fwdMark + favMark +
       (mine ? myAvatarHtml('mu-ava sm') : '') + '</div>';
   }
@@ -7073,6 +7094,59 @@
       musicBgKick();
     });
   }
+  /* 偷拿手机桥接：音乐私信转给桌面偷拿调度写入，不触发自动回复 / 转发 / 社交 */
+  function muStealMsgs(cid) {
+    try { if (!DB) loadDb(); } catch (e) {}
+    const th = DB && DB.dms && DB.dms[cid];
+    if (!th || !Array.isArray(th.messages)) return [];
+    const out = [];
+    th.messages.forEach(function (m) {
+      if (!m || m.recalled || m.from === 'sys' || m.type === 'sys') return;
+      const g = { from: m.from === 'me' ? 'me' : 'ta', kind: 'text', text: String(m.text || '') };
+      if (m.viaPhone) g.viaPhone = 1;
+      if (m.type === 'img') {
+        const src = String(m.img || '');
+        if (!src) return;
+        g.kind = 'image'; g.img = src; g.src = src; g.text = m.text || '图片';
+      } else if (!m.type || m.type === 'text') {
+        if (!g.text.trim()) return;
+      } else return;
+      out.push(g);
+    });
+    return out;
+  }
+  function muStealInject(cid, item, via) {
+    try { if (!DB) loadDb(); } catch (e) {}
+    if (!cid || !item) return null;
+    const k = item.kind || 'text';
+    let payload = null;
+    if (k === 'text' || k === 'card' || k === 'emoji') {
+      const t = String(item.text || '').trim();
+      if (!t) return null;
+      payload = { from: 'me', type: 'text', text: t.slice(0, 600) };
+    } else if (k === 'sticker' || k === 'image' || k === 'gif') {
+      const ref = String(item.img || item.src || '').trim();
+      if (ref) payload = { from: 'me', type: 'img', img: ref, text: String(item.text || '图片').slice(0, 80) };
+      else if (item.text) payload = { from: 'me', type: 'text', text: String(item.text).slice(0, 600) };
+      else return null;
+    } else if (k === 'voice') {
+      payload = { from: 'me', type: 'text', text: '[语音]' };
+    } else return null;
+    const at = Date.now();
+    const m = dmPush(cid, Object.assign({
+      at: at, viaPhone: 1, viaSender: 'contact',
+      viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+    }, payload), { silent: true, noOutgoing: true });
+    if (!m) return null;
+    saveNow();
+    try {
+      if (alive() && UI.tab === 'dm' && String(UI.dmCid) === String(cid)) paintDmThread();
+    } catch (e) {}
+    return m;
+  }
+  H.stealBox = H.stealBox || {};
+  H.stealBox.music = { list: muStealMsgs, inject: muStealInject };
+
   if (H) {
     H.chatboxView = H.chatboxView || {};
     H.chatboxView.music = function (cid) {

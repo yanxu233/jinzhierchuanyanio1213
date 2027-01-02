@@ -96,3 +96,17 @@ html.perf-lite .sys-line{animation:none!important}
 html.perf-lite i.st-dot.tone-connecting,
 html.perf-lite .hr svg{animation:none!important}
 html.perf-lite .hr svg{box-shadow:none!important}
+
+/* 中档（iOS 16+ / 中配安卓）：去实时毛玻璃 / 颗粒贴图 / 头像滤镜 / will-change，
+   保留消息入场与状态动效（不整体停动画） */
+html.perf-mid *,
+html.perf-mid *::before,
+html.perf-mid *::after{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+  will-change:auto!important;
+}
+html.perf-mid .grain{display:none!important}
+html.perf-mid .avatar,
+html.perf-mid .avatar::before{filter:none!important}
+html.perf-mid .hr svg{box-shadow:none!important}

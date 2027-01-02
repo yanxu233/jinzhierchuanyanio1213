@@ -65,7 +65,7 @@
     const nextDot = root.querySelector('#mg-merge-next-dot');
     const nextName = root.querySelector('#mg-merge-next-name');
     const restartBtn = root.querySelector('#mg-merge-restart');
-    M.bindSound(root);
+    M.bindSound(root, 'merge');
 
     let balls = [], fx = [];
     let cur = 0, next = 1, score = 0, over = false, dangerT = 0;

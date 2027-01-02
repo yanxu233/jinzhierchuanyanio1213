@@ -12,10 +12,12 @@
   const Y = window.Y || {};
   const RK = Y.recordkit || {};
   const KEY = 'yanio.snow.v1';
-  /* 低配 / 旧版 WebKit 性能档：旧 iOS（<16）或核心 / 内存很低的设备，
-     雪迹画布跳过逐对象 SVG 滤镜与背景飘雪动画，画布场景改用轻量版；
-     高配设备与桌面浏览器观感不变。可用 window.__yanioPerfLite 显式覆盖。 */
-  let _perfLite = null;
+  /* 流畅模式档位（与 control.js / YanioPerfDetect 同一个口径）：low / mid / high。
+       · low  旧 iOS（<16）/ 低配 / 省流量 / 减少动效 / 运行掉帧：重滤镜、飘雪动画、分帧挂载全精简；
+       · mid  iOS 16+ 与中配安卓：只去 SVG 重滤镜（压痕 / 模糊 / 雪面颗粒）并改用轻量场景，保留常规动效；
+       · high 高配设备：完整雪迹效果。
+     window.__yanioPerfLite 显式覆盖；当前生效档也可从 window.__yanioPerfTier 读。 */
+  let _perfTier = null;
   function perfModeOn() {
     try {
       if (typeof window.__yanioPerfOn === 'boolean') return window.__yanioPerfOn;
@@ -29,41 +31,50 @@
     } catch (e) {}
     return true;
   }
-  function perfLite() {
-    /* 用户手动覆盖优先；其次看控制中心「流畅模式」开关（默认开），关闭后恢复完整雪地效果 */
+  function perfTier() {
     try {
-      if (window.__yanioPerfLite === true) return true;
-      if (window.__yanioPerfLite === false) return false;
+      if (window.__yanioPerfLite === true) return 'low';
+      if (window.__yanioPerfLite === false) return 'high';
+      if (window.__yanioPerfTier === 'low' || window.__yanioPerfTier === 'mid' || window.__yanioPerfTier === 'high') return window.__yanioPerfTier;
     } catch (e) {}
-    if (!perfModeOn()) return false;
+    if (!perfModeOn()) return 'high';
+    if (_perfTier) return _perfTier;
+    let tier = 'high';
     try {
       const ctl = window.YanioControl;
-      if (ctl && typeof ctl.perfLow === 'function') return !!ctl.perfLow();
-    } catch (e) {}
-    try {
-      const D = window.YanioPerfDetect;
-      if (D && typeof D.deviceLow === 'function') return (_perfLite = !!D.deviceLow());
-    } catch (e) {}
-    try {
-      const ua = String(navigator.userAgent || '');
-      const ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
-      /* 主要针对旧 iOS（iOS 15 及更早）的 WebKit；安卓 / 高配设备默认保留完整雪地效果 */
-      if (ios) {
-        const m = /OS (\d+)[_.](\d+)/.exec(ua);
-        if (m && Number(m[1]) < 16) return (_perfLite = true);
-        const vm = /Version\/(\d+)/.exec(ua);
-        if (!m && vm && Number(vm[1]) < 16) return (_perfLite = true);
+      if (ctl && typeof ctl.perfTier === 'function') tier = ctl.perfTier();
+      else if (ctl && typeof ctl.perfLow === 'function') tier = ctl.perfLow() ? 'low' : 'high';
+      else {
+        const D = window.YanioPerfDetect;
+        if (D && typeof D.deviceTier === 'function') tier = D.deviceTier();
+        else if (D && typeof D.deviceLow === 'function') tier = D.deviceLow() ? 'low' : 'high';
+        else {
+          const ua = String(navigator.userAgent || '');
+          const ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
+          if (ios) {
+            const m = /OS (\d+)[_.](\d+)/.exec(ua);
+            const vm = /Version\/(\d+)/.exec(ua);
+            const maj = m ? Number(m[1]) : (vm ? Number(vm[1]) : 0);
+            tier = (maj && maj < 16) ? 'low' : 'mid';
+          } else {
+            const hc = Number(navigator.hardwareConcurrency) || 0;
+            const dm = Number(navigator.deviceMemory) || 0;
+            const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            if ((hc && hc <= 2) || (dm && dm <= 2) || (c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || ''))))) tier = 'low';
+            else if (/Android|HarmonyOS|Mobile/i.test(ua) && ((hc && hc <= 4) || (dm && dm <= 4))) tier = 'mid';
+          }
+        }
       }
-      const hc = Number(navigator.hardwareConcurrency) || 0;
-      if (hc && hc <= 2) return (_perfLite = true);
-      const dm = Number(navigator.deviceMemory) || 0;
-      if (dm && dm <= 2) return (_perfLite = true);
-      const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-      if (c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || '')))) return (_perfLite = true);
     } catch (e) {}
-    return (_perfLite = false);
+    _perfTier = tier;
+    return tier;
   }
-  try { document.documentElement.classList.toggle('perf-lite', perfLite()); } catch (e) {}
+  function perfLite() { return perfTier() === 'low'; }
+  function perfMid() { const t = perfTier(); return t === 'low' || t === 'mid'; }
+  try {
+    document.documentElement.classList.toggle('perf-lite', perfLite());
+    document.documentElement.classList.toggle('perf-mid', perfMid());
+  } catch (e) {}
   function appOff(id) {
     try { return !!(window.Home && typeof window.Home.appInstalled === 'function' && !window.Home.appInstalled(id)); } catch (e) { return false; }
   }
@@ -1323,7 +1334,7 @@
     return '<svg class="xj-defs" width="0" height="0" aria-hidden="true" focusable="false">' +
       '<defs>' +
         '<linearGradient id="xjInk" gradientUnits="objectBoundingBox" x1="0" y1="0" x2="1" y2="1">' +
-          '<stop offset="0" stop-color="#466783"/><stop offset=".45" stop-color="#84a6bf"/><stop offset="1" stop-color="#557791"/>' +
+          '<stop offset="0" stop-color="#5f7b92"/><stop offset=".45" stop-color="#9db5c7"/><stop offset="1" stop-color="#6d879c"/>' +
         '</linearGradient>' +
         '<linearGradient id="xjSnowGrad" x1="0" y1="0" x2="0" y2="1">' +
           '<stop offset="0" stop-color="#ffffff"/><stop offset=".46" stop-color="#f6fafd"/><stop offset="1" stop-color="#dfe9f1"/>' +
@@ -1348,18 +1359,18 @@
           '<feDisplacementMap in="a0" in2="edgeNoise" scale="1.15" xChannelSelector="R" yChannelSelector="G" result="aRough"/>' +
           '<feDisplacementMap in="g0" in2="edgeNoise" scale="1.15" xChannelSelector="R" yChannelSelector="G" result="roughRaw"/>' +
           '<feGaussianBlur in="roughRaw" stdDeviation=".3" result="softBlur"/>' +
-          '<feComponentTransfer in="softBlur" result="soft"><feFuncA type="linear" slope=".88"/></feComponentTransfer>' +
+          '<feComponentTransfer in="softBlur" result="soft"><feFuncA type="linear" slope=".84"/></feComponentTransfer>' +
           /* 槽外一圈被压暗的雪，以及左上内壁的深影 */
           '<feGaussianBlur in="aRough" stdDeviation="2.9" result="ambBlur"/>' +
-          '<feFlood flood-color="#567994" flood-opacity=".32" result="ambCol"/>' +
+          '<feFlood flood-color="#567994" flood-opacity=".28" result="ambCol"/>' +
           '<feComposite in="ambCol" in2="ambBlur" operator="in" result="ambient"/>' +
           '<feGaussianBlur in="aRough" stdDeviation="1.35" result="shBlur"/>' +
           '<feOffset in="shBlur" dx="-2.1" dy="-2.7" result="shOff"/>' +
-          '<feFlood flood-color="#294a63" flood-opacity=".72" result="shCol"/>' +
+          '<feFlood flood-color="#294a63" flood-opacity=".6" result="shCol"/>' +
           '<feComposite in="shCol" in2="shOff" operator="in" result="shadow"/>' +
           /* 右下雪壁反光 */
           '<feOffset in="shBlur" dx="1.8" dy="2.3" result="hiOff"/>' +
-          '<feFlood flood-color="#ffffff" flood-opacity=".98" result="hiCol"/>' +
+          '<feFlood flood-color="#ffffff" flood-opacity=".86" result="hiCol"/>' +
           '<feComposite in="hiCol" in2="hiOff" operator="in" result="hi"/>' +
           /* 槽底露出的细碎雪粒：直接复用高频噪声，省一层 turbulence */
           '<feColorMatrix in="edgeNoise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  .55 .55 0 0 -.55" result="grainAlpha"/>' +
@@ -1409,7 +1420,7 @@
     const anim = !!opts.animate;
     const lite = !!opts.lite;
     const th = normTheme(opts.theme || curTheme());
-    const groove = (!lite && !opts.live && th === 'snow' && !perfLite()) ? ' filter="url(#xjGroove)"' : '';
+    const groove = (!lite && !opts.live && th === 'snow' && !perfMid()) ? ' filter="url(#xjGroove)"' : '';
     if (!o) return '';
     const draftAttr = opts.draft ? ' data-obj="' + esc(o.id) + '" data-draft="1"' : '';
     if (o.kind === 'text') {
@@ -1469,13 +1480,55 @@
         texts + '</g>' + decos + '</g>';
     }
     if (o.kind === 'stroke') {
-      const d = o.pathData || '';
-      if (!d) return '';
+      const geom = strokeGeom(o);
+      if (!geom.d) return '';
       let decos = '';
       (o.decorations || []).forEach(function (d0) { decos += decoMarkup(d0, anim); });
-      return '<g class="xj-obj xj-obj-stroke"' + draftAttr + groove + '>' +
-        '<path class="xj-strk' + (anim ? ' xj-strk-anim' : '') + '"' + (anim ? ' pathLength="1"' : '') + ' d="' + esc(d) + '" fill="none" stroke="' + esc(paintColor(o.color, th)) + '" stroke-width="' +
-        Number(o.strokeWidth || 3.6).toFixed(1) + '" stroke-linecap="round" stroke-linejoin="round"/>' + decos + '</g>';
+      const paint = paintColor(o.color, th);
+      const swTxt = Number(o.strokeWidth || 3.6).toFixed(1);
+      const live = !!opts.live;
+      if (th !== 'snow') {
+        const geo = geom.ribbon
+          ? 'class="xj-strk' + (anim ? ' xj-strk-anim' : '') + '"' + (anim ? ' pathLength="1"' : '') +
+            ' data-xj-geo="1" d="' + esc(geom.d) + '" style="fill:' + esc(paint) + ';stroke:none" opacity=".96"'
+          : 'class="xj-strk' + (anim ? ' xj-strk-anim' : '') + '"' + (anim ? ' pathLength="1"' : '') +
+            ' data-xj-geo="1" d="' + esc(geom.d) + '" fill="none" stroke="' + esc(paint) + '" stroke-width="' + swTxt +
+            '" stroke-linecap="round" stroke-linejoin="round"';
+        return '<g class="xj-obj xj-obj-stroke"' + draftAttr + '><path ' + geo + '/>' + decos + '</g>';
+      }
+      /* 雪地：暗壁 / 亮沿 / 压痕主体 三层雪槽，按同一光源（左上暗、右下亮）摆 */
+      const defInk = isDefaultColor(o.color);
+      const filt = (!lite && !live && !perfMid()) ? ' filter="url(#xjGroove)"' : '';
+      const mainOp = defInk ? 0.82 : 0.92;
+      const wallOp = defInk ? 0.34 : 0.26;
+      const rimOp = defInk ? 0.8 : 0.66;
+      const geoPath = function (cls, fillCol, strokeCol, op, tx, ty, extra) {
+        let p = 'class="' + cls + '" data-xj-geo="1" d="' + esc(geom.d) + '"';
+        if (geom.ribbon) p += ' style="fill:' + esc(fillCol) + ';stroke:none' + (extra || '') + '"';
+        else {
+          p += ' fill="none" stroke="' + esc(strokeCol) + '" stroke-width="' + swTxt +
+            '" stroke-linecap="round" stroke-linejoin="round"' + (extra || '');
+        }
+        if (tx || ty) p += ' transform="translate(' + tx + ' ' + ty + ')"';
+        p += ' opacity="' + op + '"';
+        return '<path ' + p + '/>';
+      };
+      const wall = geoPath('xj-strk-wall', '#2f5069', '#2f5069', wallOp, -1.15, -1.45, '');
+      const rim = geoPath('xj-strk-rim', '#ffffff', '#ffffff', rimOp, 1.05, 1.35, '');
+      const mix = defInk ? ';mix-blend-mode:multiply' : '';
+      let main = '';
+      if (geom.ribbon) {
+        let style = ';fill:' + esc(paint) + ';stroke:none' + mix;
+        main = '<path class="xj-strk" data-xj-geo="1" d="' + esc(geom.d) + '" style="' + style.replace(/^;/, '') + '"' +
+          filt + ' opacity="' + mainOp + '"/>';
+      } else {
+        main = '<path class="xj-strk' + (anim ? ' xj-strk-anim' : '') + '"' + (anim ? ' pathLength="1"' : '') +
+          ' data-xj-geo="1" d="' + esc(geom.d) + '" fill="none" stroke="' + esc(paint) + '" stroke-width="' + swTxt +
+          '" stroke-linecap="round" stroke-linejoin="round"' + (mix ? ' style="mix-blend-mode:multiply"' : '') +
+          filt + ' opacity="' + mainOp + '"/>';
+      }
+      const crumbs = (!live && !lite && !perfLite()) ? strokeCrumbsMarkup(o, geom) : '';
+      return '<g class="xj-obj xj-obj-stroke"' + draftAttr + '>' + wall + rim + main + crumbs + decos + '</g>';
     }
     if (o.kind === 'pattern') {
       const w = Number(o.width) || 60, h = Number(o.height) || 60;
@@ -1499,7 +1552,7 @@
     const anim = !!opts.animate;
     const lite = !!opts.lite;
     const th = normTheme(opts.theme || curTheme());
-    const key = (dataCid || '') + '|' + th + '|' + (lite ? '1' : '0') + '|' + (anim ? '1' : '0') + '|' + (perfLite() ? '1' : '0') + '|' +
+    const key = (dataCid || '') + '|' + th + '|' + (lite ? '1' : '0') + '|' + (anim ? '1' : '0') + '|' + (perfMid() ? '1' : '0') + '|' +
       (w && w.id) + '|' + (w && w.cw) + 'x' + (w && w.ch) + '|' + (w && w.ox || 0) + ',' + (w && w.oy || 0);
     const hit = workCache.get(key);
     if (hit) return hit;
@@ -1618,7 +1671,7 @@
   }
   function sceneMarkup(lite, opts, dims, theme) {
     const th = normTheme(theme || curTheme());
-    if (th === 'snow') return snowSceneMarkup(lite || perfLite(), opts, dims);
+    if (th === 'snow') return snowSceneMarkup(lite || perfMid(), opts, dims);
     if (th === 'paper') return paperSceneMarkup(lite, dims);
     if (th === 'kraft') return kraftSceneMarkup(lite, dims);
     return nightSceneMarkup(lite, dims);
@@ -1661,11 +1714,11 @@
     const d = canvasDims(canvasId);
     const ws = DATA.works.filter(function (w) { return w.canvasId === canvasId; });
     const sig = ws.map(function (w) { return (w && w.id) + ':' + (w && w.cw) + 'x' + (w && w.ch) + ':' + (w && w.ox || 0) + ',' + (w && w.oy || 0); }).join(',');
-    const key = (dataCid || '') + '|' + canvasId + '|' + curTheme() + '|' + (perfLite() ? '1' : '0') + '|' + sig;
+    const key = (dataCid || '') + '|' + canvasId + '|' + curTheme() + '|' + (perfMid() ? '1' : '0') + '|' + sig;
     const hit = previewCache.get(key);
     if (hit) return hit;
-    /* 旧 iOS / 低配 + 流畅模式：首页预览只画最近 40 份作品，避免单块雪地作品很多时一次拼出上百份 SVG */
-    const list = (perfLite() && ws.length > 40) ? ws.slice(-40) : ws;
+    /* 精简 / 中档：首页预览只画最近 40 份作品，避免单块雪地作品很多时一次拼出上百份 SVG */
+    const list = (perfMid() && ws.length > 40) ? ws.slice(-40) : ws;
     const out = '<svg class="xj-preview xj-theme-' + curTheme() + '" viewBox="0 0 ' + d.w + ' ' + d.h + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
       sceneMarkup(true, {}, d) +
       list.map(function (w) { return renderWork(w, { animate: false, lite: true }); }).join('') + '</svg>';
@@ -4016,8 +4069,9 @@
     liveStrokeEl = null;
     livePathEl = null;
     const low = perfLite();
-    const chunkSize = low ? 20 : 40;
-    const first = low ? Math.min(works.length, 20) : (works.length > 40 ? 32 : works.length);
+    const mid = perfMid();
+    const chunkSize = mid ? 20 : 40;
+    const first = mid ? Math.min(works.length, 20) : (works.length > 40 ? 32 : works.length);
     const appendWork = function (w) {
       if (!w || !worksLayer.isConnected) return;
       const animate = !!animIds[w.id] && !!DATA.settings.animOn && !low;
@@ -5094,7 +5148,7 @@
     opts = opts || {};
     /* 旧 iOS / 低配 + 流畅模式：生成 PNG（聊天发送 / 存相册 / 导出）也用轻量场景，
        跳过逐对象滤镜与重模糊，避免光栅化卡住主线程 */
-    const svg = workSvgString(w, { lite: perfLite(), theme: opts.theme, px: opts.px });
+    const svg = workSvgString(w, { lite: perfMid(), theme: opts.theme, px: opts.px });
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const img = new Image();
@@ -5993,7 +6047,7 @@
     draft = draft || {};
     const dims = dimsFromRatio(normRatio(draft.ratio));
     const th = normTheme(draft.theme);
-    const lite = perfLite();
+    const lite = perfMid();
     const objs = normDraftObjects(draft);
     const defs = globalDefsMarkup().replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
     const inkRef = th === 'paper' ? 'url(#xjInkPaper)' : (th === 'kraft' ? 'url(#xjInkKraft)' : (th === 'night' ? 'url(#xjInkNight)' : 'url(#xjInk)'));
@@ -6255,8 +6309,11 @@
      期间点开雪迹、外部接口或快捷面板会立即按需解析。高配 / 关闭流畅模式保持原启动节奏。 */
   try {
     window.addEventListener('yanio:perf-changed', function () {
-      _perfLite = null;
-      try { document.documentElement.classList.toggle('perf-lite', perfLite()); } catch (e) {}
+      _perfTier = null;
+      try {
+        document.documentElement.classList.toggle('perf-lite', perfLite());
+        document.documentElement.classList.toggle('perf-mid', perfMid());
+      } catch (e) {}
       clearXjRenderCache();
       if (!appRoot || !appRoot.isConnected || !ui) return;
       if (ui.screen === 'canvas') renderCanvasView();
@@ -6264,7 +6321,7 @@
     });
   } catch (e) {}
   try {
-    if (perfLite()) setTimeout(function () { try { boot(); } catch (e) {} }, 1500);
+    if (perfMid()) setTimeout(function () { try { boot(); } catch (e) {} }, 1500);
     else boot();
   } catch (e) { boot(); }
 })();

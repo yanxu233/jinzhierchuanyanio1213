@@ -207,6 +207,7 @@
     return {
       v: 2,
       sound: true,
+      music: true,
       diff: 'easy',
       speed: 'slow',
       fast: false,
@@ -266,6 +267,7 @@
     const out = defaultData();
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
+    out.music = v.music !== false;
     out.diff = (R.DIFFS && R.DIFFS[v.diff]) ? v.diff : 'easy';
     out.speed = normSpeed(v.speed, v.fast);
     out.fast = out.speed === 'fast';
@@ -456,6 +458,14 @@
         break;
       case 'lose':
         [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0.22, { type: 'triangle', vol: 0.07, at: i * 0.12 }); });
+        break;
+      case 'pass':
+        tone(300, 0.12, { type: 'sine', to: 240, vol: 0.055 });
+        noise(0.05, { filter: 'bandpass', freq: 1500, vol: 0.04 });
+        break;
+      case 'item':
+        [660, 990, 1320].forEach(function (f, i) { tone(f, 0.13, { type: 'triangle', vol: 0.055, at: i * 0.055 }); });
+        noise(0.06, { filter: 'bandpass', freq: 2400, vol: 0.035, at: 0.01 });
         break;
     }
   }
@@ -1149,6 +1159,32 @@
     return '<button class="fc-sound-btn' + (on ? ' on' : '') + '" type="button" data-fc-sound aria-label="音效' + (on ? '开' : '关') + '">' +
       '<span aria-hidden="true">' + (on ? '♪' : '×') + '</span><em>音效' + (on ? '开' : '关') + '</em></button>';
   }
+  function musicBtnHtml() {
+    const on = !!(DB && DB.music !== false);
+    const sys = sysSound();
+    const audible = on && DB.sound !== false && sys.on && sys.vol > 0;
+    let label = '音乐开';
+    if (!on) label = '音乐关';
+    else if (!sys.on || !(sys.vol > 0) || DB.sound === false) label = '静音';
+    return '<button class="fc-sound-btn fc-music-btn' + (audible ? ' on' : ' off') + '" type="button" data-fc-music aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭飞行棋背景音乐' : '开启飞行棋背景音乐') + '">' +
+      '<span aria-hidden="true">♫</span><em>' + label + '</em></button>';
+  }
+  /* 背景音乐：走八款游戏共用的 YanioMini.bgmPlay 合成曲库 */
+  function musicOpts() {
+    return {
+      active: function () { return isActive(); },
+      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false); },
+      vol: function () { return 70; }
+    };
+  }
+  function syncMusic() {
+    if (!RAND || typeof RAND.bgmPlay !== 'function') return;
+    if (isActive() && DB && DB.music !== false && DB.sound !== false) RAND.bgmPlay('flychess', musicOpts());
+    else if (typeof RAND.bgmStop === 'function') RAND.bgmStop('flychess');
+  }
+  function refreshMusic() {
+    if (RAND && typeof RAND.bgmRefresh === 'function') RAND.bgmRefresh();
+  }
   function fastBtnHtml() {
     const sp = DB && SPEEDS[DB.speed] ? DB.speed : 'slow';
     const label = SPEEDS[sp].label;
@@ -1194,7 +1230,7 @@
         '<p>开房间拉通讯录联系人，最多 4 人同桌；掷出 6 起飞，绕场一周进归航道，4 架全到家获胜。</p>' +
         '<div class="fc-hero-art" aria-hidden="true">' + heroArtHtml() + '</div>' +
         '<div class="fc-hero-actions"><button class="fc-btn primary big" type="button" data-fc-create>开房间</button></div>' +
-        '<div class="fc-prefs">' + soundBtnHtml() + fastBtnHtml() +
+        '<div class="fc-prefs">' + soundBtnHtml() + musicBtnHtml() + fastBtnHtml() +
           '<button class="fc-btn sm ghost" type="button" data-fc-skin>棋盘：' + ({ classic: '经典', paper: '纸白', night: '夜航' }[d.skin || 'classic']) + '</button></div>' +
       '</section>' +
       '<section class="fc-panel">' + (RAND.dailyBarHtml ? RAND.dailyBarHtml('flychess') : '') + kicker('战绩') +
@@ -1272,7 +1308,7 @@
     return '<div class="fc-room' + speedCls() + '">' +
       '<section class="fc-panel fc-room-card">' +
         '<div class="fc-room-head"><div>' + kicker('我的房间') + '<b class="fc-room-code">#' + esc(r.code) + '</b></div>' +
-          '<span class="fc-room-side">' + soundBtnHtml() + fastBtnHtml() + '<span class="fc-room-count">' + ready + ' / 4 人</span></span></div>' +
+          '<span class="fc-room-side">' + soundBtnHtml() + musicBtnHtml() + fastBtnHtml() + '<span class="fc-room-count">' + ready + ' / 4 人</span></span></div>' +
         '<div class="fc-seat me">' +
           '<div class="fc-seat-main"><span class="fc-seat-no">1 号位 · 红方</span><b>' + esc(myName()) + '</b><small>先手</small></div>' +
           '<span class="fc-badge host">房主</span></div>' +
@@ -1505,7 +1541,7 @@
   function gameTopHtml(r, g) {
     return '<div class="fc-game-top">' +
       '<div class="fc-game-meta"><span class="fc-roomcode">房间 #' + esc(r.code) + '</span><span class="fc-sep">·</span><span>4 人桌</span><span class="fc-sep">·</span><span>难度 ' + esc((R.DIFFS[R.normalizeDiff(g.diff)] || R.DIFFS.normal).label) + '</span><span class="fc-sep">·</span><span>速度 <span data-fc-speed-label>' + esc(SPEEDS[DB && SPEEDS[DB.speed] ? DB.speed : 'slow'].label) + '</span></span></div>' +
-      '<div class="fc-game-top-right">' + soundBtnHtml() + fastBtnHtml() +
+      '<div class="fc-game-top-right">' + soundBtnHtml() + musicBtnHtml() + fastBtnHtml() +
         '<button class="fc-op-btn" type="button" data-fc-rules-open>规则</button>' +
         (g.over ? '' : '<button class="fc-op-btn danger" type="button" data-fc-endgame>结束本局</button>') +
       '</div>' +
@@ -1694,7 +1730,15 @@
     if (ds.fcSound != null) {
       DB.sound = !(DB.sound !== false);
       save();
+      refreshMusic();
       if (DB.sound) sfx('click');
+      render(); return;
+    }
+    if (ds.fcMusic != null) {
+      DB.music = !(DB.music !== false);
+      save();
+      refreshMusic();
+      if (DB.music && DB.sound !== false) sfx('click');
       render(); return;
     }
     if (ds.fcSkin != null) {
@@ -1719,7 +1763,7 @@
       }
       ui.itemPick = '';
       const res = R.useItem(g0, 0, String(ds.fcItem));
-      if (res && res.ok) { sfx('click'); toast(res.msg || '道具已使用'); save(); render(); }
+      if (res && res.ok) { sfx('item'); toast(res.msg || '道具已使用'); save(); render(); }
       else { sfx('pass'); toast((res && res.msg) || '现在不能使用这个道具'); render(); }
       return;
     }
@@ -1728,7 +1772,7 @@
       if (!g0) return;
       ui.itemPick = '';
       const res = R.useItem(g0, 0, 'intercept', { targetPlayer: Number(ds.fcIntercept) });
-      if (res && res.ok) { sfx('click'); toast(res.msg || '拦截成功'); save(); render(); }
+      if (res && res.ok) { sfx('item'); toast(res.msg || '拦截成功'); save(); render(); }
       else { sfx('pass'); toast((res && res.msg) || '无法拦截该玩家'); render(); }
       return;
     }
@@ -1874,6 +1918,7 @@
       render();
     });
     render();
+    syncMusic();
   }
   function teardown() {
     clearTimers();

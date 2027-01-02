@@ -1176,6 +1176,29 @@
       (sub ? '<em>' + U.esc(sub) + '</em>' : '') +
     '</div>';
   };
+  /* 代发消息 / 跨手机操作的真实按键人：优先查通讯录当前昵称，其次落库快照 */
+  U.viaSenderName = function (item, fallback) {
+    if (item && item.viaSenderId) {
+      try {
+        const C = Y && Y.contacts;
+        if (C && typeof C.name === 'function') {
+          const n = C.name(item.viaSenderId, 'sms');
+          if (n) return String(n);
+        }
+        if (C && typeof C.contactName === 'function') {
+          const n2 = C.contactName(item.viaSenderId);
+          if (n2) return String(n2);
+        }
+      } catch (e) {}
+    }
+    if (item && item.viaSenderName) return String(item.viaSenderName);
+    return String(fallback || 'TA');
+  };
+  U.viaMarkHtml = function (item, fallback, cls) {
+    if (!item || !item.viaPhone) return '';
+    const name = U.viaSenderName(item, fallback);
+    return '<i class="via-mark' + (cls ? ' ' + cls : '') + '">由 <b>' + U.esc(name) + '</b> 发送</i>';
+  };
   U.fwdBadgeHtml = function (m) {
     if (!m || !m.fwd || m.fwdCard) return '';
     /* 查岗副本 / 旧雪迹消息复用 fwd 当内部标记，不是跨框转发，不显示「转发 · 查岗 / 雪迹」 */

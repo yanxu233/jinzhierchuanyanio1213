@@ -854,6 +854,9 @@
     }
     if (m && m.fwd) o.fwd = String(m.fwd).slice(0, 20);
     if (m && m.viaPhone) o.viaPhone = 1;
+    if (m && m.viaSender) o.viaSender = String(m.viaSender).slice(0, 20);
+    if (m && m.viaSenderId) o.viaSenderId = String(m.viaSenderId).slice(0, 64);
+    if (m && m.viaSenderName) o.viaSenderName = String(m.viaSenderName).slice(0, 80);
     if (m && m.fwdVia) o.fwdVia = String(m.fwdVia).slice(0, 12);
     if (m && m.fwdCard && typeof m.fwdCard === 'object') {
       const ft = String(m.fwdCard.title || '').slice(0, 40);
@@ -1043,6 +1046,12 @@
           at: Number(c.at) || Date.now()
         };
         if (c.replyTo && (c.replyTo === 'me' || known(c.replyTo))) cm.replyTo = String(c.replyTo);
+        if (c.viaPhone) {
+          cm.viaPhone = 1;
+          cm.viaSender = String(c.viaSender || '').slice(0, 20);
+          cm.viaSenderId = String(c.viaSenderId || '').slice(0, 64);
+          cm.viaSenderName = String(c.viaSenderName || '').slice(0, 80);
+        }
         return cm;
       }) : [];
       const post = {
@@ -1069,6 +1078,21 @@
       } else if (p.shot) post.shot = 1;
       if (p.snow) post.snow = 1;
       if (p.snowWorkId) post.snowWorkId = String(p.snowWorkId).slice(0, 60);
+      if (p.viaPhone) {
+        post.viaPhone = 1;
+        post.viaSender = String(p.viaSender || '').slice(0, 20);
+        post.viaSenderId = String(p.viaSenderId || '').slice(0, 64);
+        post.viaSenderName = String(p.viaSenderName || '').slice(0, 80);
+      }
+      if (p.likeVia && typeof p.likeVia === 'object' && p.likeVia.viaPhone) {
+        post.likeVia = {
+          at: Number(p.likeVia.at) || 0,
+          viaPhone: 1,
+          viaSender: String(p.likeVia.viaSender || 'contact').slice(0, 20),
+          viaSenderId: String(p.likeVia.viaSenderId || '').slice(0, 64),
+          viaSenderName: String(p.likeVia.viaSenderName || '').slice(0, 80)
+        };
+      }
       const statusId = String(p.statusId == null ? '' : p.statusId).trim().slice(0, 24);
       const statusText = cleanStatusLabel(p.statusText);
       if (statusId || statusText) {
@@ -2120,13 +2144,19 @@
       return c && (c.cid === 'me' || !!findContact(c.cid));
     });
     const menuOpen = UI.postMenu === p.id;
+    const postVia = (p.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml)
+      ? Y.util.viaMarkHtml(p, contactName(p.cid), 'vc-via') : '';
+    const likeVia = (p.likeVia && p.likeVia.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml)
+      ? Y.util.viaMarkHtml(p.likeVia, contactName(p.cid), 'vc-via') : '';
     const box = (likes.length || comments.length)
       ? '<div class="vc-post-box">' +
-          (likes.length ? '<div class="vc-post-likes">' + ICO.heart + '<span>' + esc(likes.slice(0, 8).join('，')) + '</span></div>' : '') +
+          (likes.length ? '<div class="vc-post-likes">' + ICO.heart + '<span>' + esc(likes.slice(0, 8).join('，')) + '</span>' + likeVia + '</div>' : '') +
           (comments.length ? '<div class="vc-post-comments">' + comments.map(function (c) {
             const cname = contactName(c.cid);
             const rname = (c.replyTo && (c.replyTo === 'me' || findContact(c.replyTo))) ? contactName(c.replyTo) : '';
-            return '<p><button type="button" class="vc-cmt-name" data-vc="reply-comment" data-pid="' + esc(p.id) + '" data-cid="' + esc(c.cid) + '">' + esc(cname) + '</button>' +
+            const cVia = (c.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml)
+              ? Y.util.viaMarkHtml(c, contactName(p.cid), 'vc-via') : '';
+            return '<p><button type="button" class="vc-cmt-name" data-vc="reply-comment" data-pid="' + esc(p.id) + '" data-cid="' + esc(c.cid) + '">' + esc(cname) + '</button>' + cVia +
               (rname ? ' 回复 <button type="button" class="vc-cmt-name" data-vc="reply-comment" data-pid="' + esc(p.id) + '" data-cid="' + esc(c.replyTo) + '">' + esc(rname) + '</button>' : '') +
               '：' + esc(c.text) + '</p>';
           }).join('') + '</div>' : '') +
@@ -2166,7 +2196,7 @@
     return '<article class="vc-post" data-pid="' + esc(p.id) + '">' +
       '<button type="button" class="vc-post-ava-btn" data-vc="open-author" data-cid="' + esc(p.cid) + '" aria-label="查看 ' + esc(who.name || '联系人') + ' 的朋友圈">' + avatarHtml(who, 'post-ava') + '</button>' +
       '<div class="vc-post-main">' +
-        '<button type="button" class="vc-post-name" data-vc="open-author" data-cid="' + esc(p.cid) + '">' + esc(who.name || '联系人') + '</button>' +
+        '<button type="button" class="vc-post-name" data-vc="open-author" data-cid="' + esc(p.cid) + '">' + esc(who.name || '联系人') + '</button>' + postVia +
         (function () {
           if (!p.statusId && !p.statusText) return '';
           const sdef = p.statusId ? findStatusDef(p.statusId, p.statusText || '') : null;
@@ -3281,10 +3311,12 @@
       content = '<div class="vc-bubble">' + esc(text) + speak + '</div>';
     }
     const fwdMark = window.Y && Y.util && Y.util.fwdBadgeHtml ? Y.util.fwdBadgeHtml(m) : '';
+    const viaMark = (m.viaPhone && window.Y && Y.util && Y.util.viaMarkHtml)
+      ? Y.util.viaMarkHtml(m, mine ? contactName(UI.cid || (c && c.id) || '') : meName(), 'vc-via') : '';
     const favMark = fwdMark + (m.fav ? '<span class="vc-fav-star" title="已收藏" aria-label="已收藏">★</span>' : '');
     return '<div class="vc-msg ' + (mine ? 'me' : 'them') + (isCard ? ' kind-' + m.kind : '') + (merged ? ' merged' : '') + (qHtml ? ' has-quote' : '') + '" data-mid="' + mid + '">' +
       avatarHtml(who, 'sm') +
-      '<div class="vc-msg-body">' + content + qHtml + favMark + vcHeartHtml(m, c) + '</div>' +
+      '<div class="vc-msg-body">' + content + qHtml + favMark + viaMark + vcHeartHtml(m, c) + '</div>' +
     '</div>';
   }
 
@@ -4660,7 +4692,8 @@
   }
 
   /* ---------------- 行为：消息 / 红包 / 转账 / 亲属卡 ---------------- */
-  function appendMsg(cid, msg) {
+  function appendMsg(cid, msg, opts) {
+    const silent = !!(opts && opts.silent);
     if (!cid) return null;
     if (!DB.chats[cid]) DB.chats[cid] = [];
     const arr = DB.chats[cid];
@@ -4669,7 +4702,7 @@
     if (m.kind === 'img' && m.img && String(m.img).indexOf('data:') === 0) m.img = vcHoldMedia(m.img, 'chat');
     if (m.kind === 'voice' && m.voice && m.voice.audio && String(m.voice.audio).indexOf('data:') === 0) m.voice.audio = vcHoldMedia(m.voice.audio, 'chat');
     if (m.quote && m.quote.img && String(m.quote.img).indexOf('data:') === 0) m.quote.img = vcHoldMedia(m.quote.img, 'chat');
-    if (!POV && m.from === 'me' && m.kind === 'img' && m.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
+    if (!POV && !silent && m.from === 'me' && m.kind === 'img' && m.img && H && H.msgActions && H.msgActions.autoSaveToAlbum) {
       try { H.msgActions.autoSaveToAlbum(m.img, m.text || '聊天图片'); } catch (e) {}
     }
     arr.push(m);
@@ -4679,10 +4712,10 @@
       if (m.from === 'me' && m.kind !== 'sys') povMaybeCaught();
       return m;
     }
-    if (m.from === 'me') {
+    if (m.from === 'me' && !silent) {
       markVchatActive(cid);
       relayOutgoing(cid, m);
-    } else if (m.kind !== 'sys' && !m.fwd && !m.recalled) {
+    } else if (m.from !== 'me' && m.kind !== 'sys' && !m.fwd && !m.recalled) {
       /* 聊天框来消息统一通知：桌面横幅 / 后台系统通知 / 未读角标 */
       try {
         window.dispatchEvent(new CustomEvent('yanio:chatbox-message', { detail: {
@@ -5919,6 +5952,7 @@
     p.liked = !p.liked;
     p.likes = Array.isArray(p.likes) ? p.likes.filter(function (x) { return x !== 'me'; }) : [];
     if (p.liked) p.likes.push('me');
+    delete p.likeVia;
     UI.postMenu = '';
     saveSoon();
     paint();
@@ -8169,6 +8203,156 @@
       try { loadDb(); flushGiftReplies(); vcBgKick(); } catch (e) { try { vcBgKick(); } catch (e2) {} }
     });
     window.addEventListener('yanio:panel-close', function () { if (!UI.root) vcBgKick(); });
+
+    /* 偷拿手机桥接：vchat 会话与朋友圈转成通用口径，供桌面偷拿调度写入并标真实按键人 */
+    function vcStealMsgs(cid) {
+      try { if (!DB) loadDb(); } catch (e) {}
+      const arr = DB && DB.chats && DB.chats[cid];
+      if (!Array.isArray(arr) || !arr.length) return [];
+      const out = [];
+      arr.forEach(function (m) {
+        if (!m || m.recalled || m.kind === 'sys') return;
+        const g = { from: m.from === 'me' ? 'me' : 'ta', kind: 'text', text: String(m.text || '') };
+        if (m.viaPhone) g.viaPhone = 1;
+        if (m.kind === 'emoji') {
+          g.kind = 'emoji';
+          if (m.big) g.big = 1;
+          if (!g.text) return;
+        } else if (m.kind === 'img') {
+          const src = String(m.img || '');
+          if (!src) return;
+          g.kind = m.sticker ? 'sticker' : 'image';
+          g.src = src; g.img = src;
+          if (m.sticker) g.sticker = 1;
+          g.text = m.text || '';
+        } else if (m.kind === 'voice') {
+          const v = m.voice || {};
+          g.kind = 'voice'; g.dur = Number(v.dur) || 3; g.audio = v.audio || ''; g.text = m.text || '语音';
+        } else if (!m.kind || m.kind === 'text') {
+          if (!g.text.trim()) return;
+        } else return;
+        out.push(g);
+      });
+      return out;
+    }
+    function vcStealInject(cid, item, via) {
+      try { if (!DB) loadDb(); } catch (e) {}
+      if (!cid || !item) return null;
+      const k = item.kind || 'text';
+      let payload = null;
+      if (k === 'text' || k === 'card') {
+        const t = String(item.text || '').trim();
+        if (!t) return null;
+        payload = { kind: 'text', text: t.slice(0, 1000) };
+      } else if (k === 'emoji') {
+        const t = String(item.text || '').trim();
+        if (!t) return null;
+        payload = { kind: 'emoji', text: t.slice(0, 60) };
+        if (item.big) payload.big = 1;
+      } else if (k === 'sticker' || k === 'image' || k === 'gif') {
+        const src = String(item.src || item.img || '').trim();
+        if (src) {
+          payload = { kind: 'img', img: src, text: String(item.text || '图片').slice(0, 60) };
+          if (item.sticker || k === 'sticker') payload.sticker = 1;
+        } else if (item.text) payload = { kind: 'text', text: String(item.text).slice(0, 1000) };
+        else return null;
+      } else if (k === 'voice') {
+        payload = { kind: 'voice', voice: { dur: Math.max(1, Math.min(60, Number(item.dur) || 3)), audio: String(item.audio || '').slice(0, 300000) }, text: '语音' };
+      } else return null;
+      const at = Date.now();
+      const m = appendMsg(cid, Object.assign({
+        from: 'me', at: at, viaPhone: 1, viaSender: 'contact',
+        viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+      }, payload), { silent: true });
+      if (!m) return null;
+      saveNow();
+      try {
+        if (!POV && UI.root && UI.root.isConnected) paint({ scrollBottom: UI.view === 'chat' && String(UI.cid) === String(cid) });
+        window.dispatchEvent(new CustomEvent('yanio:vchat-changed', { detail: { cid: cid, steal: true } }));
+      } catch (e) {}
+      return m;
+    }
+    function vcStealMomentPosts(cid) {
+      try { if (!DB) loadDb(); } catch (e) {}
+      const out = [];
+      (DB && Array.isArray(DB.posts) ? DB.posts : []).forEach(function (p) {
+        if (!p || String(p.cid) !== String(cid)) return;
+        const likes = Array.isArray(p.likes) ? p.likes : [];
+        const cmts = Array.isArray(p.comments) ? p.comments : [];
+        out.push({
+          id: p.id, text: p.text || '', at: Number(p.at) || 0,
+          liked: !!p.liked || likes.indexOf('me') >= 0,
+          stolenComment: cmts.some(function (c) { return c && c.viaPhone && c.viaSender === 'contact'; })
+        });
+      });
+      out.sort(function (a, b) { return b.at - a.at; });
+      return out;
+    }
+    function vcStealMomentRefresh() {
+      try { if (!POV && UI.root && UI.root.isConnected) paint(); } catch (e) {}
+    }
+    H.stealBox = H.stealBox || {};
+    H.stealBox.vchat = { list: vcStealMsgs, inject: vcStealInject };
+    H.stealMomentBox = H.stealMomentBox || {};
+    H.stealMomentBox.vchat = {
+      posts: vcStealMomentPosts,
+      like: function (cid, pid, via, force) {
+        try { if (!DB) loadDb(); } catch (e) {}
+        if (!DB) return false;
+        let p = null;
+        for (let i = 0; i < DB.posts.length; i++) if (DB.posts[i] && DB.posts[i].id === pid && String(DB.posts[i].cid) === String(cid)) { p = DB.posts[i]; break; }
+        if (!p) return false;
+        if (!Array.isArray(p.likes)) p.likes = [];
+        const has = !!p.liked || p.likes.indexOf('me') >= 0;
+        if (has && !force) return false;
+        p.liked = true;
+        p.likes = p.likes.map(String).filter(function (x) { return x !== 'me'; });
+        p.likes.push('me');
+        p.likeVia = {
+          at: Date.now(), viaPhone: 1, viaSender: 'contact',
+          viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+        };
+        saveNow();
+        vcStealMomentRefresh();
+        return true;
+      },
+      comment: function (cid, pid, text, via) {
+        try { if (!DB) loadDb(); } catch (e) {}
+        if (!DB) return false;
+        let p = null;
+        for (let i = 0; i < DB.posts.length; i++) if (DB.posts[i] && DB.posts[i].id === pid && String(DB.posts[i].cid) === String(cid)) { p = DB.posts[i]; break; }
+        if (!p) return false;
+        const t = String(text || '').trim().slice(0, 120);
+        if (!t) return false;
+        if (!Array.isArray(p.comments)) p.comments = [];
+        p.comments.push({
+          id: uid('c'), cid: 'me', text: t, at: Date.now(),
+          viaPhone: 1, viaSender: 'contact',
+          viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+        });
+        saveNow();
+        vcStealMomentRefresh();
+        return true;
+      },
+      post: function (cid, text, via) {
+        try { if (!DB) loadDb(); } catch (e) {}
+        if (!DB) return null;
+        const t = String(text || '').trim().slice(0, 280);
+        if (!t) return null;
+        if (!Array.isArray(DB.posts)) DB.posts = [];
+        const post = {
+          id: uid('p'), cid: 'me', text: t, imgs: [], at: Date.now(),
+          likes: [], liked: false, comments: [],
+          viaPhone: 1, viaSender: 'contact',
+          viaSenderId: String(cid), viaSenderName: (via && via.name) || contactName(cid)
+        };
+        DB.posts.unshift(post);
+        saveNow();
+        vcStealMomentRefresh();
+        return post;
+      },
+      refresh: vcStealMomentRefresh
+    };
 
     H.chatboxView = H.chatboxView || {};
     H.chatboxView.vchat = function (cid) {

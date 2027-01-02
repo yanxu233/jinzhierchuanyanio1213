@@ -63,7 +63,7 @@
     const undoBtn = root.querySelector('#mg-2048-undo');
     const restartBtn = root.querySelector('#mg-2048-restart');
     const hintEl = root.querySelector('#mg-2048-hint');
-    M.bindSound(root);
+    M.bindSound(root, 'g2048');
 
     let grid = null, score = 0, over = false, undoStack = [], seen2048 = false;
     let savedBest = st0.best;

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<script id="yanio-idb-storage" defer src="../../src/shared/idb-storage.js?v=299da45514"></script>
+<script id="yanio-idb-storage" defer src="../../src/shared/idb-storage.js?v=169e426ab1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
 <meta name="theme-color" content="#f0f0f0">
 <meta name="description" content="yanio · 蓝黑夜里的极光与字卡。">
@@ -68,7 +68,7 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
 <link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/plus.css?v=e4a3c92bf6">
 <link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/pov.css?v=3a15ecee70">
 <link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/shared/recordkit.css?v=53aadcc0f5">
-<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/mobile.css?v=a8e7077ddd">
+<link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/mobile.css?v=11b932dcce">
 <link rel="stylesheet" data-async-css onerror="this.setAttribute('data-css-failed','1')" href="../../src/css/chat/night.css?v=423415e312">
 <script type="text/plain" data-idb-defer>
 /* 夜间模式：读父页写的 yanio.system.v1，首帧就挂 html.night；父页切开关走 storage / postMessage */
@@ -91,11 +91,13 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
 })();
 </script>
 <script type="text/plain" data-idb-defer>
-/* 流畅模式：读父页写的 yanio.system.v1，旧 iOS / 低配 / 省流量首帧挂 html.perf-lite；
-   父页切开关或运行时掉帧自适应走 postMessage（手机里的嵌套聊天框一并转发） */
+/* 流畅模式：读 yanio.system.v1 与设备档（low / mid / high），首帧挂 html.perf-lite / perf-mid；
+   父页切开关或运行时掉帧自适应走 postMessage（手机里的嵌套聊天框一并转发）；
+   本页交互期也抽测 30 帧，掉帧时把结论 postMessage 给顶层（顶层持久化并按低档广播） */
 (function(){
-  function low(){
-    try { return !!(window.YanioPerfDetect && window.YanioPerfDetect.deviceLow()); } catch(e) { return false; }
+  var root = document.documentElement;
+  function isIOS(){
+    try { return !!(window.YanioPerfDetect && window.YanioPerfDetect.isIOS && window.YanioPerfDetect.isIOS()); } catch(e) { return false; }
   }
   function onNow(){
     try {
@@ -103,25 +105,90 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
       return !(s && s.perf && s.perf.on === false);
     } catch(e) { return true; }
   }
-  function apply(lite){
-    lite = !!lite;
-    document.documentElement.classList.toggle('perf-lite', lite);
+  function deviceTier(){
+    try {
+      var D = window.YanioPerfDetect;
+      if (D && typeof D.deviceTier === 'function') return D.deviceTier();
+      if (D && typeof D.deviceLow === 'function') return D.deviceLow() ? 'low' : 'high';
+    } catch(e) {}
+    return 'high';
+  }
+  function apply(tier, force){
+    if (tier !== 'low' && tier !== 'mid' && tier !== 'high') tier = deviceTier();
+    if (!force && !onNow()) tier = 'high';
+    var lite = tier === 'low';
+    var mid = tier === 'low' || tier === 'mid';
+    root.classList.toggle('perf-lite', lite);
+    root.classList.toggle('perf-mid', mid);
+    root.classList.toggle('is-ios', isIOS());
     try { window.__yanioPerfLiteActive = lite; } catch(e) {}
+    try { window.__yanioPerfTierActive = tier; } catch(e) {}
     try {
       var list = document.querySelectorAll('iframe');
       for (var i = 0; i < list.length; i++) {
-        try { if (list[i].contentWindow) list[i].contentWindow.postMessage({ type: 'yanio:perf', lite: lite }, '*'); } catch(e) {}
+        try {
+          if (list[i].contentWindow) list[i].contentWindow.postMessage(
+            { type: 'yanio:perf', lite: lite, mid: mid, on: tier !== 'high', low: lite, tier: tier }, '*');
+        } catch(e) {}
       }
     } catch(e) {}
   }
-  function read(){ apply(onNow() && low()); }
-  read();
-  window.addEventListener('storage', function(e){ if(e && e.key === 'yanio.system.v1') read(); });
+  apply();
+  window.addEventListener('storage', function(e){ if(e && e.key === 'yanio.system.v1') apply(); });
   window.addEventListener('message', function(e){
     if(!e || !e.data || e.data.type !== 'yanio:perf') return;
-    if (typeof e.data.lite === 'boolean') apply(e.data.lite);
-    else read();
+    var d = e.data;
+    if (d.tier === 'low' || d.tier === 'mid' || d.tier === 'high') apply(d.tier, true);
+    else if (typeof d.lite === 'boolean') apply(d.mid ? (d.lite ? 'low' : 'mid') : (d.lite ? 'low' : 'high'), true);
+    else apply();
   });
+  /* 交互期掉帧采样（节流 5 秒）：只在本页处于 mid/high 时做，命中即回报顶层 */
+  (function(){
+    var busy = false, reported = false, lastAt = 0;
+    function report(avg, p90){
+      if (reported) return;
+      reported = true;
+      var top = null;
+      try { top = window.top || window.parent; } catch(e) {}
+      if (!top || top === window) return;
+      try { top.postMessage({ type: 'yanio:perf-lag', avg: avg, p90: p90, from: 'iframe' }, '*'); } catch(e) {}
+    }
+    function sample(){
+      if (busy || reported || !onNow()) return;
+      if (root.classList.contains('perf-lite')) return;
+      busy = true;
+      setTimeout(function(){
+        if (document.hidden) { busy = false; return; }
+        var frames = [], last = 0, count = 0;
+        function tick(ts){
+          if (last) frames.push(ts - last);
+          last = ts; count++;
+          if (count < 30) { try { requestAnimationFrame(tick); } catch(e) { busy = false; } return; }
+          busy = false;
+          var ok = frames.filter(function(d){ return d > 0 && d < 400; });
+          if (ok.length < 12) return;
+          var sum = 0; ok.forEach(function(d){ sum += d; });
+          var avg = sum / ok.length;
+          var sorted = ok.slice().sort(function(a,b){ return a - b; });
+          var p90 = sorted[Math.floor(sorted.length * 0.9)] || avg;
+          if (avg > 26 || p90 > 48) report(avg, p90);
+        }
+        try { requestAnimationFrame(tick); } catch(e) { busy = false; }
+      }, 120);
+    }
+    function onInteract(){
+      var now = Date.now();
+      if (now - lastAt < 5000) return;
+      lastAt = now;
+      sample();
+    }
+    try {
+      ['pointerdown', 'touchstart', 'wheel'].forEach(function(ev){
+        window.addEventListener(ev, onInteract, { passive: true, capture: true });
+      });
+      document.addEventListener('scroll', onInteract, { passive: true, capture: true });
+    } catch(e) {}
+  })();
 })();
 </script>
 </head>
@@ -630,7 +697,7 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
 
 <script type="text/plain" data-idb-defer src="../../src/shared/bg-timer.js?v=429106674d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/config.js?v=8d3946ceb9"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=773b8211f4"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/util.js?v=10b566cab6"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/chatperm.js?v=32e77e4ff5"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/recordkit.js?v=e2e090742d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/heart.js?v=1d01f8c3ff"></script>
@@ -639,7 +706,7 @@ html:not(.yanio-chat-ready) #yanio-view-fail{visibility:visible!important}
 <script type="text/plain" data-idb-defer src="../../src/shared/global-font.js?v=ed8475b1d0"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/contacts.js?v=e1f6b199ec"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-state.js?v=9ba5cdede6"></script>
-<script type="text/plain" data-idb-defer src="../../src/shared/reply.js?v=e34db04659"></script>
+<script type="text/plain" data-idb-defer src="../../src/shared/reply.js?v=eed8d85a7d"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/fav.js?v=55586c4d3b"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/status-config.js?v=24eb0cc0ed"></script>
 <script type="text/plain" data-idb-defer src="../../src/shared/materials.js?v=65877e3e04"></script>

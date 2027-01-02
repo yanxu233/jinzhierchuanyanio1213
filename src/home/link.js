@@ -72,7 +72,7 @@
     const bestEl = root.querySelector('#mg-link-best');
     const playsEl = root.querySelector('#mg-link-plays');
     const restartBtn = root.querySelector('#mg-link-restart');
-    M.bindSound(root);
+    M.bindSound(root, 'link');
 
     let kinds = [];
     let score = 0, left = ROWS * COLS, sel = null, over = false, busy = false;

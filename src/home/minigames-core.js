@@ -52,7 +52,7 @@
     return y + '-' + m + '-' + day;
   }
   function blankStats() {
-    return { v: 1, sound: true, vol: 70, diff: {}, solo: {}, duo: {}, daily: {}, ach: {}, skins: {}, skinSchemes: {}, skinOn: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
+    return { v: 1, sound: true, vol: 70, music: true, diff: {}, solo: {}, duo: {}, daily: {}, ach: {}, skins: {}, skinSchemes: {}, skinOn: {}, games: { merge: { best: 0, plays: 0 }, g2048: { best: 0, plays: 0 }, pop: { best: 0, plays: 0, lvl: 0 }, link: { best: 0, plays: 0 } } };
   }
   const DIFF_LEVELS = [
     { id: 'easy', label: '简单' },
@@ -93,6 +93,7 @@
     const out = blankStats();
     if (!d || typeof d !== 'object') return out;
     if (d.sound != null) out.sound = !!d.sound;
+    if (d.music != null) out.music = !!d.music;
     const vol = Number(d.vol);
     if (d.vol != null && isFinite(vol)) out.vol = clamp(Math.round(vol), 0, 100);
     if (d.diff && typeof d.diff === 'object') {
@@ -1185,6 +1186,13 @@
     writeStats(doc);
     return doc.sound;
   }
+  function isMusicOn() { return readStats().music !== false; }
+  function setMusic(on) {
+    const doc = readStats();
+    doc.music = !!on;
+    writeStats(doc);
+    return doc.music;
+  }
   function setSoundVol(v) {
     const doc = readStats();
     doc.vol = clamp(Math.round(Number(v) || 0), 0, 100);
@@ -1410,6 +1418,345 @@
         break;
     }
   }
+
+  /* ---------------- 游戏背景音乐：八款游戏各一首 WebAudio 合成循环 ----------------
+     纯合成无外部素材；只在前台、对应游戏面板打开、游戏音效与「背景音乐」开关都开、
+     全站音效总开关开且音量 > 0 时发声；切应用 / 关面板 / 隐藏标签页自动停或暂停。
+     八款游戏共用这一套引擎与全站共享 AudioContext，不会互相抢音频通道。 */
+  const MUSIC_MASTER = 1.05;
+  const MUSIC_TRACKS = {
+    merge: {
+      name: '果香小调', bpm: 104, wave: 'triangle', bassWave: 'sine',
+      mel: 'E5 - G5 - A5 G5 E5 - | D5 - E5 G5 C6 - A5 - | E5 - G5 - A5 G5 E5 - | D5 - E5 D5 C5 - - -',
+      bass: 'C3 - - - G2 - - - | C3 - - - E3 - - - | A2 - - - E2 - - - | F2 - - - G2 - - -',
+      arp: 'C4 E4 G4 E4 C4 E4 G4 E4 | C4 E4 G4 E4 C4 E4 G4 E4 | A3 C4 E4 C4 A3 C4 E4 C4 | F3 A3 C4 A3 G3 B3 D4 B3',
+      perc: 'k - h - - - h -'
+    },
+    g2048: {
+      name: '数字漫步', bpm: 82, wave: 'sine', bassWave: 'sine',
+      mel: 'A4 - C5 - E5 - D5 C5 | B4 - D5 - G5 - E5 D5 | A4 - C5 - E5 - G5 E5 | D5 - C5 - B4 - A4 -',
+      bass: 'A2 - - - E3 - - - | F2 - - - C3 - - -',
+      arp: 'A3 - E4 - C4 - E4 - | F3 - C4 - A3 - C4 -',
+      perc: '- - h - - - h -'
+    },
+    pop: {
+      name: '星星糖', bpm: 118, wave: 'triangle', bassWave: 'sine',
+      mel: 'F5 A5 C6 - A5 F5 A5 - | G5 Bb5 D6 - Bb5 G5 Bb5 - | F5 A5 C6 - D6 C6 A5 - | G5 - F5 - C5 - F5 -',
+      bass: 'F2 - C3 - F2 - C3 - | Bb2 - F3 - C3 - G2 -',
+      arp: 'C4 F4 A4 F4 C4 F4 A4 F4 | D4 G4 Bb4 G4 C4 E4 G4 C5',
+      perc: 'k - h - s - h h'
+    },
+    link: {
+      name: '配对跳跳', bpm: 116, wave: 'triangle', bassWave: 'sine',
+      mel: 'G4 A4 B4 D5 B4 A4 G4 - | E4 G4 A4 B4 D5 - B4 - | G5 - D5 B4 A4 G4 A4 B4 | D5 - B4 - A4 - G4 -',
+      bass: 'G2 - D3 - G2 - D3 - | E2 - B2 - C3 - D3 -',
+      arp: 'G3 - B3 - D4 - B3 - | E3 - G3 - C4 - D4 -',
+      perc: 'k - h - s - h -'
+    },
+    maze: {
+      name: '雾中回廊', bpm: 74, wave: 'sine', bassWave: 'sine',
+      mel: 'D4 - F4 - A4 - G4 F4 | E4 - G4 - B4 - A4 G4 | F4 - A4 - D5 - C5 A4 | G4 - F4 - E4 - D4 -',
+      bass: 'D2 - - - A2 - - - | C3 - - - G2 - - -',
+      arp: 'D3 - A3 - D4 - A3 - | C3 - G3 - C4 - G3 -',
+      perc: '- - - - h - - -'
+    },
+    monopoly: {
+      name: '街角骰子', bpm: 104, wave: 'triangle', bassWave: 'sine',
+      mel: 'F4 A4 C5 A4 F5 - E5 C5 | D5 - Bb4 D5 G5 - F5 D5 | C5 - A4 C5 F5 - A5 G5 | E5 D5 C5 Bb4 A4 G4 F4 -',
+      bass: 'F2 - C3 - F2 - C3 - | Bb2 - F2 - C3 - C2 -',
+      arp: 'F3 A3 C4 A3 F3 A3 C4 A3 | Bb3 D4 F4 D4 C4 E4 G4 E4',
+      perc: 'k - h k s - h -'
+    },
+    flychess: {
+      name: '起飞进行曲', bpm: 122, wave: 'triangle', bassWave: 'sine',
+      mel: 'C5 E5 G5 E5 C6 - G5 - | D5 F5 A5 F5 D6 - A5 - | E5 G5 C6 G5 E6 - D6 C6 | G5 - E5 - C5 - G4 -',
+      bass: 'C3 - G2 - C3 - G2 - | D3 - A2 - F2 - G2 -',
+      arp: 'C4 E4 G4 E4 C4 E4 G4 E4 | D4 F4 A4 F4 G3 B3 D4 B3',
+      perc: 'k - s - k - s h'
+    },
+    ddz: {
+      name: '牌桌小曲', bpm: 100, wave: 'triangle', bassWave: 'sine',
+      mel: 'G4 B4 D5 B4 G5 - D5 B4 | C5 E5 G5 E5 C6 - G5 E5 | D5 G5 B5 G5 A5 - G5 D5 | E5 - D5 - B4 - G4 -',
+      bass: 'G2 - D3 - G2 - D3 - | C3 - G2 - D3 - D3 -',
+      arp: 'G3 B3 D4 B3 G3 B3 D4 B3 | C4 E4 G4 E4 D4 F#4 A4 F#4',
+      perc: 'k - h - s - h -'
+    }
+  };
+  const bgmCompiled = {};
+  function bgmTokens(src) {
+    return String(src || '').replace(/\|/g, ' ').trim().split(/\s+/).filter(function (t) { return !!t; });
+  }
+  function bgmFreq(tok) {
+    if (!tok || tok === '-' || tok === '.') return 0;
+    const m = /^([A-Ga-g])([#b]?)(-?\d)$/.exec(tok);
+    if (!m) return 0;
+    const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1].toUpperCase()];
+    const semi = base + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+    const midi = 12 * (Number(m[3]) + 1) + semi;
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+  function bgmCompile(id) {
+    if (bgmCompiled[id]) return bgmCompiled[id];
+    const def = MUSIC_TRACKS[id];
+    if (!def) return null;
+    const notes = function (src) {
+      const t = bgmTokens(src);
+      return t.length ? t.map(bgmFreq) : null;
+    };
+    const perc = function (src) {
+      const t = bgmTokens(src);
+      return t.length ? t.map(function (x) { return (x === '-' || x === '.') ? '' : x; }) : null;
+    };
+    const track = {
+      id: id, def: def,
+      mel: notes(def.mel), bass: notes(def.bass), arp: notes(def.arp), perc: perc(def.perc),
+      stepDur: 60 / Math.max(40, Number(def.bpm) || 96) / 2
+    };
+    bgmCompiled[id] = track;
+    return track;
+  }
+  const bgm = {
+    game: '', opts: null, track: null, timer: 0, timerMs: 0,
+    ctx: null, master: null, noise: null,
+    step: 0, nextAt: 0, playing: false,
+    sysAt: 0, sysOn: true, sysVol: 65
+  };
+  function bgmSys() {
+    const now = Date.now();
+    if (bgm.sysAt && now - bgm.sysAt < 450) return { on: bgm.sysOn, vol: bgm.sysVol };
+    let s = null;
+    try {
+      if (typeof window !== 'undefined' && window.YanioSystem && typeof window.YanioSystem.get === 'function') {
+        const sys = window.YanioSystem.get();
+        if (sys && sys.sound) s = { on: sys.sound.on !== false, vol: Math.max(0, Math.min(100, Number(sys.sound.vol) || 0)) };
+      }
+    } catch (e) {}
+    if (!s) s = { on: true, vol: 65 };
+    bgm.sysAt = now; bgm.sysOn = s.on; bgm.sysVol = s.vol;
+    return s;
+  }
+  function bgmGetCtx() {
+    if (typeof window === 'undefined') return null;
+    try {
+      const sys = window.YanioSystem;
+      if (sys && typeof sys.audioCtx === 'function') {
+        const shared = sys.audioCtx();
+        if (shared) { bgm.ctx = shared; return bgm.ctx; }
+      }
+      if (!bgm.ctx || bgm.ctx.state === 'closed') {
+        const C = window.AudioContext || window.webkitAudioContext;
+        if (!C) return null;
+        bgm.ctx = new C();
+      }
+      if (bgm.ctx.state === 'suspended' && typeof bgm.ctx.resume === 'function') { try { bgm.ctx.resume(); } catch (e) {} }
+      return bgm.ctx;
+    } catch (e) { return null; }
+  }
+  function bgmNoise(ctx) {
+    try {
+      if (!bgm.noise || bgm.noise.sampleRate !== ctx.sampleRate) {
+        const len = Math.max(1, Math.floor(ctx.sampleRate * 0.5));
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        bgm.noise = buf;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = bgm.noise;
+      return src;
+    } catch (e) { return null; }
+  }
+  function bgmNote(ctx, dest, freq, t, dur, type, vol) {
+    try {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type || 'triangle';
+      o.frequency.setValueAtTime(Math.max(20, freq), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0005, vol), t + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.06, dur));
+      o.connect(g); g.connect(dest);
+      o.start(t); o.stop(t + Math.max(0.08, dur + 0.05));
+    } catch (e) {}
+  }
+  function bgmPerc(ctx, dest, kind, t, vol) {
+    if (!kind) return;
+    try {
+      if (kind === 'k') {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(128, t);
+        o.frequency.exponentialRampToValueAtTime(46, t + 0.12);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0005, vol * 1.7), t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+        o.connect(g); g.connect(dest);
+        o.start(t); o.stop(t + 0.2);
+      } else if (kind === 's' || kind === 'h') {
+        const src = bgmNoise(ctx);
+        if (!src) return;
+        const flt = ctx.createBiquadFilter();
+        flt.type = kind === 'h' ? 'highpass' : 'bandpass';
+        flt.frequency.value = kind === 'h' ? 6200 : 1800;
+        if (kind === 's') flt.Q.value = 0.9;
+        const g = ctx.createGain();
+        const dur = kind === 'h' ? 0.035 : 0.09;
+        g.gain.setValueAtTime(Math.max(0.0005, vol * (kind === 'h' ? 0.55 : 1)), t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        src.connect(flt); flt.connect(g); g.connect(dest);
+        src.start(t); src.stop(t + dur + 0.02);
+      }
+    } catch (e) {}
+  }
+  function bgmWanted() {
+    if (!bgm.game || !bgm.track) return 0;
+    if (typeof document !== 'undefined' && document.hidden) return 0;
+    try { if (bgm.opts && bgm.opts.active && !bgm.opts.active()) return 0; } catch (e) { return 0; }
+    try { if (bgm.opts && bgm.opts.enabled && !bgm.opts.enabled()) return 0; } catch (e) { return 0; }
+    const sys = bgmSys();
+    if (!sys.on || !(sys.vol > 0)) return 0;
+    let local = 70;
+    try { if (bgm.opts && typeof bgm.opts.vol === 'function') local = Number(bgm.opts.vol()); } catch (e) { local = 70; }
+    if (!(local > 0)) return 0;
+    return clamp(Math.min(1.5, MUSIC_MASTER * Math.min(1.35, local / 70) * Math.min(1.25, sys.vol / 65)), 0.02, 1.5);
+  }
+  function bgmStopNotes() {
+    const ctx = bgm.ctx, master = bgm.master;
+    bgm.master = null;
+    if (!ctx || !master) return;
+    try {
+      const now = ctx.currentTime;
+      master.gain.cancelScheduledValues(now);
+      master.gain.setTargetAtTime(0, now, 0.025);
+    } catch (e) {}
+    try {
+      setTimeout(function () { try { master.disconnect(); } catch (e) {} }, 180);
+    } catch (e) {}
+  }
+  function bgmSetRate(ms) {
+    if (bgm.timer && bgm.timerMs === ms) return;
+    if (bgm.timer) { clearInterval(bgm.timer); bgm.timer = 0; }
+    bgm.timerMs = ms;
+    bgm.timer = setInterval(bgmTick, ms);
+  }
+  function bgmHalt() {
+    if (bgm.timer) { clearInterval(bgm.timer); bgm.timer = 0; bgm.timerMs = 0; }
+    bgmStopNotes();
+    bgm.playing = false; bgm.step = 0; bgm.nextAt = 0;
+    bgm.game = ''; bgm.opts = null; bgm.track = null;
+  }
+  function bgmTick() {
+    if (!bgm.game || !bgm.track) { bgmHalt(); return; }
+    let active = true;
+    try { if (bgm.opts && bgm.opts.active) active = !!bgm.opts.active(); } catch (e) { active = false; }
+    if (!active) { bgmHalt(); return; }
+    const want = bgmWanted();
+    const ctx = bgmGetCtx();
+    if (!want || !ctx) {
+      if (bgm.playing || bgm.master) {
+        bgmStopNotes();
+        bgm.playing = false;
+        bgm.step = 0;
+        bgm.nextAt = 0;
+      }
+      bgmSetRate(240);
+      return;
+    }
+    if (!bgm.playing || !bgm.master) {
+      bgmStopNotes();
+      try {
+        const master = ctx.createGain();
+        master.gain.value = 0;
+        master.connect(ctx.destination);
+        bgm.master = master;
+      } catch (e) { bgm.master = null; return; }
+      bgm.playing = true;
+      bgm.step = 0;
+      bgm.nextAt = ctx.currentTime + 0.06;
+      bgmSetRate(55);
+    }
+    try {
+      const now = ctx.currentTime;
+      const master = bgm.master;
+      if (master && master.gain) {
+        if (Math.abs((master.__g == null ? 0 : master.__g) - want) > 0.015) {
+          master.__g = want;
+          master.gain.setTargetAtTime(want, now, 0.09);
+        }
+      }
+      if (bgm.nextAt < now - 0.4) bgm.nextAt = now + 0.05;
+      const look = now + 0.24;
+      const track = bgm.track;
+      const stepDur = track.stepDur;
+      const gate = Number(track.def.gate) > 0 ? Number(track.def.gate) : 1.5;
+      let guard = 0;
+      while (bgm.nextAt < look && guard++ < 16) {
+        const t = bgm.nextAt;
+        const s = bgm.step;
+        if (track.mel) {
+          const f = track.mel[s % track.mel.length];
+          if (f > 0) bgmNote(ctx, master, f, t, stepDur * gate, track.def.wave || 'triangle', 0.072);
+        }
+        if (track.bass) {
+          const f = track.bass[s % track.bass.length];
+          if (f > 0) bgmNote(ctx, master, f, t, stepDur * 2.1, track.def.bassWave || 'sine', 0.085);
+        }
+        if (track.arp) {
+          const f = track.arp[s % track.arp.length];
+          if (f > 0) bgmNote(ctx, master, f, t, stepDur * 0.85, 'triangle', 0.032);
+        }
+        if (track.perc) {
+          const p = track.perc[s % track.perc.length];
+          if (p) bgmPerc(ctx, master, p, t, 0.055);
+        }
+        bgm.step = s + 1;
+        bgm.nextAt += stepDur;
+      }
+    } catch (e) {}
+  }
+  /* 由游戏面板调用：注册当前 BGM 曲目与回调（active/enabled/vol），同一时间只放一首 */
+  function bgmPlay(gameId, opts) {
+    if (typeof window === 'undefined') return;
+    const track = bgmCompile(gameId);
+    if (!track) return;
+    const same = bgm.game === gameId;
+    bgm.game = gameId;
+    bgm.opts = opts || {};
+    if (!same || !bgm.track) {
+      bgmStopNotes();
+      bgm.track = track;
+      bgm.playing = false;
+      bgm.step = 0;
+      bgm.nextAt = 0;
+      bgmSetRate(55);
+      /* 打开游戏的面板通常来自用户手势：立刻解锁共享音频上下文，避免移动端拦截 */
+      bgmGetCtx();
+    }
+    bgmTick();
+    if (bgm.game && !bgm.timer) bgmSetRate(240);
+  }
+  function bgmStop(gameId) {
+    if (gameId && bgm.game !== gameId) return;
+    bgmHalt();
+  }
+  /* 切换音效 / 音乐开关或音量后调用：立即读新状态并启停 */
+  function bgmRefresh() {
+    if (!bgm.game) return;
+    bgm.sysAt = 0;
+    bgmTick();
+    if (bgm.game && !bgm.timer) bgmSetRate(240);
+  }
+  /* 四款小游戏共用：曲目即游戏 id，音效 / 音乐开关与音量都读 yanio.minigames.v1 */
+  function startMiniMusic(gameId, root) {
+    if (typeof window === 'undefined') return;
+    bgmPlay(gameId, {
+      active: function () {
+        try { return !!(root && root.isConnected && window.Home && window.Home.current === gameId); } catch (e) { return false; }
+      },
+      enabled: function () { return isSoundOn() && isMusicOn(); },
+      vol: function () { return readStats().vol; }
+    });
+  }
   function soundBtnHtml() {
     const doc = readStats();
     const on = doc.sound !== false;
@@ -1437,9 +1784,10 @@
       b.title = label;
     }
   }
-  function bindSound(root) {
+  function bindSound(root, gameId) {
     if (!root || !root.querySelector) return;
     syncSound(root);
+    if (gameId) startMiniMusic(gameId, root);
     const btn = root.querySelector('[data-mg-sound]');
     if (!btn || btn.__mgSndBound) return;
     btn.__mgSndBound = true;
@@ -1453,6 +1801,9 @@
     pop.innerHTML =
       '<div class="mg-snd-row"><span>游戏音效</span>' +
         '<button type="button" class="mg-snd-switch" data-mg-snd-toggle role="switch" aria-checked="true" aria-label="音效开关"><i></i></button>' +
+      '</div>' +
+      '<div class="mg-snd-row"><span>背景音乐</span>' +
+        '<button type="button" class="mg-snd-switch" data-mg-music-toggle role="switch" aria-checked="true" aria-label="背景音乐开关"><i></i></button>' +
       '</div>' +
       '<div class="mg-snd-vol">' +
         '<input type="range" class="mg-snd-range" data-mg-vol-range min="0" max="100" step="1" value="' + curVol + '" aria-label="游戏音量">' +
@@ -1472,6 +1823,12 @@
       if (sw) {
         sw.setAttribute('aria-checked', on ? 'true' : 'false');
         sw.classList.toggle('on', on);
+      }
+      const msw = pop.querySelector('[data-mg-music-toggle]');
+      if (msw) {
+        const mon = doc.music !== false;
+        msw.setAttribute('aria-checked', mon ? 'true' : 'false');
+        msw.classList.toggle('on', mon);
       }
       const rng = pop.querySelector('[data-mg-vol-range]');
       if (rng) rng.value = String(doc.vol);
@@ -1504,8 +1861,18 @@
         const next = !isSoundOn();
         setSound(next);
         paintPop();
+        bgmRefresh();
         if (next) sfx('click');
         try { if (typeof window !== 'undefined' && window.Home && typeof window.Home.toast === 'function') window.Home.toast(next ? '游戏音效已开' : '游戏音效已关'); } catch (err) {}
+        return;
+      }
+      const msw = e.target && e.target.closest ? e.target.closest('[data-mg-music-toggle]') : null;
+      if (msw) {
+        const next = !isMusicOn();
+        setMusic(next);
+        paintPop();
+        bgmRefresh();
+        try { if (typeof window !== 'undefined' && window.Home && typeof window.Home.toast === 'function') window.Home.toast(next ? '背景音乐已开' : '背景音乐已关'); } catch (err) {}
         return;
       }
       const lv = e.target && e.target.closest ? e.target.closest('[data-mg-vol]') : null;
@@ -1514,6 +1881,7 @@
         setSoundVol(v);
         if (!isSoundOn()) setSound(true);
         paintPop();
+        bgmRefresh();
         sfx(v <= 35 ? 'tap' : 'select');
       }
     });
@@ -1524,6 +1892,7 @@
       setSoundVol(v);
       if (v > 0 && !isSoundOn()) setSound(true);
       paintPop();
+      bgmRefresh();
     });
     pop.addEventListener('change', function (e) {
       const rng = e.target && e.target.closest ? e.target.closest('[data-mg-vol-range]') : null;
@@ -1532,6 +1901,7 @@
       setSoundVol(v);
       if (v > 0 && !isSoundOn()) setSound(true);
       paintPop();
+      bgmRefresh();
       if (v > 0) sfx('select');
     });
     if (!root.__mgSndOutside) {
@@ -2226,7 +2596,10 @@
     readSkinImage: readSkinImage, putSkinImage: putSkinImage, mountSkin: mountSkin,
     VOL_LEVELS: VOL_LEVELS, volTier: volTier, volLabel: volLabel, haptic: haptic,
     isSoundOn: isSoundOn, setSound: setSound, setSoundVol: setSoundVol, sfx: sfx,
+    isMusicOn: isMusicOn, setMusic: setMusic,
     soundBtnHtml: soundBtnHtml, syncSound: syncSound, bindSound: bindSound,
+    MUSIC_TRACKS: MUSIC_TRACKS, bgmFreq: bgmFreq, bgmCompile: bgmCompile,
+    bgmPlay: bgmPlay, bgmStop: bgmStop, bgmRefresh: bgmRefresh, bgmWanted: bgmWanted, bgmState: function () { return { game: bgm.game, playing: bgm.playing, step: bgm.step }; },
     slide2048: slide2048, spawn2048: spawn2048, new2048: new2048, has2048Move: has2048Move, empty2048: empty2048,
     POP_N: POP_N, POP_CLEAR_BONUS: POP_CLEAR_BONUS, popLevelTarget: popLevelTarget, popLevelColors: popLevelColors,
     popGroups: popGroups, popAfterPop: popAfterPop, popScore: popScore,
