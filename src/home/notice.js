@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.32', build: '20270102b', date: '2027-01-02', name: '初雪内测' };
+  const APP = { version: '0.4.33', build: '20270102c', date: '2027-01-02', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,15 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.33", d: "2027-01-02", name: "修通话自己头像不显示，加自动全屏",
+      items: [
+        "修复 xchat 私信打视频电话，自己这边的头像不显示：存进媒体库的大头像现在通话界面能正常显示，各机型浏览器通用",
+        "新增「自动全屏」：触屏设备打开网页或从后台回来后，第一次点按屏幕自动进真全屏，不用再手动去控制中心开",
+        "控制中心「全屏模式」页新增「自动全屏」开关，不想自动进可以随时关；电脑鼠标设备不受影响",
+        "自己在控制中心手动退出全屏后，本次进站不再自动进全屏，避免点哪里都被拉回去；重新进入或刷新页面即恢复"
+      ]
+    },
     {
       v: "0.4.32", d: "2027-01-02", name: "音乐切歌与起播延迟修复 · 小游戏音乐 · 流畅模式三档 · 偷拿手机重做",
       items: [
