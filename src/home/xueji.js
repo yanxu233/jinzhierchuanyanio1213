@@ -1545,6 +1545,13 @@
     }
     return '';
   }
+  /* 单份作品 / 单个旧对象坏掉时只跳过它，不让整个雪迹打不开（多机型反馈过旧笔画让面板报错） */
+  function safeRenderObject(o, opts) {
+    try { return renderObject(o, opts); } catch (e) {
+      try { console.warn('[yanio] 雪迹对象渲染失败', e); } catch (e2) {}
+      return '';
+    }
+  }
   function renderWork(w, opts) {
     opts = opts || {};
     const anim = !!opts.animate;
@@ -1555,7 +1562,7 @@
     const hit = workCache.get(key);
     if (hit) return hit;
     let html = '<g class="xj-work" data-work="' + esc(w.id) + '" data-creator="' + esc(w.creator) + '">';
-    (w.objects || []).forEach(function (o) { html += renderObject(o, { animate: anim, lite: lite, theme: th }); });
+    (w.objects || []).forEach(function (o) { html += safeRenderObject(o, { animate: anim, lite: lite, theme: th }); });
     html += '</g>';
     if (workCache.size > 240) workCache.clear();
     workCache.set(key, html);
@@ -1700,7 +1707,7 @@
       const x2 = clamp(rx + r.w + pad, 20, W), y2 = clamp(ry + r.h + pad, 20, HGT);
       vb = x.toFixed(1) + ' ' + y.toFixed(1) + ' ' + Math.max(40, x2 - x).toFixed(1) + ' ' + Math.max(40, y2 - y).toFixed(1);
     }
-    const inner = (w.objects || []).map(function (o) { return renderObject(o, { animate: false, lite: true }); }).join('');
+    const inner = (w.objects || []).map(function (o) { return safeRenderObject(o, { animate: false, lite: true }); }).join('');
     const body = (ox || oy) ? '<g transform="translate(' + (-ox).toFixed(1) + ' ' + (-oy).toFixed(1) + ')">' + inner + '</g>' : inner;
     const out = '<svg class="xj-thumb xj-theme-' + curTheme() + '" viewBox="' + vb + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
       sceneMarkup(true, {}, d) + body + '</svg>';
@@ -1719,7 +1726,9 @@
     const list = (perfMid() && ws.length > 40) ? ws.slice(-40) : ws;
     const out = '<svg class="xj-preview xj-theme-' + curTheme() + '" viewBox="0 0 ' + d.w + ' ' + d.h + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
       sceneMarkup(true, {}, d) +
-      list.map(function (w) { return renderWork(w, { animate: false, lite: true }); }).join('') + '</svg>';
+      list.map(function (w) {
+        try { return renderWork(w, { animate: false, lite: true }); } catch (e) { return ''; }
+      }).join('') + '</svg>';
     if (previewCache.size > 8) previewCache.clear();
     previewCache.set(key, out);
     return out;
@@ -4073,7 +4082,7 @@
     const appendWork = function (w) {
       if (!w || !worksLayer.isConnected) return;
       const animate = !!animIds[w.id] && !!DATA.settings.animOn && !low;
-      worksLayer.insertAdjacentHTML('beforeend', renderWork(w, { animate: animate }));
+      try { worksLayer.insertAdjacentHTML('beforeend', renderWork(w, { animate: animate })); } catch (e) {}
       if (ui.focusWorkId === w.id) {
         const r = unionWorkRect(w);
         if (r) {
@@ -4085,13 +4094,17 @@
     for (let i = 0; i < first; i++) appendWork(works[i]);
     ui.draft.forEach(function (o) {
       const animate = !!animIds[o.id] && !!DATA.settings.animOn && !low;
-      draftLayer.insertAdjacentHTML('beforeend', renderObject(o, { animate: animate, draft: true }));
+      const html = safeRenderObject(o, { animate: animate, draft: true });
+      if (html) draftLayer.insertAdjacentHTML('beforeend', html);
       delete animIds[o.id];
     });
     if (ui.liveStroke) {
-      draftLayer.insertAdjacentHTML('beforeend', renderObject(ui.liveStroke, { animate: false, live: true }));
-      liveStrokeEl = draftLayer.lastElementChild;
-      livePathEl = liveStrokeEl ? liveStrokeEl.querySelector('path.xj-strk') : null;
+      const liveHtml = safeRenderObject(ui.liveStroke, { animate: false, live: true });
+      if (liveHtml) {
+        draftLayer.insertAdjacentHTML('beforeend', liveHtml);
+        liveStrokeEl = draftLayer.lastElementChild;
+        livePathEl = liveStrokeEl ? liveStrokeEl.querySelector('path.xj-strk') : null;
+      }
     }
     if (ui.selectedId) {
       const sel = findDraft(ui.selectedId);
@@ -5942,10 +5955,18 @@
     if (!appRoot) return;
     if (ui.screen === 'canvas') { renderCanvasView(); return; }
     let body = '';
-    if (ui.screen === 'records') body = recordsHtml();
-    else if (ui.screen === 'settings') body = settingsHtml();
-    else if (ui.screen === 'canvases') body = canvasesHtml();
-    else body = homeHtml();
+    try {
+      if (ui.screen === 'records') body = recordsHtml();
+      else if (ui.screen === 'settings') body = settingsHtml();
+      else if (ui.screen === 'canvases') body = canvasesHtml();
+      else body = homeHtml();
+    } catch (err) {
+      /* 任何一份旧数据 / 坏对象都不该让整个雪迹变成「打开时出错了」 */
+      try { console.error('[yanio] 雪迹渲染失败', err); } catch (e) {}
+      const tf = (function () { try { return T(); } catch (e) { return BOARD_THEMES[0]; } })();
+      body = '<div class="xj-home"><div class="xj-head"><span class="xj-kicker">' + esc(tf.kicker) + '</span><h2>' + esc(tf.app) + '</h2>' +
+        '<p>这份' + esc(tf.app === '雪迹' ? '雪迹' : '画板') + '数据里有一项暂时没能显示，其余内容仍可继续使用；也可以刷新页面或到控制中心「数据」导出备份。</p></div></div>';
+    }
     const un = unreadCount();
     const tn = T();
     const oldMain = opts && opts.keepScroll ? appRoot.querySelector('.xj-main') : null;
@@ -6073,7 +6094,12 @@
   }
   function build(el) {
     dataCid = activeCid();
-    DATA = loadFor(dataCid);
+    try {
+      DATA = loadFor(dataCid);
+    } catch (err) {
+      try { console.warn('[yanio] 雪迹数据解析失败，先用空画板打开', err); } catch (e) {}
+      try { DATA = normalize(null); } catch (e2) { DATA = defaults(); }
+    }
     el.innerHTML = globalDefsMarkup() + '<div class="pg-xueji xj-app" id="xj-root"></div>';
     appRoot = el.querySelector('#xj-root');
     ui = freshUI();
@@ -6082,8 +6108,14 @@
     syncThemeChrome();
     /* 点开雪迹板块即视为看过当前联系人的未读作品 / 消息，清掉角标与记录里的未读 */
     try { markAllRead(); } catch (e) {}
-    renderApp();
-    updateBadge();
+    try { renderApp(); } catch (err) {
+      try { console.error('[yanio] 雪迹打开渲染失败', err); } catch (e) {}
+      try {
+        appRoot.innerHTML = '<div class="xj-main"><div class="xj-home"><div class="xj-head"><h2>雪迹</h2>' +
+          '<p>刚才没能渲染这份雪迹，请点返回后再试；数据仍在本地，可在控制中心「数据」导出备份。</p></div></div></div>';
+      } catch (e2) {}
+    }
+    try { updateBadge(); } catch (e) {}
     setTimeout(function () { try { tickAllContacts(); } catch (e) {} }, 400);
   }
   H.register('xueji', { title: '雪迹', build: build });

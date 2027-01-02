@@ -326,6 +326,30 @@ def check_snow_unread():
         print('· 雪迹未读量具通过')
 
 
+def check_xueji_render():
+    """雪迹打开回归：带笔画（旧 / 压感）作品和坏对象都不能让雪迹 build 抛错。
+    0.4.32–0.4.33 曾漏掉 strokeGeom 定义，叠加错误内容哈希缓存，让多机型「雪迹打不开」；
+    文件被覆盖回退时量具直接红。"""
+    node = shutil.which('node')
+    if not node:
+        print('· 跳过雪迹打开量具（没有 node）')
+        return
+    script = os.path.join(ROOT, 'tools', 'test-xueji-render.js')
+    if not os.path.isfile(script):
+        problems.append('缺少 tools/test-xueji-render.js（雪迹打开量具）')
+        return
+    try:
+        r = subprocess.run([node, script], capture_output=True, text=True, timeout=60)
+    except Exception as exc:  # noqa: BLE001
+        problems.append('tools/test-xueji-render.js 无法执行（%s）' % exc)
+        return
+    if r.returncode != 0:
+        tail = (r.stdout + '\n' + r.stderr).strip().splitlines()[-6:]
+        problems.append('雪迹打开量具未通过：%s' % ' / '.join(tail))
+    else:
+        print('· 雪迹打开量具通过')
+
+
 def check_css_braces():
     """CSS 花括号必须成对：漏一个 `}` 会让解析器把后面的规则整段吞掉（手机夜间样式曾中招）。"""
     for path in project_files(('.css',)):
@@ -365,6 +389,7 @@ def main():
     check_css_braces()
     check_style_gate()
     check_snow_unread()
+    check_xueji_render()
 
     if problems:
         print('检查失败：%d 个问题' % len(problems))

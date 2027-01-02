@@ -10,14 +10,14 @@
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <!-- 这份文档自称的构建号：与 version.json 的 build、三份入口的 ?v= 同源，由 check-site 强制一致。
      发版只改这三处；页面据此自证「我是不是一份旧缓存」，见下面的自检脚本。 -->
-<meta name="yanio-build" content="20270102e">
+<meta name="yanio-build" content="20270102f">
 <!-- 真机：加到主屏幕后全屏运行；号码不做自动识别（消息里的数字别变蓝链） -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="yanio">
 <meta name="format-detection" content="telephone=no">
-<title>yanio</title>
+<title>yanio（完全免费 · 禁止盈利 · 禁止二传使用链接.截图分享聊天记录随意）</title>
 <link rel="icon" type="image/svg+xml" href="assets/icons/yanio-favicon.svg">
 <link rel="apple-touch-icon" href="assets/icons/png/yanio-square-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -161,6 +161,30 @@ html.booting,html.booting body{overflow:hidden}
   }
   apply();
   window.addEventListener('storage', function(e){ if(e && e.key === 'yanio.system.v1') apply(); });
+  /* 强刷（刷新页面 / 强制拉取 / 版本落后自动重载）前清掉本站离线缓存：
+     否则 Service Worker 会继续把旧 URL 下的坏脚本 / 坏样式交回来，刷新多少次都一样。 */
+  window.__yanioPurgeCacheAndReload = function(url){
+    var done = false;
+    function go(){
+      if (done) return;
+      done = true;
+      try { location.replace(url); } catch (e) { try { location.reload(); } catch (e2) {} }
+    }
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        try { navigator.serviceWorker.controller.postMessage({ type: 'yanio:cache-purge' }); } catch (e) {}
+      }
+      if (window.caches && typeof window.caches.keys === 'function') {
+        window.caches.keys().then(function(keys){
+          return Promise.all(keys.filter(function(k){ return /^yanio-offline-/.test(k); })
+            .map(function(k){ return window.caches.delete(k); }));
+        }).catch(function(){}).then(function(){ setTimeout(go, 30); });
+        setTimeout(go, 800);
+        return;
+      }
+    } catch (e) {}
+    go();
+  };
 })();
 </script>
 <script type="text/plain" data-idb-defer>
@@ -336,7 +360,10 @@ html.booting,html.booting body{overflow:hidden}
     el.classList.remove('done');
     el.classList.add('slow');
     tip.textContent = text;
-    tip.onclick = function(){ location.replace(freshUrl()); };
+    tip.onclick = function(){
+      if (window.__yanioPurgeCacheAndReload) window.__yanioPurgeCacheAndReload(freshUrl());
+      else location.replace(freshUrl());
+    };
     if (fill) fill.style.width = '100%';
   }
   /* 应用侧门禁：
@@ -373,7 +400,11 @@ html.booting,html.booting body{overflow:hidden}
     offered = true;
     el.classList.add('slow');
     tip.textContent = text;
-    tip.addEventListener('click', function(){ location.reload(); }, { once: true });
+    tip.addEventListener('click', function(){
+      var u = freshUrl();
+      if (window.__yanioPurgeCacheAndReload) window.__yanioPurgeCacheAndReload(u);
+      else location.reload();
+    }, { once: true });
   }
   function paint(){
     if (gone || blocked) return;
@@ -529,7 +560,9 @@ html.booting,html.booting body{overflow:hidden}
   }
   function go(build){
     try { sessionStorage.setItem(KEY, JSON.stringify({ build: build, at: Date.now() })); } catch (e) {}
-    location.replace(location.pathname + '?v=' + encodeURIComponent(build) + '&fresh=' + Date.now());
+    var u = location.pathname + '?v=' + encodeURIComponent(build) + '&fresh=' + Date.now();
+    if (window.__yanioPurgeCacheAndReload) window.__yanioPurgeCacheAndReload(u);
+    else location.replace(u);
   }
   function check(data){
     if (!data || !data.build) return;
@@ -1015,7 +1048,7 @@ html.booting,html.booting body{overflow:hidden}
 <script type="text/plain" data-idb-defer src="src/shared/moments-config.js?v=c2e2d1b881"></script>
 <script type="text/plain" data-idb-defer src="src/shared/status-config.js?v=24eb0cc0ed"></script>
 <script type="text/plain" data-idb-defer src="src/shared/vchat-status.js?v=bff7609ba0"></script>
-<script type="text/plain" data-idb-defer src="src/home/core.js?v=0b61781010"></script>
+<script type="text/plain" data-idb-defer src="src/home/core.js?v=eaad89f4a3"></script>
 <script type="text/plain" data-idb-defer src="src/shared/chat-call.js?v=9c812b7711"></script>
 <script type="text/plain" data-idb-defer src="src/home/appcenter.js?v=f38dc07a6e"></script>
 <script type="text/plain" data-idb-defer src="src/home/contacts.js?v=c3fde335c2"></script>
@@ -1073,7 +1106,7 @@ html.booting,html.booting body{overflow:hidden}
 <script type="text/plain" data-idb-defer data-idb-lazy="divine" src="src/home/divine.js?v=13ad4af451"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="gift" src="src/home/gift.js?v=d0857a1e99"></script>
 <script type="text/plain" data-idb-defer data-idb-lazy="weather" src="src/home/weather.js?v=9b75ff8032"></script>
-<script type="text/plain" data-idb-defer src="src/home/xueji.js?v=1d0f4a8dca"></script>
+<script type="text/plain" data-idb-defer src="src/home/xueji.js?v=2b395f8e33"></script>
 <script type="text/plain" data-idb-defer src="src/home/checkin-ui.js?v=a8a03118d3"></script>
 <script type="text/plain" data-idb-defer src="src/home/touch.js?v=c2b22dbb79"></script>
 <script type="text/plain" data-idb-defer src="src/home/chat-quick.js?v=df938dad78"></script>
@@ -1081,7 +1114,7 @@ html.booting,html.booting body{overflow:hidden}
 <script type="text/plain" data-idb-defer src="src/home/page34.js?v=1ed803f588"></script>
 <script type="text/plain" data-idb-defer src="src/home/badges.js?v=14794571b2"></script>
 <script type="text/plain" data-idb-defer src="src/home/toast.js?v=2cf1574bae"></script>
-<script type="text/plain" data-idb-defer src="src/home/notice.js?v=3e11ee6e4f"></script>
+<script type="text/plain" data-idb-defer src="src/home/notice.js?v=3fd2520251"></script>
 <script type="text/plain" data-idb-defer src="src/home/back.js?v=f8507d6165"></script>
 <script type="text/plain" data-idb-defer src="src/shared/mobile.js?v=8a7245d799"></script>
 <script type="text/plain" data-idb-defer src="src/shared/img-source.js?v=6deae1117e"></script>
@@ -1115,7 +1148,11 @@ html.booting,html.booting body{overflow:hidden}
       'justify-content:center;padding:24px;text-align:center;cursor:pointer;background:#f0f0f0;' +
       'color:#2b2925;font:400 12.5px/1.9 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif');
     box.textContent = text;
-    box.onclick = function(){ location.replace(freshUrl()); };
+    box.onclick = function(){
+      var u = freshUrl();
+      if (window.__yanioPurgeCacheAndReload) window.__yanioPurgeCacheAndReload(u);
+      else location.replace(u);
+    };
     document.body.appendChild(box);
   }
   function check(left){

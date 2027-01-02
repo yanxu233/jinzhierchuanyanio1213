@@ -70,6 +70,7 @@ tools/test-storage.js       存储层纯逻辑单测：并发三方合并 / 内�
 tools/test-decor.js        桌面排版 / 底栏固定四枚归一与拖拽上限回归单测（node tools/test-decor.js）
 tools/test-style-gate.js   三入口样式就绪门禁与手机聊天嵌套框掀开量具（node tools/test-style-gate.js；check-site.py 必跑）
 tools/test-snow-read.js    雪迹未读收口与入库 650ms 竞态回归量具（进入板块/雪地/回复收未读；check-site.py 必跑）
+tools/test-xueji-render.js 雪迹打开回归量具：笔画作品渲染 / 坏对象不拖垮整页（check-site.py 必跑）
 .github/workflows/check.yml  推送即跑的同一套检查
 _legacy/                   旧版与拆分前快照（不参与运行，不要引用；不进仓库）
 ```

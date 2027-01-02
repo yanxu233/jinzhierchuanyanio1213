@@ -255,7 +255,21 @@
   const LOADING_HTML = '<div class="panel-loading" style="padding:56px 20px;text-align:center;color:#9a968e;' +
     'font:400 12px/1.9 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">正在打开…</div>';
   function reloadFresh(){
-    try { location.replace(location.pathname + '?fresh=' + Date.now() + (location.hash || '')); }
+    var url = location.pathname + '?fresh=' + Date.now() + (location.hash || '');
+    try {
+      if (typeof window.__yanioPurgeCacheAndReload === 'function') {
+        window.__yanioPurgeCacheAndReload(url);
+        return;
+      }
+      if (window.caches && typeof window.caches.keys === 'function') {
+        window.caches.keys().then(function(keys){
+          return Promise.all(keys.filter(function(k){ return /^yanio-offline-/.test(k); })
+            .map(function(k){ return window.caches.delete(k); }));
+        }).catch(function(){}).then(function(){ location.replace(url); }, function(){ location.replace(url); });
+        return;
+      }
+    } catch (e) {}
+    try { location.replace(url); }
     catch(e) { try { location.reload(); } catch(e2) {} }
   }
   /* 应用打不开时绝不把一张空白面板留给用户：给原因 + 重新打开 / 刷新页面两个出口 */

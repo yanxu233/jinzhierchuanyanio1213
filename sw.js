@@ -10,7 +10,7 @@
       缓存按路径最多保留最近 2 个变体，避免无限膨胀；天气 / MiniMax 等第三方一律不接管。
    本机调试（localhost / 127.0.0.1）默认不接管，地址带 ?sw=1 才开启离线缓存（注册时带 local=1），
    免得本地改完文件刷新还是旧的一份。 */
-var CACHE = 'yanio-offline-v2';
+var CACHE = 'yanio-offline-v3';
 var NAV_TIMEOUT = 15000;         // 首次进站等待网络的时限（弱网也能等到响应，而不是立刻判死）
 var FRESH_TIMEOUT = 25000;       // 带 fresh= 的拉新请求（自动更新 / 强制拉取 / 重试）给足时间
 var PRECACHE = ['./', 'manifest.webmanifest'];
@@ -129,8 +129,13 @@ function rememberDoc(req, res) {
   if (!res || !res.ok || res.type !== 'basic') return Promise.resolve();
   var key = docKey(req);
   if (!key) return Promise.resolve();
-  return caches.open(CACHE).then(function (cache) {
-    return cache.put(key, res).catch(function () {});
+  var url = null;
+  try { url = new URL(req.url); } catch (e) {}
+  return verifyHash(url, res).then(function (ok) {
+    if (!ok) return null;
+    return caches.open(CACHE).then(function (cache) {
+      return cache.put(key, res).catch(function () {});
+    }).catch(function () {});
   }).catch(function () {});
 }
 
@@ -157,17 +162,43 @@ function blankFrame() {
 
 /* ---------- 请求 ---------- */
 
-/* 静态资源条件校验：
-   新版把全部 ?v= 都换成新构建号，URL 变了所以缓存直接 miss；但多数文件内容其实没改。
-   这里按同路径找上一版缓存，带它的 ETag / Last-Modified 发条件请求：
-   服务端返回 304 就复用旧内容并写到新 URL 下，只有真正改过的文件才重新下载；
-   这次发版没动的几十个脚本 / 样式就不用整包重下。 */
+/* 内容哈希自证：入口里的资源 URL 带 ?v=<文件内容 SHA-1 前 10 位>。
+   只把哈希真正对得上的响应写进缓存，避免「入口 URL 盖错章 / 覆盖回退」时把旧内容
+   永久缓存到新 URL 下（0.4.32–0.4.33 的雪迹脚本就因此让部分设备一直打不开）。
+   root 文档的 ?v= 是构建号不是内容哈希，跳过校验；不支持 WebCrypto 的环境放行。 */
+function hashTokenFor(url) {
+  if (!url) return '';
+  try { if (isRootPath(url.pathname)) return ''; } catch (e) {}
+  var m = /[?&]v=([0-9a-f]{10})(?:&|$)/.exec(url.search || '');
+  return m ? m[1] : '';
+}
+function verifyHash(url, res) {
+  var token = hashTokenFor(url);
+  if (!token) return Promise.resolve(true);
+  try {
+    if (!self.crypto || !self.crypto.subtle || !res || typeof res.clone !== 'function') return Promise.resolve(true);
+    return res.clone().arrayBuffer().then(function (buf) {
+      return self.crypto.subtle.digest('SHA-1', buf);
+    }).then(function (digest) {
+      var bytes = new Uint8Array(digest), hex = '';
+      for (var i = 0; i < bytes.length; i++) hex += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+      return hex.slice(0, 10) === token;
+    }).catch(function () { return true; });
+  } catch (e) { return Promise.resolve(true); }
+}
 function putStatic(cache, req, res, event) {
-  var p = cache.put(req, res).catch(function () {});
+  var url = null;
+  try { url = new URL(req.url); } catch (e) {}
+  var p = verifyHash(url, res).then(function (ok) {
+    if (!ok) return cache.delete(req).catch(function () {});
+    return cache.put(req, res).catch(function () {});
+  }).catch(function () {});
   try { event.waitUntil(p); } catch (e) {}
   return p;
 }
 function staticFetch(cache, req, event, old) {
+  var urlObj = null;
+  try { urlObj = new URL(req.url); } catch (e) {}
   var headers = null;
   if (old) {
     var etag = '', lm = '';
@@ -192,9 +223,29 @@ function staticFetch(cache, req, event, old) {
   }
   return fetch(fetchReq).then(function (res) {
     if (old && res && res.status === 304) {
-      var copy = old.clone();
-      try { putStatic(cache, req, old.clone(), event); } catch (e) {}
-      return copy;
+      return verifyHash(urlObj, old).then(function (ok) {
+        if (ok) {
+          var copy = old.clone();
+          try { putStatic(cache, req, old.clone(), event); } catch (e) {}
+          return copy;
+        }
+        /* 旧缓存内容与当前 URL 的哈希不一致：不能拿它冒充新 URL 的副本，重新完整拉一次；
+           仍对不上哈希就只返回不写缓存，避免继续污染缓存。 */
+        var fullReq;
+        try {
+          fullReq = new Request(req.url, {
+            method: 'GET', cache: 'reload',
+            credentials: req.credentials || 'same-origin',
+            redirect: req.redirect || 'follow'
+          });
+        } catch (e) { fullReq = req; }
+        return fetch(fullReq).then(function (fresh) {
+          if (fresh && fresh.ok && fresh.type === 'basic') {
+            try { putStatic(cache, req, fresh.clone(), event); } catch (e) {}
+          }
+          return fresh;
+        }).catch(function () { return old.clone(); });
+      });
     }
     if (res && res.ok && res.type === 'basic') {
       try { putStatic(cache, req, res.clone(), event); } catch (e) {}
@@ -230,7 +281,7 @@ self.addEventListener('fetch', function (event) {
            弱网下用户不用每次都先等网络超时，也不会看到「网络还没回来」的假离线页。 */
         if (hit && !fresh) {
           var bg = networkFirst(req, timeout).then(function (res) {
-            if (res && res.ok && res.type === 'basic') return cache.put(key, res.clone()).catch(function () {});
+            if (res && res.ok && res.type === 'basic') return rememberDoc(req, res.clone());
           }).catch(function () {});
           try { event.waitUntil(bg); } catch (e) {}
           return hit;
@@ -238,7 +289,7 @@ self.addEventListener('fetch', function (event) {
         /* 首次打开 / fresh= 拉新：走网络，给足 15s / 25s 时间 */
         return networkFirst(req, timeout).then(function (res) {
           if (res && res.ok && res.type === 'basic') {
-            var saving = cache.put(key, res.clone()).catch(function () {});
+            var saving = rememberDoc(req, res.clone());
             try { event.waitUntil(saving); } catch (e) {}
             return res;
           }
@@ -281,6 +332,16 @@ self.addEventListener('fetch', function (event) {
 self.addEventListener('message', function (event) {
   var data = event.data;
   if (!data) return;
+  /* 页面点「刷新页面 / 强制拉取」时先清离线缓存，确保能甩掉之前写坏的旧副本 */
+  if (data.type === 'yanio:cache-purge') {
+    event.waitUntil(caches.keys().then(function (keys) {
+      return Promise.all(keys.map(function (key) {
+        if (/^yanio-offline-/.test(key)) return caches.delete(key);
+        return null;
+      }));
+    }).catch(function () {}));
+    return;
+  }
   /* 页面读完了 / 点开了某个会话：把对应路由里不超过时间水位的系统通知从通知栏收掉
      （before 防止清理途中刚弹的新通知被误关） */
   if (data.type === 'yanio:notify-clear') {

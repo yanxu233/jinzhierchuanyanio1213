@@ -8,7 +8,7 @@
 
   /* 发版时同时改这里和根目录 version.json 的 version / build / date；
      构建号优先读入口 meta，跟三份入口与 version.json 同源，避免这里漏改后显示旧构建 */
-  const APP = { version: '0.4.35', build: '20270102e', date: '2027-01-02', name: '初雪内测' };
+  const APP = { version: '0.4.36', build: '20270102f', date: '2027-01-02', name: '初雪内测' };
   try {
     const buildMeta = document.querySelector('meta[name="yanio-build"]');
     if (buildMeta && buildMeta.content) APP.build = buildMeta.content.trim();
@@ -21,6 +21,14 @@
      开屏公告「本次更新」取当前版那一份；「看全部版本记录」按日期分组展示全部。
      本地写一份供离线 / 弱网使用，远程 version.json 的 history 只补本地没有的版本。 */
   const CHANGELOG = [
+    {
+      v: "0.4.36", d: "2027-01-02", name: "雪迹打不开修复 · 离线缓存校验",
+      items: [
+        "修复部分设备「雪迹」点开提示「打开时出错了」、进不去的问题：旧缓存里残留的坏雪迹脚本已换成新地址并校验内容，清后台后也不会再复发",
+        "雪迹打开更稳：某一份旧作品或损坏图形渲染失败时只跳过它，不再让整个雪迹打不开",
+        "点击「刷新页面」或强制拉取时会先清掉离线缓存再重新加载，不会再反复读到坏掉的旧文件"
+      ]
+    },
     {
       v: "0.4.35", d: "2027-01-02", name: "视频转发与收藏口径",
       items: [
