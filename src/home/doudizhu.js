@@ -2099,7 +2099,7 @@
         '<button class="ddz-reset-btn" type="button" data-ddz-reset-prefs>恢复默认：简单 · 慢</button>' +
       '</div>' +
       '<div class="ddz-prefs">' +
-        '<button class="ddz-pref" type="button" data-ddz-vol>音效音量：' + vol + '%</button>' +
+        '<button class="ddz-pref" type="button" data-ddz-vol>音量：' + vol + '%（音效与音乐）</button>' +
         '<button class="ddz-pref" type="button" data-ddz-music>背景音乐：' + (d.music ? '开' : '关') + '</button>' +
         '<button class="ddz-pref" type="button" data-ddz-autochat>赛后自动发聊天：' + (d.autoChat ? '开' : '关') + '</button>' +
       '</div>';
@@ -2847,7 +2847,7 @@
       DB.vol = levels[(idx + 1) % levels.length];
       save();
       refreshMusic();
-      toast('斗地主音效音量：' + DB.vol + '%');
+      toast('斗地主音量：' + DB.vol + '%');
       sfx('bid');
       renderRoot();
       return;

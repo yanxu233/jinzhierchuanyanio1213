@@ -9,11 +9,11 @@
   const N = M.POP_N;
   const GAP = 4;
   const COLORS = [
-    { a: '#f7a092', b: '#db6b5d', glyph: '✦' },
-    { a: '#f9c67d', b: '#df983c', glyph: '●' },
-    { a: '#acdda0', b: '#6caf65', glyph: '◆' },
-    { a: '#9ac9f2', b: '#5d92d0', glyph: '✚' },
-    { a: '#c5adf2', b: '#8f72d2', glyph: '▲' }
+    { a: '#f7a092', b: '#db6b5d', glyph: '✦', name: '珊瑚红' },
+    { a: '#f9c67d', b: '#df983c', glyph: '●', name: '暖橙' },
+    { a: '#acdda0', b: '#6caf65', glyph: '◆', name: '青绿' },
+    { a: '#9ac9f2', b: '#5d92d0', glyph: '✚', name: '天蓝' },
+    { a: '#c5adf2', b: '#8f72d2', glyph: '▲', name: '淡紫' }
   ];
   const DIFF_DESC = {
     easy: '每关目标分数 6 折，颜色最多 4 种',
@@ -117,7 +117,12 @@
     syncRand();
     function alive() { return !closed && H.current === 'pop'; }
     function later(ms, fn) {
-      const id = setTimeout(function () { timers.delete(id); if (!alive()) return; fn(); }, ms);
+      const id = setTimeout(function () {
+        timers.delete(id);
+        if (!alive()) return;
+        if (M.gameLocked()) { later(260, fn); return; }
+        fn();
+      }, ms);
       timers.add(id);
       return id;
     }
@@ -150,6 +155,7 @@
       onTaTurn: function () { taMove(); }
     });
     function saveDuo(force) {
+      if (M.gameLocked()) return;
       if (!duo.active() || over) { M.duoSet('pop', null); return; }
       if (busy && !force) return;
       const c = duo.contact();
@@ -172,6 +178,7 @@
       });
     }
     function saveSolo(force) {
+      if (M.gameLocked()) return;
       if (over) { M.soloSet('pop', null); return; }
       if (duo.active()) { M.soloSet('pop', null); return; }
       if (busy && !force) return;
@@ -337,6 +344,8 @@
           tileEls.set(cell.id, el);
         }
         el.dataset.pos = String(i);
+        const rr = Math.floor(i / N) + 1, cc = i % N + 1;
+        el.setAttribute('aria-label', '第 ' + rr + ' 行第 ' + cc + ' 列，' + COLORS[cell.color % COLORS.length].name + '星星');
         place(el, i);
       }
       tileEls.forEach(function (el, id) {
@@ -454,7 +463,7 @@
       }
     }
     function tapCell(idx, by) {
-      if (over || busy || !cells[idx]) return;
+      if (M.gameLocked() || over || busy || !cells[idx]) return;
       const isTa = by === 'ta';
       if (isTa) {
         if (!duo.active() || duo.who() !== 'ta') return;
@@ -528,7 +537,7 @@
     }
 
     gridEl.addEventListener('click', function (e) {
-      if (over || busy) return;
+      if (M.gameLocked() || over || busy) return;
       if (!duo.canPlay()) return;
       const el = e.target && e.target.closest ? e.target.closest('.mg-pop-tile') : null;
       if (!el) return;
@@ -537,7 +546,7 @@
     });
     /* 拖动的落点容错：点在格缝附近时按几何找格子 */
     gridEl.addEventListener('pointerup', function (e) {
-      if (over || busy) return;
+      if (M.gameLocked() || over || busy) return;
       if (!duo.canPlay()) return;
       if (e.target && e.target.closest && e.target.closest('.mg-pop-tile')) return;
       const r = gridEl.getBoundingClientRect();
@@ -573,16 +582,22 @@
       bestEl.textContent = M.fmtScore(st.best);
       bestLvlEl.textContent = String(st.lvl || 0);
     }
-    restartBtn.addEventListener('click', function () { M.sfx('click'); restart(); });
+    restartBtn.addEventListener('click', function () { if (M.gameLocked()) return; M.sfx('click'); restart(); });
     overEl.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('#mg-pop-again')) return;
     });
     function onResize() { if (root.isConnected && cells.length) render(); }
     window.addEventListener('resize', onResize);
+    function flushSave() { saveDuo(true); saveSolo(true); }
+    function onVisibility() { if (document.hidden) flushSave(); }
+    window.addEventListener('pagehide', flushSave);
+    document.addEventListener('visibilitychange', onVisibility);
     M.onClose(root, function () {
       closed = true;
       clearLater();
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('pagehide', flushSave);
+      document.removeEventListener('visibilitychange', onVisibility);
       saveDuo(true);
       saveSolo(true);
       duo.destroy();

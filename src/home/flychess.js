@@ -208,6 +208,7 @@
       v: 2,
       sound: true,
       music: true,
+      vol: 70,
       diff: 'easy',
       speed: 'slow',
       fast: false,
@@ -268,6 +269,7 @@
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
     out.music = v.music !== false;
+    out.vol = Math.max(0, Math.min(100, v.vol == null ? 70 : Number(v.vol) || 0));
     out.diff = (R.DIFFS && R.DIFFS[v.diff]) ? v.diff : 'easy';
     out.speed = normSpeed(v.speed, v.fast);
     out.fast = out.speed === 'fast';
@@ -344,15 +346,19 @@
     } catch (e) {}
     return { on: true, vol: 65 };
   }
+  function localVol() {
+    return DB && DB.vol != null ? Math.max(0, Math.min(100, Number(DB.vol) || 0)) : 70;
+  }
   function soundOn() {
     if (DB && DB.sound === false) return false;
+    if (!(localVol() > 0)) return false;
     const sys = sysSound();
     return sys.on && sys.vol > 0;
   }
   function soundVol() {
     const sys = sysSound();
-    if (!sys.on || !(sys.vol > 0)) return 0;
-    return Math.min(1.2, sys.vol / 65);
+    if (!sys.on || !(sys.vol > 0) || !(localVol() > 0)) return 0;
+    return Math.min(1.2, (sys.vol / 65) * (localVol() / 70));
   }
   function ac() {
     if (!soundOn()) return null;
@@ -1169,12 +1175,16 @@
     return '<button class="fc-sound-btn fc-music-btn' + (audible ? ' on' : ' off') + '" type="button" data-fc-music aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (on ? '关闭飞行棋背景音乐' : '开启飞行棋背景音乐') + '">' +
       '<span aria-hidden="true">♫</span><em>' + label + '</em></button>';
   }
+  function volBtnHtml() {
+    const vol = localVol();
+    return '<button class="fc-sound-btn fc-vol-btn" type="button" data-fc-vol aria-label="切换游戏音量，当前 ' + vol + '%" title="游戏音量：' + vol + '%（点击切换 40 / 70 / 100）"><span aria-hidden="true">∿</span><em>音量 ' + vol + '%</em></button>';
+  }
   /* 背景音乐：走八款游戏共用的 YanioMini.bgmPlay 合成曲库 */
   function musicOpts() {
     return {
       active: function () { return isActive(); },
-      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false); },
-      vol: function () { return 70; }
+      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false && localVol() > 0); },
+      vol: function () { return localVol(); }
     };
   }
   function syncMusic() {
@@ -1197,6 +1207,7 @@
     const speedSeg = GP ? GP.segHtml('fc', 'speed', speed, null, '游戏速度') : '';
     return '<div class="fc-pref-row"><span class="fc-pref-label">挑战难度</span>' + diffSeg + '</div>' +
       '<div class="fc-pref-row"><span class="fc-pref-label">游戏速度</span>' + speedSeg + '</div>' +
+      '<div class="fc-pref-row"><span class="fc-pref-label">游戏音量</span>' + volBtnHtml() + '</div>' +
       '<p class="fc-tip fc-pref-note">简单难度联系人更常随机走子；速度四款桌游共用，影响掷骰动画、机器人行动和邀请回应节奏。</p>' +
       '<button class="fc-reset-btn" type="button" data-fc-reset-prefs>恢复默认：简单 · 慢</button>';
   }
@@ -1739,6 +1750,16 @@
       save();
       refreshMusic();
       if (DB.music && DB.sound !== false) sfx('click');
+      render(); return;
+    }
+    if (ds.fcVol != null) {
+      const levels = [40, 70, 100];
+      const idx = levels.indexOf(localVol());
+      DB.vol = levels[(idx + 1) % levels.length];
+      save();
+      refreshMusic();
+      sfx('click');
+      toast('飞行棋音量：' + DB.vol + '%');
       render(); return;
     }
     if (ds.fcSkin != null) {

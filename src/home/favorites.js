@@ -121,6 +121,7 @@
     if(!m) return '[消息]';
     if(m.kind === 'poke') return '[拍一拍] ' + (m.text || '');
     if(m.kind === 'pic' || m.kind === 'image') return m.text ? '[图片] ' + m.text : '[图片]';
+    if(m.kind === 'video') return '[视频]' + (m.dur ? ' ' + Math.floor(m.dur / 60) + ':' + ('0' + Math.round(m.dur % 60)).slice(-2) : '');
     if(m.kind === 'gif') return '[GIF]' + (m.text && m.text !== '[GIF]' ? ' ' + m.text : '');
     if(m.kind === 'voice') return '[语音 ' + (m.dur || 4) + '″]' + (m.text && m.text !== '（语音）' ? ' ' + m.text : '');
     if(m.kind === 'sticker') return '[表情] ' + (m.text || '');
@@ -131,6 +132,7 @@
     if(!m) return '[动态]';
     let out = '';
     if(m.shot) out += '[截图] ';
+    else if(m.video) out += '[视频] ';
     else if(m.photo) out += '[图片] ';
     out += String(m.text || '').trim();
     return out.trim() || '[动态]';
@@ -378,6 +380,7 @@
   /* qchat / vchat / 音乐私信 里收藏的消息：各自存自己的本地库，这里汇总进桌面收藏 */
   function qchatText(m){
     if(!m || m.recalled) return '';
+    if(m.kind === 'video') return '[视频]' + (m.dur ? ' ' + Math.floor(m.dur / 60) + ':' + ('0' + Math.round(m.dur % 60)).slice(-2) : '');
     if(m.kind === 'image') return m.text ? '[图片] ' + m.text : '[图片]';
     if(m.kind === 'voice') return '[语音 ' + (m.dur || 4) + '″]';
     if(m.kind === 'poke') return '[拍一拍] ' + (m.text || '');
@@ -387,6 +390,7 @@
   }
   function vchatText(m){
     if(!m || m.recalled) return '';
+    if(m.kind === 'video') return '[视频]';
     if(m.kind === 'img') return m.text ? '[图片] ' + m.text : '[图片]';
     if(m.kind === 'voice') return '[语音 ' + ((m.voice && m.voice.dur) || 1) + '″]';
     if(m.kind === 'packet') return '[红包] ' + ((m.packet && m.packet.bless) || '');
@@ -398,6 +402,7 @@
   }
   function tchatText(m){
     if(!m || m.recalled || m.from === 'sys') return '';
+    if(m.kind === 'video') return '[视频]' + (m.dur ? ' ' + Math.floor(m.dur / 60) + ':' + ('0' + Math.round(m.dur % 60)).slice(-2) : '');
     if(m.kind === 'image') return m.text ? '[图片] ' + m.text : '[图片]';
     if(m.kind === 'sticker') return m.text ? '[表情] ' + m.text : '[表情包]';
     if(m.kind === 'voice') return '[语音 ' + ((m.dur) || (m.voice && m.voice.dur) || 1) + '″]';
@@ -413,6 +418,7 @@
     if(!m || m.from === 'sys' || m.type === 'sys') return '';
     if(m.type === 'track') return '[分享歌曲] ' + (m.trackTitle || m.text || '');
     if(m.type === 'invite') return '[一起听] ' + (m.trackTitle || m.text || '');
+    if(m.type === 'video') return '[视频]' + (m.dur ? ' ' + Math.floor(m.dur / 60) + ':' + ('0' + Math.round(m.dur % 60)).slice(-2) : '');
     if(m.type === 'img') return m.text ? '[图片] ' + m.text : '[图片]';
     return String(m.text || '').trim() || '[消息]';
   }

@@ -115,7 +115,12 @@
     syncRand();
     function alive() { return !closed && H.current === 'link'; }
     function later(ms, fn) {
-      const id = setTimeout(function () { timers.delete(id); if (!alive()) return; fn(); }, ms);
+      const id = setTimeout(function () {
+        timers.delete(id);
+        if (!alive()) return;
+        if (M.gameLocked()) { later(260, fn); return; }
+        fn();
+      }, ms);
       timers.add(id);
       return id;
     }
@@ -152,6 +157,7 @@
       onTaTurn: function () { taMove(); }
     });
     function saveDuo(force) {
+      if (M.gameLocked()) return;
       if (!duo.active() || over) { M.duoSet('link', null); return; }
       if (busy && !force) return;
       const c = duo.contact();
@@ -175,6 +181,7 @@
       });
     }
     function saveSolo(force) {
+      if (M.gameLocked()) return;
       if (over) { M.soloSet('link', null); return; }
       if (duo.active()) { M.soloSet('link', null); return; }
       if (busy && !force) return;
@@ -380,6 +387,7 @@
       });
     }
     function doMatch(a, b, path, by) {
+      if (M.gameLocked()) return;
       const isTa = by === 'ta';
       if (isTa) {
         if (!duo.active() || duo.who() !== 'ta') return;
@@ -458,7 +466,7 @@
       }
     }
     function tap(i) {
-      if (over || busy || kinds[i] == null || kinds[i] < 0) return;
+      if (M.gameLocked() || over || busy || kinds[i] == null || kinds[i] < 0) return;
       if (!duo.canPlay()) return;
       if (sel === i) { sel = null; M.sfx('tap'); syncSel(); return; }
       if (sel == null) { sel = i; M.sfx('select'); syncSel(); return; }
@@ -509,13 +517,19 @@
       const i = Number(b.dataset.lidx);
       if (isFinite(i)) tap(i);
     });
-    restartBtn.addEventListener('click', function () { M.sfx('click'); restart(); });
+    restartBtn.addEventListener('click', function () { if (M.gameLocked()) return; M.sfx('click'); restart(); });
     overEl.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('#mg-link-again')) return;
     });
+    function flushSave() { saveDuo(true); saveSolo(true); }
+    function onVisibility() { if (document.hidden) flushSave(); }
+    window.addEventListener('pagehide', flushSave);
+    document.addEventListener('visibilitychange', onVisibility);
     M.onClose(root, function () {
       closed = true;
       clearLater();
+      window.removeEventListener('pagehide', flushSave);
+      document.removeEventListener('visibilitychange', onVisibility);
       saveDuo(true);
       saveSolo(true);
       duo.destroy();

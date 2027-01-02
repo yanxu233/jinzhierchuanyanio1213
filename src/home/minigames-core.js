@@ -1753,9 +1753,177 @@
       active: function () {
         try { return !!(root && root.isConnected && window.Home && window.Home.current === gameId); } catch (e) { return false; }
       },
-      enabled: function () { return isSoundOn() && isMusicOn(); },
+      enabled: function () { return !gameLocked() && isSoundOn() && isMusicOn(); },
       vol: function () { return readStats().vol; }
     });
+  }
+
+  /* ---------------- 四款小游戏多标签互斥锁 ----------------
+     四款共用 yanio.minigames.v1 战绩 / 皮肤 / solo / duo 存档：
+     同一时间只让一个标签页操作，另一个标签页显示遮罩暂停输入与音效，
+     另一个标签关掉后自动重试接管（也可以点遮罩里的重新检测）。 */
+  let gameLockSeq = 0;
+  let gameLock = { seq: 0, game: '', root: null, held: false, ready: false, blocked: false, everBlocked: false, available: false, release: null, retry: 0, requesting: false, cleanup: null };
+  /* 还没有拿到锁（刚打开、结果未回）或被别的窗口占用时一律视为锁定：
+     期间不落盘、不响应输入、不播 BGM，避免第二个窗口用旧进度覆盖正在玩的那一窗。 */
+  function gameLocked() { return !!gameLock.game && (!gameLock.ready || !!gameLock.blocked); }
+  function lockCardHtml(available) {
+    if (available) {
+      return '<div class="mg-lock-card">' +
+        '<b>另一个窗口已关闭</b>' +
+        '<p>本窗口停在旧进度，直接继续可能会用旧存档覆盖新进度。点下面重新载入最新进度再继续。</p>' +
+        '<button type="button" class="mg-btn sm primary" data-mg-lock-reload>载入最新进度</button>' +
+      '</div>';
+    }
+    return '<div class="mg-lock-card">' +
+      '<b>另一个窗口正在玩小游戏</b>' +
+      '<p>为避免两个窗口互相覆盖存档，本窗口先暂停操作与音效。关掉另一个窗口后会自动检测，也可以点下面重试。</p>' +
+      '<button type="button" class="mg-btn sm primary" data-mg-lock-retry>重新检测</button>' +
+    '</div>';
+  }
+  function paintLockMask() {
+    const r = gameLock.root;
+    if (!r || !r.querySelector) return;
+    const app = r.querySelector('.mg-app') || r;
+    if (!app) return;
+    let mask = app.querySelector('.mg-lock-mask');
+    if (gameLock.blocked) {
+      if (!mask) {
+        mask = document.createElement('div');
+        mask.className = 'mg-lock-mask';
+        mask.setAttribute('role', 'alertdialog');
+        mask.setAttribute('aria-modal', 'true');
+        mask.setAttribute('aria-label', '另一个窗口正在玩小游戏');
+        mask.addEventListener('click', function (e) {
+          const t = e.target && e.target.closest ? e.target : null;
+          if (!t) return;
+          if (t.closest('[data-mg-lock-retry]')) { requestGameLock(); return; }
+          if (t.closest('[data-mg-lock-reload]')) { reloadGamePanel(gameLock.game, gameLock.root); return; }
+        });
+        app.appendChild(mask);
+      }
+      const want = lockCardHtml(!!gameLock.available);
+      if (mask.getAttribute('data-state') !== (gameLock.available ? 'available' : 'busy') || !mask.querySelector('.mg-lock-card')) {
+        mask.setAttribute('data-state', gameLock.available ? 'available' : 'busy');
+        mask.innerHTML = want;
+      }
+      mask.hidden = false;
+      r.classList.add('mg-locked');
+    } else if (mask) {
+      mask.hidden = true;
+      r.classList.remove('mg-locked');
+    }
+  }
+  function setGameBlocked(on) {
+    if (!!on === !!gameLock.blocked) return;
+    gameLock.blocked = !!on;
+    if (on) { gameLock.everBlocked = true; gameLock.available = false; }
+    paintLockMask();
+    bgmRefresh();
+  }
+  function reloadGamePanel(gameId, root) {
+    try {
+      const H = window.Home;
+      if (!H || H.current !== gameId) return;
+      H.closePanel();
+      H.openApp(gameId);
+    } catch (e) {}
+  }
+  function scheduleLockRetry() {
+    if (gameLock.retry) return;
+    const mySeq = gameLock.seq;
+    gameLock.retry = setTimeout(function () {
+      gameLock.retry = 0;
+      if (!gameLock.game || gameLock.held || gameLock.seq !== mySeq) return;
+      requestGameLock();
+    }, 1100);
+  }
+  function requestGameLock() {
+    if (!gameLock.game || !gameLock.root) return;
+    const myGame = gameLock.game, myRoot = gameLock.root, mySeq = gameLock.seq;
+    if (gameLock.held || gameLock.requesting) return;
+    const hasLocks = typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function';
+    if (!hasLocks) { gameLock.held = true; gameLock.ready = true; startMiniMusic(myGame, myRoot); return; }
+    gameLock.requesting = true;
+    try {
+      navigator.locks.request('yanio-minigames-active', { ifAvailable: true }, function (lock) {
+        gameLock.requesting = false;
+        if (gameLock.seq !== mySeq || gameLock.game !== myGame || gameLock.root !== myRoot) return;
+        if (!lock) {
+          setGameBlocked(true);
+          scheduleLockRetry();
+          return;
+        }
+        if (gameLock.everBlocked) {
+          /* 被别的窗口占用过：旧盘面可能已经落后，不自动继续也不落盘；
+             把遮罩换成「载入最新进度」，用户点了再关闭重开面板从最新存档恢复。 */
+          gameLock.available = true;
+          paintLockMask();
+          return;
+        }
+        gameLock.held = true;
+        gameLock.ready = true;
+        setGameBlocked(false);
+        startMiniMusic(myGame, myRoot);
+        return new Promise(function (resolve) {
+          gameLock.release = function () {
+            gameLock.release = null;
+            gameLock.held = false;
+            resolve();
+          };
+        });
+      }).catch(function () {
+        gameLock.requesting = false;
+        if (gameLock.seq === mySeq && gameLock.game === myGame && gameLock.root === myRoot) {
+          gameLock.held = true; gameLock.ready = true;
+          startMiniMusic(myGame, myRoot);
+        }
+      });
+    } catch (e) {
+      gameLock.requesting = false;
+      gameLock.held = true;
+      gameLock.ready = true;
+      startMiniMusic(myGame, myRoot);
+    }
+  }
+  function releaseGameLockFor(gameId, root) {
+    if (!gameLock.game) return;
+    if (gameId && (gameLock.game !== gameId || (root && gameLock.root !== root))) return;
+    if (gameLock.cleanup) { gameLock.cleanup(); gameLock.cleanup = null; }
+    if (gameLock.retry) { clearTimeout(gameLock.retry); gameLock.retry = 0; }
+    if (gameLock.release) { const fn = gameLock.release; gameLock.release = null; gameLock.held = false; try { fn(); } catch (e) {} }
+    if (gameLock.root) {
+      try {
+        gameLock.root.classList.remove('mg-locked');
+        const app = gameLock.root.querySelector && gameLock.root.querySelector('.mg-app');
+        const mask = app && app.querySelector('.mg-lock-mask');
+        if (mask) mask.remove();
+      } catch (e) {}
+    }
+    gameLock = { seq: 0, game: '', root: null, held: false, ready: false, blocked: false, everBlocked: false, available: false, release: null, retry: 0, requesting: false, cleanup: null };
+    if (bgm.game) bgmRefresh();
+  }
+  function setupGameLock(gameId, root) {
+    if (typeof window === 'undefined' || !gameId || !root) return;
+    if (gameLock.game) releaseGameLockFor();
+    const seq = ++gameLockSeq;
+    gameLock = { seq: seq, game: gameId, root: root, held: false, ready: false, blocked: false, everBlocked: false, available: false, release: null, retry: 0, requesting: false, cleanup: null };
+    /* 延后到微任务再释放：同一轮事件里游戏自己的 onClose / pagehide 落盘还看得到 blocked，
+       被占用的窗口关闭或隐藏时就不会用旧状态覆盖正在玩的那个窗口。
+       seq 防串台：面板重开后旧面板排队的释放不会再清掉新锁。 */
+    const onLeave = function () {
+      Promise.resolve().then(function () {
+        if (gameLock.seq === seq) releaseGameLockFor(gameId, root);
+      });
+    };
+    window.addEventListener('yanio:panel-close', onLeave);
+    window.addEventListener('pagehide', onLeave);
+    gameLock.cleanup = function () {
+      window.removeEventListener('yanio:panel-close', onLeave);
+      window.removeEventListener('pagehide', onLeave);
+    };
+    bgmRefresh();
+    requestGameLock();
   }
   function soundBtnHtml() {
     const doc = readStats();
@@ -1787,7 +1955,7 @@
   function bindSound(root, gameId) {
     if (!root || !root.querySelector) return;
     syncSound(root);
-    if (gameId) startMiniMusic(gameId, root);
+    if (gameId) setupGameLock(gameId, root);
     const btn = root.querySelector('[data-mg-sound]');
     if (!btn || btn.__mgSndBound) return;
     btn.__mgSndBound = true;
@@ -2259,6 +2427,15 @@
         toast(ci.name + ' 婉拒了，可以再邀请一次');
       }
     }
+    function scheduleInviteResolve(ms) {
+      clearTimer();
+      state.timer = setTimeout(function () {
+        state.timer = 0;
+        if (state.destroyed || state.mode !== 'pending' || !state.pending) return;
+        if (gameLocked()) { scheduleInviteResolve(400); return; }
+        resolveInvite();
+      }, Math.max(120, ms));
+    }
     function invite(cid) {
       closeSheet(false);
       const ci = contactInfo(cid);
@@ -2270,10 +2447,7 @@
       render();
       sfx('invite');
       toast('已邀请 ' + ci.name + '，等 TA 回应…');
-      state.timer = setTimeout(function () {
-        state.timer = 0;
-        resolveInvite();
-      }, Math.floor(900 + Math.random() * 1300));
+      scheduleInviteResolve(Math.floor(900 + Math.random() * 1300));
     }
     function cancelInvite() {
       clearTimer();
@@ -2303,12 +2477,18 @@
       if (changed && o.sound !== false) sfx('turn', { ta: who === 'ta' });
       if (who === 'ta') {
         const delay = o.delay == null ? taDelay : Math.max(150, Number(o.delay) || taDelay);
-        state.taTimer = setTimeout(function () {
-          state.taTimer = 0;
-          if (state.destroyed || state.mode !== 'duo' || state.turn !== 'ta') return;
-          if (typeof opts.onTaTurn === 'function') { try { opts.onTaTurn(state.contact); } catch (e) {} }
-        }, delay);
+        scheduleTaTurn(delay);
       }
+    }
+    function scheduleTaTurn(delay) {
+      clearTaTimer();
+      if (state.mode !== 'duo' || state.turn !== 'ta') return;
+      state.taTimer = setTimeout(function () {
+        state.taTimer = 0;
+        if (state.destroyed || state.mode !== 'duo' || state.turn !== 'ta') return;
+        if (gameLocked()) { scheduleTaTurn(400); return; }
+        if (typeof opts.onTaTurn === 'function') { try { opts.onTaTurn(state.contact); } catch (e) {} }
+      }, Math.max(120, delay));
     }
     function halt() {
       clearTaTimer();
@@ -2600,6 +2780,7 @@
     soundBtnHtml: soundBtnHtml, syncSound: syncSound, bindSound: bindSound,
     MUSIC_TRACKS: MUSIC_TRACKS, bgmFreq: bgmFreq, bgmCompile: bgmCompile,
     bgmPlay: bgmPlay, bgmStop: bgmStop, bgmRefresh: bgmRefresh, bgmWanted: bgmWanted, bgmState: function () { return { game: bgm.game, playing: bgm.playing, step: bgm.step }; },
+    gameLocked: gameLocked,
     slide2048: slide2048, spawn2048: spawn2048, new2048: new2048, has2048Move: has2048Move, empty2048: empty2048,
     POP_N: POP_N, POP_CLEAR_BONUS: POP_CLEAR_BONUS, popLevelTarget: popLevelTarget, popLevelColors: popLevelColors,
     popGroups: popGroups, popAfterPop: popAfterPop, popScore: popScore,

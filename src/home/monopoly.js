@@ -131,6 +131,7 @@
       v: 1,
       sound: true,
       music: true,
+      vol: 70,
       diff: 'easy',
       speed: 'slow',
       fast: false,
@@ -353,6 +354,7 @@
     if (!v || typeof v !== 'object') return out;
     out.sound = v.sound !== false;
     out.music = v.music !== false;
+    out.vol = Math.max(0, Math.min(100, v.vol == null ? 70 : Number(v.vol) || 0));
     out.diff = (R.DIFFS && R.DIFFS[v.diff]) ? v.diff : 'easy';
     out.speed = normSpeed(v.speed, v.fast);
     out.fast = out.speed === 'fast';
@@ -419,15 +421,19 @@
     } catch (e) {}
     return { on: true, vol: 65 };
   }
+  function localVol() {
+    return DB && DB.vol != null ? Math.max(0, Math.min(100, Number(DB.vol) || 0)) : 70;
+  }
   function soundOn() {
     if (DB && DB.sound === false) return false;
+    if (!(localVol() > 0)) return false;
     const sys = sysSound();
     return sys.on && sys.vol > 0;
   }
   function soundVol() {
     const sys = sysSound();
-    if (!sys.on || !(sys.vol > 0)) return 0;
-    return Math.min(1.2, sys.vol / 65);
+    if (!sys.on || !(sys.vol > 0) || !(localVol() > 0)) return 0;
+    return Math.min(1.2, (sys.vol / 65) * (localVol() / 70));
   }
   function ac() {
     if (!soundOn()) return null;
@@ -1832,12 +1838,16 @@
     else if (!sys.on || !(sys.vol > 0) || DB.sound === false) label = '静音';
     return '<button class="mp-sound-btn mp-music-btn' + (audible ? ' on' : ' off') + '" type="button" data-mp-music aria-pressed="' + (local ? 'true' : 'false') + '" aria-label="' + (local ? '关闭大富翁背景音乐' : '开启大富翁背景音乐') + '"><span>♫</span><em>' + label + '</em></button>';
   }
+  function volBtnHtml() {
+    const vol = localVol();
+    return '<button class="mp-sound-btn mp-vol-btn" type="button" data-mp-vol aria-label="切换游戏音量，当前 ' + vol + '%" title="游戏音量：' + vol + '%（点击切换 40 / 70 / 100）"><span>∿</span><em>音量 ' + vol + '%</em></button>';
+  }
   /* 背景音乐：走八款游戏共用的 YanioMini.bgmPlay 合成曲库 */
   function musicOpts() {
     return {
       active: function () { return isActive(); },
-      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false); },
-      vol: function () { return 70; }
+      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false && localVol() > 0); },
+      vol: function () { return localVol(); }
     };
   }
   function syncMusic() {
@@ -1861,6 +1871,7 @@
     const speedSeg = GP ? GP.segHtml('mp', 'speed', speed, null, '游戏速度') : '';
     return '<div class="mp-pref-row"><span class="mp-pref-label">挑战难度</span>' + diffSeg + '</div>' +
       '<div class="mp-pref-row"><span class="mp-pref-label">游戏速度</span>' + speedSeg + '</div>' +
+      '<div class="mp-pref-row"><span class="mp-pref-label">游戏音量</span>' + volBtnHtml() + '</div>' +
       '<p class="mp-tip mp-pref-note">当前难度：联系人起始 ' + money(Math.round(R.START_CASH * cfg.startMul)) +
         '、买地 ' + Math.round(cfg.buyPct * 100) + '%、升级 ' + Math.round(cfg.upgradePct * 100) +
         '%；速度四款桌游共用，影响机器人思考与走子动画节奏。</p>' +
@@ -2839,7 +2850,7 @@
       }
     }
     if (UI.animating && e.target && e.target.closest && e.target.closest('.mp-game')) {
-      const exempt = e.target.closest('[data-mp-sound],[data-mp-music],[data-mp-speed-cycle],[data-mp-speed-opt],[data-mp-diff-opt],[data-mp-auto],[data-mp-ff],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
+      const exempt = e.target.closest('[data-mp-sound],[data-mp-music],[data-mp-vol],[data-mp-speed-cycle],[data-mp-speed-opt],[data-mp-diff-opt],[data-mp-auto],[data-mp-ff],[data-mp-autochat],[data-mp-copy],[data-mp-send-chat]');
       if (!exempt) { skipMoveAnim(); return; }
     }
     const b = e.target && e.target.closest ? e.target.closest('button') : null;
@@ -2867,6 +2878,18 @@
       save();
       refreshMusic();
       if (DB.music && DB.sound !== false) sfx('click');
+      renderRoot();
+      return;
+    }
+    if (ds.mpVol != null) {
+      finishAnimBeforeToggle();
+      const levels = [40, 70, 100];
+      const idx = levels.indexOf(localVol());
+      DB.vol = levels[(idx + 1) % levels.length];
+      save();
+      refreshMusic();
+      sfx('click');
+      toast('大富翁音量：' + DB.vol + '%');
       renderRoot();
       return;
     }

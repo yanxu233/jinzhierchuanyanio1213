@@ -41,9 +41,10 @@
         '<div class="mg-duo" id="mg-2048-duo"></div>' +
         '<div class="yrand-bar" id="mg-2048-rand"></div>' +
         '<div class="mg-stage mg-2048-stage">' +
-          '<div class="mg-2048-grid" id="mg-2048-grid" aria-label="2048 棋盘"></div>' +
+          '<div class="mg-2048-grid" id="mg-2048-grid" role="grid" tabindex="0" aria-label="2048 棋盘，使用方向键或滑动合并数字"></div>' +
           '<div class="mg-overlay" id="mg-2048-over" hidden></div>' +
         '</div>' +
+        '<p class="mg-sr" id="mg-2048-live" aria-live="polite"></p>' +
         '<div class="mg-hud">' +
           '<span class="mg-score-wrap">本局 <b id="mg-2048-score">0</b> 分</span>' +
           '<span class="mg-pill" id="mg-2048-hint">滑动 / 方向键</span>' +
@@ -63,6 +64,8 @@
     const undoBtn = root.querySelector('#mg-2048-undo');
     const restartBtn = root.querySelector('#mg-2048-restart');
     const hintEl = root.querySelector('#mg-2048-hint');
+    const liveEl = root.querySelector('#mg-2048-live');
+    function announce(txt) { if (liveEl && !M.gameLocked()) liveEl.textContent = txt; }
     M.bindSound(root, 'g2048');
 
     let grid = null, score = 0, over = false, undoStack = [], seen2048 = false;
@@ -121,6 +124,7 @@
       onTaTurn: function () { taMove(); }
     });
     function saveDuo() {
+      if (M.gameLocked()) return;
       if (!duo.active() || over) { M.duoSet('g2048', null); return; }
       const c = duo.contact();
       if (!c) { M.duoSet('g2048', null); return; }
@@ -139,6 +143,7 @@
       });
     }
     function saveSolo() {
+      if (M.gameLocked()) return;
       if (over) { M.soloSet('g2048', null); return; }
       if (duo.active()) { M.soloSet('g2048', null); return; }
       if (!grid) return;
@@ -217,7 +222,8 @@
       let html = '';
       for (let i = 0; i < 16; i++) {
         const v = grid[i] || 0;
-        html += '<div class="mg-2048-cell">';
+        const rr = Math.floor(i / 4) + 1, cc = i % 4 + 1;
+        html += '<div class="mg-2048-cell" role="gridcell" aria-label="第 ' + rr + ' 行第 ' + cc + ' 列，' + (v ? v : '空') + '">';
         if (v) {
           let cls = 'mg-2048-tile';
           if (i === newIdx) cls += ' is-new';
@@ -257,6 +263,7 @@
       M.duoSet('g2048', null);
       M.soloSet('g2048', null);
       M.sfx('over');
+      announce((maxTile >= 2048 ? '2048 达成！' : '走不动了') + '本局 ' + score + ' 分');
       const rec = M.record('g2048', score, 0, { diff: diff });
       savedBest = rec.best;
       updatePlays();
@@ -292,7 +299,7 @@
       });
     }
     function move(dir, by) {
-      if (over || !grid) return;
+      if (over || !grid || M.gameLocked()) return;
       if (by !== 'ta' && !duo.canPlay()) return;
       const res = M.slide2048(grid, dir);
       if (!res.moved) {
@@ -328,9 +335,11 @@
         M.sfx('merge', { tier: Math.max(1, Math.round(Math.log(maxMerged || 4) / Math.LN2) - 1) });
       } else M.sfx('slide');
       render(spawnIdx, res.mergedAt);
+      announce('当前 ' + score + ' 分，最大数字 ' + Math.max.apply(null, grid));
       if (!seen2048 && grid.indexOf(2048) >= 0) {
         seen2048 = true;
         M.sfx('win');
+        announce('合出 2048 了！当前 ' + score + ' 分');
         try {
           if (H.toast) H.toast(by === 'ta' && duo.contact() ? (duo.contact().name + ' 合出 2048 了！') : '合出 2048 了！');
         } catch (e) {}
@@ -375,10 +384,11 @@
         saveDuo();
       }
       render();
+      announce('新一局开始，当前 ' + score + ' 分');
       if (!duo.active()) saveSolo();
     }
     function undo() {
-      if (!undoStack.length || duo.active() || over || rnd.rand.modeId === 'noUndo') return;
+      if (M.gameLocked() || !undoStack.length || duo.active() || over || rnd.rand.modeId === 'noUndo') return;
       const p = undoStack.pop();
       grid = p.grid.slice();
       score = p.score;
@@ -419,7 +429,7 @@
     function onKey(e) {
       if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
       if (!root.isConnected) { cleanup(); return; }
-      if (H.current !== 'g2048') return;
+      if (H.current !== 'g2048' || M.gameLocked()) return;
       if (!overEl.hidden || document.querySelector('.mg-mask')) return;
       const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
       if (!map[e.key]) return;
@@ -427,8 +437,17 @@
       move(map[e.key]);
     }
     window.addEventListener('keydown', onKey);
+    function flushSave() {
+      if (over) return;
+      if (duo.active()) saveDuo(); else saveSolo();
+    }
+    function onVisibility() { if (document.hidden) flushSave(); }
+    window.addEventListener('pagehide', flushSave);
+    document.addEventListener('visibilitychange', onVisibility);
     const cleanup = M.onClose(root, function () {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pagehide', flushSave);
+      document.removeEventListener('visibilitychange', onVisibility);
       saveDuo();
       saveSolo();
       duo.destroy();

@@ -2383,6 +2383,7 @@
     if (!m) return '';
     if (store === 'vchat') return vcMsgPreview(m) || String(m.text || '');
     if (store === 'qchat') {
+      if (m.kind === 'video') return '[视频]';
       if (m.kind === 'image') return m.text ? '[图片] ' + m.text : '[图片]';
       if (m.kind === 'voice') return '[语音 ' + (m.dur || 4) + '″]';
       if (m.kind === 'poke') return '[拍一拍] ' + (m.text || '');
@@ -2393,10 +2394,12 @@
     if (store === 'music') {
       if (m.type === 'track') return '[分享歌曲] ' + (m.trackTitle || m.text || '');
       if (m.type === 'invite') return '[一起听] ' + (m.trackTitle || m.text || '');
+      if (m.type === 'video') return '[视频]';
       if (m.type === 'img') return m.text ? '[图片] ' + m.text : '[图片]';
       return String(m.text || '').trim() || '[消息]';
     }
     /* 站内聊天 / 短信 / 私信 / 动态 */
+    if (m.kind === 'video') return '[视频]';
     if (m.kind === 'poke') return '[拍一拍] ' + (m.text || '');
     if (m.kind === 'image' || m.kind === 'pic') return m.text ? '[图片] ' + m.text : '[图片]';
     if (m.kind === 'gif') return '[GIF]' + (m.text && m.text !== '[GIF]' ? ' ' + m.text : '');
@@ -2409,8 +2412,15 @@
   function vcFavImg(m, store) {
     if (!m) return '';
     if (store === 'vchat') return (m.kind === 'img' && m.img) ? vcFavSafeImg(m.img) : '';
-    if (store === 'qchat') return (m.kind === 'image') ? vcFavSafeImg(m.src || m.img) : '';
-    if (store === 'music') return (m.type === 'img') ? vcFavSafeImg(m.img || m.src) : '';
+    if (store === 'qchat') {
+      if (m.kind === 'video') return vcFavSafeImg(m.poster || m.src || '');
+      return (m.kind === 'image') ? vcFavSafeImg(m.src || m.img) : '';
+    }
+    if (store === 'music') {
+      if (m.type === 'video') return vcFavSafeImg(m.poster || m.img || m.src);
+      return (m.type === 'img') ? vcFavSafeImg(m.img || m.src) : '';
+    }
+    if (m.kind === 'video') return vcFavSafeImg(m.poster || m.img);
     if (m.kind === 'image' || m.kind === 'pic' || m.kind === 'gif' || m.kind === 'sticker') return vcFavSafeImg(m.img || m.src);
     return '';
   }

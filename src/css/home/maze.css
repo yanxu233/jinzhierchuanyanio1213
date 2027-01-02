@@ -459,6 +459,10 @@ body.night .mz-contact-state{color:var(--mz-muted)}
   #panel[data-app="maze"] .panel-body{padding-left:7px;padding-right:7px}
   .mz-app{gap:10px}
   .mz-hero h2{font-size:26px}
+  .mz-hero-top{flex-wrap:wrap}
+  .mz-hero-top>div:first-child{min-width:0}
+  .mz-hero-acts{flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+  .mz-hero-acts .mz-btn{padding:0 10px;font-size:11.5px}
   .mz-sub{font-size:12px}
   .mz-panel{padding:12px 12px;border-radius:20px}
   .mz-board-card{padding:5px 5px 7px}

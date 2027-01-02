@@ -5623,7 +5623,8 @@
         closeSheet();
         if (!m) break;
         let payload = null;
-        if (m.kind === 'image' && m.src) payload = { kind: 'image', img: m.src, text: m.text || '图片' };
+        if (m.kind === 'video' && m.src) payload = { kind: 'video', img: m.src, poster: m.poster || '', dur: m.dur || 0, text: '视频' };
+        else if (m.kind === 'image' && m.src) payload = { kind: 'image', img: m.src, text: m.text || '图片' };
         else if (m.kind === 'voice') payload = { kind: 'voice', dur: m.dur || 3, audio: m.audio || '', text: '[语音]' };
         else payload = { kind: 'text', text: Q.previewOf(m, { peerName: contactName(cidF) }) };
         if (H.msgActions) H.msgActions.forwardToChat(payload, 'qchat');

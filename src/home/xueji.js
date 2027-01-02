@@ -1518,14 +1518,12 @@
       const mix = defInk ? ';mix-blend-mode:multiply' : '';
       let main = '';
       if (geom.ribbon) {
-        let style = ';fill:' + esc(paint) + ';stroke:none' + mix;
-        main = '<path class="xj-strk" data-xj-geo="1" d="' + esc(geom.d) + '" style="' + style.replace(/^;/, '') + '"' +
-          filt + ' opacity="' + mainOp + '"/>';
+        main = '<path class="xj-strk" data-xj-geo="1" d="' + esc(geom.d) + '" style="fill:' + esc(paint) +
+          ';stroke:none;opacity:' + mainOp + mix + '"' + filt + '/>';
       } else {
         main = '<path class="xj-strk' + (anim ? ' xj-strk-anim' : '') + '"' + (anim ? ' pathLength="1"' : '') +
           ' data-xj-geo="1" d="' + esc(geom.d) + '" fill="none" stroke="' + esc(paint) + '" stroke-width="' + swTxt +
-          '" stroke-linecap="round" stroke-linejoin="round"' + (mix ? ' style="mix-blend-mode:multiply"' : '') +
-          filt + ' opacity="' + mainOp + '"/>';
+          '" stroke-linecap="round" stroke-linejoin="round" style="opacity:' + mainOp + mix + '"' + filt + '/>';
       }
       const crumbs = (!live && !lite && !perfLite()) ? strokeCrumbsMarkup(o, geom) : '';
       return '<g class="xj-obj xj-obj-stroke"' + draftAttr + '>' + wall + rim + main + crumbs + decos + '</g>';
@@ -4126,11 +4124,7 @@
     const el = draftElOf(o.id);
     if (!el) return;
     if (o.kind === 'stroke') {
-      const path = el.querySelector('path.xj-strk');
-      if (path) {
-        if (o.pathData) path.setAttribute('d', o.pathData);
-        path.setAttribute('stroke-width', Number(o.strokeWidth || 3.6).toFixed(1));
-      }
+      applyStrokeEl(el, o);
       return;
     }
     if (o.kind === 'text') {
@@ -4212,15 +4206,167 @@
     else for (let i = 1; i < points.length; i++) d += ' L' + points[i][0].toFixed(1) + ' ' + points[i][1].toFixed(1);
     return d;
   }
+  /* 每点宽度（压感 / 速度反推）存在 stroke.ws；旧笔画没有 ws 时按等宽渲染 */
+  function hasStrokeWs(o) {
+    return !!(o && Array.isArray(o.ws) && o.ws.length);
+  }
+  function strokeWidths(o) {
+    const pts = (o && o.points) || [];
+    const n = pts.length;
+    const base = Number(o && o.strokeWidth) || 3.6;
+    const raw = hasStrokeWs(o) ? o.ws : null;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const v = raw ? Number(raw[i]) : base;
+      out[i] = (isFinite(v) && v > 0) ? clamp(v, 0.8, 30) : base;
+    }
+    return out;
+  }
+  function strokeMaxWidth(o) {
+    const base = Number(o && o.strokeWidth) || 3.6;
+    if (!hasStrokeWs(o)) return base;
+    let m = base;
+    for (let i = 0; i < o.ws.length; i++) {
+      const v = Number(o.ws[i]);
+      if (isFinite(v) && v > m) m = v;
+    }
+    return m;
+  }
+  /* 变宽笔迹的填充轮廓（沿折线两侧取半宽，端点带圆头）；返回 d 与逐点有效宽度供雪粒复用 */
+  function strokeGeom(o) {
+    const pts = (o && o.points) || [];
+    const n = pts.length;
+    if (!n) return { d: '', ribbon: false };
+    if (!hasStrokeWs(o)) return { d: o.pathData || strokePath(pts), ribbon: false };
+    const ws = strokeWidths(o);
+    const base = Number(o.strokeWidth) || 3.6;
+    const cum = new Array(n);
+    cum[0] = 0;
+    for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    const total = cum[n - 1];
+    /* 起收笔收尖：按弧长把两端 36% 渐细，短笔画也留一点尖头而不是断头 */
+    const tp = Math.min(total * 0.42, Math.max(7, base * 2.6));
+    const ease = function (t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+    const eff = new Array(n);
+    for (let i = 0; i < n; i++) {
+      let f = 1;
+      if (total > 0.01 && tp > 0.01) {
+        f = Math.min(0.36 + 0.64 * ease(cum[i] / tp), 0.36 + 0.64 * ease((total - cum[i]) / tp));
+      }
+      eff[i] = Math.max(0.7, ws[i] * f);
+    }
+    if (n === 1) {
+      const r = eff[0] / 2, x = pts[0][0], y = pts[0][1];
+      const d1 = 'M' + (x - r).toFixed(1) + ' ' + y.toFixed(1) +
+        'A' + r.toFixed(1) + ' ' + r.toFixed(1) + ' 0 1 0 ' + (x + r).toFixed(1) + ' ' + y.toFixed(1) +
+        'A' + r.toFixed(1) + ' ' + r.toFixed(1) + ' 0 1 0 ' + (x - r).toFixed(1) + ' ' + y.toFixed(1) + 'Z';
+      return { d: d1, ribbon: true, eff: eff, cum: cum, total: total };
+    }
+    const nx = new Array(n), ny = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      let dx = b[0] - a[0], dy = b[1] - a[1];
+      let len = Math.hypot(dx, dy);
+      if (len < 1e-4 && i > 0) { dx = pts[i][0] - pts[i - 1][0]; dy = pts[i][1] - pts[i - 1][1]; len = Math.hypot(dx, dy); }
+      if (len < 1e-4) { nx[i] = 0; ny[i] = 1; }
+      else { nx[i] = -dy / len; ny[i] = dx / len; }
+    }
+    const L = new Array(n), R = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = eff[i] / 2;
+      L[i] = [pts[i][0] + nx[i] * r, pts[i][1] + ny[i] * r];
+      R[i] = [pts[i][0] - nx[i] * r, pts[i][1] - ny[i] * r];
+    }
+    let d = 'M' + L[0][0].toFixed(1) + ' ' + L[0][1].toFixed(1);
+    for (let i = 1; i < n; i++) d += 'L' + L[i][0].toFixed(1) + ' ' + L[i][1].toFixed(1);
+    const rn = eff[n - 1] / 2;
+    d += 'A' + rn.toFixed(1) + ' ' + rn.toFixed(1) + ' 0 0 0 ' + R[n - 1][0].toFixed(1) + ' ' + R[n - 1][1].toFixed(1);
+    for (let i = n - 2; i >= 0; i--) d += 'L' + R[i][0].toFixed(1) + ' ' + R[i][1].toFixed(1);
+    const r0 = eff[0] / 2;
+    d += 'A' + r0.toFixed(1) + ' ' + r0.toFixed(1) + ' 0 0 0 ' + L[0][0].toFixed(1) + ' ' + L[0][1].toFixed(1) + 'Z';
+    return { d: d, ribbon: true, eff: eff, cum: cum, total: total, nx: nx, ny: ny };
+  }
+  /* 沿笔迹两侧派生碎雪粒：只由 id 与几何决定，不落库，移动 / 重绘后位置跟着走 */
+  function strokeCrumbsMarkup(o, geom) {
+    if (!o || !o.points || o.points.length < 2) return '';
+    const pts = o.points, n = pts.length;
+    const g = geom || strokeGeom(o);
+    if (!g || !g.ribbon || !g.cum || !g.eff) return '';
+    const total = g.total || 0;
+    if (total < 10) return '';
+    let h = 2166136261;
+    const seedStr = String(o.id || '') + '|' + n;
+    for (let i = 0; i < seedStr.length; i++) h = Math.imul(h ^ seedStr.charCodeAt(i), 16777619) >>> 0;
+    h = h || 7;
+    const rnd01 = function () {
+      h ^= h << 13; h ^= h >>> 17; h ^= h << 5; h >>>= 0;
+      return h / 4294967296;
+    };
+    const maxN = 54;
+    const gap = Math.max(5.5, total / maxN);
+    let next = gap * (0.35 + rnd01() * 0.4);
+    let side = 1;
+    let out = '', count = 0;
+    for (let i = 1; i < n && count < maxN; i++) {
+      const c0 = g.cum[i - 1], c1 = g.cum[i];
+      if (c1 <= next) continue;
+      while (next <= c1 && count < maxN) {
+        const t = (next - c0) / Math.max(0.001, c1 - c0);
+        const x0 = pts[i - 1][0], y0 = pts[i - 1][1], x1 = pts[i][0], y1 = pts[i][1];
+        const x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+        const dx = x1 - x0, dy = y1 - y0;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const r = (g.eff[i - 1] + (g.eff[i] - g.eff[i - 1]) * t) / 2;
+        const off = r + 1 + rnd01() * (1.6 + r * 0.55);
+        const sgn = rnd01() < 0.72 ? side : -side;
+        const cx = x + nx * off * sgn + (rnd01() - 0.5) * 1.6;
+        const cy = y + ny * off * sgn + (rnd01() - 0.5) * 1.6;
+        const cr = 0.45 + rnd01() * (0.4 + r * 0.12);
+        const white = rnd01() < 0.66;
+        out += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + cr.toFixed(2) +
+          '" fill="' + (white ? '#ffffff' : '#9db6c9') + '" opacity="' +
+          (white ? (0.55 + rnd01() * 0.35) : (0.3 + rnd01() * 0.3)).toFixed(2) + '"/>';
+        count++;
+        next += gap * (0.65 + rnd01() * 0.8);
+        side = -side;
+      }
+    }
+    return out ? '<g class="xj-strk-crumbs" aria-hidden="true">' + out + '</g>' : '';
+  }
+  /* 画线过程 / 拖动 / 改粗细时只更新路径与雪粒，不重建整条 SVG */
+  function applyStrokeEl(el, o) {
+    if (!el || !o) return;
+    const geom = strokeGeom(o);
+    if (!geom.d) return;
+    const list = el.querySelectorAll('[data-xj-geo]');
+    for (let i = 0; i < list.length; i++) list[i].setAttribute('d', geom.d);
+    if (!geom.ribbon) {
+      const w = Number(o.strokeWidth || 3.6).toFixed(1);
+      for (let i = 0; i < list.length; i++) list[i].setAttribute('stroke-width', w);
+    }
+    const crumbs = el.querySelector('.xj-strk-crumbs');
+    if (crumbs) crumbs.innerHTML = strokeCrumbsMarkup(o, geom);
+  }
   function finalizeStroke(s) {
     if (!s) return;
     if (!s.points || !s.points.length) s.points = [[s.x || 0, s.y || 0]];
+    const base = Number(s.strokeWidth) || 3.6;
+    if (Array.isArray(s.ws)) {
+      if (s.ws.length > s.points.length) s.ws.length = s.points.length;
+      while (s.ws.length < s.points.length) s.ws.push(base);
+      for (let i = 0; i < s.ws.length; i++) {
+        const v = Number(s.ws[i]);
+        s.ws[i] = Math.round(clamp((isFinite(v) && v > 0) ? v : base, 1, 30) * 10) / 10;
+      }
+      if (!s.ws.length) delete s.ws;
+    }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     s.points.forEach(function (p) {
       if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
       if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
     });
-    const half = Number(s.strokeWidth || 3.6) / 2 + 2;
+    const half = strokeMaxWidth(s) / 2 + 5;
     s.pathData = strokePath(s.points);
     s.bbox = {
       x: minX - half, y: minY - half,
@@ -4230,7 +4376,7 @@
   function pointNearStroke(o, pt, tol) {
     const pts = o.points || [];
     if (!pts.length) return false;
-    const limit = (tol || 9) + Number(o.strokeWidth || 3.6) / 2;
+    const limit = (tol || 9) + strokeMaxWidth(o) / 2;
     if (pts.length === 1) return Math.hypot(pts[0][0] - pt.x, pts[0][1] - pt.y) <= limit;
     for (let i = 1; i < pts.length; i++) {
       const ax = pts[i - 1][0], ay = pts[i - 1][1], bx = pts[i][0], by = pts[i][1];
@@ -4311,13 +4457,16 @@
       return;
     }
     pushSnapshot();
+    const baseW = brushWidth(ui.brush);
+    const nowT = (typeof e.timeStamp === 'number' && e.timeStamp > 0) ? e.timeStamp : (window.performance && performance.now ? performance.now() : Date.now());
     const stroke = {
       id: uid('o'), kind: 'stroke', points: [[pt.x, pt.y]],
-      pathData: strokePath([[pt.x, pt.y]]), color: colorVal(ui.drawColor), strokeWidth: brushWidth(ui.brush),
-      bbox: { x: pt.x, y: pt.y, w: 4, h: 4 }, decorations: []
+      ws: [Math.round(baseW * 10) / 10],
+      pathData: strokePath([[pt.x, pt.y]]), color: colorVal(ui.drawColor), strokeWidth: baseW,
+      bbox: { x: pt.x, y: pt.y, w: baseW + 8, h: baseW + 8 }, decorations: []
     };
     ui.liveStroke = stroke;
-    ptr = { mode: 'draw' };
+    ptr = { mode: 'draw', lastT: nowT, wFactor: 1, pen: e.pointerType === 'pen' };
     try { svgEl.setPointerCapture(e.pointerId); } catch (err) {}
     /* 只在末尾挂一条临时描边（不带滤镜），落笔过程中不再重绘整层 */
     if (layerEl) {
@@ -4365,12 +4514,33 @@
       const s = ui.liveStroke;
       if (!s) return;
       const last = s.points[s.points.length - 1];
-      if (Math.hypot(pt.x - last[0], pt.y - last[1]) < 1.2) return;
+      const dist = Math.hypot(pt.x - last[0], pt.y - last[1]);
+      if (dist < 1.2) return;
+      const baseW = Number(s.strokeWidth) || 3.6;
+      let factor = 1;
+      if (ptr.pen && typeof e.pressure === 'number' && isFinite(e.pressure)) {
+        factor = 0.5 + clamp(e.pressure, 0, 1);
+      } else {
+        /* 慢 → 压得宽深，快 → 擦得细浅；按事件间隔算速度并平滑，避免宽度跳变 */
+        const nowT = (typeof e.timeStamp === 'number' && e.timeStamp > 0) ? e.timeStamp : (window.performance && performance.now ? performance.now() : Date.now());
+        const dt = Math.max(4, nowT - (ptr.lastT || nowT));
+        ptr.lastT = nowT;
+        const speed = dist / dt;
+        const target = clamp(1.18 - speed * 0.42, 0.52, 1.16);
+        ptr.wFactor = clamp((ptr.wFactor == null ? 1 : ptr.wFactor) * 0.72 + target * 0.28, 0.48, 1.25);
+        factor = ptr.wFactor;
+      }
+      if (!Array.isArray(s.ws) || !s.ws.length) {
+        s.ws = [];
+        for (let i = 0; i < s.points.length; i++) s.ws.push(baseW);
+      }
       s.points.push([pt.x, pt.y]);
-      /* 实时描边只追加路径段；bbox 与雪地压痕等松手后再统一算 */
+      s.ws.push(Math.round(clamp(baseW * factor, 1, 30) * 10) / 10);
+      /* 实时只更新变宽轮廓；bbox 与雪地压痕等松手后再统一算 */
       const seg = ' L' + pt.x.toFixed(1) + ' ' + pt.y.toFixed(1);
       s.pathData = (s.pathData || strokePath([[s.points[0][0], s.points[0][1]]])) + seg;
-      if (livePathEl) livePathEl.setAttribute('d', s.pathData);
+      if (liveStrokeEl) applyStrokeEl(liveStrokeEl, s);
+      else if (livePathEl) livePathEl.setAttribute('d', s.pathData);
       return;
     }
     if (ptr.mode === 'erase') { eraseAt(pt, ptr); return; }
@@ -4430,7 +4600,7 @@
     /* 画线 / 橡皮要保留每一个经过点，直接处理（只改一条 path 的 d 或删一个节点，开销很小）；
        拖动 / 缩放 / 旋转只关心最新位置，合并到 rAF 里更新 */
     if (ptr.mode === 'draw' || ptr.mode === 'erase') {
-      processMove({ clientX: e.clientX, clientY: e.clientY });
+      processMove(e);
       return;
     }
     pendingMove = { clientX: e.clientX, clientY: e.clientY };
@@ -4705,7 +4875,19 @@
         o.height = clamp(nw * ratio, 28, 220);
       } else if (prop === 'rotate') o.rotation = v;
     } else if (o.kind === 'stroke') {
-      if (prop === 'width') { o.strokeWidth = clamp(v, 1, 18); finalizeStroke(o); }
+      if (prop === 'width') {
+        const oldW = Number(o.strokeWidth) || 3.6;
+        const nw = clamp(v, 1, 18);
+        o.strokeWidth = nw;
+        if (Array.isArray(o.ws) && o.ws.length) {
+          const k = nw / oldW;
+          o.ws = o.ws.map(function (x) {
+            const n = Number(x);
+            return (isFinite(n) && n > 0) ? Math.round(clamp(n * k, 0.8, 30) * 10) / 10 : nw;
+          });
+        }
+        finalizeStroke(o);
+      }
     }
     fitObject(o);
     if (o.kind === 'text') syncDraftEl(o, true);
@@ -4740,7 +4922,7 @@
         id: o.id, kind: o.kind,
         text: o.text, source: o.source || 'user_input', cardId: o.cardId || '',
         x: o.x, y: o.y, size: o.size, scale: o.scale, rotation: o.rotation, style: o.style || 'snow', color: o.color || LINE,
-        points: o.points, pathData: o.pathData, strokeWidth: o.strokeWidth,
+        points: o.points, ws: o.ws, pathData: o.pathData, strokeWidth: o.strokeWidth,
         assetId: o.assetId, width: o.width, height: o.height,
         decorations: o.decorations || [], aux: o.aux || []
       };
@@ -4897,6 +5079,12 @@
       if (o.kind === 'stroke') {
         o.points = (o.points || []).map(function (p) { return [p[0] * sx, p[1] * sy]; });
         o.strokeWidth = Math.max(1.2, (Number(o.strokeWidth) || 3.6) * su);
+        if (Array.isArray(o.ws) && o.ws.length) {
+          o.ws = o.ws.map(function (x) {
+            const n = Number(x);
+            return (isFinite(n) && n > 0) ? Math.round(Math.max(0.8, n * su) * 10) / 10 : Math.round(o.strokeWidth * 10) / 10;
+          });
+        }
         finalizeStroke(o);
       } else if (o.kind === 'text') {
         o.x = Number(o.x) * sx; o.y = Number(o.y) * sy;
@@ -6121,7 +6309,7 @@
               id: o.id, kind: o.kind,
               text: o.text, source: o.source || 'user_input', cardId: o.cardId || '',
               x: o.x, y: o.y, size: o.size, scale: o.scale, rotation: o.rotation, style: o.style || 'snow', color: o.color || LINE,
-              points: o.points, pathData: o.pathData, strokeWidth: o.strokeWidth,
+              points: o.points, ws: o.ws, pathData: o.pathData, strokeWidth: o.strokeWidth,
               assetId: o.assetId, width: o.width, height: o.height,
               decorations: o.decorations || [], aux: o.aux || []
             };

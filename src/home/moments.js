@@ -2685,7 +2685,7 @@
     const last = lastOf(t);
     const nm = dmPeerName(t);
     const lc = last && last.kind !== 'image' && last.kind !== 'gif' && window.Y && window.Y.links ? window.Y.links.first(last.text || '') : '';
-    const preview = last && last.kind === 'image' ? '[图片]' : last && last.kind === 'gif' ? '[GIF]' : lc ? window.Y.links.meta(lc).title : (last ? (last.text || msgPreview(last)) : '');
+    const preview = last && last.kind === 'video' ? '[视频]' : last && last.kind === 'image' ? '[图片]' : last && last.kind === 'gif' ? '[GIF]' : lc ? window.Y.links.meta(lc).title : (last ? (last.text || msgPreview(last)) : '');
     const at = dmLastAt(t);
     return [
       nm || '', handleFor(nm || '', POV ? '' : threadCid(t)), preview || '',

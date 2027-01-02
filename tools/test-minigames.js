@@ -415,6 +415,7 @@ console.log('背景音乐');
   delete global.localStorage;
   ok('未播放时 bgmWanted 为 0', M.bgmWanted() === 0);
   eq('bgmState 初始未播放', M.bgmState().game, '');
+  ok('多标签锁默认未占用', M.gameLocked() === false);
 }
 
 console.log('\n' + (fail ? '失败 ' + fail + ' 项 / ' : '') + '全部通过（' + pass + ' 项）');

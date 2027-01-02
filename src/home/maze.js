@@ -897,15 +897,19 @@
     } catch (e) {}
     return { on: true, vol: 65 };
   }
+  function localVol() {
+    return DB && DB.vol != null ? Math.max(0, Math.min(100, Number(DB.vol) || 0)) : 70;
+  }
   function soundOn() {
     if (DB && DB.sound === false) return false;
+    if (!(localVol() > 0)) return false;
     const sys = sysSound();
     return sys.on && sys.vol > 0;
   }
   function soundVol() {
     const sys = sysSound();
-    if (!sys.on || !(sys.vol > 0)) return 0;
-    return Math.min(1.2, (sys.vol || 65) / 65);
+    if (!sys.on || !(sys.vol > 0) || !(localVol() > 0)) return 0;
+    return Math.min(1.2, ((sys.vol || 65) / 65) * (localVol() / 70));
   }
   function ac() {
     if (!soundOn()) return null;
@@ -1058,8 +1062,8 @@
   function musicOpts() {
     return {
       active: function () { return alive(); },
-      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false); },
-      vol: function () { return 70; }
+      enabled: function () { return !!(DB && DB.sound !== false && DB.music !== false && localVol() > 0); },
+      vol: function () { return localVol(); }
     };
   }
   function syncMusic() {
@@ -1233,7 +1237,7 @@
   }
   function defaultData() {
     return {
-      v: 1, map: MC.DEFAULT_MAP, lastStyle: '', lastSize: 0, sound: true, music: true,
+      v: 1, map: MC.DEFAULT_MAP, lastStyle: '', lastSize: 0, sound: true, music: true, vol: 70,
       diff: 'easy', speed: 'slow',
       stats: { games: 0, escapes: 0, bestTime: 0, bestSteps: 0 },
       room: null
@@ -1495,6 +1499,7 @@
       out.lastSize = Math.max(0, Math.trunc(Number(v.lastSize) || 0));
       out.sound = v.sound !== false;
       out.music = v.music !== false;
+      out.vol = Math.max(0, Math.min(100, v.vol == null ? 70 : Number(v.vol) || 0));
       out.diff = diffId(v.diff);
       out.speed = GP ? GP.getSpeed(v.speed, null) : normSpeed(v.speed);
       const st = v.stats && typeof v.stats === 'object' ? v.stats : {};
@@ -2379,6 +2384,8 @@
     const speedSeg = GP ? GP.segHtml('mzopt', 'speed', speed, null, '游戏速度') : '';
     return '<div class="mz-pref-row"><span class="mz-pref-label">挑战难度</span>' + diffSeg + '</div>' +
       '<div class="mz-pref-row"><span class="mz-pref-label">游戏速度</span>' + speedSeg + '</div>' +
+      '<div class="mz-pref-row"><span class="mz-pref-label">游戏音量</span>' +
+        '<button type="button" class="mz-btn sm ghost mz-vol-btn" data-mz-vol aria-label="切换游戏音量，当前 ' + localVol() + '%" title="游戏音量：' + localVol() + '%（点击切换 40 / 70 / 100）">音量 ' + localVol() + '%</button></div>' +
       '<p class="mz-tip">简单：限时 +70%、视野更宽；困难：限时 -20%、视野更窄。速度四款桌游共用，影响 TA 走子、接管和邀请回应节奏；对局中切换速度时剩余限时按比例同步换算。</p>' +
       '<button class="mz-reset-btn" type="button" data-mz-reset-prefs>恢复默认：简单 · 慢</button>';
   }
@@ -3559,6 +3566,18 @@
       refreshMusic();
       render();
       if (d.sound !== false) sfx('click');
+      return;
+    }
+    if (b.hasAttribute('data-mz-vol')) {
+      const d = load();
+      const levels = [40, 70, 100];
+      const idx = levels.indexOf(Number(d.vol == null ? 70 : d.vol));
+      d.vol = levels[(idx + 1) % levels.length];
+      save();
+      refreshMusic();
+      sfx('click');
+      toast('迷宫音量：' + d.vol + '%');
+      render();
       return;
     }
     if (b.hasAttribute('data-mz-music')) {

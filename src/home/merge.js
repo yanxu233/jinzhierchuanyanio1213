@@ -43,9 +43,10 @@
         '<div class="mg-duo" id="mg-merge-duo"></div>' +
         '<div class="yrand-bar" id="mg-merge-rand"></div>' +
         '<div class="mg-stage mg-merge-stage">' +
-          '<div class="mg-merge-wrap"><canvas class="mg-merge-cv" id="mg-merge-cv" aria-label="合成画布"></canvas></div>' +
+          '<div class="mg-merge-wrap"><canvas class="mg-merge-cv" id="mg-merge-cv" tabindex="0" role="application" aria-label="合成画布：左右方向键瞄准，空格或回车落果"></canvas></div>' +
           '<div class="mg-overlay" id="mg-merge-over" hidden></div>' +
         '</div>' +
+        '<p class="mg-sr" id="mg-merge-live" aria-live="polite"></p>' +
         '<div class="mg-hud">' +
           '<span class="mg-score-wrap">本局 <b id="mg-merge-score">0</b> 分</span>' +
           '<span class="mg-merge-next" id="mg-merge-next"><i id="mg-merge-next-dot"></i><span>下一颗 · <b id="mg-merge-next-name">草莓</b></span></span>' +
@@ -65,6 +66,8 @@
     const nextDot = root.querySelector('#mg-merge-next-dot');
     const nextName = root.querySelector('#mg-merge-next-name');
     const restartBtn = root.querySelector('#mg-merge-restart');
+    const liveEl = root.querySelector('#mg-merge-live');
+    function announce(txt) { if (liveEl && !M.gameLocked()) liveEl.textContent = txt; }
     M.bindSound(root, 'merge');
 
     let balls = [], fx = [];
@@ -215,7 +218,7 @@
       },
       onTaTurn: function () { taDrop(); }
     });
-    function canPlay() { return !over && duo.canPlay(); }
+    function canPlay() { return !over && !M.gameLocked() && duo.canPlay(); }
     function syncRand() {
       const el = root.querySelector('#mg-merge-rand');
       if (el) el.innerHTML = M.randomHtml(rnd);
@@ -239,6 +242,7 @@
     syncRand();
     function clearSaveTimer() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; } }
     function saveDuo() {
+      if (M.gameLocked()) return;
       clearSaveTimer();
       if (!duo.active() || over) { M.duoSet('merge', null); return; }
       const c = duo.contact();
@@ -265,6 +269,7 @@
       });
     }
     function saveSolo() {
+      if (M.gameLocked()) return;
       if (over) { M.soloSet('merge', null); return; }
       if (duo.active()) { M.soloSet('merge', null); return; }
       M.soloSet('merge', { at: Date.now(), state: { balls: soloBalls(), cur: cur, next: next, score: score, diff: diff, rand: rnd.rand } });
@@ -315,6 +320,7 @@
       fit();
       draw();
       startLoop();
+      announce('新一局开始，下一颗 ' + FRUITS[cur].n + '；左右方向键瞄准，空格或回车落果');
       try { if (H.toast) H.toast('已恢复上次的合成进度'); } catch (e) {}
       return true;
     }
@@ -716,6 +722,7 @@
       M.soloSet('merge', null);
       M.sfx('over');
       const rec = M.record('merge', score, 0, { diff: diff });
+      announce('罐子满了，本局 ' + score + ' 分，最高 ' + rec.best + ' 分');
       savedBest = rec.best;
       playsEl.textContent = String(rec.plays);
       bestEl.textContent = M.fmtScore(rec.best);
@@ -777,6 +784,7 @@
         if (!lastTs) lastTs = ts;
         const dt = Math.min(52, Math.max(0, ts - lastTs));
         lastTs = ts;
+        if (M.gameLocked()) { raf = requestAnimationFrame(loop); return; }
         if (!over) {
           acc += dt;
           let steps = 0;
@@ -816,31 +824,65 @@
     });
     cv.addEventListener('pointercancel', function () { aim = false; });
     cv.addEventListener('lostpointercapture', function () { aim = false; });
-    cv.addEventListener('pointerup', function (e) {
-      if (!aim) return;
-      aim = false;
-      if (over || Date.now() < cool || !canPlay()) return;
-      setDropX(e);
+    function dropNow() {
+      if (over || Date.now() < cool || !canPlay() || M.gameLocked()) return false;
+      const dropped = cur;
       spawnBall(dropX, cur, 'me');
       cur = next;
       next = randomTier();
       cool = Date.now() + 420;
       updateNext();
+      announce('落果 ' + FRUITS[dropped].n + '，当前 ' + score + ' 分，下一颗 ' + FRUITS[next].n);
       if (duo.active()) {
         duo.setTurn('ta');
         saveDuo();
       } else {
         queueSave();
       }
+      return true;
+    }
+    cv.addEventListener('pointerup', function (e) {
+      if (!aim) return;
+      aim = false;
+      if (over || Date.now() < cool || !canPlay() || M.gameLocked()) return;
+      setDropX(e);
+      dropNow();
     });
-    restartBtn.addEventListener('click', function () { M.sfx('click'); restart(); });
+    cv.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (over || !canPlay() || M.gameLocked()) return;
+        e.preventDefault();
+        const r = radiusOf(cur);
+        const step = e.shiftKey ? 32 : 14;
+        dropX = clamp(dropX + (e.key === 'ArrowRight' ? step : -step), r + 1, W - r - 1);
+        draw();
+        return;
+      }
+      if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Enter') {
+        if (over || Date.now() < cool || !canPlay() || M.gameLocked()) return;
+        e.preventDefault();
+        aim = false;
+        dropNow();
+      }
+    });
+    restartBtn.addEventListener('click', function () { if (M.gameLocked()) return; M.sfx('click'); restart(); });
     overEl.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('#mg-merge-again')) return;
     });
     function onResize() { if (root.isConnected) { fit(); draw(); } }
     window.addEventListener('resize', onResize);
+    function flushSave() {
+      clearSaveTimer();
+      if (over) return;
+      if (duo.active()) saveDuo(); else saveSolo();
+    }
+    function onVisibility() { if (document.hidden) flushSave(); }
+    window.addEventListener('pagehide', flushSave);
+    document.addEventListener('visibilitychange', onVisibility);
     M.onClose(root, function () {
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('pagehide', flushSave);
+      document.removeEventListener('visibilitychange', onVisibility);
       clearSaveTimer();
       if (!over) {
         if (duo.active()) saveDuo(); else saveSolo();

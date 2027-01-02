@@ -478,6 +478,8 @@
       dur: Number(item.dur || v.dur) || 0,
       audio: String(item.audio || v.audio || '')
     };
+    /* 视频消息：原文件引用之外带上首帧封面，落到不认视频的框时还能按封面兜底 */
+    if (item.poster) p.poster = String(item.poster);
     if (item.card && typeof item.card === 'object') p.card = item.card;
     if (rawKind === 'gift' && item.gift && typeof item.gift === 'object') {
       const g = item.gift;
@@ -510,6 +512,7 @@
     if (!p) return false;
     if (p.fwdCard) return true;
     if (p.kind === 'image' || p.kind === 'pic' || p.kind === 'gif') return !!p.img;
+    if (p.kind === 'video') return !!p.img;
     if (p.kind === 'sticker') return !!(p.img || p.text);
     if (p.kind === 'voice') return true;
     if (p.kind === 'card') return !!(p.url || p.text || (p.card && p.card.quote));
@@ -585,6 +588,14 @@
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'gif' || kind === 'pic') kind = 'image';
+    if (kind === 'video') {
+      if (!p.img) return null;
+      m.kind = 'video'; m.img = p.img;
+      if (p.poster) m.poster = p.poster;
+      m.dur = p.dur || 0;
+      m.text = '';
+      return m;
+    }
     if (kind === 'image' || (kind === 'sticker' && p.img)) {
       m.kind = 'image';
       m.img = p.img;
@@ -620,7 +631,13 @@
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'pic' || kind === 'gif') kind = 'image';
-    if (kind === 'image' || (kind === 'sticker' && p.img)) {
+    if (kind === 'video') {
+      if (!p.img) return null;
+      m.kind = 'video'; m.img = p.img;
+      if (p.poster) m.poster = p.poster;
+      m.dur = p.dur || 0;
+      m.text = '视频';
+    } else if (kind === 'image' || (kind === 'sticker' && p.img)) {
       m.kind = 'image';
       m.img = p.img;
       m.text = p.text || (p.sticker || kind === 'sticker' ? '表情包' : '图片');
@@ -655,7 +672,13 @@
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'pic' || kind === 'gif') kind = 'image';
-    if (kind === 'image' || (kind === 'sticker' && p.img)) {
+    if (kind === 'video') {
+      if (!p.img) return null;
+      m.kind = 'video'; m.src = p.img;
+      if (p.poster) m.poster = p.poster;
+      m.dur = p.dur || 0;
+      m.text = '视频';
+    } else if (kind === 'image' || (kind === 'sticker' && p.img)) {
       m.kind = 'image';
       m.src = p.img;
       m.text = p.text || (p.sticker || kind === 'sticker' ? '表情包' : '图片');
@@ -689,7 +712,12 @@
     if (p.fwdCard) { m.kind = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
     if (kind === 'pic' || kind === 'gif') kind = 'image';
-    if (kind === 'image' || (kind === 'sticker' && p.img)) {
+    if (kind === 'video') {
+      /* vchat 聊天还不支持视频消息：有首帧封面就按封面图发，否则压成一条文字 */
+      const vposter = String(p.poster || '');
+      if (vposter) { m.kind = 'img'; m.img = vposter; m.text = '[视频]'; }
+      else { m.kind = 'text'; m.text = '[视频]' + (p.dur ? ' ' + Math.floor(p.dur / 60) + ':' + ('0' + Math.round(p.dur % 60)).slice(-2) : ''); }
+    } else if (kind === 'image' || (kind === 'sticker' && p.img)) {
       m.kind = 'img'; m.img = p.img;
       if (p.sticker || kind === 'sticker') m.sticker = 1;
       m.text = '';
@@ -720,7 +748,13 @@
     }
     if (p.fwdCard) { m.type = 'text'; m.text = cardText(p.fwdCard); m.fwdCard = p.fwdCard; return m; }
     let kind = p.kind;
-    if (kind === 'image' || kind === 'pic' || kind === 'gif' || (kind === 'sticker' && p.img)) {
+    if (kind === 'video') {
+      if (!p.img) return null;
+      m.type = 'video'; m.img = p.img;
+      if (p.poster) m.poster = p.poster;
+      m.dur = p.dur || 0;
+      m.text = p.text || '视频';
+    } else if (kind === 'image' || kind === 'pic' || kind === 'gif' || (kind === 'sticker' && p.img)) {
       m.type = 'img'; m.img = p.img; m.text = p.text || '图片';
     } else {
       m.type = 'text';
